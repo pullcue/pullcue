@@ -22,6 +22,7 @@ Nothing in those documents is built yet. Treat them as the current intent, not a
 - Standard Go tooling: `gofmt`, `go vet`, `go test ./...`. Lint with `golangci-lint`.
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
+- Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". The one exception is a required `Co-Authored-By` trailer on commits and PRs.
 
 ## Do not commit
 
