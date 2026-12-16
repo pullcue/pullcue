@@ -1,0 +1,48 @@
+{
+  "name": "pullcue",
+  "image": "mcr.microsoft.com/devcontainers/go:1.27",
+
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+
+  // Tokens are read from the host environment when the container starts.
+  // A variable that is unset on the host is passed as an empty string.
+  "remoteEnv": {
+    "GITHUB_TOKEN": "${localEnv:GITHUB_TOKEN}",
+    "SLACK_BOT_TOKEN": "${localEnv:SLACK_BOT_TOKEN}",
+    "SLACK_APP_TOKEN": "${localEnv:SLACK_APP_TOKEN}",
+    "SLACK_SIGNING_SECRET": "${localEnv:SLACK_SIGNING_SECRET}"
+  },
+
+  // Port for an HTTP server receiving GitHub webhooks or Slack events.
+  "forwardPorts": [8080],
+
+  "containerEnv": {
+    // Keeps .claude.json inside the ~/.claude volume too.
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+  },
+
+  "mounts": [
+    "source=claude-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+    "source=codex-config-${devcontainerId},target=/home/vscode/.codex,type=volume"
+  ],
+
+  "postCreateCommand": "if [ -f go.mod ]; then go mod download; fi",
+  "postAttachCommand": "if [ -x .devcontainer/post-attach.local.sh ]; then .devcontainer/post-attach.local.sh; fi",
+
+  // Fixed hostname instead of Docker's random container ID.
+  "runArgs": ["--hostname=pullcue"],
+
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go",  "anthropic.claude-code"],
+      "settings": {
+        "go.lintTool": "golangci-lint",
+        "go.useLanguageServer": true
+      }
+    }
+  },
+
+  "remoteUser": "vscode"
+}
