@@ -2,11 +2,12 @@
 
 Status: proposed, 2026-12-16. Nothing here is built yet.
 
-This document describes Pull Cue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Three other documents cover the rest:
+This document describes Pull Cue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Four other documents cover the rest:
 
 - [features.md](features.md): what Pull Cue does for its users.
 - [implementation.md](implementation.md): how it works inside.
 - [install.md](install.md): how a customer installs it.
+- [layout.md](layout.md): how the code is organised.
 
 ## Summary
 
@@ -37,6 +38,7 @@ Non-goals:
 - Public GitHub Apps. A Pull Cue GitHub App cannot be installed outside the account, organization or enterprise that owns it.
 - Direct integration with Okta or any other identity provider.
 - Issuing or renewing TLS certificates. Pull Cue reads certificate files that something else maintains.
+- A chat platform other than Slack, in the first version. See [Other chat platforms](#other-chat-platforms).
 - An admin role for day-to-day use. Once Pull Cue is running, users manage channel rules and their own settings themselves. The one administrative task is optional: whoever runs the deployment can supply a list of account links. See [Identity](#identity).
 
 ## Deployment model
@@ -72,6 +74,26 @@ The store is a key-value store. The data has no relations, so Pull Cue needs not
 
 The store's interface, what is kept in it and how old records are removed are in [implementation.md](implementation.md#storage).
 
+### Stopping and restarting
+
+Pull Cue does not have to run without a break. A restart is the normal way to change its configuration, and one copy is enough for any size of customer.
+
+- **It catches up when it starts.** GitHub keeps a log of the webhooks it sent. Pull Cue asks for the ones it missed to be sent again, and then sends the notifications that are still due.
+- **The limit is 3 days.** That is how long GitHub keeps the log. A Pull Cue stopped for longer loses the older events.
+- **The same mechanism covers failures while running.** A webhook Pull Cue could not handle, for example because Slack was unreachable, is asked for again a few minutes later.
+
+How this works is in [implementation.md](implementation.md#catching-up).
+
+### Running more than one copy
+
+A customer who wants no gap during a restart or a node failure can run two or more copies of Pull Cue.
+
+- **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
+- **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
+- **Setup mode runs as one copy.** See [install.md](install.md#setup-mode).
+
+What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
+
 ### Range of deployments
 
 The same binary and the same configuration cover every size of customer.
@@ -94,7 +116,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | Connection | Direction | Exposure needed |
 |---|---|---|
 | Slack events and commands | Outbound websocket from Pull Cue (Socket Mode) | None |
-| Slack and GitHub API calls | Outbound from Pull Cue | None |
+| Slack and GitHub API calls, including reading GitHub's webhook log | Outbound from Pull Cue | None |
 | GitHub webhooks | Inbound to Pull Cue | Reachable from GitHub. For github.com that means the internet. |
 | GitHub OAuth callback | Browser redirect to Pull Cue | Reachable from the user's browser only, so an internal hostname works |
 | Setup wizard | Browser to Pull Cue | Internal only |
@@ -220,6 +242,23 @@ The customer chooses how the Slack App is installed. We support two models.
 - Installing at org level does not add the app to any workspace. The Org Admin adds it to workspaces afterwards from the admin dashboard, and can change the selection at any time. Pull Cue follows the change without a restart.
 - People in workspaces the app has not been added to cannot use Pull Cue.
 - On Grid a person has one Slack identity across the whole organization, so they link their GitHub account once, whichever workspace they do it from.
+
+## Other chat platforms
+
+Slack is the only chat platform Pull Cue supports. Support for an alternative, such as Microsoft Teams or Discord, is a future feature. It is not designed yet. The first version is built so that adding one does not mean rewriting the rest.
+
+Slack does three things for Pull Cue:
+
+| Role | What it covers | On Slack |
+|---|---|---|
+| Delivery | Sending DMs and channel posts, and the follow-ups to them | The bot's messages, thread replies and reactions |
+| Configuration | Where users link their accounts, choose their notifications and edit channel rules | The `/pullcue` command and the App Home tab |
+| Identity | Saying who a user is, so that a link can be proven | Slack tells Pull Cue who ran a command |
+
+- **Slack sits behind an interface.** The features ask for these three things without knowing that Slack provides them. Only the code that talks to Slack, the setup wizard and the configuration know. See [layout.md](layout.md#the-chat-platform).
+- **One platform per deployment.** An alternative would take Slack's place in a deployment. It would not run beside it.
+- **Each platform brings its own setup.** That means its own app registration, install steps, credentials and connectivity needs. The [Slack App](#slack-app) section above is Slack's.
+- **Features may differ between platforms.** Some of what Pull Cue does in Slack, such as a reaction on a message or a thread reply that is also sent to the channel, may have no equivalent elsewhere.
 
 ## Identity
 

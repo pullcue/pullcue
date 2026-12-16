@@ -20,6 +20,7 @@ Goals:
 - Tell a PR author when they need to act, so they don't have to watch GitHub.
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
 - One notification per change of state. A repeated webhook or a re-run check must not send a second message.
+- Nothing lost across a restart. A notification that fell due while Pull Cue was stopped is sent when it starts again. See [After Pull Cue has been stopped](#after-pull-cue-has-been-stopped).
 - The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organizations and a Slack Enterprise Grid organization. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
@@ -265,6 +266,16 @@ Approval fires on the change of state, as for personal notifications. If approva
 
 - Pull Cue's bot must be a member of each rule's channel. That is needed to post in private channels and to add reactions anywhere. When a rule is saved, Pull Cue checks this and says if the bot needs inviting.
 - Reactions need the `reactions:write` scope, one of the scopes listed in [design.md](design.md#slack-app).
+
+## After Pull Cue has been stopped
+
+When Pull Cue starts, it finds out from GitHub what it missed and sends the notifications that are still due. The same happens when a notification could not be sent, for example because Slack was unreachable. How it works is in [implementation.md](implementation.md#catching-up).
+
+- **Late, not lost.** A notification that fell due while Pull Cue was stopped arrives after it starts.
+- **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while Pull Cue was stopped, the author gets one DM, not two.
+- **A notification that no longer applies is not sent.** A PR that was opened and merged while Pull Cue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
+- **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if Pull Cue was stopped for longer.
+- **Slack commands are not replayed.** A `/pullcue` command run while Pull Cue is stopped fails, and the user runs it again.
 
 ## Small and large installations
 
