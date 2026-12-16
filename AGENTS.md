@@ -9,8 +9,8 @@ Pull Cue watches pull requests on GitHub and tells people in Slack when somethin
 What it does for users:
 
 - **Account linking.** Each user links their GitHub account to their Slack account once: they run `/pullcue connect` in Slack and authorize with GitHub. Links are proven this way, never guessed from email or SSO.
-- **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when its checks fail, or when a workflow fails after it merges. Users choose which on the App Home tab or with `/pullcue notify`.
-- **Channel notifications.** Posts to Slack channels, driven by rules that users manage with `/pullcue rule` commands. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. Pull Cue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
+- **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when its checks fail, or when a workflow fails after it merges. Users choose which on the App Home tab.
+- **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. Pull Cue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
 
 How it runs:
 
@@ -24,7 +24,7 @@ Principles to respect in any change:
 - **One notification per change of state.** Repeated webhooks, re-run checks, catch-up and several running copies must never send a message twice.
 - **One product for every size.** The same binary and variables serve one personal repository on a free Slack workspace and several GitHub organizations on Slack Enterprise Grid. Nothing is configured by size, GitHub installations and Slack workspaces are always lists, and no paid plan is required.
 - **Small permissions.** Pull Cue never reads repository contents and never writes app credentials.
-- **Slack stays behind an interface.** Features reach Slack through the neutral `chat` package, so that another chat platform can be added later. See [docs/layout.md](docs/layout.md#the-chat-platform).
+- **Slack stays at the edges.** Features send through the neutral `chat` package, and Slack's own screens live in one package that calls the same operations as anything else would. Another chat platform can then be added later. See [docs/layout.md](docs/layout.md#the-chat-platform).
 - **The simplest mechanism that works.** Prefer a restart to live reloading, and don't add features nobody asked for.
 
 The details are in [docs/](docs/). Read the one that covers your change:

@@ -88,7 +88,7 @@ An installation on a personal account differs in three ways:
 
 ## The chat platform
 
-Slack is the only chat platform Pull Cue supports. The rest of Pull Cue does not call Slack directly, though. It asks a chat platform for a small set of operations, and the Slack code provides them. That keeps another platform possible later, as [design.md](design.md#other-chat-platforms) says. The packages involved are in [layout.md](layout.md#the-chat-platform).
+Slack is the only chat platform Pull Cue supports. The code that sends notifications does not call Slack directly, though. It asks a chat platform for a small set of operations, and the Slack code provides them. That keeps another platform possible later, as [design.md](design.md#other-chat-platforms) says. The packages involved are in [layout.md](layout.md#the-chat-platform).
 
 ### What Pull Cue asks of it
 
@@ -100,28 +100,20 @@ Slack is the only chat platform Pull Cue supports. The rest of Pull Cue does not
 | Edit a message | A checks-failed DM when more checks fail |
 | Add a reaction to a message | The `emoji` mode |
 | Give a user's display name | The linking confirmation page |
-| Turn a channel as typed in a command into its ID | Saving a rule |
 | Say whether the bot can post in a channel | Saving a rule |
 
-### What it tells Pull Cue
-
-| Event | Used for |
-|---|---|
-| A user ran a command. The platform gives the user, the channel and the text, and Pull Cue returns a reply that only that user sees | Everything users do with `/pullcue` |
-| A user was deactivated | Removing their links and subscriptions |
-
-How Slack does each of these is in [Slack](#slack).
+How Slack does each of these is in [Methods and events](#methods-and-events).
 
 ### What the platform owns
 
 - **Users, channels and message references are the platform's values.** A user is a tenant ID and a user ID. A channel is an ID. A message reference is whatever the platform needs to find a message again. Pull Cue stores and compares them and never looks inside.
-- **The platform vouches for the user.** A command reaches Pull Cue only after the platform has verified who sent it. Linking rests on that.
 - **Messages carry no markup.** Pull Cue builds a message as lines of text, links and mentions. The platform turns it into its own format.
 - **The platform says whether a failure can be retried.** A deleted channel cannot. An outage can. [Handling a webhook](#handling-a-webhook) depends on the difference.
 
 ### What is outside it
 
-- **The App Home tab.** It is a Slack surface. Everything on it can also be done with a command, so a platform without one loses nothing.
+- **Configuration.** The `/pullcue` command, the rule forms and the App Home tab are Slack's own screens and are written for Slack. They call the same operations that anything else would: link an account, change a subscription, and add, change or delete a rule. Another platform would have its own screens over those operations.
+- **Who the user is.** Slack names the user on every command, button press and form. Linking and rule editing rest on that.
 - **Registration, installation and credentials.** The manifest, the install models and the tokens below are Slack's. Another platform would have its own, with its own step in the wizard.
 - **One platform per deployment.** Nothing in the store says which platform a user or a channel belongs to.
 
@@ -136,14 +128,43 @@ Neither of these needs anything new.
 
 ### Connection
 
-Pull Cue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, App Home events and button presses all arrive on it.
+Pull Cue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, button presses, submitted forms and App Home events all arrive on it. Pull Cue's answer to each goes back on the same connection, in its acknowledgement.
 
 ### Slash commands
 
-There is one slash command, `/pullcue`. The first words of its text choose the action, such as `connect`, `notify` or `rule add`, and the rest are that action's arguments.
+There is one slash command, `/pullcue`. The first word of its text chooses the action:
 
-- The manifest sets `should_escape` on the command, so a channel or user typed in a command arrives as an ID and not as a name. Turning a typed channel into its ID therefore needs no API call.
+| Text | Action |
+|---|---|
+| `connect` | Starts linking. See [The flow](#the-flow) |
+| `disconnect` | Removes the user's links |
+| `list` | Opens the rule list for the channel |
+| `add` | Opens the form for a new rule in the channel |
+| Anything else | A short help message |
+
+- The command's payload names the user and the channel it was run in. It also carries a trigger, which is what lets Pull Cue open a form.
+- No action takes arguments, so nothing a user types in a command has to be parsed.
+- The command does not work in a channel the bot has not been invited to. That is accepted, because a rule needs the bot in its channel anyway. Approved: developer.
 - Replies are ephemeral: only the user who ran the command sees them.
+
+### Rule forms
+
+The rule list and the rule form are Slack modals built from Block Kit. What they look like to a user is in [features.md](features.md#editing-rules).
+
+| View | Opened by | Holds |
+|---|---|---|
+| The list | `/pullcue list` | One row per rule that posts to the channel, each with an Edit and a Delete button. An Add button |
+| The form | `/pullcue add`, or Add or Edit in the list | A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
+
+- **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. Pull Cue therefore opens the view at once and reads nothing but the store first.
+- **From the list, the form goes on top.** Pull Cue pushes it onto the list. Slack allows three views in a stack, and Pull Cue uses two.
+- **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. Pull Cue puts the channel there. The form also has the list view's ID, and for an edit the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
+- **Saving happens in the answer to the submission.** Slack waits 3 seconds for it. In that time Pull Cue checks the rule and saves it, as [Channel rules](#channel-rules) describes. If the rule is refused, the answer names the fields at fault, and Slack shows each message beside its field.
+- **An edit is saved with the version that was read.** If the rule has been changed or deleted since the form was opened, the Put reports a conflict, and the form tells the user to open it again.
+- **After a save, the user sees the list.** A form that was pushed closes, and Pull Cue redraws the list beneath it. A form opened by `/pullcue add` has no list beneath it, so the answer to the submission replaces the form with the list.
+- **Delete uses Slack's confirmation dialog.** After the user confirms, Pull Cue checks their access, deletes the rule and redraws the list. If the delete is refused, the list says why.
+- **Access is checked on Add, Edit and Delete, not on listing.**
+- **The manifest turns on interactivity.** Under Socket Mode that needs no request URL, and the view methods need no extra scope.
 
 ### Methods and events
 
@@ -155,12 +176,19 @@ There is one slash command, `/pullcue`. The first words of its text choose the a
 | `chat.update` | Editing a checks-failed DM when more checks fail |
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
+| `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
 | `users.info` | A user's name for the linking confirmation page |
 
 | Event | Used for |
 |---|---|
 | `app_home_opened` | Drawing the App Home tab |
 | `user_change` | Noticing that a user was deactivated |
+
+| Interaction | Used for |
+|---|---|
+| Slash command | See [Slash commands](#slash-commands) |
+| `block_actions` | A button in the rule list or on the App Home tab, and a toggle on the App Home tab |
+| `view_submission` | A submitted rule form |
 
 ### Telling the install models apart
 
@@ -359,7 +387,7 @@ Before it sends, Pull Cue calls Create with the notification's key. If Create re
 
 - **Evaluation.** When a PR event arrives, Pull Cue reads the list of rules and tests the ones that name the PR's repository. The list is small.
 - **Posting.** For each match, Pull Cue calls Create on the channel post's key before posting, so that a PR is posted once per channel.
-- **Saving.** A rule is saved by a slash command, whose payload names the Slack user and the channel it was run in. Pull Cue finds the user's link, and calls the repository permission check for each repository the rule names, old and new.
+- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's link, and calls the repository permission check for each repository the rule names, old and new. It makes those calls at the same time, because the answer is due in 3 seconds.
 - **Numbering.** A new rule takes the next free number. Pull Cue claims it with Create and tries the following number if another rule got there first.
 - **Follow-ups.** Approval, merge and close each list the PR's channel posts by prefix and act on each according to its rule.
 
@@ -390,7 +418,7 @@ A redelivered webhook arrives at the same endpoint as any other and is handled b
 
 ### What it does not cover
 
-- **Slack events.** Slack has no log to read back. A slash command run while Pull Cue is stopped fails visibly, and the user tries again. A deactivation that Pull Cue missed leaves a link behind. It does no harm, because the DMs to that user fail.
+- **Slack events.** Slack has no log to read back. A slash command run or a form submitted while Pull Cue is stopped fails visibly, and the user tries again. A deactivation that Pull Cue missed leaves a link behind. It does no harm, because the DMs to that user fail.
 - **Order.** GitHub promises no order for redeliveries. Most handling does not care, because it reads current state. The exception is in [Open questions](#open-questions).
 - **Webhooks GitHub never recorded.** If GitHub itself dropped an event, the log has nothing to redeliver.
 - **A stop of more than 3 days.** The limit is accepted. Approved: developer. Reading pull requests directly would lift it, but needs a second code path and many more API calls on a large installation.
@@ -407,6 +435,7 @@ Four rules make that safe, and each is described where it applies:
 | A record that is read, changed and written back is written with its version | [The pull request record](#the-pull-request-record) |
 | Nothing learned from an event is kept only in memory. Pull Cue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
+| Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms) |
 
 What a replica does keep in memory is its own to keep: the configuration, the installation tokens and the Slack install model. Each replica works these out for itself.
 
@@ -452,7 +481,9 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 
 - **Required checks lookup.** We believe GraphQL's `isRequired` on check runs and statuses works with Checks and Commit statuses read access, and needs no Administration permission. Not confirmed.
 - **Repository permission check.** GitHub documents the endpoint as needing only Metadata: read. How it answers for public and internal repositories, where a user can read without being a collaborator, needs testing.
-- **Channel membership check.** Checking that the bot is in a rule's channel when the rule is saved needs `conversations.info`, which needs the `channels:read` and `groups:read` scopes. The alternative is to find out when the first post fails.
+- **Channel membership check.** Checking that the bot is in a rule's channel when the rule is saved needs `conversations.info`, which needs the `channels:read` and `groups:read` scopes. The check may not be needed, because `/pullcue` only works in a channel the bot is in, so a rule is always added from one. What is left is a bot removed from the channel later, which Pull Cue finds out when a post fails.
+- **Saving a rule in 3 seconds.** Saving makes one GitHub call per repository, plus one for the team. Made together, that fits for a handful of repositories and may not for dozens. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
+- **Rule forms.** The modal flow follows Slack's documentation and has not been tested. The documentation does not say whether the list can be redrawn with `views.update` while the form is still closing above it. To be found out when it is built.
 - **Member-left event.** We believe the `organization` webhook event is available with Members: read. Not confirmed.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Three things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.
@@ -475,6 +506,8 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 - [Handling failed webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)
 - [Automatically redelivering failed deliveries for a GitHub App webhook](https://docs.github.com/en/webhooks/using-webhooks/automatically-redelivering-failed-deliveries-for-a-github-app-webhook)
 - [REST API endpoints for GitHub App webhooks](https://docs.github.com/en/rest/apps/webhooks)
+- [Slack modals](https://docs.slack.dev/surfaces/modals/)
+- [Handling user interaction in Slack apps](https://docs.slack.dev/interactivity/handling-user-interaction)
 - [Developing Slack apps for Enterprise orgs](https://docs.slack.dev/enterprise/developing-for-enterprise-orgs/)
 - [bbolt](https://github.com/etcd-io/bbolt)
 - [GitHub changelog: SAMLIdentity GraphQL object supports read scope](https://github.blog/changelog/2023-03-30-samlidentity-graphql-object-now-supports-read-scope)

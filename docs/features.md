@@ -105,8 +105,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 ### Subscribing
 
-- Users manage their subscriptions on the App Home tab: one toggle per event, plus the choice between all checks and required checks only.
-- `/pullcue notify` shows the same settings and changes them from the command line.
+- Users manage their subscriptions on the App Home tab: one toggle per event, plus the choice between all checks and required checks only. There is no command for this.
 - When a user links their account, all three events are switched on, with checks set to required only. They can switch any of them off.
 - Subscriptions apply to every repository Pull Cue can see, in every organization it is installed on. Per-repository filters could come later.
 
@@ -139,55 +138,53 @@ Failed checks and workflow runs link to their GitHub pages.
 
 ### Rules
 
-Channel notifications come from one list of rules for the whole deployment. Rules belong to the deployment, not to a user.
+Channel notifications come from one list of rules for the whole deployment. Rules belong to the deployment, not to a user. Each rule posts to one channel.
 
-| Field | Meaning |
-|---|---|
-| `repositories` | One or more repositories, each written `org/repo`. The rule only matches PRs in these. Required. |
-| `team` | A GitHub team, written `org/team-slug`. The rule matches PRs where this team is requested as a reviewer. Optional. |
-| `require_labels` | Labels that must all be on the PR. Optional. |
-| `exclude_labels` | If any of these labels is on the PR, the rule does not match. Optional. |
-| `channel` | The Slack channel to post in. Defaults to the channel the rule is added from. |
-| `notify_on_approval` | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
-| `notify_on_merge` | What to do when the PR is merged. |
-| `notify_on_close` | What to do when the PR is closed without merging. |
+| Field | In the form | Meaning |
+|---|---|---|
+| `repositories` | Repositories | One or more repositories, each written `org/repo`, separated by commas. The rule only matches PRs in these. Required. |
+| `team` | Team | A GitHub team, written `org/team-slug`. The rule matches PRs where this team is requested as a reviewer. Optional. |
+| `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
+| `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
+| `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
+| `notify_on_merge` | When merged | What to do when the PR is merged. |
+| `notify_on_close` | When closed | What to do when the PR is closed without merging. |
+| `channel` | Not in the form | The Slack channel to post in. It is the channel the rule was added from. |
 
 A rule with no `team` and no labels matches every PR in its repositories. The three `notify_on_*` fields default to `none`.
 
 Pull Cue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by name.
 
-Example: a payments team sends frontend PRs to one channel and everything else to another. Each command is run in the channel it should post to.
+Example: a payments team sends frontend PRs to one channel and everything else to another. Each rule is added from the channel it should post to.
 
-In `#payments-frontend`:
-
-```
-/pullcue rule add repositories=acme/api,acme/web team=acme/payments require_labels=frontend notify_on_approval=thread notify_on_merge=thread_channel
-```
-
-In `#payments-reviews`:
-
-```
-/pullcue rule add repositories=acme/api,acme/web team=acme/payments exclude_labels=frontend notify_on_approval=emoji notify_on_merge=emoji notify_on_close=thread
-```
+| In the form | Added from `#payments-frontend` | Added from `#payments-reviews` |
+|---|---|---|
+| Repositories | `acme/api, acme/web` | `acme/api, acme/web` |
+| Team | `acme/payments` | `acme/payments` |
+| Must have labels | `frontend` | |
+| Skip if labelled | | `frontend` |
+| When approved | Reply in thread | Add a reaction |
+| When merged | Reply in thread, also in channel | Add a reaction |
+| When closed | Do nothing | Reply in thread |
 
 ### Editing rules
 
-Users edit rules in Slack with `/pullcue` commands. There is no rules file.
+Users edit a channel's rules from that channel. They run a command there, and Pull Cue opens a form that only they see. There is no rules file, and no command takes a rule's fields as text.
 
 | Command | What it does |
 |---|---|
-| `/pullcue rules` | Lists the rules that post to the channel it is run in |
-| `/pullcue rules all` | Lists every rule |
-| `/pullcue rule add <fields>` | Adds a rule that posts to the channel it is run in |
-| `/pullcue rule change <number> <fields>` | Changes the given fields of a rule |
-| `/pullcue rule delete <number>` | Deletes a rule |
+| `/pullcue list` | Opens the list of rules that post to this channel. Each rule has an Edit and a Delete button, and the list has an Add button |
+| `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **Fields.** Each field is written `name=value`, with the names from the table above. Lists are separated by commas. A value containing a space is quoted, as in `require_labels="good first issue"`.
-- **Numbers.** Every rule has a short number. Lists show it, and `change` and `delete` take it.
-- **Channel.** A rule posts to the channel where `rule add` is run. Adding `channel=#name` posts to a different channel instead. A rule holds the channel itself, not its name, so it never needs to say which workspace the channel is in. See [Slack Enterprise Grid](#slack-enterprise-grid).
-- **Replies.** Only the user who ran the command sees the reply. It shows the rule as saved, or says why it was refused.
+- **The form.** It has the fields from the table above. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in.
+- **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
+- **After saving.** Pull Cue shows the channel's list with the change in it.
+- **Deleting.** Delete asks the user to confirm first.
+- **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
+- **Invite the bot first.** The commands only work in a channel that Pull Cue's bot has been invited to. A user invites the bot and then runs the command.
+- **Direct messages.** In a direct message, both commands tell the user to run them in a channel.
 
-Commands are the first way to edit rules, and they get unwieldy for a rule with many fields. An easier way is listed in [Ideas for later](#ideas-for-later).
+Typing repositories and labels is the first version. Choosing them from lists is in [Ideas for later](#ideas-for-later).
 
 ### Who can manage rules
 
@@ -199,7 +196,8 @@ That is the only condition. The user does not need to have created the rule, to 
 
 The condition exists because of private repositories. A channel post shows a PR's title, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. The person who decides where a repository's PRs are posted must therefore be someone entitled to see them. This is the concern described in [design.md](design.md#visibility-of-repository-data-in-slack).
 
-- A user who has not linked their GitHub account cannot manage rules, because Pull Cue cannot tell what they can read.
+- A user who has not linked their GitHub account cannot manage rules, because Pull Cue cannot tell what they can read. They can open a channel's list. Add, Edit and Delete tell them to link first.
+- Anyone who can run the command in a channel can see that channel's list. The channel already sees the PRs those rules post.
 - Access is checked when the rule is saved. A rule stays in place if the person who saved it later loses access or leaves.
 
 ### Saving a rule
@@ -209,7 +207,7 @@ When a rule is saved, Pull Cue checks that:
 - The user can read every repository the rule names, as above.
 - Every repository is one Pull Cue is installed on.
 - The team, if there is one, exists and is in the same organization as the rule's repositories. Repositories owned by a personal account cannot have a team.
-- The channel exists and the bot is a member.
+- The bot is a member of the channel.
 
 ### Matching
 
@@ -242,13 +240,13 @@ Each rule sets a mode for three events:
 
 The modes are:
 
-| Mode | What Pull Cue does |
-|---|---|
-| `none` | Nothing |
-| `message` | Posts a new message in the channel. It names and links the PR, since it is not attached to the original. |
-| `thread` | Replies in the original message's thread |
-| `thread_channel` | Replies in the thread and also sends the reply to the channel, as Slack's "Also send to channel" does |
-| `emoji` | Adds one or more reactions to the original message |
+| Mode | In the form | What Pull Cue does |
+|---|---|---|
+| `none` | Do nothing | Nothing |
+| `message` | Post a new message | Posts a new message in the channel. It names and links the PR, since it is not attached to the original. |
+| `thread` | Reply in thread | Replies in the original message's thread |
+| `thread_channel` | Reply in thread, also in channel | Replies in the thread and also sends the reply to the channel, as Slack's "Also send to channel" does |
+| `emoji` | Add a reaction | Adds one or more reactions to the original message |
 
 Default reactions, proposed:
 
@@ -275,7 +273,7 @@ When Pull Cue starts, it finds out from GitHub what it missed and sends the noti
 - **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while Pull Cue was stopped, the author gets one DM, not two.
 - **A notification that no longer applies is not sent.** A PR that was opened and merged while Pull Cue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
 - **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if Pull Cue was stopped for longer.
-- **Slack commands are not replayed.** A `/pullcue` command run while Pull Cue is stopped fails, and the user runs it again.
+- **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while Pull Cue is stopped fails, and the user does it again.
 
 ## Small and large installations
 
@@ -298,7 +296,7 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **Personal notifications follow the author.** A user's subscriptions apply to their PRs in every organization Pull Cue is installed on.
 - **A rule's team ties it to one organization.** A team can only be requested on its own organization's repositories, so a rule with a team names repositories from that organization. A rule without a team can name repositories from several.
 - **Access is checked per repository.** The condition for managing a rule needs no special handling across organizations.
-- **One list of rules.** All organizations share it. The list can be shown filtered by organization or repository.
+- **One list of rules.** All organizations share it.
 
 ### Slack Enterprise Grid
 
@@ -307,7 +305,7 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **One DM conversation.** On Grid, direct messages belong to the organization, not to a workspace. A user has one conversation with Pull Cue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
 - **Where Pull Cue is available.** `/pullcue` and the App Home tab work in every workspace the app has been added to, and show the same settings in each.
 - **People Pull Cue cannot reach.** Someone who is only in workspaces the app has not been added to cannot use Pull Cue. Pull Cue treats a DM it cannot deliver to them as it treats an author who has not linked.
-- **Channels are identified, not named.** A channel belongs to a workspace, and two workspaces can each have a `#reviews` channel. Slack gives every channel an ID that is unique across the organization, and that is what a rule holds. A rule posts to the channel its command was run in, or to one the user names in that command, which Slack resolves within the workspace they are in. They never type a workspace. Pull Cue shows the workspace alongside the name wherever a rule is displayed.
+- **Channels are identified, not named.** A channel belongs to a workspace, and two workspaces can each have a `#reviews` channel. Slack gives every channel an ID that is unique across the organization, and that is what a rule holds. A rule posts to the channel its command was run in, so a user never types a channel or a workspace.
 - **Where a rule can post.** The channel must be in a workspace the app has been added to. A channel shared between workspaces works as one channel.
 - **One list of rules.** All workspaces share it.
 - **Reactions.** A custom emoji used as a reaction must exist in every workspace where a rule posts. An emoji added for the whole Grid organization is the simple way to ensure that.
@@ -323,7 +321,8 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **Reminders** for PRs that have waited a long time for review, in DMs or in rule channels.
 - **Live original message.** Edit the channel post in place to show current review and check state.
 - **Repository filters** for subscriptions.
-- **Editing rules by conversation.** A small chatbot in Slack that turns a plain request, such as "send payments PRs labelled frontend to this channel", into the same operations as the commands. It would use Claude through the Messages API, with a Haiku model and a fixed set of tools, and an API key that the customer supplies. With no key the feature is off, so nothing else depends on it.
+- **Pickers in the rule form.** Choosing repositories, the team and labels from lists instead of typing them.
+- **Editing rules by conversation.** A small chatbot in Slack that turns a plain request, such as "send payments PRs labelled frontend to this channel", into the same operations as the form. It would use Claude through the Messages API, with a Haiku model and a fixed set of tools, and an API key that the customer supplies. With no key the feature is off, so nothing else depends on it.
 - **Suggested links.** For organizations with SAML single sign-on, Pull Cue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
 
 ## Open questions
@@ -337,6 +336,6 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **Undoing reactions.** Should Pull Cue remove the approval reaction when approval is lost, or the close reaction when a PR is reopened?
 - **Existing PRs.** When a rule is added, should Pull Cue post the open PRs that already match it, or only PRs that match from then on?
 - **More than one mode.** Should a setting accept a list, such as `[thread, emoji]`?
-- **Who can see the list of rules.** `/pullcue rules all` shows every rule, including the names of repositories the user cannot read. Should the list leave those rules out?
+- **A list of every rule.** `/pullcue list` shows one channel's rules. Nothing shows every rule in the deployment, for example to find all the channels a repository's PRs are posted to. If that is added, should it leave out rules for repositories the user cannot read?
 - **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organization, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.
 - **Mentions across workspaces.** On Grid, a channel post may mention a linked author who is not in the channel's workspace. Whether that mention reaches them is not checked.

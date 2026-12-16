@@ -219,7 +219,7 @@ See [features.md](features.md#who-can-manage-rules).
 - The customer creates the Slack App from a manifest that the setup wizard generates, and a Slack admin installs it once. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to Pull Cue.
 - Expected bot scopes are `commands`, `chat:write`, `reactions:write` and `users:read`.
-- User-facing surfaces are a slash command (`/pullcue`) and the App Home tab.
+- User-facing surfaces are a slash command (`/pullcue`), the forms it opens for channel rules, and the App Home tab for a user's own settings.
 - The app's name in Slack is PullCue, and its command is `/pullcue`.
 - None of this needs a paid Slack plan. On the free plan Pull Cue counts as one of the 10 apps a workspace may install.
 
@@ -252,10 +252,11 @@ Slack does three things for Pull Cue:
 | Role | What it covers | On Slack |
 |---|---|---|
 | Delivery | Sending DMs and channel posts, and the follow-ups to them | The bot's messages, thread replies and reactions |
-| Configuration | Where users link their accounts, choose their notifications and edit channel rules | The `/pullcue` command and the App Home tab |
-| Identity | Saying who a user is, so that a link can be proven | Slack tells Pull Cue who ran a command |
+| Configuration | Where users link their accounts, choose their notifications and edit channel rules | The `/pullcue` command, the rule forms and the App Home tab |
+| Identity | Saying who a user is, so that a link can be proven | Slack tells Pull Cue who ran a command or submitted a form |
 
-- **Slack sits behind an interface.** The features ask for these three things without knowing that Slack provides them. Only the code that talks to Slack, the setup wizard and the configuration know. See [layout.md](layout.md#the-chat-platform).
+- **Delivery sits behind an interface.** The code that decides and sends notifications does not know that Slack delivers them. See [layout.md](layout.md#the-chat-platform).
+- **Configuration is built for each platform.** The command, the forms and the App Home tab are written for Slack. They sit on top of operations that are not: link an account, change a subscription, add or change a rule. Another platform would get its own screens over the same operations.
 - **One platform per deployment.** An alternative would take Slack's place in a deployment. It would not run beside it.
 - **Each platform brings its own setup.** That means its own app registration, install steps, credentials and connectivity needs. The [Slack App](#slack-app) section above is Slack's.
 - **Features may differ between platforms.** Some of what Pull Cue does in Slack, such as a reaction on a message or a thread reply that is also sent to the channel, may have no equivalent elsewhere.
