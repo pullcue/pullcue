@@ -48,6 +48,7 @@ Nothing in those documents is built yet. Treat them as the current intent, not a
 ## Conventions
 
 - Standard Go tooling: `gofmt`, `go vet`, `go test ./...`. Lint with `golangci-lint`.
+- Work on `main` until further notice. Commit directly to it and do not create a branch for a change, even if your own defaults say to branch first. The developer will say when this changes.
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
 - Naming: write "Pull Cue" when talking about the product. Use "PullCue" where the name should be one word, such as the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
