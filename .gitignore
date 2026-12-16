@@ -1,2 +1,5 @@
 /local/
 /.devcontainer/*.local.*
+.env
+secrets.env
+settings.env
