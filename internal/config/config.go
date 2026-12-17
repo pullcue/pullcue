@@ -1,0 +1,409 @@
+// Package config loads Pull Cue's configuration from the process environment
+// and from settings.env and secrets.env in the config directory.
+package config
+
+import (
+	"crypto/rsa"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// The variables Pull Cue reads.
+const (
+	VarBaseURL            = "PULLCUE_BASE_URL"
+	VarGitHubHost         = "PULLCUE_GITHUB_HOST"
+	VarGitHubOwner        = "PULLCUE_GITHUB_OWNER"
+	VarStoreURL           = "PULLCUE_STORE_URL"
+	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
+	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
+	VarTLSKeyFile         = "PULLCUE_TLS_KEY_FILE"
+	VarSetupToken         = "PULLCUE_SETUP_TOKEN"
+	VarGitHubAppID        = "PULLCUE_GITHUB_APP_ID"
+	VarGitHubClientID     = "PULLCUE_GITHUB_CLIENT_ID"
+	VarGitHubClientSecret = "PULLCUE_GITHUB_CLIENT_SECRET"
+	VarGitHubPrivateKey   = "PULLCUE_GITHUB_PRIVATE_KEY"
+	VarGitHubWebhookSec   = "PULLCUE_GITHUB_WEBHOOK_SECRET"
+	VarSlackBotToken      = "PULLCUE_SLACK_BOT_TOKEN"
+	VarSlackAppToken      = "PULLCUE_SLACK_APP_TOKEN"
+	VarReactionsApproved  = "PULLCUE_REACTIONS_APPROVED"
+	VarReactionsMerged    = "PULLCUE_REACTIONS_MERGED"
+	VarReactionsClosed    = "PULLCUE_REACTIONS_CLOSED"
+)
+
+// The two files read from the config directory.
+const (
+	SettingsFile = "settings.env"
+	SecretsFile  = "secrets.env"
+)
+
+// fileSuffix names the variant of a secret variable that holds a path to a
+// file containing the value.
+const fileSuffix = "_FILE"
+
+const (
+	defaultListenAddr = ":8080"
+	defaultGitHubAPI  = "https://api.github.com"
+	defaultGitHubGQL  = "https://api.github.com/graphql"
+	defaultGitHubWeb  = "https://github.com"
+)
+
+// credentialVars are the variables that the setup wizard produces. Without
+// all of them Pull Cue cannot run normally.
+var credentialVars = []string{
+	VarGitHubAppID,
+	VarGitHubClientID,
+	VarGitHubClientSecret,
+	VarGitHubPrivateKey,
+	VarGitHubWebhookSec,
+	VarSlackBotToken,
+	VarSlackAppToken,
+}
+
+// Config is every resolved setting.
+type Config struct {
+	// BaseURL is the address Pull Cue is served at, with no trailing slash.
+	BaseURL string
+	// ListenAddr is the address and port to listen on.
+	ListenAddr string
+	// TLS is the certificate and key to serve HTTPS with. Unset means plain
+	// HTTP.
+	TLS Secret[*tls.Certificate]
+	// StoreURL names the storage backend. Empty means the default file.
+	StoreURL string
+	// SetupToken gates the setup wizard.
+	SetupToken Secret[string]
+	GitHub     GitHub
+	Slack      Slack
+	Reactions  Reactions
+}
+
+// GitHub holds the GitHub host's URLs and the GitHub App's credentials.
+type GitHub struct {
+	// Owner is the organization or personal account that owns the app.
+	Owner string
+	// APIURL is the REST API's root, GraphQLURL the GraphQL endpoint, and
+	// WebURL the site users visit. None has a trailing slash.
+	APIURL     string
+	GraphQLURL string
+	WebURL     string
+
+	AppID         int64
+	ClientID      string
+	ClientSecret  Secret[string]
+	PrivateKey    Secret[*rsa.PrivateKey]
+	WebhookSecret Secret[string]
+}
+
+// Slack holds the Slack App's tokens.
+type Slack struct {
+	BotToken Secret[string]
+	AppToken Secret[string]
+}
+
+// Reactions are the emoji names, without colons, added to a channel post for
+// each follow-up in the reaction mode.
+type Reactions struct {
+	Approved []string
+	Merged   []string
+	Closed   []string
+}
+
+// WebhookURL is where GitHub sends webhooks.
+func (c Config) WebhookURL() string { return c.BaseURL + "/github/webhook" }
+
+// CallbackURL is where GitHub sends a user back after authorizing.
+func (c Config) CallbackURL() string { return c.BaseURL + "/github/callback" }
+
+// MissingCredentials returns the names of the credential variables that are
+// not set.
+func (c Config) MissingCredentials() []string {
+	set := map[string]bool{
+		VarGitHubAppID:        c.GitHub.AppID != 0,
+		VarGitHubClientID:     c.GitHub.ClientID != "",
+		VarGitHubClientSecret: c.GitHub.ClientSecret.IsSet(),
+		VarGitHubPrivateKey:   c.GitHub.PrivateKey.IsSet(),
+		VarGitHubWebhookSec:   c.GitHub.WebhookSecret.IsSet(),
+		VarSlackBotToken:      c.Slack.BotToken.IsSet(),
+		VarSlackAppToken:      c.Slack.AppToken.IsSet(),
+	}
+	var missing []string
+	for _, name := range credentialVars {
+		if !set[name] {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// HasCredentials reports whether every credential is set.
+func (c Config) HasCredentials() bool { return len(c.MissingCredentials()) == 0 }
+
+// Missing returns the names of every variable Pull Cue needs to run normally
+// that is not set: the base URL and the credentials.
+func (c Config) Missing() []string {
+	var missing []string
+	if c.BaseURL == "" {
+		missing = append(missing, VarBaseURL)
+	}
+	return append(missing, c.MissingCredentials()...)
+}
+
+// Load reads the configuration. Each variable is taken from the process
+// environment (given as environ, in os.Environ's form), then secrets.env,
+// then settings.env, both in dir. A variable with an empty value counts as
+// unset, and variables Pull Cue does not know are ignored. A secret's _FILE
+// variant, and the TLS files, are paths relative to dir.
+//
+// Load checks every value that is set. It does not require any: use Missing
+// for that. The warnings are for the operator to read.
+func Load(dir string, environ []string) (Config, []string, error) {
+	var warnings []string
+
+	settings, err := readEnvFile(dir, SettingsFile)
+	if err != nil {
+		return Config{}, nil, err
+	}
+	secrets, err := readEnvFile(dir, SecretsFile)
+	if err != nil {
+		return Config{}, nil, err
+	}
+	if w, err := checkSecretsMode(dir); err != nil {
+		return Config{}, nil, err
+	} else if w != "" {
+		warnings = append(warnings, w)
+	}
+
+	env := make(map[string]string)
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+
+	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}}
+	cfg := l.load()
+	if len(l.errs) > 0 {
+		return Config{}, nil, errors.Join(l.errs...)
+	}
+	return cfg, warnings, nil
+}
+
+// loader resolves variables from its sources in order and collects every
+// problem it finds, so that one run reports them all.
+type loader struct {
+	dir     string
+	sources []map[string]string
+	errs    []error
+}
+
+func (l *loader) fail(format string, args ...any) {
+	l.errs = append(l.errs, fmt.Errorf(format, args...))
+}
+
+// get returns the value of name from the first source that sets it to
+// something other than the empty string.
+func (l *loader) get(name string) string {
+	for _, src := range l.sources {
+		if v := src[name]; v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// secret returns a secret's value from the variable itself or from the file
+// its _FILE variant names. Setting both is an error.
+func (l *loader) secret(name string) (string, bool) {
+	value := l.get(name)
+	path := l.get(name + fileSuffix)
+	switch {
+	case value != "" && path != "":
+		l.fail("%s and %s%s are both set: set one of them", name, name, fileSuffix)
+		return "", false
+	case path != "":
+		data, err := os.ReadFile(l.path(path))
+		if err != nil {
+			l.fail("%s%s: %w", name, fileSuffix, err)
+			return "", false
+		}
+		s := string(data)
+		if t, ok := strings.CutSuffix(s, "\n"); ok {
+			s = strings.TrimSuffix(t, "\r")
+		}
+		if s == "" {
+			return "", false
+		}
+		return s, true
+	default:
+		return value, value != ""
+	}
+}
+
+func (l *loader) secretString(name string) Secret[string] {
+	if v, ok := l.secret(name); ok {
+		return NewSecret(v)
+	}
+	return Secret[string]{}
+}
+
+// path makes p relative to the config directory unless it is absolute.
+func (l *loader) path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(l.dir, p)
+}
+
+func (l *loader) load() Config {
+	cfg := Config{
+		BaseURL:    l.baseURL(),
+		ListenAddr: l.get(VarListenAddr),
+		TLS:        l.tls(),
+		StoreURL:   l.get(VarStoreURL),
+		SetupToken: l.secretString(VarSetupToken),
+		Slack: Slack{
+			BotToken: l.secretString(VarSlackBotToken),
+			AppToken: l.secretString(VarSlackAppToken),
+		},
+		Reactions: Reactions{
+			Approved: l.reactions(VarReactionsApproved, "white_check_mark"),
+			Merged:   l.reactions(VarReactionsMerged, "tada"),
+			Closed:   l.reactions(VarReactionsClosed, "x"),
+		},
+	}
+	if cfg.ListenAddr == "" {
+		cfg.ListenAddr = defaultListenAddr
+	}
+
+	gh := GitHub{
+		Owner:         l.get(VarGitHubOwner),
+		ClientID:      l.get(VarGitHubClientID),
+		ClientSecret:  l.secretString(VarGitHubClientSecret),
+		WebhookSecret: l.secretString(VarGitHubWebhookSec),
+	}
+	gh.APIURL, gh.GraphQLURL, gh.WebURL = l.githubURLs()
+	if v := l.get(VarGitHubAppID); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			l.fail("%s must be a positive whole number", VarGitHubAppID)
+		}
+		gh.AppID = id
+	}
+	if v, ok := l.secret(VarGitHubPrivateKey); ok {
+		key, err := ParsePrivateKey(v)
+		if err != nil {
+			l.fail("%s: %w", VarGitHubPrivateKey, err)
+		} else {
+			gh.PrivateKey = NewSecret(key)
+		}
+	}
+	cfg.GitHub = gh
+	return cfg
+}
+
+func (l *loader) baseURL() string {
+	v := l.get(VarBaseURL)
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		l.fail("%s must be an http or https URL with a host and no query", VarBaseURL)
+		return ""
+	}
+	return strings.TrimRight(v, "/")
+}
+
+func (l *loader) githubURLs() (api, graphql, web string) {
+	host := l.get(VarGitHubHost)
+	if host == "" {
+		return defaultGitHubAPI, defaultGitHubGQL, defaultGitHubWeb
+	}
+	if strings.ContainsAny(host, "/ ") {
+		l.fail("%s must be a host name, such as github.example.com, with no scheme or path", VarGitHubHost)
+		return "", "", ""
+	}
+	web = "https://" + host
+	return web + "/api/v3", web + "/api/graphql", web
+}
+
+func (l *loader) tls() Secret[*tls.Certificate] {
+	certFile := l.get(VarTLSCertFile)
+	keyFile := l.get(VarTLSKeyFile)
+	switch {
+	case certFile == "" && keyFile == "":
+		return Secret[*tls.Certificate]{}
+	case certFile == "" || keyFile == "":
+		l.fail("%s and %s must be set together", VarTLSCertFile, VarTLSKeyFile)
+		return Secret[*tls.Certificate]{}
+	}
+	cert, err := tls.LoadX509KeyPair(l.path(certFile), l.path(keyFile))
+	if err != nil {
+		l.fail("%s and %s: %w", VarTLSCertFile, VarTLSKeyFile, err)
+		return Secret[*tls.Certificate]{}
+	}
+	return NewSecret(&cert)
+}
+
+// reactions reads a comma-separated list of emoji names.
+func (l *loader) reactions(name, def string) []string {
+	v := l.get(name)
+	if v == "" {
+		return []string{def}
+	}
+	var names []string
+	for part := range strings.SplitSeq(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if strings.ContainsAny(part, ": \t") {
+			l.fail("%s must be emoji names separated by commas, without colons", name)
+			return nil
+		}
+		names = append(names, part)
+	}
+	if len(names) == 0 {
+		return []string{def}
+	}
+	return names
+}
+
+// readEnvFile reads and parses one of the two files. A file that does not
+// exist gives no variables.
+func readEnvFile(dir, name string) (map[string]string, error) {
+	path := filepath.Join(dir, name)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parseEnvFile(path, data)
+}
+
+// checkSecretsMode returns a warning if secrets.env can be read by anyone but
+// its owner.
+func checkSecretsMode(dir string) (string, error) {
+	path := filepath.Join(dir, SecretsFile)
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o044 != 0 {
+		return fmt.Sprintf("%s can be read by users other than its owner: run chmod 600 %s", path, path), nil
+	}
+	return "", nil
+}

@@ -289,9 +289,12 @@ Pull Cue looks in its config directory for two files and loads them if they exis
 | `secrets.env` | Secrets | Readable only by the user that runs Pull Cue, kept out of version control |
 
 - The config directory is set with `--config-dir`. It defaults to the working directory, and packages use `/etc/pullcue`.
-- Variables in the process environment take precedence over the files. On Kubernetes there are usually no files and everything comes from the environment.
+- Variables in the process environment take precedence over the files, and `secrets.env` takes precedence over `settings.env`. On Kubernetes there are usually no files and everything comes from the environment.
 - Pull Cue does not care which file a variable is in. The split exists so that the two files can be handled differently.
 - Each line is `KEY=value`. Lines starting with `#` are comments. There is no quoting, no `export` and no variable expansion. That subset is also accepted by systemd's `EnvironmentFile`, by `docker run --env-file` and by `kubectl create --from-env-file`, so the same files work with all of them.
+- The value is everything after the first `=`, as written. A Windows line ending is removed. A line with no `=` is an error that names the file and the line number, but not the line, which may hold a secret.
+- A variable set to an empty value counts as unset. Variables Pull Cue does not know are ignored.
+- Relative paths in the `_FILE` variants and the two TLS variables are relative to the config directory. The store file is relative to the working directory.
 - Pull Cue warns at startup if `secrets.env` is readable by other users.
 - The files are read once at startup. A change needs a restart.
 
@@ -300,8 +303,8 @@ Pull Cue looks in its config directory for two files and loads them if they exis
 Customers use different secret managers. Doppler, External Secrets and plain Kubernetes Secrets usually deliver environment variables, while Vault users often prefer mounted files. Pull Cue accepts both:
 
 - One variable per secret, from the environment or from `secrets.env`.
-- A `_FILE` variant of each, which reads the value from a file instead. On a standalone host this lets the GitHub private key stay as the `.pem` file GitHub issued.
-- A forgiving private key parser. The key is multi-line and newlines often get mangled in secret pipelines, so Pull Cue accepts a raw PEM, a PEM with literal `\n` escapes, and a base64-encoded PEM. The wizard emits the base64 form, because an env file holds one line per value.
+- A `_FILE` variant of each, which reads the value from a file instead. On a standalone host this lets the GitHub private key stay as the `.pem` file GitHub issued. One trailing newline is removed from the file's content. Setting both a variable and its `_FILE` variant is an error.
+- A forgiving private key parser. The key is multi-line and newlines often get mangled in secret pipelines, so Pull Cue accepts a raw PEM, a PEM with literal `\n` escapes, and a base64-encoded PEM, each in PKCS#1 or PKCS#8 form. The wizard emits the base64 form, because an env file holds one line per value.
 
 ### Variables
 
@@ -324,6 +327,9 @@ The Secret column says which file the wizard puts a variable in. Proposed variab
 | `PULLCUE_GITHUB_WEBHOOK_SECRET` | Yes | Verifies webhook signatures |
 | `PULLCUE_SLACK_BOT_TOKEN` | Yes | Slack bot token (`xoxb-`) |
 | `PULLCUE_SLACK_APP_TOKEN` | Yes | Slack app-level token for Socket Mode (`xapp-`) |
+| `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel rule's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
+| `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
+| `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
 
 ## Open questions
 

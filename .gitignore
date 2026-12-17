@@ -3,3 +3,5 @@
 .env
 secrets.env
 settings.env
+/pullcue.db
+/pullcue

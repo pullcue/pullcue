@@ -256,7 +256,7 @@ Default reactions, proposed:
 | Merge | `tada` |
 | Close | `x` |
 
-The reactions are a deployment-wide setting, so a customer can use their own custom emoji, such as a `merged` icon. Each event can have several. Per-rule reactions could come later.
+The reactions are a deployment-wide setting, so a customer can use their own custom emoji, such as a `merged` icon. Each event can have several. The settings are the `PULLCUE_REACTIONS_` variables in [design.md](design.md#variables). Per-rule reactions could come later.
 
 Approval fires on the change of state, as for personal notifications. If approvals are dismissed and the PR is approved again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
 
