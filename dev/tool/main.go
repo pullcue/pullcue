@@ -17,8 +17,10 @@
 //
 // The delivery commands and slack-manifest do not open the store, so they can
 // run beside PullCue. The others open the store, so PullCue must be stopped.
-// setup-run is PullCue itself, so it needs port 8080, and with both halves
-// it opens the store.
+// setup-run is PullCue itself, so it needs port 8080. With both halves it
+// runs normally with the development apps and opens their store, pullcue.db
+// in the working directory, as the development PullCue does, so that must be
+// stopped.
 package main
 
 import (
