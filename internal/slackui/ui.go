@@ -1,0 +1,158 @@
+// Package slackui is Slack's own screens: the /pullcue command, and later the
+// rule forms and the App Home tab. It turns what arrives on the socket into
+// calls to the services, and their answers into what Slack shows.
+package slackui
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/slackapp"
+)
+
+// UI is the handler for slackapp.Socket.
+type UI struct {
+	linker *linking.Linker
+	db     *records.DB
+	log    *slog.Logger
+	// command is the slash command, as the replies name it.
+	command string
+}
+
+// Deps is what a UI is built from.
+type Deps struct {
+	Linker  *linking.Linker
+	Records *records.DB
+	Log     *slog.Logger
+}
+
+// New returns a UI.
+func New(d Deps) *UI {
+	return &UI{linker: d.Linker, db: d.Records, log: d.Log, command: slackapp.CurrentSpec().Command}
+}
+
+var _ slackapp.Handler = (*UI)(nil)
+
+// Command routes a slash command by the first word of its text, ignoring
+// case and anything after it. The text itself is never logged.
+func (u *UI) Command(ctx context.Context, c slackapp.Command) chat.Message {
+	word := ""
+	if f := strings.Fields(c.Text); len(f) > 0 {
+		word = strings.ToLower(f[0])
+	}
+	switch word {
+	case "connect":
+		return u.connect(ctx, c.User)
+	case "disconnect":
+		return u.disconnect(ctx, c.User)
+	case "list", "add":
+		return text("Not built yet.")
+	}
+	return u.help()
+}
+
+// help lists the command's four words.
+func (u *UI) help() chat.Message {
+	return chat.NewMessage(
+		chat.Line{chat.Text("Pull Cue tells you in Slack when a pull request needs your attention. Commands:")},
+		chat.Line{chat.Text(u.command + " connect: link your GitHub account")},
+		chat.Line{chat.Text(u.command + " disconnect: remove your links to GitHub")},
+		chat.Line{chat.Text(u.command + " list: show the rules that post to this channel")},
+		chat.Line{chat.Text(u.command + " add: add a rule that posts to this channel")},
+	)
+}
+
+// connect replies with a link that starts linking. If the user already has
+// links, it names them first.
+func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
+	links, err := u.db.LinksFor(ctx, user)
+	if err != nil {
+		u.log.Error("could not read a chat user's links", "chat_user", user.ID, "err", err)
+		return failed()
+	}
+	link, err := u.linker.Begin(user)
+	if err != nil {
+		u.log.Error("could not start linking", "chat_user", user.ID, "err", err)
+		return failed()
+	}
+	expiry := fmt.Sprintf("It works once and expires in %d minutes.", int(linking.Expiry.Minutes()))
+	if len(links) == 0 {
+		return chat.NewMessage(
+			chat.Line{chat.Text("To link your GitHub account to Pull Cue, open this link and authorize on GitHub: "),
+				chat.Link(link, "Connect GitHub")},
+			chat.Line{chat.Text(expiry)},
+		)
+	}
+	logins := make([]string, len(links))
+	for i, l := range links {
+		logins[i] = l.GitHubLogin
+	}
+	return chat.NewMessage(
+		chat.Line{chat.Text("Your Slack account is already linked to GitHub " + named(logins) + ".")},
+		chat.Line{chat.Text("To link another GitHub account, open this link and authorize on GitHub as that account: "),
+			chat.Link(link, "Connect GitHub")},
+		chat.Line{chat.Text(expiry)},
+	)
+}
+
+// disconnect removes the user's links and names them.
+func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
+	logins, err := u.linker.Disconnect(ctx, user)
+	if len(logins) > 0 {
+		u.log.Info("links removed by the chat user", "chat_user", user.ID, "github_logins", logins)
+	}
+	if err != nil {
+		u.log.Error("could not remove a chat user's links", "chat_user", user.ID, "err", err)
+		return failed()
+	}
+	if len(logins) == 0 {
+		return text("Your Slack account is not linked to any GitHub account. Run " + u.command + " connect to link one.")
+	}
+	return text("Your Slack account is no longer linked to GitHub " + named(logins) +
+		". Run " + u.command + " connect to link again.")
+}
+
+// Submission closes the form. There are no forms yet.
+func (u *UI) Submission(context.Context, slackapp.Submission) slackapp.SubmissionReply {
+	return slackapp.SubmissionReply{}
+}
+
+// Action does nothing. There are no buttons yet.
+func (u *UI) Action(context.Context, slackapp.Action) {}
+
+// HomeOpened does nothing. There is no App Home tab yet.
+func (u *UI) HomeOpened(context.Context, slackapp.HomeOpened) {}
+
+// UserChanged removes the links of a user whose account was deactivated. Any
+// other change is ignored.
+func (u *UI) UserChanged(ctx context.Context, c slackapp.UserChange) {
+	if !c.Deactivated {
+		return
+	}
+	if err := u.linker.UserDeactivated(ctx, c.User); err != nil {
+		u.log.Error("could not remove a deactivated chat user's links", "chat_user", c.User.ID, "err", err)
+	}
+}
+
+// text is a message of one line of plain text.
+func text(s string) chat.Message { return chat.NewMessage(chat.Line{chat.Text(s)}) }
+
+// failed is the reply when something went wrong that trying again may fix.
+func failed() chat.Message { return text("Something went wrong. Try again in a minute.") }
+
+// named lists GitHub logins: @a, @a and @b, or @a, @b and @c.
+func named(logins []string) string {
+	at := make([]string, len(logins))
+	for i, l := range logins {
+		at[i] = "@" + l
+	}
+	if len(at) == 1 {
+		return at[0]
+	}
+	return strings.Join(at[:len(at)-1], ", ") + " and " + at[len(at)-1]
+}

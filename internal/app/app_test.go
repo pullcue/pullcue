@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
@@ -243,12 +244,15 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
 }
 
-func TestPlaceholderUIAnswersCommands(t *testing.T) {
-	msg := placeholderUI{}.Command(context.Background(), slackapp.Command{Name: "/pullcue", Text: "connect"})
-	if got := msg.PlainText(); got != "Pull Cue is running." {
-		t.Errorf("reply %q", got)
+func TestBuildWiresTheCommand(t *testing.T) {
+	a := testApp(t)
+	user := chat.User{Tenant: "T1", ID: "U1"}
+	msg := a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "connect"})
+	if got := msg.PlainText(); !strings.Contains(got, "Connect GitHub") {
+		t.Errorf("connect replied %q", got)
 	}
-	if r := (placeholderUI{}).Submission(context.Background(), slackapp.Submission{}); len(r.Errors) != 0 || r.View != nil {
-		t.Errorf("submission reply %+v, want one that closes the form", r)
+	msg = a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "disconnect"})
+	if got := msg.PlainText(); !strings.Contains(got, "not linked") {
+		t.Errorf("disconnect replied %q", got)
 	}
 }

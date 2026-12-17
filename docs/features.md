@@ -37,7 +37,7 @@ Pull Cue has to know which Slack user a GitHub user is. Each user makes that lin
 ### How a user links
 
 1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab.
-2. Pull Cue replies, visible only to them, with a link to GitHub. The link works once and expires after 10 minutes.
+2. Pull Cue replies, visible only to them, with a link to GitHub. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
 3. The user approves on GitHub.
 4. Pull Cue shows a confirmation page naming both identities, for example "Link GitHub @octocat to Slack user Jane Doe?".
 5. When the user confirms, Pull Cue stores the link and confirms with a Slack DM.
@@ -53,7 +53,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Unlinking
 
-- `/pullcue disconnect` removes a user's link.
+- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed.
 - Pull Cue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organization Pull Cue is installed on.
 
 ### Links supplied by the customer

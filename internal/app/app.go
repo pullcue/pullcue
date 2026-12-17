@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/slackui"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -35,6 +35,8 @@ type App struct {
 	Slack    *slackapp.Client
 	// Linker links GitHub accounts to chat users, and serves the callback.
 	Linker *linking.Linker
+	// UI handles Slack's commands, interactions and events.
+	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
 	// Handler serves every HTTP path.
@@ -75,8 +77,9 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker), log),
 		Slack:    slack,
 		Linker:   linker,
-		Socket:   slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", placeholderUI{}, log),
 	}
+	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Log: log})
+	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)
 	mux.HandleFunc("GET "+githubapp.CallbackPath, linker.Callback)
@@ -178,22 +181,6 @@ func (g installations) Repositories(ctx context.Context, installation int64) ([]
 func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {
 	return g.app.Client(installation).Permission(ctx, owner, name, login)
 }
-
-// placeholderUI answers every command with a line saying Pull Cue is
-// running, and does nothing else. The socket logs each request.
-type placeholderUI struct{}
-
-func (placeholderUI) Command(context.Context, slackapp.Command) chat.Message {
-	return chat.NewMessage(chat.Line{chat.Text("Pull Cue is running.")})
-}
-
-func (placeholderUI) Submission(context.Context, slackapp.Submission) slackapp.SubmissionReply {
-	return slackapp.SubmissionReply{}
-}
-
-func (placeholderUI) Action(context.Context, slackapp.Action)          {}
-func (placeholderUI) HomeOpened(context.Context, slackapp.HomeOpened)  {}
-func (placeholderUI) UserChanged(context.Context, slackapp.UserChange) {}
 
 // Run loads the configuration from configDir and environ and runs Pull Cue
 // until ctx is done or something fails.

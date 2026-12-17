@@ -158,7 +158,7 @@ Pull Cue opens one Socket Mode websocket with the app-level token and reconnects
 
 ### Slash commands
 
-There is one slash command, `/pullcue`. The first word of its text chooses the action:
+There is one slash command, `/pullcue`. The first word of its text chooses the action. Case does not matter, and any words after the first are ignored:
 
 | Text | Action |
 |---|---|
