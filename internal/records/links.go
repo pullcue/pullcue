@@ -1,0 +1,182 @@
+package records
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// LinkSource says how a link was made.
+type LinkSource string
+
+// The sources of a link.
+const (
+	// SourceSelf is a link its owner proved by authorizing with GitHub.
+	SourceSelf LinkSource = "self_oauth"
+	// SourceAdmin is a link supplied by whoever runs the deployment.
+	SourceAdmin LinkSource = "admin"
+	// SourceSSO is a link matched through single sign-on.
+	SourceSSO LinkSource = "sso"
+)
+
+// Link ties a GitHub account to a chat user. A GitHub account has at most one
+// link. A chat user can have several.
+type Link struct {
+	GitHubUserID GitHubUserID
+	// GitHubLogin is the login as last seen. The ID is what identifies the
+	// account.
+	GitHubLogin string
+	Chat        chat.User
+	Source      LinkSource
+	LinkedAt    time.Time
+}
+
+// linkDoc is a link as stored.
+type linkDoc struct {
+	GitHubUserID GitHubUserID `json:"github_user_id"`
+	GitHubLogin  string       `json:"github_login"`
+	ChatTenantID string       `json:"chat_tenant_id"`
+	ChatUserID   string       `json:"chat_user_id"`
+	Source       LinkSource   `json:"source"`
+	LinkedAt     time.Time    `json:"linked_at"`
+}
+
+func (l Link) doc() linkDoc {
+	return linkDoc{
+		GitHubUserID: l.GitHubUserID,
+		GitHubLogin:  l.GitHubLogin,
+		ChatTenantID: l.Chat.Tenant,
+		ChatUserID:   l.Chat.ID,
+		Source:       l.Source,
+		LinkedAt:     l.LinkedAt.UTC(),
+	}
+}
+
+func (d linkDoc) link() Link {
+	return Link{
+		GitHubUserID: d.GitHubUserID,
+		GitHubLogin:  d.GitHubLogin,
+		Chat:         chat.User{Tenant: d.ChatTenantID, ID: d.ChatUserID},
+		Source:       d.Source,
+		LinkedAt:     d.LinkedAt,
+	}
+}
+
+const (
+	linksPrefix        = "links/"
+	linkPointersPrefix = "links_by_chat/"
+	linkStatesPrefix   = "link_states/"
+)
+
+func linkKey(id GitHubUserID) string { return linksPrefix + id.String() }
+
+// linkPointerPrefix is the prefix of a chat user's link pointers. It ends in
+// a slash, so one user's prefix is never the start of another's.
+func linkPointerPrefix(u chat.User) string {
+	return linkPointersPrefix + segment(u.Tenant) + "/" + segment(u.ID) + "/"
+}
+
+func linkPointerKey(u chat.User, id GitHubUserID) string {
+	return linkPointerPrefix(u) + id.String()
+}
+
+func linkStateKey(id string) string { return linkStatesPrefix + segment(id) }
+
+// Link reads the link for a GitHub account. found is false if there is none.
+func (db *DB) Link(ctx context.Context, id GitHubUserID) (l Link, found bool, err error) {
+	var d linkDoc
+	found, err = db.get(ctx, linkKey(id), &d)
+	if err != nil || !found {
+		return Link{}, found, err
+	}
+	return d.link(), true, nil
+}
+
+// PutLink writes a link, replacing any link for the same GitHub account. The
+// chat user's pointer is written first. If the account was linked to another
+// chat user, that user's pointer is deleted last.
+func (db *DB) PutLink(ctx context.Context, l Link) error {
+	if l.GitHubUserID <= 0 {
+		return errors.New("a link needs a GitHub user ID")
+	}
+	if l.Chat.Tenant == "" || l.Chat.ID == "" {
+		return errors.New("a link needs a chat tenant and user")
+	}
+	old, found, err := db.Link(ctx, l.GitHubUserID)
+	if err != nil {
+		return err
+	}
+	if err := db.put(ctx, linkPointerKey(l.Chat, l.GitHubUserID), emptyValue); err != nil {
+		return err
+	}
+	if err := db.put(ctx, linkKey(l.GitHubUserID), l.doc()); err != nil {
+		return err
+	}
+	if found && old.Chat != l.Chat {
+		return db.s.Delete(ctx, linkPointerKey(old.Chat, l.GitHubUserID))
+	}
+	return nil
+}
+
+// DeleteLink removes a chat user's link to a GitHub account: the link if it
+// still belongs to that user, and then the user's pointer to it. Removing a
+// link that is not there succeeds.
+func (db *DB) DeleteLink(ctx context.Context, u chat.User, id GitHubUserID) error {
+	l, found, err := db.Link(ctx, id)
+	if err != nil {
+		return err
+	}
+	if found && l.Chat == u {
+		if err := db.s.Delete(ctx, linkKey(id)); err != nil {
+			return err
+		}
+	}
+	return db.s.Delete(ctx, linkPointerKey(u, id))
+}
+
+// LinksFor returns a chat user's links, in key order. A pointer whose link is
+// missing or belongs to another chat user is ignored.
+func (db *DB) LinksFor(ctx context.Context, u chat.User) ([]Link, error) {
+	prefix := linkPointerPrefix(u)
+	ptrs, err := db.s.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	var out []Link
+	for _, p := range ptrs {
+		n, err := strconv.ParseInt(strings.TrimPrefix(p.Key, prefix), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the link pointer %q names no GitHub user", p.Key)
+		}
+		l, found, err := db.Link(ctx, GitHubUserID(n))
+		if err != nil {
+			return nil, err
+		}
+		if found && l.Chat == u {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// ClaimLinkState records that a linking state has been used. It returns false
+// if the state was claimed already. The record may be removed after expires.
+func (db *DB) ClaimLinkState(ctx context.Context, id string, expires time.Time) (claimed bool, err error) {
+	if id == "" {
+		return false, errors.New("a linking state needs an ID")
+	}
+	_, err = db.s.Create(ctx, store.Record{Key: linkStateKey(id), Value: emptyValue, Expires: expires})
+	if errors.Is(err, store.ErrExists) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}

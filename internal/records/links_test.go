@@ -1,0 +1,271 @@
+package records
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+var (
+	alice   = chat.User{Tenant: "T1", ID: "U1"}
+	bob     = chat.User{Tenant: "T1", ID: "U2"}
+	linked  = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	testCtx = context.Background()
+)
+
+func newDB(t *testing.T) (*DB, *store.Memory) {
+	t.Helper()
+	m := store.NewMemory()
+	return New(m), m
+}
+
+func link(id GitHubUserID, login string, u chat.User) Link {
+	return Link{GitHubUserID: id, GitHubLogin: login, Chat: u, Source: SourceSelf, LinkedAt: linked}
+}
+
+func keys(t *testing.T, s store.Store, prefix string) []string {
+	t.Helper()
+	recs, err := s.List(testCtx, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, r := range recs {
+		out = append(out, r.Key)
+	}
+	return out
+}
+
+func logins(ls []Link) []string {
+	var out []string
+	for _, l := range ls {
+		out = append(out, l.GitHubLogin)
+	}
+	return out
+}
+
+func mustLinksFor(t *testing.T, db *DB, u chat.User) []Link {
+	t.Helper()
+	ls, err := db.LinksFor(testCtx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ls
+}
+
+func TestPutLinkWritesLinkAndPointer(t *testing.T) {
+	db, s := newDB(t)
+	want := link(42, "octocat", alice)
+	if err := db.PutLink(testCtx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := keys(t, s, ""); !slices.Equal(got, []string{"links/42", "links_by_chat/T1/U1/42"}) {
+		t.Errorf("keys = %v", got)
+	}
+	r, err := s.Get(testCtx, "links/42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(r.Value, &doc); err != nil {
+		t.Fatal(err)
+	}
+	wantDoc := map[string]any{
+		"github_user_id": 42.0, "github_login": "octocat", "chat_tenant_id": "T1",
+		"chat_user_id": "U1", "source": "self_oauth", "linked_at": "2026-12-17T10:00:00Z",
+	}
+	for k, v := range wantDoc {
+		if doc[k] != v {
+			t.Errorf("stored %s = %v, want %v", k, doc[k], v)
+		}
+	}
+
+	got, found, err := db.Link(testCtx, 42)
+	if err != nil || !found {
+		t.Fatalf("Link = %v, %v", found, err)
+	}
+	if got != want {
+		t.Errorf("Link = %+v, want %+v", got, want)
+	}
+	if ls := mustLinksFor(t, db, alice); len(ls) != 1 || ls[0] != want {
+		t.Errorf("LinksFor = %+v", ls)
+	}
+}
+
+func TestLinkMissing(t *testing.T) {
+	db, _ := newDB(t)
+	_, found, err := db.Link(testCtx, 7)
+	if err != nil || found {
+		t.Errorf("Link = %v, %v, want not found", found, err)
+	}
+	if ls := mustLinksFor(t, db, alice); len(ls) != 0 {
+		t.Errorf("LinksFor = %+v, want none", ls)
+	}
+}
+
+func TestPutLinkRefusesIncompleteLink(t *testing.T) {
+	db, s := newDB(t)
+	for _, l := range []Link{
+		link(0, "x", alice),
+		link(1, "x", chat.User{Tenant: "T1"}),
+		link(1, "x", chat.User{ID: "U1"}),
+	} {
+		if err := db.PutLink(testCtx, l); err == nil {
+			t.Errorf("PutLink(%+v) succeeded", l)
+		}
+	}
+	if got := keys(t, s, ""); len(got) != 0 {
+		t.Errorf("keys = %v, want none", got)
+	}
+}
+
+func TestTwoGitHubAccountsForOneUser(t *testing.T) {
+	db, _ := newDB(t)
+	for _, l := range []Link{link(42, "octocat", alice), link(7, "octo-work", alice)} {
+		if err := db.PutLink(testCtx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Key order: "7" sorts after "42".
+	if got := logins(mustLinksFor(t, db, alice)); !slices.Equal(got, []string{"octocat", "octo-work"}) {
+		t.Errorf("LinksFor = %v", got)
+	}
+}
+
+func TestLinkReplacedByAnotherChatUser(t *testing.T) {
+	db, s := newDB(t)
+	if err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+		t.Fatal(err)
+	}
+	if ls := mustLinksFor(t, db, alice); len(ls) != 0 {
+		t.Errorf("first user's links = %+v, want none", ls)
+	}
+	if got := logins(mustLinksFor(t, db, bob)); !slices.Equal(got, []string{"octocat"}) {
+		t.Errorf("second user's links = %v", got)
+	}
+	if got := keys(t, s, "links_by_chat/"); !slices.Equal(got, []string{"links_by_chat/T1/U2/42"}) {
+		t.Errorf("pointers = %v, want only the second user's", got)
+	}
+}
+
+func TestLinksForIgnoresStalePointers(t *testing.T) {
+	db, s := newDB(t)
+	// A pointer left behind with no link, as after a crash between the two
+	// writes.
+	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(alice, 5), Value: emptyValue}); err != nil {
+		t.Fatal(err)
+	}
+	// A pointer whose link now belongs to someone else, as after a crash
+	// before the old pointer was deleted.
+	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(alice, 42), Value: emptyValue}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutLink(testCtx, link(9, "mine", alice)); err != nil {
+		t.Fatal(err)
+	}
+	if got := logins(mustLinksFor(t, db, alice)); !slices.Equal(got, []string{"mine"}) {
+		t.Errorf("LinksFor = %v, want only the user's own link", got)
+	}
+}
+
+func TestLinksForDoesNotMixUsers(t *testing.T) {
+	db, _ := newDB(t)
+	u1 := chat.User{Tenant: "T1", ID: "U1"}
+	u10 := chat.User{Tenant: "T1", ID: "U10"}
+	other := chat.User{Tenant: "T10", ID: "U1"}
+	slash := chat.User{Tenant: "T1", ID: "U1/2"}
+	for i, u := range []chat.User{u1, u10, other, slash} {
+		if err := db.PutLink(testCtx, link(GitHubUserID(i+1), u.Tenant+":"+u.ID, u)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, u := range []chat.User{u1, u10, other, slash} {
+		got := logins(mustLinksFor(t, db, u))
+		if want := []string{u.Tenant + ":" + u.ID}; !slices.Equal(got, want) {
+			t.Errorf("LinksFor(%v) = %v, want %v", u, got, want)
+		}
+	}
+}
+
+func TestDeleteLink(t *testing.T) {
+	db, s := newDB(t)
+	for _, l := range []Link{link(42, "octocat", alice), link(7, "octo-work", alice)} {
+		if err := db.PutLink(testCtx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.DeleteLink(testCtx, alice, 42); err != nil {
+		t.Fatal(err)
+	}
+	if got := logins(mustLinksFor(t, db, alice)); !slices.Equal(got, []string{"octo-work"}) {
+		t.Errorf("LinksFor = %v", got)
+	}
+	if got := keys(t, s, ""); !slices.Equal(got, []string{"links/7", "links_by_chat/T1/U1/7"}) {
+		t.Errorf("keys = %v", got)
+	}
+	// Deleting again, or a link never made, succeeds.
+	if err := db.DeleteLink(testCtx, alice, 42); err != nil {
+		t.Error(err)
+	}
+	if err := db.DeleteLink(testCtx, bob, 99); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDeleteLinkLeavesAnotherUsersLink(t *testing.T) {
+	db, s := newDB(t)
+	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(alice, 42), Value: emptyValue}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteLink(testCtx, alice, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := db.Link(testCtx, 42); err != nil || !found {
+		t.Errorf("the other user's link: found %v, %v", found, err)
+	}
+	if got := keys(t, s, "links_by_chat/"); !slices.Equal(got, []string{"links_by_chat/T1/U2/42"}) {
+		t.Errorf("pointers = %v, want the stale one gone and the owner's kept", got)
+	}
+}
+
+func TestClaimLinkState(t *testing.T) {
+	db, s := newDB(t)
+	expires := linked.Add(10 * time.Minute)
+	claimed, err := db.ClaimLinkState(testCtx, "abc", expires)
+	if err != nil || !claimed {
+		t.Fatalf("first claim = %v, %v", claimed, err)
+	}
+	claimed, err = db.ClaimLinkState(testCtx, "abc", expires)
+	if err != nil || claimed {
+		t.Errorf("second claim = %v, %v, want false", claimed, err)
+	}
+	claimed, err = db.ClaimLinkState(testCtx, "abd", expires)
+	if err != nil || !claimed {
+		t.Errorf("another state = %v, %v", claimed, err)
+	}
+	r, err := s.Get(testCtx, "link_states/abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Expires.Equal(expires) {
+		t.Errorf("expiry = %v, want %v", r.Expires, expires)
+	}
+	if _, err := db.ClaimLinkState(testCtx, "", expires); err == nil {
+		t.Error("an empty state ID was claimed")
+	}
+}

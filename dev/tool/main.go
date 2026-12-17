@@ -7,11 +7,14 @@
 //	go run ./dev/tool delivery <id>        prints one delivery's headers and payload
 //	go run ./dev/tool redeliver <id>       asks GitHub to send a delivery again
 //	go run ./dev/tool slack-manifest       prints the Slack App manifest
+//	go run ./dev/tool dump [prefix]        prints the store's records under a prefix
 //
-// These commands do not open the store, so they can run beside Pull Cue.
+// The delivery commands and slack-manifest do not open the store, so they can
+// run beside Pull Cue. dump opens the store, so Pull Cue must be stopped.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,13 +29,15 @@ import (
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 const usage = `usage:
   tool deliveries        list the newest page of GitHub's delivery log
   tool delivery <id>     print one delivery's headers and payload
   tool redeliver <id>    ask GitHub to send a delivery again
-  tool slack-manifest    print the Slack App manifest`
+  tool slack-manifest    print the Slack App manifest
+  tool dump [prefix]     print the store's records under a prefix`
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -89,9 +94,56 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		_, err = fmt.Fprintf(out, "%s\n", m)
 		return err
+	case "dump":
+		if len(args) > 1 {
+			return errors.New(usage)
+		}
+		prefix := ""
+		if len(args) == 1 {
+			prefix = args[0]
+		}
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		return errors.Join(dump(ctx, st, prefix, out), st.Close())
 	default:
 		return errors.New(usage)
 	}
+}
+
+// openStore loads the configuration from the working directory and opens the
+// store it names. It fails at once if Pull Cue has the file open.
+func openStore() (store.Store, error) {
+	cfg, _, err := config.Load(".", os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("loading the configuration: %w", err)
+	}
+	return store.Open(cfg.StoreURL)
+}
+
+// dump prints one line per record under prefix, in key order: the key, the
+// version, the expiry if it has one, and the JSON document.
+func dump(ctx context.Context, st store.Store, prefix string, out io.Writer) error {
+	recs, err := st.List(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, r := range recs {
+		var value bytes.Buffer
+		if err := json.Compact(&value, r.Value); err != nil {
+			value.Reset()
+			value.Write(r.Value)
+		}
+		expires := ""
+		if !r.Expires.IsZero() {
+			expires = " expires=" + r.Expires.UTC().Format(time.RFC3339)
+		}
+		if _, err := fmt.Fprintf(out, "%s v%s%s %s\n", r.Key, r.Version, expires, value.Bytes()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // githubApp loads the configuration from the working directory and returns

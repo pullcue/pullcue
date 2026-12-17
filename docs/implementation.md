@@ -267,7 +267,8 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 
 The `state` and the confirmation form's value are signed in the same way.
 
-- **The signature is an HMAC-SHA256.** Its key is derived from the GitHub client secret, so there is no extra variable to configure.
+- **The signature is an HMAC-SHA256.** Its key is derived from the GitHub client secret with HKDF and a fixed label, so there is no extra variable to configure.
+- **A signed value is two base64url parts joined by a dot:** a JSON payload and the signature over the encoded payload. The payload holds the value's kind, its expiry to the second, and the value. The kind is either a state or a confirmation, and a value is refused as the other kind, so a state cannot be posted as a confirmation.
 - **Pull Cue keeps nothing between the steps.** There is no session. Each step carries what the next one needs, so any replica can serve any step.
 - **A new client secret ends links in progress.** A user who was part-way through runs `/pullcue connect` again.
 
@@ -336,7 +337,7 @@ A backend implements five operations and nothing else:
 
 A lookup by anything other than the key uses a second record that Pull Cue writes itself. The link's pointer from the chat side is one example.
 
-The two writes are not atomic. Pull Cue writes the pointer first and deletes it last, and ignores a pointer whose target is missing.
+The two writes are not atomic. Pull Cue writes the pointer first and deletes it last, and ignores a pointer whose target is missing. A link pointer is also ignored when its link now belongs to another chat user, and when a link moves to another chat user, the old user's pointer is deleted after the link is written.
 
 ### Records and keys
 
@@ -356,7 +357,7 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 | Retried delivery | `retries/<delivery_guid>` | When Pull Cue first asked for the delivery again |
 
 - Repositories, teams, channels and users are held by ID, never by name.
-- Chat users, channels and message references are stored as the chat platform gave them. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
+- Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
 - The event key of a sent notification says which notification it was, for example reviews complete at a given head commit, or a workflow run ID. For a follow-up in a channel it also names the channel.
 - A check run or a commit status names a commit, not a PR. The head pointer is what connects them. Pull Cue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
