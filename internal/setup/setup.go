@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,10 +97,25 @@ type Wizard struct {
 func New(d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck}
 	if u, err := url.Parse(d.BaseURL); err == nil {
-		w.origin = u.Scheme + "://" + u.Host
+		w.origin = origin(u)
 		w.secure = u.Scheme == "https"
 	}
 	return w
+}
+
+// origin is the base URL's origin as a browser sends it in the Origin
+// header: the host in lower case, and no port when it is the scheme's
+// default.
+func origin(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	defaultPort := map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	if port := u.Port(); port != "" && port != defaultPort {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host
 }
 
 // State is one half's state, as the page shows it and the log names it.

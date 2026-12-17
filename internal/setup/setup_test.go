@@ -244,6 +244,26 @@ func TestCookieOverPlainHTTP(t *testing.T) {
 	}
 }
 
+// A browser sends the origin with the host in lower case and no default
+// port, however the base URL writes them.
+func TestSignInOriginAsBrowsersSendIt(t *testing.T) {
+	tests := []struct{ base, origin string }{
+		{"https://PullCue.Example.com", "https://pullcue.example.com"},
+		{"https://pullcue.example.com:443", "https://pullcue.example.com"},
+		{"http://pullcue.example.com:80/pullcue", "http://pullcue.example.com"},
+		{"https://pullcue.example.com:8443", "https://pullcue.example.com:8443"},
+		{"http://[::1]:8080", "http://[::1]:8080"},
+	}
+	for _, tt := range tests {
+		w, _, _ := newWizard(t, Deps{BaseURL: tt.base})
+		rec := httptest.NewRecorder()
+		w.SignIn(rec, signInRequest(testToken, tt.origin))
+		if rec.Code != http.StatusSeeOther {
+			t.Errorf("base %s, origin %s: %d", tt.base, tt.origin, rec.Code)
+		}
+	}
+}
+
 // githubError is GitHub answering with status.
 func githubError(status int) error {
 	return &githubapp.Error{Method: "GET", Path: "/app", Status: status}
