@@ -54,58 +54,31 @@
           {
             "text": {
               "type": "plain_text",
+              "text": "Ready to merge",
+              "emoji": false
+            },
+            "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
               "text": "Checks fail",
               "emoji": false
             },
             "value": "checks_failed"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
           }
         ]
       },
-      "optional": true
-    },
-    {
-      "type": "input",
-      "block_id": "checks",
-      "label": {
-        "type": "plain_text",
-        "text": "Checks",
-        "emoji": false
-      },
-      "element": {
-        "type": "radio_buttons",
-        "action_id": "checks",
-        "options": [
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "Required only",
-              "emoji": false
-            },
-            "value": "required"
-          },
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "All checks",
-              "emoji": false
-            },
-            "value": "all"
-          }
-        ],
-        "initial_option": {
-          "text": {
-            "type": "plain_text",
-            "text": "All checks",
-            "emoji": false
-          },
-          "value": "all"
-        }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "Which failed checks send a notification: only those the base branch requires, or all of them.",
-        "emoji": false
-      }
+      "optional": true,
+      "dispatch_action": true
     },
     {
       "type": "input",
@@ -156,6 +129,50 @@
         "emoji": false
       },
       "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "checks",
+      "label": {
+        "type": "plain_text",
+        "text": "Checks",
+        "emoji": false
+      },
+      "element": {
+        "type": "radio_buttons",
+        "action_id": "checks",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Required only",
+              "emoji": false
+            },
+            "value": "required"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "All checks",
+              "emoji": false
+            },
+            "value": "all"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "All checks",
+            "emoji": false
+          },
+          "value": "all"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Which failed checks send a notification: only those the base branch requires, or all of them.",
+        "emoji": false
+      }
     },
     {
       "type": "input",

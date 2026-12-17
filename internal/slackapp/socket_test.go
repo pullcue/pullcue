@@ -223,6 +223,7 @@ func TestDispatchLog(t *testing.T) {
 	for _, req := range []socketmode.Request{
 		request("slash_commands", commandPayload("")),
 		request("interactive", blockActionInView),
+		request("interactive", checkboxesInModal),
 		request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
 		request("events_api", eventPayload("", homeOpened)),
 		request("events_api", eventPayload("", userChange(true))),
@@ -230,15 +231,15 @@ func TestDispatchLog(t *testing.T) {
 		s.dispatch(context.Background(), context.Background(), req)
 	}
 	out := logs.String()
-	if n := strings.Count(out, `msg="Slack request"`); n != 5 {
-		t.Errorf("%d request lines, want 5:\n%s", n, out)
+	if n := strings.Count(out, `msg="Slack request"`); n != 6 {
+		t.Errorf("%d request lines, want 6:\n%s", n, out)
 	}
 	for _, marker := range []string{"TRIGGERMARKER", "RESPONSEMARKER", "METADATAMARKER", "VALUEMARKER", "REPLYMARKER", "ERRORMARKER", "connect now", "verification"} {
 		if strings.Contains(out, marker) {
 			t.Errorf("the log holds %s:\n%s", marker, out)
 		}
 	}
-	for _, want := range []string{"event.kind=command", "event.command=/pullcue", "reply=ephemeral", "event.kind=action", "event.action=edit",
+	for _, want := range []string{"event.kind=command", "event.command=/pullcue", "reply=ephemeral", "event.kind=action", "event.action=edit", "event.action=events",
 		"event.kind=submission", "event.callback=rule_form", "reply=errors", "event.kind=home_opened", "event.kind=user_change", "event.deactivated=true"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the log does not hold %s:\n%s", want, out)

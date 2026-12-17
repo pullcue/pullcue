@@ -93,51 +93,8 @@
           }
         ]
       },
-      "optional": true
-    },
-    {
-      "type": "input",
-      "block_id": "checks",
-      "label": {
-        "type": "plain_text",
-        "text": "Checks",
-        "emoji": false
-      },
-      "element": {
-        "type": "radio_buttons",
-        "action_id": "checks",
-        "options": [
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "Required only",
-              "emoji": false
-            },
-            "value": "required"
-          },
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "All checks",
-              "emoji": false
-            },
-            "value": "all"
-          }
-        ],
-        "initial_option": {
-          "text": {
-            "type": "plain_text",
-            "text": "Required only",
-            "emoji": false
-          },
-          "value": "required"
-        }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "Which failed checks send a notification: only those the base branch requires, or all of them.",
-        "emoji": false
-      }
+      "optional": true,
+      "dispatch_action": true
     },
     {
       "type": "input",
@@ -186,6 +143,50 @@
         "emoji": false
       },
       "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "checks",
+      "label": {
+        "type": "plain_text",
+        "text": "Checks",
+        "emoji": false
+      },
+      "element": {
+        "type": "radio_buttons",
+        "action_id": "checks",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Required only",
+              "emoji": false
+            },
+            "value": "required"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "All checks",
+              "emoji": false
+            },
+            "value": "all"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Required only",
+            "emoji": false
+          },
+          "value": "required"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Which failed checks send a notification: only those the base branch requires, or all of them.",
+        "emoji": false
+      }
     },
     {
       "type": "input",

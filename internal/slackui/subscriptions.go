@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 
 	"github.com/slack-go/slack"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/subscriptions"
@@ -41,6 +43,10 @@ type subMetadata struct {
 	// Repository is the repository the form is about, or 0 for a form whose
 	// repository is typed.
 	Repository records.RepositoryID `json:"repository,omitempty"`
+	// Already is true for the form that replaced a new one because the user
+	// was subscribed to its repository already, so that a redraw keeps the
+	// line that says so.
+	Already bool `json:"already,omitempty"`
 }
 
 func (m subMetadata) encode() string {
@@ -72,23 +78,32 @@ type SubscriptionForm struct {
 	// Subscribed is true when the form changes a subscription the user has,
 	// and false when saving it subscribes.
 	Subscribed bool
-	// Notice, if set, is shown at the top.
-	Notice string
+	// Already, for a fixed repository, puts a line at the top that says the
+	// user is subscribed to it already and the form shows its settings.
+	Already bool
 }
 
 // SubscriptionFormView builds the subscription form: the repository, typed
-// when it is new and shown when it is fixed, a checkbox for each event, the
-// choice of checks, a text input for each label field and a multi-line one
-// for each list of names to ignore.
+// when it is new and shown when it is fixed, a checkbox for each event, a
+// text input for each label field, then the choice of checks and a
+// multi-line input of checks to ignore while "Checks fail" is ticked, and a
+// multi-line input of workflows to ignore while "A workflow fails after
+// merge" is. Ticking or clearing a box sends a block action, so that the form
+// can be drawn again with the fields that belong.
 func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 	e := f.Edit
 	title, submit := "New subscription", "Subscribe"
 	if f.Subscribed {
 		title, submit = "Edit subscription", "Save"
 	}
+	name := f.Name
+	if name == "" {
+		name = "Repository " + e.RepositoryID.String()
+	}
+	already := f.Already && e.RepositoryID != 0
 	var blocks []slack.Block
-	if f.Notice != "" {
-		blocks = append(blocks, section("notice", limit(f.Notice, 3000)))
+	if already {
+		blocks = append(blocks, section("notice", limit("You are subscribed to "+name+" already. These are its settings.", 3000)))
 	}
 	if e.RepositoryID == 0 {
 		el := slack.NewPlainTextInputBlockElement(plain("acme/api"), inputRepository)
@@ -98,10 +113,6 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 		blocks = append(blocks, slack.NewInputBlock(inputRepository, plain("Repository"),
 			plain("The repository, as owner/name. One of your linked GitHub accounts must be able to read it."), el))
 	} else {
-		name := f.Name
-		if name == "" {
-			name = "Repository " + e.RepositoryID.String()
-		}
 		blocks = append(blocks, mrkdwnSection("*Repository*\n"+mrkdwnEscaper.Replace(name)))
 	}
 
@@ -121,36 +132,41 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 			events.InitialOptions = append(events.InitialOptions, opt)
 		}
 	}
-	required := slack.NewOptionBlockObject(checksRequired, plain("Required only"), nil)
-	all := slack.NewOptionBlockObject(checksAll, plain("All checks"), nil)
-	checks := slack.NewRadioButtonsBlockElement(inputChecks, required, all)
-	checks.InitialOption = all
-	if e.RequiredChecksOnly {
-		checks.InitialOption = required
-	}
-
 	blocks = append(blocks,
-		slack.NewInputBlock(inputEvents, plain("Notify me when"), nil, events).WithOptional(true),
-		slack.NewInputBlock(inputChecks, plain("Checks"),
-			plain("Which failed checks send a notification: only those the base branch requires, or all of them."), checks),
+		slack.NewInputBlock(inputEvents, plain("Notify me when"), nil, events).WithOptional(true).WithDispatchAction(true),
 		subTextInput(inputRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, false),
 		subTextInput(inputExcludeLabels, "Skip if labelled", "wip",
 			"If any of these labels is on the pull request, nothing is sent.", e.ExcludeLabels, false),
-		subTextInput(inputIgnoreChecks, "Ignore checks", "test (*)",
-			"Check names, one per line, as GitHub shows them on the pull request. * matches any run of characters. "+
-				"A failed check that matches is treated as not failed.", e.IgnoreChecks, true),
-		subTextInput(inputIgnoreWorkflows, "Ignore workflows", "deploy",
-			"Workflow names, one per line, as the Actions tab shows them. * matches any run of characters. "+
-				"A failed run after merge of a matching workflow sends nothing.", e.IgnoreWorkflows, true),
 	)
+	if e.ChecksFailed {
+		required := slack.NewOptionBlockObject(checksRequired, plain("Required only"), nil)
+		all := slack.NewOptionBlockObject(checksAll, plain("All checks"), nil)
+		checks := slack.NewRadioButtonsBlockElement(inputChecks, required, all)
+		checks.InitialOption = all
+		if e.RequiredChecksOnly {
+			checks.InitialOption = required
+		}
+		blocks = append(blocks,
+			slack.NewInputBlock(inputChecks, plain("Checks"),
+				plain("Which failed checks send a notification: only those the base branch requires, or all of them."), checks),
+			subTextInput(inputIgnoreChecks, "Ignore checks", "test (*)",
+				"Check names, one per line, as GitHub shows them on the pull request. * matches any run of characters. "+
+					"A failed check that matches is treated as not failed.", e.IgnoreChecks, true),
+		)
+	}
+	if e.WorkflowFailed {
+		blocks = append(blocks, subTextInput(inputIgnoreWorkflows, "Ignore workflows", "deploy",
+			"Workflow names, one per line, as the Actions tab shows them. * matches any run of characters. "+
+				"A failed run after merge of a matching workflow sends nothing.", e.IgnoreWorkflows, true))
+	}
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
 		Title:           plain(title),
 		Submit:          plain(submit),
 		Close:           plain("Cancel"),
 		CallbackID:      callbackSubscription,
-		PrivateMetadata: subMetadata{Repository: e.RepositoryID}.encode(),
+		PrivateMetadata: subMetadata{Repository: e.RepositoryID, Already: already}.encode(),
 		Blocks:          slack.Blocks{BlockSet: blocks},
 	}
 }
@@ -165,30 +181,93 @@ func subTextInput(id, label, placeholder, hint, value string, multiline bool) *s
 	return slack.NewInputBlock(id, plain(label), plain(hint), el).WithOptional(true)
 }
 
-// ReadSubscriptionForm turns a submitted subscription form's values, by
-// block ID, into a subscriptions.Edit. The repository ID and the offer come
-// from the form's private metadata, not from here. The service tidies the
-// lists.
-func ReadSubscriptionForm(values map[string]string, selected map[string][]string) subscriptions.Edit {
-	e := subscriptions.Edit{
-		Repository:         strings.TrimSpace(values[inputRepository]),
-		RequiredChecksOnly: values[inputChecks] != checksAll,
-		RequireLabels:      values[inputRequireLabels],
-		ExcludeLabels:      values[inputExcludeLabels],
-		IgnoreChecks:       values[inputIgnoreChecks],
-		IgnoreWorkflows:    values[inputIgnoreWorkflows],
+// ReadSubscriptionForm turns a subscription form's values, by block ID, into
+// a subscriptions.Edit. A field the form does not hold, because it was hidden,
+// keeps base's value: base is the subscription as stored, or the defaults
+// for a new one, with the repository ID from the form's private metadata.
+// The service tidies the lists.
+func ReadSubscriptionForm(values map[string]string, selected map[string][]string, base subscriptions.Edit) subscriptions.Edit {
+	e := base
+	text := func(id string, into *string) {
+		if v, ok := values[id]; ok {
+			*into = v
+		}
 	}
-	for _, v := range selected[inputEvents] {
-		switch subscriptions.Event(v) {
-		case subscriptions.ReviewsComplete:
-			e.ReviewsComplete = true
-		case subscriptions.ChecksFailed:
-			e.ChecksFailed = true
-		case subscriptions.WorkflowFailed:
-			e.WorkflowFailed = true
+	text(inputRepository, &e.Repository)
+	e.Repository = strings.TrimSpace(e.Repository)
+	if v, ok := values[inputChecks]; ok {
+		e.RequiredChecksOnly = v != checksAll
+	}
+	text(inputRequireLabels, &e.RequireLabels)
+	text(inputExcludeLabels, &e.ExcludeLabels)
+	text(inputIgnoreChecks, &e.IgnoreChecks)
+	text(inputIgnoreWorkflows, &e.IgnoreWorkflows)
+	if events, ok := selected[inputEvents]; ok {
+		e.ReviewsComplete, e.ChecksFailed, e.WorkflowFailed = false, false, false
+		for _, v := range events {
+			switch subscriptions.Event(v) {
+			case subscriptions.ReviewsComplete:
+				e.ReviewsComplete = true
+			case subscriptions.ChecksFailed:
+				e.ChecksFailed = true
+			case subscriptions.WorkflowFailed:
+				e.WorkflowFailed = true
+			}
 		}
 	}
 	return e
+}
+
+// subscriptionBase is the form a subscription form's private metadata
+// names, with the values its hidden fields keep: for a fixed repository the
+// subscription as stored, or the defaults if there is no record, and for a
+// typed one the defaults.
+func (u *UI) subscriptionBase(ctx context.Context, user chat.User, m subMetadata) (SubscriptionForm, error) {
+	f := SubscriptionForm{Edit: subscriptions.EditOf(m.Repository, subscriptions.Defaults()),
+		Subscribed: m.Repository != 0, Already: m.Already}
+	if m.Repository == 0 {
+		return f, nil
+	}
+	sub, found, err := u.db.Subscription(ctx, user, m.Repository)
+	if err != nil {
+		return f, err
+	}
+	if found {
+		f.Edit = subscriptions.EditOf(m.Repository, sub.Settings)
+		f.Name = sub.RepositoryName
+	}
+	return f, nil
+}
+
+// subscriptionEventsChanged draws the subscription form again when a box
+// under "Notify me when" is ticked or cleared, so that the checks fields are
+// there only while "Checks fail" is ticked, and Ignore workflows only while
+// "A workflow fails after merge" is. Slack keeps what the user entered in
+// each input that is still there, since its block and action IDs are the
+// same, and the new view also starts each from the value the action carries.
+// A field shown again starts from the stored subscription's value, or the
+// default. No hash is passed: a second tick made before the first redraw
+// landed would carry the old hash and be refused, leaving the form wrong.
+func (u *UI) subscriptionEventsChanged(ctx context.Context, a slackapp.Action) {
+	m, err := readSubMetadata(a.PrivateMetadata)
+	if err != nil || a.ViewID == "" {
+		u.log.Warn("could not read a subscription form's state", "chat_user", a.User.ID, "err", err)
+		return
+	}
+	f, err := u.subscriptionBase(ctx, a.User, m)
+	if err != nil {
+		u.log.Error("could not read a subscription", "chat_user", a.User.ID, "repository", m.Repository, "err", err)
+		return
+	}
+	selected := maps.Clone(a.Chosen)
+	if selected == nil {
+		selected = map[string][]string{}
+	}
+	selected[inputEvents] = append([]string{}, a.Selected...)
+	f.Edit = ReadSubscriptionForm(a.Values, selected, f.Edit)
+	if err := u.views.UpdateView(ctx, a.ViewID, SubscriptionFormView(f)); err != nil {
+		u.log.Error("could not redraw the subscription form", "chat_user", a.User.ID, "err", err)
+	}
 }
 
 // homeSubscriptionAction handles "Subscribe to a repository", which opens an
@@ -273,7 +352,12 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 	if m.Repository != 0 {
 		field = inputEvents
 	}
-	e := ReadSubscriptionForm(s.Values, s.Selected)
+	base, err := u.subscriptionBase(ctx, s.User, m)
+	if err != nil {
+		u.log.Error("could not read a subscription", "chat_user", s.User.ID, "repository", m.Repository, "err", err)
+		return slackapp.SubmissionReply{Errors: map[string]string{field: "Something went wrong. Try again in a minute."}}
+	}
+	e := ReadSubscriptionForm(s.Values, s.Selected, base.Edit)
 	e.RepositoryID = m.Repository
 	saved, err := u.subs.Save(ctx, s.User, e)
 	refusal, refused := errors.AsType[*subscriptions.Refusal](err)
@@ -289,8 +373,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 	case errors.Is(err, subscriptions.ErrAlreadySubscribed):
 		u.log.Info("subscription form replaced by the one already saved", "chat_user", s.User.ID, "repository", saved.Repository)
 		view := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(saved.Repository, saved.Settings),
-			Name: saved.RepositoryName, Subscribed: true,
-			Notice: "You are subscribed to " + saved.RepositoryName + " already. These are its settings."})
+			Name: saved.RepositoryName, Subscribed: true, Already: true})
 		return slackapp.SubmissionReply{View: &view}
 	case err != nil:
 		u.log.Error("could not save a subscription", "chat_user", s.User.ID, "repository", m.Repository, "err", err)

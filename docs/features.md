@@ -158,10 +158,10 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 | Repository | The repository, as `org/repo`. Typed when subscribing from the App Home tab, and fixed after that | |
 | Ready to merge | Send [Reviews complete](#reviews-complete) | On |
 | Checks fail | Send [Checks failed](#checks-failed) | On |
-| Checks | Required checks only, or all checks | Required only |
 | A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | On |
 | Must have labels | Labels that must all be on the PR, separated by commas | None |
 | Skip if labelled | If any of these labels is on the PR, nothing is sent | None |
+| Checks | Required checks only, or all checks | Required only |
 | Ignore checks | Check names, one per line. A failed check that matches is treated as not failed | None |
 | Ignore workflows | Workflow names, one per line. A failed post-merge run of a matching workflow sends nothing | None |
 
@@ -185,7 +185,10 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 
 #### The subscription form
 
-- It has the settings in the table above. Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.
+- It has the settings in the table above, in that order: the repository, "Notify me when" with a box for each of the three events, the two label fields, then the checks fields, Checks and Ignore checks, then Ignore workflows.
+- **Only the fields that matter are shown.** Checks and Ignore checks are in the form only while "Checks fail" is ticked, and Ignore workflows only while "A workflow fails after merge" is. They appear and disappear as the user ticks and clears the boxes, before saving, and what the user has entered in the other fields stays. A form opened for a subscription with "Checks fail" off opens without the checks fields.
+- **A hidden field keeps its value.** Saving with a field hidden leaves that setting as the subscription has it, so clearing "Checks fail" does not lose the ignored checks. For a new subscription, a hidden field gets its default. A field shown again starts from the subscription's value, or the default, not from what was typed in it before it was hidden.
+- Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.
 - When it is saved, Pull Cue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
 - Both failures give the same message beside the repository, "Pull Cue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
 - A repository the user has already subscribed to opens its existing settings instead.

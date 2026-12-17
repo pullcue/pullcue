@@ -35,11 +35,79 @@ func customSettings() records.SubscriptionSettings {
 	}
 }
 
+// allOn is customSettings with every event switched on and all checks.
+func allOn() records.SubscriptionSettings {
+	s := customSettings()
+	s.ReviewsComplete, s.ChecksFailed, s.WorkflowFailed = true, true, true
+	return s
+}
+
+// The form's golden files: new and edit, each with every box ticked, with
+// "Checks fail" cleared, with "A workflow fails after merge" cleared, and
+// with both cleared.
 func TestSubscriptionFormView(t *testing.T) {
-	golden(t, "subscription.new.json", SubscriptionFormView(SubscriptionForm{
-		Edit: subscriptions.EditOf(0, subscriptions.Defaults())}))
-	golden(t, "subscription.edit.json", SubscriptionFormView(SubscriptionForm{
-		Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api", Subscribed: true}))
+	for _, form := range []struct {
+		name string
+		repo records.RepositoryID
+		s    records.SubscriptionSettings
+	}{{"new", 0, subscriptions.Defaults()}, {"edit", apiRepo, allOn()}} {
+		for _, c := range []struct {
+			suffix           string
+			checks, workflow bool
+		}{{"", true, true}, {".nochecks", false, true}, {".noworkflow", true, false}, {".neither", false, false}} {
+			s := form.s
+			s.ChecksFailed, s.WorkflowFailed = c.checks, c.workflow
+			f := SubscriptionForm{Edit: subscriptions.EditOf(form.repo, s)}
+			if form.repo != 0 {
+				f.Name, f.Subscribed = "acme/api", true
+			}
+			golden(t, "subscription."+form.name+c.suffix+".json", SubscriptionFormView(f))
+		}
+	}
+}
+
+// inputIDs lists a view's input blocks by block ID, in order.
+func inputIDs(v slack.ModalViewRequest) []string {
+	var out []string
+	for _, b := range v.Blocks.BlockSet {
+		if in, ok := b.(*slack.InputBlock); ok {
+			out = append(out, in.BlockID)
+		}
+	}
+	return out
+}
+
+func TestSubscriptionFormFields(t *testing.T) {
+	all := []string{inputEvents, inputRequireLabels, inputExcludeLabels, inputChecks, inputIgnoreChecks, inputIgnoreWorkflows}
+	for _, tt := range []struct {
+		checks, workflow bool
+		want             []string
+	}{
+		{true, true, all},
+		{false, true, []string{inputEvents, inputRequireLabels, inputExcludeLabels, inputIgnoreWorkflows}},
+		{true, false, all[:5]},
+		{false, false, all[:3]},
+	} {
+		s := allOn()
+		s.ChecksFailed, s.WorkflowFailed = tt.checks, tt.workflow
+		for _, repo := range []records.RepositoryID{0, apiRepo} {
+			v := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(repo, s), Subscribed: repo != 0})
+			want := tt.want
+			if repo == 0 {
+				want = append([]string{inputRepository}, want...)
+			}
+			if got := inputIDs(v); !reflect.DeepEqual(got, want) {
+				t.Errorf("checks %v, workflow %v, repository %d: inputs %v, want %v", tt.checks, tt.workflow, repo, got, want)
+			}
+		}
+	}
+	// Only the boxes send an action.
+	v := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())})
+	for _, b := range v.Blocks.BlockSet {
+		if in, ok := b.(*slack.InputBlock); ok && in.DispatchAction != (in.BlockID == inputEvents) {
+			t.Errorf("input %s dispatches %v", in.BlockID, in.DispatchAction)
+		}
+	}
 }
 
 // TestSubscriptionViewLimits checks the form against Slack's limits for a modal.
@@ -52,7 +120,7 @@ func TestSubscriptionViewLimits(t *testing.T) {
 	e := subscriptions.EditOf(apiRepo, long)
 	for _, v := range []slack.ModalViewRequest{
 		SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
-		SubscriptionFormView(SubscriptionForm{Edit: e, Name: name, Subscribed: true, Notice: "You are subscribed to " + name + " already."}),
+		SubscriptionFormView(SubscriptionForm{Edit: e, Name: name, Subscribed: true, Already: true}),
 	} {
 		if n := len(v.Blocks.BlockSet); n > 100 {
 			t.Errorf("%d blocks", n)
@@ -84,10 +152,15 @@ func TestSubscriptionViewLimits(t *testing.T) {
 }
 
 func TestReadSubscriptionForm(t *testing.T) {
+	// saved has values other than the defaults in every field the form can
+	// hide.
+	saved := customSettings()
+	saved.WorkflowFailed = true
 	tests := []struct {
 		name     string
 		values   map[string]string
 		selected map[string][]string
+		base     subscriptions.Edit
 		want     records.SubscriptionSettings
 		repo     string
 	}{
@@ -102,6 +175,7 @@ func TestReadSubscriptionForm(t *testing.T) {
 				inputIgnoreWorkflows: "  deploy  ",
 			},
 			selected: map[string][]string{inputEvents: {"checks_failed", "workflow_failed", "unknown"}},
+			base:     subscriptions.EditOf(0, subscriptions.Defaults()),
 			repo:     "acme/api",
 			want: records.SubscriptionSettings{
 				ChecksFailed: true, WorkflowFailed: true,
@@ -112,23 +186,41 @@ func TestReadSubscriptionForm(t *testing.T) {
 			},
 		},
 		{
-			name:     "minimal",
-			values:   map[string]string{inputChecks: checksRequired},
+			name:     "every field shown, emptied",
+			values:   map[string]string{inputChecks: checksRequired, inputRequireLabels: "", inputExcludeLabels: "", inputIgnoreChecks: "", inputIgnoreWorkflows: ""},
 			selected: map[string][]string{inputEvents: {}},
+			base:     subscriptions.EditOf(apiRepo, saved),
 			want: records.SubscriptionSettings{RequiredChecksOnly: true,
 				RequireLabels: []string{}, ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{}},
 		},
 		{
-			name:   "nothing at all",
-			values: map[string]string{},
-			want: records.SubscriptionSettings{RequiredChecksOnly: true,
-				RequireLabels: []string{}, ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{}},
+			name:     "checks and workflow fields hidden",
+			values:   map[string]string{inputRequireLabels: "backend", inputExcludeLabels: ""},
+			selected: map[string][]string{inputEvents: {"reviews_complete"}},
+			base:     subscriptions.EditOf(apiRepo, saved),
+			want: records.SubscriptionSettings{ReviewsComplete: true,
+				RequireLabels: []string{"backend"}, ExcludeLabels: []string{},
+				IgnoreChecks: saved.IgnoreChecks, IgnoreWorkflows: saved.IgnoreWorkflows},
+		},
+		{
+			name:     "checks fields hidden in a new form",
+			values:   map[string]string{inputRepository: "acme/api", inputIgnoreWorkflows: "deploy"},
+			selected: map[string][]string{inputEvents: {"workflow_failed"}},
+			base:     subscriptions.EditOf(0, subscriptions.Defaults()),
+			repo:     "acme/api",
+			want: records.SubscriptionSettings{WorkflowFailed: true, RequiredChecksOnly: true,
+				RequireLabels: []string{}, ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{"deploy"}},
+		},
+		{
+			name: "nothing at all",
+			base: subscriptions.EditOf(0, subscriptions.Defaults()),
+			want: stored(subscriptions.Defaults()),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := ReadSubscriptionForm(tt.values, tt.selected)
-			if e.Repository != tt.repo || e.RepositoryID != 0 {
+			e := ReadSubscriptionForm(tt.values, tt.selected, tt.base)
+			if e.Repository != tt.repo || e.RepositoryID != tt.base.RepositoryID {
 				t.Errorf("read %+v", e)
 			}
 			if got := e.Settings(); !reflect.DeepEqual(got, tt.want) {
@@ -277,7 +369,7 @@ func TestSubscriptionFormAlreadySubscribed(t *testing.T) {
 		t.Fatalf("reply %+v, want the form replaced", reply)
 	}
 	want := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api",
-		Subscribed: true, Notice: "You are subscribed to acme/api already. These are its settings."})
+		Subscribed: true, Already: true})
 	if got := mustJSON(t, reply.View); got != mustJSON(t, want) {
 		t.Errorf("replaced with %s", got)
 	}
@@ -619,5 +711,297 @@ func TestSubMetadata(t *testing.T) {
 	if err := json.Unmarshal([]byte(subMetadata{Repository: 100}.encode()), &raw); err != nil ||
 		raw["repository"] != float64(100) || len(raw) != 1 {
 		t.Errorf("encoded %v", raw)
+	}
+}
+
+// formState is the state Slack reports for view v as it was drawn, with
+// typed laid over it: each input's value by block ID, as slackapp decodes
+// them, and the boxes ticked. Inputs the view does not hold are not in it.
+func formState(v slack.ModalViewRequest, typed map[string]string) (map[string]string, map[string][]string) {
+	values, selected := map[string]string{}, map[string][]string{}
+	for _, b := range v.Blocks.BlockSet {
+		in, ok := b.(*slack.InputBlock)
+		if !ok {
+			continue
+		}
+		switch el := in.Element.(type) {
+		case *slack.PlainTextInputBlockElement:
+			values[in.BlockID] = el.InitialValue
+		case *slack.RadioButtonsBlockElement:
+			values[in.BlockID] = ""
+			if el.InitialOption != nil {
+				values[in.BlockID] = el.InitialOption.Value
+			}
+		case *slack.CheckboxGroupsBlockElement:
+			values[in.BlockID] = ""
+			selected[in.BlockID] = []string{}
+			for _, o := range el.InitialOptions {
+				selected[in.BlockID] = append(selected[in.BlockID], o.Value)
+			}
+		}
+	}
+	for id, s := range typed {
+		values[id] = s
+	}
+	return values, selected
+}
+
+// tick is the action Slack sends when the boxes under "Notify me when" in
+// view v, open as VFORM, are changed to events, after typed was entered.
+func tick(user chat.User, v slack.ModalViewRequest, typed map[string]string, events ...subscriptions.Event) slackapp.Action {
+	values, chosen := formState(v, typed)
+	ticked := []string{}
+	for _, e := range events {
+		ticked = append(ticked, string(e))
+	}
+	chosen[inputEvents] = ticked
+	return slackapp.Action{User: user, ViewID: "VFORM", PrivateMetadata: v.PrivateMetadata, ActionID: inputEvents,
+		Selected: ticked, Values: values, Chosen: chosen, Trigger: "trigger"}
+}
+
+// submitted is view v submitted as it was drawn, with typed laid over it.
+func submitted(user chat.User, v slack.ModalViewRequest, typed map[string]string) slackapp.Submission {
+	values, selected := formState(v, typed)
+	return slackapp.Submission{User: user, ViewID: "VFORM", CallbackID: callbackSubscription,
+		PrivateMetadata: v.PrivateMetadata, Values: values, Selected: selected, Trigger: "trigger"}
+}
+
+// redrawn checks that the action's redraw sent views.update for VFORM and
+// returns the view.
+func (f fixture) redrawn(t *testing.T, a slackapp.Action) slack.ModalViewRequest {
+	t.Helper()
+	f.ui.Action(ctx, a)
+	calls := f.slack.expect(t, "views.update")
+	if calls[0].ViewID != "VFORM" {
+		t.Fatalf("updated view %q", calls[0].ViewID)
+	}
+	return calls[0].view(t)
+}
+
+// sameFrame checks that a redraw kept what it must not change: a fixed
+// repository, the notice, the title, the buttons and the metadata, and that
+// every input
+// in both views has the same block and action IDs, which is what Slack keeps
+// entered values by.
+func sameFrame(t *testing.T, before, after slack.ModalViewRequest) {
+	t.Helper()
+	frame := func(v slack.ModalViewRequest) string {
+		v.Blocks = slack.Blocks{}
+		return mustJSON(t, v)
+	}
+	if frame(before) != frame(after) {
+		t.Errorf("the redraw changed the view from %s to %s", frame(before), frame(after))
+	}
+	// The blocks that are not inputs: the notice and a fixed repository.
+	shown := func(v slack.ModalViewRequest) string {
+		var out []slack.Block
+		for _, b := range v.Blocks.BlockSet {
+			if _, ok := b.(*slack.InputBlock); !ok {
+				out = append(out, b)
+			}
+		}
+		return mustJSON(t, out)
+	}
+	if shown(before) != shown(after) {
+		t.Errorf("the blocks that are not inputs changed from %s to %s", shown(before), shown(after))
+	}
+	ids := func(v slack.ModalViewRequest) map[string]string {
+		out := map[string]string{}
+		for _, b := range v.Blocks.BlockSet {
+			if in, ok := b.(*slack.InputBlock); ok {
+				var el struct {
+					ActionID string `json:"action_id"`
+				}
+				if err := json.Unmarshal([]byte(mustJSON(t, in.Element)), &el); err != nil {
+					t.Fatal(err)
+				}
+				out[in.BlockID] = el.ActionID
+			}
+		}
+		return out
+	}
+	a := ids(after)
+	for block, action := range ids(before) {
+		if got, ok := a[block]; ok && got != action {
+			t.Errorf("input %s's action ID changed from %s to %s", block, action, got)
+		}
+	}
+}
+
+// initial is what the input with the block ID starts with in a view: a
+// text input's text or the option chosen.
+func initial(t *testing.T, v slack.ModalViewRequest, id string) string {
+	t.Helper()
+	values, _ := formState(v, nil)
+	s, ok := values[id]
+	if !ok {
+		t.Fatalf("the view has no input %s", id)
+	}
+	return s
+}
+
+// The edit form opens without the fields of an event that is off, and
+// ticking and clearing the boxes adds and removes them, keeping what was
+// typed in the others. Saving with fields hidden keeps their stored values.
+func TestSubscriptionFormRedraw(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	s := customSettings()
+	s.ReviewsComplete, s.ChecksFailed, s.WorkflowFailed, s.RequiredChecksOnly = true, false, true, false
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionSubscribed, Settings: s})
+	all := []string{inputEvents, inputRequireLabels, inputExcludeLabels, inputChecks, inputIgnoreChecks, inputIgnoreWorkflows}
+	rc, cf, wf := subscriptions.ReviewsComplete, subscriptions.ChecksFailed, subscriptions.WorkflowFailed
+
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionEdit, Value: "100", Trigger: "trigger"})
+	v0 := f.slack.expect(t, "views.open")[0].view(t)
+	if got := inputIDs(v0); !reflect.DeepEqual(got, []string{inputEvents, inputRequireLabels, inputExcludeLabels, inputIgnoreWorkflows}) {
+		t.Fatalf("opened with %v", got)
+	}
+
+	// Ticking Checks fail shows its fields with the stored values, and keeps
+	// what was typed in the labels.
+	v1 := f.redrawn(t, tick(alice, v0, map[string]string{inputRequireLabels: "typed label"}, rc, cf, wf))
+	sameFrame(t, v0, v1)
+	if got := inputIDs(v1); !reflect.DeepEqual(got, all) {
+		t.Fatalf("redrawn with %v", got)
+	}
+	for id, want := range map[string]string{inputRequireLabels: "typed label", inputExcludeLabels: "wip",
+		inputChecks: checksAll, inputIgnoreChecks: "test (ubuntu-latest, 1.27)\nlint", inputIgnoreWorkflows: "deploy"} {
+		if got := initial(t, v1, id); got != want {
+			t.Errorf("%s starts with %q, want %q", id, got, want)
+		}
+	}
+	if _, sel := formState(v1, nil); !reflect.DeepEqual(sel[inputEvents], []string{"reviews_complete", "checks_failed", "workflow_failed"}) {
+		t.Errorf("boxes ticked %v", sel[inputEvents])
+	}
+
+	// A field hidden and shown again starts from the stored value, not from
+	// what was typed in it before.
+	v1b := f.redrawn(t, tick(alice, v1, map[string]string{inputIgnoreChecks: "typed check", inputChecks: checksRequired}, rc, wf))
+	if got := inputIDs(v1b); !reflect.DeepEqual(got, []string{inputEvents, inputRequireLabels, inputExcludeLabels, inputIgnoreWorkflows}) {
+		t.Fatalf("redrawn with %v", got)
+	}
+	v1c := f.redrawn(t, tick(alice, v1b, nil, rc, cf, wf))
+	if got := initial(t, v1c, inputIgnoreChecks); got != "test (ubuntu-latest, 1.27)\nlint" {
+		t.Errorf("ignore checks shown again with %q", got)
+	}
+	if got := initial(t, v1c, inputChecks); got != checksAll {
+		t.Errorf("checks shown again with %q", got)
+	}
+
+	// Clearing the workflow box hides Ignore workflows and keeps the checks
+	// fields as they were.
+	v2 := f.redrawn(t, tick(alice, v1c, map[string]string{inputIgnoreChecks: "only this"}, rc, cf))
+	sameFrame(t, v1c, v2)
+	if got := inputIDs(v2); !reflect.DeepEqual(got, all[:5]) {
+		t.Fatalf("redrawn with %v", got)
+	}
+	if got := initial(t, v2, inputIgnoreChecks); got != "only this" {
+		t.Errorf("ignore checks starts with %q", got)
+	}
+
+	// Clearing Checks fail too leaves the labels.
+	v3 := f.redrawn(t, tick(alice, v2, map[string]string{inputExcludeLabels: "skip me"}, rc))
+	sameFrame(t, v2, v3)
+	if got := inputIDs(v3); !reflect.DeepEqual(got, all[:3]) {
+		t.Fatalf("redrawn with %v", got)
+	}
+
+	// Saving keeps the hidden fields' stored values.
+	if reply := f.ui.Submission(ctx, submitted(alice, v3, nil)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Fatalf("reply %+v", reply)
+	}
+	want := records.SubscriptionSettings{ReviewsComplete: true, RequireLabels: []string{"typed label"},
+		ExcludeLabels: []string{"skip me"}, IgnoreChecks: s.IgnoreChecks, IgnoreWorkflows: s.IgnoreWorkflows}
+	if got := f.sub(t, alice, apiRepo); !reflect.DeepEqual(got.Settings, want) {
+		t.Errorf("stored %+v, want %+v", got.Settings, want)
+	}
+	f.onePublished(t, alice)
+	f.slack.expect(t)
+	if strings.Contains(f.log.String(), "level=ERROR") || strings.Contains(f.log.String(), "level=WARN") {
+		t.Errorf("log %s", f.log)
+	}
+}
+
+// A new subscription's form redraws the same way, keeps the repository
+// typed, still shows a refusal beside it, and saves the defaults for the
+// fields hidden, not the settings of a record the user turned down.
+func TestNewSubscriptionFormRedraw(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	declined := customSettings()
+	declined.IgnoreWorkflows = []string{"deploy"}
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionDeclined, Settings: declined})
+
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubscribe, ViewID: "VHOME", Trigger: "trigger"})
+	v0 := f.slack.expect(t, "views.open")[0].view(t)
+	v1 := f.redrawn(t, tick(alice, v0, map[string]string{inputRepository: "acme/nothing", inputRequireLabels: "frontend"},
+		subscriptions.ReviewsComplete))
+	sameFrame(t, v0, v1)
+	if got := inputIDs(v1); !reflect.DeepEqual(got, []string{inputRepository, inputEvents, inputRequireLabels, inputExcludeLabels}) {
+		t.Fatalf("redrawn with %v", got)
+	}
+	if v1.Title.Text != "New subscription" || v1.Submit.Text != "Subscribe" {
+		t.Errorf("redrawn as %q with %q", v1.Title.Text, v1.Submit.Text)
+	}
+	if got := initial(t, v1, inputRepository); got != "acme/nothing" {
+		t.Errorf("the repository starts with %q", got)
+	}
+
+	reply := f.ui.Submission(ctx, submitted(alice, v1, nil))
+	if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: "Pull Cue can't find acme/nothing, or your GitHub account can't read it."}) ||
+		reply.View != nil {
+		t.Errorf("reply %+v", reply)
+	}
+	f.nonePublished(t)
+
+	reply = f.ui.Submission(ctx, submitted(alice, v1, map[string]string{inputRepository: "acme/api"}))
+	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Fatalf("reply %+v", reply)
+	}
+	want := records.SubscriptionSettings{ReviewsComplete: true, RequiredChecksOnly: true, RequireLabels: []string{"frontend"},
+		ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{}}
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings, want) {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+	f.onePublished(t, alice)
+}
+
+// The form that says the user is subscribed already keeps saying so when it
+// is drawn again.
+func TestSubscriptionFormRedrawKeepsNotice(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionSubscribed, Settings: customSettings()})
+	reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/api", subscriptions.Defaults()))
+	if reply.View == nil {
+		t.Fatalf("reply %+v", reply)
+	}
+	const notice = "You are subscribed to acme/api already. These are its settings."
+	if !strings.Contains(mustJSON(t, reply.View), notice) {
+		t.Fatalf("replaced with %s", mustJSON(t, reply.View))
+	}
+	v := f.redrawn(t, tick(alice, *reply.View, nil, subscriptions.ChecksFailed, subscriptions.WorkflowFailed))
+	sameFrame(t, *reply.View, v)
+	if !strings.Contains(mustJSON(t, v), notice) {
+		t.Errorf("redrawn as %s", mustJSON(t, v))
+	}
+}
+
+func TestSubscriptionFormRedrawBadState(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	v := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())})
+	a := tick(alice, v, nil)
+	a.PrivateMetadata = "{not json"
+	f.ui.Action(ctx, a)
+	a = tick(alice, v, nil)
+	a.ViewID = ""
+	f.ui.Action(ctx, a)
+	f.slack.expect(t)
+	if n := strings.Count(f.log.String(), "level=WARN"); n != 2 {
+		t.Errorf("log %s", f.log)
 	}
 }

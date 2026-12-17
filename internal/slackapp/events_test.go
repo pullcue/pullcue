@@ -59,6 +59,26 @@ func checkboxesOnHome(selected string) string {
    "selected_options":[` + selected + `],"action_ts":"1.1"}]}`
 }
 
+// checkboxesInModal is a box ticked in an input block that dispatches
+// actions, in a modal whose state holds what has been entered so far.
+const checkboxesInModal = `{"type":"block_actions",
+ "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
+ "api_app_id":"A1","token":"verification",
+ "container":{"type":"view","view_id":"V4"},
+ "trigger_id":"1.2.TRIGGERMARKER",
+ "team":{"id":"T1","domain":"acme"},
+ "enterprise":null,"is_enterprise_install":false,
+ "view":{"id":"V4","team_id":"T1","type":"modal","callback_id":"subscription_form","private_metadata":"METADATAMARKER",
+   "state":{"values":{
+     "events":{"events":{"type":"checkboxes","selected_options":[
+       {"text":{"type":"plain_text","text":"Checks fail"},"value":"checks_failed"}]}},
+     "require_labels":{"require_labels":{"type":"plain_text_input","value":"VALUEMARKER"}},
+     "exclude_labels":{"exclude_labels":{"type":"plain_text_input","value":null}},
+     "checks":{"checks":{"type":"radio_buttons","selected_option":{"text":{"type":"plain_text","text":"All checks"},"value":"all"}}}
+   }},"hash":"h"},
+ "actions":[{"type":"checkboxes","action_id":"events","block_id":"events",
+   "selected_options":[{"text":{"type":"plain_text","text":"Checks fail"},"value":"checks_failed"}],"action_ts":"1.1"}]}`
+
 const blockActionInDM = `{"type":"block_actions",
  "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
  "api_app_id":"A1","token":"verification",
@@ -161,10 +181,18 @@ func TestDecode(t *testing.T) {
 		{"checkboxes on the home tab", request("interactive", checkboxesOnHome(
 			`{"text":{"type":"plain_text","text":"Reviews complete"},"value":"reviews_complete"},`+
 				`{"text":{"type":"plain_text","text":"Checks failed"},"value":"checks_failed"}`)), Action{
-			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Selected: []string{"reviews_complete", "checks_failed"}, Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Selected: []string{"reviews_complete", "checks_failed"},
+			Values: map[string]string{"events": ""}, Chosen: map[string][]string{"events": {"reviews_complete", "checks_failed"}},
+			Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"checkboxes on the home tab, none chosen", request("interactive", checkboxesOnHome("")), Action{
-			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, ViewID: "V3", ActionID: "home_events",
+			Values: map[string]string{"events": ""}, Chosen: map[string][]string{"events": {}}, Trigger: "1.2.TRIGGERMARKER",
+		}},
+		{"checkboxes in a modal's input", request("interactive", checkboxesInModal), Action{
+			User: workspaceUser, ViewID: "V4", PrivateMetadata: "METADATAMARKER", ActionID: "events", Selected: []string{"checks_failed"},
+			Values: map[string]string{"events": "", "require_labels": "VALUEMARKER", "exclude_labels": "", "checks": "all"},
+			Chosen: map[string][]string{"events": {"checks_failed"}}, Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"submission", request("interactive", submissionPayload(`{"id":"T1","domain":"acme"}`, "null")), Submission{
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",

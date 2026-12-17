@@ -267,7 +267,8 @@ func (u *UI) HomeOpened(ctx context.Context, h slackapp.HomeOpened) {
 }
 
 // Action handles the rule list's button and menus, the App Home tab's
-// buttons, and a subscription offer's buttons. Disconnect removes
+// buttons, a subscription offer's buttons and the subscription form's
+// boxes. Disconnect removes
 // the user's links and draws the tab again. Pressing Connect GitHub opens
 // its link in the browser and needs nothing here.
 func (u *UI) Action(ctx context.Context, a slackapp.Action) {
@@ -278,6 +279,8 @@ func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 		u.homeSubscriptionAction(ctx, a)
 	case subscriptions.ButtonSubscribe, subscriptions.ButtonDecline:
 		u.offerAction(ctx, a)
+	case inputEvents:
+		u.subscriptionEventsChanged(ctx, a)
 	case actionDisconnect:
 		logins, err := u.linker.Disconnect(ctx, a.User)
 		if len(logins) > 0 {

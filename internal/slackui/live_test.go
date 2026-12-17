@@ -93,15 +93,22 @@ func TestLiveHomeSeveral(t *testing.T) {
 }
 
 // TestLiveSubscriptionViews publishes the blocks of the subscription form,
-// new and edited with a notice, each once as the tab.
+// each once as the tab: new with every field, edited with a notice and every
+// field, edited with the workflow field hidden, and new with both the checks
+// and workflow fields hidden.
 func TestLiveSubscriptionViews(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	neither := subscriptions.Defaults()
+	neither.ChecksFailed, neither.WorkflowFailed = false, false
 	for name, v := range map[string]slack.ModalViewRequest{
 		"new": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
-		"edit": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api",
-			Subscribed: true, Notice: "You are subscribed to acme/api already. These are its settings."}),
+		"edit": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, allOn()), Name: "acme/api",
+			Subscribed: true, Already: true}),
+		"edit, workflow hidden": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()),
+			Name: "acme/api", Subscribed: true}),
+		"new, checks and workflow hidden": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, neither)}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := c.PublishHome(ctx, user, slack.HomeTabViewRequest{Blocks: v.Blocks}); err != nil {

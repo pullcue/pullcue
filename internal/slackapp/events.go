@@ -59,6 +59,11 @@ type Action struct {
 	// checkboxes or a multi-select. It is empty when none is chosen, and for
 	// any other element.
 	Selected []string
+	// Values and Chosen are the inputs of the view the action is in as they
+	// are now, as a Submission's Values and Selected give them. Both are nil
+	// for an action in a message, or in a view whose state holds nothing.
+	Values map[string]string
+	Chosen map[string][]string
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
 	Trigger string
@@ -118,8 +123,8 @@ func (c Command) LogValue() slog.Value {
 	)
 }
 
-// LogValue names the action and the user, and not the value, the metadata or
-// the trigger.
+// LogValue names the action and the user, and not the values, the metadata
+// or the trigger.
 func (a Action) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("kind", "action"),
@@ -275,6 +280,11 @@ func decodeInteraction(payload []byte) (any, error) {
 	if ic.Container.Type == "message" && ic.Container.ChannelID != "" && ic.Container.MessageTs != "" {
 		message = makeRef(ic.Container.ChannelID, ic.Container.MessageTs)
 	}
+	var vals map[string]string
+	var chosen map[string][]string
+	if ic.View.State != nil && len(ic.View.State.Values) > 0 {
+		vals, chosen = values(ic.View.State), selectedValues(ic.View.State)
+	}
 	return Action{
 		User:            u,
 		Channel:         chat.Channel{ID: channel},
@@ -284,6 +294,8 @@ func decodeInteraction(payload []byte) (any, error) {
 		ActionID:        act.ActionID,
 		Value:           actionValue(*act),
 		Selected:        selected(*act),
+		Values:          vals,
+		Chosen:          chosen,
 		Trigger:         ic.TriggerID,
 	}, nil
 }
