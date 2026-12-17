@@ -174,7 +174,7 @@ func TestLiveClient(t *testing.T) {
 	t.Logf("pull request %d: %s, draft %v, author %s (%s %d), decision %q, %d review requests, teams %+v, reviews %+v, labels %v",
 		pr.Number, pr.State, pr.Draft, pr.Author.Login, pr.Author.Type, pr.Author.ID, pr.ReviewDecision,
 		pr.ReviewRequests, pr.RequestedTeams, pr.Reviews, pr.Labels)
-	if pr.RepositoryID != repo.ID || pr.State != PROpen || pr.BaseBranch != "main" || pr.HeadSHA == "" {
+	if pr.RepositoryID != repo.ID || pr.Repository != repo.FullName || pr.State != PROpen || pr.BaseBranch != "main" || pr.HeadSHA == "" {
 		t.Errorf("pull request %d: %+v", number, pr)
 	}
 	checks := map[string]Check{}

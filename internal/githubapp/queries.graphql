@@ -6,6 +6,7 @@
 query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: Boolean!) {
   repository(owner: $owner, name: $name) {
     databaseId
+    nameWithOwner
     pullRequest(number: $number) {
       number
       title

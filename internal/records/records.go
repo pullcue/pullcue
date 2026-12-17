@@ -66,18 +66,36 @@ func (db *DB) get(ctx context.Context, key string, v any) (found bool, err error
 	if err != nil {
 		return false, err
 	}
-	if err := json.Unmarshal(r.Value, v); err != nil {
-		return false, fmt.Errorf("reading the record %q: %w", key, err)
+	if err := decode(key, r, v); err != nil {
+		return false, err
 	}
 	return true, nil
 }
 
 // put writes v under the key, replacing any record there.
 func (db *DB) put(ctx context.Context, key string, v any) error {
+	r, err := record(key, v)
+	if err != nil {
+		return err
+	}
+	_, err = db.s.Put(ctx, r)
+	return err
+}
+
+// record encodes v as the record with the key, with no version and no
+// expiry.
+func record(key string, v any) (store.Record, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Errorf("encoding the record %q: %w", key, err)
+		return store.Record{}, fmt.Errorf("encoding the record %q: %w", key, err)
 	}
-	_, err = db.s.Put(ctx, store.Record{Key: key, Value: b})
-	return err
+	return store.Record{Key: key, Value: b}, nil
+}
+
+// decode reads the document of r, whose key is key, into v.
+func decode(key string, r store.Record, v any) error {
+	if err := json.Unmarshal(r.Value, v); err != nil {
+		return fmt.Errorf("reading the record %q: %w", key, err)
+	}
+	return nil
 }

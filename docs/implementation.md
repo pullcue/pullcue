@@ -353,20 +353,20 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 | Link | `links/<github_user_id>` | See [The link record](#the-link-record) |
 | Link pointer | `links_by_chat/<tenant>/<chat_user>/<github_user_id>` | Nothing. The key is the content |
 | Used linking state | `link_states/<state_id>` | Nothing |
-| Subscriptions | `subscriptions/<tenant>/<chat_user>` | One user's settings: each event on or off, and required checks only |
+| Subscriptions | `subscriptions/<tenant>/<chat_user>` | One user's settings: each event on or off, and required checks only. A user with no record, or a setting missing from it, has the default: every event on, required checks only |
 | Channel rule | `rules/<number>` | The rule's fields, with repositories, team and channel held as IDs, plus who saved it and when |
-| Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: author, title, labels, draft or not, head commit and review state. Also the merge commit and time, and every team ever requested |
+| Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: the repository's name, the PR's URL, title, author, base branch, labels, open, closed or merged, draft or not, head commit, the number of review requests outstanding, and the approvers. Also the merge commit, the merge and close times, every team ever requested, whether it is approved and how many times it has become approved. See [The pull request record](#the-pull-request-record) |
 | Head pointer | `heads/<installation>/<repository>/<head_commit>/<number>` | Nothing. A List by commit finds the PRs whose head it is, so a check or status can be matched to its PR |
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted and the original message's reference |
-| Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | The message's reference, so that a DM can be edited |
+| Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
 | Catch-up | `catchup` | The time up to which the delivery log has been read |
 | Retried delivery | `retries/<delivery_guid>` | When Pull Cue first asked for the delivery again |
 
 - Repositories, teams, channels and users are held by ID, never by name.
 - Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
-- The event key of a sent notification says which notification it was, for example reviews complete at a given head commit, or a workflow run ID. For a follow-up in a channel it also names the channel.
+- The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. For a follow-up in a channel it also names the channel.
 - A check run or a commit status names a commit, not a PR. The head pointer is what connects them. Pull Cue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
 
 ### Backends
@@ -402,7 +402,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Catch-up | None | Never |
 | Pull request, with its head and merge pointers, channel posts and sent notifications | Its repository leaves the installation, or the installation is deleted | A set time after the PR is closed or merged. Proposed: 30 days |
 
-- **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it.
+- **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and the expiry is tried again on the newer record.
 - **The sweep is a List and some Deletes.** It reads each kind of record that can expire and deletes those past their time. It needs nothing new from a backend.
 - **A backend may do the sweep itself.** Firestore's TTL policies delete documents by a timestamp field, so the Firestore backend can leave the work to them.
 - **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. Pull Cue never relies on a record having gone. Where a time limit matters, as with a linking state or the post-merge window, Pull Cue checks the time itself.
@@ -416,6 +416,14 @@ An open PR is kept for as long as it is open. A PR reopened after its records we
 Pull Cue keeps one record per open pull request. Comparing the PR's current state, as just read from GitHub, with the record is how Pull Cue knows that something changed, for example that the review state went from pending to approved.
 
 The record also remembers every team that was ever requested as a reviewer. GitHub removes a team's request when one of its members reviews, so the current request list is not enough to match a rule. Pull Cue adds a team when a webhook says it was requested, and when the PR's current state shows its request.
+
+The comparison yields a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, a new head commit, approved, approval lost, merged, closed and reopened.
+
+- **Approved means reviews complete and not a draft.** The record's approved flag follows the definition in [features.md](features.md#reviews-complete), and a draft is never approved. An approved draft therefore becomes approved when it is marked ready for review.
+- **Approval is counted.** The record counts each time the flag turns on, and the reviews complete DM's key holds the count. Approval, dismissal and approval again on one commit therefore sends twice, and a repeated webhook sends once.
+- **Approval is reported only for an open PR.** A PR that has merged or closed by the time it is read reports that instead, and approval lost is not reported for it either.
+- **A PR seen for the first time** is compared with an empty record. Its head commit, labels, review requests and teams all count as changes, as do approved, merged or closed if it already is. An open PR that is already approved therefore tells its author.
+- **Labels are compared as a set,** so GitHub listing them in another order is not a change.
 
 Two things about saving the record keep it correct when webhooks for one PR overlap:
 

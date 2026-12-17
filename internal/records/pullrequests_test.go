@@ -1,0 +1,627 @@
+package records
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+var (
+	pr5     = PRRef{Installation: 7, Repository: 100, Number: 5}
+	pr15    = PRRef{Installation: 7, Repository: 100, Number: 15}
+	otherPR = PRRef{Installation: 7, Repository: 200, Number: 5}
+	otherIn = PRRef{Installation: 8, Repository: 300, Number: 5}
+	closed  = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+)
+
+func samplePR(ref PRRef) PullRequest {
+	return PullRequest{
+		Ref:            ref,
+		Repository:     "acme/api",
+		Title:          "Add rate limiting",
+		URL:            "https://github.com/acme/api/pull/5",
+		BaseBranch:     "main",
+		AuthorID:       42,
+		AuthorLogin:    "octocat",
+		State:          PROpen,
+		HeadSHA:        "abc123",
+		Labels:         []string{"frontend"},
+		ReviewRequests: 1,
+		Teams:          []TeamID{9},
+		Approvers:      []string{},
+	}
+}
+
+func mustSavePR(t *testing.T, db *DB, pr PullRequest) PullRequest {
+	t.Helper()
+	saved, err := db.SavePR(testCtx, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saved
+}
+
+func mustPR(t *testing.T, db *DB, ref PRRef) PullRequest {
+	t.Helper()
+	pr, found, err := db.PR(testCtx, ref)
+	if err != nil || !found {
+		t.Fatalf("PR %v: found %v, err %v", ref, found, err)
+	}
+	return pr
+}
+
+func TestPRRoundTrip(t *testing.T) {
+	db, s := newDB(t)
+	if _, found, err := db.PR(testCtx, pr5); found || err != nil {
+		t.Fatalf("absent PR: found %v, err %v", found, err)
+	}
+	want := samplePR(pr5)
+	want.State = PRMerged
+	want.MergeSHA = "def456"
+	want.MergedAt = closed
+	want.ClosedAt = closed
+	want.Approved = true
+	want.ApprovalSeq = 2
+	want.Approvers = []string{"alice", "github-actions"}
+	mustSavePR(t, db, want)
+
+	got := mustPR(t, db, pr5)
+	got.version, got.expires = "", time.Time{}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read back\n%+v\nwant\n%+v", got, want)
+	}
+
+	r, err := s.Get(testCtx, "prs/7/100/5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(r.Value, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for field, value := range map[string]any{
+		"installation_id": 7.0, "repository_id": 100.0, "number": 5.0, "repository": "acme/api",
+		"author_id": 42.0, "state": "merged", "merge_sha": "def456", "merged_at": "2026-12-17T12:00:00Z",
+		"approval_seq": 2.0, "teams": []any{9.0},
+	} {
+		if !reflect.DeepEqual(doc[field], value) {
+			t.Errorf("%s = %#v, want %#v", field, doc[field], value)
+		}
+	}
+}
+
+func TestPRWithNothingSetReadsBackEmpty(t *testing.T) {
+	db, s := newDB(t)
+	mustSavePR(t, db, PullRequest{Ref: pr5, State: PROpen})
+	got := mustPR(t, db, pr5)
+	if got.Labels == nil || got.Teams == nil || got.Approvers == nil || !got.MergedAt.IsZero() || !got.ClosedAt.IsZero() {
+		t.Errorf("read back %+v", got)
+	}
+	r, _ := s.Get(testCtx, "prs/7/100/5")
+	var doc map[string]any
+	if err := json.Unmarshal(r.Value, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"merge_sha", "merged_at", "closed_at"} {
+		if _, ok := doc[field]; ok {
+			t.Errorf("%s stored for an open PR", field)
+		}
+	}
+}
+
+func TestSavePRRefusesNoRef(t *testing.T) {
+	db, _ := newDB(t)
+	for _, ref := range []PRRef{{}, {Installation: 7, Repository: 100}, {Installation: 7, Number: 5}, {Repository: 100, Number: 5}} {
+		if _, err := db.SavePR(testCtx, PullRequest{Ref: ref}); err == nil {
+			t.Errorf("saved a PR with ref %+v", ref)
+		}
+	}
+}
+
+func TestSavePRConflicts(t *testing.T) {
+	db, _ := newDB(t)
+
+	// Two webhooks each find no record and create one: the second loses.
+	first := samplePR(pr5)
+	mustSavePR(t, db, first)
+	if _, err := db.SavePR(testCtx, first); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second create: err %v, want ErrConflict", err)
+	}
+
+	// Two webhooks read the same version: the first write wins.
+	a := mustPR(t, db, pr5)
+	b := mustPR(t, db, pr5)
+	a.Title = "a"
+	a = mustSavePR(t, db, a)
+	b.Title = "b"
+	if _, err := db.SavePR(testCtx, b); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale write: err %v, want ErrConflict", err)
+	}
+
+	// The version SavePR returns is the one stored, so it can write again.
+	a.Title = "a2"
+	mustSavePR(t, db, a)
+	if got := mustPR(t, db, pr5).Title; got != "a2" {
+		t.Errorf("title = %q", got)
+	}
+
+	// A record deleted since it was read is a conflict too.
+	c := mustPR(t, db, pr5)
+	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SavePR(testCtx, c); !errors.Is(err, ErrConflict) {
+		t.Fatalf("write after delete: err %v, want ErrConflict", err)
+	}
+}
+
+func TestSavePRAtOnce(t *testing.T) {
+	db, _ := newDB(t)
+	mustSavePR(t, db, samplePR(pr5))
+	read := mustPR(t, db, pr5)
+
+	const n = 20
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	wins := 0
+	for range n {
+		wg.Go(func() {
+			if _, err := db.SavePR(testCtx, read); err == nil {
+				mu.Lock()
+				wins++
+				mu.Unlock()
+			} else if !errors.Is(err, ErrConflict) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if wins != 1 {
+		t.Errorf("%d writes of one version succeeded, want 1", wins)
+	}
+}
+
+func TestSavePRKeepsExpiry(t *testing.T) {
+	db, s := newDB(t)
+	mustSavePR(t, db, samplePR(pr5))
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	pr := mustPR(t, db, pr5)
+	pr.Title = "changed"
+	mustSavePR(t, db, pr)
+	r, _ := s.Get(testCtx, "prs/7/100/5")
+	if !r.Expires.Equal(closed) {
+		t.Errorf("expiry after a save = %v, want %v", r.Expires, closed)
+	}
+}
+
+func TestHeadPointers(t *testing.T) {
+	db, s := newDB(t)
+	for _, step := range []struct {
+		ref PRRef
+		sha string
+	}{{pr5, "aaa"}, {pr15, "aaa"}, {pr5, "bbb"}, {otherPR, "aaa"}} {
+		if err := db.PutHead(testCtx, step.ref, step.sha); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.PutHead(testCtx, pr5, ""); err == nil {
+		t.Error("wrote a head pointer with no commit")
+	}
+
+	got, err := db.PRsWithHead(testCtx, 7, 100, "aaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []PRRef{pr15, pr5}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PRs with head aaa = %v, want %v (key order)", got, want)
+	}
+
+	// A push moves PR 5 to bbb: the old pointer goes.
+	if err := db.DeleteHead(testCtx, pr5, "aaa"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteHead(testCtx, pr5, ""); err != nil {
+		t.Errorf("deleting no head: %v", err)
+	}
+	got, _ = db.PRsWithHead(testCtx, 7, 100, "aaa")
+	if want := []PRRef{pr15}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PRs with head aaa = %v, want %v", got, want)
+	}
+	got, _ = db.PRsWithHead(testCtx, 7, 100, "aa")
+	if len(got) != 0 {
+		t.Errorf("a commit prefix matched %v", got)
+	}
+	got, _ = db.PRsWithHead(testCtx, 7, 100, "ccc")
+	if len(got) != 0 {
+		t.Errorf("an unknown commit matched %v", got)
+	}
+
+	wantKeys := []string{"heads/7/100/aaa/15", "heads/7/100/bbb/5", "heads/7/200/aaa/5"}
+	if got := keys(t, s, "heads/"); !slices.Equal(got, wantKeys) {
+		t.Errorf("keys = %v, want %v", got, wantKeys)
+	}
+}
+
+func TestMergePointer(t *testing.T) {
+	db, s := newDB(t)
+	if err := db.PutMerge(testCtx, pr5, "mmm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutMerge(testCtx, pr5, ""); err == nil {
+		t.Error("wrote a merge pointer with no commit")
+	}
+	ref, found, err := db.MergedPR(testCtx, 7, 100, "mmm")
+	if err != nil || !found || ref != pr5 {
+		t.Errorf("merged PR = %v, %v, %v", ref, found, err)
+	}
+	if _, found, _ := db.MergedPR(testCtx, 7, 200, "mmm"); found {
+		t.Error("found a merge pointer in another repository")
+	}
+	r, _ := s.Get(testCtx, "merges/7/100/mmm")
+	if string(r.Value) != `{"number":5}` {
+		t.Errorf("merge pointer = %s", r.Value)
+	}
+}
+
+// seedPR writes a PR and every kind of record stored for it.
+func seedPR(t *testing.T, db *DB, s store.Store, ref PRRef) {
+	t.Helper()
+	mustSavePR(t, db, samplePR(ref))
+	if err := db.PutHead(testCtx, ref, "head1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutHead(testCtx, ref, "head2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutMerge(testCtx, ref, "merge-"+ref.Repository.String()+"-"+strconv.Itoa(ref.Number)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.Claim(testCtx, ApprovedDM(ref, 1), closed, time.Time{}); !ok || err != nil {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	// Channel posts are written by the rules code. Their key is all that
+	// matters here.
+	if _, err := s.Put(testCtx, store.Record{Key: postsPrefix + prPart(ref) + "/C1", Value: emptyValue}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetAndClearPRExpiry(t *testing.T) {
+	db, s := newDB(t)
+	seedPR(t, db, s, pr5)
+	seedPR(t, db, s, pr15)
+	seedPR(t, db, s, otherPR)
+	mine := []string{
+		"heads/7/100/head1/5", "heads/7/100/head2/5", "merges/7/100/merge-100-5",
+		"posts/7/100/5/C1", "prs/7/100/5", "sent/7/100/5/dm/approved/1",
+	}
+
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	expiring := func() []string {
+		recs, err := s.List(testCtx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range recs {
+			if !r.Expires.IsZero() {
+				if !r.Expires.Equal(closed) {
+					t.Errorf("%s expires %v", r.Key, r.Expires)
+				}
+				out = append(out, r.Key)
+			}
+		}
+		return out
+	}
+	if got := expiring(); !slices.Equal(got, mine) {
+		t.Errorf("expiring after set =\n%v\nwant\n%v", got, mine)
+	}
+
+	// Setting it again writes nothing.
+	before := mustPR(t, db, pr5)
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	if after := mustPR(t, db, pr5); after.version != before.version {
+		t.Error("setting the same expiry wrote the record again")
+	}
+
+	// The values are untouched.
+	if got := mustPR(t, db, pr5); got.Title != "Add rate limiting" || !got.expires.Equal(closed) {
+		t.Errorf("PR after expiry = %+v", got)
+	}
+
+	if err := db.ClearPRExpiry(testCtx, pr5); err != nil {
+		t.Fatal(err)
+	}
+	if got := expiring(); len(got) != 0 {
+		t.Errorf("expiring after clear = %v", got)
+	}
+	if err := db.SetPRExpiry(testCtx, pr5, time.Time{}); err == nil {
+		t.Error("SetPRExpiry took a zero time")
+	}
+}
+
+func TestSetPRExpiryWithNothingStored(t *testing.T) {
+	db, s := newDB(t)
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(t, s, ""); len(got) != 0 {
+		t.Errorf("created %v", got)
+	}
+}
+
+// racingStore changes a record between setExpiry's read and its write.
+type racingStore struct {
+	store.Store
+	key   string
+	races int
+}
+
+func (r *racingStore) Put(ctx context.Context, rec store.Record) (store.Version, error) {
+	if rec.Key == r.key && rec.Version != "" && r.races > 0 {
+		r.races--
+		cur, err := r.Get(ctx, rec.Key)
+		if err != nil {
+			return "", err
+		}
+		if _, err := r.Store.Put(ctx, store.Record{Key: cur.Key, Value: cur.Value, Expires: cur.Expires}); err != nil {
+			return "", err
+		}
+	}
+	return r.Store.Put(ctx, rec)
+}
+
+func TestSetPRExpiryReadsAgainAfterAConflict(t *testing.T) {
+	m := store.NewMemory()
+	rs := &racingStore{Store: m, key: "prs/7/100/5", races: 2}
+	db := New(rs)
+	mustSavePR(t, db, samplePR(pr5))
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.Equal(closed) {
+		t.Errorf("expiry = %v", r.Expires)
+	}
+
+	rs.races = expiryTries
+	if err := db.ClearPRExpiry(testCtx, pr5); !errors.Is(err, ErrConflict) {
+		t.Errorf("err = %v, want ErrConflict after %d conflicts", err, expiryTries)
+	}
+}
+
+func TestDeleteRepositoryAndInstallation(t *testing.T) {
+	db, s := newDB(t)
+	seedPR(t, db, s, pr5)
+	seedPR(t, db, s, pr15)
+	seedPR(t, db, s, otherPR)
+	seedPR(t, db, s, otherIn)
+	if err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutSubscriptions(testCtx, alice, Subscriptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys(t, s, "") {
+		if _, rest, _ := strings.Cut(k, "/"); strings.HasPrefix(rest, "7/100/") {
+			t.Errorf("%s left after the repository was deleted", k)
+		}
+	}
+	if _, found, _ := db.PR(testCtx, otherPR); !found {
+		t.Error("another repository's PR was deleted")
+	}
+	if got := keys(t, s, "sent/7/200/"); len(got) != 1 {
+		t.Errorf("another repository's sent records = %v", got)
+	}
+
+	if err := db.DeleteInstallation(testCtx, 7); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
+		"merges/8/300/merge-300-5", "posts/8/300/5/C1", "prs/8/300/5", "sent/8/300/5/dm/approved/1",
+		"subscriptions/T1/U1",
+	}
+	if got := keys(t, s, ""); !slices.Equal(got, want) {
+		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestSentKeys(t *testing.T) {
+	for _, tc := range []struct {
+		key  SentKey
+		want string
+	}{
+		{ApprovedDM(pr5, 3), "sent/7/100/5/dm/approved/3"},
+		{ChecksDM(pr5, "abc123"), "sent/7/100/5/dm/checks/abc123"},
+		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
+		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},
+	} {
+		if got := tc.key.key(); got != tc.want {
+			t.Errorf("key = %q, want %q", got, tc.want)
+		}
+	}
+	if got := ApprovedDM(pr5, 3).String(); got != "dm/approved/3" {
+		t.Errorf("String = %q", got)
+	}
+}
+
+func TestClaimAndRelease(t *testing.T) {
+	db, s := newDB(t)
+	key := ApprovedDM(pr5, 1)
+	if _, found, err := db.Sent(testCtx, key); found || err != nil {
+		t.Fatalf("unclaimed: found %v, err %v", found, err)
+	}
+
+	sent, claimed, err := db.Claim(testCtx, key, linked, closed)
+	if err != nil || !claimed {
+		t.Fatalf("first claim: %v %v", claimed, err)
+	}
+	if _, claimed, err := db.Claim(testCtx, key, linked, time.Time{}); err != nil || claimed {
+		t.Fatalf("second claim: %v %v", claimed, err)
+	}
+	r, _ := s.Get(testCtx, "sent/7/100/5/dm/approved/1")
+	if !r.Expires.Equal(closed) {
+		t.Errorf("claim expires %v", r.Expires)
+	}
+
+	// The message goes, and its reference is stored with the claim's version.
+	sent.Ref = "D1/1.2"
+	sent, err = db.PutSent(testCtx, sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := db.Sent(testCtx, key)
+	if err != nil || !found || got.Ref != "D1/1.2" || !got.ClaimedAt.Equal(linked) || got.Key != key {
+		t.Errorf("sent = %+v, %v, %v", got, found, err)
+	}
+	if r, _ := s.Get(testCtx, "sent/7/100/5/dm/approved/1"); !r.Expires.Equal(closed) {
+		t.Errorf("expiry lost on PutSent: %v", r.Expires)
+	}
+
+	// Release lets it be claimed again.
+	if err := db.Release(testCtx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, claimed, err := db.Claim(testCtx, key, linked, time.Time{}); err != nil || !claimed {
+		t.Fatalf("claim after release: %v %v", claimed, err)
+	}
+}
+
+func TestClaimAtOnce(t *testing.T) {
+	db, _ := newDB(t)
+	const n = 20
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	wins := 0
+	for range n {
+		wg.Go(func() {
+			_, claimed, err := db.Claim(testCtx, ApprovedDM(pr5, 1), linked, time.Time{})
+			if err != nil {
+				t.Error(err)
+			}
+			if claimed {
+				mu.Lock()
+				wins++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if wins != 1 {
+		t.Errorf("%d claims succeeded, want 1", wins)
+	}
+}
+
+func TestPutSentWithAStaleVersion(t *testing.T) {
+	db, _ := newDB(t)
+	key := ChecksDM(pr5, "abc")
+	claim, _, err := db.Claim(testCtx, key, linked, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim.Ref = "D1/1.2"
+	claim.Checks = []string{"build"}
+	if _, err := db.PutSent(testCtx, claim); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two webhooks read the record and each add a check: the second loses.
+	a, _, _ := db.Sent(testCtx, key)
+	b, _, _ := db.Sent(testCtx, key)
+	a.Checks = append(a.Checks, "test")
+	if _, err := db.PutSent(testCtx, a); err != nil {
+		t.Fatal(err)
+	}
+	b.Checks = append(b.Checks, "lint")
+	if _, err := db.PutSent(testCtx, b); !errors.Is(err, ErrConflict) {
+		t.Errorf("stale write: err %v, want ErrConflict", err)
+	}
+	if got, _, _ := db.Sent(testCtx, key); !slices.Equal(got.Checks, []string{"build", "test"}) {
+		t.Errorf("checks = %v", got.Checks)
+	}
+
+	// A record that was released since it was read is not written back.
+	if err := db.Release(testCtx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PutSent(testCtx, a); !errors.Is(err, ErrConflict) {
+		t.Errorf("write after release: err %v, want ErrConflict", err)
+	}
+
+	if _, err := db.PutSent(testCtx, Sent{Key: key}); err == nil {
+		t.Error("wrote a sent record that was neither claimed nor read")
+	}
+}
+
+func TestSubscriptions(t *testing.T) {
+	db, s := newDB(t)
+	got, err := db.Subscriptions(testCtx, alice)
+	if err != nil || got != DefaultSubscriptions {
+		t.Fatalf("absent = %+v, %v", got, err)
+	}
+	if !got.ReviewsComplete || !got.ChecksFailed || !got.RequiredChecksOnly || !got.WorkflowFailed {
+		t.Errorf("defaults = %+v", got)
+	}
+
+	want := Subscriptions{ChecksFailed: true}
+	if err := db.PutSubscriptions(testCtx, alice, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.Subscriptions(testCtx, alice); got != want {
+		t.Errorf("read back %+v, want %+v", got, want)
+	}
+	if got, _ := db.Subscriptions(testCtx, bob); got != DefaultSubscriptions {
+		t.Errorf("another user = %+v", got)
+	}
+	r, _ := s.Get(testCtx, "subscriptions/T1/U1")
+	if string(r.Value) != `{"reviews_complete":false,"checks_failed":true,"required_checks_only":false,"workflow_failed":false}` {
+		t.Errorf("stored %s", r.Value)
+	}
+
+	// A setting missing from the record reads as its default.
+	if _, err := s.Put(testCtx, store.Record{Key: "subscriptions/T1/U2", Value: json.RawMessage(`{"checks_failed":false}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.Subscriptions(testCtx, bob); got != (Subscriptions{ReviewsComplete: true, RequiredChecksOnly: true, WorkflowFailed: true}) {
+		t.Errorf("partial record = %+v", got)
+	}
+
+	if err := db.DeleteSubscriptions(testCtx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.Subscriptions(testCtx, alice); got != DefaultSubscriptions {
+		t.Errorf("after delete = %+v", got)
+	}
+	if err := db.PutSubscriptions(testCtx, chat.User{Tenant: "T1"}, want); err == nil {
+		t.Error("wrote subscriptions for no user")
+	}
+
+	// A chat user ID is one key segment, whatever it holds.
+	odd := chat.User{Tenant: "T/1", ID: "U/1"}
+	if err := db.PutSubscriptions(testCtx, odd, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(t, s, "subscriptions/T%2F1/"); !slices.Equal(got, []string{"subscriptions/T%2F1/U%2F1"}) {
+		t.Errorf("keys = %v", got)
+	}
+}

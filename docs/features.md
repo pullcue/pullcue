@@ -85,6 +85,8 @@ The PR author receives them, if they have [linked their GitHub account](#linking
 
 The event fires on the change of state. If a new push dismisses the approvals and the PR is approved again, the author hears again.
 
+A draft never counts as reviewed. If a draft has every approval it needs, the event fires when it is marked ready for review.
+
 This event says nothing about checks. A combined "ready to merge" event is listed in [Ideas for later](#ideas-for-later).
 
 #### Checks failed
@@ -328,7 +330,7 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 ## Open questions
 
 - **Reviews complete without required reviews.** Is the fallback definition right, or should repositories with no review requirement never send this event?
-- **Drafts and personal notifications.** Should checks failed be sent for draft PRs? Should reviews complete wait until the PR is ready for review? Proposed: yes to both.
+- **Drafts and checks failed.** Should checks failed be sent for draft PRs? Proposed: yes.
 - **Who caused a post-merge failure.** When several PRs merge close together, a workflow with a concurrency group may run only on the latest commit, and the failure is reported to that PR's author even if an earlier PR caused it. Also, should the person who merged hear as well as the author?
 - **Several rules, one channel.** If two rules match the same PR and post in the same channel, there is one original message but the rules may set different modes. Proposed: the first rule in the list decides.
 - **All matches or first match.** Rules are evaluated independently. An ordered list where the first match wins would make splitting a team between channels simpler, but makes the list order matter.

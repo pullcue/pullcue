@@ -65,6 +65,7 @@ func TestPullRequestWithFailingChecks(t *testing.T) {
 	}
 	want := PullRequest{
 		RepositoryID:   1499947447,
+		Repository:     "pullcue/sandbox",
 		Number:         10,
 		Title:          "Fail the required and optional checks",
 		URL:            "https://github.com/pullcue/sandbox/pull/10",

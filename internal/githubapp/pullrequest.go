@@ -39,11 +39,13 @@ const (
 // PullRequest is a pull request's current state, as one query reads it.
 type PullRequest struct {
 	RepositoryID int64
-	Number       int
-	Title        string
-	URL          string
-	State        PRState
-	Draft        bool
+	// Repository is the repository's current name, as owner/name.
+	Repository string
+	Number     int
+	Title      string
+	URL        string
+	State      PRState
+	Draft      bool
 	// Author is empty if the author's account has been deleted.
 	Author     Account
 	BaseBranch string
@@ -137,8 +139,9 @@ func (e *GraphQLError) notFound() bool {
 func (c *Client) PullRequest(ctx context.Context, owner, name string, number int, withChecks bool) (pr PullRequest, ok bool, err error) {
 	var data struct {
 		Repository *struct {
-			DatabaseID  int64        `json:"databaseId"`
-			PullRequest *gqlPullData `json:"pullRequest"`
+			DatabaseID    int64        `json:"databaseId"`
+			NameWithOwner string       `json:"nameWithOwner"`
+			PullRequest   *gqlPullData `json:"pullRequest"`
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "withChecks": withChecks}
@@ -154,6 +157,7 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 	p := data.Repository.PullRequest
 	pr = p.pullRequest()
 	pr.RepositoryID = data.Repository.DatabaseID
+	pr.Repository = data.Repository.NameWithOwner
 	if !withChecks {
 		return pr, true, nil
 	}
