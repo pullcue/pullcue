@@ -1,5 +1,6 @@
-// Package githubapp is Pull Cue's side of GitHub: receiving webhooks, and,
-// as it grows, authenticating as the app and calling GitHub's API.
+// Package githubapp is Pull Cue's side of GitHub: receiving and decoding
+// webhooks, authenticating as the app and as its installations, and calling
+// GitHub's API. It reads no store.
 package githubapp
 
 import (
