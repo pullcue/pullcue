@@ -1,0 +1,24 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Invite Pull Cue first",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue is not in this channel, so the rules here cannot post. To invite it, run /invite @Pull Cue in the channel, then open the list again.",
+        "emoji": false
+      }
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "callback_id": "rule_invite"
+}

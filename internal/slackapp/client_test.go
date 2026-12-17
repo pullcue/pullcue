@@ -455,12 +455,38 @@ func TestModalViews(t *testing.T) {
 
 func TestCanPost(t *testing.T) {
 	f := newFakeSlack(t)
-	ok, err := f.client().CanPost(context.Background(), chat.Channel{ID: "C1"})
-	if !ok || err != nil {
-		t.Errorf("CanPost = %v, %v", ok, err)
-	}
-	if calls := f.take(); len(calls) != 0 {
-		t.Errorf("CanPost called Slack: %+v", calls)
+	c := f.client()
+	channel := chat.Channel{ID: "C1"}
+	for _, tt := range []struct {
+		name   string
+		answer string
+		want   bool
+		err    []string
+	}{
+		{"a member", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true}}`, true, nil},
+		{"not a member", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false}}`, false, nil},
+		{"a private channel it was not invited to", `{"ok":false,"error":"channel_not_found"}`, false, nil},
+		{"a missing scope", `{"ok":false,"error":"missing_scope","needed":"channels:read","provided":"commands,chat:write"}`,
+			false, []string{"conversations.info", "missing_scope", "channels:read and groups:read", "reinstalled"}},
+		{"another failure", `{"ok":false,"error":"internal_error"}`, false, []string{"conversations.info", "internal_error"}},
+	} {
+		f.answerJSON("conversations.info", tt.answer)
+		ok, err := c.CanPost(context.Background(), channel)
+		f.expect("conversations.info", map[string]string{"channel": "C1"})
+		if ok != tt.want {
+			t.Errorf("%s: CanPost = %v, want %v", tt.name, ok, tt.want)
+		}
+		switch {
+		case tt.err == nil && err != nil:
+			t.Errorf("%s: %v", tt.name, err)
+		case tt.err != nil && err == nil:
+			t.Errorf("%s: no error", tt.name)
+		}
+		for _, s := range tt.err {
+			if err != nil && !strings.Contains(err.Error(), s) {
+				t.Errorf("%s: %q does not say %q", tt.name, err, s)
+			}
+		}
 	}
 }
 

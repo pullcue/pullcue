@@ -265,8 +265,27 @@ func (c *Client) DisplayName(ctx context.Context, u chat.User) (string, error) {
 	return u.ID, nil
 }
 
-// CanPost answers yes without asking Slack. Asking would need the
-// channels:read and groups:read scopes, and a rule is added from its own
-// channel, where the command only works if the bot is a member. A bot
-// removed later is found out when a post fails with a permanent error.
-func (c *Client) CanPost(context.Context, chat.Channel) (bool, error) { return true, nil }
+// membershipScopes are the bot scopes CanPost needs: channels:read for public
+// channels and groups:read for private ones. They read a channel's
+// information and members, never its messages.
+var membershipScopes = []string{"channels:read", "groups:read"}
+
+// CanPost asks Slack with conversations.info whether the bot is a member of
+// the channel. A channel Slack does not find for the bot is one it is not in,
+// since a private channel is hidden from a bot that was never invited. Any
+// other failure is an error. When the token lacks a scope, as it does when
+// the app was not reinstalled after the scopes were added, the error names
+// the scopes to add.
+func (c *Client) CanPost(ctx context.Context, ch chat.Channel) (bool, error) {
+	info, err := c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: ch.ID})
+	switch code := errorCode(err); {
+	case code == "channel_not_found":
+		return false, nil
+	case code == "missing_scope":
+		return false, fmt.Errorf("%w: the Slack App needs the bot scopes %s, and must be reinstalled after they are added",
+			wrap("conversations.info", err), strings.Join(membershipScopes, " and "))
+	case err != nil:
+		return false, wrap("conversations.info", err)
+	}
+	return info.IsMember, nil
+}

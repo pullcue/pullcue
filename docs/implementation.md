@@ -170,7 +170,7 @@ There is one slash command, `/pullcue`. The first word of its text chooses the a
 
 - The command's payload names the user and the channel it was run in. It also carries a trigger, which is what lets Pull Cue open a form.
 - No action takes arguments, so nothing a user types in a command has to be parsed.
-- The command does not work in a channel the bot has not been invited to. That is accepted, because a rule needs the bot in its channel anyway. Approved: developer.
+- The command works in any channel, whether or not the bot is a member. `list` and `add` ask whether it is, as [Rule forms](#rule-forms) describes.
 - Replies are ephemeral: only the user who ran the command sees them.
 - A group direct message counts as a direct message, as a one-to-one one does. Slack names one `mpdm-` followed by its members.
 
@@ -183,7 +183,7 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 | The list | `/pullcue list` | One row per rule that posts to the channel, each with an Edit and a Delete button. An Add button |
 | The form | `/pullcue add`, or Add or Edit in the list | A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
 
-- **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. Pull Cue therefore opens the view at once and reads nothing but the store first.
+- **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. Pull Cue therefore opens the view at once. Before it, it reads the store and, where the view depends on it, asks Slack whether the bot is in the channel, which is one call given at most a second.
 - **From the list, the form goes on top.** Pull Cue pushes it onto the list. Slack allows three views in a stack, and Pull Cue uses two.
 - **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. Pull Cue puts the channel there. The form also has the list view's ID, and for an edit the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
 - **Saving happens in the answer to the submission.** Slack waits 3 seconds for it. In that time Pull Cue checks the rule and saves it, as [Channel rules](#channel-rules) describes. If the rule is refused, the answer names the fields at fault, and Slack shows each message beside its field.
@@ -195,6 +195,13 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 - **Access is checked on Add, Edit and Delete, not on listing.**
 - **A user with no link** can open the list. `/pullcue add` answers that they must run `/pullcue connect` first, and Add and Edit in the list push a view that says the same. Delete, and a form submitted after the link was removed, say it where they show any other refusal.
 - **Direct messages.** In a direct message or a group direct message, `list` and `add` open nothing and answer that the command must be run in a channel.
+- **A channel the bot is not in.** Pull Cue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, at these points:
+  - `/pullcue list`, after reading the rules and before `views.open`. The list opens either way, and in a channel the bot is not in it starts with a note that says so and how to invite it.
+  - `/pullcue add`, after reading the user's links. In a channel the bot is not in, the answer is an ephemeral reply with the same note, and no form opens.
+  - Add and Edit in the list, after reading the links and the rule and before `views.push`. In a channel the bot is not in, the view pushed in place of the form gives the note.
+  - Redrawing the list after Delete, or after Edit of a rule that has gone, so that the note stays. This happens after the acknowledgement, so it costs no part of the 3 seconds.
+  - Saving a rule. The service asks at the same time as it checks the repositories on GitHub, and a channel the bot is not in refuses the rule as a whole. A delete does not ask, so rules left in a channel the bot has left can be deleted.
+  - After a save, the list is redrawn without asking, since the save has just asked.
 - **The list's length.** Each rule takes two blocks of the 100 a view may hold, so the list shows the first 45 rules and says how many there are. Rule text is cut at Slack's 3,000 characters for a block.
 - **The manifest turns on interactivity.** Under Socket Mode that needs no request URL, and the view methods need no extra scope.
 
@@ -218,6 +225,7 @@ What a user does there is in [features.md](features.md#subscribing).
 | `auth.teams.list` | Listing the workspaces of an org-level install |
 | `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail |
+| `conversations.info` | Whether the bot is a member of a channel, for the rule list and form |
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
@@ -241,7 +249,9 @@ What a user does there is in [features.md](features.md#subscribing).
 - **Reactions.** `already_reacted` counts as success.
 - **Failures that cannot be retried** are the ones about the destination: `channel_not_found`, `not_in_channel`, `is_archived`, `is_inactive`, `ekm_access_denied`, `user_not_found`, `user_disabled`, `message_not_found`, `cant_update_message`, `edit_window_closed`, `cannot_dm_bot`, `cannot_reply_to_message`, `msg_too_long`, `too_many_reactions`, `too_many_emoji`, `not_reactable`, `thread_locked` and the `restricted_action` family. Every other failure can be retried, including a refused token, a missing scope, an unknown emoji name and a rate limit, because someone can fix those within the retry limit. `no_permission` is retried too, since Slack gives it both for a conversation the bot is not in and for a token that lacks access.
 - **Length.** `chat.postMessage` takes up to 40,000 characters of text, but `chat.update` only 4,000.
-- **Whether the bot can post in a channel** is answered yes without asking Slack. Asking needs `conversations.info` and the `channels:read` and `groups:read` scopes, and the check is hardly needed: `/pullcue` only works in a channel the bot is in, so a rule is always added from one. A bot removed from the channel later is found out when a post fails with `not_in_channel`, which cannot be retried.
+- **Whether the bot can post in a channel** is `is_member` in the answer to `conversations.info`, which needs `channels:read` for a public channel and `groups:read` for a private one. `channel_not_found` means no: Slack hides a private channel from a bot that is not in it. Any other failure means Pull Cue cannot tell. `missing_scope`, which an app not reinstalled after an upgrade gives, becomes an error that names the two scopes to add.
+- **When Pull Cue cannot tell**, or Slack has not answered within a second, the error is logged as a warning with the channel's ID, and Pull Cue goes on as if the bot were in the channel, as it did before it asked: the list shows no note, the form opens and a rule is saved. A user is never told the bot is missing when that is not known. A rule saved that way in a channel the bot is not in behaves like one whose channel removed the bot later.
+- **A bot removed from a channel after a rule was saved** is found out when a post fails with `not_in_channel`, which cannot be retried. The post is dropped, as [Channel rules](#channel-rules) describes.
 
 ### Telling the install models apart
 
@@ -482,7 +492,7 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 - **Posting.** For each channel, Pull Cue calls Create on the channel post's key, holding the rule's number, before posting, so that a PR is posted once per channel. Once the message has gone, its reference is written into the record. A post claimed by another webhook and still being posted is waited for as [Sending once](#sending-once) describes.
 - **A post that fails.** If Slack fails in a way that can be retried, the claim is deleted and the webhook fails. If it cannot be retried, for example because the bot is not in the channel, the failure is logged, the claim is deleted so that the PR's next listed change can post it, and the webhook counts as handled.
 - **The original message** names the team the rule matched on, or says it is a new PR if the rule names no team; then the repository, number and title, linked to the PR; the author by GitHub login, with a mention of their chat user if they have linked; and the labels, if there are any.
-- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds. A team is then read by its organization and slug, as the installation of the rule's repositories.
+- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds, and at the same time asks whether the bot is in the rule's channel, with a limit of a second. A team is then read by its organization and slug, as the installation of the rule's repositories.
 - **Any linked account will do.** A user with several linked GitHub accounts may save a rule if, for each repository, one of their accounts can read it.
 - **One message for a repository that cannot be used.** A repository that does not exist, that no installation covers, or that none of the user's accounts can read gets the same message, so that the form does not confirm that a private repository exists. The one exception is a repository a change keeps that no installation covers any more, below.
 - **The checks on save**, beside that: at least one repository, each written `owner/name` and none named twice; a team written `org/slug`, in the organization that owns every repository, not for a repository owned by a personal account, and found on GitHub; no label in both lists; each follow-up one of the five modes; and a channel the bot can post in. A refusal names each field at fault, and every check runs, so the user sees all of them at once. Not being linked, and a rule changed or deleted since it was read, are refusals of their own.

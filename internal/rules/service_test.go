@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"reflect"
@@ -310,7 +311,7 @@ func TestAddRefusals(t *testing.T) {
 		{"an unknown close mode", func(e *Edit) { e.OnClose = "x" }, nil,
 			FieldOnClose, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"a channel the bot cannot post in", nil, func(fx fixture) { fx.dir.NoPost = map[chat.Channel]bool{channel: true} },
-			FieldNone, "Pull Cue cannot post in this channel. Invite its bot to the channel, then save again."},
+			FieldNone, "Pull Cue is not in this channel, so the rules here cannot post. Invite Pull Cue to the channel, then save again."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -687,6 +688,78 @@ func TestDelete(t *testing.T) {
 	}
 	if err := fx.svc.Delete(ctx, dev, open.Number); err != nil {
 		t.Errorf("deleting a deleted rule: %v", err)
+	}
+}
+
+// In a channel Pull Cue is not in, a change is refused like an add, and a
+// delete is allowed, so that rules left there can be removed.
+func TestChangeAndDeleteWhereThePlatformCannotPost(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.dir.NoPost = map[chat.Channel]bool{channel: true}
+	e := EditOf(added)
+	e.OnClose = records.ModeNone
+	_, err = fx.svc.Change(ctx, dev, e)
+	if ref := refusal(t, err); ref.Reason != ReasonCheck || !slices.Equal(fields(ref), []Field{FieldNone}) || ref.Fields[FieldNone] != msgNoPost {
+		t.Errorf("refusal %+v", ref)
+	}
+	if stored, _, _ := fx.db.Rule(ctx, added.Number); stored.Version != added.Version {
+		t.Error("the change was saved")
+	}
+	if err := fx.svc.Delete(ctx, dev, added.Number); err != nil {
+		t.Fatal(err)
+	}
+	if n := fx.ruleNumbers(t); len(n) != 0 {
+		t.Errorf("rules %v", n)
+	}
+}
+
+// When the platform cannot say whether Pull Cue is in the channel, the rule
+// is saved as before the check existed, and the failure is logged with the
+// platform's error, which names any missing scope.
+func TestAPlatformThatCannotTellDoesNotStopASave(t *testing.T) {
+	fx := newFixture(t)
+	var buf strings.Builder
+	svc := NewService(Deps{Records: fx.db, GitHub: fx.gh, Directory: fx.dir, Now: func() time.Time { return now },
+		Log: slog.New(slog.NewTextHandler(&buf, nil))})
+	fx.dir.CanPostErr = errors.New("slack conversations.info: missing_scope: add channels:read and groups:read")
+	if _, err := svc.Add(ctx, dev, goodEdit()); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.CanPost(ctx, channel) {
+		t.Error("CanPost answered no")
+	}
+	log := buf.String()
+	if strings.Count(log, "level=WARN") != 2 || !strings.Contains(log, "channels:read and groups:read") || !strings.Contains(log, "channel=C1") {
+		t.Errorf("log %s", log)
+	}
+}
+
+// deadlineDirectory records the deadline CanPost's context has.
+type deadlineDirectory struct {
+	chattest.Fake
+	deadline time.Time
+}
+
+func (d *deadlineDirectory) CanPost(ctx context.Context, _ chat.Channel) (bool, error) {
+	d.deadline, _ = ctx.Deadline()
+	return true, nil
+}
+
+func TestTheChannelCheckHasALimit(t *testing.T) {
+	fx := newFixture(t)
+	dir := &deadlineDirectory{}
+	svc := NewService(Deps{Records: fx.db, GitHub: fx.gh, Directory: dir, Now: func() time.Time { return now }})
+	start := time.Now()
+	if !svc.CanPost(ctx, channel) {
+		t.Error("CanPost answered no")
+	}
+	end := time.Now()
+	if dir.deadline.Before(start.Add(postCheckLimit)) || dir.deadline.After(end.Add(postCheckLimit)) {
+		t.Errorf("deadline %v after the start, want %v", dir.deadline.Sub(start), postCheckLimit)
 	}
 }
 

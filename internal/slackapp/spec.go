@@ -39,7 +39,7 @@ func CurrentSpec() Spec {
 		Name:                "PullCue",
 		Description:         "Tells you in Slack when a pull request needs your attention.",
 		BotName:             "Pull Cue",
-		Scopes:              []string{"commands", "chat:write", "reactions:write", "users:read"},
+		Scopes:              append([]string{"commands", "chat:write", "reactions:write", "users:read"}, membershipScopes...),
 		BotEvents:           []string{"app_home_opened", "user_change"},
 		Command:             "/pullcue",
 		CommandDescription:  "Link your GitHub account, or edit this channel's rules",

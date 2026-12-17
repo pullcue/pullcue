@@ -56,6 +56,9 @@ type Fake struct {
 	Names map[chat.User]string
 	// NoPost are the channels CanPost answers no for.
 	NoPost map[chat.Channel]bool
+	// CanPostErr, if set, is the error CanPost gives for every channel, as
+	// when the platform cannot be asked.
+	CanPostErr error
 
 	mu        sync.Mutex
 	fail      error
@@ -204,9 +207,13 @@ func (f *Fake) DisplayName(_ context.Context, u chat.User) (string, error) {
 	return u.ID, nil
 }
 
-// CanPost answers yes unless the channel is in NoPost.
+// CanPost answers yes unless the channel is in NoPost, or fails with
+// CanPostErr if it is set.
 func (f *Fake) CanPost(_ context.Context, c chat.Channel) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.CanPostErr != nil {
+		return false, f.CanPostErr
+	}
 	return !f.NoPost[c], nil
 }

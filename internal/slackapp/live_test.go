@@ -130,3 +130,28 @@ func TestLiveSender(t *testing.T) {
 		t.Errorf("a reaction to a missing message: %v, want a permanent error", err)
 	}
 }
+
+// TestLiveMembership only reads. It asks whether the bot is a member of
+// PULLCUE_LIVE_CHANNEL, where it must be, and of PULLCUE_LIVE_OTHER_CHANNEL,
+// where it must not be.
+func TestLiveMembership(t *testing.T) {
+	member := chat.Channel{ID: liveEnv(t, "PULLCUE_LIVE_CHANNEL")}
+	other := chat.Channel{ID: liveEnv(t, "PULLCUE_LIVE_OTHER_CHANNEL")}
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	for _, tt := range []struct {
+		channel chat.Channel
+		want    bool
+	}{{member, true}, {other, false}} {
+		start := time.Now()
+		ok, err := c.CanPost(ctx, tt.channel)
+		t.Logf("CanPost(%s) = %v, %v in %s", tt.channel.ID, ok, err, time.Since(start).Round(time.Millisecond))
+		if err != nil {
+			t.Errorf("CanPost(%s): %v", tt.channel.ID, err)
+		} else if ok != tt.want {
+			t.Errorf("CanPost(%s) = %v, want %v", tt.channel.ID, ok, tt.want)
+		}
+	}
+}

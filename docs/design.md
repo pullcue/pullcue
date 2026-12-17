@@ -218,7 +218,19 @@ See [features.md](features.md#who-can-manage-rules).
 
 - The customer creates the Slack App from a manifest that the setup wizard generates, and a Slack admin installs it once. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to Pull Cue.
-- Expected bot scopes are `commands`, `chat:write`, `reactions:write` and `users:read`.
+- The bot has six scopes, each for one need:
+
+  | Scope | Why |
+  |---|---|
+  | `commands` | The `/pullcue` command |
+  | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM |
+  | `reactions:write` | Follow-ups that add a reaction |
+  | `users:read` | A user's name on the linking confirmation page, and the event that says a user was deactivated |
+  | `channels:read` | Whether the bot is a member of a public channel, so that a channel's rules list can say when it is not and a rule is not saved where it cannot post |
+  | `groups:read` | The same for a private channel |
+
+  `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. Pull Cue asks only about the channel a rule is listed, added or changed in.
+- A scope added in a later release takes effect only when a Slack admin adds it to the app and reinstalls the app. Until then the app keeps running with the old set. An app without `channels:read` and `groups:read` works as if Pull Cue were in every channel, and the log names the two scopes to add.
 - User-facing surfaces are a slash command (`/pullcue`), the forms it opens for channel rules, and the App Home tab for a user's own settings.
 - The App Home has its Home tab and its Messages tab, which is where Pull Cue's DMs appear. The Messages tab is read-only, because Pull Cue reads no message sent to it. Slack tells a user there that sending messages to the app is turned off, and `/pullcue` is typed in a channel or another conversation instead.
 - The app's name in Slack is PullCue, and its command is `/pullcue`.

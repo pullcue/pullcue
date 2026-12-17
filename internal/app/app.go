@@ -98,6 +98,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		GitHub:    installations{gh},
 		Directory: slack,
 		Now:       time.Now,
+		Log:       log,
 	})
 	a := &App{
 		Config:   cfg,

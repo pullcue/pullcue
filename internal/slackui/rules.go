@@ -17,12 +17,13 @@ import (
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
-// The callback IDs of the rule list, the rule form and the view that says to
-// link first.
+// The callback IDs of the rule list, the rule form, the view that says to
+// link first and the view that says to invite Pull Cue first.
 const (
 	callbackList    = "rule_list"
 	callbackForm    = "rule_form"
 	callbackConnect = "rule_connect"
+	callbackInvite  = "rule_invite"
 )
 
 // The action IDs of the rule list's buttons. Edit carries the rule's number
@@ -93,12 +94,26 @@ type RuleList struct {
 	Rules []records.Rule
 	// Notice is shown at the top, such as why a delete was refused.
 	Notice string
+	// NotInChannel says, above the notice, that Pull Cue is not in the
+	// channel and how to invite it.
+	NotInChannel bool
+}
+
+// notInChannel says that Pull Cue is not in the channel and how to invite it,
+// followed by then, which finishes the sentence.
+func notInChannel(then string) string {
+	return "Pull Cue is not in this channel, so the rules here cannot post. To invite it, run /invite @" +
+		slackapp.CurrentSpec().BotName + " in the channel" + then
 }
 
 // ListView builds the rule list: the channel's rules, each with an Edit and
 // a Delete button, and an Add button.
 func ListView(l RuleList) slack.ModalViewRequest {
 	var blocks []slack.Block
+	if l.NotInChannel {
+		blocks = append(blocks, section("not_in_channel",
+			notInChannel(". Until then, rules here can be deleted, but not added or changed.")))
+	}
 	if l.Notice != "" {
 		blocks = append(blocks, section("notice", limit(l.Notice, 3000)))
 	}
@@ -274,6 +289,19 @@ func ConnectView(command string) slack.ModalViewRequest {
 	}
 }
 
+// InviteView is pushed in place of the form in a channel Pull Cue is not in.
+func InviteView() slack.ModalViewRequest {
+	return slack.ModalViewRequest{
+		Type:       slack.VTModal,
+		Title:      plain("Invite Pull Cue first"),
+		Close:      plain("Close"),
+		CallbackID: callbackInvite,
+		Blocks: slack.Blocks{BlockSet: []slack.Block{
+			section("", notInChannel(", then open the list again.")),
+		}},
+	}
+}
+
 // ReadForm turns a submitted form's values, by block ID, into a rules.Edit.
 // The channel, number and version come from the form's private metadata,
 // not from here. The service checks and tidies the values.
@@ -305,7 +333,9 @@ func limit(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// listRules opens the channel's rule list, or replies why it cannot.
+// listRules opens the channel's rule list, or replies why it cannot. In a
+// channel Pull Cue is not in, the list says so at the top, and still lets
+// rules left there be deleted.
 func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
 		return text("Run " + u.command + " list in a channel to see the rules that post there.")
@@ -315,7 +345,8 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 		u.log.Error("could not read a channel's rules", "channel", c.Channel.ID, "err", err)
 		return failed()
 	}
-	if err := u.views.OpenView(ctx, c.Trigger, ListView(RuleList{Channel: c.Channel, Rules: list})); err != nil {
+	view := ListView(RuleList{Channel: c.Channel, Rules: list, NotInChannel: !u.rules.CanPost(ctx, c.Channel)})
+	if err := u.views.OpenView(ctx, c.Trigger, view); err != nil {
 		u.log.Error("could not open the rule list", "chat_user", c.User.ID, "err", err)
 		return failed()
 	}
@@ -323,7 +354,7 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 }
 
 // addRule opens the form for a new rule in the channel, or replies why it
-// cannot.
+// cannot, as in a channel Pull Cue is not in.
 func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
 		return text("Run " + u.command + " add in the channel the rule should post to.")
@@ -337,6 +368,9 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 		return text("To add a rule, link your GitHub account first: run " + u.command + " connect. " +
 			"Pull Cue needs it to check that you can read the rule's repositories.")
 	}
+	if !u.rules.CanPost(ctx, c.Channel) {
+		return text(notInChannel(", then run " + u.command + " add again."))
+	}
 	if err := u.views.OpenView(ctx, c.Trigger, FormView(RuleForm{Edit: rules.Edit{Channel: c.Channel}})); err != nil {
 		u.log.Error("could not open the rule form", "chat_user", c.User.ID, "err", err)
 		return failed()
@@ -345,7 +379,8 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 }
 
 // ruleAction handles the rule list's buttons. Add and Edit push the form, or
-// for a user with no link the view that says to link first. Delete has been
+// for a user with no link the view that says to link first, or in a channel
+// Pull Cue is not in the view that says to invite it. Delete has been
 // confirmed in Slack's dialog; it deletes the rule and redraws the list.
 func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	m, err := readMetadata(a.PrivateMetadata)
@@ -391,6 +426,9 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		}
 		view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID})
 	}
+	if view.CallbackID == callbackForm && !u.rules.CanPost(ctx, channel) {
+		view = InviteView()
+	}
 	if err := u.views.PushView(ctx, a.Trigger, view); err != nil {
 		u.log.Error("could not open the rule form", "chat_user", a.User.ID, "err", err)
 	}
@@ -429,14 +467,16 @@ func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Cha
 }
 
 // redrawList draws the channel's list again in the view the action came
-// from, with a notice at the top if there is one.
+// from, with a notice at the top if there is one. Above the notice it says
+// if Pull Cue is not in the channel.
 func (u *UI) redrawList(ctx context.Context, a slackapp.Action, channel chat.Channel, notice string) {
 	list, err := u.rules.List(ctx, channel)
 	if err != nil {
 		u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
 		return
 	}
-	if err := u.views.UpdateView(ctx, a.ViewID, ListView(RuleList{Channel: channel, Rules: list, Notice: notice})); err != nil {
+	view := ListView(RuleList{Channel: channel, Rules: list, Notice: notice, NotInChannel: !u.rules.CanPost(ctx, channel)})
+	if err := u.views.UpdateView(ctx, a.ViewID, view); err != nil {
 		u.log.Error("could not redraw the rule list", "chat_user", a.User.ID, "err", err)
 	}
 }

@@ -188,7 +188,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 - **Deleting.** Delete asks the user to confirm first. If the rule cannot be deleted, the list says why.
 - **Long lists.** The list shows rules in the order they were added. A channel with more than 45 rules shows the first 45 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
-- **Invite the bot first.** The commands only work in a channel that Pull Cue's bot has been invited to. A user invites the bot and then runs the command.
+- **A channel Pull Cue is not in.** The commands work in any channel, but Pull Cue can only post in a channel it has been invited to. In a channel it is not in, the list still opens, with a note at the top: "Pull Cue is not in this channel, so the rules here cannot post. To invite it, run /invite @Pull Cue in the channel. Until then, rules here can be deleted, but not added or changed." Rules left behind after Pull Cue was removed from a channel can therefore still be seen and deleted. `/pullcue add` answers with the same note instead of opening the form, and Add and Edit in the list show it in place of the form. If Pull Cue cannot find out whether it is in the channel, it shows no note and lets rules be saved, as if it were.
 - **Direct messages.** In a direct message, both commands tell the user to run them in a channel.
 
 Typing repositories and labels is the first version. Choosing them from lists is in [Ideas for later](#ideas-for-later).
@@ -214,7 +214,7 @@ When a rule is saved, Pull Cue checks that:
 - The user can read every repository the rule names, as above.
 - Every repository is one Pull Cue is installed on.
 - The team, if there is one, exists and is in the same organization as the rule's repositories. Repositories owned by a personal account cannot have a team.
-- The bot is a member of the channel.
+- Pull Cue is a member of the channel.
 
 If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, Pull Cue does not check access to a repository the rule names if GitHub says it no longer exists or that Pull Cue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If Pull Cue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository Pull Cue is still installed on is always checked, even a private one the user cannot read.
 
@@ -282,7 +282,8 @@ Approval fires on the change of state, as for personal notifications. If approva
 
 ### Slack requirements
 
-- Pull Cue's bot must be a member of each rule's channel. That is needed to post in private channels and to add reactions anywhere. When a rule is saved, Pull Cue checks this and says if the bot needs inviting.
+- Pull Cue's bot must be a member of each rule's channel, public or private, to post and react there. The rule list says when it is not, and a rule cannot be added or changed there until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
+- Pull Cue finds out whether it is in a channel with the `channels:read` and `groups:read` scopes, which read channel information and membership, never messages.
 - Reactions need the `reactions:write` scope, one of the scopes listed in [design.md](design.md#slack-app).
 
 ## After Pull Cue has been stopped

@@ -82,4 +82,8 @@ func TestFake(t *testing.T) {
 	if ok, _ := f.CanPost(ctx, chat.Channel{ID: "C2"}); ok {
 		t.Error("can post in C2")
 	}
+	f.CanPostErr = ErrRetryable
+	if ok, err := f.CanPost(ctx, channel); ok || !errors.Is(err, ErrRetryable) {
+		t.Errorf("CanPost with CanPostErr set: %v, %v", ok, err)
+	}
 }

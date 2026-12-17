@@ -50,7 +50,8 @@ type Sender interface {
 type Directory interface {
 	// DisplayName gives the name the platform shows for a user.
 	DisplayName(ctx context.Context, u User) (string, error)
-	// CanPost says whether the bot can post in a channel.
+	// CanPost says whether the bot can post in a channel: whether it is a
+	// member. An error means the platform could not tell.
 	CanPost(ctx context.Context, c Channel) (bool, error)
 }
 

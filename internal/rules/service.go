@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,11 @@ import (
 // SaveLimit is how long adding, changing or deleting a rule may take, checks
 // included. Slack waits 3 seconds for the answer to a form.
 const SaveLimit = 2500 * time.Millisecond
+
+// postCheckLimit is how long asking the chat platform whether Pull Cue can
+// post in a channel may take. The answer is wanted inside Slack's 3 seconds
+// for a command, a button or a form.
+const postCheckLimit = time.Second
 
 // GitHub is what the service asks GitHub to check a rule.
 type GitHub interface {
@@ -151,7 +157,7 @@ const (
 	msgNotLinked = "Link your GitHub account first. Pull Cue needs it to check that you can read the rule's repositories."
 	msgChanged   = "This rule was changed or deleted since you opened it. Open the list again to see it as it is now."
 	msgTooSlow   = "Checking the repositories took too long. Try again, or name fewer repositories."
-	msgNoPost    = "Pull Cue cannot post in this channel. Invite its bot to the channel, then save again."
+	msgNoPost    = "Pull Cue is not in this channel, so the rules here cannot post. Invite Pull Cue to the channel, then save again."
 )
 
 // Service lists, adds, changes and deletes channel rules, checking each one
@@ -161,6 +167,7 @@ type Service struct {
 	github GitHub
 	dir    chat.Directory
 	now    func() time.Time
+	log    *slog.Logger
 }
 
 // Deps is what a Service is built from.
@@ -169,11 +176,33 @@ type Deps struct {
 	GitHub    GitHub
 	Directory chat.Directory
 	Now       func() time.Time
+	// Log is where a failed CanPost is reported. Nil discards it.
+	Log *slog.Logger
 }
 
 // NewService returns a Service.
 func NewService(d Deps) *Service {
-	return &Service{db: d.Records, github: d.GitHub, dir: d.Directory, now: d.Now}
+	log := d.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: d.Records, github: d.GitHub, dir: d.Directory, now: d.Now, log: log}
+}
+
+// CanPost says whether Pull Cue can post in a channel, and so whether the
+// channel's rules can post. If the chat platform cannot tell within
+// postCheckLimit, the failure is logged and the answer is yes: Pull Cue then
+// behaves as it would in a channel it is removed from after a rule is saved,
+// where posts fail and are dropped, and nobody is told something false.
+func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
+	ctx, cancel := context.WithTimeout(ctx, postCheckLimit)
+	defer cancel()
+	ok, err := s.dir.CanPost(ctx, c)
+	if err != nil {
+		s.log.Warn("could not check that Pull Cue is in a channel; going on as if it is", "channel", c.ID, "err", err)
+		return true
+	}
+	return ok
 }
 
 // List returns the rules that post to a channel, in number order. Anyone may
@@ -325,6 +354,11 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	if old != nil {
 		r.Channel = old.Channel
 	}
+	// Whether Pull Cue is in the channel is asked while GitHub is.
+	var canPost bool
+	var asking sync.WaitGroup
+	asking.Go(func() { canPost = s.CanPost(ctx, r.Channel) })
+	defer asking.Wait()
 
 	repos, msg := parseRepos(e.Repositories)
 	if msg != "" {
@@ -367,13 +401,6 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 			bad[m.field] = "Choose one of " + modeList() + "."
 		}
 		*m.out = mode
-	}
-	ok, err := s.dir.CanPost(ctx, r.Channel)
-	if err != nil {
-		return records.Rule{}, err
-	}
-	if !ok {
-		bad[FieldNone] = msgNoPost
 	}
 
 	if _, failed := bad[FieldRepositories]; !failed {
@@ -426,6 +453,10 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 				}
 			}
 		}
+	}
+	asking.Wait()
+	if !canPost {
+		bad[FieldNone] = msgNoPost
 	}
 	if len(bad) > 0 {
 		return records.Rule{}, &Refusal{Reason: ReasonCheck, Fields: bad}
