@@ -84,18 +84,18 @@ func OfferRefused(name string, repo records.RepositoryID, refusal *Refusal, gith
 
 // offerRefusal says why Subscribe was refused, in words that follow the
 // offer's question, which the form's messages do not. Every refusal about
-// the repository but running out of time says the same thing, so that the
-// offer does not say whether a private repository exists.
+// the repository says the same thing, so that the offer does not say whether
+// a private repository exists.
 func offerRefusal(r *Refusal) chat.Line {
-	switch {
-	case r.Reason == ReasonLimit:
+	switch r.Reason {
+	case ReasonLimit:
 		return chat.Line{chat.Text(fmt.Sprintf("However, you have %d subscriptions, the most Pull Cue allows. "+
 			"You will need to remove one in ", Limit)), chat.SettingsLink("App Home"),
 			chat.Text(" before you can subscribe to this one.")}
-	case r.Reason == ReasonNotLinked:
+	case ReasonNotLinked:
 		return chat.Line{chat.Text("However, you will need to link your GitHub account first, " +
 			"so that Pull Cue can check that you can read this repository.")}
-	case r.Message == msgTooSlow:
+	case ReasonTooSlow:
 		return chat.Line{chat.Text("However, checking this repository took too long. Press Subscribe to try again.")}
 	default:
 		return chat.Line{chat.Text("However, Pull Cue can't find this repository, or your GitHub account can't read it.")}

@@ -132,7 +132,7 @@ func TestOfferRefused(t *testing.T) {
 		// readable, whatever the form would say.
 		{"can't find", Refusal{Reason: ReasonRepository, Message: cantFind("acme/api")}, cantRead},
 		{"other", Refusal{Reason: ReasonRepository, Message: msgNotAName}, cantRead},
-		{"too slow", Refusal{Reason: ReasonRepository, Message: msgTooSlow},
+		{"too slow", Refusal{Reason: ReasonTooSlow, Message: msgTooSlow},
 			"However, checking this repository took too long. Press Subscribe to try again."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

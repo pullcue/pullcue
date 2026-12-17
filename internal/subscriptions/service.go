@@ -45,9 +45,10 @@ const (
 	// they can read is unknown.
 	ReasonNotLinked Reason = "not linked"
 	// ReasonRepository means the repository is not one Pull Cue is
-	// installed on and the user can read, or was not written as owner/name,
-	// or checking it took too long.
+	// installed on and the user can read, or was not written as owner/name.
 	ReasonRepository Reason = "repository"
+	// ReasonTooSlow means checking the repository took too long.
+	ReasonTooSlow Reason = "too slow"
 	// ReasonLimit means the user is subscribed to Limit repositories
 	// already.
 	ReasonLimit Reason = "limit"
@@ -432,7 +433,7 @@ func tooSlow(ctx context.Context, err error) error {
 		return err
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &Refusal{Reason: ReasonRepository, Message: msgTooSlow}
+		return &Refusal{Reason: ReasonTooSlow, Message: msgTooSlow}
 	}
 	return err
 }

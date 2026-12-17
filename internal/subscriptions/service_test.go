@@ -347,7 +347,7 @@ func TestSubscribeGitHubFails(t *testing.T) {
 	}
 	fx.gh.err = context.DeadlineExceeded
 	_, err = fx.svc.Subscribe(ctx, dev, api)
-	if ref := refusal(t, err); ref.Message != msgTooSlow {
+	if ref := refusal(t, err); ref.Reason != ReasonTooSlow || ref.Message != msgTooSlow {
 		t.Errorf("refusal %+v", ref)
 	}
 	if _, found := fx.record(t, dev, api); found {
