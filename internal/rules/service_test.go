@@ -38,6 +38,8 @@ type fakeGitHub struct {
 	// perms is by "owner/name login". A pair not in it is not found.
 	perms map[string]string
 	teams map[string]githubapp.Team
+	// insts are the app's installations.
+	insts []githubapp.Installation
 	// err fails every call.
 	err error
 	// installErr fails the installation lookup of one repository.
@@ -65,7 +67,18 @@ func newFakeGitHub() *fakeGitHub {
 			"acme/web hubot":      githubapp.PermissionRead,
 		},
 		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+		insts: []githubapp.Installation{
+			{ID: 8, Account: githubapp.Account{Login: "solo", Type: "User"}},
+			{ID: 7, Account: githubapp.Account{Login: "acme", Type: "Organization"}},
+		},
 	}
+}
+
+func (f *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, error) {
+	if err := f.call(); err != nil {
+		return nil, err
+	}
+	return f.insts, nil
 }
 
 func (f *fakeGitHub) call() error {
@@ -184,8 +197,9 @@ func newFixture(t *testing.T) fixture {
 func goodEdit() Edit {
 	return Edit{
 		Channel:       channel,
-		Repositories:  "acme/api, acme/web",
-		Team:          "acme/payments",
+		Org:           "acme",
+		Repositories:  "api, web",
+		Team:          "payments",
 		RequireLabels: "frontend",
 		OnApproval:    records.ModeThread,
 		OnMerge:       records.ModeThreadChannel,
@@ -254,7 +268,7 @@ func TestAdd(t *testing.T) {
 
 func TestAddWithNoTeamOrModes(t *testing.T) {
 	fx := newFixture(t)
-	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "solo/tool"})
+	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "solo", Repositories: "solo/tool"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,33 +288,35 @@ func TestAddRefusals(t *testing.T) {
 		field Field
 		msg   string
 	}{
+		{"no organization", func(e *Edit) { e.Org = " " }, nil,
+			FieldOrg, "Choose the organization that owns the repositories."},
+		{"an organization with a slash", func(e *Edit) { e.Org = "acme/api" }, nil,
+			FieldOrg, "Choose the organization that owns the repositories."},
 		{"no repositories", func(e *Edit) { e.Repositories = " , " }, nil,
-			FieldRepositories, "Name at least one repository, as owner/name."},
-		{"a repository without an owner", func(e *Edit) { e.Repositories = "acme/api, web" }, nil,
-			FieldRepositories, `Write each repository as owner/name, separated by commas. "web" is not.`},
-		{"a repository with two slashes", func(e *Edit) { e.Repositories = "acme/api/x" }, nil,
-			FieldRepositories, `Write each repository as owner/name, separated by commas. "acme/api/x" is not.`},
-		{"repositories separated by a space", func(e *Edit) { e.Repositories = "acme/api acme/web" }, nil,
-			FieldRepositories, `Write each repository as owner/name, separated by commas. "acme/api acme/web" is not.`},
-		{"a repository twice", func(e *Edit) { e.Repositories = "acme/api, ACME/api" }, nil,
-			FieldRepositories, "ACME/api is named twice."},
-		{"an unknown repository", func(e *Edit) { e.Repositories = "acme/api, acme/nope" }, nil,
-			FieldRepositories, cannotFind("acme/nope")},
-		{"a repository not installed", func(e *Edit) { e.Repositories = "acme/api, other/lib" }, nil,
-			FieldRepositories, cannotFind("other/lib")},
-		{"a repository the user cannot read", func(e *Edit) { e.Repositories = "acme/secret" }, nil,
-			FieldRepositories, cannotFind("acme/secret")},
-		{"two repositories", func(e *Edit) { e.Repositories = "acme/secret, acme/api, other/lib" }, nil,
-			FieldRepositories, "Pull Cue cannot find acme/secret or other/lib. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
-		{"a team without an organization", func(e *Edit) { e.Team = "payments" }, nil,
-			FieldTeam, "Write the team as org/team-slug."},
-		{"a team in another organization", func(e *Edit) { e.Team = "other/payments" }, nil,
-			FieldTeam, "The team must be in the same organization as the repositories. It is in other, which does not own acme/api or acme/web."},
-		{"repositories of two organizations", func(e *Edit) { e.Repositories = "acme/api, solo/tool"; e.Team = "" }, nil,
+			FieldRepositories, "Name at least one repository."},
+		{"the organization written too", func(e *Edit) { e.Repositories = "ACME/api, web"; e.Team = "Acme/payments" }, nil,
 			"", ""},
-		{"a team for a personal account", func(e *Edit) { e.Repositories = "solo/tool"; e.Team = "solo/x" }, nil,
+		{"a repository with two slashes", func(e *Edit) { e.Repositories = "acme/api/x" }, nil,
+			FieldRepositories, `"acme/api/x" is not a repository name.`},
+		{"repositories separated by a space", func(e *Edit) { e.Repositories = "api web" }, nil,
+			FieldRepositories, `"api web" is not a repository name.`},
+		{"a repository twice", func(e *Edit) { e.Repositories = "api, ACME/api" }, nil,
+			FieldRepositories, "api is named twice."},
+		{"an unknown repository", func(e *Edit) { e.Repositories = "api, nope" }, nil,
+			FieldRepositories, cannotFind("acme/nope")},
+		{"a repository the user cannot read", func(e *Edit) { e.Repositories = "secret" }, nil,
+			FieldRepositories, cannotFind("acme/secret")},
+		{"two repositories", func(e *Edit) { e.Repositories = "secret, api, lib" }, nil,
+			FieldRepositories, "Pull Cue cannot find acme/secret or acme/lib. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
+		{"a repository in another organization", func(e *Edit) { e.Repositories = "api, solo/tool"; e.Team = "" }, nil,
+			FieldRepositories, "solo/tool is not in acme. A rule names one organization's repositories and team; add another rule for solo."},
+		{"a team in another organization", func(e *Edit) { e.Team = "other/payments" }, nil,
+			FieldTeam, "other/payments is not in acme. A rule names one organization's repositories and team; add another rule for other."},
+		{"a team with two slashes", func(e *Edit) { e.Team = "acme/pay/ments" }, nil,
+			FieldTeam, `"acme/pay/ments" is not a team name.`},
+		{"a team for a personal account", func(e *Edit) { e.Org = "solo"; e.Repositories = "tool"; e.Team = "x" }, nil,
 			FieldTeam, "solo/tool belongs to a personal account, which has no teams. Leave the team empty."},
-		{"an unknown team", func(e *Edit) { e.Team = "acme/nope" }, nil,
+		{"an unknown team", func(e *Edit) { e.Team = "nope" }, nil,
 			FieldTeam, "Pull Cue cannot find the team acme/nope."},
 		{"a label in both lists", func(e *Edit) { e.RequireLabels = "frontend, wip"; e.ExcludeLabels = "WIP, Frontend" }, nil,
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
@@ -325,7 +341,7 @@ func TestAddRefusals(t *testing.T) {
 			}
 			_, err := fx.svc.Add(ctx, dev, e)
 			if tt.field == "" && tt.msg == "" {
-				// A rule with no team may name several organizations.
+				// The organization may be written before a name too.
 				if err != nil {
 					t.Fatalf("refused: %v", err)
 				}
@@ -367,8 +383,8 @@ func TestOneMessageForMissingUninstalledAndUnreadable(t *testing.T) {
 	fx := newFixture(t)
 	fx.gh.installs["acme/gone"] = 7 // installed, but GitHub no longer finds it
 	var msgs []string
-	for _, repo := range []string{"acme/nope", "other/lib", "acme/secret", "acme/gone"} {
-		_, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: repo})
+	for _, repo := range []string{"acme/nope", "acme/lib", "acme/secret", "acme/gone"} {
+		_, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "acme", Repositories: repo})
 		msgs = append(msgs, strings.ReplaceAll(refusal(t, err).Fields[FieldRepositories], repo, "<repo>"))
 	}
 	for _, m := range msgs[1:] {
@@ -385,7 +401,7 @@ func TestTwoAccountsEachReadingOneRepository(t *testing.T) {
 	}
 	// octocat cannot read acme/secret. monalisa can read it, and not acme/api.
 	fx.gh.perms["acme/secret monalisa"] = githubapp.PermissionRead
-	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/secret"})
+	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "acme", Repositories: "acme/api, acme/secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,6 +499,36 @@ func TestChange(t *testing.T) {
 	}
 }
 
+func TestOrganizations(t *testing.T) {
+	fx := newFixture(t)
+	// Sorted without regard to case, each once, and none without a login.
+	fx.gh.insts = append(fx.gh.insts,
+		githubapp.Installation{ID: 9, Account: githubapp.Account{Login: "Beta", Type: "Organization"}},
+		githubapp.Installation{ID: 10, Account: githubapp.Account{Login: "ACME", Type: "Organization"}},
+		githubapp.Installation{ID: 11},
+	)
+	orgs, err := fx.svc.Organizations(ctx)
+	if want := []string{"acme", "Beta", "solo"}; err != nil || !slices.Equal(orgs, want) {
+		t.Errorf("organizations %q, err %v, want %q", orgs, err, want)
+	}
+	fx.gh.err = errors.New("boom")
+	if _, err := fx.svc.Organizations(ctx); err == nil {
+		t.Error("a failure was not returned")
+	}
+}
+
+// EditOf writes names outside the rule's organization in full, as a rule
+// saved before rules named one organization may hold.
+func TestEditOfTwoOrganizations(t *testing.T) {
+	r := records.Rule{
+		Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 200, Name: "solo/tool"}},
+		Team:         &records.RuleTeam{ID: 9, Name: "other/payments"},
+	}
+	if e := EditOf(r); e.Org != "acme" || e.Repositories != "api, solo/tool" || e.Team != "other/payments" {
+		t.Errorf("EditOf gave %+v", e)
+	}
+}
+
 func TestEditOf(t *testing.T) {
 	fx := newFixture(t)
 	e := goodEdit()
@@ -496,7 +542,7 @@ func TestEditOf(t *testing.T) {
 	got := EditOf(added)
 	want := Edit{
 		Channel: channel, Number: 1, Version: added.Version,
-		Repositories: "acme/api, acme/web", Team: "acme/payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
+		Org: "acme", Repositories: "api, web", Team: "payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
 		OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 	}
 	if got != want {
@@ -507,7 +553,7 @@ func TestEditOf(t *testing.T) {
 func TestChangeThatDropsARepositoryTheUserCannotRead(t *testing.T) {
 	fx := newFixture(t)
 	fx.gh.perms["acme/secret hubot"] = githubapp.PermissionRead
-	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/api, acme/secret"})
+	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/api, acme/secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +574,7 @@ func TestChangeThatDropsARepositoryTheUserCannotRead(t *testing.T) {
 
 func TestChangeOfARepositoryWhoseNameNowFindsAnother(t *testing.T) {
 	fx := newFixture(t)
-	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/web"})
+	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "acme", Repositories: "acme/api, acme/web"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +596,7 @@ func TestChangeOfARepositoryWhoseNameNowFindsAnother(t *testing.T) {
 // repository after a rename, and the rule takes its new name.
 func TestChangeKeepingARenamedRepository(t *testing.T) {
 	fx := newFixture(t)
-	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/web"})
+	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "acme", Repositories: "acme/api, acme/web"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -665,11 +711,11 @@ func TestTwoAddsAtOnce(t *testing.T) {
 func TestDelete(t *testing.T) {
 	fx := newFixture(t)
 	fx.gh.perms["acme/secret hubot"] = githubapp.PermissionRead
-	secret, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/secret"})
+	secret, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	open, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/api"})
+	open, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/api"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -921,7 +967,7 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fx := newFixture(t)
 			withOld(fx.gh)
-			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: tt.repos})
+			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: tt.repos})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -973,7 +1019,7 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 func TestChangeThatDropsARepositoryNoLongerCovered(t *testing.T) {
 	fx := newFixture(t)
 	withOld(fx.gh)
-	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old, acme/api"})
+	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old, acme/api"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,7 +1042,7 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 		want  string
 	}{
 		{"kept", "acme/api, ACME/old",
-			"ACME/old is no longer available to Pull Cue. Remove it from the rule."},
+			"acme/old is no longer available to Pull Cue. Remove it from the rule."},
 		{"kept beside one that cannot be found", "acme/old, acme/nope, acme/older",
 			"acme/old and acme/older are no longer available to Pull Cue. Remove them from the rule. " +
 				"Pull Cue cannot find acme/nope. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
@@ -1009,7 +1055,7 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 			fx.gh.repos["acme/older"] = githubapp.Repository{ID: 104, FullName: "acme/older",
 				Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
 			fx.gh.perms["acme/older hubot"] = githubapp.PermissionRead
-			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old, acme/older, acme/api"})
+			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old, acme/older, acme/api"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1039,11 +1085,11 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 func TestAddOfARepositoryNoLongerCovered(t *testing.T) {
 	fx := newFixture(t)
 	withOld(fx.gh)
-	if _, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old"}); err != nil {
+	if _, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old"}); err != nil {
 		t.Fatal(err)
 	}
 	uncover(fx.gh, "acme/old")
-	_, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old"})
+	_, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old"})
 	want := "Pull Cue cannot find acme/old. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."
 	if got := refusal(t, err).Fields[FieldRepositories]; got != want {
 		t.Errorf("message %q", got)

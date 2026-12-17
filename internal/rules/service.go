@@ -43,6 +43,8 @@ type GitHub interface {
 	// Team reads a team by its organization and slug, asking as an
 	// installation. ok is false if there is no such team.
 	Team(ctx context.Context, installation int64, org, slug string) (team githubapp.Team, ok bool, err error)
+	// Installations lists the app's installations, asking as the app.
+	Installations(ctx context.Context) ([]githubapp.Installation, error)
 }
 
 // Edit is a rule as a user wrote it, with names and not IDs.
@@ -53,9 +55,13 @@ type Edit struct {
 	// of it that was read.
 	Number  int
 	Version records.Version
-	// Repositories are owner/name, separated by commas.
+	// Org is the organization, or personal account, that owns the rule's
+	// repositories and team. A rule names one.
+	Org string
+	// Repositories are names in Org, separated by commas. One may also be
+	// written Org/name.
 	Repositories string
-	// Team is org/team-slug, or empty.
+	// Team is a team's slug in Org, or Org/slug, or empty.
 	Team string
 	// RequireLabels and ExcludeLabels are labels separated by commas.
 	RequireLabels string
@@ -67,16 +73,22 @@ type Edit struct {
 }
 
 // EditOf gives a stored rule as a user would write it, with the names it was
-// saved with, for a form that changes it.
+// saved with, for a form that changes it. Its organization is the first
+// repository's owner, and names in it are written without it.
 func EditOf(r records.Rule) Edit {
+	var org string
+	if len(r.Repositories) > 0 {
+		org, _, _ = strings.Cut(r.Repositories[0].Name, "/")
+	}
 	repos := make([]string, len(r.Repositories))
 	for i, repo := range r.Repositories {
-		repos[i] = repo.Name
+		repos[i] = inOrg(org, repo.Name)
 	}
 	e := Edit{
 		Channel:       r.Channel,
 		Number:        r.Number,
 		Version:       r.Version,
+		Org:           org,
 		Repositories:  strings.Join(repos, ", "),
 		RequireLabels: strings.Join(r.RequireLabels, ", "),
 		ExcludeLabels: strings.Join(r.ExcludeLabels, ", "),
@@ -85,9 +97,17 @@ func EditOf(r records.Rule) Edit {
 		OnClose:       r.OnClose,
 	}
 	if r.Team != nil {
-		e.Team = r.Team.Name
+		e.Team = inOrg(org, r.Team.Name)
 	}
 	return e
+}
+
+// inOrg writes owner/name as name alone when owner is org.
+func inOrg(org, fullName string) string {
+	if owner, name, ok := strings.Cut(fullName, "/"); ok && strings.EqualFold(owner, org) {
+		return name
+	}
+	return fullName
 }
 
 // Field names a field of a rule, as a refusal points at it.
@@ -96,6 +116,7 @@ type Field string
 // The fields. FieldNone is a refusal about the rule as a whole.
 const (
 	FieldNone          Field = ""
+	FieldOrg           Field = "org"
 	FieldRepositories  Field = "repositories"
 	FieldTeam          Field = "team"
 	FieldRequireLabels Field = "require_labels"
@@ -107,7 +128,7 @@ const (
 
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
-var Fields = []Field{FieldNone, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
+var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
 	FieldOnApproval, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
@@ -203,6 +224,23 @@ func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
 		return true
 	}
 	return ok
+}
+
+// Organizations lists the organizations and personal accounts Pull Cue is
+// installed on, which are those a rule can name, sorted by name.
+func (s *Service) Organizations(ctx context.Context) ([]string, error) {
+	insts, err := s.github.Installations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, inst := range insts {
+		if login := inst.Account.Login; login != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, login) }) {
+			out = append(out, login)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return out, nil
 }
 
 // List returns the rules that post to a channel, in number order. Anyone may
@@ -360,17 +398,25 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	asking.Go(func() { canPost = s.CanPost(ctx, r.Channel) })
 	defer asking.Wait()
 
-	repos, msg := parseRepos(e.Repositories)
-	if msg != "" {
-		bad[FieldRepositories] = msg
-	}
+	// The repositories and team are names in the organization, so they are
+	// read only once it is known.
+	var repos []repoName
 	var team *repoName
-	if t := strings.TrimSpace(e.Team); t != "" {
-		org, slug, ok := splitName(t)
-		if !ok {
-			bad[FieldTeam] = "Write the team as org/team-slug."
-		} else {
-			team = &repoName{owner: org, name: slug}
+	org := strings.TrimSpace(e.Org)
+	if org == "" || strings.ContainsAny(org, "/ \t\r\n") {
+		bad[FieldOrg] = "Choose the organization that owns the repositories."
+	} else {
+		var msg string
+		if repos, msg = parseRepos(org, e.Repositories); msg != "" {
+			bad[FieldRepositories] = msg
+		}
+		if t := strings.TrimSpace(e.Team); t != "" {
+			n, msg := parseName(org, t, "team")
+			if msg != "" {
+				bad[FieldTeam] = msg
+			} else {
+				team = &n
+			}
 		}
 	}
 	r.RequireLabels = parseLabels(e.RequireLabels)
@@ -403,7 +449,8 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 		*m.out = mode
 	}
 
-	if _, failed := bad[FieldRepositories]; !failed {
+	_, badOrg := bad[FieldOrg]
+	if _, badRepos := bad[FieldRepositories]; !badOrg && !badRepos {
 		// The repositories the rule names now, and for a change those it
 		// named before and no longer does, are all checked at once.
 		// One the rule names already, by its stored name, is checked by its
@@ -518,38 +565,44 @@ func teamOrg(team repoName, repos []repoCheck) string {
 	return ""
 }
 
-// parseRepos reads a comma-separated list of owner/name. msg says what is
-// wrong with it, if anything.
-func parseRepos(s string) (repos []repoName, msg string) {
+// parseRepos reads a comma-separated list of repositories in org. msg says
+// what is wrong with it, if anything.
+func parseRepos(org, s string) (repos []repoName, msg string) {
 	for _, part := range strings.Split(s, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-		owner, name, ok := splitName(part)
-		if !ok {
-			return nil, fmt.Sprintf("Write each repository as owner/name, separated by commas. %q is not.", part)
+		n, msg := parseName(org, part, "repository")
+		if msg != "" {
+			return nil, msg
 		}
-		n := repoName{owner: owner, name: name}
 		if slices.ContainsFunc(repos, func(x repoName) bool { return strings.EqualFold(x.String(), n.String()) }) {
-			return nil, fmt.Sprintf("%s is named twice.", n)
+			return nil, fmt.Sprintf("%s is named twice.", n.name)
 		}
 		repos = append(repos, n)
 	}
 	if len(repos) == 0 {
-		return nil, "Name at least one repository, as owner/name."
+		return nil, "Name at least one repository."
 	}
 	return repos, ""
 }
 
-// splitName splits owner/name, where neither part is empty or holds a slash
-// or a space.
-func splitName(s string) (owner, name string, ok bool) {
-	owner, name, ok = strings.Cut(s, "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") || strings.ContainsAny(s, " \t\r\n") {
-		return "", "", false
+// parseName reads the name of a repository or team, what, in org: the name
+// alone, or org/name. msg says what is wrong with it, if anything.
+func parseName(org, s, what string) (n repoName, msg string) {
+	name := s
+	if owner, rest, ok := strings.Cut(s, "/"); ok {
+		if !strings.EqualFold(owner, org) {
+			return repoName{}, fmt.Sprintf("%s is not in %s. A rule names one organization's repositories and team; add another rule for %s.",
+				s, org, owner)
+		}
+		name = rest
 	}
-	return owner, name, true
+	if name == "" || strings.ContainsAny(name, "/ \t\r\n") {
+		return repoName{}, fmt.Sprintf("%q is not a %s name.", s, what)
+	}
+	return repoName{owner: org, name: name}, ""
 }
 
 // parseLabels reads a comma-separated list of labels, leaving out blanks and

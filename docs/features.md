@@ -148,8 +148,9 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 
 | Field | In the form | Meaning |
 |---|---|---|
-| `repositories` | Repositories | One or more repositories, each written `org/repo`, separated by commas. The rule only matches PRs in these. Required. |
-| `team` | Team | A GitHub team, written `org/team-slug`. The rule matches PRs where this team is requested as a reviewer. Optional. |
+| `org` | Organization | The GitHub organization, or personal account, that owns the rule's repositories and team. Chosen from the organizations and accounts Pull Cue is installed on. Required. |
+| `repositories` | Repositories | One or more repositories in the organization, by name, separated by commas. The rule only matches PRs in these. Required. |
+| `team` | Team | A GitHub team in the organization, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
 | `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
@@ -165,8 +166,9 @@ Example: a payments team sends frontend PRs to one channel and everything else t
 
 | In the form | Added from `#payments-frontend` | Added from `#payments-reviews` |
 |---|---|---|
-| Repositories | `acme/api, acme/web` | `acme/api, acme/web` |
-| Team | `acme/payments` | `acme/payments` |
+| Organization | `acme` | `acme` |
+| Repositories | `api, web` | `api, web` |
+| Team | `payments` | `payments` |
 | Must have labels | `frontend` | |
 | Skip if labelled | | `frontend` |
 | When approved | Reply in thread | Add a reaction |
@@ -182,7 +184,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in.
+- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when Pull Cue is installed on only one. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in. If Pull Cue is not installed on any organization or account yet, no form opens, and Pull Cue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** Pull Cue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
@@ -213,7 +215,7 @@ When a rule is saved, Pull Cue checks that:
 
 - The user can read every repository the rule names, as above.
 - Every repository is one Pull Cue is installed on.
-- The team, if there is one, exists and is in the same organization as the rule's repositories. Repositories owned by a personal account cannot have a team.
+- Every repository, and the team if there is one, is in the rule's organization. A name may be written with the organization in front, as `acme/api`, but only that organization's. The team exists. Repositories owned by a personal account cannot have a team.
 - Pull Cue is a member of the channel.
 
 If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, Pull Cue does not check access to a repository the rule names if GitHub says it no longer exists or that Pull Cue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If Pull Cue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository Pull Cue is still installed on is always checked, even a private one the user cannot read.
@@ -312,10 +314,11 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 
 ### Several GitHub organizations
 
-- **Names carry the organization.** Repositories are always `org/repo` and teams `org/team-slug`, in rules and in messages. Two organizations can each have a `payments` team and they are different teams.
+- **Names carry the organization.** A rule's form and its entry in the list name the organization once, and its repositories and team within it. Messages always write `org/repo` and `org/team-slug`. Two organizations can each have a `payments` team and they are different teams.
 - **One link covers every organization.** A GitHub account is the same account in each organization, so a user links once.
 - **Personal notifications follow the author.** A user's subscriptions apply to their PRs in every organization Pull Cue is installed on.
-- **A rule's team ties it to one organization.** A team can only be requested on its own organization's repositories, so a rule with a team names repositories from that organization. A rule without a team can name repositories from several.
+- **A rule names one organization.** A team can only be requested on its own organization's repositories, and the form names the organization first, so every rule names repositories from one organization. A channel that follows several organizations has a rule for each.
+- **The form lists up to 100 organizations.** Slack's select holds 100 options, so a deployment installed on more lists the first 100 by name and says so. A rule's own organization is always listed.
 - **Access is checked per repository.** The condition for managing a rule needs no special handling across organizations.
 - **One list of rules.** All organizations share it.
 

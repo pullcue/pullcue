@@ -15,6 +15,55 @@
     },
     {
       "type": "input",
+      "block_id": "org",
+      "label": {
+        "type": "plain_text",
+        "text": "Organization",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "org",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "acme",
+              "emoji": false
+            },
+            "value": "acme"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "solo",
+              "emoji": false
+            },
+            "value": "solo"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "acme",
+            "emoji": false
+          },
+          "value": "acme"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "The GitHub organization, or personal account, that owns the rule's repositories and team.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
       "block_id": "repositories",
       "label": {
         "type": "plain_text",
@@ -26,14 +75,14 @@
         "action_id": "repositories",
         "placeholder": {
           "type": "plain_text",
-          "text": "acme/api, acme/web",
+          "text": "api, web",
           "emoji": false
         },
-        "initial_value": "acme/api"
+        "initial_value": "api"
       },
       "hint": {
         "type": "plain_text",
-        "text": "One or more, written owner/name and separated by commas. You must be able to read each on GitHub.",
+        "text": "One or more repositories in the organization, separated by commas. You must be able to read each on GitHub.",
         "emoji": false
       }
     },
@@ -50,13 +99,13 @@
         "action_id": "team",
         "placeholder": {
           "type": "plain_text",
-          "text": "acme/payments",
+          "text": "payments",
           "emoji": false
         }
       },
       "hint": {
         "type": "plain_text",
-        "text": "A GitHub team, written org/team-slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
+        "text": "A team in the organization, by its slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
         "emoji": false
       },
       "optional": true

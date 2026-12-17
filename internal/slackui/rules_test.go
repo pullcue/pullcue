@@ -130,6 +130,9 @@ type fakeGitHub struct {
 	// perms is by "owner/name login". A pair not in it is not found.
 	perms map[string]string
 	teams map[string]githubapp.Team
+	// insts are the app's installations, and instsErr fails listing them.
+	insts    []githubapp.Installation
+	instsErr error
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -147,7 +150,14 @@ func newFakeGitHub() *fakeGitHub {
 			"acme/secret octocat": githubapp.PermissionNone,
 		},
 		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+		insts: []githubapp.Installation{{ID: 7, Account: org}},
 	}
+}
+
+func (f *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.insts, f.instsErr
 }
 
 func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name string) (githubapp.Installation, bool, error) {
@@ -270,17 +280,17 @@ func TestListViewEscapes(t *testing.T) {
 	r.ExcludeLabels = []string{strings.Repeat("x", maxField-len("*Skip if labelled*\n")-3) + "<b"}
 	v := ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}})
 	fields := v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields
-	if got := fields[1].Text; got != "*Must have labels*\n&lt;!channel&gt;, a&amp;b" {
+	if got := fields[2].Text; got != "*Must have labels*\n&lt;!channel&gt;, a&amp;b" {
 		t.Errorf("labels shown as %q", got)
 	}
-	if got := fields[2].Text; len([]rune(got)) > maxField || !strings.HasSuffix(got, "x…") {
+	if got := fields[3].Text; len([]rune(got)) > maxField || !strings.HasSuffix(got, "x…") {
 		t.Errorf("a long label is %d characters, ending %q", len([]rune(got)), got[len(got)-10:])
 	}
 }
 
 func TestFormView(t *testing.T) {
-	golden(t, "form.new.json", FormView(RuleForm{Edit: rules.Edit{Channel: devChannel}}))
-	golden(t, "form.edit.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST"}))
+	golden(t, "form.new.json", FormView(RuleForm{Edit: rules.Edit{Channel: devChannel}, Organizations: []string{"acme", "solo"}}))
+	golden(t, "form.edit.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST", Organizations: []string{"acme", "solo"}}))
 	golden(t, "connect.json", ConnectView("/pullcue"))
 }
 
@@ -300,7 +310,7 @@ func TestFormViewFromRule(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"repositories": "acme/api, acme/web", "team": "acme/payments", "require_labels": "", "exclude_labels": "",
+		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "",
 		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 	}
 	if !maps.Equal(got, want) {
@@ -308,7 +318,7 @@ func TestFormViewFromRule(t *testing.T) {
 	}
 	// What the form shows, submitted unchanged, is the rule again.
 	e := ReadForm(got)
-	if w := rules.EditOf(sampleRules()[0]); e.Repositories != w.Repositories || e.Team != w.Team ||
+	if w := rules.EditOf(sampleRules()[0]); e.Org != w.Org || e.Repositories != w.Repositories || e.Team != w.Team ||
 		e.OnApproval != w.OnApproval || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
 		t.Errorf("read back as %+v", e)
 	}
@@ -741,6 +751,85 @@ func TestAddCommand(t *testing.T) {
 	}
 }
 
+// TestAddWithoutOrganizations covers Pull Cue installed nowhere, and GitHub
+// failing to list the installations: no form opens.
+func TestAddWithoutOrganizations(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.github.insts = nil
+	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != msgNoOrgs {
+		t.Errorf("replied %q", got)
+	}
+	f.slack.expect(t)
+	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+	if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackNoOrgs {
+		t.Errorf("pushed %q, want the view that says Pull Cue is installed nowhere", v.CallbackID)
+	}
+
+	f.github.instsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
+	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != failed().PlainText() {
+		t.Errorf("replied %q", got)
+	}
+	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+	f.slack.expect(t)
+	if n := strings.Count(f.log.String(), "could not list the organizations Pull Cue is installed on"); n != 2 {
+		t.Errorf("logged %d failures: %s", n, f.log)
+	}
+}
+
+func TestOrgSelect(t *testing.T) {
+	options := func(in *slack.InputBlock) (values []string, initial string) {
+		e := in.Element.(*slack.SelectBlockElement)
+		for _, o := range e.Options {
+			values = append(values, o.Value)
+		}
+		if e.InitialOption != nil {
+			initial = e.InitialOption.Value
+		}
+		return values, initial
+	}
+	tests := []struct {
+		name    string
+		chosen  string
+		orgs    []string
+		values  []string
+		initial string
+	}{
+		{"none chosen", "", []string{"acme", "solo"}, []string{"acme", "solo"}, ""},
+		{"the only one", "", []string{"acme"}, []string{"acme"}, "acme"},
+		{"chosen, in another case", "ACME", []string{"acme", "solo"}, []string{"acme", "solo"}, "acme"},
+		{"chosen and no longer installed", "gone", []string{"acme"}, []string{"gone", "acme"}, "gone"},
+	}
+	for _, tt := range tests {
+		values, initial := options(orgSelect(tt.chosen, tt.orgs))
+		if !slices.Equal(values, tt.values) || initial != tt.initial {
+			t.Errorf("%s: options %v with %q, want %v with %q", tt.name, values, initial, tt.values, tt.initial)
+		}
+	}
+
+	var many []string
+	for i := range 150 {
+		many = append(many, fmt.Sprintf("org%03d", i))
+	}
+	in := orgSelect("", many)
+	values, initial := options(in)
+	if len(values) != maxOrgs || values[0] != "org000" || values[maxOrgs-1] != "org099" || initial != "" {
+		t.Errorf("%d options from %s, initial %q", len(values), values[0], initial)
+	}
+	// A rule's organization past the first 100 is still shown, first.
+	values, initial = options(orgSelect("ORG140", many))
+	if len(values) != maxOrgs || values[0] != "org140" || values[1] != "org000" || initial != "org140" {
+		t.Errorf("chosen past 100: %d options from %s, initial %q", len(values), values[0], initial)
+	}
+	values, _ = options(orgSelect("org050", many))
+	if values[0] != "org000" || values[50] != "org050" {
+		t.Error("a chosen one within the first 100 was moved")
+	}
+	if want := "Pull Cue is installed on 150 organizations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
+		t.Errorf("hint %q", in.Hint.Text)
+	}
+}
+
 func TestRuleCommandStoreFailure(t *testing.T) {
 	f := newFixture(t, failingStore{store.NewMemory()})
 	for _, text := range []string{"list", "add"} {
@@ -854,7 +943,7 @@ func TestDeleteMenu(t *testing.T) {
 		if m, _ := readMetadata(v.PrivateMetadata); c.Trigger != "T-ACT" || v.CallbackID != callbackDelete || m != want {
 			t.Errorf("pushed %q with %q and metadata %+v", v.CallbackID, c.Trigger, m)
 		}
-		if !strings.Contains(mustJSON(t, v), "acme/api") {
+		if !strings.Contains(mustJSON(t, v), `*Repository*\napi`) {
 			t.Errorf("the view does not show the rule: %s", c.View)
 		}
 		if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
@@ -1030,7 +1119,7 @@ func formSubmission(user chat.User, m metadata, values map[string]string) slacka
 
 func goodValues() map[string]string {
 	return map[string]string{
-		"repositories": "acme/api", "team": "acme/payments", "require_labels": "frontend", "exclude_labels": "",
+		"org": "acme", "repositories": "api", "team": "payments", "require_labels": "frontend", "exclude_labels": "",
 		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "none",
 	}
 }
@@ -1110,7 +1199,7 @@ func TestSubmitFromCommand(t *testing.T) {
 func TestSubmitRefused(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	bad := map[string]string{
-		"repositories": "acme/api, acme/secret", "team": "acme/nobody",
+		"org": "acme", "repositories": "api, secret", "team": "nobody",
 		"require_labels": "wip", "exclude_labels": "WIP",
 		"notify_on_approval": "shout", "notify_on_merge": "none", "notify_on_close": "none",
 	}
@@ -1139,7 +1228,7 @@ func TestSubmitRefused(t *testing.T) {
 	bad["repositories"] = "acme api"
 	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
 	if got := r.Errors["repositories"]; !strings.HasPrefix(got, "Pull Cue is not in this channel, so the rules here cannot post.") ||
-		!strings.Contains(got, `"acme api" is not.`) {
+		!strings.Contains(got, `"acme api" is not a repository name.`) {
 		t.Errorf("repositories: %q", got)
 	}
 

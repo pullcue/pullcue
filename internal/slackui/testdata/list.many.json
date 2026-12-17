@@ -31,11 +31,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Repositories*\nacme/api, acme/web"
+          "text": "*Organization*\nacme"
         },
         {
           "type": "mrkdwn",
-          "text": "*Team requested*\nacme/payments"
+          "text": "*Repositories*\napi, web"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Team requested*\npayments"
         }
       ],
       "accessory": {
@@ -87,7 +91,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Repository*\nacme/api"
+          "text": "*Organization*\nacme"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Repository*\napi"
         },
         {
           "type": "mrkdwn",
@@ -147,7 +155,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Repository*\nacme/web"
+          "text": "*Organization*\nacme"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Repository*\nweb"
         }
       ],
       "accessory": {

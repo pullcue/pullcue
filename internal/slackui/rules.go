@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,12 +19,14 @@ import (
 )
 
 // The callback IDs of the rule list, the rule form, the view that asks to
-// confirm a delete and the view that says to link first.
+// confirm a delete, the view that says to link first and the one that says
+// Pull Cue is installed nowhere.
 const (
 	callbackList    = "rule_list"
 	callbackForm    = "rule_form"
 	callbackDelete  = "rule_delete"
 	callbackConnect = "rule_connect"
+	callbackNoOrgs  = "rule_no_orgs"
 )
 
 // The action IDs of the rule list's Add button and of each rule's menu.
@@ -51,6 +54,14 @@ const maxListed = 30
 
 // maxField is the most characters a section's field may hold.
 const maxField = 2000
+
+// maxOrgs is how many organizations the form's select lists, which is as
+// many options as Slack allows in one.
+const maxOrgs = 100
+
+// orgsLimit is how long listing the organizations may take before a view
+// opens. The view must open within 3 seconds of the trigger.
+const orgsLimit = time.Second
 
 // modeNames are the follow-up modes as the form and the list name them.
 var modeNames = map[records.Mode]string{
@@ -171,23 +182,22 @@ func DeleteView(r records.Rule, list string) slack.ModalViewRequest {
 // what follows. The rule's number is not shown: it is only how the rule is
 // stored.
 func ruleBlocks(r records.Rule, blockID string, accessory slack.BlockElement) []slack.Block {
-	repos := make([]string, len(r.Repositories))
-	for i, repo := range r.Repositories {
-		repos[i] = repo.Name
-	}
+	// The names as the form would show them: the organization, and the
+	// repositories and team within it.
+	e := rules.EditOf(r)
 	label := "Repositories"
-	if len(repos) == 1 {
+	if len(r.Repositories) == 1 {
 		label = "Repository"
 	}
-	matches := []*slack.TextBlockObject{field(label, strings.Join(repos, ", "))}
-	if r.Team != nil {
-		matches = append(matches, field("Team requested", r.Team.Name))
+	matches := []*slack.TextBlockObject{field("Organization", e.Org), field(label, e.Repositories)}
+	if e.Team != "" {
+		matches = append(matches, field("Team requested", e.Team))
 	}
-	if len(r.RequireLabels) > 0 {
-		matches = append(matches, field("Must have labels", strings.Join(r.RequireLabels, ", ")))
+	if e.RequireLabels != "" {
+		matches = append(matches, field("Must have labels", e.RequireLabels))
 	}
-	if len(r.ExcludeLabels) > 0 {
-		matches = append(matches, field("Skip if labelled", strings.Join(r.ExcludeLabels, ", ")))
+	if e.ExcludeLabels != "" {
+		matches = append(matches, field("Skip if labelled", e.ExcludeLabels))
 	}
 	var acc *slack.Accessory
 	if accessory != nil {
@@ -237,6 +247,8 @@ type RuleForm struct {
 	// ListView is the view ID of the list the form is pushed onto, or empty
 	// for a form opened by the command.
 	ListView string
+	// Organizations are those a rule can name, as rules.Service lists them.
+	Organizations []string
 }
 
 // FormView builds the rule form: a text input for the repositories, the team
@@ -251,11 +263,12 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 	blocks := []slack.Block{
 		mrkdwnSection("Pull Cue posts each pull request that matches this rule in <#" + e.Channel.ID +
 			"> once, and then follows it up as you choose below."),
-		textInput(rules.FieldRepositories, "Repositories", "acme/api, acme/web",
-			"One or more, written owner/name and separated by commas. You must be able to read each on GitHub.",
+		orgSelect(e.Org, f.Organizations),
+		textInput(rules.FieldRepositories, "Repositories", "api, web",
+			"One or more repositories in the organization, separated by commas. You must be able to read each on GitHub.",
 			e.Repositories, false),
-		textInput(rules.FieldTeam, "Team", "acme/payments",
-			"A GitHub team, written org/team-slug. The rule matches pull requests that request its review. "+
+		textInput(rules.FieldTeam, "Team", "payments",
+			"A team in the organization, by its slug. The rule matches pull requests that request its review. "+
 				"Leave it empty to match every pull request.",
 			e.Team, true),
 		textInput(rules.FieldRequireLabels, "Must have labels", "frontend",
@@ -290,6 +303,67 @@ func textInput(f rules.Field, label, placeholder, hint, value string, optional b
 		el = el.WithInitialValue(value)
 	}
 	return slack.NewInputBlock(string(f), plain(label), plain(hint), el).WithOptional(optional)
+}
+
+// orgSelect is a select of the organizations, with the given one chosen, or
+// the only one if there is one. A chosen one that would not be listed, such
+// as an organization Pull Cue was removed from or one past maxOrgs, is listed
+// first, so that the form shows the rule as it is. Past maxOrgs, the hint
+// says that some are left out.
+func orgSelect(chosen string, orgs []string) *slack.InputBlock {
+	listed := orgs
+	if chosen != "" {
+		i := slices.IndexFunc(orgs, func(o string) bool { return strings.EqualFold(o, chosen) })
+		switch {
+		case i < 0:
+			listed = append([]string{chosen}, orgs...)
+		case i >= maxOrgs:
+			listed = append([]string{orgs[i]}, slices.Delete(slices.Clone(orgs), i, i+1)...)
+		}
+	}
+	hint := "The GitHub organization, or personal account, that owns the rule's repositories and team."
+	if len(listed) > maxOrgs {
+		hint = fmt.Sprintf("Pull Cue is installed on %d organizations and accounts, and only the first %d can be listed here.",
+			len(listed), maxOrgs)
+		listed = listed[:maxOrgs]
+	}
+	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(rules.FieldOrg))
+	for _, o := range listed {
+		opt := slack.NewOptionBlockObject(o, plain(o), nil)
+		if strings.EqualFold(o, chosen) || (chosen == "" && len(listed) == 1) {
+			el.InitialOption = opt
+		}
+		el.Options = append(el.Options, opt)
+	}
+	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organization"), plain(hint), el)
+}
+
+// NoOrgsView is pushed in place of the form when Pull Cue is installed on no
+// organization or account, so that no rule could name a repository.
+func NoOrgsView() slack.ModalViewRequest {
+	return slack.ModalViewRequest{
+		Type:       slack.VTModal,
+		Title:      plain("Not installed yet"),
+		Close:      plain("Close"),
+		CallbackID: callbackNoOrgs,
+		Blocks:     slack.Blocks{BlockSet: []slack.Block{section("", msgNoOrgs)}},
+	}
+}
+
+// msgNoOrgs says that Pull Cue is installed nowhere yet.
+const msgNoOrgs = "Pull Cue is not installed on any GitHub organization or account yet, so a rule cannot name any repositories. " +
+	"Install the GitHub App, then try again."
+
+// organizations lists the organizations a rule can name, within orgsLimit.
+// It logs a failure.
+func (u *UI) organizations(ctx context.Context, user chat.User) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, orgsLimit)
+	defer cancel()
+	orgs, err := u.rules.Organizations(ctx)
+	if err != nil {
+		u.log.Error("could not list the organizations Pull Cue is installed on", "chat_user", user.ID, "err", err)
+	}
+	return orgs, err
 }
 
 // modeSelect is a select of the follow-up modes, with the given one chosen.
@@ -327,6 +401,7 @@ func ConnectView(command string) slack.ModalViewRequest {
 func ReadForm(values map[string]string) rules.Edit {
 	v := func(f rules.Field) string { return strings.TrimSpace(values[string(f)]) }
 	return rules.Edit{
+		Org:           v(rules.FieldOrg),
 		Repositories:  v(rules.FieldRepositories),
 		Team:          v(rules.FieldTeam),
 		RequireLabels: v(rules.FieldRequireLabels),
@@ -398,7 +473,14 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	if !u.rules.CanPost(ctx, c.Channel) {
 		return u.notInChannel("add")
 	}
-	if err := u.views.OpenView(ctx, c.Trigger, FormView(RuleForm{Edit: rules.Edit{Channel: c.Channel}})); err != nil {
+	orgs, err := u.organizations(ctx, c.User)
+	if err != nil {
+		return failed()
+	}
+	if len(orgs) == 0 {
+		return text(msgNoOrgs)
+	}
+	if err := u.views.OpenView(ctx, c.Trigger, FormView(RuleForm{Edit: rules.Edit{Channel: c.Channel}, Organizations: orgs})); err != nil {
 		u.log.Error("could not open the rule form", "chat_user", c.User.ID, "err", err)
 		return failed()
 	}
@@ -431,12 +513,20 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		u.log.Error("could not read a chat user's links", "chat_user", a.User.ID, "err", err)
 		return
 	}
+	var orgs []string
+	if len(links) > 0 && (a.ActionID == actionAdd || op == menuEdit) {
+		if orgs, err = u.organizations(ctx, a.User); err != nil {
+			return
+		}
+	}
 	var view slack.ModalViewRequest
 	switch {
 	case len(links) == 0:
 		view = ConnectView(u.command)
+	case a.ActionID == actionAdd && len(orgs) == 0:
+		view = NoOrgsView()
 	case a.ActionID == actionAdd:
-		view = FormView(RuleForm{Edit: rules.Edit{Channel: channel}, ListView: a.ViewID})
+		view = FormView(RuleForm{Edit: rules.Edit{Channel: channel}, ListView: a.ViewID, Organizations: orgs})
 	default:
 		r, found, err := u.db.Rule(ctx, number)
 		if err != nil {
@@ -448,7 +538,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			u.redrawList(ctx, a, channel, "That rule has been deleted since you opened the list.")
 			return
 		case op == menuEdit:
-			view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID})
+			view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID, Organizations: orgs})
 		case r.Version != records.Version(version):
 			// Confirm the delete of only what the user saw.
 			u.redrawList(ctx, a, channel, msgChangedSinceList)

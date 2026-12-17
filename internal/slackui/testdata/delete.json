@@ -18,7 +18,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Repository*\nacme/api"
+          "text": "*Organization*\nacme"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Repository*\napi"
         },
         {
           "type": "mrkdwn",

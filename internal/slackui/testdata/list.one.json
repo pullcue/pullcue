@@ -22,11 +22,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Repositories*\nacme/api, acme/web"
+          "text": "*Organization*\nacme"
         },
         {
           "type": "mrkdwn",
-          "text": "*Team requested*\nacme/payments"
+          "text": "*Repositories*\napi, web"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Team requested*\npayments"
         }
       ],
       "accessory": {

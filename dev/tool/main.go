@@ -462,6 +462,7 @@ func ruleNumber(s string) (int, error) {
 
 // ruleFields are the fields of an edit, by the names the rule commands take.
 var ruleFields = map[rules.Field]func(*rules.Edit, string){
+	rules.FieldOrg:           func(e *rules.Edit, v string) { e.Org = v },
 	rules.FieldRepositories:  func(e *rules.Edit, v string) { e.Repositories = v },
 	rules.FieldTeam:          func(e *rules.Edit, v string) { e.Team = v },
 	rules.FieldRequireLabels: func(e *rules.Edit, v string) { e.RequireLabels = v },
