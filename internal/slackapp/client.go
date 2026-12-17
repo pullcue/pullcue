@@ -74,6 +74,10 @@ func (i Install) Model() string {
 	}
 }
 
+// Tenant is the chat tenant of the install's users, by the same rule as for
+// the users named in Slack's payloads.
+func (i Install) Tenant() string { return tenant(i.EnterpriseID, i.TeamID) }
+
 // CheckInstall calls auth.test, keeps the install model it describes and
 // returns it. IsRefused tells a refused token from any other failure.
 //

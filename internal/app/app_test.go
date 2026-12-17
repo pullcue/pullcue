@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,6 +53,7 @@ func testApp(t *testing.T) *App {
 	t.Helper()
 	cfg := config.Config{StoreURL: "mem:"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
+	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	a, err := Build(cfg, quietLog())
 	if err != nil {
 		t.Fatal(err)
@@ -71,10 +73,20 @@ func webhookRequest(event string, body []byte) *http.Request {
 	return r
 }
 
+func confirmRequest(body string) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/github/callback", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return r
+}
+
 func TestRoutes(t *testing.T) {
 	a := testApp(t)
 	unsigned := webhookRequest("ping", []byte(`{}`))
 	unsigned.Header.Del("X-Hub-Signature-256")
+	memberRemoved, err := os.ReadFile("../githubapp/testdata/webhooks/organization.member_removed.unverified.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name string
 		req  *http.Request
@@ -82,12 +94,16 @@ func TestRoutes(t *testing.T) {
 	}{
 		{"health check", httptest.NewRequest(http.MethodGet, "/healthz", nil), 200},
 		{"signed ping", webhookRequest("ping", []byte(`{"zen":"x","hook_id":1}`)), 200},
+		{"a member who has no link leaves", webhookRequest("organization", memberRemoved), 200},
 		{"an event Pull Cue does not handle", webhookRequest("fork", []byte(`{"action":"x"}`)), 200},
 		{"a signed webhook that does not decode", webhookRequest("pull_request", []byte(`{"number":"x"}`)), 400},
 		{"unsigned webhook", unsigned, 401},
 		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},
 		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
-		{"callback, not built yet", httptest.NewRequest(http.MethodGet, "/github/callback", nil), 404},
+		{"callback with no state", httptest.NewRequest(http.MethodGet, "/github/callback", nil), 400},
+		{"callback with a garbage state", httptest.NewRequest(http.MethodGet, "/github/callback?state=x.y&code=z", nil), 400},
+		{"confirmation with a garbage value", confirmRequest("confirm=garbage"), 400},
+		{"callback by PUT", httptest.NewRequest(http.MethodPut, "/github/callback", nil), 405},
 		{"under the webhook path", httptest.NewRequest(http.MethodPost, "/github/webhook/x", nil), 404},
 		{"status page, not built yet", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
 	}

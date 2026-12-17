@@ -278,28 +278,32 @@ func TestBadReference(t *testing.T) {
 
 func TestCheckInstall(t *testing.T) {
 	tests := []struct {
-		name  string
-		body  string
-		want  Install
-		model string
+		name   string
+		body   string
+		want   Install
+		model  string
+		tenant string
 	}{
 		{
 			"workspace",
 			`{"ok":true,"url":"https://x.slack.com/","team":"x","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`,
 			Install{TeamID: "T1", BotUserID: "U0BOT"},
 			"workspace install",
+			"T1",
 		},
 		{
 			"workspace in Grid",
 			`{"ok":true,"team_id":"T1","user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":false}`,
 			Install{TeamID: "T1", EnterpriseID: "E1", BotUserID: "U0BOT"},
 			"workspace install in a Grid organization",
+			"E1",
 		},
 		{
 			"org-level",
 			`{"ok":true,"team_id":"","user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":true}`,
 			Install{EnterpriseID: "E1", OrgLevel: true, BotUserID: "U0BOT"},
 			"org-level install",
+			"E1",
 		},
 	}
 	for _, tt := range tests {
@@ -319,6 +323,9 @@ func TestCheckInstall(t *testing.T) {
 			}
 			if got.Model() != tt.model {
 				t.Errorf("model %q, want %q", got.Model(), tt.model)
+			}
+			if got.Tenant() != tt.tenant {
+				t.Errorf("tenant %q, want %q", got.Tenant(), tt.tenant)
 			}
 			f.expect("auth.test", nil)
 		})

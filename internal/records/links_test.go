@@ -246,9 +246,15 @@ func TestDeleteLinkLeavesAnotherUsersLink(t *testing.T) {
 func TestClaimLinkState(t *testing.T) {
 	db, s := newDB(t)
 	expires := linked.Add(10 * time.Minute)
+	if used, err := db.LinkStateClaimed(testCtx, "abc"); err != nil || used {
+		t.Errorf("before the claim, claimed = %v, %v", used, err)
+	}
 	claimed, err := db.ClaimLinkState(testCtx, "abc", expires)
 	if err != nil || !claimed {
 		t.Fatalf("first claim = %v, %v", claimed, err)
+	}
+	if used, err := db.LinkStateClaimed(testCtx, "abc"); err != nil || !used {
+		t.Errorf("after the claim, claimed = %v, %v", used, err)
 	}
 	claimed, err = db.ClaimLinkState(testCtx, "abc", expires)
 	if err != nil || claimed {

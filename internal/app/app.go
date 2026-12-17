@@ -15,6 +15,8 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
@@ -27,9 +29,12 @@ const shutdownWait = 30 * time.Second
 type App struct {
 	Config   config.Config
 	Store    store.Store
+	Records  *records.DB
 	GitHub   *githubapp.App
 	Webhooks *githubapp.Webhooks
 	Slack    *slackapp.Client
+	// Linker links GitHub accounts to chat users, and serves the callback.
+	Linker *linking.Linker
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
 	// Handler serves every HTTP path.
@@ -39,20 +44,43 @@ type App struct {
 // Build constructs every object from the configuration. Close releases what
 // it opened.
 func Build(cfg config.Config, log *slog.Logger) (*App, error) {
+	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
+	if err != nil {
+		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
+	}
 	st, err := store.Open(cfg.StoreURL)
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
+	db := records.New(st)
+	gh := NewGitHubApp(cfg)
+	slack := slackapp.NewClient(cfg.Slack.BotToken.Reveal(), "")
+	linker := linking.NewLinker(linking.Deps{
+		Records: db,
+		OAuth: githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
+			cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.CallbackURL()),
+		Signer:    signer,
+		Sender:    slack,
+		Directory: slack,
+		GitHub:    installations{gh},
+		Now:       time.Now,
+		Log:       log,
+		Platform:  "Slack",
+	})
 	a := &App{
 		Config:   cfg,
 		Store:    st,
-		GitHub:   NewGitHubApp(cfg),
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log), log),
-		Slack:    slackapp.NewClient(cfg.Slack.BotToken.Reveal(), ""),
+		Records:  db,
+		GitHub:   gh,
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker), log),
+		Slack:    slack,
+		Linker:   linker,
 		Socket:   slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", placeholderUI{}, log),
 	}
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)
+	mux.HandleFunc("GET "+githubapp.CallbackPath, linker.Callback)
+	mux.HandleFunc("POST "+githubapp.CallbackPath, linker.Confirm)
 	mux.HandleFunc("GET /healthz", status.Healthz)
 	a.Handler = mux
 	return a, nil
@@ -114,16 +142,41 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 // Close releases what Build opened.
 func (a *App) Close() error { return a.Store.Close() }
 
-// handleEvent receives every verified webhook of an event Pull Cue uses. For
-// now it notes a ping and handles nothing else. The webhook's log line already
-// names the event's fields.
-func handleEvent(log *slog.Logger) githubapp.HandlerFunc {
-	return func(_ context.Context, d githubapp.Delivery) error {
-		if _, ok := d.Event.(githubapp.PingEvent); ok {
+// handleEvent receives every verified webhook of an event Pull Cue uses. It
+// notes a ping and passes a member leaving an organization to the linker. The
+// webhook's log line already names the event's fields.
+func handleEvent(log *slog.Logger, linker *linking.Linker) githubapp.HandlerFunc {
+	return func(ctx context.Context, d githubapp.Delivery) error {
+		switch e := d.Event.(type) {
+		case githubapp.PingEvent:
 			log.Info("GitHub ping received", "delivery", d.GUID)
+		case githubapp.OrganizationEvent:
+			if e.Action == "member_removed" && e.Member.ID > 0 {
+				return linker.MemberRemoved(ctx, records.GitHubUserID(e.Member.ID), e.Member.Login)
+			}
 		}
 		return nil
 	}
+}
+
+// installations makes the linker's GitHub calls, each as the installation
+// it names.
+type installations struct{ app *githubapp.App }
+
+func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {
+	return g.app.Installations(ctx)
+}
+
+func (g installations) IsMember(ctx context.Context, installation int64, org, login string) (bool, error) {
+	return g.app.Client(installation).IsMember(ctx, org, login)
+}
+
+func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
+	return g.app.Client(installation).Repositories(ctx)
+}
+
+func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {
+	return g.app.Client(installation).Permission(ctx, owner, name, login)
 }
 
 // placeholderUI answers every command with a line saying Pull Cue is

@@ -259,9 +259,14 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 1. `/pullcue connect` or the App Home button arrives from Slack. The signed payload gives the Slack user ID and the tenant ID.
 2. Pull Cue replies with an ephemeral link to GitHub's authorize URL. The link carries a `state` value that is signed by Pull Cue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
 3. GitHub redirects the user's browser to Pull Cue's callback with a code and the `state`.
-4. Pull Cue checks the signature and the expiry, then exchanges the code for a user token, reads the user's numeric ID and login, and discards the token.
-5. Pull Cue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry.
-6. On confirmation Pull Cue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link and sends the Slack DM.
+4. Pull Cue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
+5. Pull Cue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
+6. On confirmation Pull Cue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. A DM that fails is logged, and the link stands.
+
+- **The wrong-account check** passes if the GitHub user is a member of any organization with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning. If GitHub cannot be asked, the link stands and no warning is sent.
+- **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches the callback whatever the base URL.
+- **Every failure has a page that says what to do**, usually to run `/pullcue connect` again. A missing, malformed, expired or already used value, a denied authorization and a bot account are answered 400. A failed exchange with GitHub or call to Slack is answered 502, and a failure of the store 500. A refusal writes nothing.
+- **Nothing secret is logged.** The callback logs one line per request, with its step and outcome, the chat user and the GitHub login. It never logs the code, the user token or a signed value.
 
 ### Signed values
 
@@ -294,11 +299,13 @@ link
 |---|---|
 | `/pullcue disconnect` | The slash command |
 | The Slack user is deactivated | The `user_change` event. On Grid this means deactivated in the organization. Removal from one workspace does not count |
-| The GitHub user leaves every organization with an installation | The `organization` event, followed by a membership check against the other installations |
+| The GitHub user leaves every organization with an installation | The `organization` event, followed by a membership check against every installation's organization. If the app is installed on any personal account, the link is kept, because membership cannot be checked there |
 
 ### Supplied links
 
-Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. Pull Cue writes them as links with source `admin`. A self-made link for the same GitHub account replaces a supplied one. How the list reaches Pull Cue is not decided.
+Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. Pull Cue writes them as links with source `admin`. A self-made link for the same GitHub account replaces a supplied one, and a supplied link never replaces a self-made one. How the list reaches Pull Cue is not decided.
+
+A user who proves a GitHub account by authorizing takes its link, whoever held it before. The previous chat user's pointer is deleted.
 
 ### Suggested links, later
 

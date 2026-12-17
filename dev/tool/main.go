@@ -8,9 +8,11 @@
 //	go run ./dev/tool redeliver <id>       asks GitHub to send a delivery again
 //	go run ./dev/tool slack-manifest       prints the Slack App manifest
 //	go run ./dev/tool dump [prefix]        prints the store's records under a prefix
+//	go run ./dev/tool link <login> <user>  links a GitHub login to a chat user ID, as a supplied link
+//	go run ./dev/tool unlink <login>       removes a GitHub login's link
 //
 // The delivery commands and slack-manifest do not open the store, so they can
-// run beside Pull Cue. dump opens the store, so Pull Cue must be stopped.
+// run beside Pull Cue. The others open the store, so Pull Cue must be stopped.
 package main
 
 import (
@@ -20,14 +22,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/app"
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -37,7 +43,10 @@ const usage = `usage:
   tool delivery <id>     print one delivery's headers and payload
   tool redeliver <id>    ask GitHub to send a delivery again
   tool slack-manifest    print the Slack App manifest
-  tool dump [prefix]     print the store's records under a prefix`
+  tool dump [prefix]     print the store's records under a prefix
+  tool link <login> <chat user ID>
+                         link a GitHub login to a chat user, as a supplied link
+  tool unlink <login>    remove a GitHub login's link`
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -107,6 +116,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return errors.Join(dump(ctx, st, prefix, out), st.Close())
+	case "link":
+		if len(args) != 2 {
+			return errors.New(usage)
+		}
+		return withApp(func(a *app.App) error { return link(ctx, a, args[0], args[1], out) })
+	case "unlink":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return withApp(func(a *app.App) error { return unlink(ctx, a, args[0], out) })
 	default:
 		return errors.New(usage)
 	}
@@ -144,6 +163,90 @@ func dump(ctx context.Context, st store.Store, prefix string, out io.Writer) err
 		}
 	}
 	return nil
+}
+
+// withApp loads the configuration from the working directory, builds Pull
+// Cue's objects as the product does, and calls f with them. It fails at once
+// if Pull Cue has the store open.
+func withApp(f func(a *app.App) error) error {
+	cfg, _, err := config.Load(".", os.Environ())
+	if err != nil {
+		return fmt.Errorf("loading the configuration: %w", err)
+	}
+	if missing := cfg.Missing(); len(missing) > 0 {
+		return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
+	}
+	a, err := app.Build(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	return errors.Join(f(a), a.Close())
+}
+
+// githubUser looks up a GitHub login's account, asking as the app's first
+// installation.
+func githubUser(ctx context.Context, gh *githubapp.App, login string) (githubapp.Account, error) {
+	insts, err := gh.Installations(ctx)
+	if err != nil {
+		return githubapp.Account{}, err
+	}
+	if len(insts) == 0 {
+		return githubapp.Account{}, errors.New("the GitHub App has no installation to ask as")
+	}
+	acct, ok, err := gh.Client(insts[0].ID).User(ctx, login)
+	if err != nil {
+		return githubapp.Account{}, err
+	}
+	if !ok {
+		return githubapp.Account{}, fmt.Errorf("GitHub has no user %q", login)
+	}
+	return acct, nil
+}
+
+// link imports a link from a GitHub login to a chat user, in the tenant of
+// the Slack install.
+func link(ctx context.Context, a *app.App, login, chatUser string, out io.Writer) error {
+	inst, err := a.Slack.CheckInstall(ctx)
+	if err != nil {
+		return err
+	}
+	acct, err := githubUser(ctx, a.GitHub, login)
+	if err != nil {
+		return err
+	}
+	pair := linking.Pair{
+		GitHubUserID: records.GitHubUserID(acct.ID),
+		GitHubLogin:  acct.Login,
+		Chat:         chat.User{Tenant: inst.Tenant(), ID: chatUser},
+	}
+	skipped, err := a.Linker.Import(ctx, []linking.Pair{pair})
+	if err != nil {
+		return err
+	}
+	if len(skipped) > 0 {
+		_, err = fmt.Fprintf(out, "kept the link %s (%d) made by its owner, and imported nothing\n", acct.Login, acct.ID)
+		return err
+	}
+	_, err = fmt.Fprintf(out, "linked %s (%d) to %s/%s\n", acct.Login, acct.ID, pair.Chat.Tenant, pair.Chat.ID)
+	return err
+}
+
+// unlink removes a GitHub login's link, whoever it belongs to.
+func unlink(ctx context.Context, a *app.App, login string, out io.Writer) error {
+	acct, err := githubUser(ctx, a.GitHub, login)
+	if err != nil {
+		return err
+	}
+	found, err := a.Linker.Remove(ctx, records.GitHubUserID(acct.ID))
+	if err != nil {
+		return err
+	}
+	if !found {
+		_, err = fmt.Fprintf(out, "%s (%d) has no link\n", acct.Login, acct.ID)
+		return err
+	}
+	_, err = fmt.Fprintf(out, "removed the link of %s (%d)\n", acct.Login, acct.ID)
+	return err
 }
 
 // githubApp loads the configuration from the working directory and returns

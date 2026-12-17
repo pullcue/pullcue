@@ -1,0 +1,730 @@
+package linking
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/chat/chattest"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+const testClientSecret = "test-client-secret"
+
+var (
+	ctx   = context.Background()
+	start = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	alice = chat.User{Tenant: "T1", ID: "U1"}
+	bob   = chat.User{Tenant: "T1", ID: "U2"}
+	// The accounts the fake OAuth server gives for each code.
+	octocat = githubapp.Account{ID: 101, Login: "octocat", Type: "User"}
+	hubot   = githubapp.Account{ID: 102, Login: "hubot", Type: "Bot"}
+	second  = githubapp.Account{ID: 103, Login: "octocat-work", Type: "User"}
+)
+
+// fakeOAuthServer is GitHub's token endpoint and /user. Each code gives a
+// token for one account. It counts how often each token is used.
+type fakeOAuthServer struct {
+	srv *httptest.Server
+
+	mu   sync.Mutex
+	uses map[string]int
+}
+
+func newOAuthServer(t *testing.T) *fakeOAuthServer {
+	t.Helper()
+	accounts := map[string]githubapp.Account{"code-octocat": octocat, "code-hubot": hubot, "code-second": second}
+	f := &fakeOAuthServer{uses: map[string]int{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if _, ok := accounts[r.PostForm.Get("code")]; !ok {
+			_, _ = io.WriteString(w, `{"error":"bad_verification_code"}`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"access_token":"tok-%s"}`, r.PostForm.Get("code"))
+	})
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer tok-")
+		a, ok := accounts[token]
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		f.mu.Lock()
+		f.uses[token]++
+		f.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"id":%d,"login":%q,"type":%q}`, a.ID, a.Login, a.Type)
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeOAuthServer) tokenUses(code string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uses[code]
+}
+
+// fakeGitHub answers the installation calls from maps.
+type fakeGitHub struct {
+	installations []githubapp.Installation
+	// members are the logins in each organization.
+	members map[string][]string
+	repos   map[int64][]githubapp.Repository
+	// perms maps "owner/name login" to a permission. Missing is none.
+	perms map[string]string
+	err   error
+}
+
+func (g *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, error) {
+	return g.installations, g.err
+}
+
+func (g *fakeGitHub) IsMember(_ context.Context, _ int64, org, login string) (bool, error) {
+	return slices.Contains(g.members[org], login), g.err
+}
+
+func (g *fakeGitHub) Repositories(_ context.Context, inst int64) ([]githubapp.Repository, error) {
+	return g.repos[inst], g.err
+}
+
+func (g *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
+	if p, ok := g.perms[owner+"/"+name+" "+login]; ok {
+		return p, g.err
+	}
+	return githubapp.PermissionNone, g.err
+}
+
+var (
+	orgInstall      = githubapp.Installation{ID: 1, Account: githubapp.Account{Login: "acme", Type: "Organization"}}
+	otherOrgInstall = githubapp.Installation{ID: 2, Account: githubapp.Account{Login: "globex", Type: "Organization"}}
+	personalInstall = githubapp.Installation{ID: 3, Account: githubapp.Account{Login: "jane", Type: "User"}}
+)
+
+// orgGitHub has one organization installation, where octocat is a member.
+func orgGitHub() *fakeGitHub {
+	return &fakeGitHub{
+		installations: []githubapp.Installation{orgInstall},
+		members:       map[string][]string{"acme": {"octocat"}},
+	}
+}
+
+type harness struct {
+	linker *Linker
+	db     *records.DB
+	store  *store.Memory
+	chat   *chattest.Fake
+	oauth  *fakeOAuthServer
+	gh     *fakeGitHub
+	now    time.Time
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	h := &harness{
+		store: store.NewMemory(),
+		chat:  &chattest.Fake{Names: map[chat.User]string{alice: "Alice Example", bob: "Bob Example"}},
+		oauth: newOAuthServer(t),
+		gh:    orgGitHub(),
+		now:   start,
+	}
+	h.db = records.New(h.store)
+	signer, err := NewSigner(testClientSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.linker = NewLinker(Deps{
+		Records:   h.db,
+		OAuth:     githubapp.NewOAuth("client-id", testClientSecret, h.oauth.srv.URL, h.oauth.srv.URL, "https://pullcue.example/github/callback"),
+		Signer:    signer,
+		Sender:    h.chat,
+		Directory: h.chat,
+		GitHub:    h.gh,
+		Now:       func() time.Time { return h.now },
+		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Platform:  "Slack",
+	})
+	return h
+}
+
+// begin starts linking for u and returns the signed state.
+func (h *harness) begin(t *testing.T, u chat.User) string {
+	t.Helper()
+	link, err := h.linker.Begin(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Query().Get("state")
+}
+
+// callback serves GitHub's redirect with the given query.
+func (h *harness) callback(q url.Values) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.linker.Callback(w, httptest.NewRequest(http.MethodGet, "/github/callback?"+q.Encode(), nil))
+	return w
+}
+
+// post serves the confirmation form with the given value.
+func (h *harness) post(value string) *httptest.ResponseRecorder {
+	form := url.Values{"confirm": {value}}
+	r := httptest.NewRequest(http.MethodPost, "/github/callback", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.linker.Confirm(w, r)
+	return w
+}
+
+var confirmField = regexp.MustCompile(`name="confirm" value="([^"]*)"`)
+
+// confirmValue takes the signed value from a confirmation page.
+func confirmFrom(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	m := confirmField.FindStringSubmatch(w.Body.String())
+	if w.Code != http.StatusOK || m == nil {
+		t.Fatalf("confirmation page: %d\n%s", w.Code, w.Body)
+	}
+	return html.UnescapeString(m[1])
+}
+
+// link runs the whole flow for u with code and returns the result page.
+func (h *harness) link(t *testing.T, u chat.User, code string) *httptest.ResponseRecorder {
+	t.Helper()
+	state := h.begin(t, u)
+	value := confirmFrom(t, h.callback(url.Values{"code": {code}, "state": {state}}))
+	return h.post(value)
+}
+
+// keys lists the store's keys under a prefix.
+func (h *harness) keys(t *testing.T, prefix string) []string {
+	t.Helper()
+	recs, err := h.store.List(ctx, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, r := range recs {
+		out = append(out, r.Key)
+	}
+	return out
+}
+
+func (h *harness) wantNothingWritten(t *testing.T) {
+	t.Helper()
+	if k := h.keys(t, ""); len(k) != 0 {
+		t.Errorf("the store holds %v, want nothing", k)
+	}
+	if c := h.chat.Calls(); len(c) != 0 {
+		t.Errorf("sent %v, want nothing", c)
+	}
+}
+
+func TestBegin(t *testing.T) {
+	h := newHarness(t)
+	link, err := h.linker.Begin(alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/login/oauth/authorize" || u.Query().Get("client_id") != "client-id" {
+		t.Errorf("link %s", link)
+	}
+	var st stateValue
+	if err := h.linker.signer.Verify(KindState, u.Query().Get("state"), start, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.User != alice || st.ID == "" || st.Expires != start.Add(Expiry).Unix() {
+		t.Errorf("state %+v", st)
+	}
+	if err := h.linker.signer.Verify(KindState, u.Query().Get("state"), start.Add(Expiry), &st); !errors.Is(err, ErrExpired) {
+		t.Errorf("after 10 minutes: %v", err)
+	}
+	other := h.begin(t, alice)
+	var st2 stateValue
+	_ = h.linker.signer.Verify(KindState, other, start, &st2)
+	if st2.ID == st.ID {
+		t.Error("two links share a state ID")
+	}
+	if _, err := h.linker.Begin(chat.User{}); err == nil {
+		t.Error("began linking for no user")
+	}
+}
+
+func TestWholeFlow(t *testing.T) {
+	h := newHarness(t)
+	state := h.begin(t, alice)
+	page := h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})
+	body := page.Body.String()
+	if !strings.Contains(body, "Link GitHub @octocat to Slack user Alice Example?") {
+		t.Errorf("confirmation page does not name both identities:\n%s", body)
+	}
+	for _, header := range []string{"Cache-Control", "Referrer-Policy", "Content-Security-Policy"} {
+		if page.Header().Get(header) == "" {
+			t.Errorf("no %s header", header)
+		}
+	}
+	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") || strings.Contains(csp, "script") {
+		t.Errorf("CSP %q", csp)
+	}
+	if strings.Contains(body, "<script") || strings.Contains(body, "http") {
+		t.Errorf("the page loads or links something outside:\n%s", body)
+	}
+	if k := h.keys(t, ""); len(k) != 0 {
+		t.Errorf("the callback wrote %v", k)
+	}
+
+	result := h.post(confirmFrom(t, page))
+	if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), "@octocat is linked") {
+		t.Fatalf("result %d:\n%s", result.Code, result.Body)
+	}
+	l, found, err := h.db.Link(ctx, records.GitHubUserID(octocat.ID))
+	if err != nil || !found {
+		t.Fatalf("link %v %v", found, err)
+	}
+	if l.Chat != alice || l.GitHubLogin != "octocat" || l.Source != records.SourceSelf || !l.LinkedAt.Equal(start) {
+		t.Errorf("link %+v", l)
+	}
+	links, err := h.db.LinksFor(ctx, alice)
+	if err != nil || len(links) != 1 {
+		t.Errorf("pointer: %v %v", links, err)
+	}
+	if got := h.keys(t, "link_states/"); len(got) != 1 {
+		t.Errorf("states %v", got)
+	}
+	dms := h.chat.CallsOf(chattest.OpDM)
+	if len(dms) != 1 || dms[0].User != alice {
+		t.Fatalf("DMs %v", dms)
+	}
+	if got := dms[0].Message.PlainText(); got != "Your GitHub account @octocat is now linked to Pull Cue." {
+		t.Errorf("DM %q", got)
+	}
+	if n := h.oauth.tokenUses("code-octocat"); n != 1 {
+		t.Errorf("the token was used %d times", n)
+	}
+}
+
+func TestCallbackRefusals(t *testing.T) {
+	other, err := NewSigner("another secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := other.Sign(KindState, stateValue{User: alice, ID: "x", Expires: start.Add(Expiry).Unix()}, start.Add(Expiry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		query  func(t *testing.T, h *harness) url.Values
+		status int
+		want   string
+	}{
+		{"no state", func(*testing.T, *harness) url.Values { return url.Values{"code": {"code-octocat"}} },
+			http.StatusBadRequest, "not valid"},
+		{"garbage state", func(*testing.T, *harness) url.Values {
+			return url.Values{"code": {"code-octocat"}, "state": {"garbage"}}
+		},
+			http.StatusBadRequest, "not valid"},
+		{"state signed with another secret", func(*testing.T, *harness) url.Values { return url.Values{"code": {"code-octocat"}, "state": {foreign}} },
+			http.StatusBadRequest, "not valid"},
+		{"expired state", func(t *testing.T, h *harness) url.Values {
+			s := h.begin(t, alice)
+			h.now = h.now.Add(Expiry)
+			return url.Values{"code": {"code-octocat"}, "state": {s}}
+		}, http.StatusBadRequest, "expired"},
+		{"access denied", func(t *testing.T, h *harness) url.Values {
+			return url.Values{"error": {"access_denied"}, "state": {h.begin(t, alice)}}
+		}, http.StatusBadRequest, "did not authorize"},
+		{"failed exchange", func(t *testing.T, h *harness) url.Values {
+			return url.Values{"code": {"wrong"}, "state": {h.begin(t, alice)}}
+		}, http.StatusBadGateway, "could not confirm"},
+		{"no code", func(t *testing.T, h *harness) url.Values {
+			return url.Values{"state": {h.begin(t, alice)}}
+		}, http.StatusBadGateway, "could not confirm"},
+		{"bot account", func(t *testing.T, h *harness) url.Values {
+			return url.Values{"code": {"code-hubot"}, "state": {h.begin(t, alice)}}
+		}, http.StatusBadRequest, "Bot accounts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			w := h.callback(tt.query(t, h))
+			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
+				t.Errorf("got %d, want %d with %q:\n%s", w.Code, tt.status, tt.want, w.Body)
+			}
+			if strings.Contains(w.Body.String(), `name="confirm"`) {
+				t.Error("a refusal carries a confirmation form")
+			}
+			if !strings.Contains(w.Body.String(), "/pullcue connect") {
+				t.Error("the page does not say what to do")
+			}
+			h.wantNothingWritten(t)
+		})
+	}
+}
+
+func TestCallbackAfterConfirm(t *testing.T) {
+	h := newHarness(t)
+	state := h.begin(t, alice)
+	h.post(confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})))
+	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "already used") {
+		t.Errorf("reused state: %d\n%s", w.Code, w.Body)
+	}
+}
+
+func TestConfirmTwice(t *testing.T) {
+	h := newHarness(t)
+	state := h.begin(t, alice)
+	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {state}}))
+	if w := h.post(value); w.Code != http.StatusOK {
+		t.Fatalf("first confirm %d", w.Code)
+	}
+	before := h.keys(t, "")
+	_ = h.store.Delete(ctx, "links/101")
+	w := h.post(value)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "already used") {
+		t.Errorf("second confirm %d:\n%s", w.Code, w.Body)
+	}
+	if _, found, _ := h.db.Link(ctx, 101); found {
+		t.Error("the second confirm wrote the link")
+	}
+	if got := h.keys(t, ""); len(got) != len(before)-1 {
+		t.Errorf("keys %v, before %v", got, before)
+	}
+	if n := len(h.chat.CallsOf(chattest.OpDM)); n != 1 {
+		t.Errorf("%d DMs", n)
+	}
+}
+
+func TestConfirmRefusals(t *testing.T) {
+	h := newHarness(t)
+	stateA := h.begin(t, alice)
+	valueA := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
+	// A confirmation value for another state: re-signed with B's state ID
+	// would need the key, so tampering with the payload is the attack.
+	enc, sig, _ := strings.Cut(valueA, ".")
+	tampered := enc[:len(enc)-2] + "AA." + sig
+	expiredH := newHarness(t)
+	expiredValue := confirmFrom(t, expiredH.callback(url.Values{"code": {"code-octocat"}, "state": {expiredH.begin(t, alice)}}))
+	expiredH.now = expiredH.now.Add(Expiry)
+	tests := []struct {
+		name  string
+		h     *harness
+		value string
+		want  string
+	}{
+		{"empty", h, "", "not valid"},
+		{"garbage", h, "garbage", "not valid"},
+		{"a state posted as a confirmation", h, stateA, "not valid"},
+		{"a changed confirmation", h, tampered, "not valid"},
+		{"expired", expiredH, expiredValue, "expired"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := tt.h.post(tt.value)
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tt.want) {
+				t.Errorf("got %d:\n%s", w.Code, w.Body)
+			}
+			tt.h.wantNothingWritten(t)
+		})
+	}
+}
+
+// TestConfirmationForAnotherState checks that confirming one state's value
+// claims that state only, so another state's link still works once.
+func TestConfirmationForAnotherState(t *testing.T) {
+	h := newHarness(t)
+	stateA := h.begin(t, alice)
+	stateB := h.begin(t, alice)
+	valueA := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
+	valueB := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateB}}))
+	if w := h.post(valueA); w.Code != http.StatusOK {
+		t.Fatalf("A: %d", w.Code)
+	}
+	if w := h.post(valueA); w.Code != http.StatusBadRequest {
+		t.Errorf("A again: %d", w.Code)
+	}
+	if w := h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}); w.Code != http.StatusBadRequest {
+		t.Errorf("A's state after A was confirmed: %d", w.Code)
+	}
+	if w := h.post(valueB); w.Code != http.StatusOK {
+		t.Errorf("B: %d", w.Code)
+	}
+}
+
+func TestWrongAccountWarning(t *testing.T) {
+	publicRepo := githubapp.Repository{ID: 9, FullName: "jane/site", Owner: githubapp.Account{Login: "jane", Type: "User"}}
+	tests := []struct {
+		name string
+		gh   *fakeGitHub
+		warn bool
+	}{
+		{"member of the organization", orgGitHub(), false},
+		{"member of the second organization", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
+			members:       map[string][]string{"globex": {"octocat"}},
+		}, false},
+		{"not a member of any organization", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall},
+			members:       map[string][]string{"acme": {"someone"}},
+		}, true},
+		{"can read a personal account's repository", &fakeGitHub{
+			installations: []githubapp.Installation{personalInstall},
+			repos:         map[int64][]githubapp.Repository{3: {publicRepo}},
+			perms:         map[string]string{"jane/site octocat": githubapp.PermissionRead},
+		}, false},
+		{"can read no personal account's repository", &fakeGitHub{
+			installations: []githubapp.Installation{personalInstall},
+			repos:         map[int64][]githubapp.Repository{3: {publicRepo}},
+		}, true},
+		{"no installations", &fakeGitHub{}, true},
+		{"GitHub cannot be asked", &fakeGitHub{installations: []githubapp.Installation{orgInstall}, err: errors.New("down")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.linker.github = tt.gh
+			if w := h.link(t, alice, "code-octocat"); w.Code != http.StatusOK {
+				t.Fatalf("result %d", w.Code)
+			}
+			if _, found, _ := h.db.Link(ctx, 101); !found {
+				t.Error("no link")
+			}
+			dms := h.chat.CallsOf(chattest.OpDM)
+			if len(dms) != 1 {
+				t.Fatalf("%d DMs", len(dms))
+			}
+			warned := strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organization")
+			if warned != tt.warn {
+				t.Errorf("warned %v, want %v: %q", warned, tt.warn, dms[0].Message.PlainText())
+			}
+		})
+	}
+}
+
+func TestDMFailureKeepsTheLink(t *testing.T) {
+	h := newHarness(t)
+	h.chat.Fail(chattest.ErrRetryable)
+	if w := h.link(t, alice, "code-octocat"); w.Code != http.StatusOK {
+		t.Errorf("result %d", w.Code)
+	}
+	if _, found, _ := h.db.Link(ctx, 101); !found {
+		t.Error("no link")
+	}
+}
+
+func TestTwoAccountsOneUser(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	h.link(t, alice, "code-second")
+	links, err := h.db.LinksFor(ctx, alice)
+	if err != nil || len(links) != 2 {
+		t.Fatalf("links %v %v", links, err)
+	}
+}
+
+func TestAccountTakenBySecondUser(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	h.link(t, bob, "code-octocat")
+	l, _, _ := h.db.Link(ctx, 101)
+	if l.Chat != bob {
+		t.Errorf("link belongs to %v", l.Chat)
+	}
+	if got := h.keys(t, "links_by_chat/T1/U1/"); len(got) != 0 {
+		t.Errorf("alice's pointer is left: %v", got)
+	}
+	if links, _ := h.db.LinksFor(ctx, alice); len(links) != 0 {
+		t.Errorf("alice still has %v", links)
+	}
+}
+
+func TestSelfLinkReplacesImported(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 101, GitHubLogin: "octocat", Chat: bob}}); err != nil {
+		t.Fatal(err)
+	}
+	h.link(t, alice, "code-octocat")
+	l, _, _ := h.db.Link(ctx, 101)
+	if l.Chat != alice || l.Source != records.SourceSelf {
+		t.Errorf("link %+v", l)
+	}
+}
+
+func TestImport(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	pairs := []Pair{
+		{GitHubUserID: 101, GitHubLogin: "octocat", Chat: bob},
+		{GitHubUserID: 200, GitHubLogin: "service", Chat: bob},
+	}
+	skipped, err := h.linker.Import(ctx, pairs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(skipped) != 1 || skipped[0].GitHubUserID != 101 {
+		t.Errorf("skipped %v", skipped)
+	}
+	l, _, _ := h.db.Link(ctx, 101)
+	if l.Chat != alice || l.Source != records.SourceSelf {
+		t.Errorf("the self-made link was replaced: %+v", l)
+	}
+	l, found, _ := h.db.Link(ctx, 200)
+	if !found || l.Chat != bob || l.Source != records.SourceAdmin || l.GitHubLogin != "service" {
+		t.Errorf("imported %+v", l)
+	}
+	// Importing again replaces a supplied link.
+	if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 200, GitHubLogin: "service2", Chat: alice}}); err != nil {
+		t.Fatal(err)
+	}
+	if l, _, _ := h.db.Link(ctx, 200); l.Chat != alice || l.GitHubLogin != "service2" {
+		t.Errorf("re-imported %+v", l)
+	}
+}
+
+func TestDisconnect(t *testing.T) {
+	h := newHarness(t)
+	got, err := h.linker.Disconnect(ctx, alice)
+	if err != nil || len(got) != 0 {
+		t.Errorf("none: %v %v", got, err)
+	}
+	h.link(t, alice, "code-octocat")
+	h.link(t, bob, "code-second")
+	got, err = h.linker.Disconnect(ctx, alice)
+	if err != nil || !slices.Equal(got, []string{"octocat"}) {
+		t.Errorf("one: %v %v", got, err)
+	}
+	h.link(t, alice, "code-octocat")
+	if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 200, GitHubLogin: "service", Chat: alice}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = h.linker.Disconnect(ctx, alice)
+	if err != nil || !slices.Equal(got, []string{"octocat", "service"}) {
+		t.Errorf("two: %v %v", got, err)
+	}
+	if k := h.keys(t, "links_by_chat/T1/U1/"); len(k) != 0 {
+		t.Errorf("pointers left %v", k)
+	}
+	if _, found, _ := h.db.Link(ctx, 103); !found {
+		t.Error("bob's link was removed")
+	}
+}
+
+func TestUserDeactivated(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	h.link(t, bob, "code-second")
+	if err := h.linker.UserDeactivated(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := h.db.Link(ctx, 101); found {
+		t.Error("alice's link is left")
+	}
+	if _, found, _ := h.db.Link(ctx, 103); !found {
+		t.Error("bob's link was removed")
+	}
+}
+
+func TestMemberRemoved(t *testing.T) {
+	tests := []struct {
+		name string
+		gh   *fakeGitHub
+		keep bool
+	}{
+		{"member of another installation's organization", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
+			members:       map[string][]string{"globex": {"octocat"}},
+		}, true},
+		{"member of none", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
+		}, false},
+		{"a personal-account installation exists", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, personalInstall},
+		}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.link(t, alice, "code-octocat")
+			h.linker.github = tt.gh
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+				t.Fatal(err)
+			}
+			_, found, _ := h.db.Link(ctx, 101)
+			if found != tt.keep {
+				t.Errorf("link kept %v, want %v", found, tt.keep)
+			}
+			if links, _ := h.db.LinksFor(ctx, alice); (len(links) == 1) != tt.keep {
+				t.Errorf("pointer: %v", links)
+			}
+		})
+	}
+	t.Run("not linked", func(t *testing.T) {
+		h := newHarness(t)
+		h.linker.github = &fakeGitHub{err: errors.New("must not be called")}
+		if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("GitHub cannot be asked", func(t *testing.T) {
+		h := newHarness(t)
+		h.link(t, alice, "code-octocat")
+		h.linker.github = &fakeGitHub{err: errors.New("down")}
+		if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err == nil {
+			t.Error("no error")
+		}
+		if _, found, _ := h.db.Link(ctx, 101); !found {
+			t.Error("the link was removed")
+		}
+	})
+}
+
+func TestRemove(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	if found, err := h.linker.Remove(ctx, 101); err != nil || !found {
+		t.Errorf("remove %v %v", found, err)
+	}
+	if k := h.keys(t, "links"); len(k) != 0 {
+		t.Errorf("left %v", k)
+	}
+	if found, err := h.linker.Remove(ctx, 101); err != nil || found {
+		t.Errorf("remove again %v %v", found, err)
+	}
+}
+
+func TestPageEscapesDisplayName(t *testing.T) {
+	h := newHarness(t)
+	h.chat.Names[alice] = `<script>alert("x")</script> & Co`
+	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+	body := w.Body.String()
+	if strings.Contains(body, "<script>") {
+		t.Errorf("the name is not escaped:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Errorf("the escaped name is missing:\n%s", body)
+	}
+}

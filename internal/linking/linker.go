@@ -1,0 +1,293 @@
+package linking
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// Expiry is how long a link from Begin works, and so how long the user has to
+// authorize and confirm.
+const Expiry = 10 * time.Minute
+
+// OAuth is what the linker needs of GitHub's OAuth flow. githubapp.OAuth is
+// one.
+type OAuth interface {
+	// AuthorizeURL is GitHub's page where the user authorizes the app.
+	AuthorizeURL(state string) string
+	// Exchange turns a code into the GitHub account that authorized.
+	Exchange(ctx context.Context, code string) (githubapp.Account, error)
+}
+
+// GitHub is what the linker asks GitHub as the app's installations, for the
+// wrong-account warning and when a member leaves an organization.
+type GitHub interface {
+	// Installations lists every installation of the app.
+	Installations(ctx context.Context) ([]githubapp.Installation, error)
+	// IsMember reports whether login is a member of org, asking as
+	// installation.
+	IsMember(ctx context.Context, installation int64, org, login string) (bool, error)
+	// Repositories lists the repositories an installation covers.
+	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
+	// Permission gives login's permission on a repository, asking as
+	// installation.
+	Permission(ctx context.Context, installation int64, owner, name, login string) (string, error)
+}
+
+// Linker links GitHub accounts to chat users and removes links.
+type Linker struct {
+	db       *records.DB
+	oauth    OAuth
+	signer   *Signer
+	sender   chat.Sender
+	dir      chat.Directory
+	github   GitHub
+	now      func() time.Time
+	log      *slog.Logger
+	platform string
+}
+
+// Deps is what a Linker is built from.
+type Deps struct {
+	Records   *records.DB
+	OAuth     OAuth
+	Signer    *Signer
+	Sender    chat.Sender
+	Directory chat.Directory
+	GitHub    GitHub
+	Now       func() time.Time
+	Log       *slog.Logger
+	// Platform is the chat platform's name, as the pages show it.
+	Platform string
+}
+
+// NewLinker returns a Linker.
+func NewLinker(d Deps) *Linker {
+	return &Linker{
+		db:       d.Records,
+		oauth:    d.OAuth,
+		signer:   d.Signer,
+		sender:   d.Sender,
+		dir:      d.Directory,
+		github:   d.GitHub,
+		now:      d.Now,
+		log:      d.Log,
+		platform: d.Platform,
+	}
+}
+
+// stateValue is what the state carried through GitHub's authorize page
+// holds. Expires repeats the token's own expiry, so that the confirmation
+// value can be given the same one.
+type stateValue struct {
+	User    chat.User `json:"user"`
+	ID      string    `json:"id"`
+	Expires int64     `json:"exp"`
+}
+
+// confirmValue is what the confirmation page's form posts: both identities,
+// the state's ID and the state's expiry.
+type confirmValue struct {
+	User    chat.User            `json:"user"`
+	GitHub  records.GitHubUserID `json:"github_id"`
+	Login   string               `json:"github_login"`
+	StateID string               `json:"state_id"`
+	Expires int64                `json:"exp"`
+}
+
+// Begin returns the link that starts linking for a chat user: GitHub's
+// authorize page, with a signed state that names the user, has an ID of its
+// own and expires after Expiry.
+func (l *Linker) Begin(user chat.User) (string, error) {
+	if user.Tenant == "" || user.ID == "" {
+		return "", errors.New("linking needs a chat tenant and user")
+	}
+	expires := l.now().Add(Expiry).Truncate(time.Second)
+	v := stateValue{User: user, ID: rand.Text(), Expires: expires.Unix()}
+	state, err := l.signer.Sign(KindState, v, expires)
+	if err != nil {
+		return "", err
+	}
+	return l.oauth.AuthorizeURL(state), nil
+}
+
+// Disconnect removes every link a chat user has, and returns the GitHub
+// logins that were linked.
+func (l *Linker) Disconnect(ctx context.Context, user chat.User) ([]string, error) {
+	links, err := l.db.LinksFor(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	var logins []string
+	for _, k := range links {
+		if err := l.db.DeleteLink(ctx, user, k.GitHubUserID); err != nil {
+			return logins, err
+		}
+		logins = append(logins, k.GitHubLogin)
+	}
+	return logins, nil
+}
+
+// UserDeactivated removes the links of a chat user whose account was
+// deactivated.
+func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
+	logins, err := l.Disconnect(ctx, user)
+	if len(logins) > 0 {
+		l.log.Info("links removed for a deactivated chat user", "chat_user", user.ID, "github_logins", logins)
+	}
+	return err
+}
+
+// MemberRemoved is called when a GitHub user leaves an organization. Their
+// link is removed if they are now a member of no organization the app is
+// installed on. If the app is installed on any personal account, the link is
+// kept, because membership cannot be checked there.
+func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
+	link, found, err := l.db.Link(ctx, id)
+	if err != nil || !found {
+		return err
+	}
+	belongs, err := l.belongs(ctx, login, false)
+	if err != nil {
+		return err
+	}
+	if belongs {
+		return nil
+	}
+	if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
+		return err
+	}
+	l.log.Info("link removed for a GitHub user in no installed organization", "github_login", login, "chat_user", link.Chat.ID)
+	return nil
+}
+
+// Pair is a link supplied by whoever runs the deployment.
+type Pair struct {
+	GitHubUserID records.GitHubUserID
+	GitHubLogin  string
+	Chat         chat.User
+}
+
+// Import writes supplied links, with the source admin. A GitHub account
+// whose owner linked it themselves keeps that link: it is returned in
+// skipped, and nothing is written for it.
+func (l *Linker) Import(ctx context.Context, pairs []Pair) (skipped []Pair, err error) {
+	for _, p := range pairs {
+		old, found, err := l.db.Link(ctx, p.GitHubUserID)
+		if err != nil {
+			return skipped, err
+		}
+		if found && old.Source == records.SourceSelf {
+			skipped = append(skipped, p)
+			continue
+		}
+		link := records.Link{
+			GitHubUserID: p.GitHubUserID,
+			GitHubLogin:  p.GitHubLogin,
+			Chat:         p.Chat,
+			Source:       records.SourceAdmin,
+			LinkedAt:     l.now(),
+		}
+		if err := l.db.PutLink(ctx, link); err != nil {
+			return skipped, err
+		}
+	}
+	return skipped, nil
+}
+
+// Remove removes the link of a GitHub account, whoever it belongs to. found
+// is false if there was none.
+func (l *Linker) Remove(ctx context.Context, id records.GitHubUserID) (found bool, err error) {
+	link, found, err := l.db.Link(ctx, id)
+	if err != nil || !found {
+		return false, err
+	}
+	return true, l.db.DeleteLink(ctx, link.Chat, id)
+}
+
+// confirm writes a confirmed link, checks the account against the
+// installations, and DMs the chat user. It is the last step of linking, once
+// the state has been claimed.
+func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
+	link := records.Link{
+		GitHubUserID: v.GitHub,
+		GitHubLogin:  v.Login,
+		Chat:         v.User,
+		Source:       records.SourceSelf,
+		LinkedAt:     l.now(),
+	}
+	if err := l.db.PutLink(ctx, link); err != nil {
+		return fmt.Errorf("writing the link: %w", err)
+	}
+	belongs, err := l.belongs(ctx, v.Login, true)
+	if err != nil {
+		l.log.Warn("could not check the linked GitHub account against the installations", "github_login", v.Login, "err", err)
+		belongs = true
+	}
+	if _, err := l.sender.DM(ctx, v.User, linkedMessage(v.Login, !belongs)); err != nil {
+		l.log.Warn("could not send the DM that confirms a link", "chat_user", v.User.ID, "err", err)
+	}
+	return nil
+}
+
+// belongs reports whether login belongs to an account the app is installed
+// on: a member of an organization with an installation, or, with
+// checkPersonal, a user who can read a repository of a personal-account
+// installation. Without checkPersonal, any personal-account installation
+// counts as belonging.
+func (l *Linker) belongs(ctx context.Context, login string, checkPersonal bool) (bool, error) {
+	insts, err := l.github.Installations(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, inst := range insts {
+		if inst.Account.Type == "Organization" {
+			member, err := l.github.IsMember(ctx, inst.ID, inst.Account.Login, login)
+			if err != nil || member {
+				return member, err
+			}
+			continue
+		}
+		if !checkPersonal {
+			return true, nil
+		}
+		repos, err := l.github.Repositories(ctx, inst.ID)
+		if err != nil {
+			return false, err
+		}
+		for _, r := range repos {
+			owner, name, ok := strings.Cut(r.FullName, "/")
+			if !ok {
+				continue
+			}
+			perm, err := l.github.Permission(ctx, inst.ID, owner, name, login)
+			if err != nil {
+				return false, err
+			}
+			if perm != "" && perm != githubapp.PermissionNone {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// linkedMessage is the DM that confirms a link, with the warning when the
+// account belongs to no account the app is installed on.
+func linkedMessage(login string, warn bool) chat.Message {
+	lines := []chat.Line{{chat.Text("Your GitHub account @" + login + " is now linked to Pull Cue.")}}
+	if warn {
+		lines = append(lines, chat.Line{chat.Text("@" + login + " is not in any GitHub organization or account that Pull Cue is installed on, " +
+			"so Pull Cue will not see its pull requests. If you meant to link another account, sign in to GitHub as that account " +
+			"and run /pullcue connect again.")})
+	}
+	return chat.NewMessage(lines...)
+}

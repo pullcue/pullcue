@@ -165,6 +165,18 @@ func (db *DB) LinksFor(ctx context.Context, u chat.User) ([]Link, error) {
 	return out, nil
 }
 
+// LinkStateClaimed reports whether a linking state has been used.
+func (db *DB) LinkStateClaimed(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return false, errors.New("a linking state needs an ID")
+	}
+	_, err := db.s.Get(ctx, linkStateKey(id))
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // ClaimLinkState records that a linking state has been used. It returns false
 // if the state was claimed already. The record may be removed after expires.
 func (db *DB) ClaimLinkState(ctx context.Context, id string, expires time.Time) (claimed bool, err error) {
