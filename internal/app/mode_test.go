@@ -114,7 +114,7 @@ func TestRunRefusesToStart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			err := Run(context.Background(), quietLog(), t.TempDir(), tt.environ)
+			err := Run(context.Background(), quietLog(), "dev", t.TempDir(), tt.environ)
 			if err == nil {
 				t.Fatal("PullCue started")
 			}
@@ -195,9 +195,9 @@ func TestRunInSetupMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
-		return Run(ctx, log, dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
+		return Run(ctx, log, "1.2.3-test", dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
 	})
-	for _, s := range []string{"configuration loaded", `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong`,
+	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong`,
 		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
@@ -252,7 +252,7 @@ func TestStartRefusedCredentialWithToken(t *testing.T) {
 	cfg.GitHub.PrivateKey = config.NewSecret(key)
 	cfg.SetupToken = config.NewSecret(testSetupToken)
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
-		return start(ctx, log, cfg, gh, slack)
+		return start(ctx, log, "dev", cfg, gh, slack)
 	})
 	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub refused the app's credentials"} {
 		if !strings.Contains(log, s) {
@@ -271,7 +271,7 @@ func TestStartRefusedCredentialWithoutToken(t *testing.T) {
 	gh, slack, key := standIns(t, http.StatusUnauthorized)
 	cfg := fullConfig(t)
 	cfg.GitHub.PrivateKey = config.NewSecret(key)
-	err := start(context.Background(), quietLog(), cfg, gh, slack)
+	err := start(context.Background(), quietLog(), "dev", cfg, gh, slack)
 	if err == nil || !strings.Contains(err.Error(), "GitHub refused") {
 		t.Errorf("err = %v", err)
 	}

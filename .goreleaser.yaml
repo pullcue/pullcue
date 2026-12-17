@@ -1,0 +1,38 @@
+# Builds PullCue's release artifacts. See https://goreleaser.com.
+# "goreleaser release --snapshot --clean" builds everything locally and
+# publishes nothing.
+version: 2
+
+project_name: pullcue
+
+builds:
+  - id: pullcue
+    main: ./cmd/pullcue
+    binary: pullcue
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+dockers_v2:
+  - id: pullcue
+    ids:
+      - pullcue
+    dockerfile: deploy/Dockerfile
+    images:
+      - ghcr.io/pullcue/pullcue
+    tags:
+      - "{{ .Version }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    extra_files:
+      - LICENSE
+      - THIRD_PARTY_LICENSES

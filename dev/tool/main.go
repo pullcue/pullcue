@@ -842,5 +842,5 @@ func setupRun(ctx context.Context, args []string) error {
 		}
 		environ = append(environ, name+"="+dev[name])
 	}
-	return app.Run(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)), setupRunDir, environ)
+	return app.Run(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)), "dev", setupRunDir, environ)
 }

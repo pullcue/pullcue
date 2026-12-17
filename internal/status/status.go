@@ -118,11 +118,12 @@ type CatchUp struct {
 
 // Status serves the status page. The facts about the whole deployment are
 // gathered each time the page is drawn, with nothing cached. It keeps only
-// what belongs to this copy of PullCue: when it started, and its socket's
-// state. It is safe for concurrent use.
+// what belongs to this copy of PullCue: its version, when it started, and
+// its socket's state. It is safe for concurrent use.
 type Status struct {
 	gather  func(context.Context) Facts
 	now     func() time.Time
+	version string
 	started time.Time
 
 	mu sync.Mutex
@@ -133,9 +134,10 @@ type Status struct {
 }
 
 // New returns the status page, which calls gather each time it is drawn.
-// now is the clock, and the copy's start is taken from it.
-func New(gather func(context.Context) Facts, now func() time.Time) *Status {
-	return &Status{gather: gather, now: now, started: now()}
+// now is the clock, and the copy's start is taken from it. version is the
+// version this copy runs.
+func New(gather func(context.Context) Facts, now func() time.Time, version string) *Status {
+	return &Status{gather: gather, now: now, version: version, started: now()}
 }
 
 // SetSocket records whether this copy's socket is connected. A report that
@@ -152,11 +154,12 @@ func (s *Status) SetSocket(connected bool) {
 func (s *Status) thisCopy() Copy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Copy{Started: s.started, Connected: s.connected, Since: s.since}
+	return Copy{Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
 }
 
 // Copy is what the page shows of this copy of PullCue.
 type Copy struct {
+	Version string
 	Started time.Time
 	// Connected is whether the socket is connected, and Since when it
 	// became so, or stopped being so. Since is zero before the socket has

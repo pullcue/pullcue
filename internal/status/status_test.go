@@ -40,7 +40,7 @@ func healthy() Facts {
 func draw(t *testing.T, f Facts, socket ...bool) *httptest.ResponseRecorder {
 	t.Helper()
 	now := started
-	s := New(func(context.Context) Facts { return f }, func() time.Time { return now })
+	s := New(func(context.Context) Facts { return f }, func() time.Time { return now }, "1.2.3")
 	for _, c := range socket {
 		now = now.Add(time.Minute)
 		s.SetSocket(c)
@@ -112,7 +112,7 @@ func TestHealthyPage(t *testing.T) {
 	expectIn(t, "Slack", sectionOf(t, body, "Slack"), "Workspace install, in the Example workspace, as PullCue.")
 	expectIn(t, "Catch-up", sectionOf(t, body, "Catch-up"), "The last pass finished at 2026-12-17 09:50:00 UTC.")
 	expectIn(t, "This copy", sectionOf(t, body, "This copy"),
-		"Started at 2026-12-17 09:00:00 UTC.", "Slack socket: connected since 2026-12-17 09:01:00 UTC.")
+		"Version 1.2.3, started at 2026-12-17 09:00:00 UTC.", "Slack socket: connected since 2026-12-17 09:01:00 UTC.")
 }
 
 func TestDifferences(t *testing.T) {
@@ -313,7 +313,7 @@ func TestGathersEachTime(t *testing.T) {
 		}
 		calls++
 		return healthy()
-	}, time.Now)
+	}, time.Now, "1.2.3")
 	for range 2 {
 		r := httptest.NewRequest(http.MethodGet, Path, nil)
 		s.Page(httptest.NewRecorder(), r.WithContext(context.WithValue(r.Context(), key{}, "request")))

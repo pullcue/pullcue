@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, `deploy/` and the Firestore backend.
+Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, most of `deploy/` and the Firestore backend.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -19,7 +19,7 @@ Package, type and method names here are not final.
 ## Directories
 
 ```
-cmd/pullcue/     main: reads flags, calls app.Run
+cmd/pullcue/     main: reads flags, prints the version or calls app.Run with it. A release build sets the version
 internal/
   app/           wiring: building every object, HTTP server, event routing, timers
   config/        loads the configuration into one structure
@@ -37,7 +37,7 @@ internal/
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
   setup/         the setup page
   status/        the status page and the health check
-deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. Not built yet
+deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. The Dockerfile is built, the chart and the unit are not yet
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
 ```
@@ -158,7 +158,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, a user's links and subscriptions into the App Home tab, each repository in a layout block of its own, and a subscription into the subscription form |
 | `slackui.ReadForm`, `slackui.ReadSubscriptionForm` | Nothing. They are functions | Turn a submitted rule form's values into a `rules.Edit`, and a subscription form's into a `subscriptions.Edit`, a field the form does not hold keeping the value it is given |
 | `setup.Wizard` (signing in, the state of each half, the GitHub half's steps and the Slack check are built) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, what the configuration holds of each half and its startup check, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
-| `status.Status` | A function that gathers the facts about the whole deployment, and what belongs to this copy: its start time and its socket's state | Serves the status page. Calls the function each time the page is drawn, with nothing cached, and shows what it returns, a fact that could not be read with the reason, beside this copy's state. A setter takes the socket's state. `status.Healthz` serves the health check |
+| `status.Status` | A function that gathers the facts about the whole deployment, and what belongs to this copy: its version, its start time and its socket's state | Serves the status page. Calls the function each time the page is drawn, with nothing cached, and shows what it returns, a fact that could not be read with the reason, beside this copy's state. A setter takes the socket's state. `status.Healthz` serves the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. The development tool calls it. `app.Run` builds the same objects around the two clients its startup checks used |
 | `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set. In setup mode serves the wizard and nothing else, from the same table of routes as normal mode. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal |
 

@@ -198,7 +198,7 @@ func catchUpSection(c CatchUp) section {
 
 func copySection(c Copy) section {
 	s := section{Name: "This copy", Note: "Each running copy of PullCue has its own connection to Slack. This is the copy that drew this page."}
-	s.line("Started at " + at(c.Started) + ".")
+	s.line("Version " + c.Version + ", started at " + at(c.Started) + ".")
 	switch {
 	case c.Since.IsZero():
 		s.problem("Slack socket: not connected yet.")

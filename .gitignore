@@ -6,3 +6,4 @@ settings.env
 /pullcue.db
 /pullcue
 /.claude/
+/dist/

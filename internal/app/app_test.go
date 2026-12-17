@@ -33,7 +33,7 @@ import (
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestRunWithoutCredentials(t *testing.T) {
-	err := Run(context.Background(), quietLog(), t.TempDir(), []string{"PULLCUE_SLACK_BOT_TOKEN=xoxb-SECRETMARKERVALUE"})
+	err := Run(context.Background(), quietLog(), "dev", t.TempDir(), []string{"PULLCUE_SLACK_BOT_TOKEN=xoxb-SECRETMARKERVALUE"})
 	if err == nil {
 		t.Fatal("no error")
 	}

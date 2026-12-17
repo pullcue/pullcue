@@ -64,14 +64,14 @@ type App struct {
 }
 
 // Build constructs every object from the configuration. Close releases what
-// it opened.
+// it opened. Its status page names the version "dev".
 func Build(cfg config.Config, log *slog.Logger) (*App, error) {
-	return build(cfg, log, NewGitHubApp(cfg), NewSlackClient(cfg))
+	return build(cfg, log, "dev", NewGitHubApp(cfg), NewSlackClient(cfg))
 }
 
 // build constructs every object around the two clients, which Run has
-// already used for the startup checks.
-func build(cfg config.Config, log *slog.Logger, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
+// already used for the startup checks. version is shown on the status page.
+func build(cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
@@ -138,7 +138,7 @@ func build(cfg config.Config, log *slog.Logger, gh *githubapp.App, slack *slacka
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
 		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
-	a.Status = status.New(a.statusFacts, a.now)
+	a.Status = status.New(a.statusFacts, a.now, version)
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
 	a.Socket.OnConnection = a.Status.SetSocket
 	a.Handler = normalMux(a)
@@ -350,8 +350,9 @@ func (g installations) Permission(ctx context.Context, installation int64, owner
 }
 
 // Run loads the configuration from configDir and environ and runs PullCue
-// until ctx is done or something fails.
-func Run(ctx context.Context, log *slog.Logger, configDir string, environ []string) error {
+// until ctx is done or something fails. version is PullCue's own, which is
+// logged at start and shown on the status page.
+func Run(ctx context.Context, log *slog.Logger, version, configDir string, environ []string) error {
 	cfg, warnings, err := loadConfig(configDir, environ)
 	if err != nil {
 		return fmt.Errorf("loading the configuration: %w", err)
@@ -359,7 +360,7 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	for _, w := range warnings {
 		log.Warn(w)
 	}
-	return start(ctx, log, cfg, NewGitHubApp(cfg), NewSlackClient(cfg))
+	return start(ctx, log, version, cfg, NewGitHubApp(cfg), NewSlackClient(cfg))
 }
 
 // loadConfig loads the configuration. With the setup token set, a credential
@@ -426,7 +427,7 @@ func needsSetup(cfg config.Config, c checks) bool {
 // start chooses the mode and runs PullCue in it. Without the setup token
 // every variable must be set and every credential accepted, or PullCue
 // exits. With it, PullCue runs in setup mode until both halves are.
-func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) (err error) {
+func start(ctx context.Context, log *slog.Logger, version string, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) (err error) {
 	switch {
 	case cfg.SetupToken.IsSet() && cfg.BaseURL == "":
 		return fmt.Errorf("these variables must be set: %s", config.VarBaseURL)
@@ -435,7 +436,7 @@ func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githuba
 			return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
 		}
 	}
-	log.Info("configuration loaded", "base_url", cfg.BaseURL)
+	log.Info("configuration loaded", "version", version, "base_url", cfg.BaseURL)
 
 	ghHalf, slackHalf := half(cfg, githubVars), half(cfg, slackVars)
 	appToken := cfg.Slack.AppToken.Reveal()
@@ -486,7 +487,7 @@ func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githuba
 		log.Info("setup is finished, so the setup token can be removed", "variable", config.VarSetupToken)
 	}
 
-	a, err := build(cfg, log, gh, slack)
+	a, err := build(cfg, log, version, gh, slack)
 	if err != nil {
 		return err
 	}
