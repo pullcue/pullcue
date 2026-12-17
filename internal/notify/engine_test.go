@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -232,10 +233,10 @@ func TestEventsAtOnceSendOnce(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		// Losing the race more than the engine's passes allow fails the
-		// webhook, which GitHub sends again. That is allowed; a second DM
-		// is not.
-		if err != nil && !errors.Is(err, records.ErrConflict) {
+		// Losing the race more than the engine's passes allow, or finding
+		// the DM still being sent after the wait, fails the webhook, which
+		// GitHub sends again. That is allowed; a second DM is not.
+		if err != nil && !errors.Is(err, records.ErrConflict) && !strings.Contains(err.Error(), "still being sent") {
 			t.Errorf("PullRequestChanged: %v", err)
 		}
 	}
@@ -269,6 +270,100 @@ func TestRetryableSendFailure(t *testing.T) {
 	if got := e.dms(); !slices.Equal(got, []string{approvedDM}) {
 		t.Errorf("DMs after the redelivery = %q, want one", got)
 	}
+}
+
+func TestAnApprovalStillBeingSent(t *testing.T) {
+	// claimPending claims the DM as another webhook would before sending it.
+	claimPending := func(t *testing.T, e *env, at time.Time) records.Sent {
+		t.Helper()
+		s, claimed, err := e.db.Claim(ctx, records.ApprovedDM(ref, 1), at, time.Time{})
+		if err != nil || !claimed {
+			t.Fatalf("claim: %v, %v", claimed, err)
+		}
+		return s
+	}
+
+	t.Run("sent during the wait", func(t *testing.T) {
+		e := newEnv(t)
+		e.deliver(t, open())
+		s := claimPending(t, e, clock.Add(-time.Second))
+		e.onWait = func() {
+			ref, err := e.chat.DM(ctx, author, ReviewsCompleteMessage(records.PullRequest{}))
+			if err != nil {
+				t.Error(err)
+			}
+			s.Ref = ref
+			if _, err := e.db.PutSent(ctx, s); err != nil {
+				t.Error(err)
+			}
+		}
+		e.deliver(t, approvedPR())
+		if !slices.Equal(e.waits, []time.Duration{pendingWait}) {
+			t.Errorf("waits = %v, want one of %v", e.waits, pendingWait)
+		}
+		if got := len(e.dms()); got != 1 {
+			t.Errorf("%d DMs, want only the other webhook's", got)
+		}
+		if pr, _ := e.record(t); !pr.Approved || pr.ApprovalSeq != 1 {
+			t.Errorf("record approved %v, seq %d; want it saved as approved", pr.Approved, pr.ApprovalSeq)
+		}
+	})
+	t.Run("given up during the wait", func(t *testing.T) {
+		e := newEnv(t)
+		e.deliver(t, open())
+		claimPending(t, e, clock.Add(-time.Second))
+		e.onWait = func() {
+			// The other webhook's send failed, so it released the claim and
+			// failed. It must find the approval again when it comes back.
+			if err := e.db.Release(ctx, records.ApprovedDM(ref, 1)); err != nil {
+				t.Error(err)
+			}
+		}
+		e.gh.set(approvedPR())
+		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err == nil {
+			t.Fatal("PullRequestChanged = nil, want the webhook failed")
+		}
+		if pr, _ := e.record(t); pr.Approved || pr.ApprovalSeq != 0 {
+			t.Errorf("record approved %v, seq %d; want it unchanged", pr.Approved, pr.ApprovalSeq)
+		}
+		e.onWait = nil
+		e.deliver(t, approvedPR())
+		e.deliver(t, approvedPR())
+		if got := e.dms(); !slices.Equal(got, []string{approvedDM}) {
+			t.Errorf("DMs after the redelivery = %q, want one", got)
+		}
+	})
+	t.Run("still not sent after the wait", func(t *testing.T) {
+		e := newEnv(t)
+		e.deliver(t, open())
+		claimPending(t, e, clock.Add(-time.Second))
+		e.gh.set(approvedPR())
+		err := e.engine.PullRequestChanged(ctx, target, Hint{})
+		if err == nil || !strings.Contains(err.Error(), "still being sent") {
+			t.Errorf("PullRequestChanged = %v, want the webhook failed so it comes again", err)
+		}
+		if pr, _ := e.record(t); pr.Approved {
+			t.Error("the record was saved as approved")
+		}
+		if got := len(e.chat.Calls()); got != 0 {
+			t.Errorf("%d chat calls, want none", got)
+		}
+	})
+	t.Run("claimed more than a minute ago", func(t *testing.T) {
+		e := newEnv(t)
+		e.deliver(t, open())
+		claimPending(t, e, clock.Add(-pendingLost))
+		e.deliver(t, approvedPR())
+		if len(e.waits) != 0 {
+			t.Errorf("waits = %v, want none for a lost DM", e.waits)
+		}
+		if got := len(e.chat.Calls()); got != 0 {
+			t.Errorf("%d chat calls, want none", got)
+		}
+		if pr, _ := e.record(t); !pr.Approved {
+			t.Error("the record was not saved as approved")
+		}
+	})
 }
 
 func TestPermanentSendFailure(t *testing.T) {

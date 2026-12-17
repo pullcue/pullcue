@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -28,16 +29,54 @@ type Notification struct {
 // skipped. If sending fails and trying again could help, the claim is
 // released and the error returned, so a redelivered webhook sends it. A
 // failure that trying again cannot fix is logged and keeps the claim.
+//
+// A notification that another webhook claimed and is still sending is not
+// skipped until that webhook has stored its message. If it gives up its
+// claim instead, or is still sending after a short wait, send returns an
+// error, so that the caller saves nothing that would hide the change from
+// the redelivered webhooks.
 func (e *Engine) send(ctx context.Context, n Notification) error {
 	s, claimed, err := e.claim(ctx, n.Key)
 	if err != nil {
 		return err
 	}
-	if !claimed {
-		e.logNotification(n.Key, n.To, "skipped: already sent")
-		return nil
+	if claimed {
+		return e.deliver(ctx, n, s)
 	}
-	return e.deliver(ctx, n, s)
+	_, found, err := e.settled(ctx, n.Key)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("the notification %s was given up by the webhook sending it, so this one is left for the next delivery", n.Key)
+	}
+	e.logNotification(n.Key, n.To, "skipped: already sent")
+	return nil
+}
+
+// settled reads a notification that is claimed already. If it has no
+// message yet and was claimed less than pendingLost ago, another webhook is
+// still sending it, so settled waits pendingWait and reads it again, and
+// returns an error if the message is still not there. found is false if the
+// claim was released. A claim with no message that is older than
+// pendingLost is returned as it is: its process stopped before it stored the
+// message, and the notification counts as sent.
+func (e *Engine) settled(ctx context.Context, key records.SentKey) (s records.Sent, found bool, err error) {
+	s, found, err = e.db.Sent(ctx, key)
+	if err != nil || !found || s.Ref != "" || e.now().Sub(s.ClaimedAt) >= pendingLost {
+		return s, found, err
+	}
+	if err := e.wait(ctx, pendingWait); err != nil {
+		return records.Sent{}, false, err
+	}
+	s, found, err = e.db.Sent(ctx, key)
+	if err != nil {
+		return records.Sent{}, false, err
+	}
+	if found && s.Ref == "" {
+		return records.Sent{}, false, fmt.Errorf("the notification %s is still being sent, so this one is left for the next delivery", key)
+	}
+	return s, found, nil
 }
 
 // claim claims a notification's key. A claim on an open pull request is kept

@@ -144,31 +144,18 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 // editChecks edits a checks failed DM sent already, if checks have failed
 // that it does not list.
 func (e *Engine) editChecks(ctx context.Context, n Notification) error {
-	s, found, err := e.db.Sent(ctx, n.Key)
+	s, found, err := e.settled(ctx, n.Key)
 	if err != nil {
 		return err
-	}
-	if found && s.Ref == "" {
-		// Another webhook claimed the DM and has not stored the message yet.
-		if e.now().Sub(s.ClaimedAt) >= pendingLost {
-			e.logNotification(n.Key, n.To, "skipped: lost")
-			return nil
-		}
-		if err := e.wait(ctx, pendingWait); err != nil {
-			return err
-		}
-		s, found, err = e.db.Sent(ctx, n.Key)
-		if err != nil {
-			return err
-		}
-		if found && s.Ref == "" {
-			return fmt.Errorf("the checks failed DM %s is still being sent, so this failure is left for the next delivery", n.Key)
-		}
 	}
 	if !found {
 		// The send failed and gave up its claim. Its webhook comes again and
 		// reads the checks then, this one's included.
 		e.logNotification(n.Key, n.To, "skipped: being sent")
+		return nil
+	}
+	if s.Ref == "" {
+		e.logNotification(n.Key, n.To, "skipped: lost")
 		return nil
 	}
 	if !hasNew(s.Checks, n.Checks) {

@@ -449,6 +449,7 @@ Two things about saving the record keep it correct when webhooks for one PR over
 Before it sends, Pull Cue calls Create with the notification's key. If Create reports that the key exists, the notification was already sent, and Pull Cue skips it. A repeated or redelivered webhook, or two Pull Cue replicas handling the same event, therefore produce one message.
 
 - **If Slack reports a failure,** Pull Cue deletes the key again and answers the webhook with an error. The redelivery sends the notification.
+- **A notification still being sent.** A webhook that finds the key but no message reference in it, less than a minute after it was claimed, waits 2 seconds and reads it again. If the message is there by then, the notification is skipped. If the key has been deleted, because the other webhook's send failed, or still has no message, the webhook fails without saving the PR record. Otherwise it would save the change, and the failed webhook's redelivery would find nothing left to send.
 - **If Pull Cue is killed between claiming the key and calling Slack,** that one notification is lost. The key stays, so the redelivery skips it. The alternative is to send again whenever a claim looks abandoned, which risks a duplicate. We chose the rare loss.
 - **Notifications that no longer apply are not sent.** A late webhook can find that a PR has since merged or closed. Reviews complete and checks failed are sent only for an open PR.
 
@@ -463,7 +464,7 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 5. The DM's key is `dm/checks/<head commit>`. If the claim is new, the DM is sent, and its reference and the names of the checks it lists are stored with the claim.
 6. If the claim exists, Pull Cue reads it. If the checks failing now include one it does not list, Pull Cue edits the DM to list the checks failing now, and stores their names with the record's version. A conflict fails the webhook.
 
-- **A DM still being sent.** Two checks often fail within a second of each other, so the second webhook can find the claim before the first has stored the message. It waits 2 seconds and reads the claim again. If the message is there, it edits it. If not, it fails, and the webhook is redelivered later. A claim with no message after a minute is treated as lost, as in [Sending once](#sending-once), and nothing is edited.
+- **A DM still being sent.** Two checks often fail within a second of each other, so the second webhook can find the claim before the first has stored the message. It waits as [Sending once](#sending-once) describes. If the message is there, it edits it. If the claim has been deleted, the other webhook's redelivery lists this check too, so nothing is done. If there is still no message, it fails, and the webhook is redelivered later. A claim with no message after a minute is treated as lost, and nothing is edited.
 - **An edit that cannot succeed,** such as one to a DM the user deleted, is logged, and the longer list is stored anyway, so later failures on the commit do not try it again.
 - **Editing takes less text than sending.** Slack's `chat.update` takes 4,000 characters where `chat.postMessage` takes 40,000. The DM lists at most 20 checks, and fewer if their names and links together pass 3,000 characters, then says how many more failed.
 
