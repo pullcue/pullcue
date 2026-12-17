@@ -1,0 +1,222 @@
+package notify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// pendingWait is how long a check failure waits for a checks failed DM that
+// another webhook has claimed and is still sending, before failing its own
+// webhook so that it is tried again.
+const pendingWait = 2 * time.Second
+
+// pendingLost is how old a claimed checks failed DM with no message must be
+// to count as lost: the process that claimed it stopped before it stored the
+// message, so there is nothing to edit.
+const pendingLost = time.Minute
+
+// FinishedCheck is a check run or commit status that finished on a commit,
+// as a webhook reports it.
+type FinishedCheck struct {
+	Installation records.InstallationID
+	Repository   records.RepositoryID
+	// Owner and Name are the repository's, which GitHub's query needs.
+	Owner string
+	Name  string
+	SHA   string
+	// Failed is whether the webhook says the check failed.
+	Failed bool
+}
+
+// CheckRun is the finished check of a check_run webhook. Only a completed
+// check run that concludes failure, timed_out or startup_failure has failed.
+func CheckRun(e githubapp.CheckRunEvent) FinishedCheck {
+	failed := false
+	if e.Action == "completed" {
+		switch e.Conclusion {
+		case "failure", "timed_out", "startup_failure":
+			failed = true
+		}
+	}
+	return finished(e.InstallationID, e.Repository, e.HeadSHA, failed)
+}
+
+// Status is the finished check of a status webhook. A status of failure or
+// error has failed.
+func Status(e githubapp.StatusEvent) FinishedCheck {
+	return finished(e.InstallationID, e.Repository, e.SHA, e.State == "failure" || e.State == "error")
+}
+
+func finished(inst int64, repo githubapp.RepoRef, sha string, failed bool) FinishedCheck {
+	return FinishedCheck{
+		Installation: records.InstallationID(inst),
+		Repository:   records.RepositoryID(repo.ID),
+		Owner:        repo.Owner,
+		Name:         repo.Name,
+		SHA:          sha,
+		Failed:       failed,
+	}
+}
+
+// CheckFinished handles a check run or commit status that finished. If it
+// failed, it tells the author of each open pull request whose head is the
+// commit, in one DM per commit that is edited when more checks fail. It
+// returns an error if anything failed that trying again could fix.
+func (e *Engine) CheckFinished(ctx context.Context, c FinishedCheck) error {
+	if !c.Failed || c.Installation <= 0 || c.Repository <= 0 || c.SHA == "" {
+		return nil
+	}
+	refs, err := e.db.PRsWithHead(ctx, c.Installation, c.Repository, c.SHA)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, ref := range refs {
+		if err := e.checksFailed(ctx, c, ref); err != nil {
+			errs = append(errs, fmt.Errorf("pull request #%d: %w", ref.Number, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// checksFailed tells the author of one pull request that checks failed on
+// its head commit, or edits the DM already sent to list the checks that
+// have failed since.
+func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.PRRef) error {
+	pr, found, err := e.db.PR(ctx, ref)
+	if err != nil || !found || pr.State != records.PROpen {
+		return err
+	}
+	author, linked, err := e.authorLink(ctx, pr)
+	if err != nil || !linked {
+		return err
+	}
+	key := records.ChecksDM(ref, c.SHA)
+	subs, err := e.db.Subscriptions(ctx, author.Chat)
+	if err != nil {
+		return err
+	}
+	if !subs.ChecksFailed {
+		e.logNotification(key, author.Chat, "skipped: not subscribed")
+		return nil
+	}
+
+	current, ok, err := e.github.PullRequest(ctx, int64(ref.Installation), c.Owner, c.Name, ref.Number, true)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !ok || current.RepositoryID != int64(ref.Repository):
+		e.logNotification(key, author.Chat, "skipped: pull request not found")
+		return nil
+	case current.State != githubapp.PROpen:
+		e.logNotification(key, author.Chat, "skipped: pull request closed")
+		return nil
+	case current.HeadSHA != c.SHA:
+		e.logNotification(key, author.Chat, "skipped: not the head commit")
+		return nil
+	}
+	failed := failedChecks(current.Checks, subs.RequiredChecksOnly)
+	if len(failed) == 0 {
+		e.logNotification(key, author.Chat, "skipped: no failed check")
+		return nil
+	}
+
+	pr.Title, pr.URL = current.Title, current.URL
+	n := Notification{Key: key, To: author.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}
+	s, claimed, err := e.claim(ctx, key)
+	if err != nil {
+		return err
+	}
+	if claimed {
+		return e.deliver(ctx, n, s)
+	}
+	return e.editChecks(ctx, n)
+}
+
+// editChecks edits a checks failed DM sent already, if checks have failed
+// that it does not list.
+func (e *Engine) editChecks(ctx context.Context, n Notification) error {
+	s, found, err := e.db.Sent(ctx, n.Key)
+	if err != nil {
+		return err
+	}
+	if found && s.Ref == "" {
+		// Another webhook claimed the DM and has not stored the message yet.
+		if e.now().Sub(s.ClaimedAt) >= pendingLost {
+			e.logNotification(n.Key, n.To, "skipped: lost")
+			return nil
+		}
+		if err := e.wait(ctx, pendingWait); err != nil {
+			return err
+		}
+		s, found, err = e.db.Sent(ctx, n.Key)
+		if err != nil {
+			return err
+		}
+		if found && s.Ref == "" {
+			return fmt.Errorf("the checks failed DM %s is still being sent, so this failure is left for the next delivery", n.Key)
+		}
+	}
+	if !found {
+		// The send failed and gave up its claim. Its webhook comes again and
+		// reads the checks then, this one's included.
+		e.logNotification(n.Key, n.To, "skipped: being sent")
+		return nil
+	}
+	if !hasNew(s.Checks, n.Checks) {
+		e.logNotification(n.Key, n.To, "skipped: already sent")
+		return nil
+	}
+	if err := e.sender.Edit(ctx, s.Ref, n.Message); err != nil {
+		if !chat.IsPermanent(err) {
+			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "edit failed", "err", err)
+			return err
+		}
+		// Store the list anyway, so that later failures on the commit do not
+		// try the same edit again.
+		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "edit dropped", "err", err)
+	} else {
+		e.logNotification(n.Key, n.To, "edited")
+	}
+	s.Checks = n.Checks
+	_, err = e.db.PutSent(ctx, s)
+	return err
+}
+
+// failedChecks returns the checks that have failed, only the required ones
+// if requiredOnly is true.
+func failedChecks(checks []githubapp.Check, requiredOnly bool) []githubapp.Check {
+	var out []githubapp.Check
+	for _, c := range checks {
+		if c.Failed() && (c.Required || !requiredOnly) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func checkNames(checks []githubapp.Check) []string {
+	out := make([]string, 0, len(checks))
+	for _, c := range checks {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// hasNew reports whether names holds a name that listed does not.
+func hasNew(listed, names []string) bool {
+	for _, n := range names {
+		if !slices.Contains(listed, n) {
+			return true
+		}
+	}
+	return false
+}

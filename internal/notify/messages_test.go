@@ -104,6 +104,35 @@ func TestChecksFailedMessage(t *testing.T) {
 			t.Errorf("last line = %q", got)
 		}
 	})
+	t.Run("long names and links are cut short sooner", func(t *testing.T) {
+		var checks []githubapp.Check
+		for i := range maxListedChecks {
+			checks = append(checks, githubapp.Check{
+				Name:   "test / integration (ubuntu-latest, go 1.27, postgres 18, shard " + strconv.Itoa(i) + " of 20) " + strings.Repeat("x", 60),
+				Result: "FAILURE",
+				URL:    "https://github.com/some-organization/some-repository/actions/runs/12345678901/job/98765432109",
+			})
+		}
+		m := ChecksFailedMessage(examplePR, checks)
+		listed := len(m.Lines) - 3
+		if listed >= maxListedChecks || listed == 0 {
+			t.Fatalf("%d checks listed, want fewer than %d and some", listed, maxListedChecks)
+		}
+		if got, want := lineText(m.Lines[len(m.Lines)-1]), "- and "+strconv.Itoa(maxListedChecks-listed)+" more"; got != want {
+			t.Errorf("last line = %q, want %q", got, want)
+		}
+		// What a platform renders is the names, the links and the rest of the
+		// text: well within the 4,000 characters of an edit.
+		total := 0
+		for _, l := range m.Lines {
+			for _, sp := range l {
+				total += len(sp.Text) + len(sp.URL)
+			}
+		}
+		if total > 3500 {
+			t.Errorf("message holds %d characters of names, links and text", total)
+		}
+	})
 }
 
 func TestWorkflowFailedMessageLinksToTheRun(t *testing.T) {

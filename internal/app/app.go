@@ -157,9 +157,9 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 func (a *App) Close() error { return a.Store.Close() }
 
 // handleEvent receives every verified webhook of an event Pull Cue uses. It
-// notes a ping, passes events about a pull request to the engine and a
-// member leaving an organization to the linker. The webhook's log line
-// already names the event's fields.
+// notes a ping, passes events about a pull request and finished checks to the
+// engine, and a member leaving an organization to the linker. The webhook's
+// log line already names the event's fields.
 func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine) githubapp.HandlerFunc {
 	return func(ctx context.Context, d githubapp.Delivery) error {
 		switch e := d.Event.(type) {
@@ -173,6 +173,10 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine
 			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, hint)
 		case githubapp.PullRequestReviewEvent:
 			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{})
+		case githubapp.CheckRunEvent:
+			return engine.CheckFinished(ctx, notify.CheckRun(e))
+		case githubapp.StatusEvent:
+			return engine.CheckFinished(ctx, notify.Status(e))
 		case githubapp.OrganizationEvent:
 			if e.Action == "member_removed" && e.Member.ID > 0 {
 				return linker.MemberRemoved(ctx, records.GitHubUserID(e.Member.ID), e.Member.Login)

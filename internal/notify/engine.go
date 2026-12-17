@@ -36,6 +36,7 @@ type Engine struct {
 	github GitHub
 	sender chat.Sender
 	now    func() time.Time
+	wait   func(context.Context, time.Duration) error
 	log    *slog.Logger
 }
 
@@ -45,12 +46,31 @@ type Deps struct {
 	GitHub  GitHub
 	Sender  chat.Sender
 	Now     func() time.Time
-	Log     *slog.Logger
+	// Wait pauses for a duration, or until ctx is done. Nil means a real
+	// timer; tests pass their own.
+	Wait func(ctx context.Context, d time.Duration) error
+	Log  *slog.Logger
 }
 
 // NewEngine returns an Engine.
 func NewEngine(d Deps) *Engine {
-	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, now: d.Now, log: d.Log}
+	wait := d.Wait
+	if wait == nil {
+		wait = sleep
+	}
+	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, now: d.Now, wait: wait, log: d.Log}
+}
+
+// sleep waits for d, or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // PR names a pull request for the engine: its record's reference and the

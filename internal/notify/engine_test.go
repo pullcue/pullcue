@@ -32,6 +32,10 @@ type fakeGitHub struct {
 	err   error
 	// before runs once, at the next read, before it answers.
 	before func()
+	// others are pull requests other than ref's, by number.
+	others map[int]githubapp.PullRequest
+	// reads counts the reads, and checkReads those that asked for checks.
+	reads, checkReads int
 }
 
 func (f *fakeGitHub) set(pr githubapp.PullRequest) {
@@ -40,18 +44,39 @@ func (f *fakeGitHub) set(pr githubapp.PullRequest) {
 	f.pr, f.found = pr, true
 }
 
-func (f *fakeGitHub) PullRequest(_ context.Context, inst int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
+func (f *fakeGitHub) PullRequest(_ context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
 	f.mu.Lock()
 	pr, found, err, before := f.pr, f.found, f.err, f.before
+	other, isOther := f.others[number]
 	f.before = nil
+	f.reads++
+	if withChecks {
+		f.checkReads++
+	}
 	f.mu.Unlock()
 	if before != nil {
 		before()
 	}
-	if inst != int64(ref.Installation) || owner != "acme" || name != "api" || number != ref.Number {
+	if inst != int64(ref.Installation) || owner != "acme" || name != "api" {
 		return githubapp.PullRequest{}, false, nil
 	}
+	if isOther {
+		return other, true, nil
+	}
+	if number != ref.Number {
+		return githubapp.PullRequest{}, false, nil
+	}
+	if !withChecks {
+		pr.Checks = nil
+	}
 	return pr, found, err
+}
+
+// counts returns the reads so far, and those that asked for checks.
+func (f *fakeGitHub) counts() (reads, checkReads int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads, f.checkReads
 }
 
 type env struct {
@@ -60,6 +85,24 @@ type env struct {
 	mem    *store.Memory
 	gh     *fakeGitHub
 	chat   *chattest.Fake
+
+	mu sync.Mutex
+	// waits are the engine's waits, which return at once.
+	waits []time.Duration
+	// onWait, if set, runs during each wait.
+	onWait func()
+}
+
+// wait stands in for the engine's timer, so that no test sleeps.
+func (e *env) wait(_ context.Context, d time.Duration) error {
+	e.mu.Lock()
+	e.waits = append(e.waits, d)
+	f := e.onWait
+	e.mu.Unlock()
+	if f != nil {
+		f()
+	}
+	return nil
 }
 
 // newEnv returns an engine over an empty store, with the author of open()
@@ -73,6 +116,7 @@ func newEnv(t *testing.T) *env {
 		GitHub:  e.gh,
 		Sender:  e.chat,
 		Now:     func() time.Time { return clock },
+		Wait:    e.wait,
 		Log:     slog.New(slog.DiscardHandler),
 	})
 	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {

@@ -3,16 +3,22 @@ package notify
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// maxListedChecks is how many failed checks a checks failed DM lists by
-// name. An edit takes less text than a new message, so the list is kept
-// short enough for one.
-const maxListedChecks = 20
+// A checks failed DM is edited when more checks fail, and an edit takes less
+// text than a new message (Slack's takes 4,000 characters), so the list is
+// kept short enough for one. It names at most maxListedChecks checks, and
+// stops sooner if their names and links together would pass
+// maxListedLength characters.
+const (
+	maxListedChecks = 20
+	maxListedLength = 3000
+)
 
 // prLine names a pull request: its repository and number, linked to it, and
 // its title.
@@ -45,8 +51,10 @@ func ChecksFailedMessage(pr records.PullRequest, failed []githubapp.Check) chat.
 		}
 	}
 	m := chat.NewMessage(chat.Line{chat.Text(heading)}, prLine(pr))
+	length := 0
 	for i, c := range failed {
-		if i == maxListedChecks {
+		length += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(c.URL) + len("- : timed out")
+		if i == maxListedChecks || length > maxListedLength {
 			m.Lines = append(m.Lines, chat.Line{chat.Text("- and " + strconv.Itoa(len(failed)-i) + " more")})
 			break
 		}

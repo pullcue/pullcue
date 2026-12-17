@@ -135,7 +135,7 @@ acme/api #1423  Add rate limiting to /search
 deploy-staging failed on main at a1b2c3d
 ```
 
-Failed checks and workflow runs link to their GitHub pages. A checks failed DM lists at most 20 checks and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
+Failed checks and workflow runs link to their GitHub pages. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
 
 ## Channel notifications
 

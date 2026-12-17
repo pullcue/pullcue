@@ -18,6 +18,9 @@ type Notification struct {
 	To chat.User
 	// Message is what is sent.
 	Message chat.Message
+	// Checks are the checks a checks failed DM lists, stored with it so that
+	// a later failure on the same commit can tell whether to edit it.
+	Checks []string
 }
 
 // send sends a notification once. It claims the key, sends the message and
@@ -26,9 +29,7 @@ type Notification struct {
 // released and the error returned, so a redelivered webhook sends it. A
 // failure that trying again cannot fix is logged and keeps the claim.
 func (e *Engine) send(ctx context.Context, n Notification) error {
-	// A claim on an open pull request is kept until the pull request
-	// closes, which sets an expiry on all its records.
-	s, claimed, err := e.db.Claim(ctx, n.Key, e.now(), time.Time{})
+	s, claimed, err := e.claim(ctx, n.Key)
 	if err != nil {
 		return err
 	}
@@ -36,6 +37,18 @@ func (e *Engine) send(ctx context.Context, n Notification) error {
 		e.logNotification(n.Key, n.To, "skipped: already sent")
 		return nil
 	}
+	return e.deliver(ctx, n, s)
+}
+
+// claim claims a notification's key. A claim on an open pull request is kept
+// until the pull request closes, which sets an expiry on all its records.
+func (e *Engine) claim(ctx context.Context, key records.SentKey) (records.Sent, bool, error) {
+	return e.db.Claim(ctx, key, e.now(), time.Time{})
+}
+
+// deliver sends a notification whose key s has just claimed, and stores the
+// message's reference and the checks it lists.
+func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) error {
 	ref, err := e.sender.DM(ctx, n.To, n.Message)
 	if err != nil {
 		if chat.IsPermanent(err) {
@@ -50,6 +63,7 @@ func (e *Engine) send(ctx context.Context, n Notification) error {
 	}
 	e.logNotification(n.Key, n.To, "sent")
 	s.Ref = ref
+	s.Checks = n.Checks
 	_, err = e.db.PutSent(ctx, s)
 	return err
 }
