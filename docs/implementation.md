@@ -1,6 +1,6 @@
 # Pull Cue implementation: how it works inside
 
-Status: built, 2026-12-17, apart from what is noted here. Not built yet, of subscriptions per repository: what the offer's buttons do (Slack's press is acknowledged and logged, and nothing changes), the subscriptions on the App Home tab (it shows only the linked accounts), the subscription form and the limit of 50. Also not built yet: setup mode, the Firestore backend, the status page, the option that restricts Pull Cue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested.
+Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the status page, the option that restricts Pull Cue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested.
 
 This document describes how Pull Cue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What Pull Cue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -82,7 +82,7 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 |---|---|---|
 | The app's own registration | At startup, for validation | None beyond being the app |
 | The app's installations | For the membership checks and the status page | None beyond being the app |
-| The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved | None beyond being the app |
+| The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
@@ -95,6 +95,8 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 | The repositories an installation covers | For the wrong-account warning on a personal account | None beyond being the installation |
 | A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
 | The authenticated user | Once during linking, with the user's own token | None |
+
+The installation that covers a repository is `GET /repos/{owner}/{repo}/installation`, or `GET /repositories/{id}/installation` for one named by its ID. A 404 means no installation covers it: the repository does not exist, or every installation that could cover it is on selected repositories and does not select it. The second was confirmed on 2026-12-17 with a public repository of an organization whose installation does not select it.
 
 The repository permission check uses `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token. A result of `read` or higher passes. It needs only Metadata. A user who is not a collaborator gets `read` on a public repository and `none` on a private one, so the same test serves both.
 
@@ -217,13 +219,13 @@ What a user does there, with the subscription form and the offer's buttons, is i
 
 - **It is drawn when it is opened.** On `app_home_opened` for the Home tab, Pull Cue reads the user's links and lists their subscription records with one List, then publishes the tab with `views.publish`. Opening the Messages tab needs nothing.
 - **A user with no link** sees what Pull Cue does and a "Connect GitHub" button. The button is a link that already holds a fresh signed state, as `/pullcue connect` would give, so each opening of the tab makes a new one. Pressing it opens the link in the browser. Slack still reports the press, and Pull Cue acknowledges it and does nothing more.
-- **A linked user** sees their GitHub accounts and a Disconnect button behind Slack's confirmation dialog. Below them is one section for each repository in the `subscribed` state, sorted by name, with its summary, an Edit button and an Unsubscribe button behind Slack's confirmation dialog, and then a "Subscribe to a repository" button. With no subscriptions, a line says that no DMs are sent until they subscribe. Records in the `offered` and `declined` states are not shown.
-- **The tab's size.** A view holds at most 100 blocks. Each repository takes one, so 50 subscriptions fit beside the rest of the tab.
-- **A repository that has gone.** A subscription whose repository no installation covers now is shown as not available, with its Unsubscribe button.
-- **Buttons carry the repository.** Edit and Unsubscribe hold the repository ID in their value, so nothing is kept in memory between drawing the tab and a press.
+- **A linked user** sees their GitHub accounts and a Disconnect button behind Slack's confirmation dialog. Below them is one section for each repository in the `subscribed` state, sorted by name without regard to case, with its summary and a menu holding Edit and Unsubscribe, and then a "Subscribe to a repository" button. With no subscriptions, a line says that no DMs are sent until they subscribe, and that Pull Cue offers a subscription the first time it sees one of their PRs. Records in the `offered` and `declined` states are not shown.
+- **The tab's size.** A view holds at most 100 blocks. Each repository takes one, a section with the menu as its accessory, so 50 subscriptions fit beside the rest of the tab, which takes five.
+- **A repository that has gone.** While drawing the tab, Pull Cue asks GitHub for the installation that covers each subscribed repository, by its ID, with `GET /repositories/{id}/installation`, all at the same time and for at most 2 seconds together. A 404 shows the repository as not available, with a line that says so and a menu holding only Unsubscribe, since saving its form would be refused. An error, or no answer within the 2 seconds, shows it as usual, so that the tab never says something that is not known, and the failure is logged as a warning. This is one call per subscription, made as the app, with no installation token. Listing each installation's repositories instead would take one call per 100 repositories of every installation, which is more for any but the smallest organizations.
+- **The menu carries the repository.** Its options' values are `edit:<repository ID>` and `unsubscribe:<repository ID>`, so nothing is kept in memory between drawing the tab and a press. Edit or Unsubscribe on a repository that is no longer subscribed, from a tab drawn before the change, publishes the tab again instead.
 - **Disconnect** removes the links as `/pullcue disconnect` does, and publishes the tab again, now offering to connect.
-- **Unsubscribe** sets the record to `declined`, so the repository is not offered again, and publishes the tab again.
-- **Changes are written with a version.** Pull Cue reads the record and writes it with the version it read, and on a conflict reads it again and applies the change again. Whatever the state was, the last decision wins.
+- **Unsubscribe asks to confirm in a view of its own.** A menu cannot confirm one option and not the other, so Unsubscribe opens a modal that names the repository, with `views.open` and the press's trigger. Its submission is the confirmation: Pull Cue sets the record to `declined`, so the repository is not offered again, and publishes the tab again before it answers. Nothing is checked first, so a repository that has gone can still be unsubscribed from.
+- **Changes are written with a version.** Pull Cue reads the record and writes it with the version it read, and on a conflict reads it again and applies the change again, up to five tries in all. Whatever the state was, the last decision wins.
 - **The tab is not redrawn for changes made elsewhere**, such as a link confirmed in the browser or an offer answered in a DM. It is current the next time the user opens it.
 - **Nothing in it is logged** but the element's action ID. The view is never logged, since it can hold a signed link.
 
@@ -231,16 +233,17 @@ The subscription form:
 
 - **It is a modal** opened with `views.open`, with the trigger of the press that asked for it: Edit, "Subscribe to a repository", or an offer's Customize… button. It holds a text input for the repository when it is new, which becomes plain text once the subscription exists, a checkbox for each event, the choice of checks, a text input for each label field, and a multi-line input for each ignore list.
 - **Its private metadata** holds the repository ID when it edits a subscription, and the offer's message reference when it was opened from an offer. Nothing is held in memory.
-- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule. For a repository that is typed, Pull Cue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message on the repository field. Not being linked is a refusal too.
-- **A repository already subscribed** is not refused. The form is replaced by that subscription's form, with its settings.
-- **Labels** are read as in the rule form, separated by commas. Ignored names are one per line, with blank lines left out and spaces trimmed.
-- **The limit of 50.** Subscribing counts the user's records in the `subscribed` state, from the same List the tab uses, and refuses the 51st. There is no lock, so two subscriptions saved at the same moment can make 51. That is harmless.
-- **After a save.** Saved from the App Home tab, the form closes and the tab is published again. Saved from an offer, the form closes and the offer is edited with `chat.update` to say what happened, with no buttons. Cancel changes nothing.
+- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule, and the checks are given 2.5 seconds of them. For a repository that is typed, Pull Cue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that is fixed, from Edit or an offer, is checked the same way by its ID. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message, "Pull Cue can't find <owner/repo>, or your GitHub account can't read it." Text that is not `owner/name`, not being linked, the limit and running out of time are refusals too. A refusal is shown beside the repository, or, when the repository is fixed and has no input, beside the first field, the events. Saving writes the repository's current name, so a renamed repository shows its new name.
+- **A repository already subscribed** is not refused. The form is replaced by that subscription's form, with its settings and a line at the top that says so, and nothing is saved.
+- **Labels** are read as in the rule form, separated by commas. Ignored names are one per line. Both are trimmed, with blanks left out and repeats, compared without regard to case, kept once.
+- **The limit of 50.** Subscribing counts the user's other records in the `subscribed` state, from the same List the tab uses, and refuses when there are 50. Changing a subscription the user has is not subscribing, so it is never refused for the limit. There is no lock, so two subscriptions saved at the same moment can make 51. That is harmless.
+- **After a save.** Saved from the App Home tab, the tab is published again and then the form closes; if publishing fails, the failure is logged and the form closes all the same. Saved from an offer, the offer is edited with `chat.update` to say what happened, with no buttons, and the form closes; a failed edit is logged, since the subscription is saved. Cancel changes nothing.
 
 The offer's buttons:
 
-- **Subscribe** sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Not this repository** sets it to `declined`. Either way Pull Cue then edits the offer with `chat.update` to show the result, without buttons.
-- **At the limit**, Subscribe edits the offer to show the refusal and keeps the buttons, so that the user can press it again once they have freed a place.
+- **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Not this repository** sets it to `declined`, checking nothing. Either way Pull Cue then edits the offer with `chat.update` to show the result, without buttons: "Subscribed to <owner/repo>. Change this on the App Home tab." or "Not subscribed to <owner/repo>. Pull Cue won't offer it again. You can subscribe on the App Home tab." The App Home tab is not published again.
+- **A refused Subscribe**, at the limit or because the repository can no longer be read, edits the offer to show the refusal and the question again, and keeps the buttons, so that the user can press it again once they have dealt with it.
+- **A failure**, of GitHub, the store or Slack, is logged and changes nothing the user sees. The press can be made again.
 - **Customize…** opens the subscription form for the offer's repository, filled in with the default settings, using the press's trigger.
 - **A press on an offer already answered**, on the App Home tab or with another button, is applied all the same. The last decision wins.
 
@@ -256,7 +259,7 @@ The offer's buttons:
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
-| `views.open` | Also the subscription form, from the App Home tab or from an offer's Customize… button. See [App Home tab](#app-home-tab) |
+| `views.open` | Also the subscription form, from the App Home tab or from an offer's Customize… button, and the view that confirms an unsubscribe. See [App Home tab](#app-home-tab) |
 | `users.info` | A user's name for the linking confirmation page |
 
 | Event | Used for |
@@ -662,9 +665,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 
 - **Repository permission check on internal repositories.** For a user who is not a collaborator, the check answers `read` on a public repository and `none` on a private one. How it answers on an internal repository of an enterprise has not been tested.
 - **Saving a rule in 3 seconds.** Saving makes three GitHub calls per repository, one after another (the installation, the repository and the permission, and one more permission call per further linked account until one can read it), with the repositories checked at the same time, then one for the team. With two repositories that fits easily. Dozens may not, and then the save is refused as taking too long. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
-- **The installation that covers a repository.** Pull Cue takes `GET /repos/{owner}/{repo}/installation` answering 404 to mean that no installation covers the repository. Whether it answers 404 for a repository of an organization whose installation is on selected repositories and does not select it has not been tested. If it does not, a public repository the installation does not cover could be named in a rule, and would match nothing.
 - **Rule forms.** The modal flow follows Slack's documentation, and Slack accepts the views' blocks, but no person has yet run it in Slack. The list is redrawn with `views.update` while the form is still open above it, before the submission is answered; the documentation does not say whether Slack then shows the redrawn list when the form closes.
-- **Marking a subscription not available.** The App Home tab marks a subscribed repository that no installation covers now. Finding that out means asking GitHub while the tab is drawn: one call per subscription with `GET /repositories/{id}/installation`, or one per installation that lists its repositories. Which to use, and the time limit on it, is not settled.
 - **Member-left event.** A real `member_removed` payload has not been received yet. Its decoding follows GitHub's documented payload.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Three things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.

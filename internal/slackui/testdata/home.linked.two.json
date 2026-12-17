@@ -50,6 +50,34 @@
         },
         "style": "danger"
       }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue sends you no direct messages until you subscribe to a repository. The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription.",
+        "emoji": false
+      },
+      "block_id": "subscriptions"
+    },
+    {
+      "type": "actions",
+      "block_id": "subscribe",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Subscribe to a repository",
+            "emoji": false
+          },
+          "action_id": "home_subscribe",
+          "style": "primary"
+        }
+      ]
     }
   ]
 }

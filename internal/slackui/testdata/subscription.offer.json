@@ -1,0 +1,237 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "New subscription",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Repository*\nacme/api"
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "events",
+      "label": {
+        "type": "plain_text",
+        "text": "Notify me when",
+        "emoji": false
+      },
+      "element": {
+        "type": "checkboxes",
+        "action_id": "events",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Checks failed",
+              "emoji": false
+            },
+            "value": "checks_failed"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ],
+        "initial_options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Checks failed",
+              "emoji": false
+            },
+            "value": "checks_failed"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ]
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "checks",
+      "label": {
+        "type": "plain_text",
+        "text": "Checks",
+        "emoji": false
+      },
+      "element": {
+        "type": "radio_buttons",
+        "action_id": "checks",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Required only",
+              "emoji": false
+            },
+            "value": "required"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "All checks",
+              "emoji": false
+            },
+            "value": "all"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Required only",
+            "emoji": false
+          },
+          "value": "required"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Which failed checks send Checks failed: only those the base branch requires, or all of them.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "require_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Must have labels",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "require_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "frontend",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Labels that must all be on the pull request, separated by commas.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "exclude_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Skip if labelled",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "exclude_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "wip",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "If any of these labels is on the pull request, nothing is sent.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "ignore_checks",
+      "label": {
+        "type": "plain_text",
+        "text": "Ignore checks",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "ignore_checks",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "test (*)",
+          "emoji": false
+        },
+        "multiline": true
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Check names, one per line, as GitHub shows them on the pull request. * matches any run of characters. A failed check that matches is treated as not failed.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "ignore_workflows",
+      "label": {
+        "type": "plain_text",
+        "text": "Ignore workflows",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "ignore_workflows",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "deploy",
+          "emoji": false
+        },
+        "multiline": true
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Workflow names, one per line, as the Actions tab shows them. * matches any run of characters. A failed run after merge of a matching workflow sends nothing.",
+        "emoji": false
+      },
+      "optional": true
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Cancel",
+    "emoji": false
+  },
+  "submit": {
+    "type": "plain_text",
+    "text": "Subscribe",
+    "emoji": false
+  },
+  "private_metadata": "{\"repository\":100,\"offer\":\"D1/1700000000.000100\"}",
+  "callback_id": "subscription_form"
+}

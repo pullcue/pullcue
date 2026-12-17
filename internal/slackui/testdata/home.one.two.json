@@ -1,0 +1,111 @@
+{
+  "type": "home",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Your Slack account is linked to GitHub @octocat and @octocat-work.",
+        "emoji": false
+      },
+      "block_id": "account",
+      "accessory": {
+        "type": "button",
+        "text": {
+          "type": "plain_text",
+          "text": "Disconnect",
+          "emoji": false
+        },
+        "action_id": "home_disconnect",
+        "confirm": {
+          "title": {
+            "type": "plain_text",
+            "text": "Disconnect GitHub?",
+            "emoji": false
+          },
+          "text": {
+            "type": "plain_text",
+            "text": "Pull Cue will remove your links to GitHub and stop sending you direct messages. You can link again with /pullcue connect.",
+            "emoji": false
+          },
+          "confirm": {
+            "type": "plain_text",
+            "text": "Disconnect",
+            "emoji": false
+          },
+          "deny": {
+            "type": "plain_text",
+            "text": "Cancel",
+            "emoji": false
+          },
+          "style": "danger"
+        },
+        "style": "danger"
+      }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Your repositories*\nPull Cue sends you direct messages about your pull requests in these repositories."
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*pullcue/sandbox*\nReviews · Required checks · Post-merge"
+      },
+      "block_id": "subscription_1499947447",
+      "accessory": {
+        "type": "overflow",
+        "action_id": "home_subscription",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Edit",
+              "emoji": false
+            },
+            "value": "edit:1499947447"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Unsubscribe",
+              "emoji": false
+            },
+            "value": "unsubscribe:1499947447"
+          }
+        ]
+      }
+    },
+    {
+      "type": "actions",
+      "block_id": "subscribe",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Subscribe to a repository",
+            "emoji": false
+          },
+          "action_id": "home_subscribe",
+          "style": "primary"
+        }
+      ]
+    }
+  ]
+}

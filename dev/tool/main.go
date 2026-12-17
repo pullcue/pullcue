@@ -27,6 +27,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,9 +59,11 @@ const usage = `usage:
                          print a chat user's subscription records
   tool subs <chat user ID> <owner/repo> [subscribe | decline | clear | <setting>=<value> ...]
                          change a chat user's record for a repository, in order,
-                         then print their records: subscribe (with the default
+                         through the subscription service and its checks, then
+                         print their records: subscribe (with the default
                          settings, unless subscribed already), decline, clear
-                         (delete the record), or a setting: reviews_complete,
+                         (delete the record directly), or a setting of a
+                         subscribed repository: reviews_complete,
                          checks_failed, required_checks_only or workflow_failed
                          =on or off, require_labels or exclude_labels=<a,b>,
                          or ignore_check or ignore_workflow=<name>, which adds
@@ -363,8 +366,7 @@ var ignoreLists = []struct {
 }
 
 // subs prints a chat user's subscription records, or changes the one for a
-// repository first. The changes are written to the record directly, with no
-// check of the repository or the limit.
+// repository first.
 func subs(ctx context.Context, a *app.App, id string, args []string, out io.Writer) error {
 	u, err := chatUser(ctx, a, id)
 	if err != nil {
@@ -392,10 +394,11 @@ func subs(ctx context.Context, a *app.App, id string, args []string, out io.Writ
 }
 
 // changeSub applies the subs command's changes, in order, to a chat user's
-// record for a repository named owner/name. subscribe creates the record, or
-// sets its state, with the default settings unless it was subscribed
-// already; decline sets the state; clear deletes the record; and
-// <setting>=<value> changes a setting of a record that exists.
+// record for a repository named owner/name, through the subscription
+// service, as the App Home tab and the offer's buttons do: subscribe is the
+// offer's Subscribe button, decline is Not this repository, and a run of
+// <setting>=<value> changes a subscribed repository's settings and saves
+// them as the form does. clear deletes the record directly.
 func changeSub(ctx context.Context, a *app.App, u chat.User, fullName string, changes []string, out io.Writer) error {
 	owner, name, ok := strings.Cut(fullName, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -421,20 +424,43 @@ func changeSub(ctx context.Context, a *app.App, u chat.User, fullName string, ch
 	if err != nil {
 		return err
 	}
+	// Settings are gathered and saved together, before the next change that
+	// is not a setting, and at the end.
+	var pending *records.SubscriptionSettings
+	result := func(saved records.Subscription, err error) error {
+		if refusal, ok := errors.AsType[*subscriptions.Refusal](err); ok {
+			return fmt.Errorf("refused: %s", refusal.Message)
+		}
+		if err != nil {
+			return err
+		}
+		sub, found = saved, true
+		return nil
+	}
+	save := func() error {
+		if pending == nil {
+			return nil
+		}
+		e := subscriptions.EditOf(repoID, *pending)
+		pending = nil
+		return result(a.Subscriptions.Save(ctx, u, e))
+	}
 	for _, c := range changes {
 		switch c {
+		case "subscribe", "decline", "clear":
+			if err := save(); err != nil {
+				return err
+			}
+		}
+		switch c {
 		case "subscribe":
-			if !found || sub.State != records.SubscriptionSubscribed {
-				sub.Settings = subscriptions.Defaults()
+			if err := result(a.Subscriptions.Subscribe(ctx, u, repoID)); err != nil {
+				return err
 			}
-			sub.State = records.SubscriptionSubscribed
-			found = true
 		case "decline":
-			if !found {
-				sub.Settings = subscriptions.Defaults()
+			if err := result(a.Subscriptions.Decline(ctx, u, repoID)); err != nil {
+				return err
 			}
-			sub.State = records.SubscriptionDeclined
-			found = true
 		case "clear":
 			if err := a.Records.DeleteSubscription(ctx, u, repoID); err != nil {
 				return err
@@ -444,24 +470,23 @@ func changeSub(ctx context.Context, a *app.App, u chat.User, fullName string, ch
 				return err
 			}
 		default:
-			if !found {
-				return fmt.Errorf("%s/%s has no record for %s, so %q has nothing to change; subscribe first", u.Tenant, u.ID, repo.FullName, c)
+			if pending == nil {
+				if !found || sub.State != records.SubscriptionSubscribed {
+					return fmt.Errorf("%s/%s is not subscribed to %s, so %q has nothing to change; subscribe first", u.Tenant, u.ID, repo.FullName, c)
+				}
+				settings := sub.Settings
+				settings.RequireLabels = slices.Clone(settings.RequireLabels)
+				settings.ExcludeLabels = slices.Clone(settings.ExcludeLabels)
+				settings.IgnoreChecks = slices.Clone(settings.IgnoreChecks)
+				settings.IgnoreWorkflows = slices.Clone(settings.IgnoreWorkflows)
+				pending = &settings
 			}
-			if err := setSub(&sub.Settings, c); err != nil {
+			if err := setSub(pending, c); err != nil {
 				return err
 			}
 		}
 	}
-	if !found {
-		return nil
-	}
-	sub.User, sub.Repository, sub.RepositoryName, sub.ChangedAt = u, repoID, repo.FullName, time.Now()
-	if sub.Version == "" {
-		_, err = a.Records.CreateSubscription(ctx, sub)
-	} else {
-		_, err = a.Records.PutSubscription(ctx, sub)
-	}
-	return err
+	return save()
 }
 
 // setSub applies one <setting>=<value> to a subscription's settings.

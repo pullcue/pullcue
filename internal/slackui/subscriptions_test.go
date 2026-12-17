@@ -1,0 +1,591 @@
+package slackui
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/slack-go/slack"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/chat/chattest"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
+)
+
+// The fake GitHub's repositories, by ID.
+const (
+	apiRepo    records.RepositoryID = 100
+	webRepo    records.RepositoryID = 101
+	secretRepo records.RepositoryID = 102
+)
+
+// customSettings are settings other than the defaults, with names that hold
+// commas.
+func customSettings() records.SubscriptionSettings {
+	return records.SubscriptionSettings{
+		ChecksFailed:    true,
+		RequireLabels:   []string{"frontend", "needs review"},
+		ExcludeLabels:   []string{"wip"},
+		IgnoreChecks:    []string{"test (ubuntu-latest, 1.27)", "lint"},
+		IgnoreWorkflows: []string{"deploy"},
+	}
+}
+
+func TestSubscriptionFormView(t *testing.T) {
+	golden(t, "subscription.new.json", SubscriptionFormView(SubscriptionForm{
+		Edit: subscriptions.EditOf(0, subscriptions.Defaults())}))
+	golden(t, "subscription.edit.json", SubscriptionFormView(SubscriptionForm{
+		Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api", Subscribed: true}))
+	e := subscriptions.EditOf(apiRepo, subscriptions.Defaults())
+	e.Offer = "D1/1700000000.000100"
+	golden(t, "subscription.offer.json", SubscriptionFormView(SubscriptionForm{Edit: e, Name: "acme/api"}))
+	golden(t, "unsubscribe.json", UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: "acme/<api>"}))
+}
+
+// TestSubscriptionViewLimits checks the form and the unsubscribe view
+// against Slack's limits for a modal.
+func TestSubscriptionViewLimits(t *testing.T) {
+	long := records.SubscriptionSettings{}
+	for range 30 {
+		long.IgnoreChecks = append(long.IgnoreChecks, strings.Repeat("c", 90))
+	}
+	name := strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100)
+	e := subscriptions.EditOf(apiRepo, long)
+	e.Offer = "D0123456789/1700000000.000100"
+	for _, v := range []slack.ModalViewRequest{
+		SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
+		SubscriptionFormView(SubscriptionForm{Edit: e, Name: name, Subscribed: true, Notice: "You are subscribed to " + name + " already."}),
+		UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: name}),
+	} {
+		if n := len(v.Blocks.BlockSet); n > 100 {
+			t.Errorf("%d blocks", n)
+		}
+		for what, s := range map[string]string{"title": v.Title.Text, "submit": v.Submit.Text, "close": v.Close.Text} {
+			if s == "" || len([]rune(s)) > 24 {
+				t.Errorf("%s %q is not 1 to 24 characters", what, s)
+			}
+		}
+		if len(v.PrivateMetadata) > 3000 {
+			t.Errorf("metadata is %d characters", len(v.PrivateMetadata))
+		}
+		for _, b := range v.Blocks.BlockSet {
+			switch b := b.(type) {
+			case *slack.SectionBlock:
+				if len([]rune(b.Text.Text)) > 3000 {
+					t.Errorf("section of %d characters", len([]rune(b.Text.Text)))
+				}
+			case *slack.InputBlock:
+				if len([]rune(b.Label.Text)) > 2000 || (b.Hint != nil && len([]rune(b.Hint.Text)) > 2000) {
+					t.Errorf("input %s's label or hint is too long", b.BlockID)
+				}
+				if el, ok := b.Element.(*slack.PlainTextInputBlockElement); ok && len([]rune(el.InitialValue)) > 3000 {
+					t.Errorf("input %s starts with %d characters", b.BlockID, len([]rune(el.InitialValue)))
+				}
+			}
+		}
+	}
+}
+
+func TestReadSubscriptionForm(t *testing.T) {
+	tests := []struct {
+		name     string
+		values   map[string]string
+		selected map[string][]string
+		want     records.SubscriptionSettings
+		repo     string
+	}{
+		{
+			name: "untidy",
+			values: map[string]string{
+				inputRepository:      "  acme/api \n",
+				inputChecks:          checksAll,
+				inputRequireLabels:   " frontend ,, needs review,Frontend",
+				inputExcludeLabels:   "",
+				inputIgnoreChecks:    "test (ubuntu-latest, 1.27)\n\n   lint  \r\ntest (macos-latest, 1.27)\n",
+				inputIgnoreWorkflows: "  deploy  ",
+			},
+			selected: map[string][]string{inputEvents: {"checks_failed", "workflow_failed", "unknown"}},
+			repo:     "acme/api",
+			want: records.SubscriptionSettings{
+				ChecksFailed: true, WorkflowFailed: true,
+				RequireLabels:   []string{"frontend", "needs review"},
+				ExcludeLabels:   []string{},
+				IgnoreChecks:    []string{"test (ubuntu-latest, 1.27)", "lint", "test (macos-latest, 1.27)"},
+				IgnoreWorkflows: []string{"deploy"},
+			},
+		},
+		{
+			name:     "minimal",
+			values:   map[string]string{inputChecks: checksRequired},
+			selected: map[string][]string{inputEvents: {}},
+			want: records.SubscriptionSettings{RequiredChecksOnly: true,
+				RequireLabels: []string{}, ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{}},
+		},
+		{
+			name:   "nothing at all",
+			values: map[string]string{},
+			want: records.SubscriptionSettings{RequiredChecksOnly: true,
+				RequireLabels: []string{}, ExcludeLabels: []string{}, IgnoreChecks: []string{}, IgnoreWorkflows: []string{}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := ReadSubscriptionForm(tt.values, tt.selected)
+			if e.Repository != tt.repo || e.RepositoryID != 0 || e.Offer != "" {
+				t.Errorf("read %+v", e)
+			}
+			if got := e.Settings(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("settings %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// formValues are a submission's values for settings, as Slack sends them.
+func formValues(s records.SubscriptionSettings) (map[string]string, map[string][]string) {
+	e := subscriptions.EditOf(0, s)
+	checks := checksAll
+	if s.RequiredChecksOnly {
+		checks = checksRequired
+	}
+	var events []string
+	for _, ev := range []struct {
+		on    bool
+		value subscriptions.Event
+	}{{s.ReviewsComplete, subscriptions.ReviewsComplete}, {s.ChecksFailed, subscriptions.ChecksFailed}, {s.WorkflowFailed, subscriptions.WorkflowFailed}} {
+		if ev.on {
+			events = append(events, string(ev.value))
+		}
+	}
+	return map[string]string{
+			inputChecks: checks, inputRequireLabels: e.RequireLabels, inputExcludeLabels: e.ExcludeLabels,
+			inputIgnoreChecks: e.IgnoreChecks, inputIgnoreWorkflows: e.IgnoreWorkflows,
+		},
+		map[string][]string{inputEvents: events}
+}
+
+// subscriptionSubmission is a submitted subscription form: typed is the
+// repository typed, for a form with metadata m that has none.
+func subscriptionSubmission(user chat.User, m subMetadata, typed string, s records.SubscriptionSettings) slackapp.Submission {
+	values, selected := formValues(s)
+	if m.Repository == 0 {
+		values[inputRepository] = typed
+	}
+	return slackapp.Submission{User: user, ViewID: "VFORM", CallbackID: callbackSubscription,
+		PrivateMetadata: m.encode(), Values: values, Selected: selected, Trigger: "trigger"}
+}
+
+func (f fixture) sub(t *testing.T, user chat.User, repo records.RepositoryID) records.Subscription {
+	t.Helper()
+	s, found, err := f.db.Subscription(ctx, user, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatalf("%v has no record for %d", user, repo)
+	}
+	return s
+}
+
+// listedOn returns the repositories a published tab lists, by their block
+// IDs.
+func listedOn(v slack.HomeTabViewRequest) []string {
+	var out []string
+	for _, b := range v.Blocks.BlockSet {
+		if s, ok := b.(*slack.SectionBlock); ok && strings.HasPrefix(s.BlockID, subscriptionBlock) {
+			out = append(out, strings.TrimPrefix(s.BlockID, subscriptionBlock))
+		}
+	}
+	return out
+}
+
+func TestSubscribeFromHome(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubscribe, ViewID: "VHOME", Trigger: "trigger"})
+	calls := f.slack.expect(t, "views.open")
+	if calls[0].Trigger != "trigger" {
+		t.Errorf("opened with %q", calls[0].Trigger)
+	}
+	if got, want := mustJSON(t, calls[0].view(t)), mustJSON(t, SubscriptionFormView(SubscriptionForm{
+		Edit: subscriptions.EditOf(0, subscriptions.Defaults())})); got != want {
+		t.Errorf("opened %s, want the empty form", got)
+	}
+
+	s := customSettings()
+	reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, " acme/api ", s))
+	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Errorf("reply %+v, want the form closed", reply)
+	}
+	got := f.sub(t, alice, apiRepo)
+	if got.State != records.SubscriptionSubscribed || got.RepositoryName != "acme/api" || !reflect.DeepEqual(got.Settings, s) {
+		t.Errorf("stored %+v", got)
+	}
+	if listed := listedOn(f.onePublished(t, alice)); !reflect.DeepEqual(listed, []string{"100"}) {
+		t.Errorf("the tab lists %v", listed)
+	}
+	f.slack.expect(t)
+}
+
+func TestSubscriptionFormRefused(t *testing.T) {
+	tests := []struct {
+		name  string
+		user  chat.User
+		m     subMetadata
+		typed string
+		field string
+		msg   string
+	}{
+		{name: "no such repository", user: alice, typed: "acme/nothing", field: inputRepository,
+			msg: "Pull Cue can't find acme/nothing, or your GitHub account can't read it."},
+		{name: "cannot read", user: alice, typed: "acme/secret", field: inputRepository,
+			msg: "Pull Cue can't find acme/secret, or your GitHub account can't read it."},
+		{name: "not owner/name", user: alice, typed: "api", field: inputRepository,
+			msg: "Write the repository as owner/name, such as acme/api."},
+		{name: "not linked", user: bob, typed: "acme/api", field: inputRepository,
+			msg: "Link your GitHub account first: run /pullcue connect, then try again. Pull Cue needs it to check that you can read the repository."},
+		{name: "fixed repository no longer available", user: alice, m: subMetadata{Repository: 999}, field: inputEvents,
+			msg: "Pull Cue can't find acme/deleted, or your GitHub account can't read it."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, store.NewMemory())
+			f.link(t, alice, 101, "octocat")
+			f.seedSubs(t, records.Subscription{User: alice, Repository: 999, RepositoryName: "acme/deleted",
+				State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()})
+			reply := f.ui.Submission(ctx, subscriptionSubmission(tt.user, tt.m, tt.typed, subscriptions.Defaults()))
+			if !reflect.DeepEqual(reply.Errors, map[string]string{tt.field: tt.msg}) || reply.View != nil {
+				t.Errorf("reply %+v", reply)
+			}
+			if subs := f.subs(t, tt.user); len(subs) > 0 && tt.user != alice {
+				t.Errorf("stored %+v", subs)
+			}
+			if got := f.subs(t, alice); len(got) != 1 {
+				t.Errorf("alice has %+v", got)
+			}
+			f.nonePublished(t)
+			f.slack.expect(t)
+		})
+	}
+}
+
+func TestSubscriptionFormAlreadySubscribed(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionSubscribed, Settings: customSettings()})
+	before := f.sub(t, alice, apiRepo)
+	reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "ACME/api", subscriptions.Defaults()))
+	if reply.Errors != nil || reply.View == nil {
+		t.Fatalf("reply %+v, want the form replaced", reply)
+	}
+	want := SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api",
+		Subscribed: true, Notice: "You are subscribed to acme/api already. These are its settings."})
+	if got := mustJSON(t, reply.View); got != mustJSON(t, want) {
+		t.Errorf("replaced with %s", got)
+	}
+	if after := f.sub(t, alice, apiRepo); !reflect.DeepEqual(after, before) {
+		t.Errorf("stored %+v, want %+v", after, before)
+	}
+	f.nonePublished(t)
+}
+
+func TestEditFromHome(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionSubscribed, Settings: customSettings()})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "edit:100", Trigger: "trigger"})
+	calls := f.slack.expect(t, "views.open")
+	v := calls[0].view(t)
+	if got, want := mustJSON(t, v), mustJSON(t, SubscriptionFormView(SubscriptionForm{
+		Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api", Subscribed: true})); got != want {
+		t.Errorf("opened %s", got)
+	}
+
+	s := subscriptions.Defaults()
+	s.IgnoreWorkflows = []string{"deploy"}
+	m, err := readSubMetadata(v.PrivateMetadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := f.ui.Submission(ctx, subscriptionSubmission(alice, m, "", s)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Errorf("reply %+v", reply)
+	}
+	s.RequireLabels, s.ExcludeLabels, s.IgnoreChecks = []string{}, []string{}, []string{}
+	if got := f.sub(t, alice, apiRepo); !reflect.DeepEqual(got.Settings, s) {
+		t.Errorf("stored %+v", got.Settings)
+	}
+	f.onePublished(t, alice)
+
+	// Edit of a repository unsubscribed since the tab was drawn draws it again.
+	if _, err := f.ui.subs.Decline(ctx, alice, apiRepo); err != nil {
+		t.Fatal(err)
+	}
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "edit:100", Trigger: "trigger"})
+	f.slack.expect(t)
+	if listed := listedOn(f.onePublished(t, alice)); len(listed) != 0 {
+		t.Errorf("the tab lists %v", listed)
+	}
+}
+
+func TestUnsubscribeFromHome(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seedSubs(t, records.Subscription{User: alice, Repository: 999, RepositoryName: "acme/deleted",
+		State: records.SubscriptionSubscribed, Settings: customSettings()})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "unsubscribe:999", Trigger: "trigger"})
+	calls := f.slack.expect(t, "views.open")
+	v := calls[0].view(t)
+	if v.CallbackID != callbackUnsubscribe {
+		t.Fatalf("opened %s", v.CallbackID)
+	}
+	f.nonePublished(t)
+	if got := f.sub(t, alice, 999); got.State != records.SubscriptionSubscribed {
+		t.Fatalf("unsubscribed before the confirmation: %+v", got)
+	}
+
+	reply := f.ui.Submission(ctx, slackapp.Submission{User: alice, ViewID: "V", CallbackID: callbackUnsubscribe, PrivateMetadata: v.PrivateMetadata})
+	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Errorf("reply %+v", reply)
+	}
+	if got := f.sub(t, alice, 999); got.State != records.SubscriptionDeclined || !reflect.DeepEqual(got.Settings, customSettings()) {
+		t.Errorf("stored %+v", got)
+	}
+	v2 := f.onePublished(t, alice)
+	if !strings.Contains(mustJSON(t, v2), "Pull Cue sends you no direct messages until you subscribe") {
+		t.Errorf("the tab is not the empty one: %s", mustJSON(t, v2))
+	}
+}
+
+func TestHomeMenuIgnoresBadValues(t *testing.T) {
+	for _, value := range []string{"", "edit", "edit:x", "delete:100", "unsubscribe:-1"} {
+		f := newFixture(t, store.NewMemory())
+		f.link(t, alice, 101, "octocat")
+		f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: value, Trigger: "trigger"})
+		f.slack.expect(t)
+		f.nonePublished(t)
+	}
+}
+
+// offerFixture is a fixture where alice, linked as octocat, has been offered
+// acme/api in a DM.
+func offerFixture(t *testing.T) (fixture, chat.MessageRef) {
+	t.Helper()
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	ref, err := f.sender.DM(ctx, alice, subscriptions.OfferMessage(records.PullRequest{Repository: "acme/api",
+		Ref: records.PRRef{Repository: apiRepo, Number: 1}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+		State: records.SubscriptionOffered, Offer: ref})
+	return f, ref
+}
+
+func offerPress(user chat.User, ref chat.MessageRef, button string) slackapp.Action {
+	return slackapp.Action{User: user, Channel: chat.Channel{ID: "D1"}, Message: ref, ActionID: button, Value: "100", Trigger: "trigger"}
+}
+
+// edited returns the text and buttons of the one edit of the offer since
+// the fixture was made.
+func (f fixture) edited(t *testing.T, ref chat.MessageRef) (string, []chat.Button) {
+	t.Helper()
+	edits := f.sender.CallsOf(chattest.OpEdit)
+	if len(edits) != 1 || edits[0].Ref != ref {
+		t.Fatalf("edits %+v, want one of the offer", edits)
+	}
+	return edits[0].Message.PlainText(), edits[0].Message.Buttons
+}
+
+func TestOfferSubscribe(t *testing.T) {
+	f, ref := offerFixture(t)
+	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionSubscribed ||
+		!reflect.DeepEqual(got.Settings, stored(subscriptions.Defaults())) {
+		t.Errorf("stored %+v", got)
+	}
+	if text, buttons := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." || len(buttons) != 0 {
+		t.Errorf("offer edited to %q with %v", text, buttons)
+	}
+	// Answering an offer does not draw the tab.
+	f.nonePublished(t)
+	f.slack.expect(t)
+}
+
+func TestOfferDecline(t *testing.T) {
+	f, ref := offerFixture(t)
+	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonDecline))
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
+		t.Errorf("stored %+v", got)
+	}
+	if text, buttons := f.edited(t, ref); !strings.HasPrefix(text, "Not subscribed to acme/api.") || len(buttons) != 0 {
+		t.Errorf("offer edited to %q with %v", text, buttons)
+	}
+	f.nonePublished(t)
+}
+
+func TestOfferCustomize(t *testing.T) {
+	f, ref := offerFixture(t)
+	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonCustomize))
+	calls := f.slack.expect(t, "views.open")
+	v := calls[0].view(t)
+	e := subscriptions.EditOf(apiRepo, subscriptions.Defaults())
+	e.Offer = ref
+	if got, want := mustJSON(t, v), mustJSON(t, SubscriptionFormView(SubscriptionForm{Edit: e, Name: "acme/api"})); got != want {
+		t.Errorf("opened %s, want %s", got, want)
+	}
+	// Opening the form changes nothing, so cancelling it leaves the offer
+	// as it was.
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
+		t.Errorf("stored %+v", got)
+	}
+	if edits := f.sender.CallsOf(chattest.OpEdit); len(edits) != 0 {
+		t.Errorf("edits %+v", edits)
+	}
+
+	m, err := readSubMetadata(v.PrivateMetadata)
+	if err != nil || m.Repository != apiRepo || m.Offer != ref {
+		t.Fatalf("metadata %+v, %v", m, err)
+	}
+	s := subscriptions.Defaults()
+	s.WorkflowFailed = false
+	s.IgnoreChecks = []string{"test (*)"}
+	if reply := f.ui.Submission(ctx, subscriptionSubmission(alice, m, "", s)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Errorf("reply %+v", reply)
+	}
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings, stored(s)) {
+		t.Errorf("stored %+v", got)
+	}
+	if text, buttons := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." || len(buttons) != 0 {
+		t.Errorf("offer edited to %q with %v", text, buttons)
+	}
+	f.nonePublished(t)
+}
+
+// A press on an offer already answered on the App Home tab is applied: the
+// last decision wins.
+func TestOfferAnsweredFromHomeFirst(t *testing.T) {
+	f, ref := offerFixture(t)
+	reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/api", customSettings()))
+	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Fatalf("reply %+v", reply)
+	}
+	f.onePublished(t, alice)
+	f.ui.Submission(ctx, slackapp.Submission{User: alice, CallbackID: callbackUnsubscribe, PrivateMetadata: subMetadata{Repository: apiRepo}.encode()})
+	f.onePublished(t, alice)
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
+		t.Fatalf("stored %+v", got)
+	}
+
+	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
+	got := f.sub(t, alice, apiRepo)
+	if got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings, stored(subscriptions.Defaults())) {
+		t.Errorf("stored %+v, want subscribed with the defaults", got)
+	}
+	if text, _ := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." {
+		t.Errorf("offer edited to %q", text)
+	}
+}
+
+// The limit refuses a 51st subscription from each of the three places.
+func TestSubscriptionLimitFromEachPlace(t *testing.T) {
+	full := func(t *testing.T) (fixture, chat.MessageRef) {
+		f, ref := offerFixture(t)
+		for i := range subscriptions.Limit {
+			f.seedSubs(t, records.Subscription{User: alice, Repository: records.RepositoryID(1000 + i), RepositoryName: "acme/r",
+				State: records.SubscriptionSubscribed})
+		}
+		return f, ref
+	}
+	t.Run("the offer's Subscribe", func(t *testing.T) {
+		f, ref := full(t)
+		f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
+		text, buttons := f.edited(t, ref)
+		if text != subscriptions.MsgLimit+"\nGet notifications about your PRs in acme/api?" || len(buttons) != 3 {
+			t.Errorf("offer edited to %q with %v", text, buttons)
+		}
+		if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
+			t.Errorf("stored %+v", got)
+		}
+	})
+	t.Run("Customize…", func(t *testing.T) {
+		f, ref := full(t)
+		reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{Repository: apiRepo, Offer: ref}, "", subscriptions.Defaults()))
+		if !reflect.DeepEqual(reply.Errors, map[string]string{inputEvents: subscriptions.MsgLimit}) {
+			t.Errorf("reply %+v", reply)
+		}
+		if edits := f.sender.CallsOf(chattest.OpEdit); len(edits) != 0 {
+			t.Errorf("edits %+v", edits)
+		}
+	})
+	t.Run("Subscribe to a repository", func(t *testing.T) {
+		f, _ := full(t)
+		reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/web", subscriptions.Defaults()))
+		if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: subscriptions.MsgLimit}) {
+			t.Errorf("reply %+v", reply)
+		}
+		f.nonePublished(t)
+	})
+}
+
+func TestOfferButtonsIgnoreBadValues(t *testing.T) {
+	f, ref := offerFixture(t)
+	for _, value := range []string{"", "x", "-5"} {
+		a := offerPress(alice, ref, subscriptions.ButtonSubscribe)
+		a.Value = value
+		f.ui.Action(ctx, a)
+	}
+	if edits := f.sender.CallsOf(chattest.OpEdit); len(edits) != 0 {
+		t.Errorf("edits %+v", edits)
+	}
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
+		t.Errorf("stored %+v", got)
+	}
+}
+
+func TestSubscriptionFlowsLogNoValues(t *testing.T) {
+	f, ref := offerFixture(t)
+	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonCustomize))
+	f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/VALUEMARKER", records.SubscriptionSettings{
+		RequireLabels: []string{"LABELMARKER"}, IgnoreChecks: []string{"NAMEMARKER"}}))
+	f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/web", records.SubscriptionSettings{
+		RequireLabels: []string{"LABELMARKER"}, IgnoreChecks: []string{"NAMEMARKER"}}))
+	for _, marker := range []string{"VALUEMARKER", "LABELMARKER", "NAMEMARKER", "trigger"} {
+		if strings.Contains(f.log.String(), marker) {
+			t.Errorf("the log holds %s: %s", marker, f.log)
+		}
+	}
+}
+
+// stored is settings as a record reads them back, with no nil lists.
+func stored(s records.SubscriptionSettings) records.SubscriptionSettings {
+	for _, l := range []*[]string{&s.RequireLabels, &s.ExcludeLabels, &s.IgnoreChecks, &s.IgnoreWorkflows} {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
+	return s
+}
+
+func TestSubMetadata(t *testing.T) {
+	for _, m := range []subMetadata{{}, {Repository: 100}, {Repository: 100, Offer: "D1/1.1"}} {
+		got, err := readSubMetadata(m.encode())
+		if err != nil || got != m {
+			t.Errorf("round trip of %+v gave %+v, %v", m, got, err)
+		}
+	}
+	if _, err := readSubMetadata("{not json"); err == nil {
+		t.Error("bad metadata read")
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(subMetadata{Repository: 100, Offer: "D1/1.1"}.encode()), &raw); err != nil ||
+		raw["repository"] != float64(100) || raw["offer"] != "D1/1.1" {
+		t.Errorf("encoded %v", raw)
+	}
+}

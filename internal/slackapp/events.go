@@ -73,9 +73,13 @@ type Submission struct {
 	// PrivateMetadata is the view's private metadata.
 	PrivateMetadata string
 	// Values holds each input's value by its block ID: a text input's text,
-	// or the value of the option chosen in a select. An empty input gives
-	// an empty string.
+	// or the value of the option chosen in a select or a set of radio
+	// buttons. An empty input gives an empty string.
 	Values map[string]string
+	// Selected holds, by block ID, the values of every option chosen in a
+	// set of checkboxes or a multi-select. It is empty for a block with none
+	// chosen, and has no entry for any other input.
+	Selected map[string][]string
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
 	Trigger string
@@ -249,6 +253,7 @@ func decodeInteraction(payload []byte) (any, error) {
 			CallbackID:      ic.View.CallbackID,
 			PrivateMetadata: ic.View.PrivateMetadata,
 			Values:          values(ic.View.State),
+			Selected:        selectedValues(ic.View.State),
 			Trigger:         ic.TriggerID,
 		}, nil
 	}
@@ -303,6 +308,24 @@ func values(state *slack.ViewState) map[string]string {
 	for blockID, elements := range state.Values {
 		for _, a := range elements {
 			out[blockID] = actionValue(a)
+		}
+	}
+	return out
+}
+
+// selectedValues gives, by block ID, the values of the options chosen in
+// each set of checkboxes or multi-select of options in a view's state.
+func selectedValues(state *slack.ViewState) map[string][]string {
+	out := map[string][]string{}
+	if state == nil {
+		return out
+	}
+	for blockID, elements := range state.Values {
+		for _, a := range elements {
+			switch string(a.Type) {
+			case string(slack.METCheckboxGroups), slack.MultiOptTypeStatic:
+				out[blockID] = append([]string{}, selected(a)...)
+			}
 		}
 	}
 	return out

@@ -82,7 +82,11 @@ func submissionPayload(team, enterprise string) string {
    "state":{"values":{
      "repositories":{"repositories":{"type":"plain_text_input","value":"pullcue/VALUEMARKER"}},
      "team":{"team":{"type":"plain_text_input","value":null}},
-     "approved":{"approved":{"type":"static_select","selected_option":{"text":{"type":"plain_text","text":"Thread"},"value":"thread"}}}
+     "approved":{"approved":{"type":"static_select","selected_option":{"text":{"type":"plain_text","text":"Thread"},"value":"thread"}}},
+     "events":{"events":{"type":"checkboxes","selected_options":[
+       {"text":{"type":"plain_text","text":"Reviews complete"},"value":"reviews_complete"},
+       {"text":{"type":"plain_text","text":"Checks failed"},"value":"checks_failed"}]}},
+     "none":{"none":{"type":"checkboxes","selected_options":[]}}
    }},"hash":"h"},
  "response_urls":[],"is_enterprise_install":false,"enterprise":` + enterprise + `}`
 }
@@ -110,6 +114,14 @@ func request(typ, payload string) socketmode.Request {
 var (
 	workspaceUser = chat.User{Tenant: "T1", ID: "U1"}
 	gridUser      = chat.User{Tenant: "E1", ID: "U1"}
+)
+
+// submissionValues and submissionSelected are what submissionPayload's state
+// decodes to.
+var (
+	submissionValues = map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread",
+		"events": "", "none": ""}
+	submissionSelected = map[string][]string{"events": {"reviews_complete", "checks_failed"}, "none": {}}
 )
 
 func TestDecode(t *testing.T) {
@@ -156,19 +168,23 @@ func TestDecode(t *testing.T) {
 		}},
 		{"submission", request("interactive", submissionPayload(`{"id":"T1","domain":"acme"}`, "null")), Submission{
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
-			Values: map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread"},
+			Values:   submissionValues,
+			Selected: submissionSelected,
 		}},
 		{"submission on grid", request("interactive", submissionPayload(`{"id":"T1","domain":"acme","enterprise_id":"E1"}`, `{"id":"E1","name":"Acme"}`)), Submission{
 			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
-			Values: map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread"},
+			Values:   submissionValues,
+			Selected: submissionSelected,
 		}},
 		{"submission with no team, from an org-level install", request("interactive", submissionPayload("null", `{"id":"E1","name":"Acme"}`)), Submission{
 			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
-			Values: map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread"},
+			Values:   submissionValues,
+			Selected: submissionSelected,
 		}},
 		{"submission with no team and no enterprise", request("interactive", submissionPayload("null", "null")), Submission{
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
-			Values: map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread"},
+			Values:   submissionValues,
+			Selected: submissionSelected,
 		}},
 		{"home opened", request("events_api", eventPayload("", homeOpened)), HomeOpened{User: workspaceUser, Tab: TabHome}},
 		{"home opened on grid", request("events_api", eventPayload(`"enterprise_id":"E1",`, homeOpened)), HomeOpened{User: gridUser, Tab: TabHome}},

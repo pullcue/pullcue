@@ -1,6 +1,7 @@
 // Package subscriptions holds a chat user's subscriptions to the personal
 // notifications of a repository: the decisions about what a subscription
-// asks to be sent.
+// asks to be sent, the offer's messages, and the service that lists and
+// changes subscriptions.
 package subscriptions
 
 import (

@@ -139,6 +139,18 @@ func (c *Checker) Check(ctx context.Context, r Repo, logins []string) Result {
 	return res
 }
 
+// Available says whether an installation covers a repository, found by its
+// ID. It is false only if GitHub answered that none does, because the
+// repository was deleted or left every installation. It reads nothing about
+// the user.
+func (c *Checker) Available(ctx context.Context, id records.RepositoryID) (bool, error) {
+	_, ok, err := c.github.RepositoryInstallationByID(ctx, int64(id))
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
+}
+
 // FirstError is the first result's error, naming its repository, or nil.
 func FirstError(results []Result) error {
 	for _, r := range results {

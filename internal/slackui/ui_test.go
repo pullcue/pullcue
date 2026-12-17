@@ -18,6 +18,7 @@ import (
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 var (
@@ -52,6 +53,8 @@ type fixture struct {
 	slack  *fakeSlack
 	github *fakeGitHub
 	dir    *chattest.Fake
+	// sender is where the subscription service edits offers.
+	sender *chattest.Fake
 	log    *bytes.Buffer
 }
 
@@ -80,14 +83,18 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	gh := newFakeGitHub()
 	dir := &chattest.Fake{}
 	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }, Log: log})
+	sender := &chattest.Fake{}
+	subs := subscriptions.NewService(subscriptions.Deps{Records: db, GitHub: gh, Sender: sender, Now: func() time.Time { return now }, Log: log})
 	return fixture{
-		ui:     New(Deps{Linker: linker, Records: db, Rules: svc, Views: views, Log: log, GitHubWeb: "https://github.com"}),
+		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Subscriptions: subs, Views: views, Log: log,
+			GitHubWeb: "https://github.com"}),
 		db:     db,
 		signer: signer,
 		views:  views,
 		slack:  sl,
 		github: gh,
 		dir:    dir,
+		sender: sender,
 		log:    &buf,
 	}
 }

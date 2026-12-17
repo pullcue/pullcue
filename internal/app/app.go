@@ -23,6 +23,7 @@ import (
 	"github.com/pullcue/pullcue/internal/slackui"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // shutdownWait is how long a shutdown waits for requests in flight.
@@ -42,6 +43,8 @@ type App struct {
 	Engine *notify.Engine
 	// Rules lists, adds, changes and deletes channel rules.
 	Rules *rules.Service
+	// Subscriptions lists and changes the users' subscriptions.
+	Subscriptions *subscriptions.Service
 	// UI handles Slack's commands, interactions and events.
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
@@ -101,22 +104,30 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Now:       time.Now,
 		Log:       log,
 	})
+	subscriptionService := subscriptions.NewService(subscriptions.Deps{
+		Records: db,
+		GitHub:  installations{gh},
+		Sender:  slack,
+		Now:     time.Now,
+		Log:     log,
+	})
 	a := &App{
-		Config:   cfg,
-		Store:    st,
-		Records:  db,
-		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker, engine), log),
-		Slack:    slack,
-		Linker:   linker,
-		Engine:   engine,
-		Rules:    ruleService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
-		now:      time.Now,
-		log:      log,
+		Config:        cfg,
+		Store:         st,
+		Records:       db,
+		GitHub:        gh,
+		Webhooks:      githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker, engine), log),
+		Slack:         slack,
+		Linker:        linker,
+		Engine:        engine,
+		Rules:         ruleService,
+		Subscriptions: subscriptionService,
+		CatchUp:       catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
+		now:           time.Now,
+		log:           log,
 	}
-	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Views: slack, Log: log,
-		GitHubWeb: cfg.GitHub.WebURL})
+	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
+		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)

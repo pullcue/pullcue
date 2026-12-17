@@ -1,6 +1,7 @@
 // Package slackui is Slack's own screens: the /pullcue command, the rule
-// list and form, and the App Home tab. It turns what arrives on the socket
-// into calls to the services, and their answers into what Slack shows.
+// list and form, the App Home tab, the subscription form and the offer's
+// buttons. It turns what arrives on the socket into calls to the services,
+// and their answers into what Slack shows.
 package slackui
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // UI is the handler for slackapp.Socket.
@@ -21,6 +23,7 @@ type UI struct {
 	linker *linking.Linker
 	db     *records.DB
 	rules  *rules.Service
+	subs   *subscriptions.Service
 	views  Views
 	log    *slog.Logger
 	// command is the slash command, as the replies name it.
@@ -34,15 +37,17 @@ type Deps struct {
 	Linker  *linking.Linker
 	Records *records.DB
 	Rules   *rules.Service
-	Views   Views
-	Log     *slog.Logger
+	// Subscriptions lists and changes the users' subscriptions.
+	Subscriptions *subscriptions.Service
+	Views         Views
+	Log           *slog.Logger
 	// GitHubWeb is the GitHub site users visit, with no trailing slash.
 	GitHubWeb string
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, views: d.Views, log: d.Log,
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, subs: d.Subscriptions, views: d.Views, log: d.Log,
 		command: slackapp.CurrentSpec().Command, githubWeb: d.GitHubWeb}
 }
 
@@ -129,14 +134,19 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 		". Run " + u.command + " connect to link again.")
 }
 
-// Submission handles a submitted rule form or a confirmed delete. Any other
-// form is closed.
+// Submission handles a submitted rule form, a confirmed delete, a
+// submitted subscription form or a confirmed unsubscribe. Any other form is
+// closed.
 func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
 	switch s.CallbackID {
 	case callbackForm:
 		return u.submitRule(ctx, s)
 	case callbackDelete:
 		return u.submitDelete(ctx, s)
+	case callbackSubscription:
+		return u.submitSubscription(ctx, s)
+	case callbackUnsubscribe:
+		return u.submitUnsubscribe(ctx, s)
 	}
 	return slackapp.SubmissionReply{}
 }

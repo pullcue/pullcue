@@ -1,0 +1,37 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Unsubscribe",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "Unsubscribe from *acme/\u0026lt;api\u0026gt;*?"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue will stop sending you direct messages about your pull requests in it, and won't offer it again. You can subscribe to it again on the App Home tab.",
+        "emoji": false
+      }
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Cancel",
+    "emoji": false
+  },
+  "submit": {
+    "type": "plain_text",
+    "text": "Unsubscribe",
+    "emoji": false
+  },
+  "private_metadata": "{\"repository\":100}",
+  "callback_id": "subscription_unsubscribe"
+}

@@ -1,6 +1,6 @@
 # Pull Cue features: account linking and notifications
 
-Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet, of subscriptions per repository: the offer's buttons (pressing one does nothing yet), the subscriptions on the App Home tab, the subscription form and the limit of 50. Until they are built, a subscription is made only with a development tool, and the App Home tab shows only the linked accounts. Also not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. Linking through GitHub's authorization page, the rule list and form, and the App Home tab's controls have been tested against Slack's and GitHub's documented payloads, but not yet by a person in Slack.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. Linking through GitHub's authorization page, the rule list and form, the App Home tab's controls, the subscription form and the offer's buttons have been tested against Slack's and GitHub's documented payloads, but not yet by a person in Slack.
 
 This document describes what Pull Cue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How Pull Cue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [install.md](install.md).
 
@@ -167,11 +167,11 @@ Get notifications about your PRs in acme/api?
 Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
-- **Repositories.** Below the accounts is one line for each repository the user has subscribed to, by name, with a summary of its settings, for example "Reviews · Required checks · Post-merge · 2 ignored checks". Each has Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
+- **Repositories.** Below the accounts is one line for each repository the user has subscribed to, by name, with a summary of its settings, for example "Reviews · Required checks · Post-merge · 2 ignored checks". Each has a menu with Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
 - **Subscribe to a repository.** A button that opens an empty subscription form with the default settings.
 - **No subscriptions.** The tab says that Pull Cue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
-- **A repository that has gone.** A repository Pull Cue is no longer installed on, or that was deleted, is listed as not available. Unsubscribe still works. If the repository comes back, the subscription works again.
+- **A repository that has gone.** A repository Pull Cue is no longer installed on, or that was deleted, is listed as not available, with only Unsubscribe in its menu. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
 
 #### The subscription form
 
@@ -179,6 +179,7 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 - When it is saved, Pull Cue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
 - Both failures give the same message beside the repository, "Pull Cue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
 - A repository the user has already subscribed to opens its existing settings instead.
+- The repository is fixed once the subscription exists, and in a form opened from an offer. A refusal is then shown beside the first setting.
 
 #### At most 50 subscriptions
 
