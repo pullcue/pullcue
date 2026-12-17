@@ -87,6 +87,40 @@ func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name strin
 	return githubapp.Installation{ID: id}, ok, nil
 }
 
+// byID gives the name a repository is under now, by its ID.
+func (f *fakeGitHub) byID(id int64) (string, bool) {
+	for key, r := range f.repos {
+		if r.ID == id {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+func (f *fakeGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	key, ok := f.byID(id)
+	if !ok {
+		if err := f.call(); err != nil {
+			return githubapp.Installation{}, false, err
+		}
+		return githubapp.Installation{}, false, nil
+	}
+	owner, name, _ := strings.Cut(key, "/")
+	return f.RepositoryInstallation(ctx, owner, name)
+}
+
+func (f *fakeGitHub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	key, ok := f.byID(id)
+	if !ok {
+		if err := f.call(); err != nil {
+			return githubapp.Repository{}, false, err
+		}
+		return githubapp.Repository{}, false, nil
+	}
+	owner, name, _ := strings.Cut(key, "/")
+	return f.Repository(ctx, inst, owner, name)
+}
+
 func (f *fakeGitHub) Repository(_ context.Context, inst int64, owner, name string) (githubapp.Repository, bool, error) {
 	if err := f.call(); err != nil {
 		return githubapp.Repository{}, false, err
@@ -497,12 +531,38 @@ func TestChangeOfARepositoryWhoseNameNowFindsAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// acme/web was renamed, and a new repository took its name.
+	// acme/web was renamed to one octocat cannot read, and a new repository
+	// that octocat can read took its name.
+	rename(fx.gh, "acme/web", "acme/web-old")
+	delete(fx.gh.perms, "acme/web-old octocat")
+	fx.gh.installs["acme/web"] = 7
 	fx.gh.repos["acme/web"] = githubapp.Repository{ID: 999, FullName: "acme/web", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+	fx.gh.perms["acme/web octocat"] = githubapp.PermissionRead
 	e := EditOf(added)
 	e.Repositories = "acme/api"
 	if _, err := fx.svc.Change(ctx, dev, e); refusal(t, err).Fields[FieldRepositories] == "" {
 		t.Errorf("refusal %v", err)
+	}
+}
+
+// A repository the rule names, written as it was saved, is the same
+// repository after a rename, and the rule takes its new name.
+func TestChangeKeepingARenamedRepository(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rename(fx.gh, "acme/web", "acme/site")
+	e := EditOf(added)
+	e.ExcludeLabels = "wip"
+	changed, err := fx.svc.Change(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 101, Name: "acme/site"}}
+	if !reflect.DeepEqual(changed.Repositories, want) {
+		t.Errorf("repositories %+v, want %+v", changed.Repositories, want)
 	}
 }
 
@@ -711,6 +771,22 @@ func withOld(gh *fakeGitHub) {
 // uncover makes GitHub answer that no installation covers a repository.
 func uncover(gh *fakeGitHub, repo string) { delete(gh.installs, repo) }
 
+// rename gives a repository a new name, as GitHub does: its ID, installation
+// and permissions go with it, and the old name finds nothing.
+func rename(gh *fakeGitHub, from, to string) {
+	r := gh.repos[from]
+	r.FullName = to
+	gh.repos[to], gh.installs[to] = r, gh.installs[from]
+	delete(gh.repos, from)
+	delete(gh.installs, from)
+	for k, p := range gh.perms {
+		if repo, login, _ := strings.Cut(k, " "); repo == from {
+			gh.perms[to+" "+login] = p
+			delete(gh.perms, k)
+		}
+	}
+}
+
 // A rule naming a repository that no installation covers any more can be
 // deleted by any linked user who can read its other repositories.
 func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
@@ -739,13 +815,23 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 			reason: ReasonCheck, msg: cannotDelete("acme/secret")},
 		{name: "an installed private repository the user cannot read", repos: "acme/old",
 			reason: ReasonCheck, msg: cannotDelete("acme/old")},
-		{name: "a name that now finds another repository", repos: "acme/old",
+		{name: "renamed, and its name now finds another repository", repos: "acme/old",
 			setup: func(gh *fakeGitHub) {
+				rename(gh, "acme/old", "acme/renamed")
+				gh.installs["acme/old"] = 7
 				gh.repos["acme/old"] = githubapp.Repository{ID: 999, FullName: "acme/old",
 					Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
 				gh.perms["acme/old octocat"] = githubapp.PermissionRead
 			},
 			reason: ReasonCheck, msg: cannotDelete("acme/old")},
+		{name: "renamed, and its name now finds nothing", repos: "acme/old",
+			setup:  func(gh *fakeGitHub) { rename(gh, "acme/old", "acme/renamed") },
+			reason: ReasonCheck, msg: cannotDelete("acme/old")},
+		{name: "renamed, and the user can read it", repos: "acme/old",
+			setup: func(gh *fakeGitHub) {
+				rename(gh, "acme/old", "acme/renamed")
+				gh.perms["acme/renamed octocat"] = githubapp.PermissionRead
+			}},
 		{name: "the installation lookup fails", repos: "acme/old, acme/api",
 			setup: func(gh *fakeGitHub) {
 				gh.installErr = map[string]error{"acme/old": &githubapp.Error{Status: http.StatusBadGateway}}

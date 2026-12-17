@@ -126,6 +126,19 @@ func TestLiveClient(t *testing.T) {
 		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
 	}
 
+	// The same, by the repository's ID.
+	byID, ok, err := a.RepositoryInstallationByID(ctx, repo.ID)
+	if err != nil || !ok || byID.ID != inst.ID {
+		t.Errorf("the sandbox's installation by ID: %+v, installed %v, %v", byID, ok, err)
+	}
+	if again, ok, err := c.RepositoryByID(ctx, repo.ID); err != nil || !ok || again != repo {
+		t.Errorf("the sandbox by ID: %+v, ok %v, err %v", again, ok, err)
+	}
+	// Repository 1 is public and the app is not installed on it.
+	if _, ok, err := a.RepositoryInstallationByID(ctx, 1); err != nil || ok {
+		t.Errorf("a repository the app is not installed on: installed %v, %v", ok, err)
+	}
+
 	repos, err := c.Repositories(ctx)
 	if err != nil {
 		t.Fatalf("the installation's repositories: %v", err)

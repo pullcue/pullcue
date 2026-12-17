@@ -159,6 +159,22 @@ func (a *App) RepositoryInstallation(ctx context.Context, owner, name string) (i
 	return inst, true, nil
 }
 
+// RepositoryInstallationByID returns the installation that covers a
+// repository, found by its ID, so that a rename or a name taken by another
+// repository changes nothing. ok is false if the app is not installed on it,
+// or there is no such repository.
+func (a *App) RepositoryInstallationByID(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
+	path := "/repositories/" + strconv.FormatInt(id, 10) + "/installation"
+	_, err = a.asApp(ctx, http.MethodGet, path, nil, &inst)
+	if IsNotFound(err) {
+		return Installation{}, false, nil
+	}
+	if err != nil {
+		return Installation{}, false, err
+	}
+	return inst, true, nil
+}
+
 // Deliveries returns one page of the app's webhook delivery log, newest
 // first. An empty cursor asks for the first page. next is the cursor for the
 // following page, and is empty after the last.

@@ -32,6 +32,13 @@ func (c *Client) Repository(ctx context.Context, owner, name string) (repo Repos
 	return found(repo, err)
 }
 
+// RepositoryByID reads a repository by its ID. ok is false if it does not
+// exist or the installation cannot see it.
+func (c *Client) RepositoryByID(ctx context.Context, id int64) (repo Repository, ok bool, err error) {
+	_, err = c.call(ctx, http.MethodGet, "/repositories/"+strconv.FormatInt(id, 10), nil, &repo)
+	return found(repo, err)
+}
+
 // Repositories lists every repository the installation covers.
 func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	var all []Repository

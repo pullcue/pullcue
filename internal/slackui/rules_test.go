@@ -162,6 +162,28 @@ func (f *fakeGitHub) Repository(_ context.Context, _ int64, owner, name string) 
 	return r, ok, nil
 }
 
+// byID gives the name a repository is under, by its ID.
+func (f *fakeGitHub) byID(id int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for key, r := range f.repos {
+		if r.ID == id {
+			return key
+		}
+	}
+	return "-/-"
+}
+
+func (f *fakeGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	owner, name, _ := strings.Cut(f.byID(id), "/")
+	return f.RepositoryInstallation(ctx, owner, name)
+}
+
+func (f *fakeGitHub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	owner, name, _ := strings.Cut(f.byID(id), "/")
+	return f.Repository(ctx, inst, owner, name)
+}
+
 func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

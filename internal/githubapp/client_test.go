@@ -287,6 +287,26 @@ func TestRepository(t *testing.T) {
 	}
 }
 
+func TestRepositoryByID(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repositories/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != "1499947447" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "repository.json"))
+	})
+	c := f.app().Client(7)
+	repo, ok, err := c.RepositoryByID(context.Background(), 1499947447)
+	if err != nil || !ok || repo.ID != 1499947447 || repo.FullName != "pullcue/sandbox" {
+		t.Errorf("repository = %+v, ok %v, err %v", repo, ok, err)
+	}
+	if repo, ok, err := c.RepositoryByID(context.Background(), 1); err != nil || ok || repo != (Repository{}) {
+		t.Errorf("missing: %+v, ok %v, err %v", repo, ok, err)
+	}
+}
+
 func TestRepositoriesPaging(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {

@@ -23,9 +23,14 @@ type GitHub interface {
 	// RepositoryInstallation finds the app's installation that covers a
 	// repository, asking as the app. ok is false if none does.
 	RepositoryInstallation(ctx context.Context, owner, name string) (inst githubapp.Installation, ok bool, err error)
+	// RepositoryInstallationByID does the same for a repository named by its
+	// ID.
+	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
 	// Repository reads a repository as an installation. ok is false if it is
 	// not found.
 	Repository(ctx context.Context, installation int64, owner, name string) (repo githubapp.Repository, ok bool, err error)
+	// RepositoryByID does the same for a repository named by its ID.
+	RepositoryByID(ctx context.Context, installation int64, id int64) (repo githubapp.Repository, ok bool, err error)
 	// Permission gives login's permission on a repository, asking as an
 	// installation.
 	Permission(ctx context.Context, installation int64, owner, name, login string) (string, error)
@@ -285,7 +290,8 @@ func (s *Service) logins(ctx context.Context, user chat.User) ([]string, error) 
 }
 
 // repoName is a repository as owner/name. id is set for one a stored rule
-// names, and must be what the name finds now.
+// names, which is then looked up by its ID, not its name, so that a rename,
+// or another repository taking its name, changes nothing.
 type repoName struct {
 	owner, name string
 	id          records.RepositoryID
@@ -373,12 +379,17 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	if _, failed := bad[FieldRepositories]; !failed {
 		// The repositories the rule names now, and for a change those it
 		// named before and no longer does, are all checked at once.
+		// One the rule names already, by its stored name, is checked by its
+		// stored ID.
 		toCheck := slices.Clone(repos)
 		var formerly []repoName
 		if old != nil {
 			for _, n := range storedRepos(*old) {
-				if !slices.ContainsFunc(repos, func(x repoName) bool { return strings.EqualFold(x.String(), n.String()) }) {
+				i := slices.IndexFunc(repos, func(x repoName) bool { return strings.EqualFold(x.String(), n.String()) })
+				if i < 0 {
 					formerly = append(formerly, n)
+				} else {
+					toCheck[i].id = n.id
 				}
 			}
 			toCheck = append(toCheck, formerly...)
@@ -562,10 +573,17 @@ func (s *Service) checkRepos(ctx context.Context, repos []repoName, logins []str
 
 // checkRepo finds the installation that covers a repository, reads it as that
 // installation, and asks for each of the user's accounts in turn whether it
-// can read it.
+// can read it. A repository a stored rule names is found by its ID.
 func (s *Service) checkRepo(ctx context.Context, n repoName, logins []string) repoCheck {
 	c := repoCheck{asked: n}
-	inst, ok, err := s.github.RepositoryInstallation(ctx, n.owner, n.name)
+	var inst githubapp.Installation
+	var ok bool
+	var err error
+	if n.id != 0 {
+		inst, ok, err = s.github.RepositoryInstallationByID(ctx, int64(n.id))
+	} else {
+		inst, ok, err = s.github.RepositoryInstallation(ctx, n.owner, n.name)
+	}
 	if err != nil {
 		c.err = err
 		return c
@@ -575,7 +593,12 @@ func (s *Service) checkRepo(ctx context.Context, n repoName, logins []string) re
 		return c
 	}
 	c.installation = inst.ID
-	repo, ok, err := s.github.Repository(ctx, inst.ID, n.owner, n.name)
+	var repo githubapp.Repository
+	if n.id != 0 {
+		repo, ok, err = s.github.RepositoryByID(ctx, inst.ID, int64(n.id))
+	} else {
+		repo, ok, err = s.github.Repository(ctx, inst.ID, n.owner, n.name)
+	}
 	if err != nil {
 		c.err = err
 		return c

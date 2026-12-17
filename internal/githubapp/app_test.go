@@ -277,6 +277,32 @@ func TestRepositoryInstallation(t *testing.T) {
 	}
 }
 
+func TestRepositoryInstallationByID(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repositories/{id}/installation", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("id") {
+		case "1499947447":
+			_, _ = io.WriteString(w, `{"id":193,"account":{"login":"pullcue","type":"Organization"}}`)
+		case "500":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+		}
+	})
+	a := f.app()
+	inst, ok, err := a.RepositoryInstallationByID(context.Background(), 1499947447)
+	if err != nil || !ok || inst.ID != 193 || inst.Account.Login != "pullcue" {
+		t.Errorf("sandbox: %+v, %v, %v", inst, ok, err)
+	}
+	if _, ok, err := a.RepositoryInstallationByID(context.Background(), 404); err != nil || ok {
+		t.Errorf("not installed: %v, %v", ok, err)
+	}
+	if _, _, err := a.RepositoryInstallationByID(context.Background(), 500); err == nil {
+		t.Error("a server error gave no error")
+	}
+}
+
 func TestErrors(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {

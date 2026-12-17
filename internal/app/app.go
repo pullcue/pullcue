@@ -253,8 +253,16 @@ func (g installations) RepositoryInstallation(ctx context.Context, owner, name s
 	return g.app.RepositoryInstallation(ctx, owner, name)
 }
 
+func (g installations) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	return g.app.RepositoryInstallationByID(ctx, id)
+}
+
 func (g installations) Repository(ctx context.Context, installation int64, owner, name string) (githubapp.Repository, bool, error) {
 	return g.app.Client(installation).Repository(ctx, owner, name)
+}
+
+func (g installations) RepositoryByID(ctx context.Context, installation, id int64) (githubapp.Repository, bool, error) {
+	return g.app.Client(installation).RepositoryByID(ctx, id)
 }
 
 func (g installations) Team(ctx context.Context, installation int64, org, slug string) (githubapp.Team, bool, error) {
