@@ -379,7 +379,7 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 - Repositories, teams, channels and users are held by ID, never by name.
 - Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
-- The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. For a follow-up in a channel it also names the channel.
+- The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. A follow-up in a channel names the channel: `ch/<channel>/approved/<approval count>`, `ch/<channel>/merged` and `ch/<channel>/closed/<close time>`, the close time in Unix seconds, so that closing a PR again after a reopen is a new follow-up. Reactions have no key.
 - A check run or a commit status names a commit, not a PR. The head pointer is what connects them. Pull Cue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
 
 ### Backends
@@ -470,8 +470,11 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 
 ### Channel rules
 
-- **Evaluation.** When a PR event arrives, Pull Cue reads the list of rules and tests the ones that name the PR's repository. The list is small.
-- **Posting.** For each match, Pull Cue calls Create on the channel post's key before posting, so that a PR is posted once per channel.
+- **Evaluation.** Rules are tested only on the changes [features.md](features.md#matching) lists: first seen, ready for review, a reviewer or team requested, and labels changed. The PR must be open and not a draft. Pull Cue reads the list of rules, which is small, and tests each against the PR record, whose teams are every team ever requested. A rule added later therefore does not post the PRs that already match it; they are posted at their next such change.
+- **One rule per channel.** Of the rules that match in one channel, the one with the lowest number decides the post and its follow-ups. Rules in different channels are independent.
+- **Posting.** For each channel, Pull Cue calls Create on the channel post's key, holding the rule's number, before posting, so that a PR is posted once per channel. Once the message has gone, its reference is written into the record. A post claimed by another webhook and still being posted is waited for as [Sending once](#sending-once) describes.
+- **A post that fails.** If Slack fails in a way that can be retried, the claim is deleted and the webhook fails. If it cannot be retried, for example because the bot is not in the channel, the failure is logged, the claim is deleted so that the PR's next listed change can post it, and the webhook counts as handled.
+- **The original message** names the team the rule matched on, or says it is a new PR if the rule names no team; then the repository, number and title, linked to the PR; the author by GitHub login, with a mention of their chat user if they have linked; and the labels, if there are any.
 - **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds. A team is then read by its organization and slug, as the installation of the rule's repositories.
 - **Any linked account will do.** A user with several linked GitHub accounts may save a rule if, for each repository, one of their accounts can read it.
 - **One message for a repository that cannot be used.** A repository that does not exist, that no installation covers, or that none of the user's accounts can read gets the same message, so that the form does not confirm that a private repository exists.
@@ -481,7 +484,9 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 - **A change keeps the rule's channel.** To check the repositories a change removes, Pull Cue reads each by its stored name and requires the ID it finds to be the one stored. A repository that has been deleted or left the installation therefore stops anyone from changing or deleting the rules that name it.
 - **Rules for a removed repository stay.** Removing a repository or an installation deletes its pull requests' records, not the rules that name it. Such a rule matches nothing.
 - **Numbering.** A new rule takes the number after the highest in use, so rules are listed in the order they were added. Pull Cue claims it with Create and tries the following number if another rule got there first. Keys sort as text, so the list is sorted by number after it is read.
-- **Follow-ups.** Approval, merge and close each list the PR's channel posts by prefix and act on each according to its rule.
+- **Follow-ups.** Approval, merge and close each list the PR's channel posts by prefix and act on each according to the mode its rule sets for the event. `message` posts a new message that names and links the PR. `thread` replies in the post's thread, and `thread_channel` sets the reply to show in the channel too. Those three are claimed with the event keys above, and sent once each. `emoji` adds each of the event's `PULLCUE_REACTIONS_` names and claims nothing, because adding a reaction that is already there succeeds.
+- **The post's rule.** A post records only its rule's number. If that rule has been deleted, or its number has been given to a new rule for another channel, the post gets no follow-ups. A post still being posted is waited for; one claimed more than a minute ago with no message is treated as lost and gets none.
+- **One channel does not hold up another.** A failure in one channel's post or follow-up does not stop the others. The webhook fails if any of them failed in a way that can be retried, and the redelivery sends only what is left, since everything sent is claimed. A reaction name Slack does not know fails every follow-up webhook that adds it, until the setting is corrected.
 
 ### The post-merge window
 

@@ -494,6 +494,9 @@ func TestSentKeys(t *testing.T) {
 		{ChecksDM(pr5, "abc123"), "sent/7/100/5/dm/checks/abc123"},
 		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
 		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},
+		{ChannelApproved(pr5, chat.Channel{ID: "C1"}, 2), "sent/7/100/5/ch/C1/approved/2"},
+		{ChannelMerged(pr5, chat.Channel{ID: "C/1"}), "sent/7/100/5/ch/C%2F1/merged"},
+		{ChannelClosed(pr5, chat.Channel{ID: "C1"}, time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC)), "sent/7/100/5/ch/C1/closed/1797516000"},
 	} {
 		if got := tc.key.key(); got != tc.want {
 			t.Errorf("key = %q, want %q", got, tc.want)

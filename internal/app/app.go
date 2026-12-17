@@ -79,8 +79,13 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Records: db,
 		GitHub:  installations{gh},
 		Sender:  slack,
-		Now:     time.Now,
-		Log:     log,
+		Reactions: notify.Reactions{
+			Approved: cfg.Reactions.Approved,
+			Merged:   cfg.Reactions.Merged,
+			Closed:   cfg.Reactions.Closed,
+		},
+		Now: time.Now,
+		Log: log,
 	})
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,

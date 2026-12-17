@@ -225,13 +225,24 @@ If a check fails, the form says which, beside each field at fault, and says the 
 - **Drafts.** Draft PRs are not posted until they are marked ready for review. GitHub does not request code owner reviews on drafts either.
 - **Closed PRs.** A closed PR is never posted for the first time.
 - **Several rules.** Rules are evaluated independently. A PR that matches several rules is posted in each of their channels, once per channel. To split a team's PRs between channels, give the rules opposite labels, as in the example above.
+- **Several rules, one channel.** If two rules that post in the same channel match a PR, there is one original message, and the first rule in the channel's list decides it and its follow-ups.
+- **Rules added later.** A new rule posts the PRs that match it from then on. An open PR that already matched is posted at its next change of the kinds above, such as a label added.
 - **No longer matching.** Once a PR has been posted, the post stays even if the PR stops matching, for example because a label was removed. Follow-up notifications still go to it.
 
 Matching does not depend on identity links. Posts name the GitHub author, and mention their Slack user as well when they have linked.
 
 ### The original message
 
-When a rule first matches a PR, Pull Cue posts one message in the rule's channel. It names the repository, PR number, title and author, shows the PR's labels and the team that matched, and links to the PR.
+When a rule first matches a PR, Pull Cue posts one message in the rule's channel. It names the repository, PR number, title and author, shows the PR's labels and the team that matched, and links to the PR. For example:
+
+```
+Review requested from acme/payments
+acme/api #1423  Add rate limiting to /search
+By alice (@Alice)
+Labels: backend
+```
+
+A rule with no team starts the message with "New PR". The author is mentioned only if they have linked their account, and the labels line is left out when there are none. A follow-up reply says what happened, such as "Approved by alice, bob", "Merged" or "Closed without merging". A follow-up posted as a new message adds the PR's line below it.
 
 Pull Cue remembers that message, so later notifications can reply in its thread or react to it.
 
@@ -337,11 +348,9 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **Reviews complete without required reviews.** On a branch with no review requirement, GitHub's own decision makes the first approval fire the event, so Pull Cue's stricter fallback rarely applies. Is that right, or should repositories with no review requirement never send this event?
 - **Drafts and checks failed.** Should checks failed be sent for draft PRs? Proposed: yes.
 - **Who caused a post-merge failure.** When several PRs merge close together, a workflow with a concurrency group may run only on the latest commit, and the failure is reported to that PR's author even if an earlier PR caused it. Also, should the person who merged hear as well as the author?
-- **Several rules, one channel.** If two rules match the same PR and post in the same channel, there is one original message but the rules may set different modes. Proposed: the first rule in the list decides.
 - **All matches or first match.** Rules are evaluated independently. An ordered list where the first match wins would make splitting a team between channels simpler, but makes the list order matter.
 - **PR stops matching.** Should Pull Cue delete or mark the post when, for example, a required label is removed?
 - **Undoing reactions.** Should Pull Cue remove the approval reaction when approval is lost, or the close reaction when a PR is reopened?
-- **Existing PRs.** When a rule is added, should Pull Cue post the open PRs that already match it, or only PRs that match from then on?
 - **More than one mode.** Should a setting accept a list, such as `[thread, emoji]`?
 - **A list of every rule.** `/pullcue list` shows one channel's rules. Nothing shows every rule in the deployment, for example to find all the channels a repository's PRs are posted to. If that is added, should it leave out rules for repositories the user cannot read?
 - **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organization, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.

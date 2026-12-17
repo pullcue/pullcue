@@ -95,6 +95,64 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 	)
 }
 
+// PostMessage is a pull request's original message in a rule's channel. It
+// names the team the rule matched on, if it names one, and the author by
+// GitHub login, with a mention of their chat user if they have linked, and
+// shows the labels. An author GitHub no longer names, a deleted account, is
+// left out.
+func PostMessage(pr records.PullRequest, team string, author *chat.User) chat.Message {
+	heading := "New PR"
+	if team != "" {
+		heading = "Review requested from " + team
+	}
+	m := chat.NewMessage(chat.Line{chat.Text(heading)}, prLine(pr))
+	if pr.AuthorLogin != "" {
+		by := chat.Line{chat.Text("By " + pr.AuthorLogin)}
+		if author != nil {
+			by = append(by, chat.Text(" ("), chat.MentionUser(*author), chat.Text(")"))
+		}
+		m.Lines = append(m.Lines, by)
+	}
+	if len(pr.Labels) > 0 {
+		m.Lines = append(m.Lines, chat.Line{chat.Text("Labels: " + strings.Join(pr.Labels, ", "))})
+	}
+	return m
+}
+
+// FollowUp is an event a channel post is followed up on.
+type FollowUp string
+
+// The follow-up events.
+const (
+	FollowApproved FollowUp = "approved"
+	FollowMerged   FollowUp = "merged"
+	FollowClosed   FollowUp = "closed"
+)
+
+// FollowUpMessage says what happened to a posted pull request. A reply in
+// the post's thread says only that. A new message in the channel, withPR,
+// names and links the pull request too, since it is not attached to the
+// post.
+func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool) chat.Message {
+	var what string
+	switch event {
+	case FollowApproved:
+		what = "Approved"
+		if len(pr.Approvers) > 0 {
+			what += " by " + strings.Join(pr.Approvers, ", ")
+		}
+	case FollowMerged:
+		what = "Merged"
+	case FollowClosed:
+		what = "Closed without merging"
+	}
+	m := chat.NewMessage(chat.Line{chat.Text(what)})
+	if withPR {
+		m.Lines = append(m.Lines, prLine(pr))
+	}
+	return m
+}
+
 // shortSHA gives a commit's first seven characters, as GitHub shows it.
 func shortSHA(sha string) string {
 	if len(sha) > 7 {

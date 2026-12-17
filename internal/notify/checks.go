@@ -104,7 +104,7 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		return err
 	}
 	if !subs.ChecksFailed {
-		e.logNotification(key, author.Chat, "skipped: not subscribed")
+		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
 		return nil
 	}
 
@@ -114,18 +114,18 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	}
 	switch {
 	case !ok || current.RepositoryID != int64(ref.Repository):
-		e.logNotification(key, author.Chat, "skipped: pull request not found")
+		e.logNotification(key, author.Chat.ID, "skipped: pull request not found")
 		return nil
 	case current.State != githubapp.PROpen:
-		e.logNotification(key, author.Chat, "skipped: pull request closed")
+		e.logNotification(key, author.Chat.ID, "skipped: pull request closed")
 		return nil
 	case current.HeadSHA != c.SHA:
-		e.logNotification(key, author.Chat, "skipped: not the head commit")
+		e.logNotification(key, author.Chat.ID, "skipped: not the head commit")
 		return nil
 	}
 	failed := failedChecks(current.Checks, subs.RequiredChecksOnly)
 	if len(failed) == 0 {
-		e.logNotification(key, author.Chat, "skipped: no failed check")
+		e.logNotification(key, author.Chat.ID, "skipped: no failed check")
 		return nil
 	}
 
@@ -151,15 +151,15 @@ func (e *Engine) editChecks(ctx context.Context, n Notification) error {
 	if !found {
 		// The send failed and gave up its claim. Its webhook comes again and
 		// reads the checks then, this one's included.
-		e.logNotification(n.Key, n.To, "skipped: being sent")
+		e.logNotification(n.Key, n.To.ID, "skipped: being sent")
 		return nil
 	}
 	if s.Ref == "" {
-		e.logNotification(n.Key, n.To, "skipped: lost")
+		e.logNotification(n.Key, n.To.ID, "skipped: lost")
 		return nil
 	}
 	if !hasNew(s.Checks, n.Checks) {
-		e.logNotification(n.Key, n.To, "skipped: already sent")
+		e.logNotification(n.Key, n.To.ID, "skipped: already sent")
 		return nil
 	}
 	if err := e.sender.Edit(ctx, s.Ref, n.Message); err != nil {
@@ -171,7 +171,7 @@ func (e *Engine) editChecks(ctx context.Context, n Notification) error {
 		// try the same edit again.
 		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "edit dropped", "err", err)
 	} else {
-		e.logNotification(n.Key, n.To, "edited")
+		e.logNotification(n.Key, n.To.ID, "edited")
 	}
 	s.Checks = n.Checks
 	_, err = e.db.PutSent(ctx, s)

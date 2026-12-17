@@ -17,6 +17,13 @@ type Notification struct {
 	Key records.SentKey
 	// To is the user a DM goes to.
 	To chat.User
+	// Channel is the channel a new message is posted in, for a notification
+	// that is not a DM.
+	Channel chat.Channel
+	// ReplyTo is the message a reply goes to, for a reply in a channel
+	// post's thread. AlsoInChannel shows the reply in the channel too.
+	ReplyTo       chat.MessageRef
+	AlsoInChannel bool
 	// Message is what is sent.
 	Message chat.Message
 	// Checks are the checks a checks failed DM lists, stored with it so that
@@ -50,7 +57,7 @@ func (e *Engine) send(ctx context.Context, n Notification) error {
 	if !found {
 		return fmt.Errorf("the notification %s was given up by the webhook sending it, so this one is left for the next delivery", n.Key)
 	}
-	e.logNotification(n.Key, n.To, "skipped: already sent")
+	e.logNotification(n.Key, n.dest(), "skipped: already sent")
 	return nil
 }
 
@@ -88,27 +95,47 @@ func (e *Engine) claim(ctx context.Context, key records.SentKey) (records.Sent, 
 // deliver sends a notification whose key s has just claimed, and stores the
 // message's reference and the checks it lists.
 func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) error {
-	ref, err := e.sender.DM(ctx, n.To, n.Message)
+	var ref chat.MessageRef
+	var err error
+	switch {
+	case n.ReplyTo != "":
+		ref, err = e.sender.Reply(ctx, n.ReplyTo, n.Message, n.AlsoInChannel)
+	case n.Channel.ID != "":
+		ref, err = e.sender.Post(ctx, n.Channel, n.Message)
+	default:
+		ref, err = e.sender.DM(ctx, n.To, n.Message)
+	}
 	if err != nil {
 		if chat.IsPermanent(err) {
-			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "dropped", "err", err)
+			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "dropped", "err", err)
 			return nil
 		}
-		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "failed", "err", err)
+		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "failed", "err", err)
 		if rerr := e.db.Release(ctx, n.Key); rerr != nil {
 			return errors.Join(err, rerr)
 		}
 		return err
 	}
-	e.logNotification(n.Key, n.To, "sent")
+	e.logNotification(n.Key, n.dest(), "sent")
 	s.Ref = ref
 	s.Checks = n.Checks
 	_, err = e.db.PutSent(ctx, s)
 	return err
 }
 
-func (e *Engine) logNotification(key records.SentKey, to chat.User, outcome string) {
-	e.log.Info("notification", "key", key.String(), "pr", refAttr(key.PR), "to", to.ID, "outcome", outcome)
+// dest names where a notification goes, for logs: the user a DM goes to,
+// or the channel.
+func (n Notification) dest() string {
+	if n.Channel.ID != "" {
+		return n.Channel.ID
+	}
+	return n.To.ID
+}
+
+// logNotification logs what became of a notification. to is the chat user
+// or channel ID it goes to.
+func (e *Engine) logNotification(key records.SentKey, to string, outcome string) {
+	e.log.Info("notification", "key", key.String(), "pr", refAttr(key.PR), "to", to, "outcome", outcome)
 }
 
 func refAttr(ref records.PRRef) slog.Value {

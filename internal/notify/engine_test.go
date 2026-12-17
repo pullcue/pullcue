@@ -126,9 +126,14 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 		Records: e.db,
 		GitHub:  e.gh,
 		Sender:  e.chat,
-		Now:     func() time.Time { return clock },
-		Wait:    e.wait,
-		Log:     slog.New(slog.DiscardHandler),
+		Reactions: Reactions{
+			Approved: []string{"white_check_mark"},
+			Merged:   []string{"tada", "merged"},
+			Closed:   []string{"x"},
+		},
+		Now:  func() time.Time { return clock },
+		Wait: e.wait,
+		Log:  slog.New(slog.DiscardHandler),
 	})
 	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
 		t.Fatal(err)

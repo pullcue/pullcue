@@ -32,12 +32,13 @@ type GitHub interface {
 // Engine turns GitHub events into notifications. It keeps nothing between
 // calls: everything it must remember is in the store.
 type Engine struct {
-	db     *records.DB
-	github GitHub
-	sender chat.Sender
-	now    func() time.Time
-	wait   func(context.Context, time.Duration) error
-	log    *slog.Logger
+	db        *records.DB
+	github    GitHub
+	sender    chat.Sender
+	reactions Reactions
+	now       func() time.Time
+	wait      func(context.Context, time.Duration) error
+	log       *slog.Logger
 }
 
 // Deps is what an Engine is built from.
@@ -45,7 +46,9 @@ type Deps struct {
 	Records *records.DB
 	GitHub  GitHub
 	Sender  chat.Sender
-	Now     func() time.Time
+	// Reactions are what the reaction mode adds to a channel post.
+	Reactions Reactions
+	Now       func() time.Time
 	// Wait pauses for a duration, or until ctx is done. Nil means a real
 	// timer; tests pass their own.
 	Wait func(ctx context.Context, d time.Duration) error
@@ -58,7 +61,7 @@ func NewEngine(d Deps) *Engine {
 	if wait == nil {
 		wait = sleep
 	}
-	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, now: d.Now, wait: wait, log: d.Log}
+	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, reactions: d.Reactions, now: d.Now, wait: wait, log: d.Log}
 }
 
 // sleep waits for d, or until ctx is done.
@@ -83,7 +86,8 @@ type PR struct {
 
 // PullRequestChanged handles any event about a pull request. It reads the
 // pull request's current state, works out what changed since its record,
-// sends the notifications that follow, and saves the record last. It returns
+// sends the DMs, channel posts and follow-ups that follow, and saves the
+// record last. It returns
 // an error if anything failed that trying again could fix.
 func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error {
 	for range savePasses {
@@ -149,6 +153,13 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 			return err
 		}
 	}
+	var mention *chat.User
+	if linked {
+		mention = &link.Chat
+	}
+	if err := e.channels(ctx, next, changes, mention); err != nil {
+		return err
+	}
 
 	saved, err := e.db.SavePR(ctx, next)
 	if err != nil {
@@ -187,7 +198,7 @@ func (e *Engine) personal(ctx context.Context, pr records.PullRequest, changes C
 	}
 	key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
 	if !subs.ReviewsComplete {
-		e.logNotification(key, author.Chat, "skipped: not subscribed")
+		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
 		return nil, nil
 	}
 	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr)}}, nil

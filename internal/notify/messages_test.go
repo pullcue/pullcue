@@ -149,3 +149,37 @@ func TestWorkflowFailedMessageLinksToTheRun(t *testing.T) {
 
 // lineText gives one line's plain text.
 func lineText(l chat.Line) string { return chat.NewMessage(l).PlainText() }
+
+func TestChannelMessages(t *testing.T) {
+	pr := examplePR
+	pr.AuthorLogin = "carol"
+	pr.Labels = []string{"backend", "frontend"}
+	carol := chat.User{Tenant: "T1", ID: "U7"}
+	for _, tc := range []struct {
+		name string
+		msg  chat.Message
+		want string
+	}{
+		{"post with a team and a linked author", PostMessage(pr, "acme/payments", &carol),
+			"Review requested from acme/payments\nacme/api #1423  Add rate limiting to /search\nBy carol (@U7)\nLabels: backend, frontend"},
+		{"post with no team, no labels and no author", PostMessage(examplePR, "", nil),
+			"New PR\nacme/api #1423  Add rate limiting to /search"},
+		{"approved in the thread", FollowUpMessage(pr, FollowApproved, false), "Approved by alice, bob"},
+		{"approved with no approvers named", FollowUpMessage(records.PullRequest{}, FollowApproved, false), "Approved"},
+		{"merged as a new message", FollowUpMessage(pr, FollowMerged, true), "Merged\nacme/api #1423  Add rate limiting to /search"},
+		{"closed in the thread", FollowUpMessage(pr, FollowClosed, false), "Closed without merging"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.msg.PlainText(); got != tc.want {
+				t.Errorf("message =\n%s\nwant\n%s", got, tc.want)
+			}
+		})
+	}
+	m := PostMessage(pr, "", &carol)
+	if got := m.Lines[1][0]; got.Kind != chat.SpanLink || got.URL != pr.URL {
+		t.Errorf("PR = %+v, want a link to it", got)
+	}
+	if got := m.Lines[2][2]; got.Kind != chat.SpanUser || got.User != carol {
+		t.Errorf("author = %+v, want a mention of their chat user", got)
+	}
+}

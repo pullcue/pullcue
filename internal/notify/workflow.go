@@ -55,13 +55,13 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 	key := records.WorkflowDM(ref, run.RunID)
 	switch {
 	case pr.MergeSHA != run.HeadSHA:
-		e.logNotification(key, author.Chat, "skipped: not the merge commit")
+		e.logNotification(key, author.Chat.ID, "skipped: not the merge commit")
 		return nil
 	case run.HeadBranch != pr.BaseBranch:
-		e.logNotification(key, author.Chat, "skipped: not the base branch")
+		e.logNotification(key, author.Chat.ID, "skipped: not the base branch")
 		return nil
 	case pr.MergedAt.IsZero() || run.StartedAt.IsZero() || run.StartedAt.Sub(pr.MergedAt) > PostMergeWindow:
-		e.logNotification(key, author.Chat, "skipped: outside the window")
+		e.logNotification(key, author.Chat.ID, "skipped: outside the window")
 		return nil
 	}
 	subs, err := e.db.Subscriptions(ctx, author.Chat)
@@ -69,7 +69,7 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		return err
 	}
 	if !subs.WorkflowFailed {
-		e.logNotification(key, author.Chat, "skipped: not subscribed")
+		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
 		return nil
 	}
 	// The pull request has merged, so its records already expire, or will
@@ -80,7 +80,7 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		return err
 	}
 	if !claimed {
-		e.logNotification(key, author.Chat, "skipped: already sent")
+		e.logNotification(key, author.Chat.ID, "skipped: already sent")
 		return nil
 	}
 	return e.deliver(ctx, Notification{Key: key, To: author.Chat, Message: WorkflowFailedMessage(pr, run)}, s)

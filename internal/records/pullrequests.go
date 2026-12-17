@@ -469,6 +469,24 @@ func WorkflowDM(pr PRRef, runID int64) SentKey {
 	return SentKey{PR: pr, name: "dm/workflow/" + strconv.FormatInt(runID, 10)}
 }
 
+// ChannelApproved is the key of a channel's follow-up to a pull request's
+// seq'th approval.
+func ChannelApproved(pr PRRef, c chat.Channel, seq int) SentKey {
+	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + strconv.Itoa(seq)}
+}
+
+// ChannelMerged is the key of a channel's follow-up to a pull request's
+// merge.
+func ChannelMerged(pr PRRef, c chat.Channel) SentKey {
+	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/merged"}
+}
+
+// ChannelClosed is the key of a channel's follow-up to a pull request closed
+// at closedAt, so that closing it again after a reopen is a new follow-up.
+func ChannelClosed(pr PRRef, c chat.Channel, closedAt time.Time) SentKey {
+	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/closed/" + strconv.FormatInt(closedAt.Unix(), 10)}
+}
+
 // Sent is the record of a notification that was claimed and perhaps sent.
 //
 // A record returned by Claim or Sent remembers its version and expiry, so a
