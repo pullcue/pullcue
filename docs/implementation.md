@@ -282,7 +282,7 @@ The `state` and the confirmation form's value are signed in the same way.
 ```
 link
   github_user_id       -- the key
-  github_login         -- cached, refreshed from webhook payloads
+  github_login         -- cached, refreshed when GitHub names the author of a PR with another login
   chat_tenant_id
   chat_user_id
   source               -- self_oauth | admin | sso
@@ -403,6 +403,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Pull request, with its head and merge pointers, channel posts and sent notifications | Its repository leaves the installation, or the installation is deleted | A set time after the PR is closed or merged. Proposed: 30 days |
 
 - **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and the expiry is tried again on the newer record.
+- **The expiry follows the record's state.** After saving a PR's record, Pull Cue sets the expiry if the PR is closed or merged and the record has none, counting from the close time GitHub gives, and clears it if the PR is open and the record has one. A webhook that failed after the save therefore finishes the job when it is redelivered.
 - **The sweep is a List and some Deletes.** It reads each kind of record that can expire and deletes those past their time. It needs nothing new from a backend.
 - **A backend may do the sweep itself.** Firestore's TTL policies delete documents by a timestamp field, so the Firestore backend can leave the work to them.
 - **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. Pull Cue never relies on a record having gone. Where a time limit matters, as with a linking state or the post-merge window, Pull Cue checks the time itself.

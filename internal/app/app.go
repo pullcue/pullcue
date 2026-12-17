@@ -15,6 +15,7 @@ import (
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
@@ -35,6 +36,8 @@ type App struct {
 	Slack    *slackapp.Client
 	// Linker links GitHub accounts to chat users, and serves the callback.
 	Linker *linking.Linker
+	// Engine turns GitHub events into notifications.
+	Engine *notify.Engine
 	// UI handles Slack's commands, interactions and events.
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
@@ -69,14 +72,22 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Log:       log,
 		Platform:  "Slack",
 	})
+	engine := notify.NewEngine(notify.Deps{
+		Records: db,
+		GitHub:  installations{gh},
+		Sender:  slack,
+		Now:     time.Now,
+		Log:     log,
+	})
 	a := &App{
 		Config:   cfg,
 		Store:    st,
 		Records:  db,
 		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker), log),
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker, engine), log),
 		Slack:    slack,
 		Linker:   linker,
+		Engine:   engine,
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Log: log})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
@@ -146,13 +157,22 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 func (a *App) Close() error { return a.Store.Close() }
 
 // handleEvent receives every verified webhook of an event Pull Cue uses. It
-// notes a ping and passes a member leaving an organization to the linker. The
-// webhook's log line already names the event's fields.
-func handleEvent(log *slog.Logger, linker *linking.Linker) githubapp.HandlerFunc {
+// notes a ping, passes events about a pull request to the engine and a
+// member leaving an organization to the linker. The webhook's log line
+// already names the event's fields.
+func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine) githubapp.HandlerFunc {
 	return func(ctx context.Context, d githubapp.Delivery) error {
 		switch e := d.Event.(type) {
 		case githubapp.PingEvent:
 			log.Info("GitHub ping received", "delivery", d.GUID)
+		case githubapp.PullRequestEvent:
+			var hint notify.Hint
+			if e.RequestedTeam != nil {
+				hint.RequestedTeam = records.TeamID(e.RequestedTeam.ID)
+			}
+			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, hint)
+		case githubapp.PullRequestReviewEvent:
+			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{})
 		case githubapp.OrganizationEvent:
 			if e.Action == "member_removed" && e.Member.ID > 0 {
 				return linker.MemberRemoved(ctx, records.GitHubUserID(e.Member.ID), e.Member.Login)
@@ -162,9 +182,26 @@ func handleEvent(log *slog.Logger, linker *linking.Linker) githubapp.HandlerFunc
 	}
 }
 
-// installations makes the linker's GitHub calls, each as the installation
-// it names.
+// pullRequestChanged passes an event about a pull request to the engine. An
+// event with no installation or no pull request names nothing to read.
+func pullRequestChanged(ctx context.Context, engine *notify.Engine, inst int64, repo githubapp.RepoRef, number int, hint notify.Hint) error {
+	if inst <= 0 || repo.ID <= 0 || number <= 0 {
+		return nil
+	}
+	return engine.PullRequestChanged(ctx, notify.PR{
+		Ref:   records.PRRef{Installation: records.InstallationID(inst), Repository: records.RepositoryID(repo.ID), Number: number},
+		Owner: repo.Owner,
+		Name:  repo.Name,
+	}, hint)
+}
+
+// installations makes the GitHub calls of the linker and the engine, each as
+// the installation it names.
 type installations struct{ app *githubapp.App }
+
+func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
+	return g.app.Client(installation).PullRequest(ctx, owner, name, number, withChecks)
+}
 
 func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {
 	return g.app.Installations(ctx)

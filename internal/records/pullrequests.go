@@ -94,6 +94,10 @@ type prDoc struct {
 	Approvers      []string       `json:"approvers"`
 }
 
+// Expires is when the record may be removed, as it was read or saved. Zero
+// means it is kept.
+func (p PullRequest) Expires() time.Time { return p.expires }
+
 func timePtr(t time.Time) *time.Time {
 	if t.IsZero() {
 		return nil

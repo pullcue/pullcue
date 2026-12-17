@@ -275,3 +275,40 @@ func TestClaimLinkState(t *testing.T) {
 		t.Error("an empty state ID was claimed")
 	}
 }
+
+func TestSetLinkLogin(t *testing.T) {
+	db, _ := newDB(t)
+	if err := db.PutLink(testCtx, link(1, "old", alice)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetLinkLogin(testCtx, alice, 1, "new"); err != nil {
+		t.Fatal(err)
+	}
+	l, _, err := db.Link(testCtx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := link(1, "new", alice)
+	if l != want {
+		t.Errorf("link = %+v, want %+v", l, want)
+	}
+
+	// The link now belongs to bob: alice's stale view changes nothing.
+	if err := db.PutLink(testCtx, link(1, "new", bob)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetLinkLogin(testCtx, alice, 1, "other"); err != nil {
+		t.Fatal(err)
+	}
+	if l, _, _ := db.Link(testCtx, 1); l.GitHubLogin != "new" || l.Chat != bob {
+		t.Errorf("link = %+v, want bob's link unchanged", l)
+	}
+
+	// A link that has gone is not written again.
+	if err := db.SetLinkLogin(testCtx, alice, 2, "nobody"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := db.Link(testCtx, 2); found {
+		t.Error("SetLinkLogin created a link")
+	}
+}

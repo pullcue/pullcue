@@ -1,0 +1,193 @@
+package notify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// Retention is how long the records of a pull request are kept after it
+// closes or merges.
+const Retention = 30 * 24 * time.Hour
+
+// savePasses is how many times PullRequestChanged starts again when another
+// webhook saved the pull request's record while it was working.
+const savePasses = 3
+
+// GitHub is what the engine asks GitHub, as the installation an event came
+// from.
+type GitHub interface {
+	// PullRequest reads a pull request's current state, with the checks on
+	// its head commit if withChecks is true. ok is false if the pull request
+	// does not exist or the installation cannot see it.
+	PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (pr githubapp.PullRequest, ok bool, err error)
+}
+
+// Engine turns GitHub events into notifications. It keeps nothing between
+// calls: everything it must remember is in the store.
+type Engine struct {
+	db     *records.DB
+	github GitHub
+	sender chat.Sender
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// Deps is what an Engine is built from.
+type Deps struct {
+	Records *records.DB
+	GitHub  GitHub
+	Sender  chat.Sender
+	Now     func() time.Time
+	Log     *slog.Logger
+}
+
+// NewEngine returns an Engine.
+func NewEngine(d Deps) *Engine {
+	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, now: d.Now, log: d.Log}
+}
+
+// PR names a pull request for the engine: its record's reference and the
+// repository's name, which GitHub's query needs.
+type PR struct {
+	Ref   records.PRRef
+	Owner string
+	Name  string
+}
+
+// PullRequestChanged handles any event about a pull request. It reads the
+// pull request's current state, works out what changed since its record,
+// sends the notifications that follow, and saves the record last. It returns
+// an error if anything failed that trying again could fix.
+func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error {
+	for range savePasses {
+		err := e.pullRequestPass(ctx, pr, hint)
+		if !errors.Is(err, records.ErrConflict) {
+			return err
+		}
+	}
+	return fmt.Errorf("pull request %s/%s #%d kept changing while it was saved: %w", pr.Owner, pr.Name, pr.Ref.Number, records.ErrConflict)
+}
+
+// pullRequestPass is one pass of PullRequestChanged. It returns
+// records.ErrConflict if the record changed while it worked.
+func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
+	ref := pr.Ref
+	old, found, err := e.db.PR(ctx, ref)
+	if err != nil {
+		return err
+	}
+	current, ok, err := e.github.PullRequest(ctx, int64(ref.Installation), pr.Owner, pr.Name, ref.Number, false)
+	if err != nil {
+		return err
+	}
+	if !ok || current.RepositoryID != int64(ref.Repository) {
+		e.log.Info("pull request not found, so nothing to do", "pr", refAttr(ref), "repository", pr.Owner+"/"+pr.Name)
+		return nil
+	}
+	var oldp *records.PullRequest
+	if found {
+		oldp = &old
+	}
+	next, changes := Diff(ref, oldp, current, hint)
+
+	if changes.Has(NewHead) {
+		if err := e.db.PutHead(ctx, ref, next.HeadSHA); err != nil {
+			return err
+		}
+		if found && old.HeadSHA != "" && old.HeadSHA != next.HeadSHA {
+			if err := e.db.DeleteHead(ctx, ref, old.HeadSHA); err != nil {
+				return err
+			}
+		}
+	}
+	if changes.Has(Merged) && next.MergeSHA != "" {
+		if err := e.db.PutMerge(ctx, ref, next.MergeSHA); err != nil {
+			return err
+		}
+	}
+
+	link, linked, err := e.authorLink(ctx, next)
+	if err != nil {
+		return err
+	}
+	var ns []Notification
+	if linked {
+		ns, err = e.personal(ctx, next, changes, link)
+		if err != nil {
+			return err
+		}
+	}
+	for _, n := range ns {
+		if err := e.send(ctx, n); err != nil {
+			return err
+		}
+	}
+
+	saved, err := e.db.SavePR(ctx, next)
+	if err != nil {
+		return err
+	}
+	if err := e.keepFor(ctx, saved); err != nil {
+		return err
+	}
+	if linked && link.GitHubLogin != next.AuthorLogin && next.AuthorLogin != "" {
+		err := e.db.SetLinkLogin(ctx, link.Chat, link.GitHubUserID, next.AuthorLogin)
+		if err != nil && !errors.Is(err, records.ErrConflict) {
+			return err
+		}
+	}
+	return nil
+}
+
+// authorLink reads the link of a pull request's author. linked is false if
+// the author has none, or their account has been deleted.
+func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l records.Link, linked bool, err error) {
+	if pr.AuthorID <= 0 {
+		return records.Link{}, false, nil
+	}
+	return e.db.Link(ctx, pr.AuthorID)
+}
+
+// personal builds the DMs to a linked author that the changes call for, if
+// they subscribe to them.
+func (e *Engine) personal(ctx context.Context, pr records.PullRequest, changes Changes, author records.Link) ([]Notification, error) {
+	if !changes.Has(Approved) {
+		return nil, nil
+	}
+	subs, err := e.db.Subscriptions(ctx, author.Chat)
+	if err != nil {
+		return nil, err
+	}
+	key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
+	if !subs.ReviewsComplete {
+		e.logNotification(key, author.Chat, "skipped: not subscribed")
+		return nil, nil
+	}
+	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr)}}, nil
+}
+
+// keepFor sets the expiry of a closed or merged pull request's records, and
+// clears it from an open one's. It goes by the record's state, not by the
+// change, so a webhook that failed after saving the record finishes the job
+// when it comes again.
+func (e *Engine) keepFor(ctx context.Context, pr records.PullRequest) error {
+	open := pr.State == records.PROpen
+	switch {
+	case !open && pr.Expires().IsZero():
+		closed := pr.ClosedAt
+		if closed.IsZero() {
+			closed = e.now()
+		}
+		return e.db.SetPRExpiry(ctx, pr.Ref, closed.Add(Retention))
+	case open && !pr.Expires().IsZero():
+		return e.db.ClearPRExpiry(ctx, pr.Ref)
+	}
+	return nil
+}

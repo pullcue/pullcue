@@ -1,0 +1,122 @@
+package notify
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// examplePR is the pull request of the examples in features.md.
+var examplePR = records.PullRequest{
+	Ref:        records.PRRef{Installation: 1, Repository: 2, Number: 1423},
+	Repository: "acme/api",
+	Title:      "Add rate limiting to /search",
+	URL:        "https://github.com/acme/api/pull/1423",
+	Approvers:  []string{"alice", "bob"},
+}
+
+func TestMessagesMatchTheExamples(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		msg  chat.Message
+		want string
+	}{
+		{
+			"reviews complete",
+			ReviewsCompleteMessage(examplePR),
+			"Your PR is fully approved\nacme/api #1423  Add rate limiting to /search\nApproved by alice, bob",
+		},
+		{
+			"required checks failed",
+			ChecksFailedMessage(examplePR, []githubapp.Check{
+				{Name: "build", Result: "FAILURE", Required: true, URL: "https://github.com/acme/api/runs/1"},
+				{Name: "test / integration", Result: "TIMED_OUT", URL: "https://github.com/acme/api/runs/2"},
+			}),
+			"Required checks failed\nacme/api #1423  Add rate limiting to /search\n- build: failed\n- test / integration: timed out",
+		},
+		{
+			"workflow failed",
+			WorkflowFailedMessage(examplePR, githubapp.WorkflowRunEvent{
+				Name: "deploy-staging", HeadBranch: "main",
+				HeadSHA: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", URL: "https://github.com/acme/api/actions/runs/9",
+			}),
+			"A workflow failed after your PR merged\nacme/api #1423  Add rate limiting to /search\ndeploy-staging failed on main at a1b2c3d",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.msg.PlainText(); got != tc.want {
+				t.Errorf("text =\n%s\nwant\n%s", got, tc.want)
+			}
+			if got := tc.msg.Lines[1][0]; got.Kind != chat.SpanLink || got.URL != examplePR.URL {
+				t.Errorf("the pull request line starts with %+v, want a link to the pull request", got)
+			}
+		})
+	}
+}
+
+func TestReviewsCompleteWithNoApprovers(t *testing.T) {
+	pr := examplePR
+	pr.Approvers = []string{}
+	want := "Your PR is fully approved\nacme/api #1423  Add rate limiting to /search"
+	if got := ReviewsCompleteMessage(pr).PlainText(); got != want {
+		t.Errorf("text = %q, want %q", got, want)
+	}
+}
+
+func TestChecksFailedMessage(t *testing.T) {
+	t.Run("no check required", func(t *testing.T) {
+		m := ChecksFailedMessage(examplePR, []githubapp.Check{{Name: "lint", Result: "FAILURE"}})
+		if got := lineText(m.Lines[0]); got != "Checks failed" {
+			t.Errorf("heading = %q", got)
+		}
+	})
+	t.Run("each check links to its page", func(t *testing.T) {
+		m := ChecksFailedMessage(examplePR, []githubapp.Check{
+			{Name: "build", Result: "FAILURE", URL: "https://example.com/build"},
+			{Name: "ci/legacy", Result: "ERROR", URL: ""},
+			{Name: "boot", Result: "STARTUP_FAILURE", URL: "https://example.com/boot"},
+		})
+		if got := m.Lines[2][1]; got.Kind != chat.SpanLink || got.URL != "https://example.com/build" || got.Text != "build" {
+			t.Errorf("first check = %+v, want a link to its page", got)
+		}
+		if got := m.Lines[3][1]; got.Kind != chat.SpanText || got.Text != "ci/legacy" {
+			t.Errorf("a check with no page = %+v, want its name as text", got)
+		}
+		wantTail := "- build: failed\n- ci/legacy: error\n- boot: failed to start"
+		if got := m.PlainText(); !strings.HasSuffix(got, wantTail) {
+			t.Errorf("text = %q, want it to end %q", got, wantTail)
+		}
+	})
+	t.Run("a long list is cut short", func(t *testing.T) {
+		var checks []githubapp.Check
+		for i := range maxListedChecks + 5 {
+			checks = append(checks, githubapp.Check{Name: "check " + strconv.Itoa(i), Result: "FAILURE"})
+		}
+		m := ChecksFailedMessage(examplePR, checks)
+		if got, want := len(m.Lines), 2+maxListedChecks+1; got != want {
+			t.Fatalf("%d lines, want %d", got, want)
+		}
+		if got := lineText(m.Lines[len(m.Lines)-1]); got != "- and 5 more" {
+			t.Errorf("last line = %q", got)
+		}
+	})
+}
+
+func TestWorkflowFailedMessageLinksToTheRun(t *testing.T) {
+	m := WorkflowFailedMessage(examplePR, githubapp.WorkflowRunEvent{
+		Name: "post-merge", HeadBranch: "main", HeadSHA: "abc", URL: "https://example.com/run",
+	})
+	if got := m.Lines[2][0]; got.Kind != chat.SpanLink || got.URL != "https://example.com/run" {
+		t.Errorf("workflow = %+v, want a link to the run", got)
+	}
+	if got := lineText(m.Lines[2]); got != "post-merge failed on main at abc" {
+		t.Errorf("line = %q", got)
+	}
+}
+
+// lineText gives one line's plain text.
+func lineText(l chat.Line) string { return chat.NewMessage(l).PlainText() }

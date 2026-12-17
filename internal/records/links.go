@@ -124,6 +124,36 @@ func (db *DB) PutLink(ctx context.Context, l Link) error {
 	return nil
 }
 
+// SetLinkLogin changes the login a link holds for its GitHub account, which
+// GitHub reports under a new name after a rename. It changes nothing if the
+// link has gone or now belongs to another chat user than u, and returns
+// ErrConflict if the link changed while it was being written.
+func (db *DB) SetLinkLogin(ctx context.Context, u chat.User, id GitHubUserID, login string) error {
+	key := linkKey(id)
+	r, err := db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var d linkDoc
+	if err := decode(key, r, &d); err != nil {
+		return err
+	}
+	if d.link().Chat != u || d.GitHubLogin == login {
+		return nil
+	}
+	d.GitHubLogin = login
+	rec, err := record(key, d)
+	if err != nil {
+		return err
+	}
+	rec.Version, rec.Expires = r.Version, r.Expires
+	_, err = db.s.Put(ctx, rec)
+	return err
+}
+
 // DeleteLink removes a chat user's link to a GitHub account: the link if it
 // still belongs to that user, and then the user's pointer to it. Removing a
 // link that is not there succeeds.
