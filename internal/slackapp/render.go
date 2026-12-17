@@ -55,7 +55,7 @@ func renderLine(line chat.Line) string {
 }
 
 // Slack's limits, in characters: on a container's title and subtitle, which
-// Pull Cue applies to a rich text title too, on a section's text and a
+// PullCue applies to a rich text title too, on a section's text and a
 // context block's texts, on the number of texts in a context block, and on a
 // button's label.
 const (

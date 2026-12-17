@@ -228,7 +228,7 @@ func (db *DB) AddRule(ctx context.Context, r Rule) (Rule, error) {
 		v, err := db.s.Create(ctx, rec)
 		if errors.Is(err, store.ErrExists) {
 			// The counter is behind a rule stored without it, such as by a
-			// Pull Cue too old to keep it: take another number.
+			// PullCue too old to keep it: take another number.
 			continue
 		}
 		if err != nil {

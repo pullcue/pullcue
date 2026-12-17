@@ -1,14 +1,14 @@
 # Upgrades and later changes
 
-Pull Cue reads its configuration when it starts, so nearly every change here ends with a restart. Restarts are safe.
+PullCue reads its configuration when it starts, so nearly every change here ends with a restart. Restarts are safe.
 
 ## Stopping and restarting
 
-Pull Cue does not have to run without a break.
+PullCue does not have to run without a break.
 
-- **It catches up when it starts.** GitHub keeps a record of the webhooks it sent. Pull Cue asks for the ones it missed and then sends the notifications that are still due.
+- **It catches up when it starts.** GitHub keeps a record of the webhooks it sent. PullCue asks for the ones it missed and then sends the notifications that are still due.
 - **Nothing is sent twice.** A notification already sent before the stop is not sent again.
-- **The limit is 3 days.** That is how long GitHub keeps its record. A Pull Cue stopped for longer loses the older events.
+- **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer loses the older events.
 
 ## Upgrading
 
@@ -27,14 +27,14 @@ After an upgrade, look at the [status page](verify.md#2-open-the-status-page). I
 
 ## New permissions after an upgrade
 
-A release may need a permission the apps did not have before. The release notes say so. Until the permission is granted, Pull Cue keeps working with the old set, and the status page names what is missing.
+A release may need a permission the apps did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
 
 - **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For an app [registered by hand](github-app-manual.md), an owner first adds the permission to the app's registration.
 - **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & Permissions** page and installs the app again. If Slack shows a different bot token afterwards, store the new one.
 
 ## Rotating credentials
 
-Each rotation follows the same pattern: make the new value, store it as you stored the original, restart Pull Cue, then remove the old value.
+Each rotation follows the same pattern: make the new value, store it as you stored the original, restart PullCue, then remove the old value.
 
 | Credential | Where to make a new one | Variable |
 |---|---|---|
@@ -46,18 +46,18 @@ Each rotation follows the same pattern: make the new value, store it as you stor
 
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one.
 - **Encode a new private key** before storing it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
-- **The webhook secret has a short gap.** Between changing it in GitHub and restarting Pull Cue with the same value, Pull Cue refuses webhooks. It asks GitHub for them again afterwards.
-- **Revoking the bot token stops Pull Cue** until the new one is stored. Do it at a quiet time.
+- **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
+- **Revoking the bot token stops PullCue** until the new one is stored. Do it at a quiet time.
 
 How to store a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md).
 
 ## Changing the address
 
-The GitHub App is registered with Pull Cue's address. To move Pull Cue to a new one:
+The GitHub App is registered with PullCue's address. To move PullCue to a new one:
 
 1. Set `PULLCUE_BASE_URL`, or `baseURL` in the chart, to the new address.
 2. In the GitHub App's settings, change the webhook address to the new address followed by `/github/webhook`, and the callback address to the new address followed by `/github/callback`.
-3. Restart Pull Cue.
+3. Restart PullCue.
 
 The Slack App needs no change.
 
@@ -71,16 +71,16 @@ None of these needs a restart.
 
 ## Backing up
 
-Pull Cue's data is account links, each person's notification settings, channel rules and a record of notifications sent. It holds no credentials.
+PullCue's data is account links, each person's notification settings, channel rules and a record of notifications sent. It holds no credentials.
 
-- **The built-in file** is `pullcue.db`. Stop Pull Cue, copy the file, and start it again. On Kubernetes, snapshot the volume.
+- **The built-in file** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
 - **Firestore** is backed up with Google Cloud's own tools.
 
-If the data is lost, Pull Cue still starts. People link their accounts again and channel rules are added again.
+If the data is lost, PullCue still starts. People link their accounts again and channel rules are added again.
 
 ## Uninstalling
 
-1. **Remove Pull Cue.**
+1. **Remove PullCue.**
    - Kubernetes: `helm uninstall pullcue --namespace pullcue`, then `kubectl delete namespace pullcue`. This deletes the data volume and the Secrets.
    - Container: `docker rm -f pullcue`, then `docker volume rm pullcue-data`.
    - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`.

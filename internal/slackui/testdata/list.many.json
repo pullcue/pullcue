@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
+        "text": "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
         "emoji": false
       },
       "block_id": "notice"

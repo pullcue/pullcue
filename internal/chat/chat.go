@@ -11,7 +11,7 @@ import (
 )
 
 // User names a person on the chat platform. Both values are the platform's
-// own. The rest of Pull Cue only stores and compares them.
+// own. The rest of PullCue only stores and compares them.
 type User struct {
 	// Tenant is the platform's unit that a user ID is unique within.
 	Tenant string `json:"tenant"`
@@ -25,7 +25,7 @@ type Channel struct {
 }
 
 // MessageRef is whatever the platform needs to find a sent message again.
-// Only the platform reads it. Pull Cue stores it and hands it back to reply
+// Only the platform reads it. PullCue stores it and hands it back to reply
 // to, edit or react to the message.
 type MessageRef string
 
@@ -186,7 +186,7 @@ func MentionUser(u User) Span { return Span{Kind: SpanUser, User: u} }
 func MentionChannel(c Channel) Span { return Span{Kind: SpanChannel, Channel: c} }
 
 // SettingsLink is a link to the user's own settings page in the chat app,
-// where they manage what Pull Cue sends them, showing text.
+// where they manage what PullCue sends them, showing text.
 func SettingsLink(text string) Span { return Span{Kind: SpanSettings, Text: text} }
 
 // NewMessage returns a message with the given lines.

@@ -11,7 +11,7 @@ const (
 	CallbackPath = "/github/callback"
 )
 
-// Spec is what this release of Pull Cue expects of its GitHub App: the
+// Spec is what this release of PullCue expects of its GitHub App: the
 // permissions, the webhook events and the URL paths.
 type Spec struct {
 	// Permissions maps each permission to the lowest level that will do.

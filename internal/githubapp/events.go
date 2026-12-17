@@ -171,7 +171,7 @@ func (r wireRepo) ref() RepoRef {
 
 func (a wireAccount) ref() UserRef { return UserRef(a) }
 
-// ParseEvent decodes a webhook's body by its event name. An event Pull Cue
+// ParseEvent decodes a webhook's body by its event name. An event PullCue
 // does not handle gives a nil Event and no error. A body that does not decode
 // is an error.
 func ParseEvent(name string, body []byte) (Event, error) {

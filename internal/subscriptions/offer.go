@@ -89,16 +89,16 @@ func OfferRefused(name string, repo records.RepositoryID, refusal *Refusal, gith
 func offerRefusal(r *Refusal) chat.Line {
 	switch r.Reason {
 	case ReasonLimit:
-		return chat.Line{chat.Text(fmt.Sprintf("However, you have %d subscriptions, the most Pull Cue allows. "+
+		return chat.Line{chat.Text(fmt.Sprintf("However, you have %d subscriptions, the most PullCue allows. "+
 			"You will need to remove one in ", Limit)), chat.SettingsLink("App Home"),
 			chat.Text(" before you can subscribe to this one.")}
 	case ReasonNotLinked:
 		return chat.Line{chat.Text("However, you will need to link your GitHub account first, " +
-			"so that Pull Cue can check that you can read this repository.")}
+			"so that PullCue can check that you can read this repository.")}
 	case ReasonTooSlow:
 		return chat.Line{chat.Text("However, checking this repository took too long. Press Subscribe to try again.")}
 	default:
-		return chat.Line{chat.Text("However, Pull Cue can't find this repository, or your GitHub account can't read it.")}
+		return chat.Line{chat.Text("However, PullCue can't find this repository, or your GitHub account can't read it.")}
 	}
 }
 

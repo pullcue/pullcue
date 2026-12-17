@@ -76,7 +76,7 @@ func (u *UI) Command(ctx context.Context, c slackapp.Command) chat.Message {
 // help lists the command's four words.
 func (u *UI) help() chat.Message {
 	return chat.NewMessage(
-		chat.Line{chat.Text("Pull Cue tells you in Slack when a pull request needs your attention. Commands:")},
+		chat.Line{chat.Text("PullCue tells you in Slack when a pull request needs your attention. Commands:")},
 		chat.Line{chat.Text(u.command + " connect: link your GitHub account")},
 		chat.Line{chat.Text(u.command + " disconnect: remove your links to GitHub")},
 		chat.Line{chat.Text(u.command + " list: show the rules that post to this channel")},
@@ -100,7 +100,7 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 	expiry := fmt.Sprintf("It works once and expires in %d minutes.", int(linking.Expiry.Minutes()))
 	if len(links) == 0 {
 		return chat.NewMessage(
-			chat.Line{chat.Text("To link your GitHub account to Pull Cue, open this link and authorize on GitHub: "),
+			chat.Line{chat.Text("To link your GitHub account to PullCue, open this link and authorize on GitHub: "),
 				chat.Link(link, "Connect GitHub")},
 			chat.Line{chat.Text(expiry)},
 		)

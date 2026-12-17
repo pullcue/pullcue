@@ -188,8 +188,8 @@ func user(enterpriseID, teamID, userID string) (chat.User, error) {
 }
 
 // decode turns a request from the socket into a Command, Action, Submission,
-// HomeOpened or UserChange. It returns nil and no error for a request Pull
-// Cue does not use.
+// HomeOpened or UserChange. It returns nil and no error for a request PullCue
+// does not use.
 func decode(req socketmode.Request) (any, error) {
 	switch req.Type {
 	case socketmode.RequestTypeSlashCommands:

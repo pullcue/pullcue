@@ -319,7 +319,7 @@ func TestWholeFlow(t *testing.T) {
 	if len(dms) != 1 || dms[0].User != alice {
 		t.Fatalf("DMs %v", dms)
 	}
-	if got := dms[0].Message.PlainText(); got != "Your GitHub account @octocat is now linked to Pull Cue." {
+	if got := dms[0].Message.PlainText(); got != "Your GitHub account @octocat is now linked to PullCue." {
 		t.Errorf("DM %q", got)
 	}
 	if n := h.oauth.tokenUses("code-octocat"); n != 1 {
@@ -652,7 +652,7 @@ func TestAccountTakenBySecondUser(t *testing.T) {
 			t.Errorf("a DM to alice names bob: %q", text)
 		}
 	}
-	if got := h.dmsTo(bob); !slices.Equal(got, []string{"Your GitHub account @octocat is now linked to Pull Cue."}) {
+	if got := h.dmsTo(bob); !slices.Equal(got, []string{"Your GitHub account @octocat is now linked to PullCue."}) {
 		t.Errorf("bob's DMs %q", got)
 	}
 }

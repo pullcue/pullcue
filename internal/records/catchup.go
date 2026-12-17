@@ -46,7 +46,7 @@ type retry struct {
 	FirstAsked time.Time `json:"first_asked"`
 }
 
-// FirstRetry records that Pull Cue asked GitHub, at the time at, to redeliver
+// FirstRetry records that PullCue asked GitHub, at the time at, to redeliver
 // the delivery with the GUID, unless it has asked before. It returns the time
 // of the first ask, which is at if this is the first. The record may be
 // removed after expires.

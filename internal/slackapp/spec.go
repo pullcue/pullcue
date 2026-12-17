@@ -2,7 +2,7 @@ package slackapp
 
 import "encoding/json"
 
-// Spec is what this release of Pull Cue expects of its Slack App: its
+// Spec is what this release of PullCue expects of its Slack App: its
 // names, the bot's scopes and events, the slash command, and the settings
 // that turn on interactivity, Socket Mode and the App Home tabs.
 type Spec struct {
@@ -26,8 +26,8 @@ type Spec struct {
 	// websocket, so Slack needs no request URL.
 	SocketMode bool
 	// HomeTab and MessagesTab turn on the App Home's two tabs. The Messages
-	// tab holds Pull Cue's DMs. With MessagesTabReadOnly nobody can write in
-	// it, since Pull Cue reads no message sent to it.
+	// tab holds PullCue's DMs. With MessagesTabReadOnly nobody can write in
+	// it, since PullCue reads no message sent to it.
 	HomeTab             bool
 	MessagesTab         bool
 	MessagesTabReadOnly bool
@@ -38,7 +38,7 @@ func CurrentSpec() Spec {
 	return Spec{
 		Name:                "PullCue",
 		Description:         "Tells you in Slack when a pull request needs your attention.",
-		BotName:             "Pull Cue",
+		BotName:             "PullCue",
 		Scopes:              append([]string{"commands", "chat:write", "reactions:write", "users:read"}, membershipScopes...),
 		BotEvents:           []string{"app_home_opened", "user_change"},
 		Command:             "/pullcue",
@@ -52,7 +52,7 @@ func CurrentSpec() Spec {
 	}
 }
 
-// The parts of a Slack App manifest that Pull Cue sets, in Slack's JSON
+// The parts of a Slack App manifest that PullCue sets, in Slack's JSON
 // format.
 type manifest struct {
 	DisplayInformation struct {

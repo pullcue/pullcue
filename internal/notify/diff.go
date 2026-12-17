@@ -9,13 +9,13 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// Change is one thing that changed on a pull request since Pull Cue last
+// Change is one thing that changed on a pull request since PullCue last
 // recorded it.
 type Change string
 
 // The changes Diff reports, in the order it reports them.
 const (
-	// FirstSeen is a pull request Pull Cue had no record of.
+	// FirstSeen is a pull request PullCue had no record of.
 	FirstSeen Change = "first_seen"
 	// ReadyForReview is a draft marked ready for review.
 	ReadyForReview Change = "ready_for_review"
@@ -25,7 +25,7 @@ const (
 	TeamRequested Change = "team_requested"
 	// LabelsChanged is a label added or removed.
 	LabelsChanged Change = "labels_changed"
-	// NewHead is a head commit Pull Cue has not recorded: on a first sight,
+	// NewHead is a head commit PullCue has not recorded: on a first sight,
 	// or after a push.
 	NewHead Change = "new_head"
 	// Approved is an open pull request that now has every review it needs.
@@ -89,7 +89,7 @@ func ReviewsComplete(pr githubapp.PullRequest) bool {
 	return approved
 }
 
-// Diff compares Pull Cue's record of a pull request with its current state,
+// Diff compares PullCue's record of a pull request with its current state,
 // just read from GitHub. It returns the new record and what changed.
 //
 // old is nil when there is no record. The pull request is then compared with

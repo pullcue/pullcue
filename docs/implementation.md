@@ -1,29 +1,29 @@
-# Pull Cue implementation: how it works inside
+# PullCue implementation: how it works inside
 
-Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the status page, the option that restricts Pull Cue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the status page, the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
-This document describes how Pull Cue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What Pull Cue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
+This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
 Names, keys and layouts here are not final.
 
 ## Overview
 
-Pull Cue reacts to GitHub webhooks. It also reads GitHub's log of those webhooks, so that one it missed is sent again.
+PullCue reacts to GitHub webhooks. It also reads GitHub's log of those webhooks, so that one it missed is sent again.
 
-1. A GitHub webhook arrives. Pull Cue verifies its signature with the webhook secret.
-2. The webhook says which pull request changed. Pull Cue reads that PR's current state from the GitHub API.
+1. A GitHub webhook arrives. PullCue verifies its signature with the webhook secret.
+2. The webhook says which pull request changed. PullCue reads that PR's current state from the GitHub API.
 3. It compares that state with its own record of the PR to work out what changed, and from that which personal notifications and channel rules apply.
-4. For each notification, it claims a key in the store. If the key was already there, the notification has been sent and Pull Cue skips it.
+4. For each notification, it claims a key in the store. If the key was already there, the notification has been sent and PullCue skips it.
 5. It calls Slack.
 6. It saves its record of the PR, and answers GitHub with success.
 
-If any step fails, Pull Cue answers GitHub with an error. GitHub records the delivery as failed, and Pull Cue later asks for it again. Webhooks sent while Pull Cue was stopped are recovered the same way. See [Catching up](#catching-up).
+If any step fails, PullCue answers GitHub with an error. GitHub records the delivery as failed, and PullCue later asks for it again. Webhooks sent while PullCue was stopped are recovered the same way. See [Catching up](#catching-up).
 
 Slack events and commands arrive on the Socket Mode websocket and are handled the same way: verify, read or change the store, reply.
 
 ## HTTP paths
 
-Pull Cue serves these paths on its base URL. Who must be able to reach each one is in [design.md](design.md#connectivity).
+PullCue serves these paths on its base URL. Who must be able to reach each one is in [design.md](design.md#connectivity).
 
 | Path | Method | Used for | Reached by |
 |---|---|---|---|
@@ -41,15 +41,15 @@ Pull Cue serves these paths on its base URL. Who must be able to reach each one 
 
 ### Authentication
 
-Pull Cue signs a short-lived token with the app's private key and exchanges it for an installation token, which lasts one hour. It keeps one installation token per installation in memory and requests a new one when a call finds less than 5 minutes left on the old one. Callers that need the same installation's token at once wait for one request rather than each making their own.
+PullCue signs a short-lived token with the app's private key and exchanges it for an installation token, which lasts one hour. It keeps one installation token per installation in memory and requests a new one when a call finds less than 5 minutes left on the old one. Callers that need the same installation's token at once wait for one request rather than each making their own.
 
 ### Installations
 
-- Installations are a list, and Pull Cue keeps no copy of it. Every webhook carries an installation ID, and API tokens are minted per installation. When Pull Cue needs the whole list, or the installation that covers a repository, it asks GitHub.
+- Installations are a list, and PullCue keeps no copy of it. Every webhook carries an installation ID, and API tokens are minted per installation. When PullCue needs the whole list, or the installation that covers a repository, it asks GitHub.
 - Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, and drawing the status page. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
-- The `installation` and `installation_repositories` events tell Pull Cue when an installation or a repository has been removed, so that it can delete what it stored for them.
-- An optional setting restricts Pull Cue to named organizations. Webhooks from an installation on any other organization are ignored.
+- The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
+- An optional setting restricts PullCue to named organizations. Webhooks from an installation on any other organization are ignored.
 
 ### Webhook events
 
@@ -67,16 +67,16 @@ Pull Cue signs a short-lived token with the app's private key and exchanges it f
 
 A webhook can arrive late, twice or out of order. A redelivered one can be days old. Four rules make that harmless:
 
-- **A webhook is a prompt, not the truth.** A `pull_request` or `pull_request_review` webhook tells Pull Cue which PR to look at. Pull Cue then reads the PR's current state in one GraphQL query and works from that. A stale payload therefore cannot post a merged PR as new.
+- **A webhook is a prompt, not the truth.** A `pull_request` or `pull_request_review` webhook tells PullCue which PR to look at. PullCue then reads the PR's current state in one GraphQL query and works from that. A stale payload therefore cannot post a merged PR as new.
 - **Only facts that cannot go stale are taken from the payload.** These are: a team was requested as a reviewer, a check or status finished with a result on a commit, and a workflow run finished with a result.
-- **The answer says whether the webhook was handled.** Pull Cue answers with success only when it has finished. If the store, the GitHub API or Slack failed, it answers with an error, and the webhook is redelivered later. A failure that a retry cannot fix, such as a deleted channel, is logged and counts as handled.
-- **Handling happens in the request.** There is no queue. GitHub waits 10 seconds for an answer. If handling takes longer, Pull Cue finishes anyway, up to a limit of 2 minutes, GitHub records a failure, and the redelivery finds nothing left to do. When Pull Cue is stopped, it stops accepting requests and waits up to 30 seconds for those it is handling.
+- **The answer says whether the webhook was handled.** PullCue answers with success only when it has finished. If the store, the GitHub API or Slack failed, it answers with an error, and the webhook is redelivered later. A failure that a retry cannot fix, such as a deleted channel, is logged and counts as handled.
+- **Handling happens in the request.** There is no queue. GitHub waits 10 seconds for an answer. If handling takes longer, PullCue finishes anyway, up to a limit of 2 minutes, GitHub records a failure, and the redelivery finds nothing left to do. When PullCue is stopped, it stops accepting requests and waits up to 30 seconds for those it is handling.
 
-The webhook path accepts only a POST of `application/json` up to 25 MB, GitHub's limit for a payload. A request whose `X-Hub-Signature-256` is missing or is not the HMAC-SHA256 of the body under the webhook secret is answered 401 with no detail. A verified webhook is answered 200 when it was handled, including an event Pull Cue does not use, and 500 when handling failed. A verified webhook whose payload does not decode as its event is answered 400 and logged, since sending it again cannot fix it.
+The webhook path accepts only a POST of `application/json` up to 25 MB, GitHub's limit for a payload. A request whose `X-Hub-Signature-256` is missing or is not the HMAC-SHA256 of the body under the webhook secret is answered 401 with no detail. A verified webhook is answered 200 when it was handled, including an event PullCue does not use, and 500 when handling failed. A verified webhook whose payload does not decode as its event is answered 400 and logged, since sending it again cannot fix it.
 
 ### API calls
 
-Pull Cue calls the GitHub API in response to an event or a user's action. The one exception is the delivery log, which it reads on a timer.
+PullCue calls the GitHub API in response to an event or a user's action. The one exception is the delivery log, which it reads on a timer.
 
 | Call | When | Permission |
 |---|---|---|
@@ -110,13 +110,13 @@ An installation on a personal account differs in three ways:
 
 - GitHub does not apply organization permissions, so the team and membership calls are never made and the `organization` event never arrives.
 - The wrong-account warning uses the repository permission check instead of the membership check. It passes if the user can read any repository in the installation.
-- Nothing tells Pull Cue that a collaborator was removed, so that does not remove a link.
+- Nothing tells PullCue that a collaborator was removed, so that does not remove a link.
 
 ## The chat platform
 
-Slack is the only chat platform Pull Cue supports. The code that sends notifications does not call Slack directly, though. It asks a chat platform for a small set of operations, and the Slack code provides them. That keeps another platform possible later, as [design.md](design.md#other-chat-platforms) says. The packages involved are in [layout.md](layout.md#the-chat-platform).
+Slack is the only chat platform PullCue supports. The code that sends notifications does not call Slack directly, though. It asks a chat platform for a small set of operations, and the Slack code provides them. That keeps another platform possible later, as [design.md](design.md#other-chat-platforms) says. The packages involved are in [layout.md](layout.md#the-chat-platform).
 
-### What Pull Cue asks of it
+### What PullCue asks of it
 
 | Operation | Used for |
 |---|---|
@@ -132,8 +132,8 @@ How Slack does each of these is in [Methods and events](#methods-and-events).
 
 ### What the platform owns
 
-- **Users, channels and message references are the platform's values.** A user is a tenant ID and a user ID. A channel is an ID. A message reference is whatever the platform needs to find a message again. Pull Cue stores and compares them and never looks inside.
-- **Messages carry no markup.** Pull Cue builds a message as lines of text, links and mentions. The platform turns it into its own format.
+- **Users, channels and message references are the platform's values.** A user is a tenant ID and a user ID. A channel is an ID. A message reference is whatever the platform needs to find a message again. PullCue stores and compares them and never looks inside.
+- **Messages carry no markup.** PullCue builds a message as lines of text, links and mentions. The platform turns it into its own format.
 - **Buttons.** A message can carry buttons, each with an ID, a label and a value, and one may be the primary one. The platform reports a press with the user, the button and the message it is in. Editing a message without buttons removes them.
 - **The platform says whether a failure can be retried.** A deleted channel cannot. An outage can. [Handling a webhook](#handling-a-webhook) depends on the difference.
 
@@ -155,12 +155,12 @@ Neither of these needs anything new.
 
 ### Connection
 
-Pull Cue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, button presses, submitted forms and App Home events all arrive on it. Pull Cue's answer to each goes back on the same connection, in its acknowledgement.
+PullCue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, button presses, submitted forms and App Home events all arrive on it. PullCue's answer to each goes back on the same connection, in its acknowledgement.
 
-- **What is acknowledged when.** A slash command and a submitted form are acknowledged with Pull Cue's answer, so the answer has to be ready within Slack's 3 seconds: an ephemeral reply or nothing for a command, and for a form nothing, the fields at fault, or a view to replace it. Everything else, a button press, `app_home_opened` and `user_change`, is acknowledged as soon as it arrives and handled afterwards.
+- **What is acknowledged when.** A slash command and a submitted form are acknowledged with PullCue's answer, so the answer has to be ready within Slack's 3 seconds: an ephemeral reply or nothing for a command, and for a form nothing, the fields at fault, or a view to replace it. Everything else, a button press, `app_home_opened` and `user_change`, is acknowledged as soon as it arrives and handled afterwards.
 - **Each request is handled on its own**, so a slow one does not hold up the next.
 - **A request that cannot be read** is acknowledged with nothing and logged, so that Slack does not send it again. Its content is not logged, because it can hold a trigger or a response URL.
-- **If Slack cannot be reached**, Pull Cue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token, Pull Cue exits with an error.
+- **If Slack cannot be reached**, PullCue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token, PullCue exits with an error.
 
 ### Slash commands
 
@@ -174,7 +174,7 @@ There is one slash command, `/pullcue`. The first word of its text chooses the a
 | `add` | Opens the form for a new rule in the channel |
 | Anything else | A short help message |
 
-- The command's payload names the user and the channel it was run in. It also carries a trigger, which is what lets Pull Cue open a form.
+- The command's payload names the user and the channel it was run in. It also carries a trigger, which is what lets PullCue open a form.
 - No action takes arguments, so nothing a user types in a command has to be parsed.
 - The command works in any channel, whether or not the bot is a member. `list` and `add` ask whether it is, as [Rule forms](#rule-forms) describes.
 - Replies are ephemeral: only the user who ran the command sees them.
@@ -187,28 +187,28 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 | View | Opened by | Holds |
 |---|---|---|
 | The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. The organization, repositories and team link to their pages on GitHub, or on the GitHub Enterprise Server that `PULLCUE_GITHUB_HOST` names. An Add button |
-| The form | `/pullcue add`, or Add or Edit in the list | A select of the organizations Pull Cue is installed on. A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
+| The form | `/pullcue add`, or Add or Edit in the list | A select of the organizations PullCue is installed on. A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
 | The delete view | Delete in the list | The rule, as the list shows it, and a Delete button that confirms |
 
-- **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. Pull Cue therefore opens the view at once. Before it, it reads the store and, for `/pullcue list` and `/pullcue add`, asks Slack whether the bot is in the channel, which is one call given at most a second. Before the form opens, it also lists the app's installations, given at most a second, for the organization select.
-- **From the list, the form and the delete view go on top.** Pull Cue pushes them onto the list. Slack allows three views in a stack, and Pull Cue uses two.
-- **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. Pull Cue puts the channel there. The form and the delete view also have the list view's ID, and for an edit or a delete the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
-- **Saving happens in the answer to the submission.** Slack waits 3 seconds for it. In that time Pull Cue checks the rule and saves it, as [Channel rules](#channel-rules) describes. If the rule is refused, the answer names the fields at fault, and Slack shows each message beside its field.
+- **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. PullCue therefore opens the view at once. Before it, it reads the store and, for `/pullcue list` and `/pullcue add`, asks Slack whether the bot is in the channel, which is one call given at most a second. Before the form opens, it also lists the app's installations, given at most a second, for the organization select.
+- **From the list, the form and the delete view go on top.** PullCue pushes them onto the list. Slack allows three views in a stack, and PullCue uses two.
+- **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. PullCue puts the channel there. The form and the delete view also have the list view's ID, and for an edit or a delete the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
+- **Saving happens in the answer to the submission.** Slack waits 3 seconds for it. In that time PullCue checks the rule and saves it, as [Channel rules](#channel-rules) describes. If the rule is refused, the answer names the fields at fault, and Slack shows each message beside its field.
 - **An edit is saved with the version that was read.** If the rule has been changed or deleted since the form was opened, the Put reports a conflict, and the form tells the user to open it again.
 - **A refusal about the rule as a whole**, such as a rule changed since it was read or a channel the bot cannot post in, is shown beside the repositories field, before any message of that field's own.
-- **After a save, the user sees the list.** A form that was pushed closes, and Pull Cue redraws the list beneath it. It calls `views.update` on the list first and answers the submission after, so the form closes onto a list that is already current. If that call fails, or has not finished 2.8 seconds after the submission arrived, the answer replaces the form with the list instead, so the user sees the rule saved and does not save it again. A form opened by `/pullcue add` has no list beneath it, so the answer to the submission replaces the form with the list.
-- **Delete asks to confirm in a view of its own.** An overflow menu cannot confirm one option and not the other, so Delete pushes a view that shows the rule. Its submission is the confirmation: Pull Cue checks the user's access, deletes the rule and redraws the list beneath, as after a save, and the view closes onto it. If the delete is refused, the list says why at the top. Delete in the menu holds the version of the rule the list showed, so a rule changed since then is not deleted: the menu redraws the list saying so instead of asking, and the delete view, which holds the same version, does the same.
+- **After a save, the user sees the list.** A form that was pushed closes, and PullCue redraws the list beneath it. It calls `views.update` on the list first and answers the submission after, so the form closes onto a list that is already current. If that call fails, or has not finished 2.8 seconds after the submission arrived, the answer replaces the form with the list instead, so the user sees the rule saved and does not save it again. A form opened by `/pullcue add` has no list beneath it, so the answer to the submission replaces the form with the list.
+- **Delete asks to confirm in a view of its own.** An overflow menu cannot confirm one option and not the other, so Delete pushes a view that shows the rule. Its submission is the confirmation: PullCue checks the user's access, deletes the rule and redraws the list beneath, as after a save, and the view closes onto it. If the delete is refused, the list says why at the top. Delete in the menu holds the version of the rule the list showed, so a rule changed since then is not deleted: the menu redraws the list saying so instead of asking, and the delete view, which holds the same version, does the same.
 - **A rule that has gone.** Edit or Delete on a rule that has been deleted since the list was drawn redraws the list, saying so.
 - **Access is checked on Add, Edit and Delete, not on listing.**
 - **A user with no link** can open the list. `/pullcue add` answers that they must run `/pullcue connect` first, and Add, Edit and Delete in the list push a view that says the same. A form or delete view submitted after the link was removed says it where it shows any other refusal.
 - **Direct messages.** In a direct message or a group direct message, `list` and `add` open nothing and answer that the command must be run in a channel.
-- **A channel the bot is not in.** Pull Cue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, in three places:
+- **A channel the bot is not in.** PullCue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, in three places:
   - `/pullcue list`, before reading the rules. In a channel the bot is not in, the answer is an ephemeral reply that says so and how to invite it, and no list opens.
   - `/pullcue add`, after reading the user's links. The same reply, and no form opens.
   - Saving a rule. The service asks at the same time as it checks the repositories on GitHub, and a channel the bot is not in refuses the rule as a whole. This covers a list or form opened before the bot was removed, and any other caller of the service.
 
   Nothing else asks: Add, Edit and Delete in an open list push their views, the list is redrawn, and a delete goes ahead, all without asking.
-- **The organization select.** Its options are the accounts of the app's installations, organizations and personal accounts, sorted by name. It is a static select, so it holds at most 100: past that, it lists the first 100 and its hint says so. The organization of the rule being edited is always listed, first if it would otherwise be left out, as when Pull Cue has been removed from it. With one installation, the select starts on it. With none, no form opens: `/pullcue add` answers that Pull Cue is installed nowhere, and Add in the list pushes a view that says so. If GitHub cannot list the installations, `/pullcue add` answers that something went wrong, and Add or Edit in the list does nothing; the failure is logged.
+- **The organization select.** Its options are the accounts of the app's installations, organizations and personal accounts, sorted by name. It is a static select, so it holds at most 100: past that, it lists the first 100 and its hint says so. The organization of the rule being edited is always listed, first if it would otherwise be left out, as when PullCue has been removed from it. With one installation, the select starts on it. With none, no form opens: `/pullcue add` answers that PullCue is installed nowhere, and Add in the list pushes a view that says so. If GitHub cannot list the installations, `/pullcue add` answers that something went wrong, and Add or Edit in the list does nothing; the failure is logged.
 - **Names in the organization.** The form's repositories and team are names in the chosen organization, which the service puts in front of them. A name written `org/name` is accepted when `org` is the chosen one, and refused otherwise. Edit fills the form from the stored full names, writing them without the rule's organization, which is its first repository's owner.
 - **The list's length.** Each rule takes three blocks of the 100 a view may hold, a divider and two sections, so the list shows the first 30 rules and says how many there are. Each field is cut at Slack's 2,000 characters, and the names in it are escaped, since users wrote them.
 - **The manifest turns on interactivity.** Under Socket Mode that needs no request URL, and the view methods need no extra scope.
@@ -217,16 +217,16 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 
 What a user does there, with the subscription form and the offer's buttons, is in [features.md](features.md#subscribing).
 
-- **It is drawn when it is opened.** On `app_home_opened` for the Home tab, Pull Cue reads the user's links and lists their subscription records with one List, then publishes the tab with `views.publish`. Opening the Messages tab needs nothing.
-- **A user with no link** sees what Pull Cue does and a "Connect GitHub" button. The button is a link that already holds a fresh signed state, as `/pullcue connect` would give, so each opening of the tab makes a new one. Pressing it opens the link in the browser. Slack still reports the press, and Pull Cue acknowledges it and does nothing more.
-- **A linked user** sees their GitHub accounts and a Disconnect button behind Slack's confirmation dialog. Below them is a `layout` block whose visible label is "Subscribed repositories", holding a line about the list, or with no subscriptions a line that says no DMs are sent until they subscribe, and that Pull Cue offers a subscription the first time it sees one of their PRs. Then each repository in the `subscribed` state, sorted by name without regard to case, is a `layout` block of its own with an outer border: a first row of two sections, the name linked to GitHub, narrow, beside the settings, wide, and a second row with an `actions` block of Edit and Unsubscribe, aligned to the end. Last is a "Subscribe to a repository" button. Records in the `offered` and `declined` states are not shown.
+- **It is drawn when it is opened.** On `app_home_opened` for the Home tab, PullCue reads the user's links and lists their subscription records with one List, then publishes the tab with `views.publish`. Opening the Messages tab needs nothing.
+- **A user with no link** sees what PullCue does and a "Connect GitHub" button. The button is a link that already holds a fresh signed state, as `/pullcue connect` would give, so each opening of the tab makes a new one. Pressing it opens the link in the browser. Slack still reports the press, and PullCue acknowledges it and does nothing more.
+- **A linked user** sees their GitHub accounts and a Disconnect button behind Slack's confirmation dialog. Below them is a `layout` block whose visible label is "Subscribed repositories", holding a line about the list, or with no subscriptions a line that says no DMs are sent until they subscribe, and that PullCue offers a subscription the first time it sees one of their PRs. Then each repository in the `subscribed` state, sorted by name without regard to case, is a `layout` block of its own with an outer border: a first row of two sections, the name linked to GitHub, narrow, beside the settings, wide, and a second row with an `actions` block of Edit and Unsubscribe, aligned to the end. Last is a "Subscribe to a repository" button. Records in the `offered` and `declined` states are not shown.
 - **The tab's size.** A view holds at most 100 blocks. Slack's documentation says that the blocks inside a layout count toward that, but Slack counts only the blocks at the top: publishing a tab of 100 layouts of 15 blocks each is accepted, and one of 101 blocks is refused. So each repository takes one block, and 50 subscriptions fit beside the rest of the tab, which takes five. A live test checks both, so a change on Slack's side shows there.
-- **A repository that has gone.** While drawing the tab, Pull Cue asks GitHub for the installation that covers each subscribed repository, by its ID, with `GET /repositories/{id}/installation`, all at the same time and for at most 2 seconds together. A 404 shows the repository as not available, with a line that says so in place of its settings and only the Unsubscribe button, since saving its form would be refused. An error, or no answer within the 2 seconds, shows it as usual, so that the tab never says something that is not known, and the failure is logged as a warning. This is one call per subscription, made as the app, with no installation token. Listing each installation's repositories instead would take one call per 100 repositories of every installation, which is more for any but the smallest organizations.
+- **A repository that has gone.** While drawing the tab, PullCue asks GitHub for the installation that covers each subscribed repository, by its ID, with `GET /repositories/{id}/installation`, all at the same time and for at most 2 seconds together. A 404 shows the repository as not available, with a line that says so in place of its settings and only the Unsubscribe button, since saving its form would be refused. An error, or no answer within the 2 seconds, shows it as usual, so that the tab never says something that is not known, and the failure is logged as a warning. This is one call per subscription, made as the app, with no installation token. Listing each installation's repositories instead would take one call per 100 repositories of every installation, which is more for any but the smallest organizations.
 - **The buttons carry the repository.** Each button's value is the repository ID, so nothing is kept in memory between drawing the tab and a press. Edit or Unsubscribe on a repository that is no longer subscribed, from a tab drawn before the change, publishes the tab again instead.
 - **Disconnect** removes the links as `/pullcue disconnect` does, and publishes the tab again, now offering to connect.
-- **Unsubscribe asks to confirm in Slack's confirmation dialog**, on the button, which names the repository. Slack sends the press only once the user confirms, so Pull Cue then sets the record to `declined`, so the repository is not offered again, and publishes the tab again. Nothing is checked first, so a repository that has gone can still be unsubscribed from.
+- **Unsubscribe asks to confirm in Slack's confirmation dialog**, on the button, which names the repository. Slack sends the press only once the user confirms, so PullCue then sets the record to `declined`, so the repository is not offered again, and publishes the tab again. Nothing is checked first, so a repository that has gone can still be unsubscribed from.
 - **A press of an element the tab no longer has**, such as the menu each repository had on a tab drawn by an earlier release, is acknowledged and does nothing. Opening the tab draws it afresh.
-- **Changes are written with a version.** Pull Cue reads the record and writes it with the version it read, and on a conflict reads it again and applies the change again, up to five tries in all. Whatever the state was, the last decision wins.
+- **Changes are written with a version.** PullCue reads the record and writes it with the version it read, and on a conflict reads it again and applies the change again, up to five tries in all. Whatever the state was, the last decision wins.
 - **The tab is not redrawn for changes made elsewhere**, such as a link confirmed in the browser or an offer answered in a DM. It is current the next time the user opens it.
 - **Nothing in it is logged** but the element's action ID. The view is never logged, since it can hold a signed link.
 
@@ -234,9 +234,9 @@ The subscription form:
 
 - **It is a modal** opened with `views.open`, with the trigger of the press that asked for it: Edit or "Subscribe to a repository". It holds a text input for the repository when it is new, which becomes plain text once the subscription exists, a checkbox for each event, a text input for each label field, the choice of checks and a multi-line input of checks to ignore while the checks box is ticked, and a multi-line input of workflows to ignore while the workflow box is.
 - **Its private metadata** holds the repository ID when it edits a subscription, and whether it is the form that replaced a new one for a repository already subscribed, so that a redraw keeps the line that says so. Nothing is held in memory.
-- **The boxes redraw the form.** A modal cannot hide a field by itself. The input block of the checkboxes has `dispatch_action` set, so ticking or clearing a box sends a `block_actions` payload, which an element in an input block otherwise does not. It is acknowledged at once, like any block action, and logged in the same one line. The payload carries the view's ID, its private metadata and its state: the values of its inputs as they are now. Pull Cue then calls `views.update` with the form built again: the repository, title and buttons as before, the boxes as ticked, and only the fields that now belong. Slack keeps what was entered in an input that is still in the view when the new view has the same `block_id` and `action_id` for it, and every input's IDs are fixed, so nothing typed in a field that stays is lost. Each field still shown also starts from the value in the payload, in case Slack does not keep it. A field shown again starts from the stored subscription's value, read from the store, or the default for a new one. No `hash` is passed: a second tick made before the first redraw landed would carry the old hash and be refused, leaving the form out of step with its boxes. Without it, the last update wins.
-- **Hidden fields keep their values.** A submitted form does not hold the fields that were hidden. Before saving, Pull Cue reads the subscription the metadata names and gives each missing field its stored value, or for a typed repository the default, so clearing "Checks fail" and saving keeps the ignored checks and the choice of checks. The service is called as before, with every setting filled in, so its checks and its writing with a version are unchanged.
-- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule, and the checks are given 2.5 seconds of them. For a repository that is typed, Pull Cue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that is fixed, from Edit, is checked the same way by its ID. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message, "Pull Cue can't find <owner/repo>, or your GitHub account can't read it." Text that is not `owner/name`, not being linked, the limit and running out of time are refusals too. A refusal is shown beside the repository, or, when the repository is fixed and has no input, beside the first field, the events. Saving writes the repository's current name, so a renamed repository shows its new name.
+- **The boxes redraw the form.** A modal cannot hide a field by itself. The input block of the checkboxes has `dispatch_action` set, so ticking or clearing a box sends a `block_actions` payload, which an element in an input block otherwise does not. It is acknowledged at once, like any block action, and logged in the same one line. The payload carries the view's ID, its private metadata and its state: the values of its inputs as they are now. PullCue then calls `views.update` with the form built again: the repository, title and buttons as before, the boxes as ticked, and only the fields that now belong. Slack keeps what was entered in an input that is still in the view when the new view has the same `block_id` and `action_id` for it, and every input's IDs are fixed, so nothing typed in a field that stays is lost. Each field still shown also starts from the value in the payload, in case Slack does not keep it. A field shown again starts from the stored subscription's value, read from the store, or the default for a new one. No `hash` is passed: a second tick made before the first redraw landed would carry the old hash and be refused, leaving the form out of step with its boxes. Without it, the last update wins.
+- **Hidden fields keep their values.** A submitted form does not hold the fields that were hidden. Before saving, PullCue reads the subscription the metadata names and gives each missing field its stored value, or for a typed repository the default, so clearing "Checks fail" and saving keeps the ignored checks and the choice of checks. The service is called as before, with every setting filled in, so its checks and its writing with a version are unchanged.
+- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule, and the checks are given 2.5 seconds of them. For a repository that is typed, PullCue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that is fixed, from Edit, is checked the same way by its ID. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message, "PullCue can't find <owner/repo>, or your GitHub account can't read it." Text that is not `owner/name`, not being linked, the limit and running out of time are refusals too. A refusal is shown beside the repository, or, when the repository is fixed and has no input, beside the first field, the events. Saving writes the repository's current name, so a renamed repository shows its new name.
 - **A repository already subscribed** is not refused. The form is replaced by that subscription's form, with its settings and a line at the top that says so, and nothing is saved.
 - **Labels** are read as in the rule form, separated by commas. Ignored names are one per line. Both are trimmed, with blanks left out and repeats, compared without regard to case, kept once.
 - **The limit of 50.** Subscribing counts the user's other records in the `subscribed` state, from the same List the tab uses, and refuses when there are 50. Changing a subscription the user has is not subscribing, so it is never refused for the limit. There is no lock, so two subscriptions saved at the same moment can make 51. That is harmless.
@@ -244,10 +244,10 @@ The subscription form:
 
 The offer's buttons:
 
-- **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Ignore repository** sets it to `declined`, checking nothing. Either way Pull Cue then edits the offer with `chat.update` to show the result, as a card with no icon and no buttons: "Subscribed to <owner/repo>" or "Repository <owner/repo> ignored", with a line that links to the App Home tab, as [Sending messages](#sending-messages) describes. The App Home tab is not published again.
+- **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Ignore repository** sets it to `declined`, checking nothing. Either way PullCue then edits the offer with `chat.update` to show the result, as a card with no icon and no buttons: "Subscribed to <owner/repo>" or "Repository <owner/repo> ignored", with a line that links to the App Home tab, as [Sending messages](#sending-messages) describes. The App Home tab is not published again.
 - **A refused Subscribe**, at the limit or because the repository can no longer be read, edits the offer to show the refusal below its question, and keeps its icon and buttons, so that the user can press it again once they have dealt with it. The offer words each refusal for that place, starting "However", rather than using the form's message: the limit's links to the App Home tab, and every refusal about the repository but running out of time is one message. An empty line in the card's body puts space between the question and the refusal.
 - **A failure**, of GitHub, the store or Slack, is logged and changes nothing the user sees. The press can be made again.
-- **A press of a button offers no longer have**, Customize… on an offer sent by an earlier release, is acknowledged and does nothing, like any action Pull Cue does not know.
+- **A press of a button offers no longer have**, Customize… on an offer sent by an earlier release, is acknowledged and does nothing, like any action PullCue does not know.
 - **A press on an offer already answered**, on the App Home tab or with another button, is applied all the same. The last decision wins.
 
 ### Methods and events
@@ -287,32 +287,32 @@ The offer's buttons:
 - **Reactions.** `already_reacted` counts as success.
 - **Failures that cannot be retried** are the ones about the destination: `channel_not_found`, `not_in_channel`, `is_archived`, `is_inactive`, `ekm_access_denied`, `user_not_found`, `user_disabled`, `message_not_found`, `cant_update_message`, `edit_window_closed`, `cannot_dm_bot`, `cannot_reply_to_message`, `msg_too_long`, `too_many_reactions`, `too_many_emoji`, `not_reactable`, `thread_locked` and the `restricted_action` family. Every other failure can be retried, including a refused token, a missing scope, an unknown emoji name and a rate limit, because someone can fix those within the retry limit. `no_permission` is retried too, since Slack gives it both for a conversation the bot is not in and for a token that lacks access.
 - **Length.** `chat.postMessage` takes up to 40,000 characters of text, but `chat.update` only 4,000.
-- **Whether the bot can post in a channel** is `is_member` in the answer to `conversations.info`, which needs `channels:read` for a public channel and `groups:read` for a private one. `channel_not_found` means no: Slack hides a private channel from a bot that is not in it. Any other failure means Pull Cue cannot tell. `missing_scope`, which an app not reinstalled after an upgrade gives, becomes an error that names the two scopes to add.
-- **When Pull Cue cannot tell**, or Slack has not answered within a second, the error is logged as a warning with the channel's ID, and Pull Cue goes on as if the bot were in the channel, as it did before it asked: the list and the form open and a rule is saved. A user is never told the bot is missing when that is not known. A rule saved that way in a channel the bot is not in behaves like one whose channel removed the bot later.
+- **Whether the bot can post in a channel** is `is_member` in the answer to `conversations.info`, which needs `channels:read` for a public channel and `groups:read` for a private one. `channel_not_found` means no: Slack hides a private channel from a bot that is not in it. Any other failure means PullCue cannot tell. `missing_scope`, which an app not reinstalled after an upgrade gives, becomes an error that names the two scopes to add.
+- **When PullCue cannot tell**, or Slack has not answered within a second, the error is logged as a warning with the channel's ID, and PullCue goes on as if the bot were in the channel, as it did before it asked: the list and the form open and a rule is saved. A user is never told the bot is missing when that is not known. A rule saved that way in a channel the bot is not in behaves like one whose channel removed the bot later.
 - **A bot removed from a channel after a rule was saved** is found out when a post fails with `not_in_channel`, which cannot be retried. The post is dropped, as [Channel rules](#channel-rules) describes.
 
 ### Telling the install models apart
 
-At startup Pull Cue calls `auth.test`:
+At startup PullCue calls `auth.test`:
 
 - If the response has an `enterprise_id`, the workspace belongs to a Grid organization.
 - If `is_enterprise_install` is true, the install is org-level.
-- If Slack refuses the bot token, Pull Cue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway.
+- If Slack refuses the bot token, PullCue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway.
 
-Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and Pull Cue has no setting for it. An org-level token must name the organization, so for an org-level install Pull Cue passes the enterprise ID as `team_id`. If the call fails, Pull Cue logs a warning, starts anyway, and sends "App Home" as text instead of a link.
+Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and PullCue has no setting for it. An org-level token must name the organization, so for an org-level install PullCue passes the enterprise ID as `team_id`. If the call fails, PullCue logs a warning, starts anyway, and sends "App Home" as text instead of a link.
 
 ### Org-level installs
 
-- Workspaces are a list, in the same way as GitHub installations, and Pull Cue keeps no copy of it either. It reads the list with `auth.teams.list` when it needs it: at startup for validation, and when the status page is drawn.
-- Because nothing holds the list, an Org Admin's change to it needs nothing from Pull Cue. Pull Cue does not subscribe to the `team_access_granted` and `team_access_revoked` events.
+- Workspaces are a list, in the same way as GitHub installations, and PullCue keeps no copy of it either. It reads the list with `auth.teams.list` when it needs it: at startup for validation, and when the status page is drawn.
+- Because nothing holds the list, an Org Admin's change to it needs nothing from PullCue. PullCue does not subscribe to the `team_access_granted` and `team_access_revoked` events.
 - The bot token covers every workspace the app has been added to. The methods in the table above do not need to name a workspace.
-- Methods that enumerate, such as `users.list` and `conversations.list`, need a `team_id` argument with an org-level token. If Pull Cue comes to use one, it loops over the list from `auth.teams.list` and always passes `team_id`. A workspace token accepts the argument and ignores it, so there is one code path.
+- Methods that enumerate, such as `users.list` and `conversations.list`, need a `team_id` argument with an org-level token. If PullCue comes to use one, it loops over the list from `auth.teams.list` and always passes `team_id`. A workspace token accepts the argument and ignores it, so there is one code path.
 
 ### The Slack tenant
 
-Wherever Pull Cue stores a chat user, it stores a tenant ID beside the user ID. This is how the Slack code fills in the tenant. Nothing outside it knows the rule.
+Wherever PullCue stores a chat user, it stores a tenant ID beside the user ID. This is how the Slack code fills in the tenant. Nothing outside it knows the rule.
 
-- The tenant ID is the enterprise ID if the workspace belongs to a Grid organization, and the team ID otherwise. Pull Cue uses the enterprise ID whenever a payload carries one.
+- The tenant ID is the enterprise ID if the workspace belongs to a Grid organization, and the team ID otherwise. PullCue uses the enterprise ID whenever a payload carries one.
 - On Grid a user has one ID across the whole organization, which is why the tenant is the organization and not the workspace.
 - A message reference on Slack is the channel ID and the message's timestamp.
 - Slack sends the enterprise ID from any Grid workspace, including under a workspace install. Stored users therefore survive a later move from a workspace install to an org-level one.
@@ -324,11 +324,11 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 ### The flow
 
 1. `/pullcue connect` arrives from Slack, or the user opens the App Home tab. The signed payload gives the Slack user ID and the tenant ID.
-2. Pull Cue replies with an ephemeral link to GitHub's authorize URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by Pull Cue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
-3. GitHub redirects the user's browser to Pull Cue's callback with a code and the `state`.
-4. Pull Cue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
-5. Pull Cue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
-6. On confirmation Pull Cue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. If the link was taken from another chat user, that user gets a DM too. Once the state is claimed, these run to the end even if the browser goes away. A DM that fails is logged, and the link stands.
+2. PullCue replies with an ephemeral link to GitHub's authorize URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by PullCue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
+3. GitHub redirects the user's browser to PullCue's callback with a code and the `state`.
+4. PullCue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
+5. PullCue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
+6. On confirmation PullCue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. If the link was taken from another chat user, that user gets a DM too. Once the state is claimed, these run to the end even if the browser goes away. A DM that fails is logged, and the link stands.
 
 - **The DM to the previous holder** goes when the link record the write replaced named a different chat user: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." It does not name the new holder. The previous holder is read from the link record just before it is written, never from the pointers, which a failed write can leave behind. Nothing goes on a first link, when the same chat user links the same account again, or when a supplied link is written. Each state is claimed once, so one takeover sends one such DM.
 - **The wrong-account check** passes if the GitHub user is a member of any organization with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning. If GitHub cannot be asked, the link stands and no warning is sent.
@@ -342,7 +342,7 @@ The `state` and the confirmation form's value are signed in the same way.
 
 - **The signature is an HMAC-SHA256.** Its key is derived from the GitHub client secret with HKDF and a fixed label, so there is no extra variable to configure.
 - **A signed value is two base64url parts joined by a dot:** a JSON payload and the signature over the encoded payload. The payload holds the value's kind, its expiry to the second, and the value. The kind is either a state or a confirmation, and a value is refused as the other kind, so a state cannot be posted as a confirmation.
-- **Pull Cue keeps nothing between the steps.** There is no session. Each step carries what the next one needs, so any replica can serve any step.
+- **PullCue keeps nothing between the steps.** There is no session. Each step carries what the next one needs, so any replica can serve any step.
 - **A new client secret ends links in progress.** A user who was part-way through runs `/pullcue connect` again.
 
 ### The link record
@@ -363,7 +363,7 @@ link
 
 ### When links are removed
 
-| Trigger | How Pull Cue learns of it |
+| Trigger | How PullCue learns of it |
 |---|---|
 | `/pullcue disconnect`, or Disconnect on the App Home tab | The slash command, or the button's `block_actions` event |
 | The Slack user is deactivated | The `user_change` event. On Grid this means deactivated in the organization. Removal from one workspace does not count |
@@ -371,7 +371,7 @@ link
 
 ### Supplied links
 
-Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. Pull Cue writes them as links with source `admin`. A self-made link for the same GitHub account replaces a supplied one, and a supplied link never replaces a self-made one. How the list reaches Pull Cue is not decided.
+Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. PullCue writes them as links with source `admin`. A self-made link for the same GitHub account replaces a supplied one, and a supplied link never replaces a self-made one. How the list reaches PullCue is not decided.
 
 A user who proves a GitHub account by authorizing takes its link, whoever held it before. The previous chat user's pointer is deleted, and that user is told by DM, as [the flow](#the-flow) describes.
 
@@ -402,7 +402,7 @@ A backend implements five operations and nothing else:
 - A record is a JSON document. A key is a string built from IDs.
 - There are no queries, no joins and no transactions across records.
 - Get and List return a version with each record. The version is an opaque value that changes whenever the record is written.
-- Put takes an optional version. Given one, it writes only if the record still has that version, and otherwise reports a conflict. A record that has been deleted is a conflict too. This is how Pull Cue changes a record without losing a change made by another webhook or another replica.
+- Put takes an optional version. Given one, it writes only if the record still has that version, and otherwise reports a conflict. A record that has been deleted is a conflict too. This is how PullCue changes a record without losing a change made by another webhook or another replica.
 - Deleting a record that is not there succeeds.
 - Create and Put with a version are the only operations that must be atomic.
 - Put and Create take an optional expiry time. See [Removing old records](#removing-old-records).
@@ -410,9 +410,9 @@ A backend implements five operations and nothing else:
 
 ### Pointer records
 
-A lookup by anything other than the key uses a second record that Pull Cue writes itself. The link's pointer from the chat side is one example.
+A lookup by anything other than the key uses a second record that PullCue writes itself. The link's pointer from the chat side is one example.
 
-The two writes are not atomic. Pull Cue writes the pointer first and deletes it last, and ignores a pointer whose target is missing. A link pointer is also ignored when its link now belongs to another chat user, and when a link moves to another chat user, the old user's pointer is deleted after the link is written.
+The two writes are not atomic. PullCue writes the pointer first and deletes it last, and ignores a pointer whose target is missing. A link pointer is also ignored when its link now belongs to another chat user, and when a link moves to another chat user, the old user's pointer is deleted after the link is written.
 
 ### Records and keys
 
@@ -430,14 +430,14 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and the original message's reference once it is posted |
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
-| Retried delivery | `retries/<delivery_guid>` | When Pull Cue first asked for the delivery again |
+| Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again |
 
 - Repositories, teams, channels and users are held by ID, never by name.
 - A subscription's key has no installation in it. Repository IDs are unique on a GitHub host, and a repository moved to another organization or installation keeps its subscriptions. One List of `subscriptions/<tenant>/<chat_user>/` gives a user's subscriptions, and the prefix ends in `/`, so that one user's never reach another's.
 - Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
 - The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. A follow-up in a channel names the channel: `ch/<channel>/approved/<approval count>`, `ch/<channel>/merged` and `ch/<channel>/closed/<close time>`, the close time in Unix seconds, so that closing a PR again after a reopen is a new follow-up. Reactions have no key.
-- A check run or a commit status names a commit, not a PR. The head pointer is what connects them. Pull Cue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
+- A check run or a commit status names a commit, not a PR. The head pointer is what connects them. PullCue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
 
 ### Backends
 
@@ -445,7 +445,7 @@ Embedded file, using bbolt:
 
 - bbolt is pure Go, so the binary stays static.
 - The file is created in the working directory. The package's systemd unit sets that to `/var/lib/pullcue`.
-- bbolt locks the file, which is why this backend allows only one Pull Cue process. A second process that opens the file waits a second and then stops, saying that another Pull Cue process has it open.
+- bbolt locks the file, which is why this backend allows only one PullCue process. A second process that opens the file waits a second and then stops, saying that another PullCue process has it open.
 - All records are in one bucket. The version is the bucket's sequence number at the time of the write, stored with the record. Every write therefore gets a version no record has had before, and a record that is deleted and created again never repeats one.
 - A Put with a version and a Create each check the existing record inside the same bbolt write transaction that writes the new one.
 
@@ -473,11 +473,11 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Catch-up | None | Never |
 | Pull request, with its head and merge pointers, channel posts and sent notifications | Its repository leaves the installation, or the installation is deleted | A set time after the PR is closed or merged. Proposed: 30 days |
 
-- **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and Pull Cue starts again from reading the PR, as for any conflict on its record. The PR's own record is written last. A head or merge pointer that is already there is not written again, so a webhook still working on a PR that another webhook has just closed cannot clear the expiry the close gave it.
-- **The expiry follows the record's state.** After saving a PR's record, Pull Cue sets the expiry if the PR is closed or merged and the record has none, counting from the close time GitHub gives, and clears it if the PR is open and the record has one. Since the PR's record changes last, a webhook that failed after the save, or part-way through the other records, finishes the job when it is redelivered.
-- **The sweep is a List and some Deletes.** It reads each kind of record that can expire (used linking states, retried deliveries, and the records of pull requests) and deletes those past their time. It needs nothing new from a backend. It runs at startup and then once a day, so that a Pull Cue restarted more often than daily still sweeps. A sweep that fails is logged and carries on at the next one.
+- **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and PullCue starts again from reading the PR, as for any conflict on its record. The PR's own record is written last. A head or merge pointer that is already there is not written again, so a webhook still working on a PR that another webhook has just closed cannot clear the expiry the close gave it.
+- **The expiry follows the record's state.** After saving a PR's record, PullCue sets the expiry if the PR is closed or merged and the record has none, counting from the close time GitHub gives, and clears it if the PR is open and the record has one. Since the PR's record changes last, a webhook that failed after the save, or part-way through the other records, finishes the job when it is redelivered.
+- **The sweep is a List and some Deletes.** It reads each kind of record that can expire (used linking states, retried deliveries, and the records of pull requests) and deletes those past their time. It needs nothing new from a backend. It runs at startup and then once a day, so that a PullCue restarted more often than daily still sweeps. A sweep that fails is logged and carries on at the next one.
 - **A backend may do the sweep itself.** Firestore's TTL policies delete documents by a timestamp field, so the Firestore backend can leave the work to them.
-- **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. Pull Cue never relies on a record having gone. Where a time limit matters, as with a linking state or the post-merge window, Pull Cue checks the time itself.
+- **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. PullCue never relies on a record having gone. Where a time limit matters, as with a linking state or the post-merge window, PullCue checks the time itself.
 
 An open PR is kept for as long as it is open. A PR reopened after its records were swept is treated as new.
 
@@ -485,9 +485,9 @@ An open PR is kept for as long as it is open. A PR reopened after its records we
 
 ### The pull request record
 
-Pull Cue keeps one record per open pull request. Comparing the PR's current state, as just read from GitHub, with the record is how Pull Cue knows that something changed, for example that the review state went from pending to approved.
+PullCue keeps one record per open pull request. Comparing the PR's current state, as just read from GitHub, with the record is how PullCue knows that something changed, for example that the review state went from pending to approved.
 
-The record also remembers every team that was ever requested as a reviewer. GitHub removes a team's request when one of its members reviews, so the current request list is not enough to match a rule. Pull Cue adds a team when a webhook says it was requested, and when the PR's current state shows its request.
+The record also remembers every team that was ever requested as a reviewer. GitHub removes a team's request when one of its members reviews, so the current request list is not enough to match a rule. PullCue adds a team when a webhook says it was requested, and when the PR's current state shows its request.
 
 The comparison yields a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, a new head commit, approved, approval lost, merged, closed and reopened.
 
@@ -500,48 +500,48 @@ The comparison yields a list of changes: first seen, ready for review, reviewer 
 Two things about saving the record keep it correct when webhooks for one PR overlap:
 
 - **The record is saved last,** after the notifications have gone. A webhook that failed part-way finds the old record when it is redelivered. It works out the same changes, skips the notifications already sent and sends the rest.
-- **The save is a Put with the version that was read.** If another webhook or another replica changed the record in the meantime, the Put reports a conflict, and Pull Cue starts again from reading the record. Whatever it already sent is skipped the second time.
+- **The save is a Put with the version that was read.** If another webhook or another replica changed the record in the meantime, the Put reports a conflict, and PullCue starts again from reading the record. Whatever it already sent is skipped the second time.
 
 ### Sending once
 
-Before it sends, Pull Cue calls Create with the notification's key. If Create reports that the key exists, the notification was already sent, and Pull Cue skips it. A repeated or redelivered webhook, or two Pull Cue replicas handling the same event, therefore produce one message.
+Before it sends, PullCue calls Create with the notification's key. If Create reports that the key exists, the notification was already sent, and PullCue skips it. A repeated or redelivered webhook, or two PullCue replicas handling the same event, therefore produce one message.
 
-- **If Slack reports a failure,** Pull Cue deletes the key again and answers the webhook with an error. The redelivery sends the notification.
+- **If Slack reports a failure,** PullCue deletes the key again and answers the webhook with an error. The redelivery sends the notification.
 - **A notification still being sent.** A webhook that finds the key but no message reference in it, less than a minute after it was claimed, waits 2 seconds and reads it again. If the message is there by then, the notification is skipped. If the key has been deleted, because the other webhook's send failed, or still has no message, the webhook fails without saving the PR record. Otherwise it would save the change, and the failed webhook's redelivery would find nothing left to send.
-- **If Pull Cue is killed between claiming the key and calling Slack,** that one notification is lost. The key stays, so the redelivery skips it. The alternative is to send again whenever a claim looks abandoned, which risks a duplicate. We chose the rare loss.
+- **If PullCue is killed between claiming the key and calling Slack,** that one notification is lost. The key stays, so the redelivery skips it. The alternative is to send again whenever a claim looks abandoned, which risks a duplicate. We chose the rare loss.
 - **Notifications that no longer apply are not sent.** A late webhook can find that a PR has since merged or closed. Reviews complete and checks failed are sent only for an open PR.
 
 ### Subscriptions
 
 Each personal notification depends on the author's subscription to the PR's repository. The settings are described in [features.md](features.md#subscription-settings).
 
-- **One Get.** For a personal notification, Pull Cue reads the subscription record of the author's chat user for the PR's repository. A missing record, or any state but `subscribed`, sends nothing, and the log says `skipped: not subscribed`. Otherwise the event must be switched on, and the PR must have every label the subscription requires and none it skips, compared without regard to case. Reviews complete and checks failed use the labels just read from GitHub. A post-merge failure uses the labels in the PR record, which are the ones the PR had when it merged.
+- **One Get.** For a personal notification, PullCue reads the subscription record of the author's chat user for the PR's repository. A missing record, or any state but `subscribed`, sends nothing, and the log says `skipped: not subscribed`. Otherwise the event must be switched on, and the PR must have every label the subscription requires and none it skips, compared without regard to case. Reviews complete and checks failed use the labels just read from GitHub. A post-merge failure uses the labels in the PR record, which are the ones the PR had when it merged.
 - **Names to ignore.** A check's or a workflow's name matches an entry of the subscription's ignore lists without regard to case, with `*` matching any run of characters, including none, and nothing else special.
-- **The stored name follows renames.** When the record's repository name differs from the repository's name now, Pull Cue writes the new name with the record's version, and ignores a conflict. The name now is the one GitHub just gave for a `pull_request` or `pull_request_review` webhook, and the webhook's own for a check, status or workflow run webhook, never the PR record's, which can be older than a name saved from the form.
+- **The stored name follows renames.** When the record's repository name differs from the repository's name now, PullCue writes the new name with the record's version, and ignores a conflict. The name now is the one GitHub just gave for a `pull_request` or `pull_request_review` webhook, and the webhook's own for a check, status or workflow run webhook, never the PR record's, which can be older than a name saved from the form.
 
 #### The subscription offer
 
 The offer is sent while handling a `pull_request` or `pull_request_review` webhook, once the author's link has been read. Check, status and workflow run webhooks never send one: they skip an author with no subscription. A push gives a `pull_request` webhook, so the offer comes before the push's checks finish.
 
 1. The PR must be open and not a draft, its author linked, and the author's chat user must have no subscription record for the repository. Marking a draft ready for review is a `pull_request` webhook, so it sends the offer then.
-2. Pull Cue calls Create on the subscription record, with the state `offered`. If the record exists, there is nothing to offer.
+2. PullCue calls Create on the subscription record, with the state `offered`. If the record exists, there is nothing to offer.
 3. It sends the offer DM. If Slack fails in a way that can be retried, it deletes the record again and fails the webhook, so that the redelivery sends the offer, as in [Sending once](#sending-once). A failure that cannot be retried keeps the record and counts as handled, like any DM.
 4. It stores the offer's message reference in the record, with the version Create gave. A conflict means the user has answered already, and the reference is left out.
 5. It sends none of the personal notifications the webhook would otherwise have sent, because the author was not subscribed when it happened. Channel posts and follow-ups go as usual.
 
-- **Once.** The Create is the claim, so a repeated webhook, catch-up or another replica finds the record and sends nothing. An offer the user leaves unanswered stays `offered` and is not sent again. If Pull Cue is stopped between the Create and the DM, that one offer is lost, as [Sending once](#sending-once) describes, and the user can still subscribe from the App Home tab.
+- **Once.** The Create is the claim, so a repeated webhook, catch-up or another replica finds the record and sends nothing. An offer the user leaves unanswered stays `offered` and is not sent again. If PullCue is stopped between the Create and the DM, that one offer is lost, as [Sending once](#sending-once) describes, and the user can still subscribe from the App Home tab.
 - **The buttons.** Each of the offer's two buttons holds the repository ID. A press is handled as [App Home tab](#app-home-tab) describes.
 
 ### Checks failed
 
-A `check_run` or `status` webhook names a commit and a result. Pull Cue handles it like this:
+A `check_run` or `status` webhook names a commit and a result. PullCue handles it like this:
 
 1. A check run that is not `completed` with `failure`, `timed_out` or `startup_failure`, or a status that is not `failure` or `error`, is ignored without reading anything.
 2. The head pointers for the commit give the PRs whose head it is. None means the commit is no PR's head, and the webhook is done.
 3. For each PR, the record must say it is open, its author must be linked, and the author's subscription to the repository must be in the `subscribed` state with checks failed switched on. Otherwise nothing is read from GitHub.
 4. The PR is read with its checks. If it has closed, or its head has moved on, nothing is sent. Its labels, as GitHub gives them now, must pass the subscription's label filters. The failed checks are taken from what GitHub says now, only the required ones if the subscription asks for that, and then without those whose names match the subscription's ignored checks. None left means a re-run passed, or that only ignored checks failed.
 5. The DM's key is `dm/checks/<head commit>`. If the claim is new, the DM is sent, and its reference and the names of the checks it lists are stored with the claim.
-6. If the claim exists, Pull Cue reads it. If the checks failing now include one it does not list, Pull Cue edits the DM to list the checks failing now, with any it lists already that the subscription has ignored since, and stores their names with the record's version. A conflict fails the webhook.
+6. If the claim exists, PullCue reads it. If the checks failing now include one it does not list, PullCue edits the DM to list the checks failing now, with any it lists already that the subscription has ignored since, and stores their names with the record's version. A conflict fails the webhook.
 
 - **A DM still being sent.** Two checks often fail within a second of each other, so the second webhook can find the claim before the first has stored the message. It waits as [Sending once](#sending-once) describes. If the message is there, it edits it. If the claim has been deleted, the other webhook's redelivery lists this check too, so nothing is done. If there is still no message, it fails, and the webhook is redelivered later. A claim with no message after a minute is treated as lost, and nothing is edited.
 - **Ignored checks.** An ignored check is left out before the DM is compared with what fails now, so it never adds a line or causes an edit. A check the DM already lists stays listed if the user ignores it later: the ignore list is not applied to the checks the DM lists, so an edit for another check keeps it while it still fails.
@@ -550,21 +550,21 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 
 ### Channel rules
 
-- **Evaluation.** Rules are tested only on the changes [features.md](features.md#matching) lists: first seen, ready for review, a reviewer or team requested, and labels changed. The PR must be open and not a draft. Pull Cue reads the list of rules, which is small, and tests each against the PR record, whose teams are every team ever requested. A rule added later therefore does not post the PRs that already match it; they are posted at their next such change.
+- **Evaluation.** Rules are tested only on the changes [features.md](features.md#matching) lists: first seen, ready for review, a reviewer or team requested, and labels changed. The PR must be open and not a draft. PullCue reads the list of rules, which is small, and tests each against the PR record, whose teams are every team ever requested. A rule added later therefore does not post the PRs that already match it; they are posted at their next such change.
 - **One rule per channel.** Of the rules that match in one channel, the one with the lowest number, which is the one added first, decides the post and its follow-ups. Rules in different channels are independent.
-- **Posting.** For each channel, Pull Cue calls Create on the channel post's key, holding the rule's number, before posting, so that a PR is posted once per channel. Once the message has gone, its reference is written into the record. A post claimed by another webhook and still being posted is waited for as [Sending once](#sending-once) describes.
+- **Posting.** For each channel, PullCue calls Create on the channel post's key, holding the rule's number, before posting, so that a PR is posted once per channel. Once the message has gone, its reference is written into the record. A post claimed by another webhook and still being posted is waited for as [Sending once](#sending-once) describes.
 - **A post that fails.** If Slack fails in a way that can be retried, the claim is deleted and the webhook fails. If it cannot be retried, for example because the bot is not in the channel, the failure is logged, the claim is deleted so that the PR's next listed change can post it, and the webhook counts as handled.
 - **The original message** names the team the rule matched on, or says it is a new PR if the rule names no team; then the repository, number and title, linked to the PR; the author by GitHub login, with a mention of their chat user if they have linked; and the labels, if there are any.
-- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds, and at the same time asks whether the bot is in the rule's channel, with a limit of a second. A team is then read by its organization and slug, as the installation of the rule's repositories.
+- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. PullCue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds, and at the same time asks whether the bot is in the rule's channel, with a limit of a second. A team is then read by its organization and slug, as the installation of the rule's repositories.
 - **Any linked account will do.** A user with several linked GitHub accounts may save a rule if, for each repository, one of their accounts can read it.
 - **One message for a repository that cannot be used.** A repository that does not exist, that no installation covers, or that none of the user's accounts can read gets the same message, so that the form does not confirm that a private repository exists. The one exception is a repository a change keeps that no installation covers any more, below.
 - **The checks on save**, beside that: an organization; at least one repository, each a name in the organization, or written `org/name` with the same organization, and none named twice; a team written the same way, in the organization that owns every repository, not for a repository owned by a personal account, and found on GitHub; no label in both lists; each follow-up one of the five modes; and a channel the bot can post in. A refusal names each field at fault, and every check runs, so the user sees all of them at once, except that the repositories and team are not read without an organization. Not being linked, and a rule changed or deleted since it was read, are refusals of their own.
 - **A time limit.** Adding, changing or deleting a rule, checks included, has 2.5 seconds. If that runs out, the refusal says that checking the repositories took too long, and to try again or name fewer.
 - **Names and IDs.** A rule stores each repository's and the team's ID, which is what matching uses, and beside it the name as it was when the rule was saved, which is what the list shows. Opening the list reads only the store, so it cannot ask GitHub for current names. Saving a rule again stores the current names.
 - **A change keeps the rule's channel.** A repository the rule already names, whether a change keeps it (the form still lists it by the name it was saved with), removes it, or the rule is deleted, is looked up by its stored ID, not its name: the installation that covers it with `GET /repositories/{id}/installation`, and the repository with `GET /repositories/{id}`. A rename therefore changes nothing, and nor does another repository taking the old name. A change that keeps a renamed repository stores its new name.
-- **A stored repository that no installation covers.** Nobody can show they can read a repository that was deleted or left every installation, so without an exception a rule naming one could never be changed or deleted. When a change or a delete checks the repositories the stored rule names, it therefore skips the access check for one that GitHub definitely says is not covered: the installation lookup by its stored ID answers 404, or the installation it names answers 404 for the repository. Everything else is checked as for any save. The user must be linked and able to read the rule's other stored repositories. A repository an installation covers is checked even if the user cannot read it, whatever it is called now. An error, or running out of time, refuses the save. A repository moved to an account no installation covers is uncovered. The new version of the rule is checked like any other, so a change that keeps such a repository is refused on the repositories field with "<owner/name> is no longer available to Pull Cue. Remove it from the rule." Adding a rule is not affected.
+- **A stored repository that no installation covers.** Nobody can show they can read a repository that was deleted or left every installation, so without an exception a rule naming one could never be changed or deleted. When a change or a delete checks the repositories the stored rule names, it therefore skips the access check for one that GitHub definitely says is not covered: the installation lookup by its stored ID answers 404, or the installation it names answers 404 for the repository. Everything else is checked as for any save. The user must be linked and able to read the rule's other stored repositories. A repository an installation covers is checked even if the user cannot read it, whatever it is called now. An error, or running out of time, refuses the save. A repository moved to an account no installation covers is uncovered. The new version of the rule is checked like any other, so a change that keeps such a repository is refused on the repositories field with "<owner/name> is no longer available to PullCue. Remove it from the rule." Adding a rule is not affected.
 - **Rules for a removed repository stay.** Removing a repository or an installation deletes its pull requests' records, not the rules that name it. Such a rule matches nothing.
-- **Numbering.** A rule's number is its key, and no two rules ever have the same one, even after a rule is deleted. The rule counter holds the last number given. To add a rule, Pull Cue raises the counter with a Put with the version it read, reading it again on a conflict, and then creates the rule under the number that Put wrote. Two replicas adding at once therefore get different numbers, and a crash between the two writes only wastes a number. With no counter, as in a store whose rules were added before there was one, Pull Cue creates it holding one more than the highest number in use. If a rule already has the number the counter gives, it raises the counter again. Rules are therefore listed in the order they were added. Keys sort as text, so the list is sorted by number after it is read.
+- **Numbering.** A rule's number is its key, and no two rules ever have the same one, even after a rule is deleted. The rule counter holds the last number given. To add a rule, PullCue raises the counter with a Put with the version it read, reading it again on a conflict, and then creates the rule under the number that Put wrote. Two replicas adding at once therefore get different numbers, and a crash between the two writes only wastes a number. With no counter, as in a store whose rules were added before there was one, PullCue creates it holding one more than the highest number in use. If a rule already has the number the counter gives, it raises the counter again. Rules are therefore listed in the order they were added. Keys sort as text, so the list is sorted by number after it is read.
 - **Numbers are not shown.** A rule's number is only how it is stored. It travels in the views' private metadata and button values and appears in the log, but the list, the form and their messages never show it.
 - **Follow-ups.** Approval, merge and close each list the PR's channel posts by prefix and act on each according to the mode its rule sets for the event. `message` posts a new message that names and links the PR. `thread` replies in the post's thread, and `thread_channel` sets the reply to show in the channel too. Those three are claimed with the event keys above, and sent once each. `emoji` adds each of the event's `PULLCUE_REACTIONS_` names and claims nothing, because adding a reaction that is already there succeeds.
 - **The post's rule.** A post records only its rule's number. Numbers are not given again and a rule keeps its channel, so the number names the rule that posted. If that rule has been deleted, the post gets no follow-ups, even if another rule now posts to the channel. A post still being posted is waited for; one claimed more than a minute ago with no message is treated as lost and gets none.
@@ -572,10 +572,10 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 
 ### The post-merge window
 
-When a PR merges, Pull Cue writes the merge pointer. A `workflow_run` event is matched to a PR by looking up its head commit there. Pull Cue ignores the run if it started more than 24 hours after the merge. The comparison uses the run's own start time and not the clock, so a redelivered webhook is judged as the original would have been. Nothing is scheduled.
+When a PR merges, PullCue writes the merge pointer. A `workflow_run` event is matched to a PR by looking up its head commit there. PullCue ignores the run if it started more than 24 hours after the merge. The comparison uses the run's own start time and not the clock, so a redelivered webhook is judged as the original would have been. Nothing is scheduled.
 
 1. Only a `completed` run that concludes `failure`, `timed_out` or `startup_failure` counts, as for check runs. Anything else is ignored without reading the store.
-2. The merge pointer for the run's head commit gives the PR. None means the commit is no merge Pull Cue saw, and the webhook is done.
+2. The merge pointer for the run's head commit gives the PR. None means the commit is no merge PullCue saw, and the webhook is done.
 3. The PR's record gives the author, the base branch, the merge time and the labels, so nothing is read from GitHub. The run's branch must be the base branch.
 4. The author's subscription to the repository must want post-merge failures, with the labels in the record, which are those the PR had when it merged. A run whose workflow name, the `name` of the webhook's `workflow_run`, matches one of the subscription's ignored workflows sends nothing and claims nothing, and the log says `skipped: workflow ignored`.
 5. The DM's key is `dm/workflow/<run ID>`. A re-run keeps the run's ID, so a second attempt that fails sends nothing more.
@@ -583,40 +583,40 @@ When a PR merges, Pull Cue writes the merge pointer. A `workflow_run` event is m
 - **The record is not merged yet.** The merge pointer is written before the PR's record is saved as merged. If the record still says open, the merge's webhook has not finished, so the run's webhook fails and is redelivered later.
 - **The claim expires with the PR.** The PR has merged, so the claim is made with the expiry of the PR's records, rather than being kept for ever.
 
-When an installation is deleted, or a repository is removed from one, Pull Cue deletes the records of their PRs by prefix: the PR records, the channel posts and sent notifications, then the head and merge pointers.
+When an installation is deleted, or a repository is removed from one, PullCue deletes the records of their PRs by prefix: the PR records, the channel posts and sent notifications, then the head and merge pointers.
 
 ## Catching up
 
-GitHub does not retry a webhook that fails. It does keep a log of every delivery for 3 days, and an app can read its own log and ask for any delivery in it to be sent again. Pull Cue uses this to recover the webhooks it missed while it was stopped, unreachable or failing.
+GitHub does not retry a webhook that fails. It does keep a log of every delivery for 3 days, and an app can read its own log and ask for any delivery in it to be sent again. PullCue uses this to recover the webhooks it missed while it was stopped, unreachable or failing.
 
 A redelivered webhook arrives at the same endpoint as any other and is handled by the same code. There is no second path that reads pull requests in bulk.
 
 ### The pass
 
-1. Pull Cue reads the catch-up record. It holds the time up to which the log has been read.
-2. It lists the app's deliveries, newest first, back to that time less an overlap of 5 minutes, for deliveries that reached the log late. The list is paged, and Pull Cue stops at the first page that reaches the time.
+1. PullCue reads the catch-up record. It holds the time up to which the log has been read.
+2. It lists the app's deliveries, newest first, back to that time less an overlap of 5 minutes, for deliveries that reached the log late. The list is paged, and PullCue stops at the first page that reaches the time.
 3. It groups the deliveries by GUID. A redelivery has the same GUID as the original, so a group with a successful attempt needs nothing, even one older than the time read back to. A group whose attempts are all older than that time was the previous pass's.
 4. For each group with no success, oldest first by its first attempt, it asks GitHub to redeliver the group's latest attempt.
 5. If every list and redelivery request succeeded, it writes the time it started, and the time it finished, to the catch-up record. Otherwise the record stays where it was, and the next pass reads the same stretch again.
 
-- **When it runs.** At startup, once the HTTP server is listening so that the webhooks it asks for can arrive, and then every 15 minutes (proposed). A pass that fails is logged, and the next one reads the same stretch again. A pass in flight when Pull Cue stops is cut off, and the catch-up record stays where it was.
-- **First start.** With no catch-up record there is nothing to look back for. Pull Cue writes the record and starts from now. The next pass reads back the overlap like any other, so a delivery that failed in the 5 minutes before the first start is asked for then.
-- **How far back.** To the time in the catch-up record, and never further than GitHub's 3 days. If Pull Cue was stopped for longer, the older webhooks are lost. The record holds a time from Pull Cue's clock and the log holds GitHub's, so the overlap also absorbs a clock that is slightly off; a clock more than a few minutes ahead of GitHub's could miss deliveries.
-- **What counts as failed.** Any delivery GitHub did not record as exactly `OK`: an error status, no answer within 10 seconds, or no connection. With nothing listening behind a proxy, GitHub records `502 ` with a trailing space, and with no connection at all `failed to connect to host`, also with code 502. Pull Cue filters the list itself, because the API's own failure filter only covers error statuses.
-- **What is not asked for again.** Only the events Pull Cue handles are asked for: `pull_request`, `pull_request_review`, `check_run`, `status`, `workflow_run`, `organization`, `installation` and `installation_repositories`. A `ping`, or an event Pull Cue does not use, is not. Nor is a delivery whose latest attempt Pull Cue answered 400, because Pull Cue could not decode its payload and sending it again cannot change that. The pass does not tell Pull Cue's 400 from one answered by something in front of it, such as a proxy, so that is skipped too. A webhook Pull Cue answered 500, including one it failed on purpose so that a redelivery finishes it, is asked for.
-- **Giving up.** The first time Pull Cue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook Pull Cue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses nothing. A delivery that keeps failing is seen again at each pass through its newest attempt, and asked for again until then.
+- **When it runs.** At startup, once the HTTP server is listening so that the webhooks it asks for can arrive, and then every 15 minutes (proposed). A pass that fails is logged, and the next one reads the same stretch again. A pass in flight when PullCue stops is cut off, and the catch-up record stays where it was.
+- **First start.** With no catch-up record there is nothing to look back for. PullCue writes the record and starts from now. The next pass reads back the overlap like any other, so a delivery that failed in the 5 minutes before the first start is asked for then.
+- **How far back.** To the time in the catch-up record, and never further than GitHub's 3 days. If PullCue was stopped for longer, the older webhooks are lost. The record holds a time from PullCue's clock and the log holds GitHub's, so the overlap also absorbs a clock that is slightly off; a clock more than a few minutes ahead of GitHub's could miss deliveries.
+- **What counts as failed.** Any delivery GitHub did not record as exactly `OK`: an error status, no answer within 10 seconds, or no connection. With nothing listening behind a proxy, GitHub records `502 ` with a trailing space, and with no connection at all `failed to connect to host`, also with code 502. PullCue filters the list itself, because the API's own failure filter only covers error statuses.
+- **What is not asked for again.** Only the events PullCue handles are asked for: `pull_request`, `pull_request_review`, `check_run`, `status`, `workflow_run`, `organization`, `installation` and `installation_repositories`. A `ping`, or an event PullCue does not use, is not. Nor is a delivery whose latest attempt PullCue answered 400, because PullCue could not decode its payload and sending it again cannot change that. The pass does not tell PullCue's 400 from one answered by something in front of it, such as a proxy, so that is skipped too. A webhook PullCue answered 500, including one it failed on purpose so that a redelivery finishes it, is asked for.
+- **Giving up.** The first time PullCue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook PullCue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses nothing. A delivery that keeps failing is seen again at each pass through its newest attempt, and asked for again until then.
 - **Authentication.** These calls are made as the app, with the same signed token used to request installation tokens. They need no permission.
 
 ### What it does not cover
 
-- **Slack events.** Slack has no log to read back. A slash command run or a form submitted while Pull Cue is stopped fails visibly, and the user tries again. A deactivation that Pull Cue missed leaves a link behind. It does no harm, because the DMs to that user fail.
+- **Slack events.** Slack has no log to read back. A slash command run or a form submitted while PullCue is stopped fails visibly, and the user tries again. A deactivation that PullCue missed leaves a link behind. It does no harm, because the DMs to that user fail.
 - **Order.** GitHub promises no order for redeliveries. Most handling does not care, because it reads current state. The exception is in [Open questions](#open-questions).
 - **Webhooks GitHub never recorded.** If GitHub itself dropped an event, the log has nothing to redeliver.
 - **A stop of more than 3 days.** The limit is accepted. Approved: developer. Reading pull requests directly would lift it, but needs a second code path and many more API calls on a large installation.
 
 ## Running more than one copy
 
-Several Pull Cue replicas can run against one store. They do not know about each other. There is no leader, no lock and no message between them. GitHub's webhooks reach whichever replica the load balancer picks. Each replica opens its own Slack websocket, and Slack sends each event to one of them.
+Several PullCue replicas can run against one store. They do not know about each other. There is no leader, no lock and no message between them. GitHub's webhooks reach whichever replica the load balancer picks. Each replica opens its own Slack websocket, and Slack sends each event to one of them.
 
 Four rules make that safe, and each is described where it applies:
 
@@ -624,7 +624,7 @@ Four rules make that safe, and each is described where it applies:
 |---|---|
 | Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer | [Sending once](#sending-once), [Channel rules](#channel-rules) |
 | A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a subscription | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules) |
-| Nothing learned from an event is kept only in memory. Pull Cue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
+| Nothing learned from an event is kept only in memory. PullCue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |
 
@@ -650,16 +650,16 @@ One loader does all of this and produces one configuration structure:
 2. It lets variables in the process environment override them.
 3. It resolves each `_FILE` variant by reading the named file.
 
-The rest of Pull Cue does not know where a value came from or how Pull Cue is hosted. If TLS is configured, the certificate and key are read here too, once.
+The rest of PullCue does not know where a value came from or how PullCue is hosted. If TLS is configured, the certificate and key are read here too, once.
 
 ### Startup validation
 
-- **GitHub.** Pull Cue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. If GitHub refuses the app's credentials, Pull Cue exits with an error. If GitHub cannot be reached, it logs a warning and starts anyway.
-- **Slack.** Pull Cue calls `auth.test` to work out the install model. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
+- **GitHub.** PullCue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. If GitHub refuses the app's credentials, PullCue exits with an error. If GitHub cannot be reached, it logs a warning and starts anyway.
+- **Slack.** PullCue calls `auth.test` to work out the install model. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
 
 ## Timers
 
-Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. These are the only things that run without an event:
+PullCue polls one thing, GitHub's delivery log. It never polls pull requests. These are the only things that run without an event:
 
 | What | How often |
 |---|---|

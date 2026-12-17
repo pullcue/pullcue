@@ -5,7 +5,7 @@
       "type": "header",
       "text": {
         "type": "plain_text",
-        "text": "Pull Cue",
+        "text": "PullCue",
         "emoji": false
       }
     },
@@ -33,7 +33,7 @@
           },
           "text": {
             "type": "plain_text",
-            "text": "Pull Cue will remove your links to GitHub and stop sending you direct messages. You can link again with /pullcue connect.",
+            "text": "PullCue will remove your links to GitHub and stop sending you direct messages. You can link again with /pullcue connect.",
             "emoji": false
           },
           "confirm": {
@@ -139,7 +139,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/api and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/api and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -188,7 +188,7 @@
                 "type": "section",
                 "text": {
                   "type": "mrkdwn",
-                  "text": "*Not available*\nPull Cue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back."
+                  "text": "*Not available*\nPullCue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back."
                 }
               },
               "width": "wide"
@@ -218,7 +218,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/\u003cgone\u003e and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/\u003cgone\u003e and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -308,7 +308,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/quiet and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/quiet and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -398,7 +398,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "Pull Cue will stop sending you direct messages about your pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about your pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {

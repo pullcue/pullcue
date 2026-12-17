@@ -1,4 +1,4 @@
-// Package config loads Pull Cue's configuration from the process environment
+// Package config loads PullCue's configuration from the process environment
 // and from settings.env and secrets.env in the config directory.
 package config
 
@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// The variables Pull Cue reads.
+// The variables PullCue reads.
 const (
 	VarBaseURL            = "PULLCUE_BASE_URL"
 	VarGitHubHost         = "PULLCUE_GITHUB_HOST"
@@ -55,7 +55,7 @@ const (
 )
 
 // credentialVars are the variables that the setup wizard produces. Without
-// all of them Pull Cue cannot run normally.
+// all of them PullCue cannot run normally.
 var credentialVars = []string{
 	VarGitHubAppID,
 	VarGitHubClientID,
@@ -68,7 +68,7 @@ var credentialVars = []string{
 
 // Config is every resolved setting.
 type Config struct {
-	// BaseURL is the address Pull Cue is served at, with no trailing slash.
+	// BaseURL is the address PullCue is served at, with no trailing slash.
 	BaseURL string
 	// ListenAddr is the address and port to listen on.
 	ListenAddr string
@@ -145,7 +145,7 @@ func (c Config) MissingCredentials() []string {
 // HasCredentials reports whether every credential is set.
 func (c Config) HasCredentials() bool { return len(c.MissingCredentials()) == 0 }
 
-// Missing returns the names of every variable Pull Cue needs to run normally
+// Missing returns the names of every variable PullCue needs to run normally
 // that is not set: the base URL and the credentials.
 func (c Config) Missing() []string {
 	var missing []string
@@ -158,7 +158,7 @@ func (c Config) Missing() []string {
 // Load reads the configuration. Each variable is taken from the process
 // environment (given as environ, in os.Environ's form), then secrets.env,
 // then settings.env, both in dir. A variable with an empty value counts as
-// unset, and variables Pull Cue does not know are ignored. A secret's _FILE
+// unset, and variables PullCue does not know are ignored. A secret's _FILE
 // variant, and the TLS files, are paths relative to dir.
 //
 // Load checks every value that is set. It does not require any: use Missing

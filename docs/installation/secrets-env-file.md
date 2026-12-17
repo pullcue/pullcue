@@ -1,16 +1,16 @@
 # Store the secrets in an env file
 
-On a server or a Docker host, Pull Cue's secrets live in `secrets.env`, beside `settings.env`. This page adds the two blocks to that file.
+On a server or a Docker host, PullCue's secrets live in `secrets.env`, beside `settings.env`. This page adds the two blocks to that file.
 
 | Way of running | Where `secrets.env` is |
 |---|---|
 | Package, as a systemd service | `/etc/pullcue/secrets.env` |
-| Tarball | The directory Pull Cue is started in, or the one named by `--config-dir` |
+| Tarball | The directory PullCue is started in, or the one named by `--config-dir` |
 | Container | The directory you run `docker run` from, passed with `--env-file` |
 
 ## Add a block
 
-Append the block to the file, delete the block's own file, and restart Pull Cue.
+Append the block to the file, delete the block's own file, and restart PullCue.
 
 For the package:
 
@@ -27,7 +27,7 @@ cat github.env >> secrets.env
 rm github.env
 ```
 
-Then stop Pull Cue and start it again.
+Then stop PullCue and start it again.
 
 For a container, in the directory holding the files:
 
@@ -40,22 +40,22 @@ Then re-create the container, because Docker reads env files only when it create
 
 Do the same with `slack.env` when it arrives.
 
-After the first block, Pull Cue is still in setup mode and the setup page shows that half as working. After the second, Pull Cue leaves setup mode. Go on to [Start and verify](verify.md).
+After the first block, PullCue is still in setup mode and the setup page shows that half as working. After the second, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
 
 ## Remove the setup token
 
-Once Pull Cue is working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`. It takes effect at the next restart, and there is no need to restart for it.
+Once PullCue is working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`. It takes effect at the next restart, and there is no need to restart for it.
 
 ## Keep the file private
 
-`secrets.env` should be readable only by the user that runs Pull Cue:
+`secrets.env` should be readable only by the user that runs PullCue:
 
 ```sh
 sudo chown pullcue: /etc/pullcue/secrets.env
 sudo chmod 600 /etc/pullcue/secrets.env
 ```
 
-Pull Cue warns in its log at startup if other users can read the file.
+PullCue warns in its log at startup if other users can read the file.
 
 ## The file format
 
@@ -69,7 +69,7 @@ A block downloaded from the setup page is already in this format.
 
 If you [registered the GitHub App by hand](github-app-manual.md), you have the private key as a `.pem` file. With the package or the tarball you can keep it as it is. For a container, encode it into the block instead.
 
-1. Put the file beside `secrets.env`, readable only by the user that runs Pull Cue.
+1. Put the file beside `secrets.env`, readable only by the user that runs PullCue.
 2. In `secrets.env`, leave out `PULLCUE_GITHUB_PRIVATE_KEY` and add:
 
 ```

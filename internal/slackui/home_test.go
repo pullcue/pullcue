@@ -421,7 +421,7 @@ func TestHomeOpenedLinked(t *testing.T) {
 	if connectURL(v) != "" {
 		t.Error("a linked user's tab offers to connect")
 	}
-	if got := mustJSON(t, v); !strings.Contains(got, "Pull Cue sends you no direct messages until you subscribe") ||
+	if got := mustJSON(t, v); !strings.Contains(got, "PullCue sends you no direct messages until you subscribe") ||
 		!strings.Contains(got, `"action_id":"home_subscribe"`) {
 		t.Errorf("the tab is not the empty one with the button to subscribe: %s", got)
 	}
@@ -442,7 +442,7 @@ func TestHomeOpenedWithSubscriptions(t *testing.T) {
 	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
 	v := f.onePublished(t, alice)
 	want := []string{
-		"*<https://github.com/acme/deleted|acme/deleted>* | *Not available*\nPull Cue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
+		"*<https://github.com/acme/deleted|acme/deleted>* | *Not available*\nPullCue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
 		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow",
 	}
 	if listed := repoTexts(v); !slices.Equal(listed, want) {
@@ -472,8 +472,8 @@ func TestMessagesTabOpened(t *testing.T) {
 	f.nonePublished(t)
 }
 
-// Connect GitHub opens its link and needs nothing more. An element Pull
-// Cue does not know, such as one of an older tab, does nothing: the menu
+// Connect GitHub opens its link and needs nothing more. An element PullCue
+// does not know, such as one of an older tab, does nothing: the menu
 // each repository had before it had buttons, for one.
 func TestHomeActionsThatDoNothing(t *testing.T) {
 	for _, id := range []string{actionConnect, "home_events", "home_checks", "home_subscription", "edit"} {

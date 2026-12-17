@@ -1,15 +1,15 @@
-# Pull Cue features: account linking and notifications
+# PullCue features: account linking and notifications
 
 Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack.
 
-This document describes what Pull Cue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How Pull Cue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [install.md](install.md).
+This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [install.md](install.md).
 
 ## Summary
 
-Each user links their GitHub account to their Slack account once. Pull Cue then sends two kinds of notification.
+Each user links their GitHub account to their Slack account once. PullCue then sends two kinds of notification.
 
 - **Personal notifications** are Slack DMs to the author of a pull request: their PR has all the reviews it needs, its checks have failed, or a workflow that ran after it merged has failed. Each user subscribes to the repositories they want to hear about, and chooses the events for each.
-- **Channel notifications** are posts to Slack channels, driven by a list of rules that users maintain. A rule names the repositories it covers and usually matches PRs where a GitHub team is requested as a reviewer, optionally narrowed by labels. Pull Cue posts one message per PR, then reports approval, merge and close against that message in the way the rule says.
+- **Channel notifications** are posts to Slack channels, driven by a list of rules that users maintain. A rule names the repositories it covers and usually matches PRs where a GitHub team is requested as a reviewer, optionally narrowed by labels. PullCue posts one message per PR, then reports approval, merge and close against that message in the way the rule says.
 
 Both kinds are built from the same GitHub events and the same record of each PR's state. More events will be added to both. See [Ideas for later](#ideas-for-later).
 
@@ -20,7 +20,7 @@ Goals:
 - Tell a PR author when they need to act, so they don't have to watch GitHub.
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
 - One notification per change of state. A repeated webhook or a re-run check must not send a second message.
-- Nothing lost across a restart. A notification that fell due while Pull Cue was stopped is sent when it starts again. See [After Pull Cue has been stopped](#after-pull-cue-has-been-stopped).
+- Nothing lost across a restart. A notification that fell due while PullCue was stopped is sent when it starts again. See [After PullCue has been stopped](#after-pull-cue-has-been-stopped).
 - The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organizations and a Slack Enterprise Grid organization. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
@@ -28,25 +28,25 @@ Non-goals:
 
 - Replacing GitHub's own notifications or email.
 - Assigning reviewers or balancing review load.
-- Notifications about issues. Pull Cue only handles pull requests.
+- Notifications about issues. PullCue only handles pull requests.
 
 ## Linking accounts
 
-Pull Cue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorize with GitHub, so nobody can link an account they do not control. The principles are in [design.md](design.md#identity).
+PullCue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorize with GitHub, so nobody can link an account they do not control. The principles are in [design.md](design.md#identity).
 
 ### How a user links
 
 1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab.
-2. Pull Cue replies, visible only to them, with a link to GitHub. The button on the App Home tab is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
+2. PullCue replies, visible only to them, with a link to GitHub. The button on the App Home tab is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
 3. The user approves on GitHub.
-4. Pull Cue shows a confirmation page naming both identities, for example "Link GitHub @octocat to Slack user Jane Doe?".
-5. When the user confirms, Pull Cue stores the link and confirms with a Slack DM.
+4. PullCue shows a confirmation page naming both identities, for example "Link GitHub @octocat to Slack user Jane Doe?".
+5. When the user confirms, PullCue stores the link and confirms with a Slack DM.
 
 A person with two GitHub accounts can link both to their one Slack account. A GitHub account can be linked to only one Slack user.
 
-### Cases Pull Cue handles
+### Cases PullCue handles
 
-- **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, Pull Cue warns the user if the account they linked does not belong to any organization Pull Cue is installed on.
+- **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, PullCue warns the user if the account they linked does not belong to any organization PullCue is installed on.
 - **Forwarded link.** If a user sends their link to someone else, that person's GitHub account would be tied to the sender's Slack account. The confirmation page in step 4 guards against this.
 - **An account linked by someone else.** A user who authorizes as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorizing as that account takes the link back.
 - **People who have not linked.** They receive no personal notifications and cannot manage channel rules. Channel posts about their PRs name their GitHub login.
@@ -55,19 +55,19 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 ### Unlinking
 
 - `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab does the same, after asking to confirm.
-- Pull Cue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organization Pull Cue is installed on.
+- PullCue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organization PullCue is installed on.
 
 ### Links supplied by the customer
 
-Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. This is for service accounts and for people who have not linked themselves. It is the only administrative function Pull Cue has.
+Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. This is for service accounts and for people who have not linked themselves. It is the only administrative function PullCue has.
 
-These links are not proven by their owners, so Pull Cue records which links were supplied and which were self-made. How the list is supplied is not decided. See the open questions in [design.md](design.md#open-questions).
+These links are not proven by their owners, so PullCue records which links were supplied and which were self-made. How the list is supplied is not decided. See the open questions in [design.md](design.md#open-questions).
 
 ## Personal notifications
 
 ### Who receives them
 
-The PR author receives them, if they have [linked their GitHub account](#linking-accounts) and [subscribed](#subscribing) to the PR's repository and the event. Pull Cue sends nothing to an author who has not linked. A channel rule is the way to reach those authors.
+The PR author receives them, if they have [linked their GitHub account](#linking-accounts) and [subscribed](#subscribing) to the PR's repository and the event. PullCue sends nothing to an author who has not linked. A channel rule is the way to reach those authors.
 
 ### Events
 
@@ -83,9 +83,9 @@ The labels and the checks and workflows to ignore are described in [Subscription
 
 "Every approval it needs" follows the repository's own rules:
 
-- If branch protection or a ruleset requires reviews on the base branch, including code owner reviews, Pull Cue uses GitHub's review decision. The event fires when the decision becomes approved.
-- If nothing requires reviews, GitHub reports no review decision until the PR has been reviewed. Pull Cue then treats the PR as reviewed when it has at least one approval, no reviewer's latest review requests changes, and no review request is outstanding.
-- Once such a PR has an approving review, GitHub does report a decision, and Pull Cue follows it. GitHub calls a PR approved after one approval, even while a review it requested from someone else is still outstanding, so on a branch with no review requirement the first approval fires the event.
+- If branch protection or a ruleset requires reviews on the base branch, including code owner reviews, PullCue uses GitHub's review decision. The event fires when the decision becomes approved.
+- If nothing requires reviews, GitHub reports no review decision until the PR has been reviewed. PullCue then treats the PR as reviewed when it has at least one approval, no reviewer's latest review requests changes, and no review request is outstanding.
+- Once such a PR has an approving review, GitHub does report a decision, and PullCue follows it. GitHub calls a PR approved after one approval, even while a review it requested from someone else is still outstanding, so on a branch with no review requirement the first approval fires the event.
 
 The event fires on the change of state. If a new push dismisses the approvals and the PR is approved again, the author hears again.
 
@@ -97,21 +97,21 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 #### Checks failed
 
-- Pull Cue looks at both check runs and commit statuses on the PR's head commit, because some CI systems still report through the older statuses API.
+- PullCue looks at both check runs and commit statuses on the PR's head commit, because some CI systems still report through the older statuses API.
 - A check run counts as failed when it concludes `failure`, `timed_out` or `startup_failure`. A status counts as failed when its state is `failure` or `error`. Cancelled and skipped checks are not failures.
-- With "required checks only", Pull Cue ignores checks that branch protection or rulesets do not require on the base branch.
-- **Which failures count.** Pull Cue takes the failed checks on the head commit, keeps only the required ones if the subscription asks for that, and then drops the ones the subscription ignores. If none are left, nothing is sent.
-- Pull Cue sends one DM per head commit. If more checks fail on the same commit, Pull Cue edits that DM to list them, rather than sending another. A new push starts again.
+- With "required checks only", PullCue ignores checks that branch protection or rulesets do not require on the base branch.
+- **Which failures count.** PullCue takes the failed checks on the head commit, keeps only the required ones if the subscription asks for that, and then drops the ones the subscription ignores. If none are left, nothing is sent.
+- PullCue sends one DM per head commit. If more checks fail on the same commit, PullCue edits that DM to list them, rather than sending another. A new push starts again.
 - An ignored check never adds a line to the DM or causes an edit. A check the DM already lists stays listed if the user ignores it later.
 - A re-run that passes sends nothing.
 - Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
 
-- When the PR merges, Pull Cue records its merge commit. For merge, squash and rebase merges alike, this is the commit that lands on the base branch.
-- Pull Cue then watches for workflow runs on that commit on the base branch. A run that fails sends a DM. This covers workflows triggered by the push and workflows chained from them with a `workflow_run` trigger, since those run on the same commit.
+- When the PR merges, PullCue records its merge commit. For merge, squash and rebase merges alike, this is the commit that lands on the base branch.
+- PullCue then watches for workflow runs on that commit on the base branch. A run that fails sends a DM. This covers workflows triggered by the push and workflows chained from them with a `workflow_run` trigger, since those run on the same commit.
 - Watching stops after a window, proposed as 24 hours from the merge.
-- Pull Cue sends one DM per failed workflow run. A re-run attempt of the same run that fails again does not send another.
+- PullCue sends one DM per failed workflow run. A re-run attempt of the same run that fails again does not send another.
 - A failed run of a workflow the subscription ignores sends nothing. The subscription's label filters are checked against the labels the PR had when it merged.
 - Only GitHub Actions is covered. External CI that reports check runs or statuses on the merge commit could be handled the same way later.
 
@@ -123,7 +123,7 @@ There are no settings for every repository, with exceptions for some. The settin
 
 #### The subscription offer
 
-So that nobody misses out without knowing it, Pull Cue offers a subscription by DM the first time it sees one of the user's PRs in a repository they have not decided on. The offer is a box like the other DMs, with a subscribe icon, and the repository's name in it links to the repository on GitHub:
+So that nobody misses out without knowing it, PullCue offers a subscription by DM the first time it sees one of the user's PRs in a repository they have not decided on. The offer is a box like the other DMs, with a subscribe icon, and the repository's name in it links to the repository on GitHub:
 
 ```
 Subscribe to repository acme/api?
@@ -134,8 +134,8 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 - **When it is sent.** Something happens to an open PR that is not a draft, its author is linked, and the author has not subscribed to its repository, turned it down or been offered it. This covers a new PR, and a user who has just linked and already has open PRs: the next event on any of them sends the offer. There is no separate offer when a user links.
 - **Drafts.** A draft never sends an offer. A PR opened as a draft sends one when it is marked ready for review, if nothing has been decided for its repository by then.
 - **Subscribe** subscribes with the default settings. They can be changed afterwards on the App Home tab.
-- **Ignore repository** turns the repository down. Pull Cue does not offer it again. The user can still subscribe from the App Home tab.
-- **After an answer**, Pull Cue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens Pull Cue's App Home tab:
+- **Ignore repository** turns the repository down. PullCue does not offer it again. The user can still subscribe from the App Home tab.
+- **After an answer**, PullCue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens PullCue's App Home tab:
 
   ```
   Subscribed to acme/api
@@ -167,7 +167,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 
 - **Labels** work as a channel rule's do, and apply to all three events. They are checked against the PR's labels when the event happens, which for a post-merge failure means the labels it had when it merged. Case is ignored, and there are no wildcards.
 - **Check names** are a check run's name or a commit status's context, as GitHub shows them on the PR, for example `test / integration` or `ci/circleci: build`.
-- **Pull Cue only sees whole checks.** A failing test inside a larger job fails that job's check, and Pull Cue cannot tell which test it was. To ignore one flaky test, run it as its own check.
+- **PullCue only sees whole checks.** A failing test inside a larger job fails that job's check, and PullCue cannot tell which test it was. To ignore one flaky test, run it as its own check.
 - **Workflow names** are the workflow's `name:`, as the Actions tab shows it. They are a separate list from check names, because the jobs in a workflow show up as checks under the job's name, not the workflow's.
 - **Wildcards in names.** `*` matches any run of characters, including none. Nothing else is special. A name without `*` must match the whole name. Case is ignored. For example, `test (*)` ignores every entry of a `test` matrix.
 - **Ignoring a required check** is the user's choice. The PR stays blocked and its author hears nothing about it. The form does not warn about it.
@@ -179,9 +179,9 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
 - **Subscribed repositories.** Below the accounts, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Ready to merge", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
 - **Subscribe to a repository.** A button that opens an empty subscription form with the default settings.
-- **No subscriptions.** Under the heading, the tab says that Pull Cue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
+- **No subscriptions.** Under the heading, the tab says that PullCue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
-- **A repository that has gone.** A repository Pull Cue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
+- **A repository that has gone.** A repository PullCue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
 
 #### The subscription form
 
@@ -189,8 +189,8 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 - **Only the fields that matter are shown.** Checks and Ignore checks are in the form only while "Checks fail" is ticked, and Ignore workflows only while "A workflow fails after merge" is. They appear and disappear as the user ticks and clears the boxes, before saving, and what the user has entered in the other fields stays. A form opened for a subscription with "Checks fail" off opens without the checks fields.
 - **A hidden field keeps its value.** Saving with a field hidden leaves that setting as the subscription has it, so clearing "Checks fail" does not lose the ignored checks. For a new subscription, a hidden field gets its default. A field shown again starts from the subscription's value, or the default, not from what was typed in it before it was hidden.
 - Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.
-- When it is saved, Pull Cue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
-- Both failures give the same message beside the repository, "Pull Cue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
+- When it is saved, PullCue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
+- Both failures give the same message beside the repository, "PullCue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
 - A repository the user has already subscribed to opens its existing settings instead.
 - The repository is fixed once the subscription exists. A refusal is then shown beside the first setting.
 
@@ -198,16 +198,16 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 
 A user can subscribe to at most 50 repositories. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
 
-- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository". The form says "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." An offer says, below its question and after a blank line, "However, you have 50 subscriptions, the most Pull Cue allows. You will need to remove one in App Home before you can subscribe to this one.", with App Home a link to the tab. The offer keeps its buttons, so the user can press Subscribe again once they have freed a place.
-- **An offer's other refusals** take the same place, after the question. A repository that does not exist any more, that Pull Cue is no longer installed on or that the user can no longer read gets one message, "However, Pull Cue can't find this repository, or your GitHub account can't read it.", so the offer does not say which. A user with no linked account is told "However, you will need to link your GitHub account first, so that Pull Cue can check that you can read this repository."
+- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository". The form says "You have 50 subscriptions, the most PullCue allows. Unsubscribe from one on the App Home tab first." An offer says, below its question and after a blank line, "However, you have 50 subscriptions, the most PullCue allows. You will need to remove one in App Home before you can subscribe to this one.", with App Home a link to the tab. The offer keeps its buttons, so the user can press Subscribe again once they have freed a place.
+- **An offer's other refusals** take the same place, after the question. A repository that does not exist any more, that PullCue is no longer installed on or that the user can no longer read gets one message, "However, PullCue can't find this repository, or your GitHub account can't read it.", so the offer does not say which. A user with no linked account is told "However, you will need to link your GitHub account first, so that PullCue can check that you can read this repository."
 - **Offers are still sent at the limit.** Otherwise the user would never find out about the repository they are missing.
 - **Only subscriptions count**, not repositories offered or turned down.
 
-#### Cases Pull Cue handles
+#### Cases PullCue handles
 
 - **Two linked GitHub accounts.** Subscriptions belong to the Slack user, so they cover PRs by either account.
 - **Unlinking.** Subscriptions stay. Nothing is sent without a link, and linking again brings them back.
-- **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time Pull Cue sends the user a notification about the repository, or when they save its form.
+- **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
 - **Catching up.** An event caught up after a stop can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
 - **Bot accounts.** Ignored, as everywhere.
@@ -249,7 +249,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 
 | Field | In the form | Meaning |
 |---|---|---|
-| `org` | Organization | The GitHub organization, or personal account, that owns the rule's repositories and team. Chosen from the organizations and accounts Pull Cue is installed on. Required. |
+| `org` | Organization | The GitHub organization, or personal account, that owns the rule's repositories and team. Chosen from the organizations and accounts PullCue is installed on. Required. |
 | `repositories` | Repositories | One or more repositories in the organization, by name, separated by commas. The rule only matches PRs in these. Required. |
 | `team` | Team | A GitHub team in the organization, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
@@ -261,7 +261,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 
 A rule with no `team` and no labels matches every PR in its repositories. The three `notify_on_*` fields default to `none`.
 
-Pull Cue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by the names they had when the rule was last saved.
+PullCue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by the names they had when the rule was last saved.
 
 Example: a payments team sends frontend PRs to one channel and everything else to another. Each rule is added from the channel it should post to.
 
@@ -278,20 +278,20 @@ Example: a payments team sends frontend PRs to one channel and everything else t
 
 ### Editing rules
 
-Users edit a channel's rules from that channel. They run a command there, and Pull Cue opens a form that only they see. There is no rules file, and no command takes a rule's fields as text.
+Users edit a channel's rules from that channel. They run a command there, and PullCue opens a form that only they see. There is no rules file, and no command takes a rule's fields as text.
 
 | Command | What it does |
 |---|---|
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organization, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when Pull Cue is installed on only one. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in. If Pull Cue is not installed on any organization or account yet, no form opens, and Pull Cue says so.
+- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
-- **After saving.** Pull Cue shows the channel's list with the change in it.
+- **After saving.** PullCue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
 - **Long lists.** The list shows rules in the order they were added. A channel with more than 30 rules shows the first 30 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
-- **A channel Pull Cue is not in.** Pull Cue can only post in a channel it has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "Pull Cue is not in this channel, so it cannot post here. Run /invite @Pull Cue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." Rules left behind after Pull Cue was removed from a channel have no effect, since nothing can post there. Once Pull Cue is invited back, they work again and can be managed. A list or form that was already open when Pull Cue was removed still deletes rules, but refuses to save one. If Pull Cue cannot find out whether it is in the channel, it goes on as if it were.
+- **A channel PullCue is not in.** PullCue can only post in a channel it has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "PullCue is not in this channel, so it cannot post here. Run /invite @PullCue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." Rules left behind after PullCue was removed from a channel have no effect, since nothing can post there. Once PullCue is invited back, they work again and can be managed. A list or form that was already open when PullCue was removed still deletes rules, but refuses to save one. If PullCue cannot find out whether it is in the channel, it goes on as if it were.
 - **Direct messages.** In a direct message, both commands tell the user to run them in a channel.
 
 Typing repositories and labels is the first version. Choosing them from lists is in [Ideas for later](#ideas-for-later).
@@ -300,33 +300,33 @@ Typing repositories and labels is the first version. Choosing them from lists is
 
 There is no admin role. Any user can add, change or delete a rule, on one condition:
 
-- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it. A repository the rule names that has since been deleted, or that Pull Cue is no longer installed on, is the one exception, described in [Saving a rule](#saving-a-rule).
+- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it. A repository the rule names that has since been deleted, or that PullCue is no longer installed on, is the one exception, described in [Saving a rule](#saving-a-rule).
 
 That is the only condition. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub.
 
 The condition exists because of private repositories. A channel post shows a PR's title, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. The person who decides where a repository's PRs are posted must therefore be someone entitled to see them. This is the concern described in [design.md](design.md#visibility-of-repository-data-in-slack).
 
-- A user who has not linked their GitHub account cannot manage rules, because Pull Cue cannot tell what they can read. They can open a channel's list. Add, Edit and Delete tell them to link first.
+- A user who has not linked their GitHub account cannot manage rules, because PullCue cannot tell what they can read. They can open a channel's list. Add, Edit and Delete tell them to link first.
 - Anyone who can run the command in a channel can see that channel's list. The channel already sees the PRs those rules post.
 - Access is checked when the rule is saved. A rule stays in place if the person who saved it later loses access or leaves.
 
 ### Saving a rule
 
-When a rule is saved, Pull Cue checks that:
+When a rule is saved, PullCue checks that:
 
 - The user can read every repository the rule names, as above.
-- Every repository is one Pull Cue is installed on.
+- Every repository is one PullCue is installed on.
 - Every repository, and the team if there is one, is in the rule's organization. A name may be written with the organization in front, as `acme/api`, but only that organization's. The team exists. Repositories owned by a personal account cannot have a team.
-- Pull Cue is a member of the channel.
+- PullCue is a member of the channel.
 
-If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, Pull Cue does not check access to a repository the rule names if GitHub says it no longer exists or that Pull Cue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If Pull Cue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository Pull Cue is still installed on is always checked, even a private one the user cannot read.
+If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, PullCue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from PullCue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, PullCue does not check access to a repository the rule names if GitHub says it no longer exists or that PullCue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If PullCue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository PullCue is still installed on is always checked, even a private one the user cannot read.
 
 ### Matching
 
 - **Repositories.** A rule only ever matches PRs in the repositories it names.
 - **Team.** The rule matches once the team has been requested as a reviewer, whether by the author, by someone else, or automatically through CODEOWNERS. It stays matched after the request disappears. GitHub removes a team's request when one of its members reviews on the team's behalf, so the current request list alone is not enough.
-- **Labels.** Labels are checked against the PR's labels at the time Pull Cue evaluates the rule.
-- **When rules are evaluated.** Pull Cue evaluates rules when a PR is opened, marked ready for review, has a reviewer requested, or has a label added or removed. A PR that starts matching later, for example when someone adds a label, is posted then.
+- **Labels.** Labels are checked against the PR's labels at the time PullCue evaluates the rule.
+- **When rules are evaluated.** PullCue evaluates rules when a PR is opened, marked ready for review, has a reviewer requested, or has a label added or removed. A PR that starts matching later, for example when someone adds a label, is posted then.
 - **Drafts.** Draft PRs are not posted until they are marked ready for review. GitHub does not request code owner reviews on drafts either.
 - **Closed PRs.** A closed PR is never posted for the first time.
 - **Several rules.** Rules are evaluated independently. A PR that matches several rules is posted in each of their channels, once per channel. To split a team's PRs between channels, give the rules opposite labels, as in the example above.
@@ -338,7 +338,7 @@ Matching does not depend on identity links. Posts name the GitHub author, and me
 
 ### The original message
 
-When a rule first matches a PR, Pull Cue posts one message in the rule's channel. It names the repository, PR number, title and author, shows the PR's labels and the team that matched, and links to the PR. For example:
+When a rule first matches a PR, PullCue posts one message in the rule's channel. It names the repository, PR number, title and author, shows the PR's labels and the team that matched, and links to the PR. For example:
 
 ```
 Review requested from acme/payments
@@ -349,7 +349,7 @@ Labels: backend
 
 A rule with no team starts the message with "New PR". The author is mentioned only if they have linked their account, and the labels line is left out when there are none. A follow-up reply says what happened, such as "Approved by alice, bob", "Merged" or "Closed without merging". A follow-up posted as a new message adds the PR's line below it.
 
-Pull Cue remembers that message, so later notifications can reply in its thread or react to it.
+PullCue remembers that message, so later notifications can reply in its thread or react to it.
 
 ### Follow-up notifications
 
@@ -363,7 +363,7 @@ Each rule sets a mode for three events:
 
 The modes are:
 
-| Mode | In the form | What Pull Cue does |
+| Mode | In the form | What PullCue does |
 |---|---|---|
 | `none` | Do nothing | Nothing |
 | `message` | Post a new message | Posts a new message in the channel. It names and links the PR, since it is not attached to the original. |
@@ -385,39 +385,39 @@ Approval fires on the change of state, as for personal notifications. If approva
 
 ### Slack requirements
 
-- Pull Cue's bot must be a member of each rule's channel, public or private, to post and react there. `/pullcue list` and `/pullcue add` say when it is not, and rules there cannot be listed, added or changed until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
-- Pull Cue finds out whether it is in a channel with the `channels:read` and `groups:read` scopes, which read channel information and membership, never messages.
+- PullCue's bot must be a member of each rule's channel, public or private, to post and react there. `/pullcue list` and `/pullcue add` say when it is not, and rules there cannot be listed, added or changed until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
+- PullCue finds out whether it is in a channel with the `channels:read` and `groups:read` scopes, which read channel information and membership, never messages.
 - Reactions need the `reactions:write` scope, one of the scopes listed in [design.md](design.md#slack-app).
 
-## After Pull Cue has been stopped
+## After PullCue has been stopped
 
-When Pull Cue starts, it finds out from GitHub what it missed and sends the notifications that are still due. The same happens when a notification could not be sent, for example because Slack was unreachable. How it works is in [implementation.md](implementation.md#catching-up).
+When PullCue starts, it finds out from GitHub what it missed and sends the notifications that are still due. The same happens when a notification could not be sent, for example because Slack was unreachable. How it works is in [implementation.md](implementation.md#catching-up).
 
-- **Late, not lost.** A notification that fell due while Pull Cue was stopped arrives after it starts.
-- **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while Pull Cue was stopped, the author gets one DM, not two.
-- **A notification that no longer applies is not sent.** A PR that was opened and merged while Pull Cue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
-- **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if Pull Cue was stopped for longer.
-- **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while Pull Cue is stopped fails, and the user does it again.
+- **Late, not lost.** A notification that fell due while PullCue was stopped arrives after it starts.
+- **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two.
+- **A notification that no longer applies is not sent.** A PR that was opened and merged while PullCue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
+- **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if PullCue was stopped for longer.
+- **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while PullCue is stopped fails, and the user does it again.
 
 ## Small and large installations
 
-Pull Cue may be installed on one person's repositories, on one GitHub organization or on several. Its Slack App may cover one workspace or several workspaces of an Enterprise Grid organization. Everything above works the same in each case. This section says how.
+PullCue may be installed on one person's repositories, on one GitHub organization or on several. Its Slack App may cover one workspace or several workspaces of an Enterprise Grid organization. Everything above works the same in each case. This section says how.
 
 ### A personal GitHub account
 
-Pull Cue can be installed on repositories owned by a personal account, with no GitHub organization involved.
+PullCue can be installed on repositories owned by a personal account, with no GitHub organization involved.
 
 - **No teams.** A personal account has no teams, so a rule there cannot name one. Rules use repositories and labels.
 - **Linking is the same.** The owner and their collaborators each link their own account.
-- **The wrong-account warning looks at repositories.** With no organization to be a member of, Pull Cue warns if the linked account cannot read any repository Pull Cue is installed on.
-- **Links are not removed when a collaborator is removed.** GitHub does not tell Pull Cue about that on a personal account. The link stays until the user disconnects or their Slack account is deactivated. It does no harm, because a removed collaborator has no PRs to be notified about and cannot manage rules.
+- **The wrong-account warning looks at repositories.** With no organization to be a member of, PullCue warns if the linked account cannot read any repository PullCue is installed on.
+- **Links are not removed when a collaborator is removed.** GitHub does not tell PullCue about that on a personal account. The link stays until the user disconnects or their Slack account is deactivated. It does no harm, because a removed collaborator has no PRs to be notified about and cannot manage rules.
 - **Managing rules is the same.** The condition is still read access to the rule's repositories.
 
 ### Several GitHub organizations
 
 - **Names carry the organization.** A rule's form and its entry in the list name the organization once, and its repositories and team within it. Messages always write `org/repo` and `org/team-slug`. Two organizations can each have a `payments` team and they are different teams.
 - **One link covers every organization.** A GitHub account is the same account in each organization, so a user links once.
-- **Personal notifications are per repository.** A user subscribes to each repository they want to hear about, in any organization Pull Cue is installed on, and is offered each one the first time Pull Cue sees one of their PRs there.
+- **Personal notifications are per repository.** A user subscribes to each repository they want to hear about, in any organization PullCue is installed on, and is offered each one the first time PullCue sees one of their PRs there.
 - **A rule names one organization.** A team can only be requested on its own organization's repositories, and the form names the organization first, so every rule names repositories from one organization. A channel that follows several organizations has a rule for each.
 - **The form lists up to 100 organizations.** Slack's select holds 100 options, so a deployment installed on more lists the first 100 by name and says so. A rule's own organization is always listed.
 - **Access is checked per repository.** The condition for managing a rule needs no special handling across organizations.
@@ -425,16 +425,16 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 
 ### Slack Enterprise Grid
 
-- **One app.** The customer still has one Pull Cue Slack App. It is installed once for the Grid organization and then added to the workspaces that should have it.
+- **One app.** The customer still has one PullCue Slack App. It is installed once for the Grid organization and then added to the workspaces that should have it.
 - **One identity.** On Grid a person has one Slack identity across the whole organization. They link once, from any workspace, and their link and subscriptions follow them everywhere.
-- **One DM conversation.** On Grid, direct messages belong to the organization, not to a workspace. A user has one conversation with Pull Cue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
-- **Where Pull Cue is available.** `/pullcue` and the App Home tab work in every workspace the app has been added to, and show the same settings in each.
-- **People Pull Cue cannot reach.** Someone who is only in workspaces the app has not been added to cannot use Pull Cue. Pull Cue treats a DM it cannot deliver to them as it treats an author who has not linked.
+- **One DM conversation.** On Grid, direct messages belong to the organization, not to a workspace. A user has one conversation with PullCue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
+- **Where PullCue is available.** `/pullcue` and the App Home tab work in every workspace the app has been added to, and show the same settings in each.
+- **People PullCue cannot reach.** Someone who is only in workspaces the app has not been added to cannot use PullCue. PullCue treats a DM it cannot deliver to them as it treats an author who has not linked.
 - **Channels are identified, not named.** A channel belongs to a workspace, and two workspaces can each have a `#reviews` channel. Slack gives every channel an ID that is unique across the organization, and that is what a rule holds. A rule posts to the channel its command was run in, so a user never types a channel or a workspace.
 - **Where a rule can post.** The channel must be in a workspace the app has been added to. A channel shared between workspaces works as one channel.
 - **One list of rules.** All workspaces share it.
 - **Reactions.** A custom emoji used as a reaction must exist in every workspace where a rule posts. An emoji added for the whole Grid organization is the simple way to ensure that.
-- **A workspace install inside a Grid organization.** If the customer installed the app on one workspace only, Pull Cue serves that workspace's members and channels and nobody else.
+- **A workspace install inside a Grid organization.** If the customer installed the app on one workspace only, PullCue serves that workspace's members and channels and nobody else.
 
 ## Ideas for later
 
@@ -447,15 +447,15 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 - **Live original message.** Edit the channel post in place to show current review and check state.
 - **Pickers in the rule form.** Choosing repositories, the team and labels from lists instead of typing them.
 - **Editing rules by conversation.** A small chatbot in Slack that turns a plain request, such as "send payments PRs labelled frontend to this channel", into the same operations as the form. It would use Claude through the Messages API, with a Haiku model and a fixed set of tools, and an API key that the customer supplies. With no key the feature is off, so nothing else depends on it.
-- **Suggested links.** For organizations with SAML single sign-on, Pull Cue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
+- **Suggested links.** For organizations with SAML single sign-on, PullCue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
 
 ## Open questions
 
-- **Reviews complete without required reviews.** On a branch with no review requirement, GitHub's own decision makes the first approval fire the event, so Pull Cue's stricter fallback rarely applies. Is that right, or should repositories with no review requirement never send this event?
+- **Reviews complete without required reviews.** On a branch with no review requirement, GitHub's own decision makes the first approval fire the event, so PullCue's stricter fallback rarely applies. Is that right, or should repositories with no review requirement never send this event?
 - **Who caused a post-merge failure.** When several PRs merge close together, a workflow with a concurrency group may run only on the latest commit, and the failure is reported to that PR's author even if an earlier PR caused it. Also, should the person who merged hear as well as the author?
 - **All matches or first match.** Rules are evaluated independently. An ordered list where the first match wins would make splitting a team between channels simpler, but makes the list order matter.
-- **PR stops matching.** Should Pull Cue delete or mark the post when, for example, a required label is removed?
-- **Undoing reactions.** Should Pull Cue remove the approval reaction when approval is lost, or the close reaction when a PR is reopened?
+- **PR stops matching.** Should PullCue delete or mark the post when, for example, a required label is removed?
+- **Undoing reactions.** Should PullCue remove the approval reaction when approval is lost, or the close reaction when a PR is reopened?
 - **More than one mode.** Should a setting accept a list, such as `[thread, emoji]`?
 - **A list of every rule.** `/pullcue list` shows one channel's rules. Nothing shows every rule in the deployment, for example to find all the channels a repository's PRs are posted to. If that is added, should it leave out rules for repositories the user cannot read?
 - **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organization, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.

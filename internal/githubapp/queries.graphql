@@ -1,4 +1,4 @@
-# The GraphQL queries Pull Cue makes as an installation. Each request sends
+# The GraphQL queries PullCue makes as an installation. Each request sends
 # this whole document and names the operation to run.
 
 # A pull request's current state. The checks on its head commit are read only

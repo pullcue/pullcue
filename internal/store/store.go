@@ -1,4 +1,4 @@
-// Package store is Pull Cue's key-value store: the interface every backend
+// Package store is PullCue's key-value store: the interface every backend
 // implements, the backends, and the sweep that removes expired records.
 package store
 

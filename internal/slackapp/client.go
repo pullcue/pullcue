@@ -1,4 +1,4 @@
-// Package slackapp talks to Slack: the Web API calls Pull Cue makes, and
+// Package slackapp talks to Slack: the Web API calls PullCue makes, and
 // the install model. It implements chat.Sender and chat.Directory. It reads
 // no store and decides nothing.
 package slackapp

@@ -1,6 +1,6 @@
 # Configuration
 
-All of Pull Cue's configuration is environment variables. They come from the process environment, or from two files, `settings.env` and `secrets.env`. Pull Cue reads them once, when it starts, so a change needs a restart.
+All of PullCue's configuration is environment variables. They come from the process environment, or from two files, `settings.env` and `secrets.env`. PullCue reads them once, when it starts, so a change needs a restart.
 
 ## Variables
 
@@ -8,7 +8,7 @@ All of Pull Cue's configuration is environment variables. They come from the pro
 
 | Variable | Secret | Purpose |
 |---|---|---|
-| `PULLCUE_BASE_URL` | No | The address Pull Cue is served at, such as `https://pullcue.example.com`. The GitHub App's webhook and callback addresses come from it |
+| `PULLCUE_BASE_URL` | No | The address PullCue is served at, such as `https://pullcue.example.com`. The GitHub App's webhook and callback addresses come from it |
 
 ### The GitHub App
 
@@ -35,17 +35,17 @@ These two are the block from [Create the Slack App](slack-app.md).
 
 | Variable | Secret | Purpose |
 |---|---|---|
-| `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set and credentials are missing, Pull Cue runs in setup mode. Remove it after setup |
+| `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set and credentials are missing, PullCue runs in setup mode. Remove it after setup |
 | `PULLCUE_GITHUB_OWNER` | No | The organization or personal account that will own the GitHub App. Used only by the setup page |
 
-If credentials are missing and no setup token is set, Pull Cue names the missing variables and exits.
+If credentials are missing and no setup token is set, PullCue names the missing variables and exits.
 
 ### Optional
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PULLCUE_GITHUB_HOST` | github.com | Your server's hostname, for GitHub Enterprise Server |
-| `PULLCUE_STORE_URL` | `file:pullcue.db` | Where Pull Cue keeps its data. See [Data](#data) |
+| `PULLCUE_STORE_URL` | `file:pullcue.db` | Where PullCue keeps its data. See [Data](#data) |
 | `PULLCUE_LISTEN_ADDR` | `:8080` | The address and port to listen on |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |
@@ -68,7 +68,7 @@ The file holds the value alone, and one newline at the end is ignored. Setting b
 
 ## The private key
 
-Pull Cue accepts the private key in three forms:
+PullCue accepts the private key in three forms:
 
 - The `.pem` text as GitHub issued it.
 - The same text with each line break written as `\n`.
@@ -76,33 +76,33 @@ Pull Cue accepts the private key in three forms:
 
 ## The two files
 
-Pull Cue looks for `settings.env` and `secrets.env` in its configuration directory and loads them if they are there.
+PullCue looks for `settings.env` and `secrets.env` in its configuration directory and loads them if they are there.
 
 | File | Holds | Handle it as |
 |---|---|---|
 | `settings.env` | Ordinary settings | Something you can commit and review |
-| `secrets.env` | Secrets | Readable only by the user that runs Pull Cue, and kept out of version control |
+| `secrets.env` | Secrets | Readable only by the user that runs PullCue, and kept out of version control |
 
-- **The configuration directory** is the one Pull Cue is started in, unless `--config-dir` names another. The package uses `/etc/pullcue`.
+- **The configuration directory** is the one PullCue is started in, unless `--config-dir` names another. The package uses `/etc/pullcue`.
 - **The format** is one `KEY=value` per line. The value is everything after the first `=`, as written. There are no quotes, no `export` and no variable expansion. Lines starting with `#` are comments.
 - **Order of precedence:** the process environment, then `secrets.env`, then `settings.env`.
 - **Either file may hold any variable.** The split exists so that the two can be handled differently.
-- **An empty value counts as not set.** Variables Pull Cue does not know are ignored.
+- **An empty value counts as not set.** Variables PullCue does not know are ignored.
 
 On Kubernetes there are usually no files, and everything comes from the environment.
 
 ## Data
 
-Pull Cue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests and the notifications sent for them. It keeps no credentials there.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests and the notifications sent for them. It keeps no credentials there.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|
-| A built-in file | `file:pullcue.db`, the default | Needs nothing else. One copy of Pull Cue only. On Kubernetes it lives on a persistent volume |
-| Cloud Firestore | `firestore://<project>` | Allows more than one copy of Pull Cue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed |
+| A built-in file | `file:pullcue.db`, the default | Needs nothing else. One copy of PullCue only. On Kubernetes it lives on a persistent volume |
+| Cloud Firestore | `firestore://<project>` | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed |
 
 ### More than one copy
 
-One copy of Pull Cue is enough for any size of organization. A restart loses nothing, because Pull Cue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
+One copy of PullCue is enough for any size of organization. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
 
 To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination and never send a notification twice. On Kubernetes:
 
@@ -127,7 +127,7 @@ Run one copy during setup.
 | `settings` | Empty | Any other variable from this page, as `NAME: value` |
 | `image.repository` | `ghcr.io/pullcue/pullcue` | The image |
 | `image.tag` | The chart's version | The image's tag |
-| `replicaCount` | `1` | Copies of Pull Cue. More than one needs a store that allows it |
+| `replicaCount` | `1` | Copies of PullCue. More than one needs a store that allows it |
 | `persistence.enabled` | `true` | A volume for the built-in data file |
 | `persistence.size` | `1Gi` | The volume's size |
 | `persistence.storageClass` | The cluster's default | The volume's storage class |
@@ -135,7 +135,7 @@ Run one copy during setup.
 | `ingress.className` | None | The ingress class |
 | `ingress.annotations` | Empty | Annotations for the Ingress, such as a cert-manager issuer |
 | `ingress.tls.secretName` | None | The TLS Secret the ingress serves |
-| `tls.secretName` | None | A TLS Secret for Pull Cue to serve HTTPS itself, inside the cluster |
+| `tls.secretName` | None | A TLS Secret for PullCue to serve HTTPS itself, inside the cluster |
 | `deploymentAnnotations` | Empty | Annotations for the Deployment |
 | `podAnnotations` | Empty | Annotations for the pod |
 | `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore |

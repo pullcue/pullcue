@@ -1,13 +1,13 @@
 # Deploy on Kubernetes
 
-This page installs Pull Cue with its Helm chart. At the end Pull Cue is running in setup mode, ready for the two apps to be created.
+This page installs PullCue with its Helm chart. At the end PullCue is running in setup mode, ready for the two apps to be created.
 
 ## Before you start
 
 - A cluster, with `kubectl` and Helm 3.8 or later.
 - An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
 - DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
-- A default storage class. Pull Cue keeps its data in one small file on a persistent volume.
+- A default storage class. PullCue keeps its data in one small file on a persistent volume.
 
 ## 1. Create the namespace and the setup token
 
@@ -39,7 +39,7 @@ ingress:
     secretName: pullcue-tls
 ```
 
-- **`baseURL`** is the address Pull Cue is served at. The GitHub App is registered with it, so it must be final.
+- **`baseURL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
 - **`github.owner`** is the organization, or personal account, that will own the GitHub App.
 
 Every value is listed in [Configuration](configuration.md#helm-values).
@@ -58,7 +58,7 @@ kubectl -n pullcue rollout status deployment/pullcue
 kubectl -n pullcue logs deployment/pullcue
 ```
 
-The log says that Pull Cue is in setup mode and gives the address of the setup page.
+The log says that PullCue is in setup mode and gives the address of the setup page.
 
 Open `https://pullcue.example.com/setup`. It asks for the setup token, which you can read back with:
 
@@ -71,12 +71,12 @@ kubectl -n pullcue get secret pullcue-setup \
 
 | Object | What it is for |
 |---|---|
-| Deployment `pullcue` | One copy of Pull Cue |
+| Deployment `pullcue` | One copy of PullCue |
 | Service `pullcue` | Port 8080 |
-| PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, Pull Cue's data |
+| PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, PullCue's data |
 | Ingress `pullcue` | Routes `/github/` and `/setup` on your address |
 
-The chart creates no Secrets. Pull Cue loads its secrets from three Secrets that you create, and each is optional until it exists:
+The chart creates no Secrets. PullCue loads its secrets from three Secrets that you create, and each is optional until it exists:
 
 | Secret | Holds | Created in |
 |---|---|---|

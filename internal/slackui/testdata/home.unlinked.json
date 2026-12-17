@@ -5,7 +5,7 @@
       "type": "header",
       "text": {
         "type": "plain_text",
-        "text": "Pull Cue",
+        "text": "PullCue",
         "emoji": false
       }
     },
@@ -13,7 +13,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Pull Cue sends you a direct message when one of your pull requests needs your attention: when it has every approval it needs, when its checks fail, and when a workflow fails after it merges.",
+        "text": "PullCue sends you a direct message when one of your pull requests needs your attention: when it has every approval it needs, when its checks fail, and when a workflow fails after it merges.",
         "emoji": false
       }
     },

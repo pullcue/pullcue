@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "Pull Cue posts each pull request that matches this rule in \u003c#C1\u003e once, and then follows it up as you choose below."
+        "text": "PullCue posts each pull request that matches this rule in \u003c#C1\u003e once, and then follows it up as you choose below."
       }
     },
     {

@@ -115,8 +115,8 @@ func TestDispatchAcknowledgements(t *testing.T) {
 		{
 			name:      "a command answered",
 			req:       request("slash_commands", commandPayload("")),
-			handler:   &fakeHandler{command: chat.NewMessage(chat.Line{chat.Text("Pull Cue <is> running & "), chat.Link("https://example.com/a", "here")})},
-			wantAck:   `{"response_type":"ephemeral","text":"Pull Cue \u0026lt;is\u0026gt; running \u0026amp; \u003chttps://example.com/a|here\u003e"}`,
+			handler:   &fakeHandler{command: chat.NewMessage(chat.Line{chat.Text("PullCue <is> running & "), chat.Link("https://example.com/a", "here")})},
+			wantAck:   `{"response_type":"ephemeral","text":"PullCue \u0026lt;is\u0026gt; running \u0026amp; \u003chttps://example.com/a|here\u003e"}`,
 			wantOrder: "handle ack",
 		},
 		{

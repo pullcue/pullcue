@@ -11,7 +11,7 @@ Most installs create the GitHub App with [one button on the setup page](github-a
 
 ## 1. Generate a webhook secret
 
-GitHub signs each webhook with this value, and Pull Cue checks the signature.
+GitHub signs each webhook with this value, and PullCue checks the signature.
 
 ```sh
 openssl rand -hex 32
@@ -21,7 +21,7 @@ Keep the output for steps 2 and 5.
 
 ## 2. Open the registration form
 
-On Pull Cue's setup page, choose **Register by hand**. Pull Cue builds a link to GitHub's registration form with every field filled in except the webhook secret. For an enterprise-owned app, enter the enterprise's name first.
+On PullCue's setup page, choose **Register by hand**. PullCue builds a link to GitHub's registration form with every field filled in except the webhook secret. For an enterprise-owned app, enter the enterprise's name first.
 
 Open the link, paste the webhook secret from step 1 into the form, check the values against the table below, and create the app.
 
@@ -58,7 +58,7 @@ On the new app's settings page:
 
 ## 4. Install the app
 
-From the app's settings page, choose **Install App** and install it on each organization that will use Pull Cue, choosing all repositories or a selection.
+From the app's settings page, choose **Install App** and install it on each organization that will use PullCue, choosing all repositories or a selection.
 
 An owner of each organization has to do this. Being an enterprise owner is not enough to install on an organization.
 
@@ -81,8 +81,8 @@ base64 -w0 < pullcue.private-key.pem      # Linux
 base64 -i pullcue.private-key.pem         # macOS
 ```
 
-On a server where Pull Cue reads its secrets from files, you can keep the `.pem` file as it is. Leave `PULLCUE_GITHUB_PRIVATE_KEY` out and set `PULLCUE_GITHUB_PRIVATE_KEY_FILE` to the file's path. See [An env file](secrets-env-file.md#keeping-the-private-key-as-a-file).
+On a server where PullCue reads its secrets from files, you can keep the `.pem` file as it is. Leave `PULLCUE_GITHUB_PRIVATE_KEY` out and set `PULLCUE_GITHUB_PRIVATE_KEY_FILE` to the file's path. See [An env file](secrets-env-file.md#keeping-the-private-key-as-a-file).
 
 ## Next
 
-[Store the secrets](secrets.md). After Pull Cue restarts, it compares the app's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.
+[Store the secrets](secrets.md). After PullCue restarts, it compares the app's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.

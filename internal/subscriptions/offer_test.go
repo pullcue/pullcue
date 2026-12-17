@@ -115,11 +115,11 @@ func TestOfferAnswered(t *testing.T) {
 }
 
 // offerLimitText is the refusal at the limit, as an offer says it.
-const offerLimitText = "However, you have 50 subscriptions, the most Pull Cue allows. " +
+const offerLimitText = "However, you have 50 subscriptions, the most PullCue allows. " +
 	"You will need to remove one in App Home before you can subscribe to this one."
 
 func TestOfferRefused(t *testing.T) {
-	cantRead := "However, Pull Cue can't find this repository, or your GitHub account can't read it."
+	cantRead := "However, PullCue can't find this repository, or your GitHub account can't read it."
 	for _, tt := range []struct {
 		name    string
 		refusal Refusal
@@ -127,7 +127,7 @@ func TestOfferRefused(t *testing.T) {
 	}{
 		{"limit", Refusal{Reason: ReasonLimit, Message: MsgLimit}, offerLimitText},
 		{"not linked", Refusal{Reason: ReasonNotLinked, Message: msgNotLinked},
-			"However, you will need to link your GitHub account first, so that Pull Cue can check that you can read this repository."},
+			"However, you will need to link your GitHub account first, so that PullCue can check that you can read this repository."},
 		// One text for a repository that is not found, not installed or not
 		// readable, whatever the form would say.
 		{"can't find", Refusal{Reason: ReasonRepository, Message: cantFind("acme/api")}, cantRead},

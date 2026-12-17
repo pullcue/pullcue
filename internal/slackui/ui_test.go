@@ -31,7 +31,7 @@ var (
 const (
 	testSecret  = "test-client-secret"
 	authorize   = "https://github.example/login/oauth/authorize?"
-	helpMessage = "Pull Cue tells you in Slack when a pull request needs your attention. Commands:\n" +
+	helpMessage = "PullCue tells you in Slack when a pull request needs your attention. Commands:\n" +
 		"/pullcue connect: link your GitHub account\n" +
 		"/pullcue disconnect: remove your links to GitHub\n" +
 		"/pullcue list: show the rules that post to this channel\n" +
@@ -173,7 +173,7 @@ func TestHelp(t *testing.T) {
 
 func TestConnect(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
-	want := "To link your GitHub account to Pull Cue, open this link and authorize on GitHub: Connect GitHub\n" +
+	want := "To link your GitHub account to PullCue, open this link and authorize on GitHub: Connect GitHub\n" +
 		"It works once and expires in 10 minutes."
 	for _, text := range []string{"connect", "  Connect  ", "CONNECT now", "\tconnect"} {
 		msg := f.ui.Command(ctx, command(alice, text))

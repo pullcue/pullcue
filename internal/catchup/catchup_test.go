@@ -396,7 +396,7 @@ func TestUndecodablePayloadNotAsked(t *testing.T) {
 }
 
 func TestHandlerFailureAsked(t *testing.T) {
-	// A webhook Pull Cue answered 500 so that it is sent again.
+	// A webhook PullCue answered 500 so that it is sent again.
 	f := newFixture(t)
 	id := f.log.add("a", "check_run", t0.Add(time.Minute), "Invalid HTTP Response: 500", 500)
 	f.pass(t)

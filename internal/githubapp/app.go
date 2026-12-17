@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	// apiVersion is the REST API version Pull Cue is written against.
+	// apiVersion is the REST API version PullCue is written against.
 	apiVersion = "2022-11-28"
-	// userAgent identifies Pull Cue's calls. GitHub requires one.
+	// userAgent identifies PullCue's calls. GitHub requires one.
 	userAgent = "pullcue"
 	// callTimeout bounds one call to GitHub.
 	callTimeout = 30 * time.Second
@@ -80,7 +80,7 @@ type Attempt struct {
 func (a Attempt) OK() bool { return a.Status == "OK" }
 
 // AttemptDetail is one attempt with the request GitHub sent. GitHub's record
-// of Pull Cue's response is left out.
+// of PullCue's response is left out.
 type AttemptDetail struct {
 	Attempt
 	// Headers are the request's headers, as GitHub recorded them: names in

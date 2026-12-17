@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "Pull Cue will stop posting the pull requests this rule matches in \u003c#C1\u003e."
+        "text": "PullCue will stop posting the pull requests this rule matches in \u003c#C1\u003e."
       }
     },
     {

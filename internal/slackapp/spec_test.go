@@ -48,7 +48,7 @@ func TestManifest(t *testing.T) {
 		if err := json.Unmarshal(raw, &m); err != nil {
 			t.Fatal(err)
 		}
-		if m.DisplayInformation.Name != "PullCue" || m.Features.BotUser.DisplayName != "Pull Cue" {
+		if m.DisplayInformation.Name != "PullCue" || m.Features.BotUser.DisplayName != "PullCue" {
 			t.Errorf("names %q and %q", m.DisplayInformation.Name, m.Features.BotUser.DisplayName)
 		}
 		if a := m.Features.AppHome; !a.HomeTab || !a.MessagesTab || !a.MessagesReadOnly {

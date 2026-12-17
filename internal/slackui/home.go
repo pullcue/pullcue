@@ -56,7 +56,7 @@ type Home struct {
 	GitHubWeb string
 }
 
-// HomeView builds the App Home tab. A user with no link sees what Pull Cue
+// HomeView builds the App Home tab. A user with no link sees what PullCue
 // does and a button that opens ConnectURL. A linked user sees their GitHub
 // accounts with a Disconnect button, then the subscribed repositories under
 // their heading, each in a box of its own with Edit and Unsubscribe, or a
@@ -67,12 +67,12 @@ type Home struct {
 // and the most subscriptions take subscriptions.Limit blocks beside the five
 // of the rest of the tab.
 func HomeView(h Home) slack.HomeTabViewRequest {
-	blocks := []slack.Block{slack.NewHeaderBlock(plain("Pull Cue"))}
+	blocks := []slack.Block{slack.NewHeaderBlock(plain("PullCue"))}
 	if len(h.Logins) == 0 {
 		connect := slack.NewButtonBlockElement(actionConnect, "", plain("Connect GitHub")).
 			WithURL(h.ConnectURL).WithStyle(slack.StylePrimary)
 		blocks = append(blocks,
-			section("", "Pull Cue sends you a direct message when one of your pull requests needs your attention: "+
+			section("", "PullCue sends you a direct message when one of your pull requests needs your attention: "+
 				"when it has every approval it needs, when its checks fail, and when a workflow fails after it merges."),
 			section("", "Link your GitHub account to start."),
 			slack.NewActionBlock("connect", connect),
@@ -88,7 +88,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 		WithStyle(slack.StyleDanger).
 		WithConfirm(slack.NewConfirmationBlockObject(
 			plain("Disconnect GitHub?"),
-			plain("Pull Cue will remove your links to GitHub and stop sending you direct messages. "+
+			plain("PullCue will remove your links to GitHub and stop sending you direct messages. "+
 				"You can link again with "+command+" connect."),
 			plain("Disconnect"),
 			plain("Cancel"),
@@ -98,7 +98,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 
 	intro := "You will receive notifications from these repositories."
 	if len(h.Subscriptions) == 0 {
-		intro = "Pull Cue sends you no direct messages until you subscribe to a repository. " +
+		intro = "PullCue sends you no direct messages until you subscribe to a repository. " +
 			"The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription."
 	}
 	heading := slack.NewLayoutBlock("Subscribed repositories",
@@ -128,14 +128,14 @@ func subscriptionLayout(l subscriptions.Listed, web string) *slack.LayoutBlock {
 	}
 	details := settingsText(l.Settings)
 	if !l.Available {
-		details = "*Not available*\nPull Cue is no longer installed on this repository, or it was deleted. " +
+		details = "*Not available*\nPullCue is no longer installed on this repository, or it was deleted. " +
 			"Nothing is sent about it until it comes back."
 	}
 	unsubscribe := slack.NewButtonBlockElement(actionUnsubscribe, id, plain("Unsubscribe")).
 		WithStyle(slack.StyleDanger).
 		WithConfirm(slack.NewConfirmationBlockObject(
 			plain("Unsubscribe from this repository?"),
-			plain(limit("Pull Cue will stop sending you direct messages about your pull requests in "+name+
+			plain(limit("PullCue will stop sending you direct messages about your pull requests in "+name+
 				" and won't offer it again. You can still subscribe with \"Subscribe to a repository\".", 300)),
 			plain("Unsubscribe"),
 			plain("Cancel"),

@@ -21,7 +21,7 @@ import (
 
 // The callback IDs of the rule list, the rule form, the view that asks to
 // confirm a delete, the view that says to link first and the one that says
-// Pull Cue is installed nowhere.
+// PullCue is installed nowhere.
 const (
 	callbackList    = "rule_list"
 	callbackForm    = "rule_form"
@@ -128,7 +128,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	}
 	channel := "<#" + l.Channel.ID + ">"
 	if len(l.Rules) == 0 {
-		blocks = append(blocks, mrkdwnSection("No rules post to "+channel+" yet. Add one to have Pull Cue post pull requests here."))
+		blocks = append(blocks, mrkdwnSection("No rules post to "+channel+" yet. Add one to have PullCue post pull requests here."))
 	} else {
 		blocks = append(blocks, mrkdwnSection("These rules post pull requests to "+channel+
 			". When several match a pull request, it is posted once, and the first of them decides what follows."))
@@ -169,7 +169,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 // the rule, its names linked to githubWeb as in the list. list is the view
 // ID of the list it is pushed onto.
 func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
-	blocks := []slack.Block{mrkdwnSection("Pull Cue will stop posting the pull requests this rule matches in <#" + r.Channel.ID + ">.")}
+	blocks := []slack.Block{mrkdwnSection("PullCue will stop posting the pull requests this rule matches in <#" + r.Channel.ID + ">.")}
 	blocks = append(blocks, ruleBlocks(r, githubWeb, "", nil)...)
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
@@ -278,7 +278,7 @@ func escapeAll(names []string) []string {
 }
 
 // mrkdwnEscaper escapes the three characters Slack's markup gives meaning to
-// in text that is not Pull Cue's own.
+// in text that is not PullCue's own.
 var mrkdwnEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // modeName names a mode as the form does. An empty mode is none.
@@ -311,7 +311,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		title = "Edit rule"
 	}
 	blocks := []slack.Block{
-		mrkdwnSection("Pull Cue posts each pull request that matches this rule in <#" + e.Channel.ID +
+		mrkdwnSection("PullCue posts each pull request that matches this rule in <#" + e.Channel.ID +
 			"> once, and then follows it up as you choose below."),
 		orgSelect(e.Org, f.Organizations),
 		textInput(rules.FieldRepositories, "Repositories", "api, web",
@@ -357,7 +357,7 @@ func textInput(f rules.Field, label, placeholder, hint, value string, optional b
 
 // orgSelect is a select of the organizations, with the given one chosen, or
 // the only one if there is one. A chosen one that would not be listed, such
-// as an organization Pull Cue was removed from or one past maxOrgs, is listed
+// as an organization PullCue was removed from or one past maxOrgs, is listed
 // first, so that the form shows the rule as it is. Past maxOrgs, the hint
 // says that some are left out.
 func orgSelect(chosen string, orgs []string) *slack.InputBlock {
@@ -373,7 +373,7 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 	}
 	hint := "The GitHub organization, or personal account, that owns the rule's repositories and team."
 	if len(listed) > maxOrgs {
-		hint = fmt.Sprintf("Pull Cue is installed on %d organizations and accounts, and only the first %d can be listed here.",
+		hint = fmt.Sprintf("PullCue is installed on %d organizations and accounts, and only the first %d can be listed here.",
 			len(listed), maxOrgs)
 		listed = listed[:maxOrgs]
 	}
@@ -388,7 +388,7 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organization"), plain(hint), el)
 }
 
-// NoOrgsView is pushed in place of the form when Pull Cue is installed on no
+// NoOrgsView is pushed in place of the form when PullCue is installed on no
 // organization or account, so that no rule could name a repository.
 func NoOrgsView() slack.ModalViewRequest {
 	return slack.ModalViewRequest{
@@ -400,8 +400,8 @@ func NoOrgsView() slack.ModalViewRequest {
 	}
 }
 
-// msgNoOrgs says that Pull Cue is installed nowhere yet.
-const msgNoOrgs = "Pull Cue is not installed on any GitHub organization or account yet, so a rule cannot name any repositories. " +
+// msgNoOrgs says that PullCue is installed nowhere yet.
+const msgNoOrgs = "PullCue is not installed on any GitHub organization or account yet, so a rule cannot name any repositories. " +
 	"Install the GitHub App, then try again."
 
 // organizations lists the organizations a rule can name, within orgsLimit.
@@ -411,7 +411,7 @@ func (u *UI) organizations(ctx context.Context, user chat.User) ([]string, error
 	defer cancel()
 	orgs, err := u.rules.Organizations(ctx)
 	if err != nil {
-		u.log.Error("could not list the organizations Pull Cue is installed on", "chat_user", user.ID, "err", err)
+		u.log.Error("could not list the organizations PullCue is installed on", "chat_user", user.ID, "err", err)
 	}
 	return orgs, err
 }
@@ -439,7 +439,7 @@ func ConnectView(command string) slack.ModalViewRequest {
 		CallbackID: callbackConnect,
 		Blocks: slack.Blocks{BlockSet: []slack.Block{
 			section("", "To add, change or delete a rule, link your GitHub account first. "+
-				"Pull Cue needs it to check that you can read the rule's repositories."),
+				"PullCue needs it to check that you can read the rule's repositories."),
 			section("", "Run "+command+" connect, then open the list again."),
 		}},
 	}
@@ -462,7 +462,7 @@ func ReadForm(values map[string]string) rules.Edit {
 	}
 }
 
-// mrkdwnSection is a section block of Slack's markup. Only text Pull Cue
+// mrkdwnSection is a section block of Slack's markup. Only text PullCue
 // writes goes in one, since nothing in it is escaped.
 func mrkdwnSection(text string) *slack.SectionBlock {
 	return slack.NewSectionBlock(slack.NewTextBlockObject(slack.MarkdownType, text, false, false), nil, nil)
@@ -477,15 +477,15 @@ func limit(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// notInChannel is the reply to a command run in a channel Pull Cue is not
+// notInChannel is the reply to a command run in a channel PullCue is not
 // in: how to invite it, then to run the command, with action, again.
 func (u *UI) notInChannel(action string) chat.Message {
-	return text("Pull Cue is not in this channel, so it cannot post here. Run /invite @" +
+	return text("PullCue is not in this channel, so it cannot post here. Run /invite @" +
 		slackapp.CurrentSpec().BotName + " to invite it, then run " + u.command + " " + action + " again.")
 }
 
 // listRules opens the channel's rule list, or replies why it cannot, as in a
-// channel Pull Cue is not in, where the rules cannot post.
+// channel PullCue is not in, where the rules cannot post.
 func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
 		return text("Run " + u.command + " list in a channel to see the rules that post there.")
@@ -506,7 +506,7 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 }
 
 // addRule opens the form for a new rule in the channel, or replies why it
-// cannot, as in a channel Pull Cue is not in.
+// cannot, as in a channel PullCue is not in.
 func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
 		return text("Run " + u.command + " add in the channel the rule should post to.")
@@ -518,7 +518,7 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	}
 	if len(links) == 0 {
 		return text("To add a rule, link your GitHub account first: run " + u.command + " connect. " +
-			"Pull Cue needs it to check that you can read the rule's repositories.")
+			"PullCue needs it to check that you can read the rule's repositories.")
 	}
 	if !u.rules.CanPost(ctx, c.Channel) {
 		return u.notInChannel("add")
@@ -749,7 +749,7 @@ func (u *UI) fieldErrors(r *rules.Refusal) map[string]string {
 func (u *UI) refusalText(r *rules.Refusal) string {
 	if r.Reason == rules.ReasonNotLinked {
 		return "Link your GitHub account first: run " + u.command + " connect, then try again. " +
-			"Pull Cue needs it to check that you can read the rule's repositories."
+			"PullCue needs it to check that you can read the rule's repositories."
 	}
 	if msg, ok := r.Fields[rules.FieldNone]; ok {
 		return msg

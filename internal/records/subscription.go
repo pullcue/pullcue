@@ -18,7 +18,7 @@ type SubscriptionState string
 
 // The states of a subscription.
 const (
-	// SubscriptionOffered means Pull Cue has offered a subscription and the
+	// SubscriptionOffered means PullCue has offered a subscription and the
 	// user has not answered.
 	SubscriptionOffered SubscriptionState = "offered"
 	// SubscriptionSubscribed means the user gets personal notifications

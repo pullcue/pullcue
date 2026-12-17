@@ -43,20 +43,20 @@ var (
 		Lines: []string{"Nothing was changed. Run /pullcue connect again to get a new link."},
 	}
 	pageDenied = page{
-		Title: "GitHub did not authorize Pull Cue",
-		Lines: []string{"Nothing was linked. To try again, run /pullcue connect and approve Pull Cue on GitHub."},
+		Title: "GitHub did not authorize PullCue",
+		Lines: []string{"Nothing was linked. To try again, run /pullcue connect and approve PullCue on GitHub."},
 	}
 	pageBot = page{
 		Title: "Bot accounts cannot be linked",
 		Lines: []string{"Nothing was linked. Sign in to GitHub as a person, then run /pullcue connect again."},
 	}
 	pageGitHubFailed = page{
-		Title: "Pull Cue could not confirm your GitHub account",
+		Title: "PullCue could not confirm your GitHub account",
 		Lines: []string{"Nothing was linked. Run /pullcue connect again to get a new link."},
 	}
 	pageFailed = page{
 		Title: "Something went wrong",
-		Lines: []string{"Pull Cue could not finish linking. Run /pullcue connect again to get a new link."},
+		Lines: []string{"PullCue could not finish linking. Run /pullcue connect again to get a new link."},
 	}
 )
 
@@ -111,7 +111,7 @@ func (l *Linker) Callback(w http.ResponseWriter, r *http.Request) {
 	l.log.Info("linking callback", "step", "authorize", "outcome", "confirm", "chat_user", st.User.ID, "github_login", acct.Login)
 	l.render(w, http.StatusOK, page{
 		Title:   "Link GitHub @" + acct.Login + " to " + l.platform + " user " + name + "?",
-		Lines:   []string{"Pull Cue will send " + name + " notifications about pull requests by @" + acct.Login + "."},
+		Lines:   []string{"PullCue will send " + name + " notifications about pull requests by @" + acct.Login + "."},
 		Confirm: token,
 		Note:    "If you did not run /pullcue connect yourself, or this is not you, close this page.",
 	})
@@ -153,7 +153,7 @@ func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 	l.log.Info("linking callback", "step", "confirm", "outcome", "linked", "chat_user", v.User.ID, "github_login", v.Login)
 	l.render(w, http.StatusOK, page{
 		Title: "GitHub @" + v.Login + " is linked",
-		Lines: []string{"Pull Cue has sent you a message to confirm. You can close this page."},
+		Lines: []string{"PullCue has sent you a message to confirm. You can close this page."},
 	})
 }
 

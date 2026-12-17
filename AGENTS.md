@@ -4,26 +4,26 @@ Guidance for AI coding agents working in this repository.
 
 ## Project
 
-Pull Cue watches pull requests on GitHub and tells people in Slack when something needs their attention. It is a self-hosted Go service: one static binary, shipped as a tarball, OS packages and a container image. Each customer runs their own deployment and registers their own GitHub App and Slack App pointing at it. There is no hosted version.
+PullCue watches pull requests on GitHub and tells people in Slack when something needs their attention. It is a self-hosted Go service: one static binary, shipped as a tarball, OS packages and a container image. Each customer runs their own deployment and registers their own GitHub App and Slack App pointing at it. There is no hosted version.
 
 What it does for users:
 
 - **Account linking.** Each user links their GitHub account to their Slack account once: they run `/pullcue connect` in Slack and authorize with GitHub. Links are proven this way, never guessed from email or SSO.
 - **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when its checks fail, or when a workflow fails after it merges. Users choose which for each repository, on the App Home tab.
-- **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. Pull Cue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
+- **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. PullCue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
 
 How it runs:
 
-- GitHub sends webhooks to Pull Cue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
+- GitHub sends webhooks to PullCue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
 - All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. On first install, a setup mode serves a wizard that registers the GitHub App and generates the Slack App manifest.
 - State lives in a key-value store: account links, user settings, channel rules, and a record of each PR and the notifications sent for it. The backends are an embedded bbolt file, the default, and Cloud Firestore.
-- When it starts, and after a failure, Pull Cue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
+- When it starts, and after a failure, PullCue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
 
 Principles to respect in any change:
 
 - **One notification per change of state.** Repeated webhooks, re-run checks, catch-up and several running copies must never send a message twice.
 - **One product for every size.** The same binary and variables serve one personal repository on a free Slack workspace and several GitHub organizations on Slack Enterprise Grid. Nothing is configured by size, GitHub installations and Slack workspaces are always lists, and no paid plan is required.
-- **Small permissions.** Pull Cue never reads repository contents and never writes app credentials.
+- **Small permissions.** PullCue never reads repository contents and never writes app credentials.
 - **Slack stays at the edges.** Features send through the neutral `chat` package, and Slack's own screens live in one package that calls the same operations as anything else would. Another chat platform can then be added later. See [docs/layout.md](docs/layout.md#the-chat-platform).
 - **The simplest mechanism that works.** Prefer a restart to live reloading, and don't add features nobody asked for.
 
@@ -47,8 +47,8 @@ Each document's status line says what of it is built. Treat what is not built ye
 
 ### Configuration and secrets
 
-- The development configuration is in `settings.env` and `secrets.env` at the repository root, in the format [docs/design.md](docs/design.md#secrets-and-configuration) describes. Both are in `.gitignore`. Pull Cue reads them from its working directory.
-- `secrets.env` holds the credentials of the development GitHub App and Slack App. Use them only by running Pull Cue, or a script that reads the file itself.
+- The development configuration is in `settings.env` and `secrets.env` at the repository root, in the format [docs/design.md](docs/design.md#secrets-and-configuration) describes. Both are in `.gitignore`. PullCue reads them from its working directory.
+- `secrets.env` holds the credentials of the development GitHub App and Slack App. Use them only by running PullCue, or a script that reads the file itself.
 - Never print, log or echo a value from `secrets.env`, and never copy one into the conversation, another file, a test fixture, a commit or a PR. To check the file, list its variable names only, for example `sed 's/=.*/=…/' secrets.env`.
 - Do not edit either file without asking. If a change needs a new variable, say so.
 
@@ -56,7 +56,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 
 - **GitHub.** The `pullcue` organization owns the development GitHub App, `PullCue`. It is installed on `pullcue/pullcue` and `pullcue/sandbox`.
 - **Slack.** The development Slack App is in the `pullcue` Slack workspace and uses Socket Mode. Its command is `/pullcue`.
-- **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run Pull Cue on its default `:8080`. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
+- **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run PullCue on its default `:8080`. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
 
 ### Testing against GitHub and Slack
 
@@ -74,7 +74,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - After adding, removing or updating a dependency, run `dev/licenses/generate.sh` and commit `THIRD_PARTY_LICENSES` with the change. CI fails if the file is out of date or a dependency's licence is not in the script's allowed list.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
-- Naming: write "Pull Cue" when talking about the product. Use "PullCue" where the name should be one word, such as the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
+- Naming: write "PullCue", as one word, for the product and for the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
 - Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". The one exception is a required `Co-Authored-By` trailer on commits and PRs.
 
 ## Do not commit

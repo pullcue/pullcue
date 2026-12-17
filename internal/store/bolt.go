@@ -43,7 +43,7 @@ var _ Store = (*Bolt)(nil)
 func openBolt(path string) (*Bolt, error) {
 	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: boltLockTimeout})
 	if errors.Is(err, bolterrors.ErrTimeout) {
-		return nil, fmt.Errorf("opening the store %s: another Pull Cue process has this file open", path)
+		return nil, fmt.Errorf("opening the store %s: another PullCue process has this file open", path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the store %s: %w", path, err)

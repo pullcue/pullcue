@@ -391,7 +391,7 @@ func TestBoltSecondOpenFailsFast(t *testing.T) {
 		_ = s2.Close()
 		t.Fatal("a second open of the same file succeeded")
 	}
-	if !strings.Contains(err.Error(), "another Pull Cue process has this file open") {
+	if !strings.Contains(err.Error(), "another PullCue process has this file open") {
 		t.Fatalf("second open: got %q, want it to say another process has the file", err)
 	}
 	if d := time.Since(start); d > 5*time.Second {

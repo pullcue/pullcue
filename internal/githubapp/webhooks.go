@@ -1,4 +1,4 @@
-// Package githubapp is Pull Cue's side of GitHub: receiving and decoding
+// Package githubapp is PullCue's side of GitHub: receiving and decoding
 // webhooks, authenticating as the app and as its installations, and calling
 // GitHub's API. It reads no store.
 package githubapp
@@ -47,8 +47,8 @@ type Delivery struct {
 	Event Event
 }
 
-// HandlerFunc handles a verified webhook of an event Pull Cue uses. A nil
-// error means it was handled, including an action Pull Cue does not act on.
+// HandlerFunc handles a verified webhook of an event PullCue uses. A nil
+// error means it was handled, including an action PullCue does not act on.
 // An error means GitHub should record the delivery as failed, so that it is
 // asked for again.
 type HandlerFunc func(ctx context.Context, d Delivery) error
@@ -70,7 +70,7 @@ func NewWebhooks(secret string, handle HandlerFunc, log *slog.Logger) *Webhooks 
 
 // ServeHTTP answers 200 when the handler returns nil, 500 when it fails or
 // panics, and a 4xx with no detail for a request that is not a well-formed,
-// correctly signed webhook. An event Pull Cue does not use is answered 200
+// correctly signed webhook. An event PullCue does not use is answered 200
 // without calling the handler. A signed payload that does not decode is
 // answered 400, since sending it again cannot fix it.
 func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {

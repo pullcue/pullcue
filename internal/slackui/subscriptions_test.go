@@ -326,15 +326,15 @@ func TestSubscriptionFormRefused(t *testing.T) {
 		msg   string
 	}{
 		{name: "no such repository", user: alice, typed: "acme/nothing", field: inputRepository,
-			msg: "Pull Cue can't find acme/nothing, or your GitHub account can't read it."},
+			msg: "PullCue can't find acme/nothing, or your GitHub account can't read it."},
 		{name: "cannot read", user: alice, typed: "acme/secret", field: inputRepository,
-			msg: "Pull Cue can't find acme/secret, or your GitHub account can't read it."},
+			msg: "PullCue can't find acme/secret, or your GitHub account can't read it."},
 		{name: "not owner/name", user: alice, typed: "api", field: inputRepository,
 			msg: "Write the repository as owner/name, such as acme/api."},
 		{name: "not linked", user: bob, typed: "acme/api", field: inputRepository,
-			msg: "Link your GitHub account first: run /pullcue connect, then try again. Pull Cue needs it to check that you can read the repository."},
+			msg: "Link your GitHub account first: run /pullcue connect, then try again. PullCue needs it to check that you can read the repository."},
 		{name: "fixed repository no longer available", user: alice, m: subMetadata{Repository: 999}, field: inputEvents,
-			msg: "Pull Cue can't find acme/deleted, or your GitHub account can't read it."},
+			msg: "PullCue can't find acme/deleted, or your GitHub account can't read it."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -449,7 +449,7 @@ func TestUnsubscribeFromHome(t *testing.T) {
 	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
 		t.Errorf("stored %+v", got)
 	}
-	if v := f.onePublished(t, alice); !strings.Contains(mustJSON(t, v), "Pull Cue sends you no direct messages until you subscribe") {
+	if v := f.onePublished(t, alice); !strings.Contains(mustJSON(t, v), "PullCue sends you no direct messages until you subscribe") {
 		t.Errorf("the tab is not the empty one: %s", mustJSON(t, v))
 	}
 
@@ -640,7 +640,7 @@ func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 		f, ref := full(t)
 		f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
 		text, buttons := f.edited(t, ref)
-		wantText := offerText + "\n\nHowever, you have 50 subscriptions, the most Pull Cue allows. " +
+		wantText := offerText + "\n\nHowever, you have 50 subscriptions, the most PullCue allows. " +
 			"You will need to remove one in App Home before you can subscribe to this one."
 		if text != wantText || len(buttons) != 2 {
 			t.Errorf("offer edited to %q with %v", text, buttons)
@@ -951,7 +951,7 @@ func TestNewSubscriptionFormRedraw(t *testing.T) {
 	}
 
 	reply := f.ui.Submission(ctx, submitted(alice, v1, nil))
-	if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: "Pull Cue can't find acme/nothing, or your GitHub account can't read it."}) ||
+	if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: "PullCue can't find acme/nothing, or your GitHub account can't read it."}) ||
 		reply.View != nil {
 		t.Errorf("reply %+v", reply)
 	}

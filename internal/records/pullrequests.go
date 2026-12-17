@@ -28,8 +28,8 @@ const (
 	PRMerged PRState = "merged"
 )
 
-// PullRequest is Pull Cue's record of a pull request, as last read from
-// GitHub, with what Pull Cue has worked out from it.
+// PullRequest is PullCue's record of a pull request, as last read from
+// GitHub, with what PullCue has worked out from it.
 //
 // A record read with DB.PR remembers its version and expiry, so a copy that
 // is changed and passed to SavePR is a versioned write that keeps the expiry.

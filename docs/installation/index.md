@@ -1,16 +1,16 @@
-# Install Pull Cue
+# Install PullCue
 
-Pull Cue is a service you run yourself. You deploy it, register a GitHub App and a Slack App that belong to you, and give Pull Cue their credentials. Nothing is hosted by us.
+PullCue is a service you run yourself. You deploy it, register a GitHub App and a Slack App that belong to you, and give PullCue their credentials. Nothing is hosted by us.
 
 An install has five steps. Three people are usually involved, and each has one short job.
 
 | Step | Who | Ends with |
 |---|---|---|
-| 1. Deploy Pull Cue | Whoever runs your infrastructure | Pull Cue running in setup mode |
+| 1. Deploy PullCue | Whoever runs your infrastructure | PullCue running in setup mode |
 | 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organization | A block of five lines to store |
 | 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace | A block of two lines to store |
 | 4. [Store the secrets](secrets.md) | Whoever runs your infrastructure | Both blocks in your secret store |
-| 5. [Start and verify](verify.md) | Whoever runs your infrastructure | Pull Cue working in Slack |
+| 5. [Start and verify](verify.md) | Whoever runs your infrastructure | PullCue working in Slack |
 
 In a small team one person does all five.
 
@@ -32,20 +32,20 @@ Pick the page for where you run it:
 - [A container, with Docker](container.md)
 - [A Linux server, or your own machine](standalone.md)
 
-All three end the same way: Pull Cue is running in setup mode and serves a setup page at `/setup` on its address.
+All three end the same way: PullCue is running in setup mode and serves a setup page at `/setup` on its address.
 
 ## Steps 2 and 3: the two apps
 
 The two apps are independent. They can be created in either order, by different people, on different days.
 
-- [Create the GitHub App](github-app.md) uses the setup page, so Pull Cue must be deployed first.
-- [Create the Slack App](slack-app.md) needs nothing from Pull Cue. It can be started before step 1.
+- [Create the GitHub App](github-app.md) uses the setup page, so PullCue must be deployed first.
+- [Create the Slack App](slack-app.md) needs nothing from PullCue. It can be started before step 1.
 
 Each ends with a short block of `KEY=value` lines. That block is what step 4 stores.
 
 ## Step 4: store the secrets
 
-Pull Cue never stores credentials itself. The setup page shows the GitHub values once and can check the Slack tokens, and then you put them where you keep secrets:
+PullCue never stores credentials itself. The setup page shows the GitHub values once and can check the Slack tokens, and then you put them where you keep secrets:
 
 - [Kubernetes Secrets, with kubectl](secrets-kubectl.md)
 - [Doppler](secrets-doppler.md)
@@ -56,7 +56,7 @@ If the person who created an app is not the person who stores secrets, they pass
 
 ## Step 5: start and verify
 
-Pull Cue reads its configuration when it starts. Once both blocks are stored and it has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
+PullCue reads its configuration when it starts. Once both blocks are stored and it has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
 
 ## Reference
 

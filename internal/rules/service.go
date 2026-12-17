@@ -20,7 +20,7 @@ import (
 // included. Slack waits 3 seconds for the answer to a form.
 const SaveLimit = 2500 * time.Millisecond
 
-// postCheckLimit is how long asking the chat platform whether Pull Cue can
+// postCheckLimit is how long asking the chat platform whether PullCue can
 // post in a channel may take. The answer is wanted inside Slack's 3 seconds
 // for a command, a button or a form.
 const postCheckLimit = time.Second
@@ -165,10 +165,10 @@ func refuse(reason Reason, f Field, msg string) *Refusal {
 
 // The messages of refusals that do not depend on what was typed.
 const (
-	msgNotLinked = "Link your GitHub account first. Pull Cue needs it to check that you can read the rule's repositories."
+	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the rule's repositories."
 	msgChanged   = "This rule was changed or deleted since you opened it. Open the list again to see it as it is now."
 	msgTooSlow   = "Checking the repositories took too long. Try again, or name fewer repositories."
-	msgNoPost    = "Pull Cue is not in this channel, so the rules here cannot post. Invite Pull Cue to the channel, then save again."
+	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
 )
 
 // Service lists, adds, changes and deletes channel rules, checking each one
@@ -201,9 +201,9 @@ func NewService(d Deps) *Service {
 	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, now: d.Now, log: log}
 }
 
-// CanPost says whether Pull Cue can post in a channel, and so whether the
+// CanPost says whether PullCue can post in a channel, and so whether the
 // channel's rules can post. If the chat platform cannot tell within
-// postCheckLimit, the failure is logged and the answer is yes: Pull Cue then
+// postCheckLimit, the failure is logged and the answer is yes: PullCue then
 // behaves as it would in a channel it is removed from after a rule is saved,
 // where posts fail and are dropped, and nobody is told something false.
 func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
@@ -211,13 +211,13 @@ func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
 	defer cancel()
 	ok, err := s.dir.CanPost(ctx, c)
 	if err != nil {
-		s.log.Warn("could not check that Pull Cue is in a channel; going on as if it is", "channel", c.ID, "err", err)
+		s.log.Warn("could not check that PullCue is in a channel; going on as if it is", "channel", c.ID, "err", err)
 		return true
 	}
 	return ok
 }
 
-// Organizations lists the organizations and personal accounts Pull Cue is
+// Organizations lists the organizations and personal accounts PullCue is
 // installed on, which are those a rule can name, sorted by name.
 func (s *Service) Organizations(ctx context.Context) ([]string, error) {
 	insts, err := s.github.Installations(ctx)
@@ -316,7 +316,7 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 	}
 	if bad := access.Unreadable(access.Covered(checks)); len(bad) > 0 {
 		return refuse(ReasonCheck, FieldNone, fmt.Sprintf(
-			"You cannot delete this rule, because Pull Cue cannot find %s, which it names, or you cannot read it on GitHub.",
+			"You cannot delete this rule, because PullCue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
 	}
 	return tooSlow(ctx, s.db.DeleteRule(ctx, number))
@@ -377,7 +377,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	if old != nil {
 		r.Channel = old.Channel
 	}
-	// Whether Pull Cue is in the channel is asked while GitHub is.
+	// Whether PullCue is in the channel is asked while GitHub is.
 	var canPost bool
 	var asking sync.WaitGroup
 	asking.Go(func() { canPost = s.CanPost(ctx, r.Channel) })
@@ -464,7 +464,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 			// One the rule named before that no installation covers any
 			// more is not checked, so that the rule can still be changed.
 			bad[FieldRepositories] = fmt.Sprintf(
-				"You cannot change this rule, because Pull Cue cannot find %s, which it names now, or you cannot read it on GitHub.",
+				"You cannot change this rule, because PullCue cannot find %s, which it names now, or you cannot read it on GitHub.",
 				joinOr(missing))
 		} else {
 			for _, c := range now {
@@ -480,7 +480,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 						return records.Rule{}, err
 					}
 					if !ok {
-						bad[FieldTeam] = fmt.Sprintf("Pull Cue cannot find the team %s.", team)
+						bad[FieldTeam] = fmt.Sprintf("PullCue cannot find the team %s.", team)
 					} else {
 						r.Team = &records.RuleTeam{ID: records.TeamID(t.ID), Name: t.Org + "/" + t.Slug}
 					}
@@ -519,13 +519,13 @@ func missingNow(now []access.Result, old *records.Rule) string {
 	switch len(gone) {
 	case 0:
 	case 1:
-		msgs = append(msgs, gone[0]+" is no longer available to Pull Cue. Remove it from the rule.")
+		msgs = append(msgs, gone[0]+" is no longer available to PullCue. Remove it from the rule.")
 	default:
-		msgs = append(msgs, joinAnd(gone)+" are no longer available to Pull Cue. Remove them from the rule.")
+		msgs = append(msgs, joinAnd(gone)+" are no longer available to PullCue. Remove them from the rule.")
 	}
 	if len(missing) > 0 {
 		msgs = append(msgs, fmt.Sprintf(
-			"Pull Cue cannot find %s. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub.",
+			"PullCue cannot find %s. Check the name, that PullCue is installed on it, and that you can read it on GitHub.",
 			joinOr(missing)))
 	}
 	return strings.Join(msgs, " ")

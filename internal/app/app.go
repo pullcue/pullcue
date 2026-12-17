@@ -1,4 +1,4 @@
-// Package app wires Pull Cue together and runs it.
+// Package app wires PullCue together and runs it.
 package app
 
 import (
@@ -29,7 +29,7 @@ import (
 // shutdownWait is how long a shutdown waits for requests in flight.
 const shutdownWait = 30 * time.Second
 
-// App is every object Pull Cue is built from.
+// App is every object PullCue is built from.
 type App struct {
 	Config   config.Config
 	Store    store.Store
@@ -49,7 +49,7 @@ type App struct {
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
-	// CatchUp asks GitHub again for the webhooks Pull Cue missed.
+	// CatchUp asks GitHub again for the webhooks PullCue missed.
 	CatchUp *catchup.Runner
 	// Handler serves every HTTP path.
 	Handler http.Handler
@@ -140,7 +140,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 }
 
 // NewGitHubApp returns the client that calls GitHub as the app. It opens
-// nothing, so the development tool can use it beside a running Pull Cue.
+// nothing, so the development tool can use it beside a running PullCue.
 func NewGitHubApp(cfg config.Config) *githubapp.App {
 	return githubapp.NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now)
 }
@@ -150,7 +150,7 @@ const validateTimeout = 30 * time.Second
 
 // validateGitHub reads the app's registration and logs each way it differs
 // from what this release expects. It fails only if GitHub refuses the app's
-// credentials. Any other failure is logged, and Pull Cue starts anyway.
+// credentials. Any other failure is logged, and PullCue starts anyway.
 func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) error {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
@@ -175,7 +175,7 @@ func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) er
 
 // validateSlack calls auth.test, which keeps the install model in the client,
 // and then bots.info, which keeps the app's ID, and logs both. It fails only
-// if Slack refuses the bot token. Any other failure is logged, and Pull Cue
+// if Slack refuses the bot token. Any other failure is logged, and PullCue
 // starts anyway. Without the app's ID, messages name the App Home tab
 // without linking to it.
 func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) error {
@@ -201,7 +201,7 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 // Close releases what Build opened.
 func (a *App) Close() error { return a.Store.Close() }
 
-// handleEvent receives every verified webhook of an event Pull Cue uses. It
+// handleEvent receives every verified webhook of an event PullCue uses. It
 // notes a ping, passes events about a pull request, finished checks and
 // workflow runs, and a removed installation or repository to the engine,
 // and a member leaving an organization to the linker. The webhook's
@@ -303,7 +303,7 @@ func (g installations) Permission(ctx context.Context, installation int64, owner
 	return g.app.Client(installation).Permission(ctx, owner, name, login)
 }
 
-// Run loads the configuration from configDir and environ and runs Pull Cue
+// Run loads the configuration from configDir and environ and runs PullCue
 // until ctx is done or something fails.
 func Run(ctx context.Context, log *slog.Logger, configDir string, environ []string) (err error) {
 	cfg, warnings, err := config.Load(configDir, environ)

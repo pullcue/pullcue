@@ -1,6 +1,6 @@
 # Start and verify
 
-With both blocks stored and Pull Cue restarted, it leaves setup mode and starts work. This page checks that it did, and tries it in Slack.
+With both blocks stored and PullCue restarted, it leaves setup mode and starts work. This page checks that it did, and tries it in Slack.
 
 ## 1. Read the log
 
@@ -15,16 +15,16 @@ A healthy start has these lines, in this order:
 | Line | Meaning |
 |---|---|
 | `configuration loaded` | The settings and secrets were read |
-| `GitHub App registration checked` | GitHub accepted the app's credentials, and its permissions and events are what Pull Cue needs |
+| `GitHub App registration checked` | GitHub accepted the app's credentials, and its permissions and events are what PullCue needs |
 | `Slack install checked` | Slack accepted the bot token |
-| `listening` | Pull Cue is serving its address |
+| `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
-If the log says Pull Cue is still in setup mode, a half is missing or wrong. Open the setup page, which says which and why, and see [Troubleshooting](troubleshooting.md#the-setup-page).
+If the log says PullCue is still in setup mode, a half is missing or wrong. Open the setup page, which says which and why, and see [Troubleshooting](troubleshooting.md#the-setup-page).
 
 ## 2. Open the status page
 
-The status page is at `/status`. It is meant for whoever runs Pull Cue, so it is not routed from outside.
+The status page is at `/status`. It is meant for whoever runs PullCue, so it is not routed from outside.
 
 On Kubernetes, forward a port and open `http://localhost:8080/status`:
 
@@ -40,16 +40,16 @@ The page shows:
 |---|---|
 | GitHub App | Its name and owner, with no permission or event reported missing |
 | Webhooks | That GitHub's first webhook, a ping, has arrived. This proves GitHub can reach your address and that the webhook secret is right |
-| Installations | Each organization the app is installed on, and how many repositories Pull Cue can see |
+| Installations | Each organization the app is installed on, and how many repositories PullCue can see |
 | Slack | That the socket is connected, and whether the app is installed to one workspace or to an organization. For an organization, the workspaces it has been added to |
 
 ## 3. Try it in Slack
 
-1. **Run the command.** In any channel, type `/pullcue`. Pull Cue answers with a short help message that only you can see.
-2. **Link your accounts.** Type `/pullcue connect` and follow the link. GitHub asks you to authorize, Pull Cue asks you to confirm the two accounts, and then confirms in a direct message.
-3. **Add Pull Cue to a channel.** In a test channel, type `/invite @Pull Cue`.
+1. **Run the command.** In any channel, type `/pullcue`. PullCue answers with a short help message that only you can see.
+2. **Link your accounts.** Type `/pullcue connect` and follow the link. GitHub asks you to authorize, PullCue asks you to confirm the two accounts, and then confirms in a direct message.
+3. **Add PullCue to a channel.** In a test channel, type `/invite @PullCue`.
 4. **Add a rule.** In that channel, type `/pullcue add`. A form opens. Name a repository the app can see, and save.
-5. **Open a pull request** in that repository. Pull Cue posts it in the channel.
+5. **Open a pull request** in that repository. PullCue posts it in the channel.
 
 ## 4. Tidy up
 
@@ -61,8 +61,8 @@ The page shows:
 Nobody else installs anything. Each person needs to know three things:
 
 - **`/pullcue connect`** links their GitHub account, once.
-- **The Pull Cue app's Home tab** in Slack is where they choose their own notifications.
-- **`/pullcue add`** and **`/pullcue list`**, typed in a channel, manage what is posted there. Pull Cue has to be invited to the channel first.
+- **The PullCue app's Home tab** in Slack is where they choose their own notifications.
+- **`/pullcue add`** and **`/pullcue list`**, typed in a channel, manage what is posted there. PullCue has to be invited to the channel first.
 
 There is no admin. Anyone whose GitHub account can read a repository can send its pull requests to a channel.
 

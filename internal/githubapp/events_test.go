@@ -117,7 +117,7 @@ func TestParseFixtures(t *testing.T) {
 	}
 }
 
-// Fields Pull Cue does not read, at any depth, change nothing.
+// Fields PullCue does not read, at any depth, change nothing.
 func TestParseIgnoresUnknownFields(t *testing.T) {
 	body := []byte(`{"action":"review_requested","number":3,"brand_new":{"x":[1,2]},` +
 		`"installation":{"id":1,"extra":true},` +
@@ -160,7 +160,7 @@ func TestParseTeamOnlyWhenRequested(t *testing.T) {
 	}
 }
 
-// An event Pull Cue does not use is not an error, and its body is not read.
+// An event PullCue does not use is not an error, and its body is not read.
 func TestParseUnknownEvent(t *testing.T) {
 	for _, name := range []string{"fork", "push", "issues", ""} {
 		ev, err := ParseEvent(name, []byte(`not even JSON`))

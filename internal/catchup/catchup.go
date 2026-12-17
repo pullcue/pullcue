@@ -1,5 +1,5 @@
 // Package catchup reads GitHub's webhook delivery log and asks GitHub to
-// send again the deliveries that Pull Cue did not handle, so that webhooks
+// send again the deliveries that PullCue did not handle, so that webhooks
 // missed while it was stopped, unreachable or failing are handled late
 // rather than lost.
 package catchup
@@ -25,8 +25,8 @@ const (
 	// LogLife is how long GitHub keeps a delivery in its log. A pass never
 	// reads further back.
 	LogLife = 3 * 24 * time.Hour
-	// RetryLimit is how long after first asking for a delivery again Pull
-	// Cue keeps asking.
+	// RetryLimit is how long after first asking for a delivery again PullCue
+	// keeps asking.
 	RetryLimit = 24 * time.Hour
 	// RetryRecordLife is how long a retried-delivery record is kept: until
 	// GitHub has dropped the delivery from its log.
@@ -39,8 +39,8 @@ const (
 	Recent = Interval / 2
 )
 
-// events are the webhook events Pull Cue acts on, and so the only ones worth
-// asking for again. ping, and events Pull Cue does not use, are not.
+// events are the webhook events PullCue acts on, and so the only ones worth
+// asking for again. ping, and events PullCue does not use, are not.
 var events = []string{
 	"check_run",
 	"installation",
@@ -96,8 +96,8 @@ type group struct {
 }
 
 // Pass reads the delivery log back to the time in the catch-up record, less
-// the overlap, and asks GitHub to redeliver each delivery of an event Pull
-// Cue handles that has no successful attempt, oldest first. With no catch-up
+// the overlap, and asks GitHub to redeliver each delivery of an event PullCue
+// handles that has no successful attempt, oldest first. With no catch-up
 // record it writes one with the current time and asks for nothing. The record
 // moves forward only if every call succeeded; otherwise Pass returns the
 // errors and the next pass reads the same stretch again.
@@ -221,9 +221,9 @@ func groups(attempts []githubapp.Attempt, since time.Time) []*group {
 }
 
 // pending picks the deliveries to ask for again, oldest first by their
-// first attempt: those in the window, of an event Pull Cue handles, with no
-// successful attempt. A delivery whose latest attempt Pull Cue answered 400
-// is left out too: Pull Cue could not decode it, and sending it again cannot
+// first attempt: those in the window, of an event PullCue handles, with no
+// successful attempt. A delivery whose latest attempt PullCue answered 400
+// is left out too: PullCue could not decode it, and sending it again cannot
 // change that.
 func pending(gs []*group) []*group {
 	var out []*group
@@ -254,7 +254,7 @@ func earlier(a, b githubapp.Attempt) bool {
 	return a.ID < b.ID
 }
 
-// ask asks GitHub to redeliver a delivery's latest attempt, unless Pull Cue
+// ask asks GitHub to redeliver a delivery's latest attempt, unless PullCue
 // first asked for it more than RetryLimit ago. retried is false when it gave
 // up.
 func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {

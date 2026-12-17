@@ -293,10 +293,10 @@ func (l *Linker) belongs(ctx context.Context, login string, checkPersonal bool) 
 // linkedMessage is the DM that confirms a link, with the warning when the
 // account belongs to no account the app is installed on.
 func linkedMessage(login string, warn bool) chat.Message {
-	lines := []chat.Line{{chat.Text("Your GitHub account @" + login + " is now linked to Pull Cue.")}}
+	lines := []chat.Line{{chat.Text("Your GitHub account @" + login + " is now linked to PullCue.")}}
 	if warn {
-		lines = append(lines, chat.Line{chat.Text("@" + login + " is not in any GitHub organization or account that Pull Cue is installed on, " +
-			"so Pull Cue will not see its pull requests. If you meant to link another account, sign in to GitHub as that account " +
+		lines = append(lines, chat.Line{chat.Text("@" + login + " is not in any GitHub organization or account that PullCue is installed on, " +
+			"so PullCue will not see its pull requests. If you meant to link another account, sign in to GitHub as that account " +
 			"and run /pullcue connect again.")})
 	}
 	return chat.NewMessage(lines...)

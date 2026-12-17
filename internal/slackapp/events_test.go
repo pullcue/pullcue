@@ -248,7 +248,7 @@ func TestDecodeErrors(t *testing.T) {
 		{"interaction that is not JSON", request("interactive", `[`)},
 		{"block action with no action", request("interactive", blockActionNone)},
 		{"submission with no user", request("interactive", strings.Replace(submissionPayload(`{"id":"T1"}`, "null"), `"id":"U1"`, `"id":""`, 1))},
-		{"event of a kind Pull Cue is not subscribed to", request("events_api", eventPayload("", `{"type":"no_such_event"}`))},
+		{"event of a kind PullCue is not subscribed to", request("events_api", eventPayload("", `{"type":"no_such_event"}`))},
 		{"home opened with no user", request("events_api", eventPayload("", strings.Replace(homeOpened, `"U1"`, `""`, 1)))},
 	}
 	for _, tt := range tests {

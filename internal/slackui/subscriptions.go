@@ -367,7 +367,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 		msg := refusal.Message
 		if refusal.Reason == subscriptions.ReasonNotLinked {
 			msg = "Link your GitHub account first: run " + u.command + " connect, then try again. " +
-				"Pull Cue needs it to check that you can read the repository."
+				"PullCue needs it to check that you can read the repository."
 		}
 		return slackapp.SubmissionReply{Errors: map[string]string{field: msg}}
 	case errors.Is(err, subscriptions.ErrAlreadySubscribed):

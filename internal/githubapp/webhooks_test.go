@@ -158,7 +158,7 @@ func TestWebhookPassesDelivery(t *testing.T) {
 }
 
 // A signed payload that does not decode is refused with 400, since a
-// redelivery would not decode either. An event Pull Cue does not use is
+// redelivery would not decode either. An event PullCue does not use is
 // answered 200. The handler sees neither.
 func TestWebhookUndecodedAndUnknown(t *testing.T) {
 	tests := []struct {
@@ -170,7 +170,7 @@ func TestWebhookUndecodedAndUnknown(t *testing.T) {
 		{"not JSON", "pull_request", []byte(`{"action":`), 400},
 		{"a field of the wrong type", "pull_request", []byte(`{"action":"opened","number":"seven"}`), 400},
 		{"a ping that is not JSON", "ping", []byte(`nope`), 400},
-		{"an event Pull Cue does not use", "fork", []byte(`{"forkee":{}}`), 200},
+		{"an event PullCue does not use", "fork", []byte(`{"forkee":{}}`), 200},
 		{"no event name", "", []byte(`{}`), 200},
 	}
 	for _, tt := range tests {

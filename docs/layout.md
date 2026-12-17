@@ -1,8 +1,8 @@
-# Pull Cue code layout: packages and objects
+# PullCue code layout: packages and objects
 
 Status: built, 2026-12-17, apart from what is marked as not built yet: the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
 
-This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What Pull Cue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
+This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
 Package, type and method names here are not final.
 
@@ -50,7 +50,7 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 
 | Package | Uses |
 |---|---|
-| `config`, `store`, `chat`, `githubapp`, `status` | No other Pull Cue package |
+| `config`, `store`, `chat`, `githubapp`, `status` | No other PullCue package |
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
@@ -83,7 +83,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 
 | Object | Carries | Does |
 |---|---|---|
-| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `Missing` names the base URL and the credentials that are not set, and Pull Cue will not start while any is. `HasCredentials` is for choosing setup mode, once it is built. `WebhookURL` and `CallbackURL` derive from the base URL |
+| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `Missing` names the base URL and the credentials that are not set, and PullCue will not start while any is. `HasCredentials` is for choosing setup mode, once it is built. `WebhookURL` and `CallbackURL` derive from the base URL |
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
 | Store backends | A bbolt file, or a map. Firestore is not built yet | Implement `Store`. `store.Open` picks one from the store URL, and refuses a Firestore URL. The map is for tests |
 | `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire, by the prefixes `records` gives, and deletes those past their time. Skips a backend that says it expires records itself |
@@ -100,9 +100,9 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 
 | Object | Carries | Does |
 |---|---|---|
-| `chat.User` | A tenant and a user ID | Names a person on the chat platform. Both values are the platform's own, and the rest of Pull Cue only stores and compares them |
+| `chat.User` | A tenant and a user ID | Names a person on the chat platform. Both values are the platform's own, and the rest of PullCue only stores and compares them |
 | `chat.Channel` | An ID | Names a channel, in the same way |
-| `chat.MessageRef` | Whatever the platform needs to find a message again | Returned when a message is sent. Pull Cue stores it and hands it back to reply to, edit or react to that message |
+| `chat.MessageRef` | Whatever the platform needs to find a message again | Returned when a message is sent. PullCue stores it and hands it back to reply to, edit or react to that message |
 | `chat.Message` | Lines made of text, bold text, links, links to the user's own settings page in the chat app, and mentions of users and channels, and optionally a card: a title, subtitle, body and icon that present one item. Optionally buttons, each with an ID, a label, a value and whether it is the primary one | A message with no platform's markup in it. The platform renders it, a card as a card where it has them and as lines where it does not, and a link to the settings page as a link to wherever the platform keeps it, or as text. A message edited with no buttons loses them |
 | `chat.Sender` | Nothing. It is an interface | Sends a DM, posts in a channel, replies to a message, edits a message and adds a reaction. An error says whether trying again could help |
 | `chat.Directory` | Nothing. It is an interface | Gives a user's display name. Says whether the bot can post in a channel, that is whether it is a member, or that it cannot tell |
@@ -124,7 +124,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `githubapp.Client` | One installation's token source | Calls made as an installation: a PR's current state, with the checks on its head commit when asked, a repository, the installation's repositories, a team, a membership, a user's permission on a repository, and a user by login |
 | `githubapp.OAuth` | The client ID and secret | Builds the authorize URL. Turns a code into a GitHub user, and never returns the token |
 | `githubapp.Webhooks` | The webhook secret and a handler function | An HTTP handler. Verifies the signature, decodes the payload into a typed event and calls the function. Answers success or an error according to what the function returns, and keeps going if GitHub stops waiting |
-| GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event Pull Cue subscribes to |
+| GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event PullCue subscribes to |
 | `slackapp.Spec` | The scopes, events, slash command and interactivity setting | Renders the manifest for a workspace or an org-level install |
 | `slackapp.Client` | The bot token, and the install model and the app's ID read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, with a link to the settings page as a link to the app's Home tab, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Asks `conversations.info` whether the bot is a member of a channel, and names the missing scopes when Slack refuses for want of them. Also the calls only Slack has: opening, pushing and updating a modal view, and publishing the App Home tab. Listing an org-level install's workspaces is not built yet. A command's reply goes back in its acknowledgement, through `Socket` |
 | `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press or other block action, with the `chat.MessageRef` of the message it is in or the values of the view it is in, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns |
@@ -138,7 +138,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `notify.Diff` | Nothing. It is a function | Takes the stored PR record, if there is one, the state just read from GitHub, and the team a webhook named. Returns the new record and a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, new head, approved, approval lost, merged, closed, reopened. `notify.ReviewsComplete` holds the definition of approved |
 | `notify.Notification` | A destination (a user, a channel, or a message to reply to), a key and a message | What the personal and channel code both produce from a list of changes. A rule's mode decides which destination it gets. One send function then claims the key, calls the `Sender`, stores the `chat.MessageRef` it returns and releases the key on failure |
 | Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up. The subscription offer is built in `subscriptions`, by `subscriptions.OfferMessage`, and so are the messages that replace it once it is answered, `OfferAnswered` and `OfferRefused` |
-| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository through `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether Pull Cue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
+| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository through `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether PullCue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
 | `rules.Edit` | The fields of a rule as the user wrote them, with names and not IDs. The channel. For a change, the version of the rule that was read | The input to add and change |
 | `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record. Its label test is `records.PullRequest.LabelsMatch`, which subscriptions use too |
 | `subscriptions.Service` | `records.DB`, `access`, a `chat.Sender`, a logger, and the GitHub site an offer links the repository to | List, which also asks `access` whether each repository is still available; Subscribe, as an offer's button does; Save, which subscribes or changes the settings from the form; Decline, which is both turning an offer down and unsubscribing; and AnswerOffer, which applies a press and edits the offer. Each takes the `chat.User` who asked. Checks the repository through `access`, and refuses a 51st subscription. The limit is a constant. A refusal says why, in a message for the user. Changes are written with the version read, and tried again on a conflict |

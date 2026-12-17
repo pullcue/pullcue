@@ -279,7 +279,7 @@ func TestAddWithNoTeamOrModes(t *testing.T) {
 
 func TestAddRefusals(t *testing.T) {
 	cannotFind := func(name string) string {
-		return "Pull Cue cannot find " + name + ". Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."
+		return "PullCue cannot find " + name + ". Check the name, that PullCue is installed on it, and that you can read it on GitHub."
 	}
 	tests := []struct {
 		name  string
@@ -307,7 +307,7 @@ func TestAddRefusals(t *testing.T) {
 		{"a repository the user cannot read", func(e *Edit) { e.Repositories = "secret" }, nil,
 			FieldRepositories, cannotFind("acme/secret")},
 		{"two repositories", func(e *Edit) { e.Repositories = "secret, api, lib" }, nil,
-			FieldRepositories, "Pull Cue cannot find acme/secret or acme/lib. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
+			FieldRepositories, "PullCue cannot find acme/secret or acme/lib. Check the name, that PullCue is installed on it, and that you can read it on GitHub."},
 		{"a repository in another organization", func(e *Edit) { e.Repositories = "api, solo/tool"; e.Team = "" }, nil,
 			FieldRepositories, "solo/tool is not in acme. A rule names one organization's repositories and team; add another rule for solo."},
 		{"a team in another organization", func(e *Edit) { e.Team = "other/payments" }, nil,
@@ -317,7 +317,7 @@ func TestAddRefusals(t *testing.T) {
 		{"a team for a personal account", func(e *Edit) { e.Org = "solo"; e.Repositories = "tool"; e.Team = "x" }, nil,
 			FieldTeam, "solo/tool belongs to a personal account, which has no teams. Leave the team empty."},
 		{"an unknown team", func(e *Edit) { e.Team = "nope" }, nil,
-			FieldTeam, "Pull Cue cannot find the team acme/nope."},
+			FieldTeam, "PullCue cannot find the team acme/nope."},
 		{"a label in both lists", func(e *Edit) { e.RequireLabels = "frontend, wip"; e.ExcludeLabels = "WIP, Frontend" }, nil,
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
 		{"an unknown approval mode", func(e *Edit) { e.OnApproval = "shout" }, nil,
@@ -327,7 +327,7 @@ func TestAddRefusals(t *testing.T) {
 		{"an unknown close mode", func(e *Edit) { e.OnClose = "x" }, nil,
 			FieldOnClose, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"a channel the bot cannot post in", nil, func(fx fixture) { fx.dir.NoPost = map[chat.Channel]bool{channel: true} },
-			FieldNone, "Pull Cue is not in this channel, so the rules here cannot post. Invite Pull Cue to the channel, then save again."},
+			FieldNone, "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,7 +562,7 @@ func TestChangeThatDropsARepositoryTheUserCannotRead(t *testing.T) {
 	e.Repositories = "acme/api"
 	_, err = fx.svc.Change(ctx, dev, e)
 	ref := refusal(t, err)
-	want := "You cannot change this rule, because Pull Cue cannot find acme/secret, which it names now, or you cannot read it on GitHub."
+	want := "You cannot change this rule, because PullCue cannot find acme/secret, which it names now, or you cannot read it on GitHub."
 	if ref.Reason != ReasonCheck || ref.Fields[FieldRepositories] != want || len(ref.Fields) != 1 {
 		t.Errorf("refusal %+v", ref)
 	}
@@ -722,7 +722,7 @@ func TestDelete(t *testing.T) {
 
 	// octocat cannot read acme/secret.
 	ref := refusal(t, fx.svc.Delete(ctx, dev, secret.Number))
-	want := "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."
+	want := "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."
 	if ref.Reason != ReasonCheck || ref.Fields[FieldNone] != want {
 		t.Errorf("refusal %+v", ref)
 	}
@@ -737,8 +737,8 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-// In a channel Pull Cue is not in, a change is refused like an add, and a
-// delete is allowed, as from a list opened before Pull Cue was removed.
+// In a channel PullCue is not in, a change is refused like an add, and a
+// delete is allowed, as from a list opened before PullCue was removed.
 func TestChangeAndDeleteWhereThePlatformCannotPost(t *testing.T) {
 	fx := newFixture(t)
 	added, err := fx.svc.Add(ctx, dev, goodEdit())
@@ -763,7 +763,7 @@ func TestChangeAndDeleteWhereThePlatformCannotPost(t *testing.T) {
 	}
 }
 
-// When the platform cannot say whether Pull Cue is in the channel, the rule
+// When the platform cannot say whether PullCue is in the channel, the rule
 // is saved as before the check existed, and the failure is logged with the
 // platform's error, which names any missing scope.
 func TestAPlatformThatCannotTellDoesNotStopASave(t *testing.T) {
@@ -910,7 +910,7 @@ func rename(gh *fakeGitHub, from, to string) {
 // deleted by any linked user who can read its other repositories.
 func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 	cannotDelete := func(name string) string {
-		return "You cannot delete this rule, because Pull Cue cannot find " + name + ", which it names, or you cannot read it on GitHub."
+		return "You cannot delete this rule, because PullCue cannot find " + name + ", which it names, or you cannot read it on GitHub."
 	}
 	tests := []struct {
 		name  string
@@ -1042,10 +1042,10 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 		want  string
 	}{
 		{"kept", "acme/api, ACME/old",
-			"acme/old is no longer available to Pull Cue. Remove it from the rule."},
+			"acme/old is no longer available to PullCue. Remove it from the rule."},
 		{"kept beside one that cannot be found", "acme/old, acme/nope, acme/older",
-			"acme/old and acme/older are no longer available to Pull Cue. Remove them from the rule. " +
-				"Pull Cue cannot find acme/nope. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
+			"acme/old and acme/older are no longer available to PullCue. Remove them from the rule. " +
+				"PullCue cannot find acme/nope. Check the name, that PullCue is installed on it, and that you can read it on GitHub."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1090,7 +1090,7 @@ func TestAddOfARepositoryNoLongerCovered(t *testing.T) {
 	}
 	uncover(fx.gh, "acme/old")
 	_, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old"})
-	want := "Pull Cue cannot find acme/old. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."
+	want := "PullCue cannot find acme/old. Check the name, that PullCue is installed on it, and that you can read it on GitHub."
 	if got := refusal(t, err).Fields[FieldRepositories]; got != want {
 		t.Errorf("message %q", got)
 	}

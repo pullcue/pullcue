@@ -1,4 +1,4 @@
-// Package records holds Pull Cue's typed records over the key-value store.
+// Package records holds PullCue's typed records over the key-value store.
 // Every key in the product is built here and nowhere else, and so is the
 // order in which a record and its pointer are written and how a claim is
 // made.
@@ -61,7 +61,7 @@ func ExpiringPrefixes() []string {
 // emptyValue is the document of a record whose key is its content.
 var emptyValue = json.RawMessage(`{}`)
 
-// segment makes a value from outside Pull Cue, such as a chat user ID, safe to
+// segment makes a value from outside PullCue, such as a chat user ID, safe to
 // use as one segment of a key: it cannot contain a slash.
 func segment(s string) string { return url.PathEscape(s) }
 

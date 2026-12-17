@@ -61,7 +61,7 @@ func (e *Engine) wanted(key records.SentKey, to chat.User, sub records.Subscript
 // offer offers the author of a pull request a subscription to its
 // repository, once. The caller has found no record for the repository. The
 // record is created in the offered state before the DM is sent, so that a
-// repeated webhook, catch-up or another copy of Pull Cue finds it and sends
+// repeated webhook, catch-up or another copy of PullCue finds it and sends
 // nothing. If the DM fails and trying again could help, the record is
 // deleted and the error returned, so that the redelivered webhook offers
 // again. A failure that trying again cannot fix keeps the record.

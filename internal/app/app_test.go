@@ -96,7 +96,7 @@ func TestRoutes(t *testing.T) {
 		{"health check", httptest.NewRequest(http.MethodGet, "/healthz", nil), 200},
 		{"signed ping", webhookRequest("ping", []byte(`{"zen":"x","hook_id":1}`)), 200},
 		{"a member who has no link leaves", webhookRequest("organization", memberRemoved), 200},
-		{"an event Pull Cue does not handle", webhookRequest("fork", []byte(`{"action":"x"}`)), 200},
+		{"an event PullCue does not handle", webhookRequest("fork", []byte(`{"action":"x"}`)), 200},
 		{"a signed webhook that does not decode", webhookRequest("pull_request", []byte(`{"number":"x"}`)), 400},
 		{"unsigned webhook", unsigned, 401},
 		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},

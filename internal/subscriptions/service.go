@@ -44,7 +44,7 @@ const (
 	// ReasonNotLinked means the user has no linked GitHub account, so what
 	// they can read is unknown.
 	ReasonNotLinked Reason = "not linked"
-	// ReasonRepository means the repository is not one Pull Cue is
+	// ReasonRepository means the repository is not one PullCue is
 	// installed on and the user can read, or was not written as owner/name.
 	ReasonRepository Reason = "repository"
 	// ReasonTooSlow means checking the repository took too long.
@@ -67,20 +67,20 @@ func (r *Refusal) Error() string {
 
 // The messages of refusals.
 const (
-	msgNotLinked = "Link your GitHub account first. Pull Cue needs it to check that you can read the repository."
+	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the repository."
 	msgTooSlow   = "Checking the repository took too long. Try again."
 	msgNotAName  = "Write the repository as owner/name, such as acme/api."
 )
 
 // MsgLimit says that the user is at the limit. It is the form's message: an
 // offer says it in words of its own, which OfferRefused gives.
-var MsgLimit = fmt.Sprintf("You have %d subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first.", Limit)
+var MsgLimit = fmt.Sprintf("You have %d subscriptions, the most PullCue allows. Unsubscribe from one on the App Home tab first.", Limit)
 
 // cantFind is the one message for a repository that does not exist, that no
 // installation covers or that the user cannot read, so that it does not say
 // which.
 func cantFind(name string) string {
-	return "Pull Cue can't find " + name + ", or your GitHub account can't read it."
+	return "PullCue can't find " + name + ", or your GitHub account can't read it."
 }
 
 // Edit is a subscription as a user wrote it in the form.

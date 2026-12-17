@@ -1,11 +1,11 @@
 # Deploy on a Linux server
 
-Pull Cue is one binary with no dependencies. This page installs it from a package, which adds a systemd service, or from a tarball. At the end Pull Cue is running in setup mode, ready for the two apps to be created.
+PullCue is one binary with no dependencies. This page installs it from a package, which adds a systemd service, or from a tarball. At the end PullCue is running in setup mode, ready for the two apps to be created.
 
 ## Before you start
 
-- A Linux server, or your own machine if you are trying Pull Cue out.
-- Your address, such as `https://pullcue.example.com`, reaching the server over HTTPS. Either put a reverse proxy in front of Pull Cue, or let Pull Cue serve HTTPS itself. See [Network access](network.md#https).
+- A Linux server, or your own machine if you are trying PullCue out.
+- Your address, such as `https://pullcue.example.com`, reaching the server over HTTPS. Either put a reverse proxy in front of PullCue, or let PullCue serve HTTPS itself. See [Network access](network.md#https).
 
 ## Install from a package
 
@@ -31,7 +31,7 @@ The package adds:
 
 ### 1. Write the two configuration files
 
-Pull Cue's configuration is two files of `KEY=value` lines: `settings.env` for ordinary settings and `secrets.env` for secrets.
+PullCue's configuration is two files of `KEY=value` lines: `settings.env` for ordinary settings and `secrets.env` for secrets.
 
 ```sh
 sudo tee /etc/pullcue/settings.env > /dev/null <<EOF
@@ -46,7 +46,7 @@ sudo chown pullcue: /etc/pullcue/secrets.env
 sudo chmod 600 /etc/pullcue/secrets.env
 ```
 
-- **`PULLCUE_BASE_URL`** is the address Pull Cue is served at. The GitHub App is registered with it, so it must be final.
+- **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
 - **`PULLCUE_GITHUB_OWNER`** is the organization, or personal account, that will own the GitHub App.
 - **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
 
@@ -62,26 +62,26 @@ sudo systemctl enable --now pullcue
 journalctl -u pullcue
 ```
 
-The log says that Pull Cue is in setup mode and gives the address of the setup page.
+The log says that PullCue is in setup mode and gives the address of the setup page.
 
 Open `https://pullcue.example.com/setup`. It asks for the setup token, which is the value in `/etc/pullcue/secrets.env`.
 
 ## Install from the tarball
 
-The tarball suits a machine without a package manager, and trying Pull Cue out on your own machine.
+The tarball suits a machine without a package manager, and trying PullCue out on your own machine.
 
 ```sh
 tar -xzf pullcue_1.0.0_linux_amd64.tar.gz
 cd pullcue_1.0.0_linux_amd64
 ```
 
-Create `settings.env` and `secrets.env` in that directory, with the same three values as above. Then start Pull Cue:
+Create `settings.env` and `secrets.env` in that directory, with the same three values as above. Then start PullCue:
 
 ```sh
 ./pullcue
 ```
 
-- Pull Cue reads the two files from the directory it is started in. To keep them elsewhere, pass `--config-dir`.
+- PullCue reads the two files from the directory it is started in. To keep them elsewhere, pass `--config-dir`.
 - It creates `pullcue.db` in the directory it is started in.
 - It listens on port 8080 unless `PULLCUE_LISTEN_ADDR` says otherwise.
 
@@ -89,8 +89,8 @@ Create `settings.env` and `secrets.env` in that directory, with the same three v
 
 Three things differ from a server:
 
-- **GitHub must still reach Pull Cue.** Use a tunnel, and set `PULLCUE_BASE_URL` to the tunnel's address. The address must stay the same between runs, because the GitHub App is registered with it.
-- **Use apps of your own.** Create a separate GitHub App and Slack App for the trial. Slack shares events between every Pull Cue connected to one Slack App, so a trial on your production Slack App would take some of production's events.
+- **GitHub must still reach PullCue.** Use a tunnel, and set `PULLCUE_BASE_URL` to the tunnel's address. The address must stay the same between runs, because the GitHub App is registered with it.
+- **Use apps of your own.** Create a separate GitHub App and Slack App for the trial. Slack shares events between every PullCue connected to one Slack App, so a trial on your production Slack App would take some of production's events.
 - **The data is one file.** Deleting `pullcue.db` resets account links, channel rules and notification history.
 
 ## Next

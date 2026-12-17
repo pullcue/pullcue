@@ -270,11 +270,11 @@ func TestListView(t *testing.T) {
 	golden(t, "list.none.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel}))
 	golden(t, "list.one.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()[:1]}))
 	golden(t, "list.many.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules(),
-		Notice: "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
+		Notice: "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
 	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST", web))
 }
 
-// TestListViewEscapes checks that names Pull Cue did not write cannot add
+// TestListViewEscapes checks that names PullCue did not write cannot add
 // markup to the list, that names link to GitHub, and that a field too long
 // for Slack leaves whole values out.
 func TestListViewEscapes(t *testing.T) {
@@ -754,7 +754,7 @@ func TestRuleCommandsInDirectMessage(t *testing.T) {
 func TestAddCommand(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	want := "To add a rule, link your GitHub account first: run /pullcue connect. " +
-		"Pull Cue needs it to check that you can read the rule's repositories."
+		"PullCue needs it to check that you can read the rule's repositories."
 	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != want {
 		t.Errorf("unlinked: %q, want %q", got, want)
 	}
@@ -774,7 +774,7 @@ func TestAddCommand(t *testing.T) {
 	}
 }
 
-// TestAddWithoutOrganizations covers Pull Cue installed nowhere, and GitHub
+// TestAddWithoutOrganizations covers PullCue installed nowhere, and GitHub
 // failing to list the installations: no form opens.
 func TestAddWithoutOrganizations(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
@@ -786,7 +786,7 @@ func TestAddWithoutOrganizations(t *testing.T) {
 	f.slack.expect(t)
 	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
 	if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackNoOrgs {
-		t.Errorf("pushed %q, want the view that says Pull Cue is installed nowhere", v.CallbackID)
+		t.Errorf("pushed %q, want the view that says PullCue is installed nowhere", v.CallbackID)
 	}
 
 	f.github.instsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
@@ -795,7 +795,7 @@ func TestAddWithoutOrganizations(t *testing.T) {
 	}
 	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
 	f.slack.expect(t)
-	if n := strings.Count(f.log.String(), "could not list the organizations Pull Cue is installed on"); n != 2 {
+	if n := strings.Count(f.log.String(), "could not list the organizations PullCue is installed on"); n != 2 {
 		t.Errorf("logged %d failures: %s", n, f.log)
 	}
 }
@@ -848,7 +848,7 @@ func TestOrgSelect(t *testing.T) {
 	if values[0] != "org000" || values[50] != "org050" {
 		t.Error("a chosen one within the first 100 was moved")
 	}
-	if want := "Pull Cue is installed on 150 organizations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
+	if want := "PullCue is installed on 150 organizations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
 		t.Errorf("hint %q", in.Hint.Text)
 	}
 }
@@ -976,7 +976,7 @@ func TestDeleteMenu(t *testing.T) {
 
 	t.Run("refused", func(t *testing.T) {
 		confirm("refused", seeded[1], []string{"1", "2"},
-			"You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub.")
+			"You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub.")
 	})
 
 	// A rule changed since the list was drawn is not deleted: the menu
@@ -1024,7 +1024,7 @@ func TestDeleteMenu(t *testing.T) {
 		}
 		r, _, _ := f.db.Rule(ctx, 2)
 		confirm("unlinked", r, []string{"2", "3"}, "Link your GitHub account first: run /pullcue connect, then try again. "+
-			"Pull Cue needs it to check that you can read the rule's repositories.")
+			"PullCue needs it to check that you can read the rule's repositories.")
 	})
 
 	t.Run("the list cannot be redrawn", func(t *testing.T) {
@@ -1056,8 +1056,8 @@ func TestDeleteMenu(t *testing.T) {
 	})
 }
 
-// TestRulesWherePullCueIsNotIn covers a channel Pull Cue is not in: list and
-// add reply how to invite it and open nothing. A list opened before Pull Cue
+// TestRulesWherePullCueIsNotIn covers a channel PullCue is not in: list and
+// add reply how to invite it and open nothing. A list opened before PullCue
 // was removed still pushes the form and deletes; saving is refused.
 func TestRulesWherePullCueIsNotIn(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
@@ -1070,8 +1070,8 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 
 	for _, action := range []string{"list", "add"} {
 		t.Run(action, func(t *testing.T) {
-			want := "Pull Cue is not in this channel, so it cannot post here. " +
-				"Run /invite @Pull Cue to invite it, then run /pullcue " + action + " again."
+			want := "PullCue is not in this channel, so it cannot post here. " +
+				"Run /invite @PullCue to invite it, then run /pullcue " + action + " again."
 			if got := f.ui.Command(ctx, inChannel(alice, action, false)).PlainText(); got != want {
 				t.Errorf("replied %q, want %q", got, want)
 			}
@@ -1086,7 +1086,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 			}
 		}
 		r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: devChannel.ID, List: "VLIST"}, goodValues()))
-		if got := r.Errors["repositories"]; !strings.HasPrefix(got, "Pull Cue is not in this channel") {
+		if got := r.Errors["repositories"]; !strings.HasPrefix(got, "PullCue is not in this channel") {
 			t.Errorf("the save answered %+v", r)
 		}
 		f.slack.expect(t)
@@ -1106,7 +1106,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 }
 
 // TestRulesWhenTheChannelCannotBeChecked covers a platform that cannot say
-// whether Pull Cue is in the channel, as when the app lacks a scope: the list
+// whether PullCue is in the channel, as when the app lacks a scope: the list
 // and the form open, a rule is saved, and each failure is logged.
 func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
@@ -1128,7 +1128,7 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	if got := f.ruleNumbers(t); len(got) != 1 {
 		t.Errorf("rules %v, want the one saved", got)
 	}
-	if log := f.log.String(); strings.Count(log, "could not check that Pull Cue is in a channel") != 3 ||
+	if log := f.log.String(); strings.Count(log, "could not check that PullCue is in a channel") != 3 ||
 		!strings.Contains(log, "channels:read and groups:read") {
 		t.Errorf("log %s", log)
 	}
@@ -1230,7 +1230,7 @@ func TestSubmitRefused(t *testing.T) {
 
 	r := f.ui.Submission(ctx, formSubmission(alice, m, bad))
 	want := map[string]string{"repositories": "Link your GitHub account first: run /pullcue connect, then try again. " +
-		"Pull Cue needs it to check that you can read the rule's repositories."}
+		"PullCue needs it to check that you can read the rule's repositories."}
 	if !maps.Equal(r.Errors, want) {
 		t.Errorf("unlinked: %v", r.Errors)
 	}
@@ -1250,7 +1250,7 @@ func TestSubmitRefused(t *testing.T) {
 	f.dir.NoPost = map[chat.Channel]bool{devChannel: true}
 	bad["repositories"] = "acme api"
 	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
-	if got := r.Errors["repositories"]; !strings.HasPrefix(got, "Pull Cue is not in this channel, so the rules here cannot post.") ||
+	if got := r.Errors["repositories"]; !strings.HasPrefix(got, "PullCue is not in this channel, so the rules here cannot post.") ||
 		!strings.Contains(got, `"acme api" is not a repository name.`) {
 		t.Errorf("repositories: %q", got)
 	}

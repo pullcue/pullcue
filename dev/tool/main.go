@@ -1,4 +1,4 @@
-// Command tool is a development aid for Pull Cue. It is never shipped. It
+// Command tool is a development aid for PullCue. It is never shipped. It
 // does what otherwise needs a person in a browser, through the same objects
 // the product uses. Run it from the directory that holds settings.env and
 // secrets.env.
@@ -15,7 +15,7 @@
 //	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
 //
 // The delivery commands and slack-manifest do not open the store, so they can
-// run beside Pull Cue. The others open the store, so Pull Cue must be stopped.
+// run beside PullCue. The others open the store, so PullCue must be stopped.
 package main
 
 import (
@@ -180,7 +180,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 // openStore loads the configuration from the working directory and opens the
-// store it names. It fails at once if Pull Cue has the file open.
+// store it names. It fails at once if PullCue has the file open.
 func openStore() (store.Store, error) {
 	cfg, _, err := config.Load(".", os.Environ())
 	if err != nil {
@@ -213,9 +213,9 @@ func dump(ctx context.Context, st store.Store, prefix string, out io.Writer) err
 	return nil
 }
 
-// withApp loads the configuration from the working directory, builds Pull
-// Cue's objects as the product does, and calls f with them. It fails at once
-// if Pull Cue has the store open.
+// withApp loads the configuration from the working directory, builds PullCue's
+// objects as the product does, and calls f with them. It fails at once
+// if PullCue has the store open.
 func withApp(f func(a *app.App) error) error {
 	cfg, _, err := config.Load(".", os.Environ())
 	if err != nil {

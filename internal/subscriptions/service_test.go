@@ -306,15 +306,15 @@ func TestSubscribeRefused(t *testing.T) {
 		{name: "not linked", user: nobody, repo: api, reason: ReasonNotLinked, msg: msgNotLinked},
 		{name: "cannot read", user: dev, repo: secret,
 			before: &records.Subscription{Repository: secret, RepositoryName: "acme/secret", State: records.SubscriptionOffered},
-			reason: ReasonRepository, msg: "Pull Cue can't find acme/secret, or your GitHub account can't read it."},
+			reason: ReasonRepository, msg: "PullCue can't find acme/secret, or your GitHub account can't read it."},
 		{name: "another user's account cannot read it", user: other, repo: web,
 			before: &records.Subscription{User: other, Repository: web, RepositoryName: "acme/web", State: records.SubscriptionOffered},
-			reason: ReasonRepository, msg: "Pull Cue can't find acme/web, or your GitHub account can't read it."},
+			reason: ReasonRepository, msg: "PullCue can't find acme/web, or your GitHub account can't read it."},
 		{name: "not covered", user: dev, repo: gone,
 			before: &records.Subscription{Repository: gone, RepositoryName: "acme/gone", State: records.SubscriptionOffered},
-			reason: ReasonRepository, msg: "Pull Cue can't find acme/gone, or your GitHub account can't read it."},
+			reason: ReasonRepository, msg: "PullCue can't find acme/gone, or your GitHub account can't read it."},
 		{name: "unknown and not recorded", user: dev, repo: 999,
-			reason: ReasonRepository, msg: "Pull Cue can't find this repository, or your GitHub account can't read it."},
+			reason: ReasonRepository, msg: "PullCue can't find this repository, or your GitHub account can't read it."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -466,9 +466,9 @@ func TestSaveTypedRefused(t *testing.T) {
 		{"", ReasonRepository, msgNotAName},
 		{"acme/api/extra", ReasonRepository, msgNotAName},
 		{"acme /api", ReasonRepository, msgNotAName},
-		{"acme/no-such-repo", ReasonRepository, "Pull Cue can't find acme/no-such-repo, or your GitHub account can't read it."},
-		{"acme/secret", ReasonRepository, "Pull Cue can't find acme/secret, or your GitHub account can't read it."},
-		{"other/api", ReasonRepository, "Pull Cue can't find other/api, or your GitHub account can't read it."},
+		{"acme/no-such-repo", ReasonRepository, "PullCue can't find acme/no-such-repo, or your GitHub account can't read it."},
+		{"acme/secret", ReasonRepository, "PullCue can't find acme/secret, or your GitHub account can't read it."},
+		{"other/api", ReasonRepository, "PullCue can't find other/api, or your GitHub account can't read it."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.typed, func(t *testing.T) {
@@ -636,7 +636,7 @@ func TestAnswerOfferFails(t *testing.T) {
 }
 
 // conflictOnce changes a record under its writer the first time one is
-// written over, as another copy of Pull Cue would.
+// written over, as another copy of PullCue would.
 type conflictOnce struct {
 	store.Store
 	mu   sync.Mutex

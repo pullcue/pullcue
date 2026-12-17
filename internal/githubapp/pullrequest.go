@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// queries is the GraphQL document holding every query Pull Cue makes.
+// queries is the GraphQL document holding every query PullCue makes.
 //
 //go:embed queries.graphql
 var queries string

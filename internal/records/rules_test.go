@@ -147,8 +147,8 @@ func TestAddRuleNeverReusesANumber(t *testing.T) {
 	}
 }
 
-// storeRule writes a rule under its number straight to the store, as a Pull
-// Cue that kept no counter did.
+// storeRule writes a rule under its number straight to the store, as a PullCue
+// that kept no counter did.
 func storeRule(t *testing.T, m store.Store, n int) {
 	t.Helper()
 	r := sampleRule()
