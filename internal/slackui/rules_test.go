@@ -816,12 +816,16 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("stale: %v", r.Errors)
 	}
 
-	// A failed redraw still closes the form: the rule is saved.
+	// The rule is saved, and if the list beneath cannot be redrawn, the form
+	// is replaced by the list.
 	f.slack.failWith("views.update", "not_found")
 	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	f.slack.expect(t, "views.update")
-	if r.Errors != nil || r.View != nil {
-		t.Errorf("answered %+v, want nothing", r)
+	if r.Errors != nil || r.View == nil {
+		t.Fatalf("answered %+v, want the list", r)
+	}
+	if got, _ := listed(t, *r.View); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("replaced the form with a list of %v", got)
 	}
 	if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("rules %v", got)

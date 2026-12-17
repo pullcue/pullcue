@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/slack-go/slack"
 
@@ -31,6 +32,11 @@ const (
 	actionEdit   = "rules_edit"
 	actionDelete = "rules_delete"
 )
+
+// answerLimit is how long the answer to a submitted form may take. Slack
+// waits 3 seconds for it, and saving a rule takes up to rules.SaveLimit of
+// that.
+const answerLimit = 2800 * time.Millisecond
 
 // maxListed is how many rules the list shows. Each takes two blocks, and a
 // view may hold 100.
@@ -430,6 +436,8 @@ func (u *UI) redrawList(ctx context.Context, a slackapp.Action, channel chat.Cha
 // pushed onto the list closes once the list beneath it has been redrawn, and
 // a form opened by the command is replaced by the list.
 func (u *UI) submitRule(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
+	answerCtx, cancel := context.WithTimeout(ctx, answerLimit)
+	defer cancel()
 	m, err := readMetadata(s.PrivateMetadata)
 	if err != nil {
 		u.log.Warn("could not read a rule form's state", "chat_user", s.User.ID, "err", err)
@@ -465,8 +473,12 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission) slackapp.Sub
 	if m.List == "" {
 		return slackapp.SubmissionReply{View: &view}
 	}
-	if err := u.views.UpdateView(ctx, m.List, view); err != nil {
+	// If the list beneath cannot be redrawn in time, the form is replaced by
+	// the list instead, so that the user still sees the rule saved and does
+	// not save it again.
+	if err := u.views.UpdateView(answerCtx, m.List, view); err != nil {
 		u.log.Error("could not redraw the rule list", "chat_user", s.User.ID, "err", err)
+		return slackapp.SubmissionReply{View: &view}
 	}
 	return slackapp.SubmissionReply{}
 }
