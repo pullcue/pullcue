@@ -286,7 +286,8 @@ func TestWholeFlow(t *testing.T) {
 			t.Errorf("no %s header", header)
 		}
 	}
-	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") || strings.Contains(csp, "script") {
+	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") ||
+		!strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "script") {
 		t.Errorf("CSP %q", csp)
 	}
 	if strings.Contains(body, "<script") || strings.Contains(body, "http") {
@@ -450,6 +451,35 @@ func TestConfirmRefusals(t *testing.T) {
 			}
 			tt.h.wantNothingWritten(t)
 		})
+	}
+}
+
+// TestConfirmPostedTwiceAtOnce posts one confirmation value many times at
+// once: exactly one links and DMs, and the rest are refused.
+func TestConfirmPostedTwiceAtOnce(t *testing.T) {
+	h := newHarness(t)
+	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
+	const n = 20
+	codes := make([]int, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { codes[i] = h.post(value).Code })
+	}
+	wg.Wait()
+	ok, refused := 0, 0
+	for _, c := range codes {
+		switch c {
+		case http.StatusOK:
+			ok++
+		case http.StatusBadRequest:
+			refused++
+		}
+	}
+	if ok != 1 || refused != n-1 {
+		t.Errorf("%d linked and %d refused, want 1 and %d: %v", ok, refused, n-1, codes)
+	}
+	if got := len(h.chat.CallsOf(chattest.OpDM)); got != 1 {
+		t.Errorf("%d DMs, want 1", got)
 	}
 }
 
