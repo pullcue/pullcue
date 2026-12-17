@@ -14,6 +14,8 @@ type halfView struct {
 	Name string
 	HalfState
 	Found []string
+	// GitHub is the GitHub half's steps, shown while it is not working.
+	GitHub *githubSteps
 }
 
 // Label is the state as the page writes it.

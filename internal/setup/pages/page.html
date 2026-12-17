@@ -10,7 +10,10 @@ body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; 
 h1 { font-size: 1.4rem; }
 h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
 section { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.5rem 1rem; margin: 1.5rem 0; }
+h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
 input { font: inherit; padding: 0.4rem; width: 100%; box-sizing: border-box; }
+input[type=radio] { width: auto; }
+textarea { font-family: ui-monospace, monospace; font-size: 0.85rem; width: 100%; box-sizing: border-box; }
 button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; }
 .state { font-weight: 600; }
 .working { color: #1a7f37; }
@@ -32,7 +35,34 @@ button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; b
 <p class="state {{if eq .Label "Working"}}working{{else if eq .Label "Wrong"}}wrong{{end}}">{{.Label}}</p>
 {{range .Reasons}}<p class="wrong">{{.}}</p>
 {{end}}{{range .Found}}<p>{{.}}</p>
+{{end}}{{with .GitHub}}<h3>Create the app</h3>
+{{if .FormURL}}<form method="post" action="{{.FormURL}}">
+<input type="hidden" name="manifest" value="{{.Manifest}}">
+<p><button type="submit">Create the GitHub App</button></p>
+</form>
+<p class="note">GitHub asks you to confirm the app's name, then sends you back here.</p>
+{{else}}<p class="wrong">{{.NoCreate}}</p>
+{{end}}{{if .AppName}}{{if .Block}}<h3>Save the block</h3>
+<p>These are the credentials of {{.AppName}}. Save them now: click Download to save them as github.env, or copy them into your password manager. This is the only time they are shown. PullCue does not keep them, and GitHub hands out the private key only this once.</p>
+<textarea readonly rows="6" aria-label="The GitHub block">{{.Block}}</textarea>
+<p><a href="{{.Download}}" download="github.env">Download</a></p>
+<form method="post" action="/setup/github/saved">
+<p><button type="submit">I have saved it</button></p>
+</form>
+{{end}}<h3>Install the app</h3>
+<p><a href="{{.InstallURL}}">Install the app</a></p>
+{{range .Installed}}<p>{{.}}</p>
+{{end}}{{end}}<h3>Register by hand</h3>
+<p class="note">For an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
+<form method="get" action="/setup/github/manual">
+<p><label><input type="radio" name="kind" value="organization" checked> Organization</label>
+<label><input type="radio" name="kind" value="enterprise"> Enterprise</label></p>
+<p><label for="name">Its name on GitHub</label><br>
+<input id="name" name="name" value="{{.Owner}}" required></p>
+<p><button type="submit">Register by hand</button></p>
+</form>
 {{end}}</section>
+{{end}}{{range .Links}}<p><a href="{{.URL}}">{{.Text}}</a></p>
 {{end}}{{with .Note}}<p class="note">{{.}}</p>
 {{end}}</body>
 </html>

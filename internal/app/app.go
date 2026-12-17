@@ -458,8 +458,15 @@ func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githuba
 			SlackCheck:    c.slack,
 			RecheckGitHub: func(ctx context.Context) githubapp.AppCheck { return gh.Check(ctx, githubapp.CurrentSpec()) },
 			RecheckSlack:  func(ctx context.Context) slackapp.Check { return slack.Check(ctx, appToken, slackapp.CurrentSpec()) },
-			Now:           time.Now,
-			Log:           log,
+			NewApp: func(appID int64, pem string) (*githubapp.App, error) {
+				key, err := config.ParsePrivateKey(pem)
+				if err != nil {
+					return nil, err
+				}
+				return githubapp.NewApp(appID, key, cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now), nil
+			},
+			Now: time.Now,
+			Log: log,
 		})
 		return runSetup(ctx, log, cfg, wiz)
 	}

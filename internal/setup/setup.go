@@ -75,27 +75,38 @@ type Deps struct {
 	// calls them when the last check could not reach the service.
 	RecheckGitHub func(context.Context) githubapp.AppCheck
 	RecheckSlack  func(context.Context) slackapp.Check
+	// NewApp returns the client that calls GitHub as an app created from
+	// the setup page, for the install check. pem is the private key as
+	// GitHub gave it.
+	NewApp func(appID int64, pem string) (*githubapp.App, error)
 
 	Now func() time.Time
 	Log *slog.Logger
 }
 
 // Wizard serves the setup page and the paths that answer differently while
-// PullCue is in setup mode. It keeps the latest check of each half in
-// memory, which is enough because setup mode runs as one copy.
+// PullCue is in setup mode. It keeps in memory the latest check of each
+// half, the manifest flow's states, the owner's account once GitHub has
+// named it, and an app created from the page for up to an hour. That is
+// enough because setup mode runs as one copy.
 type Wizard struct {
-	d      Deps
-	origin string
-	secure bool
+	d         Deps
+	origin    string
+	secure    bool
+	registrar *githubapp.Registrar
 
-	mu     sync.Mutex
-	github *githubapp.AppCheck
-	slack  *slackapp.Check
+	mu      sync.Mutex
+	github  *githubapp.AppCheck
+	slack   *slackapp.Check
+	owner   *githubapp.Account
+	states  map[string]time.Time
+	created *createdApp
 }
 
 // New returns the wizard.
 func New(d Deps) *Wizard {
-	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck}
+	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck,
+		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}}
 	if u, err := url.Parse(d.BaseURL); err == nil {
 		w.origin = origin(u)
 		w.secure = u.Scheme == "https"
@@ -183,7 +194,18 @@ type page struct {
 	Refused bool
 	// Halves are the two sections of the setup page.
 	Halves []halfView
-	Note   string
+	// Links are links shown below the lines.
+	Links []link
+	Note  string
+	// FormTarget is a form address outside PullCue that the page's forms
+	// may post to, if any.
+	FormTarget string
+}
+
+// link is a link on a page.
+type link struct {
+	URL  string
+	Text string
 }
 
 // Page serves GET /setup: the sign-in form to a browser that is not signed
@@ -195,13 +217,18 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.recheck(r.Context())
 	g, s := w.views()
+	var target string
+	if g.State != Working {
+		g.GitHub, target = w.githubSteps(r.Context())
+	}
 	w.render(rw, http.StatusOK, page{
 		Title: "Set up PullCue",
 		Lines: []string{
 			"PullCue is in setup mode. Each half below ends with a block of lines to store where you keep secrets. Restart PullCue after storing one.",
 			"Once both halves are working, PullCue leaves setup mode and this page stops answering.",
 		},
-		Halves: []halfView{g, s},
+		Halves:     []halfView{g, s},
+		FormTarget: target,
 	})
 }
 
@@ -233,18 +260,37 @@ func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, Path, http.StatusSeeOther)
 }
 
-// render writes a page with headers that keep it out of caches and
-// referrers, and allow nothing but its own style and a form posting to the
-// same origin.
+// InstalledPage serves the address GitHub sends the owner to after
+// installing the app, in normal mode: PullCue is running and follows the
+// installation without a restart. It reads no parameter.
+func InstalledPage(rw http.ResponseWriter, _ *http.Request) {
+	_ = writePage(rw, http.StatusOK, page{
+		Title: "PullCue is installed",
+		Lines: []string{"GitHub has saved the app's installation, and PullCue follows it without a restart. You can close this tab."},
+	})
+}
+
+// render writes a page, and logs a failure to write it.
 func (w *Wizard) render(rw http.ResponseWriter, status int, p page) {
+	if err := writePage(rw, status, p); err != nil {
+		w.d.Log.Warn("could not write a setup page", "err", err)
+	}
+}
+
+// writePage writes a page with headers that keep it out of caches and
+// referrers, and allow nothing but its own style and forms posting to the
+// same origin or to the page's one form target.
+func writePage(rw http.ResponseWriter, status int, p page) error {
+	formAction := "'self'"
+	if p.FormTarget != "" {
+		formAction += " " + p.FormTarget
+	}
 	h := rw.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
 	rw.WriteHeader(status)
-	if err := pageTemplate.Execute(rw, p); err != nil {
-		w.d.Log.Warn("could not write a setup page", "err", err)
-	}
+	return pageTemplate.Execute(rw, p)
 }

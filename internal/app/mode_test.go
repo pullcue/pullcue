@@ -314,6 +314,11 @@ func TestSetupRoutes(t *testing.T) {
 		{"sign-in", signIn("https://pullcue.example.com"), 303},
 		{"sign-in from elsewhere", signIn("https://elsewhere.example.com"), 403},
 		{"sign-in by GET", httptest.NewRequest(http.MethodGet, "/setup/signin", nil), 405},
+		{"back from GitHub with an unknown state", httptest.NewRequest(http.MethodGet, "/setup/github/created?code=c&state=s", nil), 400},
+		{"back from GitHub by POST", httptest.NewRequest(http.MethodPost, "/setup/github/created", nil), 405},
+		{"saved from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/github/saved", nil), 403},
+		{"saved by GET", httptest.NewRequest(http.MethodGet, "/setup/github/saved", nil), 405},
+		{"by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/manual?kind=organization&name=acme", nil), 200},
 		{"below the setup page", httptest.NewRequest(http.MethodGet, "/setup/other", nil), 404},
 		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
 	}
@@ -341,11 +346,30 @@ func TestRouteTable(t *testing.T) {
 		}
 	}
 	a := testApp(t)
-	for _, path := range []string{"/setup", "/github/installed"} {
+	for _, path := range []string{"/setup", "/setup/github/created?code=c&state=s", "/setup/github/manual"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("normal mode: %s answers %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/setup/github/saved", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("normal mode: POST /setup/github/saved answers %d", w.Code)
+	}
+}
+
+// In normal mode, the address GitHub sends the owner to after installing
+// says PullCue is installed, whatever parameters it carries.
+func TestInstalledNormalMode(t *testing.T) {
+	a := testApp(t)
+	for _, target := range []string{"/github/installed", "/github/installed?installation_id=1&setup_action=install", "/github/installed?installation_id=forged"} {
+		w := httptest.NewRecorder()
+		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "PullCue is installed") ||
+			strings.Contains(w.Body.String(), "forged") || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d\n%s", target, w.Code, w.Body)
 		}
 	}
 }
