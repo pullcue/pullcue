@@ -59,6 +59,10 @@ type Hint struct {
 // nothing requires reviews and the pull request has at least one approval,
 // no reviewer whose latest review requests changes, and no review request
 // outstanding. A draft never has every review it needs.
+//
+// Where nothing requires reviews, GitHub gives a decision once the pull
+// request has an approving review, approved even with a request
+// outstanding, and that decision is followed.
 func ReviewsComplete(pr githubapp.PullRequest) bool {
 	if pr.Draft {
 		return false

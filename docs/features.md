@@ -82,7 +82,8 @@ The PR author receives them, if they have [linked their GitHub account](#linking
 "Every approval it needs" follows the repository's own rules:
 
 - If branch protection or a ruleset requires reviews on the base branch, including code owner reviews, Pull Cue uses GitHub's review decision. The event fires when the decision becomes approved.
-- If nothing requires reviews, GitHub reports no review decision. Pull Cue then treats the PR as reviewed when it has at least one approval, no reviewer's latest review requests changes, and no review request is outstanding.
+- If nothing requires reviews, GitHub reports no review decision until the PR has been reviewed. Pull Cue then treats the PR as reviewed when it has at least one approval, no reviewer's latest review requests changes, and no review request is outstanding.
+- Once such a PR has an approving review, GitHub does report a decision, and Pull Cue follows it. GitHub calls a PR approved after one approval, even while a review it requested from someone else is still outstanding, so on a branch with no review requirement the first approval fires the event.
 
 The event fires on the change of state. If a new push dismisses the approvals and the PR is approved again, the author hears again.
 
@@ -331,7 +332,7 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 
 ## Open questions
 
-- **Reviews complete without required reviews.** Is the fallback definition right, or should repositories with no review requirement never send this event?
+- **Reviews complete without required reviews.** On a branch with no review requirement, GitHub's own decision makes the first approval fire the event, so Pull Cue's stricter fallback rarely applies. Is that right, or should repositories with no review requirement never send this event?
 - **Drafts and checks failed.** Should checks failed be sent for draft PRs? Proposed: yes.
 - **Who caused a post-merge failure.** When several PRs merge close together, a workflow with a concurrency group may run only on the latest commit, and the failure is reported to that PR's author even if an earlier PR caused it. Also, should the person who merged hear as well as the author?
 - **Several rules, one channel.** If two rules match the same PR and post in the same channel, there is one original message but the rules may set different modes. Proposed: the first rule in the list decides.
