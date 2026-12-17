@@ -12,7 +12,7 @@ import (
 
 const (
 	mergeSHA   = "mmm0000111122223333444455556666777788889"
-	workflowDM = "⚠️ A workflow failed after PR 5 merged" + prCardText + "\npost-merge failed on main at mmm0000"
+	workflowDM = "A workflow failed after PR 5 merged" + prCardText + "\nThe post-merge workflow failed on main at mmm0000."
 	runKey     = "sent/7/100/5/dm/workflow/900"
 )
 

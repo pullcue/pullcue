@@ -65,13 +65,13 @@ type Message struct {
 	Lines []Line
 }
 
-// Card presents one item, such as a pull request: a title, a subtitle and a
-// body, each one line and each optional, and an icon. A platform may cut long
-// ones short, and show the title and subtitle without links or bold.
+// Card presents one item, such as a pull request: a title and a subtitle,
+// each one line, a body of lines, and an icon, each optional. A platform may
+// cut long ones short, and show the subtitle without links or bold.
 type Card struct {
 	Title    Line
 	Subtitle Line
-	Body     Line
+	Body     []Line
 	// Icon, if not empty, is shown beside the title, where the platform has
 	// a picture for it.
 	Icon Icon
@@ -84,6 +84,11 @@ type Icon string
 const (
 	// IconApproved is a pull request that is fully approved.
 	IconApproved Icon = "approved"
+	// IconChecksFailed is a pull request whose checks failed.
+	IconChecksFailed Icon = "checks-failed"
+	// IconWorkflowFailed is a workflow that failed after a pull request
+	// merged.
+	IconWorkflowFailed Icon = "workflow-failed"
 )
 
 // lines gives the card's lines that are not empty, in order.
@@ -92,7 +97,7 @@ func (c *Card) lines() []Line {
 		return nil
 	}
 	var out []Line
-	for _, l := range []Line{c.Title, c.Subtitle, c.Body} {
+	for _, l := range append([]Line{c.Title, c.Subtitle}, c.Body...) {
 		if len(l) > 0 {
 			out = append(out, l)
 		}

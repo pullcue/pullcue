@@ -67,12 +67,16 @@ const (
 
 // iconURLs are the pictures for a card's icons.
 var iconURLs = map[chat.Icon]string{
-	chat.IconApproved: "https://pullcue.dev/assets/approved-pull-request.png",
+	chat.IconApproved:       "https://pullcue.dev/assets/approved-pull-request.png",
+	chat.IconChecksFailed:   "https://pullcue.dev/assets/pr-checks-failed.png",
+	chat.IconWorkflowFailed: "https://pullcue.dev/assets/merged-workflow-failed.png",
 }
 
 // iconAlt is the alternative text for each icon's picture.
 var iconAlt = map[chat.Icon]string{
-	chat.IconApproved: "Approved",
+	chat.IconApproved:       "Approved",
+	chat.IconChecksFailed:   "Checks failed",
+	chat.IconWorkflowFailed: "Workflow failed",
 }
 
 // blocks lays out a message with a card as one container block: the card's
@@ -84,9 +88,9 @@ func blocks(m chat.Message) []slack.Block {
 		return nil
 	}
 	var children []slack.Block
-	if len(m.Card.Body) > 0 {
+	if body := fitLines(m.Card.Body, maxCardBody); body != "" {
 		children = append(children, slack.NewSectionBlock(
-			slack.NewTextBlockObject(slack.MarkdownType, fit(m.Card.Body, maxCardBody), false, false), nil, nil))
+			slack.NewTextBlockObject(slack.MarkdownType, body, false, false), nil, nil))
 	}
 	if items := contextItems(m.Lines); len(items) > 0 {
 		if len(children) > 0 {
@@ -156,6 +160,36 @@ func plainFit(line chat.Line, max int) string {
 		return string(plain)
 	}
 	return string(plain[:max-1]) + "…"
+}
+
+// fitLines renders lines, one per line, in at most max characters. The line
+// that does not fit is cut as fit cuts it, and any after it are left out.
+func fitLines(lines []chat.Line, max int) string {
+	var b strings.Builder
+	n := 0
+	for _, line := range lines {
+		if len(line) == 0 {
+			continue
+		}
+		sep := 0
+		if n > 0 {
+			sep = 1
+		}
+		room := max - n - sep
+		if room <= 0 {
+			break
+		}
+		s := fit(line, room)
+		if sep > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(s)
+		n += sep + utf8.RuneCountInString(s)
+		if s != renderLine(line) {
+			break
+		}
+	}
+	return b.String()
 }
 
 // fit renders a line in at most max characters. One too long loses its

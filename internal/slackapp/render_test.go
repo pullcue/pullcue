@@ -59,7 +59,7 @@ var cardMessage = chat.Message{
 	Card: &chat.Card{
 		Title:    chat.Line{chat.Link("https://github.com/acme/api/pull/7", "PR 7"), chat.Text(" is fully approved!")},
 		Subtitle: chat.Line{chat.Text("acme/api")},
-		Body:     chat.Line{chat.Strong("Use <b> & co")},
+		Body:     []chat.Line{{chat.Strong("Use <b> & co")}},
 		Icon:     chat.IconApproved,
 	},
 	Lines: []chat.Line{{chat.Text("Approved by "), chat.Link("https://github.com/alice", "@alice")}},
@@ -140,6 +140,22 @@ func TestFit(t *testing.T) {
 		if i := strings.LastIndex(got, "&"); i >= 0 && !strings.Contains(got[i:], ";") {
 			t.Errorf("an escape was cut: %q", got[i:])
 		}
+	}
+}
+
+func TestFitLines(t *testing.T) {
+	short := []chat.Line{{chat.Strong("Title")}, nil, {chat.Text("• "), chat.Link("https://x/1", "build"), chat.Text(": failed")}}
+	if got := fitLines(short, 3000); got != "*Title*\n• <https://x/1|build>: failed" {
+		t.Errorf("short lines = %q", got)
+	}
+	// The line that does not fit is cut, and the lines after it left out.
+	long := []chat.Line{{chat.Text("first")}, {chat.Text(strings.Repeat("x", 50))}, {chat.Text("last")}}
+	got := fitLines(long, 30)
+	if n := utf8.RuneCountInString(got); n > 30 || !strings.HasPrefix(got, "first\nxxx") || !strings.HasSuffix(got, "…") {
+		t.Errorf("long lines = %q (%d characters)", got, n)
+	}
+	if got := fitLines(nil, 30); got != "" {
+		t.Errorf("no lines = %q", got)
 	}
 }
 

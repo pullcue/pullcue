@@ -117,7 +117,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 ### What a DM contains
 
-Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for an approved PR. Inside it is the PR's title in bold, and below a line the details, in smaller text. For example:
+Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for the kind of DM. Inside it is the PR's title in bold, then what failed, if something did. An approval names the approvers below a line, in smaller text. For example:
 
 ```
 PR 1423 is fully approved!
@@ -127,18 +127,19 @@ Approved by @alice, @bob
 ```
 
 ```
-❌ Required checks failed on PR 1423
+Required checks failed on PR 1423
 acme/api
 Add rate limiting to /search
+The following checks failed:
 • build: failed
 • test / integration: timed out
 ```
 
 ```
-⚠️ A workflow failed after PR 1423 merged
+A workflow failed after PR 1423 merged
 acme/api
 Add rate limiting to /search
-deploy-staging failed on main at a1b2c3d
+The deploy-staging workflow failed on main at a1b2c3d.
 ```
 
 Approvers link to their GitHub profiles, and failed checks and workflow runs to their GitHub pages. A title too long for the box is cut short. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.

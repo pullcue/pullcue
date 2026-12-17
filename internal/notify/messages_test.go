@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -38,8 +39,8 @@ func TestMessagesMatchTheExamples(t *testing.T) {
 				{Name: "build", Result: "FAILURE", Required: true, URL: "https://github.com/acme/api/runs/1"},
 				{Name: "test / integration", Result: "TIMED_OUT", URL: "https://github.com/acme/api/runs/2"},
 			}),
-			"❌ Required checks failed on PR 1423\nacme/api\nAdd rate limiting to /search\n• build: failed\n• test / integration: timed out",
-			"",
+			"Required checks failed on PR 1423\nacme/api\nAdd rate limiting to /search\nThe following checks failed:\n• build: failed\n• test / integration: timed out",
+			chat.IconChecksFailed,
 		},
 		{
 			"workflow failed",
@@ -47,8 +48,8 @@ func TestMessagesMatchTheExamples(t *testing.T) {
 				Name: "deploy-staging", HeadBranch: "main",
 				HeadSHA: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", URL: "https://github.com/acme/api/actions/runs/9",
 			}),
-			"⚠️ A workflow failed after PR 1423 merged\nacme/api\nAdd rate limiting to /search\ndeploy-staging failed on main at a1b2c3d",
-			"",
+			"A workflow failed after PR 1423 merged\nacme/api\nAdd rate limiting to /search\nThe deploy-staging workflow failed on main at a1b2c3d.",
+			chat.IconWorkflowFailed,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,7 +63,7 @@ func TestMessagesMatchTheExamples(t *testing.T) {
 			if got := c.Title[1]; got.Kind != chat.SpanLink || got.URL != examplePR.URL || got.Text != "PR 1423" {
 				t.Errorf("the title's pull request is %+v, want a link to it", got)
 			}
-			if got := c.Body[0]; got.Kind != chat.SpanText || !got.Strong || got.Text != examplePR.Title {
+			if got := c.Body[0][0]; got.Kind != chat.SpanText || !got.Strong || got.Text != examplePR.Title {
 				t.Errorf("the body is %+v, want the title in bold", got)
 			}
 			if want := tc.icon; c.Icon != want {
@@ -90,7 +91,7 @@ func TestReviewsCompleteApprovers(t *testing.T) {
 func TestChecksFailedMessage(t *testing.T) {
 	t.Run("no check required", func(t *testing.T) {
 		m := ChecksFailedMessage(examplePR, []githubapp.Check{{Name: "lint", Result: "FAILURE"}})
-		if got := lineText(m.Card.Title); got != "❌ Checks failed on PR 1423" {
+		if got := lineText(m.Card.Title); got != "Checks failed on PR 1423" {
 			t.Errorf("title = %q", got)
 		}
 	})
@@ -100,10 +101,11 @@ func TestChecksFailedMessage(t *testing.T) {
 			{Name: "ci/legacy", Result: "ERROR", URL: ""},
 			{Name: "boot", Result: "STARTUP_FAILURE", URL: "https://example.com/boot"},
 		})
-		if got := m.Lines[0][1]; got.Kind != chat.SpanLink || got.URL != "https://example.com/build" || got.Text != "build" {
+		list := checkList(t, m)
+		if got := list[0][1]; got.Kind != chat.SpanLink || got.URL != "https://example.com/build" || got.Text != "build" {
 			t.Errorf("first check = %+v, want a link to its page", got)
 		}
-		if got := m.Lines[1][1]; got.Kind != chat.SpanText || got.Text != "ci/legacy" {
+		if got := list[1][1]; got.Kind != chat.SpanText || got.Text != "ci/legacy" {
 			t.Errorf("a check with no page = %+v, want its name as text", got)
 		}
 		wantTail := "• build: failed\n• ci/legacy: error\n• boot: failed to start"
@@ -116,11 +118,11 @@ func TestChecksFailedMessage(t *testing.T) {
 		for i := range maxListedChecks + 5 {
 			checks = append(checks, githubapp.Check{Name: "check " + strconv.Itoa(i), Result: "FAILURE"})
 		}
-		m := ChecksFailedMessage(examplePR, checks)
-		if got, want := len(m.Lines), maxListedChecks+1; got != want {
+		list := checkList(t, ChecksFailedMessage(examplePR, checks))
+		if got, want := len(list), maxListedChecks+1; got != want {
 			t.Fatalf("%d lines, want %d", got, want)
 		}
-		if got := lineText(m.Lines[len(m.Lines)-1]); got != "• and 5 more" {
+		if got := lineText(list[len(list)-1]); got != "• and 5 more" {
 			t.Errorf("last line = %q", got)
 		}
 	})
@@ -134,23 +136,25 @@ func TestChecksFailedMessage(t *testing.T) {
 			})
 		}
 		m := ChecksFailedMessage(examplePR, checks)
-		listed := len(m.Lines) - 1
+		list := checkList(t, m)
+		listed := len(list) - 1
 		if listed >= maxListedChecks || listed == 0 {
 			t.Fatalf("%d checks listed, want fewer than %d and some", listed, maxListedChecks)
 		}
-		if got, want := lineText(m.Lines[len(m.Lines)-1]), "• and "+strconv.Itoa(maxListedChecks-listed)+" more"; got != want {
+		if got, want := lineText(list[len(list)-1]), "• and "+strconv.Itoa(maxListedChecks-listed)+" more"; got != want {
 			t.Errorf("last line = %q, want %q", got, want)
 		}
 		// What a platform renders is the names, the links and the rest of the
-		// text: well within the 4,000 characters of an edit.
+		// text: within the 3,000 characters of a card's body on Slack, with
+		// room for the pull request's title, and so of an edit.
 		total := 0
-		for _, l := range m.AllLines() {
+		for _, l := range m.Card.Body {
 			for _, sp := range l {
-				total += len(sp.Text) + len(sp.URL)
+				total += utf8.RuneCountInString(sp.Text) + utf8.RuneCountInString(sp.URL) + len("*<|>*")
 			}
 		}
-		if total > 3500 {
-			t.Errorf("message holds %d characters of names, links and text", total)
+		if total > 3000-256 {
+			t.Errorf("the body holds %d characters of names, links and text", total)
 		}
 	})
 }
@@ -159,12 +163,25 @@ func TestWorkflowFailedMessageLinksToTheRun(t *testing.T) {
 	m := WorkflowFailedMessage(examplePR, githubapp.WorkflowRunEvent{
 		Name: "post-merge", HeadBranch: "main", HeadSHA: "abc", URL: "https://example.com/run",
 	})
-	if got := m.Lines[0][0]; got.Kind != chat.SpanLink || got.URL != "https://example.com/run" {
+	if len(m.Lines) != 0 || len(m.Card.Body) != 2 {
+		t.Fatalf("lines %d, body %d: want the run in the body alone", len(m.Lines), len(m.Card.Body))
+	}
+	if got := m.Card.Body[1][1]; got.Kind != chat.SpanLink || got.URL != "https://example.com/run" {
 		t.Errorf("workflow = %+v, want a link to the run", got)
 	}
-	if got := lineText(m.Lines[0]); got != "post-merge failed on main at abc" {
+	if got := lineText(m.Card.Body[1]); got != "The post-merge workflow failed on main at abc." {
 		t.Errorf("line = %q", got)
 	}
+}
+
+// checkList gives the lines of a checks failed DM that list the checks: its
+// card's body after the title and the line that introduces them.
+func checkList(t *testing.T, m chat.Message) []chat.Line {
+	t.Helper()
+	if m.Card == nil || len(m.Card.Body) < 2 || lineText(m.Card.Body[1]) != "The following checks failed:" || len(m.Lines) != 0 {
+		t.Fatalf("not a checks failed DM: %+v", m)
+	}
+	return m.Card.Body[2:]
 }
 
 // lineText gives one line's plain text.

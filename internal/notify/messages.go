@@ -13,12 +13,13 @@ import (
 
 // A checks failed DM is edited when more checks fail, and an edit takes less
 // text than a new message (Slack's takes 4,000 characters), so the list is
-// kept short enough for one. It names at most maxListedChecks checks, and
-// stops sooner if their names and links together would pass
-// maxListedLength characters.
+// kept short enough for one, and for the card's body that holds it (Slack's
+// holds 3,000, with the pull request's title). It names at most
+// maxListedChecks checks, and stops sooner if their names and links together
+// would pass maxListedLength characters.
 const (
 	maxListedChecks = 20
-	maxListedLength = 3000
+	maxListedLength = 2500
 )
 
 // prLine names a pull request: its repository and number, linked to it, and
@@ -32,12 +33,12 @@ func prLine(pr records.PullRequest) chat.Line {
 
 // prCard presents a pull request in a DM: the title says what happened to
 // it, with "PR <number>" linked to it, the subtitle names its repository, and
-// the body is its title in bold.
-func prCard(pr records.PullRequest, before, after string, icon chat.Icon) *chat.Card {
+// the body starts with its title in bold, followed by body.
+func prCard(pr records.PullRequest, before, after string, icon chat.Icon, body ...chat.Line) *chat.Card {
 	return &chat.Card{
 		Title:    chat.Line{chat.Text(before), chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number)), chat.Text(after)},
 		Subtitle: chat.Line{chat.Text(pr.Repository)},
-		Body:     chat.Line{chat.Strong(pr.Title)},
+		Body:     append([]chat.Line{{chat.Strong(pr.Title)}}, body...),
 		Icon:     icon,
 	}
 }
@@ -65,31 +66,32 @@ func ReviewsCompleteMessage(pr records.PullRequest, githubWeb string) chat.Messa
 }
 
 // ChecksFailedMessage is the DM telling an author that checks failed on
-// their pull request's head commit. The title says required when any of the
-// checks is required. Each check links to its page.
+// their pull request's head commit, listing them in the card's body. The
+// title says required when any of the checks is required. Each check links
+// to its page.
 func ChecksFailedMessage(pr records.PullRequest, failed []githubapp.Check) chat.Message {
-	heading := "❌ Checks failed on "
+	heading := "Checks failed on "
 	for _, c := range failed {
 		if c.Required {
-			heading = "❌ Required checks failed on "
+			heading = "Required checks failed on "
 			break
 		}
 	}
-	m := chat.Message{Card: prCard(pr, heading, "", "")}
+	list := []chat.Line{{chat.Text("The following checks failed:")}}
 	length := 0
 	for i, c := range failed {
 		length += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(c.URL) + len("• : timed out")
 		if i == maxListedChecks || length > maxListedLength {
-			m.Lines = append(m.Lines, chat.Line{chat.Text("• and " + strconv.Itoa(len(failed)-i) + " more")})
+			list = append(list, chat.Line{chat.Text("• and " + strconv.Itoa(len(failed)-i) + " more")})
 			break
 		}
 		name := chat.Text(c.Name)
 		if c.URL != "" {
 			name = chat.Link(c.URL, c.Name)
 		}
-		m.Lines = append(m.Lines, chat.Line{chat.Text("• "), name, chat.Text(": " + resultWords(c.Result))})
+		list = append(list, chat.Line{chat.Text("• "), name, chat.Text(": " + resultWords(c.Result))})
 	}
-	return m
+	return chat.Message{Card: prCard(pr, heading, "", chat.IconChecksFailed, list...)}
 }
 
 // resultWords says how a failed check ended.
@@ -106,17 +108,15 @@ func resultWords(result string) string {
 }
 
 // WorkflowFailedMessage is the DM telling an author that a workflow run
-// failed on their pull request's merge commit. The workflow links to the
-// run.
+// failed on their pull request's merge commit, saying which in the card's
+// body. The workflow links to the run.
 func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEvent) chat.Message {
 	name := chat.Text(run.Name)
 	if run.URL != "" {
 		name = chat.Link(run.URL, run.Name)
 	}
-	return chat.Message{
-		Card:  prCard(pr, "⚠️ A workflow failed after ", " merged", ""),
-		Lines: []chat.Line{{name, chat.Text(" failed on " + run.HeadBranch + " at " + shortSHA(run.HeadSHA))}},
-	}
+	failed := chat.Line{chat.Text("The "), name, chat.Text(" workflow failed on " + run.HeadBranch + " at " + shortSHA(run.HeadSHA) + ".")}
+	return chat.Message{Card: prCard(pr, "A workflow failed after ", " merged", chat.IconWorkflowFailed, failed)}
 }
 
 // PostMessage is a pull request's original message in a rule's channel. It

@@ -30,7 +30,7 @@ func TestPlainText(t *testing.T) {
 			Message{
 				Card: &Card{
 					Title: Line{Link("https://github.com/acme/api/pull/1423", "PR 1423"), Text(" is fully approved")},
-					Body:  Line{Strong("Add rate limiting")},
+					Body:  []Line{{Strong("Add rate limiting")}},
 				},
 				Lines: []Line{{Text("Approved by alice")}},
 			},
