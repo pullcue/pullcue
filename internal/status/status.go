@@ -66,8 +66,9 @@ type Installation struct {
 // webhooks.
 type Webhooks struct {
 	Err error
-	// Sent is how many webhooks the page holds, and Accepted how many of
-	// them PullCue answered with success, each by its latest attempt.
+	// Sent is how many webhooks the page holds, each counted once however
+	// often it was sent, and Accepted how many of them PullCue answered
+	// with success at least once.
 	Sent     int
 	Accepted int
 	// Newest is the most recent attempt. It is the zero value when Sent is

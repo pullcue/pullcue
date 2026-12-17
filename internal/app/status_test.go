@@ -178,16 +178,19 @@ func TestWebhookFacts(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	// Newest first: g4 failed; g3 was redelivered after failing; g2 failed
-	// twice; g1 was accepted.
+	// twice; g5 was accepted, then sent again by hand while nothing
+	// listened; g1 was accepted.
 	w := webhookFacts([]githubapp.Attempt{
 		{GUID: "g4", DeliveredAt: at, Status: "502 ", StatusCode: 502, Event: "check_run", Action: "completed"},
 		{GUID: "g3", Status: "OK", StatusCode: 200, Redelivery: true},
+		{GUID: "g5", Status: "failed to connect to host", StatusCode: 502, Redelivery: true},
 		{GUID: "g2", Status: "Service Unavailable", StatusCode: 503, Redelivery: true},
 		{GUID: "g3", Status: "failed to connect to host", StatusCode: 502},
+		{GUID: "g5", Status: "OK", StatusCode: 200},
 		{GUID: "g2", Status: "Service Unavailable", StatusCode: 503},
 		{GUID: "g1", Status: "OK", StatusCode: 200},
 	}, "next", nil)
-	if w.Sent != 4 || w.Accepted != 2 || w.Newest.Accepted || w.Newest.Code != 502 || !w.Newest.At.Equal(at) ||
+	if w.Sent != 5 || w.Accepted != 3 || w.Newest.Accepted || w.Newest.Code != 502 || !w.Newest.At.Equal(at) ||
 		w.Newest.Event != "check_run" || w.Newest.Action != "completed" || w.Newest.Outcome != "502 " {
 		t.Errorf("%+v", w)
 	}

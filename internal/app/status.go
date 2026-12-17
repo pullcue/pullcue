@@ -63,22 +63,29 @@ func githubFacts(c githubapp.AppCheck) (status.App, status.Installations) {
 }
 
 // webhookFacts sums up the first page of GitHub's delivery log, which is
-// newest first. A webhook sent again is counted once, by its latest attempt,
-// so one that failed and was then redelivered counts as accepted.
+// newest first. Each attempt names its webhook by GUID, and a webhook sent
+// again is counted once. It counts as accepted if any of its attempts was,
+// the rule catch-up uses, so one that failed and was then redelivered
+// counts as accepted, and one that failed every time does not.
 func webhookFacts(attempts []githubapp.Attempt, _ string, err error) status.Webhooks {
 	if err != nil {
 		return status.Webhooks{Err: err}
 	}
 	var w status.Webhooks
-	seen := make(map[string]bool, len(attempts))
+	accepted := make(map[string]bool, len(attempts))
 	for _, at := range attempts {
-		if at.GUID != "" && seen[at.GUID] {
-			continue
-		}
-		seen[at.GUID] = true
-		w.Sent++
-		if at.OK() {
+		ok, seen := accepted[at.GUID]
+		switch {
+		case at.GUID == "" || !seen:
+			w.Sent++
+			if at.OK() {
+				w.Accepted++
+			}
+		case at.OK() && !ok:
 			w.Accepted++
+		}
+		if at.GUID != "" {
+			accepted[at.GUID] = ok || at.OK()
 		}
 	}
 	if len(attempts) > 0 {
