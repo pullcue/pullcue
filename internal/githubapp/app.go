@@ -326,10 +326,7 @@ func (a *App) do(ctx context.Context, method, target, auth string, in, out any) 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", apiVersion)
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Authorization", auth)
+	setHeaders(req, auth)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -347,6 +344,17 @@ func (a *App) do(ctx context.Context, method, target, auth string, in, out any) 
 		}
 	}
 	return resp.Header, nil
+}
+
+// setHeaders sets the headers every REST call carries. An empty auth sends
+// no Authorization header, for the calls that need no credentials.
+func setHeaders(req *http.Request, auth string) {
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", apiVersion)
+	req.Header.Set("User-Agent", userAgent)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
 }
 
 // nextPage returns the path of the next page that a Link header names, or

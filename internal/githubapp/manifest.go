@@ -1,0 +1,139 @@
+package githubapp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// Homepage is the homepage every PullCue app's registration names.
+const Homepage = "https://github.com/pullcue/pullcue"
+
+// AppName is the name suggested for the app of an owner, an organization,
+// enterprise or personal account. A GitHub App's name must be unique across
+// GitHub, so the owner's name is part of it.
+func AppName(owner string) string { return "PullCue " + owner }
+
+// Addresses are the addresses an app's registration points at.
+type Addresses struct {
+	// Homepage is the app's homepage.
+	Homepage string
+	// Webhook and Callback are PullCue's webhook and account-linking
+	// callback.
+	Webhook  string
+	Callback string
+	// Redirect is where GitHub sends the owner after creating the app from a
+	// manifest, with the code to exchange.
+	Redirect string
+	// Setup is where GitHub sends the owner after installing the app.
+	Setup string
+}
+
+// manifest is a GitHub App manifest. The fields are in the order GitHub's
+// documentation lists them.
+type manifest struct {
+	Name           string            `json:"name"`
+	URL            string            `json:"url"`
+	HookAttributes hookAttributes    `json:"hook_attributes"`
+	RedirectURL    string            `json:"redirect_url"`
+	CallbackURLs   []string          `json:"callback_urls"`
+	SetupURL       string            `json:"setup_url"`
+	Public         bool              `json:"public"`
+	DefaultEvents  []string          `json:"default_events"`
+	Permissions    map[string]string `json:"default_permissions"`
+}
+
+type hookAttributes struct {
+	URL    string `json:"url"`
+	Active bool   `json:"active"`
+}
+
+// Manifest returns the manifest that creates the app named name, as JSON:
+// the spec's permissions and events, an active webhook, the addresses, and
+// private to its owner. A user authorizing on install and a redirect on
+// update are left off, as GitHub has them by default.
+func (s Spec) Manifest(name string, a Addresses) []byte {
+	m := manifest{
+		Name:           name,
+		URL:            a.Homepage,
+		HookAttributes: hookAttributes{URL: a.Webhook, Active: true},
+		RedirectURL:    a.Redirect,
+		CallbackURLs:   []string{a.Callback},
+		SetupURL:       a.Setup,
+		Public:         false,
+		DefaultEvents:  slices.Clone(s.Events),
+		Permissions:    s.Permissions,
+	}
+	// Strings, a slice of strings and a map of strings always marshal.
+	data, _ := json.Marshal(m)
+	return data
+}
+
+// OwnerKind says what owns an app registered by hand.
+type OwnerKind string
+
+// The owners an app can be registered for by hand.
+const (
+	Organization OwnerKind = "organization"
+	Enterprise   OwnerKind = "enterprise"
+)
+
+// RegistrationURL returns the address of GitHub's registration form for an
+// app owned by the organization or enterprise called name, with every field
+// filled in from the spec and the addresses except the webhook secret, which
+// cannot be passed this way. web is GitHub's site, such as
+// https://github.com. The redirect and setup addresses are not used: the
+// form has no redirect, and an app registered by hand has no setup URL. The
+// app is private to an organization. For an enterprise, GitHub decides which
+// organizations may install it, so nothing is said.
+func (s Spec) RegistrationURL(web string, kind OwnerKind, name string, a Addresses) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", errors.New("the owner's name is empty")
+	}
+	var form string
+	switch kind {
+	case Organization:
+		form = "/organizations/"
+	case Enterprise:
+		form = "/enterprises/"
+	default:
+		return "", fmt.Errorf("an app is registered by hand for an organization or an enterprise, not %q", kind)
+	}
+	q := url.Values{
+		"name":                     {AppName(name)},
+		"url":                      {a.Homepage},
+		"callback_urls[]":          {a.Callback},
+		"request_oauth_on_install": {"false"},
+		"webhook_active":           {"true"},
+		"webhook_url":              {a.Webhook},
+		"events[]":                 slices.Clone(s.Events),
+	}
+	if kind == Organization {
+		q.Set("public", "false")
+	}
+	for perm, level := range s.Permissions {
+		q.Set(perm, level)
+	}
+	return strings.TrimRight(web, "/") + form + url.PathEscape(name) + "/settings/apps/new?" + q.Encode(), nil
+}
+
+// ManifestFormURL returns the address the browser posts a manifest to, to
+// create an app owned by owner: an organization's form, or the personal
+// account's own. GitHub sends state back unchanged. A personal account's app
+// belongs to whoever is signed in to GitHub, so the account's login is not
+// in its address.
+func ManifestFormURL(web string, owner Account, state string) (string, error) {
+	var form string
+	switch owner.Type {
+	case "Organization":
+		form = "/organizations/" + url.PathEscape(owner.Login) + "/settings/apps/new"
+	case "User":
+		form = "/settings/apps/new"
+	default:
+		return "", fmt.Errorf("GitHub account %s is a %s, which cannot own a GitHub App", owner.Login, owner.Type)
+	}
+	return strings.TrimRight(web, "/") + form + "?" + url.Values{"state": {state}}.Encode(), nil
+}

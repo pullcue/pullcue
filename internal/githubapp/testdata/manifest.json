@@ -1,0 +1,31 @@
+{
+  "name": "PullCue example-org",
+  "url": "https://github.com/pullcue/pullcue",
+  "hook_attributes": {
+    "url": "https://pullcue.example.com/github/webhook",
+    "active": true
+  },
+  "redirect_url": "https://pullcue.example.com/setup/github/created",
+  "callback_urls": [
+    "https://pullcue.example.com/github/callback"
+  ],
+  "setup_url": "https://pullcue.example.com/github/installed",
+  "public": false,
+  "default_events": [
+    "check_run",
+    "organization",
+    "pull_request",
+    "pull_request_review",
+    "status",
+    "workflow_run"
+  ],
+  "default_permissions": {
+    "actions": "read",
+    "checks": "read",
+    "issues": "read",
+    "members": "read",
+    "metadata": "read",
+    "pull_requests": "read",
+    "statuses": "read"
+  }
+}

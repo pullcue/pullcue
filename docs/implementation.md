@@ -92,6 +92,7 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 | A team by its slug | When a rule naming a team is saved | Members |
 | Organization membership of a user | After a user links, for the wrong-account warning, and after a member leaves an organization | Members |
 | The owner account's type | In the setup wizard, to tell a personal account from an organization | None |
+| Turning a manifest code into the new app and its credentials | Once, when GitHub sends the owner back to the setup wizard after creating the app | None: the one-time code is the authority |
 | A user's permission on a repository | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | The repositories an installation covers | For the wrong-account warning on a personal account | None beyond being the installation |
 | A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
