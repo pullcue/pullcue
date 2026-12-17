@@ -39,6 +39,8 @@ type fakeGitHub struct {
 	teams map[string]githubapp.Team
 	// err fails every call.
 	err error
+	// installErr fails the installation lookup of one repository.
+	installErr map[string]error
 	// onPermission is called on each permission check.
 	onPermission func()
 	calls        int
@@ -76,6 +78,9 @@ func notFound() error { return &githubapp.Error{Status: http.StatusNotFound} }
 
 func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name string) (githubapp.Installation, bool, error) {
 	if err := f.call(); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	if err := f.installErr[strings.ToLower(owner+"/"+name)]; err != nil {
 		return githubapp.Installation{}, false, err
 	}
 	id, ok := f.installs[strings.ToLower(owner+"/"+name)]
@@ -691,5 +696,197 @@ func TestRefusalError(t *testing.T) {
 	want := "rule refused (check failed): No bot.; repositories: No repo.; team: No team."
 	if r.Error() != want {
 		t.Errorf("Error() = %q, want %q", r.Error(), want)
+	}
+}
+
+// withOld adds the private repository acme/old, which only hubot can read.
+func withOld(gh *fakeGitHub) {
+	gh.installs["acme/old"] = 7
+	gh.repos["acme/old"] = githubapp.Repository{ID: 103, FullName: "acme/old", Private: true,
+		Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+	gh.perms["acme/old hubot"] = githubapp.PermissionRead
+	gh.perms["acme/secret hubot"] = githubapp.PermissionRead
+}
+
+// uncover makes GitHub answer that no installation covers a repository.
+func uncover(gh *fakeGitHub, repo string) { delete(gh.installs, repo) }
+
+// A rule naming a repository that no installation covers any more can be
+// deleted by any linked user who can read its other repositories.
+func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
+	cannotDelete := func(name string) string {
+		return "You cannot delete this rule, because Pull Cue cannot find " + name + ", which it names, or you cannot read it on GitHub."
+	}
+	tests := []struct {
+		name  string
+		repos string
+		setup func(*fakeGitHub)
+		user  chat.User
+		// reason and msg are the refusal expected, or empty if the rule is
+		// deleted. failed means an error that is not a refusal.
+		reason Reason
+		msg    string
+		failed bool
+	}{
+		{name: "its only repository is not installed", repos: "acme/old",
+			setup: func(gh *fakeGitHub) { uncover(gh, "acme/old") }},
+		{name: "its only repository was deleted", repos: "acme/old",
+			setup: func(gh *fakeGitHub) { delete(gh.repos, "acme/old") }},
+		{name: "one not installed and one the user can read", repos: "acme/old, acme/api",
+			setup: func(gh *fakeGitHub) { uncover(gh, "acme/old") }},
+		{name: "one not installed and one installed that the user cannot read", repos: "acme/old, acme/secret",
+			setup:  func(gh *fakeGitHub) { uncover(gh, "acme/old") },
+			reason: ReasonCheck, msg: cannotDelete("acme/secret")},
+		{name: "an installed private repository the user cannot read", repos: "acme/old",
+			reason: ReasonCheck, msg: cannotDelete("acme/old")},
+		{name: "a name that now finds another repository", repos: "acme/old",
+			setup: func(gh *fakeGitHub) {
+				gh.repos["acme/old"] = githubapp.Repository{ID: 999, FullName: "acme/old",
+					Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+				gh.perms["acme/old octocat"] = githubapp.PermissionRead
+			},
+			reason: ReasonCheck, msg: cannotDelete("acme/old")},
+		{name: "the installation lookup fails", repos: "acme/old, acme/api",
+			setup: func(gh *fakeGitHub) {
+				gh.installErr = map[string]error{"acme/old": &githubapp.Error{Status: http.StatusBadGateway}}
+			},
+			failed: true},
+		{name: "the installation lookup runs out of time", repos: "acme/old",
+			setup:  func(gh *fakeGitHub) { gh.installErr = map[string]error{"acme/old": context.DeadlineExceeded} },
+			reason: ReasonCheck, msg: msgTooSlow},
+		{name: "an unlinked user", repos: "acme/old",
+			setup: func(gh *fakeGitHub) { uncover(gh, "acme/old") },
+			user:  nobody, reason: ReasonNotLinked, msg: msgNotLinked},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			withOld(fx.gh)
+			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: tt.repos})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.setup != nil {
+				tt.setup(fx.gh)
+			}
+			user := dev
+			if tt.user != (chat.User{}) {
+				user = tt.user
+			}
+			err = fx.svc.Delete(ctx, user, added.Number)
+			switch {
+			case tt.failed:
+				if err == nil {
+					t.Fatal("deleted")
+				}
+				if _, ok := errors.AsType[*Refusal](err); ok {
+					t.Errorf("error %v is a refusal", err)
+				}
+			case tt.reason != "":
+				ref := refusal(t, err)
+				if ref.Reason != tt.reason || len(ref.Fields) != 1 {
+					t.Errorf("refusal %+v", ref)
+				}
+				var got string
+				for _, m := range ref.Fields {
+					got = m
+				}
+				if got != tt.msg {
+					t.Errorf("message\n%s\nwant\n%s", got, tt.msg)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := fx.ruleNumbers(t); len(n) != 0 {
+					t.Errorf("rules %v are left", n)
+				}
+				return
+			}
+			stored, found, _ := fx.db.Rule(ctx, added.Number)
+			if !found || stored.Version != added.Version {
+				t.Error("the rule was deleted or changed")
+			}
+		})
+	}
+}
+
+func TestChangeThatDropsARepositoryNoLongerCovered(t *testing.T) {
+	fx := newFixture(t)
+	withOld(fx.gh)
+	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old, acme/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uncover(fx.gh, "acme/old")
+	e := EditOf(added)
+	e.Repositories = "acme/api"
+	changed, err := fx.svc.Change(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(changed.Repositories, []records.RuleRepository{{ID: 100, Name: "acme/api"}}) || changed.SavedBy != dev {
+		t.Errorf("changed %+v", changed)
+	}
+}
+
+func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
+	tests := []struct {
+		name  string
+		repos string
+		want  string
+	}{
+		{"kept", "acme/api, ACME/old",
+			"ACME/old is no longer available to Pull Cue. Remove it from the rule."},
+		{"kept beside one that cannot be found", "acme/old, acme/nope, acme/older",
+			"acme/old and acme/older are no longer available to Pull Cue. Remove them from the rule. " +
+				"Pull Cue cannot find acme/nope. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			withOld(fx.gh)
+			fx.gh.installs["acme/older"] = 7
+			fx.gh.repos["acme/older"] = githubapp.Repository{ID: 104, FullName: "acme/older",
+				Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+			fx.gh.perms["acme/older hubot"] = githubapp.PermissionRead
+			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old, acme/older, acme/api"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			uncover(fx.gh, "acme/old")
+			delete(fx.gh.repos, "acme/older")
+			e := EditOf(added)
+			e.Repositories = tt.repos
+			e.ExcludeLabels = "wip"
+			_, err = fx.svc.Change(ctx, dev, e)
+			ref := refusal(t, err)
+			if ref.Reason != ReasonCheck || !slices.Equal(fields(ref), []Field{FieldRepositories}) {
+				t.Errorf("refusal %+v", ref)
+			}
+			if got := ref.Fields[FieldRepositories]; got != tt.want {
+				t.Errorf("message\n%s\nwant\n%s", got, tt.want)
+			}
+			stored, _, _ := fx.db.Rule(ctx, added.Number)
+			if stored.Version != added.Version {
+				t.Error("the rule changed")
+			}
+		})
+	}
+}
+
+// Adding a repository that no installation covers is refused with the one
+// message, whatever the rule it replaces named.
+func TestAddOfARepositoryNoLongerCovered(t *testing.T) {
+	fx := newFixture(t)
+	withOld(fx.gh)
+	if _, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old"}); err != nil {
+		t.Fatal(err)
+	}
+	uncover(fx.gh, "acme/old")
+	_, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/old"})
+	want := "Pull Cue cannot find acme/old. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."
+	if got := refusal(t, err).Fields[FieldRepositories]; got != want {
+		t.Errorf("message %q", got)
 	}
 }

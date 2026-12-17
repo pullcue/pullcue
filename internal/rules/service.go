@@ -202,8 +202,9 @@ func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule
 
 // Change checks a changed rule and saves it, if the rule is still as it was
 // read. The user must be able to read the repositories it named before as
-// well as after. A rule that fails a check, or has changed since it was read,
-// is refused with a *Refusal.
+// well as after, except one it named before that no installation covers any
+// more. A rule that fails a check, or has changed since it was read, is
+// refused with a *Refusal.
 func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.Rule, error) {
 	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
 	defer cancel()
@@ -229,8 +230,9 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.R
 	return saved, tooSlow(ctx, err)
 }
 
-// Delete deletes a rule, if the user can read every repository it names.
-// Deleting a rule that is not there succeeds. A refusal is a *Refusal.
+// Delete deletes a rule, if the user can read every repository it names
+// that an installation still covers. Deleting a rule that is not there
+// succeeds. A refusal is a *Refusal.
 func (s *Service) Delete(ctx context.Context, user chat.User, number int) error {
 	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
 	defer cancel()
@@ -246,7 +248,7 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 	if err := firstError(checks); err != nil {
 		return tooSlow(ctx, err)
 	}
-	if bad := unreadable(checks); len(bad) > 0 {
+	if bad := unreadable(covered(checks)); len(bad) > 0 {
 		return refuse(ReasonCheck, FieldNone, fmt.Sprintf(
 			"You cannot delete this rule, because Pull Cue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
@@ -386,11 +388,9 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 			return records.Rule{}, err
 		}
 		now, before := checks[:len(repos)], checks[len(repos):]
-		if missing := unreadable(now); len(missing) > 0 {
-			bad[FieldRepositories] = fmt.Sprintf(
-				"Pull Cue cannot find %s. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub.",
-				joinOr(missing))
-		} else if missing := unreadable(before); len(missing) > 0 {
+		if msg := missingNow(now, old); msg != "" {
+			bad[FieldRepositories] = msg
+		} else if missing := unreadable(covered(before)); len(missing) > 0 {
 			bad[FieldRepositories] = fmt.Sprintf(
 				"You cannot change this rule, because Pull Cue cannot find %s, which it names now, or you cannot read it on GitHub.",
 				joinOr(missing))
@@ -420,6 +420,39 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 		return records.Rule{}, &Refusal{Reason: ReasonCheck, Fields: bad}
 	}
 	return r, nil
+}
+
+// missingNow says what is wrong with the repositories a rule is to name, or
+// "" if the user can read every one. A repository the rule already named that
+// no installation covers any more gets a message of its own, saying to remove
+// it. Any other gets the one message for a repository that cannot be used.
+func missingNow(now []repoCheck, old *records.Rule) string {
+	var gone, missing []string
+	for _, c := range now {
+		switch {
+		case c.readable:
+		case c.uncovered && old != nil && slices.ContainsFunc(old.Repositories, func(r records.RuleRepository) bool {
+			return strings.EqualFold(r.Name, c.asked.String())
+		}):
+			gone = append(gone, c.asked.String())
+		default:
+			missing = append(missing, c.asked.String())
+		}
+	}
+	var msgs []string
+	switch len(gone) {
+	case 0:
+	case 1:
+		msgs = append(msgs, gone[0]+" is no longer available to Pull Cue. Remove it from the rule.")
+	default:
+		msgs = append(msgs, joinAnd(gone)+" are no longer available to Pull Cue. Remove them from the rule.")
+	}
+	if len(missing) > 0 {
+		msgs = append(msgs, fmt.Sprintf(
+			"Pull Cue cannot find %s. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub.",
+			joinOr(missing)))
+	}
+	return strings.Join(msgs, " ")
 }
 
 // teamOrg checks that a team can be requested on every repository: each is
@@ -506,7 +539,13 @@ type repoCheck struct {
 	// readable is true if the app covers the repository, it is the one a
 	// stored rule names, and one of the user's accounts can read it.
 	readable bool
-	err      error
+	// uncovered is true only if GitHub answered that no installation covers
+	// the repository, or that the installation that covered it no longer
+	// finds it: the repository was deleted or left the installation. It is
+	// never set for a repository an installation covers, whoever can read it,
+	// nor when GitHub could not be asked.
+	uncovered bool
+	err       error
 }
 
 // checkRepos checks every repository at the same time, and returns the
@@ -527,14 +566,22 @@ func (s *Service) checkRepos(ctx context.Context, repos []repoName, logins []str
 func (s *Service) checkRepo(ctx context.Context, n repoName, logins []string) repoCheck {
 	c := repoCheck{asked: n}
 	inst, ok, err := s.github.RepositoryInstallation(ctx, n.owner, n.name)
-	if err != nil || !ok {
+	if err != nil {
 		c.err = err
+		return c
+	}
+	if !ok {
+		c.uncovered = true
 		return c
 	}
 	c.installation = inst.ID
 	repo, ok, err := s.github.Repository(ctx, inst.ID, n.owner, n.name)
-	if err != nil || !ok {
+	if err != nil {
 		c.err = err
+		return c
+	}
+	if !ok {
+		c.uncovered = true
 		return c
 	}
 	c.repo = repo
@@ -576,6 +623,20 @@ func unreadable(checks []repoCheck) []string {
 	for _, c := range checks {
 		if !c.readable {
 			out = append(out, c.asked.String())
+		}
+	}
+	return out
+}
+
+// covered leaves out the repositories that no installation covers any more.
+// Their access is not checked for a stored rule, so that a rule naming a
+// repository that was deleted or left the installation can still be changed
+// or deleted.
+func covered(checks []repoCheck) []repoCheck {
+	var out []repoCheck
+	for _, c := range checks {
+		if !c.uncovered {
+			out = append(out, c)
 		}
 	}
 	return out

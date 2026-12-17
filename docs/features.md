@@ -195,7 +195,7 @@ Typing repositories and labels is the first version. Choosing them from lists is
 
 There is no admin role. Any user can add, change or delete a rule, on one condition:
 
-- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it.
+- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it. A repository the rule names that has since been deleted, or that Pull Cue is no longer installed on, is the one exception, described in [Saving a rule](#saving-a-rule).
 
 That is the only condition. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub.
 
@@ -214,7 +214,7 @@ When a rule is saved, Pull Cue checks that:
 - The team, if there is one, exists and is in the same organization as the rule's repositories. Repositories owned by a personal account cannot have a team.
 - The bot is a member of the channel.
 
-If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing.
+If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, Pull Cue does not check access to a repository the rule names if GitHub says it no longer exists or that Pull Cue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If Pull Cue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository Pull Cue is still installed on is always checked, even a private one the user cannot read.
 
 ### Matching
 
