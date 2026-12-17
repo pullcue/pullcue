@@ -78,7 +78,7 @@ func TestBlocks(t *testing.T) {
 		`{"type":"link","url":"https://github.com/acme/api/pull/7","text":"PR 7"},` +
 		`{"type":"text","text":" is fully approved!"}]}]},` +
 		`"subtitle":{"type":"plain_text","text":"acme/api","emoji":true},` +
-		`"icon":{"type":"image","image_url":"https://pullcue.dev/assets/approved-pull-request.png","alt_text":"Approved"},` +
+		`"icon":{"type":"image","image_url":"https://pullcue.dev/assets/approved-pull-request-solid-green.png","alt_text":"Approved"},` +
 		`"child_blocks":[` +
 		`{"type":"section","text":{"type":"mrkdwn","text":"*Use \u0026lt;b\u0026gt; \u0026amp; co*"}},` +
 		`{"type":"divider"},` +
@@ -188,5 +188,16 @@ func TestContextItems(t *testing.T) {
 	}
 	if n := len(lengths(many)); n != maxContextItems {
 		t.Errorf("%d texts, want %d", n, maxContextItems)
+	}
+}
+
+func TestEveryIconHasAPicture(t *testing.T) {
+	for _, icon := range []chat.Icon{chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested} {
+		if !strings.HasPrefix(iconURLs[icon], "https://pullcue.dev/assets/") || iconAlt[icon] == "" {
+			t.Errorf("icon %q: picture %q, alternative text %q", icon, iconURLs[icon], iconAlt[icon])
+		}
+	}
+	if len(iconURLs) != len(iconAlt) {
+		t.Errorf("%d pictures and %d alternative texts", len(iconURLs), len(iconAlt))
 	}
 }

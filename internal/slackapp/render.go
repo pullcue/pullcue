@@ -67,16 +67,18 @@ const (
 
 // iconURLs are the pictures for a card's icons.
 var iconURLs = map[chat.Icon]string{
-	chat.IconApproved:       "https://pullcue.dev/assets/approved-pull-request.png",
-	chat.IconChecksFailed:   "https://pullcue.dev/assets/pr-checks-failed.png",
-	chat.IconWorkflowFailed: "https://pullcue.dev/assets/merged-workflow-failed.png",
+	chat.IconApproved:         "https://pullcue.dev/assets/approved-pull-request-solid-green.png",
+	chat.IconChecksFailed:     "https://pullcue.dev/assets/pr-checks-failed-solid-red.png",
+	chat.IconWorkflowFailed:   "https://pullcue.dev/assets/merged-workflow-failed-solid-slate.png",
+	chat.IconChangesRequested: "https://pullcue.dev/assets/pr-changes-required-solid-orange.png",
 }
 
 // iconAlt is the alternative text for each icon's picture.
 var iconAlt = map[chat.Icon]string{
-	chat.IconApproved:       "Approved",
-	chat.IconChecksFailed:   "Checks failed",
-	chat.IconWorkflowFailed: "Workflow failed",
+	chat.IconApproved:         "Approved",
+	chat.IconChecksFailed:     "Checks failed",
+	chat.IconWorkflowFailed:   "Workflow failed",
+	chat.IconChangesRequested: "Changes requested",
 }
 
 // blocks lays out a message with a card as one container block: the card's

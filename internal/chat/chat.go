@@ -89,6 +89,9 @@ const (
 	// IconWorkflowFailed is a workflow that failed after a pull request
 	// merged.
 	IconWorkflowFailed Icon = "workflow-failed"
+	// IconChangesRequested is a pull request a reviewer has asked to change.
+	// Nothing sends it yet.
+	IconChangesRequested Icon = "changes-requested"
 )
 
 // lines gives the card's lines that are not empty, in order.
