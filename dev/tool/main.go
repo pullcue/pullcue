@@ -62,7 +62,10 @@ const usage = `usage:
                          settings, unless subscribed already), decline, clear
                          (delete the record), or a setting: reviews_complete,
                          checks_failed, required_checks_only or workflow_failed
-                         =on or off, or require_labels or exclude_labels=<a,b>
+                         =on or off, require_labels or exclude_labels=<a,b>,
+                         or ignore_check or ignore_workflow=<name>, which adds
+                         one name to the list each time, or empties it with
+                         no name
   tool rule list [<channel ID>]
                          print every rule, or those that post to a channel
   tool rule add <chat user ID> <channel ID> [<field>=<value> ...]
@@ -348,6 +351,17 @@ var labelLists = []struct {
 	{"exclude_labels", func(s *records.SubscriptionSettings) *[]string { return &s.ExcludeLabels }},
 }
 
+// ignoreLists are the lists of names to ignore of a subscription, as the
+// subs command takes them: one name each time, since names can hold commas,
+// or nothing to empty the list.
+var ignoreLists = []struct {
+	name  string
+	field func(*records.SubscriptionSettings) *[]string
+}{
+	{"ignore_check", func(s *records.SubscriptionSettings) *[]string { return &s.IgnoreChecks }},
+	{"ignore_workflow", func(s *records.SubscriptionSettings) *[]string { return &s.IgnoreWorkflows }},
+}
+
 // subs prints a chat user's subscription records, or changes the one for a
 // repository first. The changes are written to the record directly, with no
 // check of the repository or the limit.
@@ -471,6 +485,16 @@ func setSub(s *records.SubscriptionSettings, change string) error {
 			return nil
 		}
 	}
+	for _, x := range ignoreLists {
+		if x.name == name {
+			if value = strings.TrimSpace(value); value == "" {
+				*x.field(s) = nil
+			} else {
+				*x.field(s) = append(*x.field(s), value)
+			}
+			return nil
+		}
+	}
 	return fmt.Errorf("%q is not subscribe, decline, clear or <setting>=<value>\n%s", change, usage)
 }
 
@@ -486,6 +510,9 @@ func printSub(out io.Writer, s records.Subscription) error {
 	}
 	for _, x := range labelLists {
 		parts = append(parts, fmt.Sprintf("%s=%q", x.name, strings.Join(*x.field(&s.Settings), ",")))
+	}
+	for _, x := range ignoreLists {
+		parts = append(parts, fmt.Sprintf("%s=%q", x.name, *x.field(&s.Settings)))
 	}
 	offer := s.Offer
 	if offer == "" {

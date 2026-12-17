@@ -95,6 +95,12 @@ func matchesAny(patterns []string, name string) bool {
 	return false
 }
 
+// IgnoresWorkflow says whether a subscription's settings ignore the failed
+// runs of a workflow, by the workflow's name.
+func IgnoresWorkflow(s records.SubscriptionSettings, name string) bool {
+	return matchesAny(s.IgnoreWorkflows, name)
+}
+
 // FailedChecks returns the checks a checks failed DM is about: the ones
 // that have failed, only the required ones if requiredOnly is true, and
 // none whose name matches a pattern in ignored.

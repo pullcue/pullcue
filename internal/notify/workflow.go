@@ -73,6 +73,10 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 	if !e.wanted(key, author.Chat, sub, found, subscriptions.WorkflowFailed, pr) {
 		return nil
 	}
+	if subscriptions.IgnoresWorkflow(sub.Settings, run.Name) {
+		e.logNotification(key, author.Chat.ID, "skipped: workflow ignored")
+		return nil
+	}
 	// The pull request has merged, so its records already expire, or will
 	// when the webhook that merged it finishes. The claim is made after that
 	// may have happened, so it is given the same expiry.

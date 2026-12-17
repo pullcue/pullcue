@@ -159,3 +159,29 @@ func TestFailedChecks(t *testing.T) {
 		})
 	}
 }
+
+func TestIgnoresWorkflow(t *testing.T) {
+	tests := []struct {
+		name    string
+		ignored []string
+		run     string
+		want    bool
+	}{
+		{"ignored", []string{"post-merge"}, "post-merge", true},
+		{"another name", []string{"post-merge"}, "deploy", false},
+		{"case ignored", []string{"Post-Merge"}, "POST-MERGE", true},
+		{"a pattern", []string{"post-*"}, "post-merge", true},
+		{"a part of the name only", []string{"post"}, "post-merge", false},
+		{"one of several", []string{"deploy", "post-merge"}, "post-merge", true},
+		{"none ignored", nil, "post-merge", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := Defaults()
+			s.IgnoreWorkflows = tt.ignored
+			if got := IgnoresWorkflow(s, tt.run); got != tt.want {
+				t.Errorf("IgnoresWorkflow(%q, %q) = %v, want %v", tt.ignored, tt.run, got, tt.want)
+			}
+		})
+	}
+}

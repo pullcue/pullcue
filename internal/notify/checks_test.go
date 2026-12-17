@@ -562,3 +562,110 @@ func TestAPassedCheckCostsNothing(t *testing.T) {
 		t.Errorf("%d GitHub reads for a check that passed, want none", after-reads)
 	}
 }
+
+var (
+	matrixLinux = githubapp.Check{Name: "test (ubuntu-latest, 1.27)", Result: "FAILURE", URL: "https://github.com/acme/api/runs/4"}
+	matrixMac   = githubapp.Check{Name: "test (macos-latest, 1.27)", Result: "FAILURE", URL: "https://github.com/acme/api/runs/5"}
+)
+
+func TestIgnoredChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		subs   func(*records.SubscriptionSettings)
+		checks []githubapp.Check
+		want   []string
+	}{
+		{"a matrix ignored by a pattern", func(s *records.SubscriptionSettings) {
+			s.RequiredChecksOnly = false
+			s.IgnoreChecks = []string{"test (*)"}
+		}, []githubapp.Check{matrixLinux, matrixMac}, nil},
+		{"the only failure ignored", func(s *records.SubscriptionSettings) {
+			s.IgnoreChecks = []string{"REQUIRED"}
+		}, []githubapp.Check{requiredFailed}, nil},
+		{"required only, the required one ignored", func(s *records.SubscriptionSettings) {
+			s.IgnoreChecks = []string{"req*"}
+		}, []githubapp.Check{requiredFailed, optionalFailed}, nil},
+		{"all checks, the required one ignored", func(s *records.SubscriptionSettings) {
+			s.RequiredChecksOnly = false
+			s.IgnoreChecks = []string{"req*"}
+		}, []githubapp.Check{requiredFailed, optionalFailed}, []string{optionalDM}},
+		{"required only, an optional one ignored", func(s *records.SubscriptionSettings) {
+			s.IgnoreChecks = []string{"optional"}
+		}, []githubapp.Check{requiredFailed, optionalFailed}, []string{requiredDM}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.setSubs(t, tc.subs)
+			e.deliver(t, open())
+			e.check(t, withChecks(tc.checks...), failedOn("aaa"))
+			if got := e.dms(); !slices.Equal(got, tc.want) {
+				t.Errorf("DMs = %q, want %q", got, tc.want)
+			}
+			if tc.want == nil {
+				if got := e.keys(t, "sent/"); len(got) != 0 {
+					t.Errorf("sent records = %q, want none claimed", got)
+				}
+			}
+		})
+	}
+}
+
+// A check that is ignored and fails after the DM was sent adds no line to it.
+func TestAnIgnoredCheckDoesNotEditTheDM(t *testing.T) {
+	e := newEnv(t)
+	e.setSubs(t, func(s *records.SubscriptionSettings) {
+		s.RequiredChecksOnly = false
+		s.IgnoreChecks = []string{"opt*"}
+	})
+	e.deliver(t, open())
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
+
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want only the first", got)
+	}
+	if got := e.edits(); len(got) != 0 {
+		t.Errorf("edits = %q, want none", got)
+	}
+	s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
+	if !slices.Equal(s.Checks, []string{"required"}) {
+		t.Errorf("listed checks = %q, want the first only", s.Checks)
+	}
+}
+
+// A check the DM lists stays listed if the user ignores it afterwards, and
+// stays when a later failure edits the DM.
+func TestACheckIgnoredAfterItWasListedStaysListed(t *testing.T) {
+	e := newEnv(t)
+	e.setSubs(t, allChecks)
+	e.deliver(t, open())
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+
+	e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreChecks = []string{"required"} })
+	// Nothing new: the DM is left as it is.
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	if got := e.edits(); len(got) != 0 {
+		t.Fatalf("edits = %q, want none", got)
+	}
+
+	// A check not ignored fails: the edit lists both.
+	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want only the first", got)
+	}
+	if got := e.edits(); !slices.Equal(got, []string{bothDM}) {
+		t.Errorf("edits = %q, want one listing both", got)
+	}
+	s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
+	if !slices.Equal(s.Checks, []string{"required", "optional"}) {
+		t.Errorf("listed checks = %q, want both", s.Checks)
+	}
+
+	// Another ignored check fails after the edit: nothing.
+	other := githubapp.Check{Name: "required-too", Result: "FAILURE", Required: true}
+	e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreChecks = []string{"required*"} })
+	e.check(t, withChecks(requiredFailed, optionalFailed, other), failedOn("aaa"))
+	if got := len(e.edits()); got != 1 {
+		t.Errorf("%d edits, want still 1", got)
+	}
+}

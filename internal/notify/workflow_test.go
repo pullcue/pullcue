@@ -194,6 +194,15 @@ func TestFailedRunWithNoDM(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{"the workflow ignored", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"post-merge"} })
+		}},
+		{"the workflow ignored in another case", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"deploy", "POST-Merge"} })
+		}},
+		{"the workflow ignored by a pattern", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"post-*"} })
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := merged(t)
@@ -358,5 +367,18 @@ func TestFailedRunUsesTheLabelsAtMerge(t *testing.T) {
 				t.Errorf("%d DMs, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// An ignored workflow is named exactly, so the run of a workflow with
+// another name is sent.
+func TestFailedRunOfAWorkflowNotIgnored(t *testing.T) {
+	for _, ignored := range [][]string{{"deploy"}, {"post"}, {"post-merge-*"}} {
+		e := merged(t)
+		e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = ignored })
+		e.run(t, failedRun(time.Minute))
+		if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
+			t.Errorf("ignoring %q: DMs = %q, want the run's DM", ignored, got)
+		}
 	}
 }

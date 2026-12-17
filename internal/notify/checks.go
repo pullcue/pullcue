@@ -133,44 +133,56 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	if !e.wanted(key, author.Chat, sub, found, subscriptions.ChecksFailed, pr) {
 		return nil
 	}
-	failed := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, nil)
+	failed := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, sub.Settings.IgnoreChecks)
 	if len(failed) == 0 {
 		e.logNotification(key, author.Chat.ID, "skipped: no failed check")
 		return nil
 	}
 
-	n := Notification{Key: key, To: author.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}
 	s, claimed, err := e.claim(ctx, key)
 	if err != nil {
 		return err
 	}
 	if claimed {
-		return e.deliver(ctx, n, s)
+		return e.deliver(ctx, Notification{Key: key, To: author.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}, s)
 	}
-	return e.editChecks(ctx, n)
+	// A check the DM lists already stays listed if the user has ignored it
+	// since, so the edit is made from the failed checks before the ignore
+	// list is applied.
+	unignored := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, nil)
+	return e.editChecks(ctx, key, author.Chat, pr, failed, unignored)
 }
 
-// editChecks edits a checks failed DM sent already, if checks have failed
-// that it does not list.
-func (e *Engine) editChecks(ctx context.Context, n Notification) error {
-	s, found, err := e.settled(ctx, n.Key)
+// editChecks edits a checks failed DM sent already, if checks in failed
+// have failed that it does not list. The edited DM lists those of
+// unignored, the failed checks before the ignore list is applied, that are
+// in failed or that the DM lists already.
+func (e *Engine) editChecks(ctx context.Context, key records.SentKey, to chat.User, pr records.PullRequest, failed, unignored []githubapp.Check) error {
+	s, found, err := e.settled(ctx, key)
 	if err != nil {
 		return err
 	}
 	if !found {
 		// The send failed and gave up its claim. Its webhook comes again and
 		// reads the checks then, this one's included.
-		e.logNotification(n.Key, n.To.ID, "skipped: being sent")
+		e.logNotification(key, to.ID, "skipped: being sent")
 		return nil
 	}
 	if s.Ref == "" {
-		e.logNotification(n.Key, n.To.ID, "skipped: lost")
+		e.logNotification(key, to.ID, "skipped: lost")
 		return nil
 	}
-	if !hasNew(s.Checks, n.Checks) {
-		e.logNotification(n.Key, n.To.ID, "skipped: already sent")
+	if !hasNew(s.Checks, checkNames(failed)) {
+		e.logNotification(key, to.ID, "skipped: already sent")
 		return nil
 	}
+	var listed []githubapp.Check
+	for _, c := range unignored {
+		if slices.Contains(s.Checks, c.Name) || slices.ContainsFunc(failed, func(f githubapp.Check) bool { return f.Name == c.Name }) {
+			listed = append(listed, c)
+		}
+	}
+	n := Notification{Key: key, To: to, Message: ChecksFailedMessage(pr, listed), Checks: checkNames(listed)}
 	if err := e.sender.Edit(ctx, s.Ref, n.Message); err != nil {
 		if !chat.IsPermanent(err) {
 			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "edit failed", "err", err)
