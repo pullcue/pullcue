@@ -176,8 +176,18 @@ func TestFailedRunWithNoDM(t *testing.T) {
 		name  string
 		setup func(*testing.T, *env)
 	}{
-		{"not subscribed", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.Subscriptions) { s.WorkflowFailed = false })
+		{"switched off", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.WorkflowFailed = false })
+		}},
+		{"offered", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+		}},
+		{"declined", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+		}},
+		{"no record", func(t *testing.T, e *env) { e.noSub(t) }},
+		{"a required label missing", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"release"} })
 		}},
 		{"not linked", func(t *testing.T, e *env) {
 			if err := e.db.DeleteLink(ctx, author, 42); err != nil {
@@ -316,6 +326,36 @@ func TestRemovals(t *testing.T) {
 			// The link and the subscriptions are not about pull requests.
 			if _, found, err := e.db.Link(ctx, 42); err != nil || !found {
 				t.Errorf("link: found %v, err %v; want it kept", found, err)
+			}
+		})
+	}
+}
+
+// A post-merge failure is judged by the labels the pull request had when it
+// merged, which its record holds, and not by any GitHub has now.
+func TestFailedRunUsesTheLabelsAtMerge(t *testing.T) {
+	labelled := func(pr githubapp.PullRequest) githubapp.PullRequest {
+		pr.Labels = []string{"WontFix"}
+		return pr
+	}
+	for _, tc := range []struct {
+		name string
+		subs func(*records.SubscriptionSettings)
+		want int
+	}{
+		{"a skip label at merge", func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"wontfix"} }, 0},
+		{"a required label at merge", func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"wontfix"} }, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, labelled(open()))
+			e.deliver(t, labelled(mergedPR()))
+			e.setSubs(t, tc.subs)
+			// GitHub has the label removed now, which changes nothing.
+			e.gh.set(mergedPR())
+			e.run(t, failedRun(time.Minute))
+			if got := len(e.dms()); got != tc.want {
+				t.Errorf("%d DMs, want %d", got, tc.want)
 			}
 		})
 	}

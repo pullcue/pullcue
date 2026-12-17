@@ -136,8 +136,8 @@ func (l *Linker) Disconnect(ctx context.Context, user chat.User) ([]string, erro
 	return logins, nil
 }
 
-// UserDeactivated removes the links and the subscriptions of a chat user
-// whose account was deactivated.
+// UserDeactivated removes the links and the subscriptions, for every
+// repository, of a chat user whose account was deactivated.
 func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 	logins, err := l.Disconnect(ctx, user)
 	if len(logins) > 0 {
@@ -146,7 +146,7 @@ func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 	if err != nil {
 		return err
 	}
-	return l.db.DeleteSubscriptions(ctx, user)
+	return l.db.DeleteUserSubscriptions(ctx, user)
 }
 
 // MemberRemoved is called when a GitHub user leaves an organization. Their

@@ -173,6 +173,29 @@ func TestDMWithACard(t *testing.T) {
 	f.expect("chat.update", map[string]string{"channel": "D0DM", "text": render(cardMessage), "blocks": blocksJSON})
 }
 
+// A message with buttons goes with an actions block, and an edit to one
+// without buttons sends none, which removes them.
+func TestDMWithButtonsThenEdit(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answerJSON("chat.postMessage", `{"ok":true,"channel":"D0DM","ts":"1700000000.000100"}`)
+	c := f.client()
+	ctx := context.Background()
+	offer := chat.Message{Lines: testMessage.Lines, Buttons: []chat.Button{{ID: "yes", Label: "Subscribe", Value: "100", Primary: true}}}
+
+	ref, err := c.DM(ctx, chat.User{Tenant: "T1", ID: "U0DEV"}, offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.postMessage", map[string]string{"channel": "U0DEV", "text": testMarkup, "blocks": mustMarshal(t, blocks(offer))})
+	if !strings.Contains(mustMarshal(t, blocks(offer)), `"type":"actions"`) {
+		t.Error("the offer has no actions block")
+	}
+	if err := c.Edit(ctx, ref, testMessage); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.update", map[string]string{"channel": "D0DM", "text": testMarkup, "blocks": "[]"})
+}
+
 func TestPostReplyReact(t *testing.T) {
 	f := newFakeSlack(t)
 	f.answer("chat.postMessage", func(v url.Values) (int, string) {

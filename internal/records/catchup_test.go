@@ -36,9 +36,7 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, _, err := db.PutLink(testCtx, link(1, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PutSubscriptions(testCtx, alice, DefaultSubscriptions); err != nil {
-		t.Fatal(err)
-	}
+	mustCreateSubscription(t, db, sampleSubscription(alice, 100))
 	if _, err := db.AddRule(testCtx, sampleRule()); err != nil {
 		t.Fatal(err)
 	}

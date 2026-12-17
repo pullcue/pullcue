@@ -43,6 +43,9 @@ type Action struct {
 	// Channel is the channel of the message the action is in. It is empty
 	// for an action in a view.
 	Channel chat.Channel
+	// Message is the message the action is in, as chat.Sender's Edit takes
+	// it. It is empty for an action in a view.
+	Message chat.MessageRef
 	// ViewID is the view the action is in, if it is in one.
 	ViewID string
 	// PrivateMetadata is the view's private metadata.
@@ -263,9 +266,14 @@ func decodeInteraction(payload []byte) (any, error) {
 	if viewID == "" {
 		viewID = ic.Container.ViewID
 	}
+	var message chat.MessageRef
+	if ic.Container.Type == "message" && ic.Container.ChannelID != "" && ic.Container.MessageTs != "" {
+		message = makeRef(ic.Container.ChannelID, ic.Container.MessageTs)
+	}
 	return Action{
 		User:            u,
 		Channel:         chat.Channel{ID: channel},
+		Message:         message,
 		ViewID:          viewID,
 		PrivateMetadata: ic.View.PrivateMetadata,
 		ActionID:        act.ActionID,

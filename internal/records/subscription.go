@@ -126,6 +126,8 @@ func (d subscriptionDoc) subscription(u chat.User, v Version) Subscription {
 	}
 }
 
+const subscriptionsPrefix = "subscriptions/"
+
 // userSubscriptionsPrefix is the prefix of a chat user's subscriptions. It
 // ends in a slash, so one user's prefix is never the start of another's.
 func userSubscriptionsPrefix(u chat.User) string {

@@ -11,7 +11,7 @@
 //	go run ./dev/tool link <login> <user>  links a GitHub login to a chat user ID, as a supplied link
 //	go run ./dev/tool unlink <login>       removes a GitHub login's link
 //	go run ./dev/tool home <user>          publishes a chat user's App Home tab
-//	go run ./dev/tool subs <user> [...]    prints or changes a chat user's subscriptions
+//	go run ./dev/tool subs <user> [...]    prints a chat user's subscriptions, or changes one
 //	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
 //
 // The delivery commands and slack-manifest do not open the store, so they can
@@ -27,7 +27,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +40,7 @@ import (
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 const usage = `usage:
@@ -54,12 +54,15 @@ const usage = `usage:
   tool unlink <login>    remove a GitHub login's link
   tool home <chat user ID>
                          publish a chat user's App Home tab
-  tool subs <chat user ID> [<setting>=on|off ...]
-                         print a chat user's subscriptions, or change them; the
-                         settings are reviews_complete, checks_failed,
-                         required_checks_only and workflow_failed
-  tool subs <chat user ID> default
-                         remove a chat user's subscriptions, so the defaults apply
+  tool subs <chat user ID>
+                         print a chat user's subscription records
+  tool subs <chat user ID> <owner/repo> [subscribe | decline | clear | <setting>=<value> ...]
+                         change a chat user's record for a repository, in order,
+                         then print their records: subscribe (with the default
+                         settings, unless subscribed already), decline, clear
+                         (delete the record), or a setting: reviews_complete,
+                         checks_failed, required_checks_only or workflow_failed
+                         =on or off, or require_labels or exclude_labels=<a,b>
   tool rule list [<channel ID>]
                          print every rule, or those that post to a channel
   tool rule add <chat user ID> <channel ID> [<field>=<value> ...]
@@ -323,59 +326,173 @@ func home(ctx context.Context, a *app.App, id string, out io.Writer) error {
 	return err
 }
 
-// setting names one setting of records.Subscriptions, as the subs command
-// takes it.
-type setting struct {
+// switches are the on/off settings of a subscription, as the subs command
+// takes them.
+var switches = []struct {
 	name  string
-	field func(*records.Subscriptions) *bool
+	field func(*records.SubscriptionSettings) *bool
+}{
+	{"reviews_complete", func(s *records.SubscriptionSettings) *bool { return &s.ReviewsComplete }},
+	{"checks_failed", func(s *records.SubscriptionSettings) *bool { return &s.ChecksFailed }},
+	{"required_checks_only", func(s *records.SubscriptionSettings) *bool { return &s.RequiredChecksOnly }},
+	{"workflow_failed", func(s *records.SubscriptionSettings) *bool { return &s.WorkflowFailed }},
 }
 
-var subscriptionSettings = []setting{
-	{"reviews_complete", func(s *records.Subscriptions) *bool { return &s.ReviewsComplete }},
-	{"checks_failed", func(s *records.Subscriptions) *bool { return &s.ChecksFailed }},
-	{"required_checks_only", func(s *records.Subscriptions) *bool { return &s.RequiredChecksOnly }},
-	{"workflow_failed", func(s *records.Subscriptions) *bool { return &s.WorkflowFailed }},
+// labelLists are the label settings of a subscription, as the subs command
+// takes them: names separated by commas, or nothing to empty the list.
+var labelLists = []struct {
+	name  string
+	field func(*records.SubscriptionSettings) *[]string
+}{
+	{"require_labels", func(s *records.SubscriptionSettings) *[]string { return &s.RequireLabels }},
+	{"exclude_labels", func(s *records.SubscriptionSettings) *[]string { return &s.ExcludeLabels }},
 }
 
-// subs prints a chat user's subscriptions after applying the changes, each
-// <setting>=on or off. "default" removes the record instead.
-func subs(ctx context.Context, a *app.App, id string, changes []string, out io.Writer) error {
+// subs prints a chat user's subscription records, or changes the one for a
+// repository first. The changes are written to the record directly, with no
+// check of the repository or the limit.
+func subs(ctx context.Context, a *app.App, id string, args []string, out io.Writer) error {
 	u, err := chatUser(ctx, a, id)
 	if err != nil {
 		return err
 	}
-	if len(changes) == 1 && changes[0] == "default" {
-		if err := a.Records.DeleteSubscriptions(ctx, u); err != nil {
+	if len(args) > 0 {
+		if err := changeSub(ctx, a, u, args[0], args[1:], out); err != nil {
 			return err
 		}
-		changes = nil
 	}
-	s, err := a.Records.Subscriptions(ctx, u)
+	list, err := a.Records.UserSubscriptions(ctx, u)
 	if err != nil {
 		return err
 	}
-	if len(changes) > 0 {
-		for _, c := range changes {
-			name, value, _ := strings.Cut(c, "=")
-			i := slices.IndexFunc(subscriptionSettings, func(x setting) bool { return x.name == name })
-			if i < 0 || (value != "on" && value != "off") {
-				return fmt.Errorf("%q is not <setting>=on or off\n%s", c, usage)
-			}
-			*subscriptionSettings[i].field(&s) = value == "on"
-		}
-		if err := a.Records.PutSubscriptions(ctx, u, s); err != nil {
+	if len(list) == 0 {
+		_, err = fmt.Fprintf(out, "%s/%s has no subscription records\n", u.Tenant, u.ID)
+		return err
+	}
+	for _, s := range list {
+		if err := printSub(out, s); err != nil {
 			return err
 		}
 	}
-	parts := []string{u.Tenant + "/" + u.ID + ":"}
-	for _, x := range subscriptionSettings {
+	return nil
+}
+
+// changeSub applies the subs command's changes, in order, to a chat user's
+// record for a repository named owner/name. subscribe creates the record, or
+// sets its state, with the default settings unless it was subscribed
+// already; decline sets the state; clear deletes the record; and
+// <setting>=<value> changes a setting of a record that exists.
+func changeSub(ctx context.Context, a *app.App, u chat.User, fullName string, changes []string, out io.Writer) error {
+	owner, name, ok := strings.Cut(fullName, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return fmt.Errorf("%q is not owner/name\n%s", fullName, usage)
+	}
+	inst, ok, err := a.GitHub.RepositoryInstallation(ctx, owner, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("the GitHub App is not installed on %s", fullName)
+	}
+	repo, ok, err := a.GitHub.Client(inst.ID).Repository(ctx, owner, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("GitHub has no repository %s", fullName)
+	}
+	repoID := records.RepositoryID(repo.ID)
+
+	sub, found, err := a.Records.Subscription(ctx, u, repoID)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		switch c {
+		case "subscribe":
+			if !found || sub.State != records.SubscriptionSubscribed {
+				sub.Settings = subscriptions.Defaults()
+			}
+			sub.State = records.SubscriptionSubscribed
+			found = true
+		case "decline":
+			if !found {
+				sub.Settings = subscriptions.Defaults()
+			}
+			sub.State = records.SubscriptionDeclined
+			found = true
+		case "clear":
+			if err := a.Records.DeleteSubscription(ctx, u, repoID); err != nil {
+				return err
+			}
+			sub, found = records.Subscription{}, false
+			if _, err := fmt.Fprintf(out, "cleared the record of %s/%s for %s (%d)\n", u.Tenant, u.ID, repo.FullName, repo.ID); err != nil {
+				return err
+			}
+		default:
+			if !found {
+				return fmt.Errorf("%s/%s has no record for %s, so %q has nothing to change; subscribe first", u.Tenant, u.ID, repo.FullName, c)
+			}
+			if err := setSub(&sub.Settings, c); err != nil {
+				return err
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	sub.User, sub.Repository, sub.RepositoryName, sub.ChangedAt = u, repoID, repo.FullName, time.Now()
+	if sub.Version == "" {
+		_, err = a.Records.CreateSubscription(ctx, sub)
+	} else {
+		_, err = a.Records.PutSubscription(ctx, sub)
+	}
+	return err
+}
+
+// setSub applies one <setting>=<value> to a subscription's settings.
+func setSub(s *records.SubscriptionSettings, change string) error {
+	name, value, _ := strings.Cut(change, "=")
+	for _, x := range switches {
+		if x.name == name && (value == "on" || value == "off") {
+			*x.field(s) = value == "on"
+			return nil
+		}
+	}
+	for _, x := range labelLists {
+		if x.name == name {
+			var labels []string
+			for l := range strings.SplitSeq(value, ",") {
+				if l = strings.TrimSpace(l); l != "" {
+					labels = append(labels, l)
+				}
+			}
+			*x.field(s) = labels
+			return nil
+		}
+	}
+	return fmt.Errorf("%q is not subscribe, decline, clear or <setting>=<value>\n%s", change, usage)
+}
+
+// printSub prints a subscription record on one line.
+func printSub(out io.Writer, s records.Subscription) error {
+	parts := []string{fmt.Sprintf("%s (%d) state=%s", s.RepositoryName, s.Repository, s.State)}
+	for _, x := range switches {
 		v := "off"
-		if *x.field(&s) {
+		if *x.field(&s.Settings) {
 			v = "on"
 		}
 		parts = append(parts, x.name+"="+v)
 	}
-	_, err = fmt.Fprintln(out, strings.Join(parts, " "))
+	for _, x := range labelLists {
+		parts = append(parts, fmt.Sprintf("%s=%q", x.name, strings.Join(*x.field(&s.Settings), ",")))
+	}
+	offer := s.Offer
+	if offer == "" {
+		offer = "none"
+	}
+	parts = append(parts, "offer="+string(offer), "changed_at="+s.ChangedAt.UTC().Format(time.RFC3339))
+	_, err := fmt.Fprintln(out, strings.Join(parts, " "))
 	return err
 }
 

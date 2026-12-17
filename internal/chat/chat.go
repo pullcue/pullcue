@@ -63,6 +63,23 @@ type Message struct {
 	// without shows its lines first, as more lines.
 	Card  *Card
 	Lines []Line
+	// Buttons, if there are any, are shown after the rest. A message edited
+	// to one with no buttons loses those it had.
+	Buttons []Button
+}
+
+// Button is a button in a message. A press reaches the chat platform's
+// handler with the button's ID and value, and the reference of the message
+// it is in.
+type Button struct {
+	// ID says what the button does.
+	ID string
+	// Label is the button's text.
+	Label string
+	// Value names what the button acts on.
+	Value string
+	// Primary marks the button a platform should show as the main one.
+	Primary bool
 }
 
 // Card presents one item, such as a pull request: a title and a subtitle,

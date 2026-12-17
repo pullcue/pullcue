@@ -15,6 +15,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 var (
@@ -138,7 +139,42 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.db.CreateSubscription(ctx, records.Subscription{
+		User: author, Repository: ref.Repository, RepositoryName: "acme/api",
+		State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults(), ChangedAt: clock,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return e
+}
+
+// setSubs changes the author's subscription to the repository, which
+// newEnv makes with the default settings.
+func (e *env) setSubs(t *testing.T, f func(*records.SubscriptionSettings)) {
+	t.Helper()
+	e.changeSub(t, func(s *records.Subscription) { f(&s.Settings) })
+}
+
+// changeSub changes the author's record for the repository.
+func (e *env) changeSub(t *testing.T, f func(*records.Subscription)) {
+	t.Helper()
+	s, found, err := e.db.Subscription(ctx, author, ref.Repository)
+	if err != nil || !found {
+		t.Fatalf("subscription: found %v, err %v", found, err)
+	}
+	f(&s)
+	if _, err := e.db.PutSubscription(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// noSub removes the author's record for the repository, so that nothing has
+// been offered or decided.
+func (e *env) noSub(t *testing.T) {
+	t.Helper()
+	if err := e.db.DeleteSubscription(ctx, author, ref.Repository); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // deliver hands the engine an event about the pull request as GitHub now
@@ -474,13 +510,25 @@ func TestNoDM(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, approvedPR},
-		{"author unsubscribed", func(t *testing.T, e *env) {
-			subs := records.DefaultSubscriptions
-			subs.ReviewsComplete = false
-			if err := e.db.PutSubscriptions(ctx, author, subs); err != nil {
-				t.Fatal(err)
-			}
+		{"reviews complete switched off", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ReviewsComplete = false })
 		}, approvedPR},
+		{"author offered", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+		}, approvedPR},
+		{"author declined", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+		}, approvedPR},
+		{"a required label missing", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"Frontend"} })
+		}, approvedPR},
+		{"a skip label", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"WontFix"} })
+		}, func() githubapp.PullRequest {
+			pr := approvedPR()
+			pr.Labels = []string{"wontfix"}
+			return pr
+		}},
 		{"author's account deleted", nil, func() githubapp.PullRequest {
 			pr := approvedPR()
 			pr.Author = githubapp.Account{}
@@ -694,8 +742,8 @@ func TestNotFoundIsHandled(t *testing.T) {
 	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err != nil {
 		t.Errorf("PullRequestChanged = %v, want nil", err)
 	}
-	if got := e.keys(t, ""); !slices.Equal(got, []string{"links/42", "links_by_chat/T1/U42/42"}) {
-		t.Errorf("store = %q, want only the link", got)
+	if got := e.keys(t, ""); !slices.Equal(got, []string{"links/42", "links_by_chat/T1/U42/42", "subscriptions/T1/U42/100"}) {
+		t.Errorf("store = %q, want only the link and the subscription", got)
 	}
 }
 

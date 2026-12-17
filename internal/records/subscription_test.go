@@ -205,10 +205,6 @@ func TestUserSubscriptions(t *testing.T) {
 	} {
 		mustCreateSubscription(t, db, sub)
 	}
-	// The record of one setting for every repository is not one of these.
-	if err := db.PutSubscriptions(testCtx, alice, DefaultSubscriptions); err != nil {
-		t.Fatal(err)
-	}
 
 	repos := func(subs []Subscription) []RepositoryID {
 		var out []RepositoryID

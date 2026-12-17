@@ -7,6 +7,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // PostMergeWindow is how long after a pull request merges a workflow run on
@@ -64,12 +65,12 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		e.logNotification(key, author.Chat.ID, "skipped: outside the window")
 		return nil
 	}
-	subs, err := e.db.Subscriptions(ctx, author.Chat)
+	// The record's labels are the ones the pull request had when it merged.
+	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, pr.Repository)
 	if err != nil {
 		return err
 	}
-	if !subs.WorkflowFailed {
-		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
+	if !e.wanted(key, author.Chat, sub, found, subscriptions.WorkflowFailed, pr) {
 		return nil
 	}
 	// The pull request has merged, so its records already expire, or will

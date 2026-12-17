@@ -52,16 +52,7 @@ func (e *env) edits() []string {
 	return out
 }
 
-func (e *env) setSubs(t *testing.T, f func(*records.Subscriptions)) {
-	t.Helper()
-	subs := records.DefaultSubscriptions
-	f(&subs)
-	if err := e.db.PutSubscriptions(ctx, author, subs); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func allChecks(s *records.Subscriptions) { s.RequiredChecksOnly = false }
+func allChecks(s *records.SubscriptionSettings) { s.RequiredChecksOnly = false }
 
 const (
 	prLineText  = "acme/api #5  Add rate limiting"
@@ -103,12 +94,12 @@ func TestFailedRequiredCheckSendsOneDM(t *testing.T) {
 func TestFailedOptionalCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		subs func(*records.Subscriptions)
+		subs func(*records.SubscriptionSettings)
 		want []string
 	}{
-		{"required only", func(*records.Subscriptions) {}, nil},
+		{"required only", func(*records.SubscriptionSettings) {}, nil},
 		{"all checks", allChecks, []string{optionalDM}},
-		{"checks failed off", func(s *records.Subscriptions) { s.ChecksFailed = false; s.RequiredChecksOnly = false }, nil},
+		{"checks failed off", func(s *records.SubscriptionSettings) { s.ChecksFailed = false; s.RequiredChecksOnly = false }, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -127,9 +118,60 @@ func TestFailedOptionalCheck(t *testing.T) {
 	}
 }
 
+func TestFailedCheckWithNoDM(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *env)
+		pr    githubapp.PullRequest
+	}{
+		{"offered", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+		}, withChecks(requiredFailed)},
+		{"declined", func(t *testing.T, e *env) {
+			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+		}, withChecks(requiredFailed)},
+		{"a required label missing", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"frontend"} })
+		}, withChecks(requiredFailed)},
+		{"a skip label, read from GitHub", func(t *testing.T, e *env) {
+			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"wontfix"} })
+		}, func() githubapp.PullRequest {
+			pr := withChecks(requiredFailed)
+			pr.Labels = []string{"WontFix"}
+			return pr
+		}()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			tc.setup(t, e)
+			e.check(t, tc.pr, failedOn("aaa"))
+			if got := e.dms(); len(got) != 0 {
+				t.Errorf("DMs = %q, want none", got)
+			}
+			if got := e.keys(t, "sent/"); len(got) != 0 {
+				t.Errorf("sent records = %q, want none claimed", got)
+			}
+		})
+	}
+}
+
+// The labels GitHub gives now decide, not those in the record.
+func TestFailedCheckWithARequiredLabelAddedSince(t *testing.T) {
+	e := newEnv(t)
+	e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"frontend"} })
+	e.deliver(t, open())
+	pr := withChecks(requiredFailed)
+	pr.Labels = []string{"frontend"}
+	e.check(t, pr, failedOn("aaa"))
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want the checks failed DM", got)
+	}
+}
+
 func TestUnsubscribedAuthorCostsNoGitHubCall(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, func(s *records.Subscriptions) { s.ChecksFailed = false })
+	e.setSubs(t, func(s *records.SubscriptionSettings) { s.ChecksFailed = false })
 	e.deliver(t, open())
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 	if _, checkReads := e.gh.counts(); checkReads != 0 {

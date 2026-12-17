@@ -59,6 +59,18 @@ func checkboxesOnHome(selected string) string {
    "selected_options":[` + selected + `],"action_ts":"1.1"}]}`
 }
 
+const blockActionInDM = `{"type":"block_actions",
+ "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
+ "api_app_id":"A1","token":"verification",
+ "container":{"type":"message","message_ts":"1700000000.000100","channel_id":"D1","is_ephemeral":false},
+ "trigger_id":"1.2.TRIGGERMARKER",
+ "team":{"id":"T1","domain":"acme"},
+ "enterprise":null,"is_enterprise_install":false,
+ "channel":{"id":"D1","name":"directmessage"},
+ "message":{"type":"message","user":"UBOT","ts":"1700000000.000100","text":"TEXTMARKER"},
+ "actions":[{"action_id":"offer_subscribe","block_id":"b","text":{"type":"plain_text","text":"Subscribe"},
+   "value":"VALUEMARKER","style":"primary","type":"button","action_ts":"1.1"}]}`
+
 const blockActionNone = `{"type":"block_actions",
  "user":{"id":"U1","team_id":"T1"},"team":{"id":"T1"},"actions":[]}`
 
@@ -128,7 +140,11 @@ func TestDecode(t *testing.T) {
 			User: workspaceUser, ViewID: "V1", PrivateMetadata: "METADATAMARKER", ActionID: "edit", Value: "VALUEMARKER", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"select in a message on grid", request("interactive", blockActionInMessage), Action{
-			User: gridUser, Channel: chat.Channel{ID: "C1"}, ActionID: "mode", Value: "thread", Trigger: "1.2.TRIGGERMARKER",
+			User: gridUser, Channel: chat.Channel{ID: "C1"}, Message: "C1/1.1", ActionID: "mode", Value: "thread", Trigger: "1.2.TRIGGERMARKER",
+		}},
+		{"button in a direct message", request("interactive", blockActionInDM), Action{
+			User: workspaceUser, Channel: chat.Channel{ID: "D1"}, Message: "D1/1700000000.000100", ActionID: "offer_subscribe",
+			Value: "VALUEMARKER", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"checkboxes on the home tab", request("interactive", checkboxesOnHome(
 			`{"text":{"type":"plain_text","text":"Reviews complete"},"value":"reviews_complete"},`+

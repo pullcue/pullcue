@@ -489,9 +489,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	if _, _, err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PutSubscriptions(testCtx, alice, Subscriptions{}); err != nil {
-		t.Fatal(err)
-	}
+	mustCreateSubscription(t, db, sampleSubscription(alice, 100))
 
 	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
 		t.Fatal(err)
@@ -514,7 +512,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	want := []string{
 		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
 		"merges/8/300/merge-300-5", "posts/8/300/5/C1", "prs/8/300/5", "sent/8/300/5/dm/approved/1",
-		"subscriptions/T1/U1",
+		"subscriptions/T1/U1/100",
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, want) {
 		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
@@ -648,58 +646,5 @@ func TestPutSentWithAStaleVersion(t *testing.T) {
 
 	if _, err := db.PutSent(testCtx, Sent{Key: key}); err == nil {
 		t.Error("wrote a sent record that was neither claimed nor read")
-	}
-}
-
-func TestSubscriptions(t *testing.T) {
-	db, s := newDB(t)
-	got, err := db.Subscriptions(testCtx, alice)
-	if err != nil || got != DefaultSubscriptions {
-		t.Fatalf("absent = %+v, %v", got, err)
-	}
-	if !got.ReviewsComplete || !got.ChecksFailed || !got.RequiredChecksOnly || !got.WorkflowFailed {
-		t.Errorf("defaults = %+v", got)
-	}
-
-	want := Subscriptions{ChecksFailed: true}
-	if err := db.PutSubscriptions(testCtx, alice, want); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := db.Subscriptions(testCtx, alice); got != want {
-		t.Errorf("read back %+v, want %+v", got, want)
-	}
-	if got, _ := db.Subscriptions(testCtx, bob); got != DefaultSubscriptions {
-		t.Errorf("another user = %+v", got)
-	}
-	r, _ := s.Get(testCtx, "subscriptions/T1/U1")
-	if string(r.Value) != `{"reviews_complete":false,"checks_failed":true,"required_checks_only":false,"workflow_failed":false}` {
-		t.Errorf("stored %s", r.Value)
-	}
-
-	// A setting missing from the record reads as its default.
-	if _, err := s.Put(testCtx, store.Record{Key: "subscriptions/T1/U2", Value: json.RawMessage(`{"checks_failed":false}`)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := db.Subscriptions(testCtx, bob); got != (Subscriptions{ReviewsComplete: true, RequiredChecksOnly: true, WorkflowFailed: true}) {
-		t.Errorf("partial record = %+v", got)
-	}
-
-	if err := db.DeleteSubscriptions(testCtx, alice); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := db.Subscriptions(testCtx, alice); got != DefaultSubscriptions {
-		t.Errorf("after delete = %+v", got)
-	}
-	if err := db.PutSubscriptions(testCtx, chat.User{Tenant: "T1"}, want); err == nil {
-		t.Error("wrote subscriptions for no user")
-	}
-
-	// A chat user ID is one key segment, whatever it holds.
-	odd := chat.User{Tenant: "T/1", ID: "U/1"}
-	if err := db.PutSubscriptions(testCtx, odd, want); err != nil {
-		t.Fatal(err)
-	}
-	if got := keys(t, s, "subscriptions/T%2F1/"); !slices.Equal(got, []string{"subscriptions/T%2F1/U%2F1"}) {
-		t.Errorf("keys = %v", got)
 	}
 }

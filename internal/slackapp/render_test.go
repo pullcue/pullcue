@@ -112,6 +112,40 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+func TestBlocksWithButtons(t *testing.T) {
+	buttons := []chat.Button{
+		{ID: "yes", Label: "Subscribe", Value: "100", Primary: true},
+		{ID: "no", Label: "Not this <one>", Value: "100"},
+	}
+	const actions = `{"type":"actions","elements":[` +
+		`{"type":"button","text":{"type":"plain_text","text":"Subscribe","emoji":true},"action_id":"yes","value":"100","style":"primary"},` +
+		`{"type":"button","text":{"type":"plain_text","text":"Not this \u003cone\u003e","emoji":true},"action_id":"no","value":"100"}]}`
+
+	// Without a card, the lines go in a section before the buttons, since
+	// blocks take the place of the text.
+	m := chat.Message{Lines: testMessage.Lines, Buttons: buttons}
+	want := `[{"type":"section","text":{"type":"mrkdwn","text":"Your PR is fully approved\n` +
+		`\u003chttps://github.com/acme/api/pull/7|acme/api #7\u003e  Use \u0026lt;b\u0026gt; \u0026amp; co"}},` + actions + `]`
+	if got := mustMarshal(t, blocks(m)); got != want {
+		t.Errorf("blocks\n%s\nwant\n%s", got, want)
+	}
+
+	// With a card, the buttons follow it.
+	withCard := cardMessage
+	withCard.Buttons = buttons
+	want = mustMarshal(t, blocks(cardMessage))
+	want = want[:len(want)-1] + "," + actions + "]"
+	if got := mustMarshal(t, blocks(withCard)); got != want {
+		t.Errorf("blocks\n%s\nwant\n%s", got, want)
+	}
+
+	// A label too long is cut.
+	long := chat.Message{Buttons: []chat.Button{{ID: "x", Label: strings.Repeat("x", 100)}}}
+	if got := mustMarshal(t, blocks(long)); !strings.Contains(got, `"text":"`+strings.Repeat("x", 74)+`…"`) || strings.Contains(got, "section") {
+		t.Errorf("a long label: %s", got)
+	}
+}
+
 func mustMarshal(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

@@ -10,6 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // Retention is how long the records of a pull request are kept after it
@@ -91,9 +92,10 @@ type PR struct {
 
 // PullRequestChanged handles any event about a pull request. It reads the
 // pull request's current state, works out what changed since its record,
-// sends the DMs, channel posts and follow-ups that follow, and saves the
-// record last. It returns
-// an error if anything failed that trying again could fix.
+// offers the author a subscription to the repository if they have not been
+// offered one or decided, sends the DMs, channel posts and follow-ups that
+// follow, and saves the record last. It returns an error if anything failed
+// that trying again could fix.
 func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error {
 	for range savePasses {
 		err := e.pullRequestPass(ctx, pr, hint)
@@ -148,9 +150,18 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	}
 	var ns []Notification
 	if linked {
-		ns, err = e.personal(ctx, next, changes, link)
+		sub, found, err := e.subscription(ctx, link.Chat, ref.Repository, next.Repository)
 		if err != nil {
 			return err
+		}
+		offered := false
+		if !found && next.State == records.PROpen && !next.Draft {
+			if offered, err = e.offer(ctx, next, link.Chat); err != nil {
+				return err
+			}
+		}
+		if !offered {
+			ns = e.personal(next, changes, link, sub, found)
 		}
 	}
 	for _, n := range ns {
@@ -192,21 +203,16 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 }
 
 // personal builds the DMs to a linked author that the changes call for, if
-// they subscribe to them.
-func (e *Engine) personal(ctx context.Context, pr records.PullRequest, changes Changes, author records.Link) ([]Notification, error) {
+// their subscription to the repository, found or not, asks for them.
+func (e *Engine) personal(pr records.PullRequest, changes Changes, author records.Link, sub records.Subscription, found bool) []Notification {
 	if !changes.Has(Approved) {
-		return nil, nil
-	}
-	subs, err := e.db.Subscriptions(ctx, author.Chat)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
-	if !subs.ReviewsComplete {
-		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
-		return nil, nil
+	if !e.wanted(key, author.Chat, sub, found, subscriptions.ReviewsComplete, pr) {
+		return nil
 	}
-	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)}}, nil
+	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)}}
 }
 
 // keepFor sets the expiry of a closed or merged pull request's records, and

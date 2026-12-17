@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -76,8 +75,8 @@ func TestHomeView(t *testing.T) {
 		home Home
 	}{
 		{"home.unlinked.json", Home{ConnectURL: testConnectURL}},
-		{"home.linked.json", Home{Logins: []string{"octocat"}, Subscriptions: records.DefaultSubscriptions}},
-		{"home.linked.changed.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: records.Subscriptions{ChecksFailed: true}}},
+		{"home.linked.json", Home{Logins: []string{"octocat"}}},
+		{"home.linked.two.json", Home{Logins: []string{"octocat", "octocat-work"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -96,20 +95,6 @@ func TestHomeView(t *testing.T) {
 	}
 }
 
-func TestHomeViewNothingChosen(t *testing.T) {
-	v := HomeView(Home{Logins: []string{"octocat"}})
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(b), "initial_options") {
-		t.Errorf("no event is on, yet the view has initial options: %s", b)
-	}
-	if got := chosen(t, v); !slices.Equal(got, []string{optionAllChecks}) {
-		t.Errorf("chosen = %v, want only all checks", got)
-	}
-}
-
 // TestHomeViewLimits checks the view against Slack's documented limits for
 // a Home tab and its blocks, with long logins and a real-length link.
 func TestHomeViewLimits(t *testing.T) {
@@ -122,7 +107,7 @@ func TestHomeViewLimits(t *testing.T) {
 	}
 	for _, h := range []Home{
 		{ConnectURL: link},
-		{Logins: logins, Subscriptions: records.DefaultSubscriptions},
+		{Logins: logins},
 	} {
 		v := HomeView(h)
 		if n := len(v.Blocks.BlockSet); n > 100 {
@@ -132,15 +117,6 @@ func TestHomeViewLimits(t *testing.T) {
 			t.Helper()
 			if s == "" || len([]rune(s)) > max {
 				t.Errorf("%s is %d characters, Slack allows 1 to %d: %q", what, len([]rune(s)), max, s)
-			}
-		}
-		options := func(what string, opts []*slack.OptionBlockObject) {
-			for _, o := range opts {
-				check(what+" option", o.Text.Text, 75)
-				check(what+" value", o.Value, 150)
-				if o.Description != nil {
-					check(what+" description", o.Description.Text, 75)
-				}
 			}
 		}
 		for _, b := range v.Blocks.BlockSet {
@@ -170,16 +146,6 @@ func TestHomeViewLimits(t *testing.T) {
 					case *slack.ButtonBlockElement:
 						check("button", e.Text.Text, 75)
 						check("button link", e.URL, 3000)
-					case *slack.CheckboxGroupsBlockElement:
-						if len(e.Options) > 10 {
-							t.Errorf("%d checkboxes, Slack allows 10", len(e.Options))
-						}
-						options("checkbox", e.Options)
-					case *slack.RadioButtonsBlockElement:
-						if len(e.Options) > 10 {
-							t.Errorf("%d radio buttons, Slack allows 10", len(e.Options))
-						}
-						options("radio", e.Options)
 					default:
 						t.Errorf("unexpected element %T", e)
 					}
@@ -216,30 +182,6 @@ func accountText(v slack.HomeTabViewRequest) string {
 	return ""
 }
 
-// chosen returns the values of the options the view shows as chosen: the
-// events that are on, then the choice of checks.
-func chosen(t *testing.T, v slack.HomeTabViewRequest) []string {
-	t.Helper()
-	var out []string
-	for _, b := range v.Blocks.BlockSet {
-		a, ok := b.(*slack.ActionBlock)
-		if !ok {
-			continue
-		}
-		for _, e := range a.Elements.ElementSet {
-			switch e := e.(type) {
-			case *slack.CheckboxGroupsBlockElement:
-				for _, o := range e.InitialOptions {
-					out = append(out, o.Value)
-				}
-			case *slack.RadioButtonsBlockElement:
-				out = append(out, e.InitialOption.Value)
-			}
-		}
-	}
-	return out
-}
-
 // onePublished checks that exactly one view was published since the last
 // check, for user, and returns it.
 func (f fixture) onePublished(t *testing.T, user chat.User) slack.HomeTabViewRequest {
@@ -261,9 +203,10 @@ func (f fixture) nonePublished(t *testing.T) {
 	}
 }
 
-func (f fixture) subscriptions(t *testing.T, user chat.User) records.Subscriptions {
+// subs returns a user's subscription records.
+func (f fixture) subs(t *testing.T, user chat.User) []records.Subscription {
 	t.Helper()
-	s, err := f.db.Subscriptions(ctx, user)
+	s, err := f.db.UserSubscriptions(ctx, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,8 +235,8 @@ func TestHomeOpenedUnlinked(t *testing.T) {
 	if state.User != alice || state.ID == "" {
 		t.Errorf("state = %+v, want alice and an ID", state)
 	}
-	if accountText(v) != "" || len(chosen(t, v)) != 0 {
-		t.Error("an unlinked user's tab shows accounts or settings")
+	if accountText(v) != "" {
+		t.Error("an unlinked user's tab shows accounts")
 	}
 
 	// Each opening gets a fresh link.
@@ -318,12 +261,13 @@ func TestHomeOpenedLinked(t *testing.T) {
 	if connectURL(v) != "" {
 		t.Error("a linked user's tab offers to connect")
 	}
-	want := []string{optionReviewsComplete, optionChecksFailed, optionWorkflowFailed, optionRequiredChecks}
-	if got := chosen(t, v); !slices.Equal(got, want) {
-		t.Errorf("chosen = %v, want the defaults %v", got, want)
+	for _, b := range v.Blocks.BlockSet {
+		if _, ok := b.(*slack.ActionBlock); ok {
+			t.Errorf("a linked user's tab has an actions block: %+v", b)
+		}
 	}
-	if k, _ := f.db.Subscriptions(ctx, alice); k != records.DefaultSubscriptions {
-		t.Errorf("subscriptions = %+v", k)
+	if got := f.subs(t, alice); len(got) != 0 {
+		t.Errorf("opening the tab wrote %+v", got)
 	}
 }
 
@@ -333,87 +277,23 @@ func TestMessagesTabOpened(t *testing.T) {
 	f.nonePublished(t)
 }
 
-func TestHomeActions(t *testing.T) {
-	defaults := records.DefaultSubscriptions
-	tests := []struct {
-		name    string
-		action  slackapp.Action
-		want    records.Subscriptions
-		publish bool
-	}{
-		{"all events off", slackapp.Action{ActionID: actionEvents},
-			records.Subscriptions{RequiredChecksOnly: true}, true},
-		{"reviews complete only", slackapp.Action{ActionID: actionEvents, Selected: []string{optionReviewsComplete}},
-			records.Subscriptions{ReviewsComplete: true, RequiredChecksOnly: true}, true},
-		{"checks and workflow", slackapp.Action{ActionID: actionEvents, Selected: []string{optionWorkflowFailed, optionChecksFailed, "unknown"}},
-			records.Subscriptions{ChecksFailed: true, WorkflowFailed: true, RequiredChecksOnly: true}, true},
-		{"all events on", slackapp.Action{ActionID: actionEvents, Selected: []string{optionReviewsComplete, optionChecksFailed, optionWorkflowFailed}},
-			defaults, true},
-		{"all checks", slackapp.Action{ActionID: actionChecks, Value: optionAllChecks},
-			records.Subscriptions{ReviewsComplete: true, ChecksFailed: true, WorkflowFailed: true}, true},
-		{"required checks", slackapp.Action{ActionID: actionChecks, Value: optionRequiredChecks}, defaults, true},
-		{"an unknown choice of checks", slackapp.Action{ActionID: actionChecks, Value: "some"}, defaults, false},
-		{"connect pressed", slackapp.Action{ActionID: actionConnect}, defaults, false},
-		{"an unknown action", slackapp.Action{ActionID: "edit", Value: optionAllChecks}, defaults, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+// Only Disconnect does anything on the tab. Connect GitHub opens its link,
+// and a subscription offer's buttons are acknowledged and logged by the
+// socket, and handled nowhere yet.
+func TestHomeActionsThatDoNothing(t *testing.T) {
+	for _, id := range []string{actionConnect, "home_events", "home_checks", "offer_subscribe", "offer_customize", "offer_decline", "edit"} {
+		t.Run(id, func(t *testing.T) {
 			f := newFixture(t, store.NewMemory())
 			f.link(t, alice, 101, "octocat")
-			tt.action.User = alice
-			f.ui.Action(ctx, tt.action)
-			if got := f.subscriptions(t, alice); got != tt.want {
-				t.Errorf("subscriptions = %+v, want %+v", got, tt.want)
+			f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: id, Value: "100", Message: "D1/1.1"})
+			f.nonePublished(t)
+			if got := f.subs(t, alice); len(got) != 0 {
+				t.Errorf("the press wrote %+v", got)
 			}
-			if got := f.subscriptions(t, bob); got != defaults {
-				t.Errorf("bob's subscriptions changed to %+v", got)
-			}
-			if !tt.publish {
-				f.nonePublished(t)
-				return
-			}
-			v := f.onePublished(t, alice)
-			if got, want := chosen(t, v), chosenFor(tt.want); !slices.Equal(got, want) {
-				t.Errorf("the tab shows %v, want %v", got, want)
+			if got := f.logins(t, alice); len(got) != 1 {
+				t.Errorf("alice has %v, want her link kept", got)
 			}
 		})
-	}
-}
-
-// chosenFor is what the tab should show as chosen for s.
-func chosenFor(s records.Subscriptions) []string {
-	var out []string
-	if s.ReviewsComplete {
-		out = append(out, optionReviewsComplete)
-	}
-	if s.ChecksFailed {
-		out = append(out, optionChecksFailed)
-	}
-	if s.WorkflowFailed {
-		out = append(out, optionWorkflowFailed)
-	}
-	if s.RequiredChecksOnly {
-		return append(out, optionRequiredChecks)
-	}
-	return append(out, optionAllChecks)
-}
-
-func TestHomeActionsKeepOtherSettings(t *testing.T) {
-	f := newFixture(t, store.NewMemory())
-	f.link(t, alice, 101, "octocat")
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionChecks, Value: optionAllChecks})
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionEvents, Selected: []string{optionChecksFailed}})
-	want := records.Subscriptions{ChecksFailed: true}
-	if got := f.subscriptions(t, alice); got != want {
-		t.Errorf("after both: %+v, want %+v", got, want)
-	}
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionChecks, Value: optionRequiredChecks})
-	want.RequiredChecksOnly = true
-	if got := f.subscriptions(t, alice); got != want {
-		t.Errorf("after required: %+v, want %+v", got, want)
-	}
-	if n := len(f.views.take()); n != 3 {
-		t.Errorf("%d views published, want 3", n)
 	}
 }
 
@@ -459,12 +339,12 @@ func TestHomeFailures(t *testing.T) {
 		f.views.err = errors.New("slack is down")
 		f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
 		f.link(t, alice, 101, "octocat")
-		f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionChecks, Value: optionAllChecks})
+		f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionDisconnect})
 		if n := strings.Count(f.log.String(), "slack is down"); n != 2 {
 			t.Errorf("%d failures logged, want 2: %s", n, f.log)
 		}
-		if f.subscriptions(t, alice).RequiredChecksOnly {
-			t.Error("the change was not stored when the tab could not be drawn")
+		if got := f.logins(t, alice); len(got) != 0 {
+			t.Error("the links were not removed when the tab could not be drawn")
 		}
 		if strings.Contains(f.log.String(), "github.example") {
 			t.Errorf("the log holds the link: %s", f.log)

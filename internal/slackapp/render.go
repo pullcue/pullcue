@@ -55,14 +55,15 @@ func renderLine(line chat.Line) string {
 }
 
 // Slack's limits, in characters: on a container's title and subtitle, which
-// Pull Cue applies to a rich text title too, on a
-// section's text and a context block's texts, and on the number of texts in
-// a context block.
+// Pull Cue applies to a rich text title too, on a section's text and a
+// context block's texts, on the number of texts in a context block, and on a
+// button's label.
 const (
 	maxCardTitle    = 150
 	maxCardBody     = 3000
 	maxContextText  = 3000
 	maxContextItems = 10
+	maxButtonLabel  = 75
 )
 
 // iconURLs are the pictures for a card's icons.
@@ -81,14 +82,47 @@ var iconAlt = map[chat.Icon]string{
 	chat.IconChangesRequested: "Changes requested",
 }
 
-// blocks lays out a message with a card as one container block: the card's
-// title, as rich text, and its subtitle and icon as its header, then its body as a section, and the
-// message's lines below a divider as a context block. A message without a
-// card has no blocks, and is its text.
+// blocks lays out a message as blocks. A card is one container block, as
+// cardBlock lays it out. Buttons are an actions block after the rest. Blocks
+// take the place of the text, so a message with buttons and no card has its
+// lines in a section first. A message with neither has no blocks, and is its
+// text.
 func blocks(m chat.Message) []slack.Block {
-	if m.Card == nil {
-		return nil
+	var out []slack.Block
+	switch {
+	case m.Card != nil:
+		out = append(out, cardBlock(m))
+	case len(m.Buttons) > 0:
+		if text := fitLines(m.Lines, maxCardBody); text != "" {
+			out = append(out, slack.NewSectionBlock(
+				slack.NewTextBlockObject(slack.MarkdownType, text, false, false), nil, nil))
+		}
 	}
+	if len(m.Buttons) > 0 {
+		out = append(out, actionsBlock(m.Buttons))
+	}
+	return out
+}
+
+// actionsBlock holds a message's buttons, the primary one styled so.
+func actionsBlock(buttons []chat.Button) *slack.ActionBlock {
+	elements := make([]slack.BlockElement, len(buttons))
+	for i, b := range buttons {
+		e := slack.NewButtonBlockElement(b.ID, b.Value,
+			slack.NewTextBlockObject(slack.PlainTextType, plainFit(chat.Line{chat.Text(b.Label)}, maxButtonLabel), true, false))
+		if b.Primary {
+			e = e.WithStyle(slack.StylePrimary)
+		}
+		elements[i] = e
+	}
+	return slack.NewActionBlock("", elements...)
+}
+
+// cardBlock lays out a message's card as one container block: the card's
+// title, as rich text, and its subtitle and icon as its header, then its
+// body as a section, and the message's lines below a divider as a context
+// block.
+func cardBlock(m chat.Message) *slack.ContainerBlock {
 	var children []slack.Block
 	if body := fitLines(m.Card.Body, maxCardBody); body != "" {
 		children = append(children, slack.NewSectionBlock(
@@ -122,7 +156,7 @@ func blocks(m chat.Message) []slack.Block {
 	if u, ok := iconURLs[m.Card.Icon]; ok {
 		c.Icon = slack.NewImageBlockElement(u, iconAlt[m.Card.Icon])
 	}
-	return []slack.Block{c}
+	return c
 }
 
 // richTitle is a card's title as rich text, which keeps its links, bold and

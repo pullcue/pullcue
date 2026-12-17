@@ -12,6 +12,7 @@ import (
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // readsPR records the engine's reads and answers each with an open pull
@@ -67,9 +68,7 @@ func TestFinishedChecksReachTheEngine(t *testing.T) {
 	handle := handleEvent(quietLog(), nil, engine)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
-	if _, _, err := db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: chat.User{Tenant: "T1", ID: "U1"}, Source: records.SourceAdmin}); err != nil {
-		t.Fatal(err)
-	}
+	subscribe(t, db)
 	// The pull request is seen first, so its head commit aaa points to it.
 	pr := githubapp.PullRequestEvent{Action: "opened", InstallationID: 7, Repository: repo, Number: 5}
 	if err := handle(ctx, githubapp.Delivery{Name: "pull_request", GUID: "g", Event: pr}); err != nil {
@@ -102,9 +101,7 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	ctx := context.Background()
 	merged := time.Now().Add(-time.Hour)
 	pr := records.PRRef{Installation: 7, Repository: 100, Number: 5}
-	if _, _, err := db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: chat.User{Tenant: "T1", ID: "U1"}, Source: records.SourceAdmin}); err != nil {
-		t.Fatal(err)
-	}
+	subscribe(t, db)
 	if _, err := db.SavePR(ctx, records.PullRequest{Ref: pr, Repository: "acme/api", BaseBranch: "main", AuthorID: 42,
 		State: records.PRMerged, HeadSHA: "aaa", MergeSHA: "mmm", MergedAt: merged, ClosedAt: merged}); err != nil {
 		t.Fatal(err)
@@ -155,5 +152,20 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	}
 	if exists() {
 		t.Error("the record is still there after its installation was deleted")
+	}
+}
+
+// subscribe links the author of readsPR's pull requests to a chat user,
+// subscribed to repository 100 with the default settings.
+func subscribe(t *testing.T, db *records.DB) {
+	t.Helper()
+	ctx := context.Background()
+	u := chat.User{Tenant: "T1", ID: "U1"}
+	if _, _, err := db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: u, Source: records.SourceAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	sub := records.Subscription{User: u, Repository: 100, State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()}
+	if _, err := db.CreateSubscription(ctx, sub); err != nil {
+		t.Fatal(err)
 	}
 }

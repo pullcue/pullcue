@@ -264,16 +264,21 @@ func TestUserDeactivated(t *testing.T) {
 		t.Fatalf("an ordinary change left %v, want both links", got)
 	}
 
-	off := records.Subscriptions{ReviewsComplete: true}
-	if err := f.db.PutSubscriptions(ctx, alice, off); err != nil {
-		t.Fatal(err)
+	for _, u := range []chat.User{alice, bob} {
+		sub := records.Subscription{User: u, Repository: 100, State: records.SubscriptionSubscribed}
+		if _, err := f.db.CreateSubscription(ctx, sub); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.ui.UserChanged(ctx, slackapp.UserChange{User: alice, Deactivated: true})
 	if got := f.logins(t, alice); len(got) != 0 {
 		t.Errorf("deactivated user still has %v", got)
 	}
-	if got, err := f.db.Subscriptions(ctx, alice); err != nil || got != records.DefaultSubscriptions {
-		t.Errorf("deactivated user's subscriptions = %+v, %v, want the record gone", got, err)
+	if got, err := f.db.UserSubscriptions(ctx, alice); err != nil || len(got) != 0 {
+		t.Errorf("deactivated user's subscriptions = %+v, %v, want them gone", got, err)
+	}
+	if got, err := f.db.UserSubscriptions(ctx, bob); err != nil || len(got) != 1 {
+		t.Errorf("bob's subscriptions = %+v, %v, want his kept", got, err)
 	}
 	if got := f.logins(t, bob); len(got) != 1 {
 		t.Errorf("bob has %v, want his one link kept", got)

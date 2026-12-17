@@ -10,6 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // pendingWait is how long a check failure waits for a checks failed DM that
@@ -99,12 +100,17 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		return err
 	}
 	key := records.ChecksDM(ref, c.SHA)
-	subs, err := e.db.Subscriptions(ctx, author.Chat)
+	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, pr.Repository)
 	if err != nil {
 		return err
 	}
-	if !subs.ChecksFailed {
+	// The labels are checked once they have been read from GitHub, below.
+	switch {
+	case !found || sub.State != records.SubscriptionSubscribed:
 		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
+		return nil
+	case !sub.Settings.ChecksFailed:
+		e.logNotification(key, author.Chat.ID, "skipped: not wanted by the subscription")
 		return nil
 	}
 
@@ -123,13 +129,16 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		e.logNotification(key, author.Chat.ID, "skipped: not the head commit")
 		return nil
 	}
-	failed := failedChecks(current.Checks, subs.RequiredChecksOnly)
+	pr.Title, pr.URL, pr.Labels = current.Title, current.URL, sortedLabels(current.Labels)
+	if !e.wanted(key, author.Chat, sub, found, subscriptions.ChecksFailed, pr) {
+		return nil
+	}
+	failed := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, nil)
 	if len(failed) == 0 {
 		e.logNotification(key, author.Chat.ID, "skipped: no failed check")
 		return nil
 	}
 
-	pr.Title, pr.URL = current.Title, current.URL
 	n := Notification{Key: key, To: author.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}
 	s, claimed, err := e.claim(ctx, key)
 	if err != nil {
@@ -176,18 +185,6 @@ func (e *Engine) editChecks(ctx context.Context, n Notification) error {
 	s.Checks = n.Checks
 	_, err = e.db.PutSent(ctx, s)
 	return err
-}
-
-// failedChecks returns the checks that have failed, only the required ones
-// if requiredOnly is true.
-func failedChecks(checks []githubapp.Check, requiredOnly bool) []githubapp.Check {
-	var out []githubapp.Check
-	for _, c := range checks {
-		if c.Failed() && (c.Required || !requiredOnly) {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func checkNames(checks []githubapp.Check) []string {
