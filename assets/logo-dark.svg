@@ -1,5 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2172" height="724" viewBox="0 0 2172 724" role="img" aria-labelledby="title">
-  <title id="title">Pull Cue</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="2127" height="724" viewBox="0 0 2127 724" role="img" aria-labelledby="title">
+  <title id="title">PullCue</title>
+  <style>
+    #wordmark > path:nth-of-type(1),
+    #wordmark > path:nth-of-type(3),
+    #wordmark > path:nth-of-type(5) { transform: translate(-45px, 0); }
+  </style>
   <g id="icon">
     <rect x="103" y="106" width="540" height="528" rx="142" fill="none" stroke="#FFFFFF" stroke-width="24" />
     <rect x="103" y="106" width="540" height="528" rx="142" fill="#1F1B2D" />
