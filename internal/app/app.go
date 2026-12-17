@@ -88,11 +88,12 @@ func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) er
 // Close releases what Build opened.
 func (a *App) Close() error { return a.Store.Close() }
 
-// handleEvent receives every verified webhook. For now it notes a ping and
-// handles nothing else.
+// handleEvent receives every verified webhook of an event Pull Cue uses. For
+// now it notes a ping and handles nothing else. The webhook's log line already
+// names the event's fields.
 func handleEvent(log *slog.Logger) githubapp.HandlerFunc {
 	return func(_ context.Context, d githubapp.Delivery) error {
-		if d.Event == "ping" {
+		if _, ok := d.Event.(githubapp.PingEvent); ok {
 			log.Info("GitHub ping received", "delivery", d.GUID)
 		}
 		return nil

@@ -1,0 +1,11 @@
+{
+  "zen": "Keep it logically awesome.",
+  "hook_id": 726052796,
+  "hook": {
+    "type": "App",
+    "id": 726052796,
+    "app_id": 6258182,
+    "active": true,
+    "events": ["check_run", "organization", "pull_request", "pull_request_review", "status", "workflow_run"]
+  }
+}

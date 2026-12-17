@@ -1,0 +1,45 @@
+{
+  "action": "unlabeled",
+  "installation": {
+    "id": 193863221
+  },
+  "repository": {
+    "id": 1499947447,
+    "name": "sandbox",
+    "full_name": "pullcue/sandbox",
+    "private": false,
+    "owner": {
+      "login": "pullcue",
+      "id": 370073078,
+      "type": "Organization"
+    }
+  },
+  "sender": {
+    "login": "vibesquirrel",
+    "id": 365590094,
+    "type": "User"
+  },
+  "number": 7,
+  "pull_request": {
+    "number": 7,
+    "state": "open",
+    "draft": false,
+    "merged": false,
+    "html_url": "https://github.com/pullcue/sandbox/pull/7",
+    "user": {
+      "login": "vibesquirrel",
+      "id": 365590094,
+      "type": "User"
+    },
+    "head": {
+      "ref": "test/events",
+      "sha": "535bde1a6333b05fea59e73f4a63ddc7ebe48472"
+    },
+    "base": {
+      "ref": "main"
+    }
+  },
+  "label": {
+    "name": "bug"
+  }
+}

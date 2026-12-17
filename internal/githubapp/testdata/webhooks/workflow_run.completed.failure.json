@@ -1,0 +1,35 @@
+{
+  "action": "completed",
+  "installation": {
+    "id": 193863221
+  },
+  "repository": {
+    "id": 1499947447,
+    "name": "sandbox",
+    "full_name": "pullcue/sandbox",
+    "private": false,
+    "owner": {
+      "login": "pullcue",
+      "id": 370073078,
+      "type": "Organization"
+    }
+  },
+  "sender": {
+    "login": "vibesquirrel",
+    "id": 365590094,
+    "type": "User"
+  },
+  "workflow_run": {
+    "id": 49953922134,
+    "name": "ci",
+    "head_branch": "test/events",
+    "head_sha": "535bde1a6333b05fea59e73f4a63ddc7ebe48472",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "failure",
+    "run_attempt": 1,
+    "run_started_at": "2026-12-17T01:49:04Z",
+    "html_url": "https://github.com/pullcue/sandbox/actions/runs/49953922134",
+    "path": ".github/workflows/ci.yml"
+  }
+}

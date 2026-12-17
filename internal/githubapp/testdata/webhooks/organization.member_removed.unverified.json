@@ -1,0 +1,26 @@
+{
+  "action": "member_removed",
+  "membership": {
+    "url": "https://api.github.com/orgs/pullcue/memberships/octocat",
+    "state": "active",
+    "role": "member",
+    "organization_url": "https://api.github.com/orgs/pullcue",
+    "user": {
+      "login": "octocat",
+      "id": 583231,
+      "type": "User"
+    }
+  },
+  "organization": {
+    "login": "pullcue",
+    "id": 370073078
+  },
+  "installation": {
+    "id": 193863221
+  },
+  "sender": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+  }
+}

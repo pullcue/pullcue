@@ -1,0 +1,26 @@
+{
+  "installation": {
+    "id": 193863221
+  },
+  "repository": {
+    "id": 1499947447,
+    "name": "sandbox",
+    "full_name": "pullcue/sandbox",
+    "private": false,
+    "owner": {
+      "login": "pullcue",
+      "id": 370073078,
+      "type": "Organization"
+    }
+  },
+  "sender": {
+    "login": "vibesquirrel",
+    "id": 365590094,
+    "type": "User"
+  },
+  "id": 61832070609,
+  "sha": "57240a0c92b31ddf6322b73f144ab5479f71e145",
+  "context": "test/status",
+  "state": "failure",
+  "target_url": null
+}

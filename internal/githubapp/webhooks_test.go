@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +21,9 @@ import (
 
 const testSecret = "test-webhook-secret"
 
-var testBody = []byte(`{"action":"opened","number":7,"repository":{"full_name":"o/r"},"pull_request":{"number":7}}`)
+var testBody = []byte(`{"action":"opened","number":7,"installation":{"id":3},` +
+	`"repository":{"id":5,"name":"r","full_name":"o/r","owner":{"login":"o","type":"Organization"}},` +
+	`"pull_request":{"number":7,"user":{"id":9,"login":"a","type":"User"}}}`)
 
 func sign(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -142,9 +145,46 @@ func TestWebhookPassesDelivery(t *testing.T) {
 	if len(rec.got) != 1 {
 		t.Fatalf("handler called %d times", len(rec.got))
 	}
-	d := rec.got[0]
-	if d.Event != "pull_request" || d.GUID != "guid-1" || !bytes.Equal(d.Body, testBody) {
-		t.Errorf("delivery = %q %q %q", d.Event, d.GUID, d.Body)
+	want := Delivery{Name: "pull_request", GUID: "guid-1", Event: PullRequestEvent{
+		Action:         "opened",
+		InstallationID: 3,
+		Repository:     RepoRef{ID: 5, Owner: "o", Name: "r", OwnerType: "Organization"},
+		Number:         7,
+		Author:         UserRef{ID: 9, Login: "a", Type: "User"},
+	}}
+	if d := rec.got[0]; !reflect.DeepEqual(d, want) {
+		t.Errorf("delivery = %+v, want %+v", d, want)
+	}
+}
+
+// A signed payload that does not decode is refused with 400, since a
+// redelivery would not decode either. An event Pull Cue does not use is
+// answered 200. The handler sees neither.
+func TestWebhookUndecodedAndUnknown(t *testing.T) {
+	tests := []struct {
+		name  string
+		event string
+		body  []byte
+		want  int
+	}{
+		{"not JSON", "pull_request", []byte(`{"action":`), 400},
+		{"a field of the wrong type", "pull_request", []byte(`{"action":"opened","number":"seven"}`), 400},
+		{"a ping that is not JSON", "ping", []byte(`nope`), 400},
+		{"an event Pull Cue does not use", "fork", []byte(`{"forkee":{}}`), 200},
+		{"no event name", "", []byte(`{}`), 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &recorder{}
+			wh := NewWebhooks(testSecret, rec.handle, quietLog())
+			r := newRequest(tt.body, sign(testSecret, tt.body))
+			r.Header.Set("X-GitHub-Event", tt.event)
+			w := httptest.NewRecorder()
+			wh.ServeHTTP(w, r)
+			if w.Code != tt.want || len(rec.got) != 0 {
+				t.Errorf("status = %d, handler called %d times, want %d and none", w.Code, len(rec.got), tt.want)
+			}
+		})
 	}
 }
 
@@ -214,6 +254,7 @@ func TestWebhookClientDisconnect(t *testing.T) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Hub-Signature-256", sign(testSecret, testBody))
+	req.Header.Set("X-GitHub-Event", "pull_request")
 	clientDone := make(chan struct{})
 	go func() {
 		defer close(clientDone)
@@ -233,16 +274,24 @@ func TestWebhookClientDisconnect(t *testing.T) {
 	}
 }
 
-// The log line names the event and never holds the body.
+// The log line names the event and its typed fields, and never holds the
+// body.
 func TestWebhookLogLine(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	body := []byte(`{"action":"opened","number":7,"repository":{"full_name":"o/r"},"title":"BODYMARKER"}`)
+	body := []byte(`{"action":"review_requested","number":7,"installation":{"id":3},` +
+		`"repository":{"id":5,"name":"r","owner":{"login":"o","type":"Organization"}},` +
+		`"pull_request":{"title":"BODYMARKER","user":{"id":9,"login":"a","type":"User"}},` +
+		`"requested_team":{"id":11,"slug":"t","name":"BODYMARKER"}}`)
 	wh := NewWebhooks(testSecret, func(context.Context, Delivery) error { return nil }, log)
 	wh.ServeHTTP(httptest.NewRecorder(), newRequest(body, sign(testSecret, body)))
 	line := buf.String()
-	for _, want := range []string{"event=pull_request", "action=opened", "repository=o/r", "pr=7", "delivery=guid-1", "status=200", "duration="} {
-		if !strings.Contains(line, want) {
+	for _, want := range []string{
+		"event=pull_request", "action=review_requested", "installation=3", "repository=o/r", "repository_id=5",
+		"pr=7", "author=a", "author_id=9", "author_type=User", "team=t", "team_id=11",
+		"delivery=guid-1", "status=200", "duration=",
+	} {
+		if !strings.Contains(line, " "+want) {
 			t.Errorf("log line lacks %q: %s", want, line)
 		}
 	}

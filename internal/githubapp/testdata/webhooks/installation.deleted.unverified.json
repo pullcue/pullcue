@@ -1,0 +1,29 @@
+{
+  "action": "deleted",
+  "installation": {
+    "id": 193863221,
+    "account": {
+      "login": "pullcue",
+      "id": 370073078,
+      "type": "Organization"
+    },
+    "repository_selection": "selected",
+    "app_id": 6258182,
+    "app_slug": "pullcue",
+    "target_type": "Organization"
+  },
+  "repositories": [
+    {
+      "id": 1499947447,
+      "name": "sandbox",
+      "full_name": "pullcue/sandbox",
+      "private": false
+    }
+  ],
+  "requester": null,
+  "sender": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+  }
+}

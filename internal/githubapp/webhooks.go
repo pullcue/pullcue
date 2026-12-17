@@ -7,7 +7,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,19 +35,21 @@ const (
 	signaturePrefix = "sha256="
 )
 
-// Delivery is one webhook whose signature has been verified.
+// Delivery is one webhook whose signature has been verified and whose payload
+// has been decoded.
 type Delivery struct {
-	// Event is the event's name, such as "pull_request".
-	Event string
+	// Name is the event's name, such as "pull_request".
+	Name string
 	// GUID identifies the delivery. A redelivery has the original's GUID.
 	GUID string
-	// Body is the raw payload.
-	Body []byte
+	// Event is the decoded payload, one of the event types.
+	Event Event
 }
 
-// HandlerFunc handles a verified webhook. A nil error means it was handled,
-// including an event Pull Cue does not use. An error means GitHub should
-// record the delivery as failed, so that it is asked for again.
+// HandlerFunc handles a verified webhook of an event Pull Cue uses. A nil
+// error means it was handled, including an action Pull Cue does not act on.
+// An error means GitHub should record the delivery as failed, so that it is
+// asked for again.
 type HandlerFunc func(ctx context.Context, d Delivery) error
 
 // Webhooks is the HTTP handler for GitHub's webhooks. It verifies each
@@ -68,7 +69,9 @@ func NewWebhooks(secret string, handle HandlerFunc, log *slog.Logger) *Webhooks 
 
 // ServeHTTP answers 200 when the handler returns nil, 500 when it fails or
 // panics, and a 4xx with no detail for a request that is not a well-formed,
-// correctly signed webhook.
+// correctly signed webhook. An event Pull Cue does not use is answered 200
+// without calling the handler. A signed payload that does not decode is
+// answered 400, since sending it again cannot fix it.
 func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodPost {
@@ -94,14 +97,28 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d := Delivery{Event: r.Header.Get(headerEvent), GUID: r.Header.Get(headerDelivery), Body: body}
+	name, guid := r.Header.Get(headerEvent), r.Header.Get(headerDelivery)
+	ev, err := ParseEvent(name, body)
+	if err != nil {
+		wh.log.Warn("webhook refused", "status", http.StatusBadRequest, "reason", "payload could not be decoded",
+			"event", name, "delivery", guid, "err", err)
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	if ev == nil {
+		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	d := Delivery{Name: name, GUID: guid, Event: ev}
 	err = wh.call(r.Context(), d)
 	code := http.StatusOK
 	if err != nil {
 		code = http.StatusInternalServerError
 	}
-	attrs := append([]any{"event", d.Event}, summary(body)...)
-	attrs = append(attrs, "delivery", d.GUID, "status", code, "duration", time.Since(start))
+	// The event's own fields are inlined into the line.
+	attrs := []any{"event", name, slog.Any("", ev), "delivery", guid, "status", code, "duration", time.Since(start)}
 	if err != nil {
 		wh.log.Error("webhook failed", append(attrs, "err", err)...)
 		http.Error(w, http.StatusText(code), code)
@@ -118,7 +135,7 @@ func (wh *Webhooks) call(parent context.Context, d Delivery) (err error) {
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {
-			wh.log.Error("webhook handler panicked", "event", d.Event, "delivery", d.GUID, "stack", string(debug.Stack()))
+			wh.log.Error("webhook handler panicked", "event", d.Name, "delivery", d.GUID, "stack", string(debug.Stack()))
 			err = fmt.Errorf("handler panicked: %v", p)
 		}
 	}()
@@ -149,33 +166,4 @@ func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, code int, rea
 	wh.log.Warn("webhook refused", "status", code, "reason", reason,
 		"event", r.Header.Get(headerEvent), "delivery", r.Header.Get(headerDelivery))
 	http.Error(w, http.StatusText(code), code)
-}
-
-// summary picks the action, repository and pull request number out of a
-// payload, for the log line. A payload without them gives fewer attributes.
-func summary(body []byte) []any {
-	var p struct {
-		Action     string `json:"action"`
-		Number     int    `json:"number"`
-		Repository struct {
-			FullName string `json:"full_name"`
-		} `json:"repository"`
-		PullRequest struct {
-			Number int `json:"number"`
-		} `json:"pull_request"`
-	}
-	if json.Unmarshal(body, &p) != nil {
-		return nil
-	}
-	var attrs []any
-	if p.Action != "" {
-		attrs = append(attrs, "action", p.Action)
-	}
-	if p.Repository.FullName != "" {
-		attrs = append(attrs, "repository", p.Repository.FullName)
-	}
-	if n := max(p.Number, p.PullRequest.Number); n != 0 {
-		attrs = append(attrs, "pr", n)
-	}
-	return attrs
 }
