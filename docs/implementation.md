@@ -183,7 +183,7 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 
 | View | Opened by | Holds |
 |---|---|---|
-| The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. An Add button |
+| The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. The organization, repositories and team link to their pages on GitHub, or on the GitHub Enterprise Server that `PULLCUE_GITHUB_HOST` names. An Add button |
 | The form | `/pullcue add`, or Add or Edit in the list | A select of the organizations Pull Cue is installed on. A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
 | The delete view | Delete in the list | The rule, as the list shows it, and a Delete button that confirms |
 

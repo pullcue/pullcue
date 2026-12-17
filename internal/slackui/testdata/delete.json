@@ -18,11 +18,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\nacme"
+          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Repository*\napi"
+          "text": "*Repository*\n\u003chttps://github.com/acme/api|api\u003e"
         },
         {
           "type": "mrkdwn",
@@ -39,15 +39,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*When approved*\nPost a new message"
+          "text": ":white_check_mark: *When approved*\nPost a new message"
         },
         {
           "type": "mrkdwn",
-          "text": "*When merged*\nDo nothing"
+          "text": ":tada: *When merged*\nDo nothing"
         },
         {
           "type": "mrkdwn",
-          "text": "*When closed*\nDo nothing"
+          "text": ":x: *When closed*\nDo nothing"
         }
       ]
     }

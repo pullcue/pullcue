@@ -181,7 +181,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 
 | Command | What it does |
 |---|---|
-| `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches and what follows, with a menu to edit or delete it, and the list has an Add button |
+| `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organization, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
 - **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when Pull Cue is installed on only one. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in. If Pull Cue is not installed on any organization or account yet, no form opens, and Pull Cue says so.

@@ -82,7 +82,7 @@ func EditOf(r records.Rule) Edit {
 	}
 	repos := make([]string, len(r.Repositories))
 	for i, repo := range r.Repositories {
-		repos[i] = inOrg(org, repo.Name)
+		repos[i] = NameIn(org, repo.Name)
 	}
 	e := Edit{
 		Channel:       r.Channel,
@@ -97,13 +97,14 @@ func EditOf(r records.Rule) Edit {
 		OnClose:       r.OnClose,
 	}
 	if r.Team != nil {
-		e.Team = inOrg(org, r.Team.Name)
+		e.Team = NameIn(org, r.Team.Name)
 	}
 	return e
 }
 
-// inOrg writes owner/name as name alone when owner is org.
-func inOrg(org, fullName string) string {
+// NameIn writes owner/name as name alone when owner is org, as a rule in org
+// is written.
+func NameIn(org, fullName string) string {
 	if owner, name, ok := strings.Cut(fullName, "/"); ok && strings.EqualFold(owner, org) {
 		return name
 	}

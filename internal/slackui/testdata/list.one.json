@@ -22,15 +22,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\nacme"
+          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Repositories*\napi, web"
+          "text": "*Repositories*\n\u003chttps://github.com/acme/api|api\u003e, \u003chttps://github.com/acme/web|web\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Team requested*\npayments"
+          "text": "*Team requested*\n\u003chttps://github.com/orgs/acme/teams/payments|payments\u003e"
         }
       ],
       "accessory": {
@@ -61,15 +61,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*When approved*\nReply in thread"
+          "text": ":white_check_mark: *When approved*\nReply in thread"
         },
         {
           "type": "mrkdwn",
-          "text": "*When merged*\nReply in thread, also in channel"
+          "text": ":tada: *When merged*\nReply in thread, also in channel"
         },
         {
           "type": "mrkdwn",
-          "text": "*When closed*\nAdd a reaction"
+          "text": ":x: *When closed*\nAdd a reaction"
         }
       ]
     },

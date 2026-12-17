@@ -213,6 +213,9 @@ func (f *fakeGitHub) Team(_ context.Context, _ int64, org, slug string) (githuba
 	return t, ok, nil
 }
 
+// web is the GitHub site the rule views link to.
+const web = "https://github.com"
+
 var (
 	devChannel = chat.Channel{ID: "C1"}
 	otherChan  = chat.Channel{ID: "C2"}
@@ -264,27 +267,47 @@ func golden(t *testing.T, file string, v any) {
 }
 
 func TestListView(t *testing.T) {
-	golden(t, "list.none.json", ListView(RuleList{Channel: devChannel}))
-	golden(t, "list.one.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules()[:1]}))
-	golden(t, "list.many.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules(),
+	golden(t, "list.none.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel}))
+	golden(t, "list.one.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()[:1]}))
+	golden(t, "list.many.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules(),
 		Notice: "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
-	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST"))
+	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST", web))
 }
 
 // TestListViewEscapes checks that names Pull Cue did not write cannot add
-// markup to the list, and that a long one is cut without splitting an
-// escape.
+// markup to the list, that names link to GitHub, and that a field too long
+// for Slack leaves whole values out.
 func TestListViewEscapes(t *testing.T) {
-	r := sampleRules()[1]
+	r := sampleRules()[0]
+	r.Repositories = append(r.Repositories, records.RuleRepository{ID: 102, Name: "other/a&b"})
 	r.RequireLabels = []string{"<!channel>", "a&b"}
-	r.ExcludeLabels = []string{strings.Repeat("x", maxField-len("*Skip if labelled*\n")-3) + "<b"}
-	v := ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}})
-	fields := v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields
-	if got := fields[2].Text; got != "*Must have labels*\n&lt;!channel&gt;, a&amp;b" {
-		t.Errorf("labels shown as %q", got)
+	r.ExcludeLabels = nil
+	for i := range 100 {
+		r.ExcludeLabels = append(r.ExcludeLabels, fmt.Sprintf("label-%02d-%s", i, strings.Repeat("x", 30)))
 	}
-	if got := fields[3].Text; len([]rune(got)) > maxField || !strings.HasSuffix(got, "x…") {
-		t.Errorf("a long label is %d characters, ending %q", len([]rune(got)), got[len(got)-10:])
+	v := ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: []records.Rule{r}})
+	var got []string
+	for _, f := range v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields {
+		got = append(got, f.Text)
+	}
+	want := []string{
+		"*Organization*\n<https://github.com/acme|acme>",
+		"*Repositories*\n<https://github.com/acme/api|api>, <https://github.com/acme/web|web>, " +
+			"<https://github.com/other/a&amp;b|other/a&amp;b>",
+		"*Team requested*\n<https://github.com/orgs/acme/teams/payments|payments>",
+		"*Must have labels*\n&lt;!channel&gt;, a&amp;b",
+	}
+	if !slices.Equal(got[:4], want) {
+		t.Errorf("fields\n%q\nwant\n%q", got[:4], want)
+	}
+	if long := got[4]; len([]rune(long)) > maxField || !strings.HasSuffix(long, "x, …") {
+		t.Errorf("the skipped labels are %d characters, ending %q", len([]rune(long)), long[len(long)-10:])
+	}
+
+	// With no site, the names are not links.
+	v = ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}})
+	if f := v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields[1].Text; f != "*Repositories*\napi, web, other/a&amp;b" {
+		t.Errorf("without a site: %q", f)
 	}
 }
 
@@ -359,9 +382,9 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 		return texts
 	}
 	for name, v := range map[string]slack.ModalViewRequest{
-		"list":   ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}}),
+		"list":   ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: []records.Rule{r}}),
 		"form":   FormView(RuleForm{Edit: rules.EditOf(r), ListView: "VLIST"}),
-		"delete": DeleteView(r, "VLIST"),
+		"delete": DeleteView(r, "VLIST", web),
 	} {
 		for _, text := range shown(v) {
 			if strings.Contains(text, "4242") {
@@ -379,7 +402,7 @@ func TestListViewMoreThanFit(t *testing.T) {
 	for i := 1; i <= 60; i++ {
 		many = append(many, records.Rule{Number: i, Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})
 	}
-	v := ListView(RuleList{Channel: devChannel, Rules: many, Notice: "A notice."})
+	v := ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: many, Notice: "A notice."})
 	if got, _ := listed(t, v); len(got) != maxListed {
 		t.Errorf("%d rules listed, want %d", len(got), maxListed)
 	}
@@ -392,7 +415,7 @@ func TestListViewMoreThanFit(t *testing.T) {
 	if want := "This channel has 60 rules, and the list shows the first 30. Delete a rule to see more."; more != want {
 		t.Errorf("more = %q, want %q", more, want)
 	}
-	if v := ListView(RuleList{Channel: devChannel, Rules: many[:maxListed]}); strings.Contains(mustJSON(t, v), "list shows the first") {
+	if v := ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: many[:maxListed]}); strings.Contains(mustJSON(t, v), "list shows the first") {
 		t.Error("a list that fits says it does not")
 	}
 }
@@ -436,11 +459,11 @@ func TestRuleViewLimits(t *testing.T) {
 	edit := rules.EditOf(many[0])
 	edit.Repositories = strings.Join(names, ", ")
 	views := map[string]slack.ModalViewRequest{
-		"list":       ListView(RuleList{Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
-		"empty list": ListView(RuleList{Channel: devChannel}),
+		"list":       ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
+		"empty list": ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
 		"new form":   FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
 		"edit form":  FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
-		"delete":     DeleteView(many[0], long("V", 30)),
+		"delete":     DeleteView(many[0], long("V", 30), web),
 		"connect":    ConnectView("/pullcue"),
 	}
 	for name, v := range views {
@@ -606,7 +629,7 @@ func TestMetadata(t *testing.T) {
 		}
 	}
 	// The views carry it.
-	if got, _ := readMetadata(ListView(RuleList{Channel: devChannel}).PrivateMetadata); got != (metadata{Channel: "C1"}) {
+	if got, _ := readMetadata(ListView(RuleList{GitHubWeb: web, Channel: devChannel}).PrivateMetadata); got != (metadata{Channel: "C1"}) {
 		t.Errorf("list metadata %+v", got)
 	}
 	e := rules.EditOf(sampleRules()[1])
@@ -943,7 +966,7 @@ func TestDeleteMenu(t *testing.T) {
 		if m, _ := readMetadata(v.PrivateMetadata); c.Trigger != "T-ACT" || v.CallbackID != callbackDelete || m != want {
 			t.Errorf("pushed %q with %q and metadata %+v", v.CallbackID, c.Trigger, m)
 		}
-		if !strings.Contains(mustJSON(t, v), `*Repository*\napi`) {
+		if !strings.Contains(mustJSON(t, v), `github.com/acme/api|api`) {
 			t.Errorf("the view does not show the rule: %s", c.View)
 		}
 		if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {

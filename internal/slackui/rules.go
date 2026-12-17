@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,7 +109,10 @@ func readMetadata(s string) (metadata, error) {
 
 // RuleList is what the rule list shows.
 type RuleList struct {
-	Channel chat.Channel
+	// GitHubWeb is the GitHub site the names link to, with no trailing
+	// slash. Empty, the names are not links.
+	GitHubWeb string
+	Channel   chat.Channel
 	// Rules are the channel's rules, in the order they were added.
 	Rules []records.Rule
 	// Notice is shown at the top, such as why a delete was refused.
@@ -140,7 +144,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 			slack.NewOptionBlockObject(menuDelete+":"+n+":"+string(r.Version), plain("Delete"), nil),
 		)
 		blocks = append(blocks, slack.NewDividerBlock())
-		blocks = append(blocks, ruleBlocks(r, "rule_"+n, menu)...)
+		blocks = append(blocks, ruleBlocks(r, l.GitHubWeb, "rule_"+n, menu)...)
 	}
 	if len(shown) < len(l.Rules) {
 		blocks = append(blocks, slack.NewContextBlock("more", plain(fmt.Sprintf(
@@ -162,10 +166,11 @@ func ListView(l RuleList) slack.ModalViewRequest {
 }
 
 // DeleteView asks to confirm the delete of a rule the list shows, and shows
-// the rule. list is the view ID of the list it is pushed onto.
-func DeleteView(r records.Rule, list string) slack.ModalViewRequest {
+// the rule, its names linked to githubWeb as in the list. list is the view
+// ID of the list it is pushed onto.
+func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 	blocks := []slack.Block{mrkdwnSection("Pull Cue will stop posting the pull requests this rule matches in <#" + r.Channel.ID + ">.")}
-	blocks = append(blocks, ruleBlocks(r, "", nil)...)
+	blocks = append(blocks, ruleBlocks(r, githubWeb, "", nil)...)
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
 		Title:           plain("Delete rule"),
@@ -179,34 +184,43 @@ func DeleteView(r records.Rule, list string) slack.ModalViewRequest {
 
 // ruleBlocks shows a rule by the names it was saved with, in two sections of
 // labelled fields: what it matches, with the accessory if there is one, and
-// what follows. The rule's number is not shown: it is only how the rule is
-// stored.
-func ruleBlocks(r records.Rule, blockID string, accessory slack.BlockElement) []slack.Block {
+// what follows. The organization, repositories and team link to their pages
+// on web, the GitHub site, unless it is empty. The rule's number is not
+// shown: it is only how the rule is stored.
+func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
 	// The names as the form would show them: the organization, and the
 	// repositories and team within it.
-	e := rules.EditOf(r)
+	org := rules.EditOf(r).Org
+	repos := make([]string, len(r.Repositories))
+	for i, repo := range r.Repositories {
+		repos[i] = link(web, repo.Name, rules.NameIn(org, repo.Name))
+	}
 	label := "Repositories"
-	if len(r.Repositories) == 1 {
+	if len(repos) == 1 {
 		label = "Repository"
 	}
-	matches := []*slack.TextBlockObject{field("Organization", e.Org), field(label, e.Repositories)}
-	if e.Team != "" {
-		matches = append(matches, field("Team requested", e.Team))
+	matches := []*slack.TextBlockObject{
+		field(bold("Organization"), link(web, org, org)),
+		field(bold(label), repos...),
 	}
-	if e.RequireLabels != "" {
-		matches = append(matches, field("Must have labels", e.RequireLabels))
+	if t := r.Team; t != nil {
+		teamOrg, slug, _ := strings.Cut(t.Name, "/")
+		matches = append(matches, field(bold("Team requested"), link(web, "orgs/"+teamOrg+"/teams/"+slug, rules.NameIn(org, t.Name))))
 	}
-	if e.ExcludeLabels != "" {
-		matches = append(matches, field("Skip if labelled", e.ExcludeLabels))
+	if len(r.RequireLabels) > 0 {
+		matches = append(matches, field(bold("Must have labels"), escapeAll(r.RequireLabels)...))
+	}
+	if len(r.ExcludeLabels) > 0 {
+		matches = append(matches, field(bold("Skip if labelled"), escapeAll(r.ExcludeLabels)...))
 	}
 	var acc *slack.Accessory
 	if accessory != nil {
 		acc = slack.NewAccessory(accessory)
 	}
 	follows := []*slack.TextBlockObject{
-		field("When approved", modeName(r.OnApproval)),
-		field("When merged", modeName(r.OnMerge)),
-		field("When closed", modeName(r.OnClose)),
+		field(":white_check_mark: "+bold("When approved"), modeName(r.OnApproval)),
+		field(":tada: "+bold("When merged"), modeName(r.OnMerge)),
+		field(":x: "+bold("When closed"), modeName(r.OnClose)),
 	}
 	return []slack.Block{
 		slack.NewSectionBlock(nil, matches, acc, slack.SectionBlockOptionBlockID(blockID)),
@@ -214,17 +228,53 @@ func ruleBlocks(r records.Rule, blockID string, accessory slack.BlockElement) []
 	}
 }
 
-// field is a section's field: a label in bold over a value, which is escaped
-// and cut to fit.
-func field(label, value string) *slack.TextBlockObject {
-	head := "*" + label + "*\n"
-	value = limit(mrkdwnEscaper.Replace(value), maxField-len([]rune(head)))
-	// Escaping can lengthen the value, and cutting may then split an escape
-	// at its end. Drop a split one.
-	if i := strings.LastIndex(value, "&"); i >= 0 && !strings.Contains(value[i:], ";") {
-		value = value[:i] + "…"
+// field is a section's field: a heading over values, both in Slack's
+// markup, the values separated by commas. Values that do not fit in maxField
+// are left out, whole, and an ellipsis says so.
+func field(heading string, values ...string) *slack.TextBlockObject {
+	text := heading + "\n"
+	for i, v := range values {
+		sep := ""
+		if i > 0 {
+			sep = ", "
+		}
+		// Keep room for ", …" after every value but the last.
+		room := maxField - len([]rune(text)) - len([]rune(sep+v))
+		if i < len(values)-1 {
+			room -= len([]rune(", …"))
+		}
+		if room < 0 {
+			text += sep + "…"
+			break
+		}
+		text += sep + v
 	}
-	return slack.NewTextBlockObject(slack.MarkdownType, head+value, false, false)
+	return slack.NewTextBlockObject(slack.MarkdownType, text, false, false)
+}
+
+// bold is a label in bold, in Slack's markup.
+func bold(label string) string { return "*" + label + "*" }
+
+// link is Slack's markup for text, escaped, linking to path on web. Empty
+// web gives the text alone.
+func link(web, path, text string) string {
+	if web == "" {
+		return mrkdwnEscaper.Replace(text)
+	}
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return "<" + mrkdwnEscaper.Replace(web+"/"+strings.Join(parts, "/")) + "|" + mrkdwnEscaper.Replace(text) + ">"
+}
+
+// escapeAll escapes each of names for Slack's markup.
+func escapeAll(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = mrkdwnEscaper.Replace(n)
+	}
+	return out
 }
 
 // mrkdwnEscaper escapes the three characters Slack's markup gives meaning to
@@ -448,7 +498,7 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 		u.log.Error("could not read a channel's rules", "channel", c.Channel.ID, "err", err)
 		return failed()
 	}
-	if err := u.views.OpenView(ctx, c.Trigger, ListView(RuleList{Channel: c.Channel, Rules: list})); err != nil {
+	if err := u.views.OpenView(ctx, c.Trigger, ListView(RuleList{GitHubWeb: u.githubWeb, Channel: c.Channel, Rules: list})); err != nil {
 		u.log.Error("could not open the rule list", "chat_user", c.User.ID, "err", err)
 		return failed()
 	}
@@ -544,7 +594,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			u.redrawList(ctx, a, channel, msgChangedSinceList)
 			return
 		default:
-			view = DeleteView(r, a.ViewID)
+			view = DeleteView(r, a.ViewID, u.githubWeb)
 		}
 	}
 	if err := u.views.PushView(ctx, a.Trigger, view); err != nil {
@@ -608,7 +658,7 @@ func (u *UI) redrawList(ctx context.Context, a slackapp.Action, channel chat.Cha
 		u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
 		return
 	}
-	if err := u.views.UpdateView(ctx, a.ViewID, ListView(RuleList{Channel: channel, Rules: list, Notice: notice})); err != nil {
+	if err := u.views.UpdateView(ctx, a.ViewID, ListView(RuleList{GitHubWeb: u.githubWeb, Channel: channel, Rules: list, Notice: notice})); err != nil {
 		u.log.Error("could not redraw the rule list", "chat_user", a.User.ID, "err", err)
 	}
 }
@@ -659,7 +709,7 @@ func (u *UI) showList(ctx, answerCtx context.Context, user chat.User, channel ch
 		u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
 		return slackapp.SubmissionReply{}
 	}
-	view := ListView(RuleList{Channel: channel, Rules: list, Notice: notice})
+	view := ListView(RuleList{GitHubWeb: u.githubWeb, Channel: channel, Rules: list, Notice: notice})
 	if listView == "" {
 		return slackapp.SubmissionReply{View: &view}
 	}

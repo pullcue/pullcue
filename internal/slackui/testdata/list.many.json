@@ -31,15 +31,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\nacme"
+          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Repositories*\napi, web"
+          "text": "*Repositories*\n\u003chttps://github.com/acme/api|api\u003e, \u003chttps://github.com/acme/web|web\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Team requested*\npayments"
+          "text": "*Team requested*\n\u003chttps://github.com/orgs/acme/teams/payments|payments\u003e"
         }
       ],
       "accessory": {
@@ -70,15 +70,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*When approved*\nReply in thread"
+          "text": ":white_check_mark: *When approved*\nReply in thread"
         },
         {
           "type": "mrkdwn",
-          "text": "*When merged*\nReply in thread, also in channel"
+          "text": ":tada: *When merged*\nReply in thread, also in channel"
         },
         {
           "type": "mrkdwn",
-          "text": "*When closed*\nAdd a reaction"
+          "text": ":x: *When closed*\nAdd a reaction"
         }
       ]
     },
@@ -91,11 +91,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\nacme"
+          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Repository*\napi"
+          "text": "*Repository*\n\u003chttps://github.com/acme/api|api\u003e"
         },
         {
           "type": "mrkdwn",
@@ -134,15 +134,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*When approved*\nPost a new message"
+          "text": ":white_check_mark: *When approved*\nPost a new message"
         },
         {
           "type": "mrkdwn",
-          "text": "*When merged*\nDo nothing"
+          "text": ":tada: *When merged*\nDo nothing"
         },
         {
           "type": "mrkdwn",
-          "text": "*When closed*\nDo nothing"
+          "text": ":x: *When closed*\nDo nothing"
         }
       ]
     },
@@ -155,11 +155,11 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\nacme"
+          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
-          "text": "*Repository*\nweb"
+          "text": "*Repository*\n\u003chttps://github.com/acme/web|web\u003e"
         }
       ],
       "accessory": {
@@ -190,15 +190,15 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*When approved*\nDo nothing"
+          "text": ":white_check_mark: *When approved*\nDo nothing"
         },
         {
           "type": "mrkdwn",
-          "text": "*When merged*\nDo nothing"
+          "text": ":tada: *When merged*\nDo nothing"
         },
         {
           "type": "mrkdwn",
-          "text": "*When closed*\nDo nothing"
+          "text": ":x: *When closed*\nDo nothing"
         }
       ]
     },

@@ -25,6 +25,8 @@ type UI struct {
 	log    *slog.Logger
 	// command is the slash command, as the replies name it.
 	command string
+	// githubWeb is the GitHub site the rule views link to.
+	githubWeb string
 }
 
 // Deps is what a UI is built from.
@@ -34,11 +36,14 @@ type Deps struct {
 	Rules   *rules.Service
 	Views   Views
 	Log     *slog.Logger
+	// GitHubWeb is the GitHub site users visit, with no trailing slash.
+	GitHubWeb string
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, views: d.Views, log: d.Log, command: slackapp.CurrentSpec().Command}
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, views: d.Views, log: d.Log,
+		command: slackapp.CurrentSpec().Command, githubWeb: d.GitHubWeb}
 }
 
 var _ slackapp.Handler = (*UI)(nil)
