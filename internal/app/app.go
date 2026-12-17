@@ -157,8 +157,9 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 func (a *App) Close() error { return a.Store.Close() }
 
 // handleEvent receives every verified webhook of an event Pull Cue uses. It
-// notes a ping, passes events about a pull request and finished checks to the
-// engine, and a member leaving an organization to the linker. The webhook's
+// notes a ping, passes events about a pull request, finished checks and
+// workflow runs, and a removed installation or repository to the engine,
+// and a member leaving an organization to the linker. The webhook's
 // log line already names the event's fields.
 func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine) githubapp.HandlerFunc {
 	return func(ctx context.Context, d githubapp.Delivery) error {
@@ -177,6 +178,20 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine
 			return engine.CheckFinished(ctx, notify.CheckRun(e))
 		case githubapp.StatusEvent:
 			return engine.CheckFinished(ctx, notify.Status(e))
+		case githubapp.WorkflowRunEvent:
+			return engine.WorkflowRunFinished(ctx, e)
+		case githubapp.InstallationEvent:
+			if e.Action == "deleted" {
+				return engine.InstallationRemoved(ctx, records.InstallationID(e.InstallationID))
+			}
+		case githubapp.InstallationRepositoriesEvent:
+			if e.Action == "removed" {
+				repos := make([]records.RepositoryID, 0, len(e.RemovedRepositoryIDs))
+				for _, id := range e.RemovedRepositoryIDs {
+					repos = append(repos, records.RepositoryID(id))
+				}
+				return engine.RepositoryRemoved(ctx, records.InstallationID(e.InstallationID), repos)
+			}
 		case githubapp.OrganizationEvent:
 			if e.Action == "member_removed" && e.Member.ID > 0 {
 				return linker.MemberRemoved(ctx, records.GitHubUserID(e.Member.ID), e.Member.Login)

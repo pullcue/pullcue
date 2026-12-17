@@ -92,3 +92,68 @@ func TestFinishedChecksReachTheEngine(t *testing.T) {
 		t.Errorf("%d reads of the checks, want 2", gh.checkReads)
 	}
 }
+
+func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
+	db := records.New(store.NewMemory())
+	sender := &chattest.Fake{}
+	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: &readsPR{}, Sender: sender, Now: time.Now, Log: quietLog()})
+	handle := handleEvent(quietLog(), nil, engine)
+	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
+	ctx := context.Background()
+	merged := time.Now().Add(-time.Hour)
+	pr := records.PRRef{Installation: 7, Repository: 100, Number: 5}
+	if _, _, err := db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: chat.User{Tenant: "T1", ID: "U1"}, Source: records.SourceAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SavePR(ctx, records.PullRequest{Ref: pr, Repository: "acme/api", BaseBranch: "main", AuthorID: 42,
+		State: records.PRMerged, HeadSHA: "aaa", MergeSHA: "mmm", MergedAt: merged, ClosedAt: merged}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutMerge(ctx, pr, "mmm"); err != nil {
+		t.Fatal(err)
+	}
+	exists := func() bool {
+		_, found, err := db.PR(ctx, pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+
+	run := githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: repo, RunID: 9, Name: "post-merge",
+		HeadSHA: "mmm", HeadBranch: "main", Conclusion: "failure", StartedAt: merged.Add(time.Minute)}
+	for _, d := range []githubapp.Delivery{
+		{Name: "workflow_run", Event: run},
+		// Neither of these removes anything.
+		{Name: "installation", Event: githubapp.InstallationEvent{Action: "suspend", InstallationID: 7}},
+		{Name: "installation_repositories", Event: githubapp.InstallationRepositoriesEvent{Action: "added", InstallationID: 7}},
+	} {
+		if err := handle(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(sender.CallsOf(chattest.OpDM)); got != 1 {
+		t.Errorf("%d DMs for the failed run, want 1", got)
+	}
+	if !exists() {
+		t.Fatal("the record went before any removal")
+	}
+
+	removed := githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}}
+	if err := handle(ctx, githubapp.Delivery{Name: "installation_repositories", Event: removed}); err != nil {
+		t.Fatal(err)
+	}
+	if exists() {
+		t.Error("the record is still there after its repository was removed")
+	}
+
+	if _, err := db.SavePR(ctx, records.PullRequest{Ref: pr, State: records.PROpen}); err != nil {
+		t.Fatal(err)
+	}
+	if err := handle(ctx, githubapp.Delivery{Name: "installation", Event: githubapp.InstallationEvent{Action: "deleted", InstallationID: 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if exists() {
+		t.Error("the record is still there after its installation was deleted")
+	}
+}

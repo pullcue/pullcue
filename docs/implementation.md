@@ -467,6 +467,16 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 
 When a PR merges, Pull Cue writes the merge pointer. A `workflow_run` event is matched to a PR by looking up its head commit there. Pull Cue ignores the run if it started more than 24 hours after the merge. The comparison uses the run's own start time and not the clock, so a redelivered webhook is judged as the original would have been. Nothing is scheduled.
 
+1. Only a `completed` run that concludes `failure`, `timed_out` or `startup_failure` counts, as for check runs. Anything else is ignored without reading the store.
+2. The merge pointer for the run's head commit gives the PR. None means the commit is no merge Pull Cue saw, and the webhook is done.
+3. The PR's record gives the author, the base branch and the merge time, so nothing is read from GitHub. The run's branch must be the base branch.
+4. The DM's key is `dm/workflow/<run ID>`. A re-run keeps the run's ID, so a second attempt that fails sends nothing more.
+
+- **The record is not merged yet.** The merge pointer is written before the PR's record is saved as merged. If the record still says open, the merge's webhook has not finished, so the run's webhook fails and is redelivered later.
+- **The claim expires with the PR.** The PR has merged, so the claim is made with the expiry of the PR's records, rather than being kept for ever.
+
+When an installation is deleted, or a repository is removed from one, Pull Cue deletes the records of their PRs by prefix: the PR records, the channel posts and sent notifications, then the head and merge pointers.
+
 ## Catching up
 
 GitHub does not retry a webhook that fails. It does keep a log of every delivery for 3 days, and an app can read its own log and ask for any delivery in it to be sent again. Pull Cue uses this to recover the webhooks it missed while it was stopped, unreachable or failing.
