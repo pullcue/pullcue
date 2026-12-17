@@ -258,15 +258,12 @@ func TestListView(t *testing.T) {
 	golden(t, "list.one.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules()[:1]}))
 	golden(t, "list.many.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules(),
 		Notice: "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
-	golden(t, "list.notinchannel.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules()[:1], NotInChannel: true,
-		Notice: "That rule has been deleted since you opened the list."}))
 }
 
 func TestFormView(t *testing.T) {
 	golden(t, "form.new.json", FormView(RuleForm{Edit: rules.Edit{Channel: devChannel}}))
 	golden(t, "form.edit.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST"}))
 	golden(t, "connect.json", ConnectView("/pullcue"))
-	golden(t, "invite.json", InviteView())
 }
 
 func TestFormViewFromRule(t *testing.T) {
@@ -406,13 +403,11 @@ func TestRuleViewLimits(t *testing.T) {
 	edit := rules.EditOf(many[0])
 	edit.Repositories = strings.Join(names, ", ")
 	views := map[string]slack.ModalViewRequest{
-		"list": ListView(RuleList{Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000),
-			NotInChannel: true}),
+		"list":       ListView(RuleList{Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
 		"empty list": ListView(RuleList{Channel: devChannel}),
 		"new form":   FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
 		"edit form":  FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
 		"connect":    ConnectView("/pullcue"),
-		"invite":     InviteView(),
 	}
 	for name, v := range views {
 		t.Run(name, func(t *testing.T) {
@@ -560,26 +555,6 @@ func TestMetadata(t *testing.T) {
 	if got, _ := readMetadata(FormView(RuleForm{Edit: e, ListView: "VLIST"}).PrivateMetadata); got != (metadata{Channel: "C1", List: "VLIST", Rule: 2, Version: "12"}) {
 		t.Errorf("form metadata %+v", got)
 	}
-}
-
-// notInChannelNotice is what the list says at the top in a channel Pull Cue
-// is not in.
-const notInChannelNotice = "Pull Cue is not in this channel, so the rules here cannot post. " +
-	"To invite it, run /invite @Pull Cue in the channel. Until then, rules here can be deleted, but not added or changed."
-
-// warnsNotInChannel reports whether a list view says Pull Cue is not in the
-// channel, and checks that it says so first.
-func warnsNotInChannel(t *testing.T, v slack.ModalViewRequest) bool {
-	t.Helper()
-	for i, b := range v.Blocks.BlockSet {
-		if sb, ok := b.(*slack.SectionBlock); ok && sb.BlockID == "not_in_channel" {
-			if i != 0 || sb.Text.Text != notInChannelNotice {
-				t.Errorf("block %d says %q", i, sb.Text.Text)
-			}
-			return true
-		}
-	}
-	return false
 }
 
 // listed returns the rule numbers a list view shows, and its notice.
@@ -850,8 +825,9 @@ func TestDeleteButton(t *testing.T) {
 	}
 }
 
-// TestRulesWherePullCueIsNotIn covers a channel Pull Cue is not in: the list
-// opens and says so, rules can be deleted, and nothing opens a form.
+// TestRulesWherePullCueIsNotIn covers a channel Pull Cue is not in: list and
+// add reply how to invite it and open nothing. A list opened before Pull Cue
+// was removed still pushes the form and deletes; saving is refused.
 func TestRulesWherePullCueIsNotIn(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	seeded := f.seed(t,
@@ -861,79 +837,54 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	f.dir.NoPost = map[chat.Channel]bool{devChannel: true}
 
-	t.Run("list", func(t *testing.T) {
-		if msg := f.ui.Command(ctx, inChannel(alice, "list", false)); len(msg.Lines) != 0 {
-			t.Errorf("replied %q, want nothing", msg.PlainText())
-		}
-		v := f.slack.expect(t, "views.open")[0].view(t)
-		if got, _ := listed(t, v); !slices.Equal(got, []string{"1", "2"}) || !warnsNotInChannel(t, v) {
-			t.Errorf("listed %v, or with no word that Pull Cue is not in the channel", got)
-		}
-	})
-	t.Run("add", func(t *testing.T) {
-		want := "Pull Cue is not in this channel, so the rules here cannot post. " +
-			"To invite it, run /invite @Pull Cue in the channel, then run /pullcue add again."
-		if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != want {
-			t.Errorf("replied %q, want %q", got, want)
-		}
-		f.slack.expect(t)
-	})
-	t.Run("add and edit buttons", func(t *testing.T) {
+	for _, action := range []string{"list", "add"} {
+		t.Run(action, func(t *testing.T) {
+			want := "Pull Cue is not in this channel, so it cannot post here. " +
+				"Run /invite @Pull Cue to invite it, then run /pullcue " + action + " again."
+			if got := f.ui.Command(ctx, inChannel(alice, action, false)).PlainText(); got != want {
+				t.Errorf("replied %q, want %q", got, want)
+			}
+			f.slack.expect(t)
+		})
+	}
+	t.Run("a list already open", func(t *testing.T) {
 		for _, a := range []slackapp.Action{listAction(alice, actionAdd, ""), listAction(alice, actionEdit, "1")} {
 			f.ui.Action(ctx, a)
-			c := f.slack.expect(t, "views.push")[0]
-			v := c.view(t)
-			if c.Trigger != "T-ACT" || v.CallbackID != callbackInvite || !strings.Contains(mustJSON(t, v),
-				"To invite it, run /invite @Pull Cue in the channel, then open the list again.") {
-				t.Errorf("%s pushed %q, want the view that says to invite Pull Cue", a.ActionID, v.CallbackID)
+			if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackForm {
+				t.Errorf("%s pushed %q, want the form", a.ActionID, v.CallbackID)
 			}
 		}
-	})
-	t.Run("delete", func(t *testing.T) {
+		r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: devChannel.ID, List: "VLIST"}, goodValues()))
+		if got := r.Errors["repositories"]; !strings.HasPrefix(got, "Pull Cue is not in this channel") {
+			t.Errorf("the save answered %+v", r)
+		}
+		f.slack.expect(t)
 		f.ui.Action(ctx, listAction(alice, actionDelete, strconv.Itoa(seeded[0].Number)+":"+string(seeded[0].Version)))
 		v := f.slack.expect(t, "views.update")[0].view(t)
-		if got, notice := listed(t, v); !slices.Equal(got, []string{"2"}) || notice != "" || !warnsNotInChannel(t, v) {
+		if got, notice := listed(t, v); !slices.Equal(got, []string{"2"}) || notice != "" {
 			t.Errorf("after the delete: listed %v with %q", got, notice)
 		}
 		if got := f.ruleNumbers(t); !slices.Equal(got, []int{2}) {
 			t.Errorf("rules left %v", got)
 		}
 	})
-	t.Run("an unlinked user is told to link first", func(t *testing.T) {
-		f.ui.Action(ctx, listAction(bob, actionAdd, ""))
-		if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackConnect {
-			t.Errorf("pushed %q", v.CallbackID)
-		}
-	})
-	t.Run("in a channel Pull Cue is in, the list says nothing of it", func(t *testing.T) {
-		f.dir.NoPost = nil
-		f.ui.Command(ctx, inChannel(alice, "list", false))
-		if warnsNotInChannel(t, f.slack.expect(t, "views.open")[0].view(t)) {
-			t.Error("the list says Pull Cue is not in the channel")
-		}
-	})
 }
 
 // TestRulesWhenTheChannelCannotBeChecked covers a platform that cannot say
-// whether Pull Cue is in the channel, as when the app lacks a scope: nothing
-// says Pull Cue is not in the channel, the form opens, a rule is saved, and
-// the failure is logged.
+// whether Pull Cue is in the channel, as when the app lacks a scope: the list
+// and the form open, a rule is saved, and each failure is logged.
 func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.dir.CanPostErr = errors.New("slack conversations.info: missing_scope: the Slack App needs the bot scopes channels:read and groups:read")
 
 	f.ui.Command(ctx, inChannel(alice, "list", false))
-	if warnsNotInChannel(t, f.slack.expect(t, "views.open")[0].view(t)) {
-		t.Error("the list says Pull Cue is not in the channel")
+	if v := f.slack.expect(t, "views.open")[0].view(t); v.CallbackID != callbackList {
+		t.Errorf("list opened %q, want the list", v.CallbackID)
 	}
 	f.ui.Command(ctx, inChannel(alice, "add", false))
 	if v := f.slack.expect(t, "views.open")[0].view(t); v.CallbackID != callbackForm {
 		t.Errorf("add opened %q, want the form", v.CallbackID)
-	}
-	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-	if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackForm {
-		t.Errorf("Add pushed %q, want the form", v.CallbackID)
 	}
 	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	if r.Errors != nil || r.View == nil {
@@ -942,7 +893,7 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	if got := f.ruleNumbers(t); len(got) != 1 {
 		t.Errorf("rules %v, want the one saved", got)
 	}
-	if log := f.log.String(); strings.Count(log, "could not check that Pull Cue is in a channel") != 4 ||
+	if log := f.log.String(); strings.Count(log, "could not check that Pull Cue is in a channel") != 3 ||
 		!strings.Contains(log, "channels:read and groups:read") {
 		t.Errorf("log %s", log)
 	}

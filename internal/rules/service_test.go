@@ -692,7 +692,7 @@ func TestDelete(t *testing.T) {
 }
 
 // In a channel Pull Cue is not in, a change is refused like an add, and a
-// delete is allowed, so that rules left there can be removed.
+// delete is allowed, as from a list opened before Pull Cue was removed.
 func TestChangeAndDeleteWhereThePlatformCannotPost(t *testing.T) {
 	fx := newFixture(t)
 	added, err := fx.svc.Add(ctx, dev, goodEdit())

@@ -226,7 +226,7 @@ See [features.md](features.md#who-can-manage-rules).
   | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM |
   | `reactions:write` | Follow-ups that add a reaction |
   | `users:read` | A user's name on the linking confirmation page, and the event that says a user was deactivated |
-  | `channels:read` | Whether the bot is a member of a public channel, so that a channel's rules list can say when it is not and a rule is not saved where it cannot post |
+  | `channels:read` | Whether the bot is a member of a public channel, so that rules are not listed, added or saved in a channel where it cannot post |
   | `groups:read` | The same for a private channel |
 
   `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. Pull Cue asks only about the channel a rule is listed, added or changed in.

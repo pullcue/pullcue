@@ -188,7 +188,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 - **Deleting.** Delete asks the user to confirm first. If the rule cannot be deleted, the list says why.
 - **Long lists.** The list shows rules in the order they were added. A channel with more than 45 rules shows the first 45 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
-- **A channel Pull Cue is not in.** The commands work in any channel, but Pull Cue can only post in a channel it has been invited to. In a channel it is not in, the list still opens, with a note at the top: "Pull Cue is not in this channel, so the rules here cannot post. To invite it, run /invite @Pull Cue in the channel. Until then, rules here can be deleted, but not added or changed." Rules left behind after Pull Cue was removed from a channel can therefore still be seen and deleted. `/pullcue add` answers with the same note instead of opening the form, and Add and Edit in the list show it in place of the form. If Pull Cue cannot find out whether it is in the channel, it shows no note and lets rules be saved, as if it were.
+- **A channel Pull Cue is not in.** Pull Cue can only post in a channel it has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "Pull Cue is not in this channel, so it cannot post here. Run /invite @Pull Cue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." Rules left behind after Pull Cue was removed from a channel have no effect, since nothing can post there. Once Pull Cue is invited back, they work again and can be managed. A list or form that was already open when Pull Cue was removed still deletes rules, but refuses to save one. If Pull Cue cannot find out whether it is in the channel, it goes on as if it were.
 - **Direct messages.** In a direct message, both commands tell the user to run them in a channel.
 
 Typing repositories and labels is the first version. Choosing them from lists is in [Ideas for later](#ideas-for-later).
@@ -282,7 +282,7 @@ Approval fires on the change of state, as for personal notifications. If approva
 
 ### Slack requirements
 
-- Pull Cue's bot must be a member of each rule's channel, public or private, to post and react there. The rule list says when it is not, and a rule cannot be added or changed there until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
+- Pull Cue's bot must be a member of each rule's channel, public or private, to post and react there. `/pullcue list` and `/pullcue add` say when it is not, and rules there cannot be listed, added or changed until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
 - Pull Cue finds out whether it is in a channel with the `channels:read` and `groups:read` scopes, which read channel information and membership, never messages.
 - Reactions need the `reactions:write` scope, one of the scopes listed in [design.md](design.md#slack-app).
 
