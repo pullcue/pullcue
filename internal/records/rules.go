@@ -54,7 +54,9 @@ type RuleTeam struct {
 // changed and passed to PutRule is written only if the rule has not changed
 // since.
 type Rule struct {
-	// Number identifies the rule. Rules are listed in number order.
+	// Number identifies the rule. No two rules are ever given the same
+	// number, so rules listed in number order are in the order they were
+	// added. It is a storage key, not shown to users.
 	Number       int
 	Repositories []RuleRepository
 	// Team is nil for a rule that names no team.
@@ -194,33 +196,39 @@ func (db *DB) Rule(ctx context.Context, n int) (r Rule, found bool, err error) {
 	return r, true, nil
 }
 
-// AddRule stores a new rule under the next free number, one more than the
-// highest in use, and returns it as stored. If another rule takes that number
-// first, it tries the following one. The number and version r carries are
-// ignored.
+// ruleCounterKey is the record of the last number given to a rule. It is not
+// under rulesPrefix, so listing the rules does not read it.
+const ruleCounterKey = "rule_counter"
+
+// ruleCounter is the document of the rule counter.
+type ruleCounter struct {
+	Last int `json:"last"`
+}
+
+// AddRule stores a new rule under a number no rule has had before, and
+// returns it as stored. The number comes from the rule counter, which is
+// raised first, so a number is never given twice, even after its rule is
+// deleted. A crash between raising the counter and storing the rule wastes a
+// number. The number and version r carries are ignored.
 func (db *DB) AddRule(ctx context.Context, r Rule) (Rule, error) {
 	r.Number = 1
 	if err := checkRule(r); err != nil {
 		return Rule{}, err
 	}
-	existing, err := db.Rules(ctx)
-	if err != nil {
-		return Rule{}, err
-	}
-	if len(existing) > 0 {
-		r.Number = existing[len(existing)-1].Number + 1
-	}
 	for {
-		if err := ctx.Err(); err != nil {
+		n, err := db.nextRuleNumber(ctx)
+		if err != nil {
 			return Rule{}, err
 		}
-		rec, err := record(ruleKey(r.Number), r.doc())
+		r.Number = n
+		rec, err := record(ruleKey(n), r.doc())
 		if err != nil {
 			return Rule{}, err
 		}
 		v, err := db.s.Create(ctx, rec)
 		if errors.Is(err, store.ErrExists) {
-			r.Number++
+			// The counter is behind a rule stored without it, such as by a
+			// Pull Cue too old to keep it: take another number.
 			continue
 		}
 		if err != nil {
@@ -228,6 +236,62 @@ func (db *DB) AddRule(ctx context.Context, r Rule) (Rule, error) {
 		}
 		r.Version = v
 		return r, nil
+	}
+}
+
+// nextRuleNumber raises the rule counter by one and returns the number it
+// now holds. With no counter, as in a store whose rules were added before
+// there was one, it starts after the highest number in use. A write that
+// another one got to first is tried again.
+func (db *DB) nextRuleNumber(ctx context.Context) (int, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		rec, err := db.s.Get(ctx, ruleCounterKey)
+		if errors.Is(err, store.ErrNotFound) {
+			existing, err := db.Rules(ctx)
+			if err != nil {
+				return 0, err
+			}
+			c := ruleCounter{Last: 1}
+			if len(existing) > 0 {
+				c.Last = existing[len(existing)-1].Number + 1
+			}
+			first, err := record(ruleCounterKey, c)
+			if err != nil {
+				return 0, err
+			}
+			_, err = db.s.Create(ctx, first)
+			if errors.Is(err, store.ErrExists) {
+				continue
+			}
+			if err != nil {
+				return 0, err
+			}
+			return c.Last, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		var c ruleCounter
+		if err := decode(ruleCounterKey, rec, &c); err != nil {
+			return 0, err
+		}
+		c.Last++
+		next, err := record(ruleCounterKey, c)
+		if err != nil {
+			return 0, err
+		}
+		next.Version = rec.Version
+		_, err = db.s.Put(ctx, next)
+		if errors.Is(err, store.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		return c.Last, nil
 	}
 }
 
@@ -254,7 +318,8 @@ func (db *DB) PutRule(ctx context.Context, r Rule) (Rule, error) {
 	return r, nil
 }
 
-// DeleteRule removes a rule. Removing a rule that is not there succeeds.
+// DeleteRule removes a rule. Removing a rule that is not there succeeds. The
+// rule's number is not given to another rule.
 func (db *DB) DeleteRule(ctx context.Context, n int) error {
 	return db.s.Delete(ctx, ruleKey(n))
 }

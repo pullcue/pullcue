@@ -113,47 +113,147 @@ func TestRulesListInNumberOrder(t *testing.T) {
 	}
 }
 
-func TestAddRuleTakesTheNumberAfterTheHighest(t *testing.T) {
-	db, _ := newDB(t)
+func TestAddRuleNeverReusesANumber(t *testing.T) {
+	db, m := newDB(t)
 	for range 3 {
 		mustAddRule(t, db, sampleRule())
 	}
+	// A gap is not filled.
 	if err := db.DeleteRule(testCtx, 2); err != nil {
 		t.Fatal(err)
 	}
 	if r := mustAddRule(t, db, sampleRule()); r.Number != 4 {
-		t.Errorf("number %d, want 4: a gap is not filled", r.Number)
+		t.Errorf("after deleting rule 2: number %d, want 4", r.Number)
+	}
+	// Nor is the highest number, once its rule is deleted.
+	if err := db.DeleteRule(testCtx, 4); err != nil {
+		t.Fatal(err)
+	}
+	if r := mustAddRule(t, db, sampleRule()); r.Number != 5 {
+		t.Errorf("after deleting the highest, rule 4: number %d, want 5", r.Number)
+	}
+	// Nor any number, once every rule is deleted.
+	for _, n := range []int{1, 3, 5} {
+		if err := db.DeleteRule(testCtx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := mustAddRule(t, db, sampleRule()); r.Number != 6 {
+		t.Errorf("after deleting every rule: number %d, want 6", r.Number)
+	}
+	rec, err := m.Get(testCtx, "rule_counter")
+	if err != nil || string(rec.Value) != `{"last":6}` {
+		t.Errorf("counter %s, err %v", rec.Value, err)
 	}
 }
 
-// hidingRules is a store whose List shows no rules, as if other rules were
-// added after it was read.
-type hidingRules struct{ store.Store }
-
-func (h hidingRules) List(ctx context.Context, prefix string) ([]store.Record, error) {
-	if strings.HasPrefix(prefix, rulesPrefix) {
-		return nil, nil
+// storeRule writes a rule under its number straight to the store, as a Pull
+// Cue that kept no counter did.
+func storeRule(t *testing.T, m store.Store, n int) {
+	t.Helper()
+	r := sampleRule()
+	r.Number = n
+	rec, err := record(ruleKey(n), r.doc())
+	if err != nil {
+		t.Fatal(err)
 	}
-	return h.Store.List(ctx, prefix)
+	if _, err := m.Create(testCtx, rec); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func TestAddRuleTriesTheFollowingNumberWhenOneIsTaken(t *testing.T) {
-	m := store.NewMemory()
-	db := New(m)
+func TestAddRuleWithNoCounterStartsAfterTheHighest(t *testing.T) {
+	db, m := newDB(t)
+	storeRule(t, m, 2)
+	storeRule(t, m, 10)
+	if r := mustAddRule(t, db, sampleRule()); r.Number != 11 {
+		t.Errorf("number %d, want 11", r.Number)
+	}
+	if r := mustAddRule(t, db, sampleRule()); r.Number != 12 {
+		t.Errorf("then number %d, want 12", r.Number)
+	}
+}
+
+func TestAddRuleSkipsANumberAlreadyInUse(t *testing.T) {
+	db, m := newDB(t)
 	mustAddRule(t, db, sampleRule())
-	mustAddRule(t, db, sampleRule())
-	r := mustAddRule(t, New(hidingRules{m}), sampleRule())
-	if r.Number != 3 {
-		t.Errorf("number %d, want 3", r.Number)
+	// Rules 2 and 3 were stored by something that did not raise the counter.
+	storeRule(t, m, 2)
+	storeRule(t, m, 3)
+	if r := mustAddRule(t, db, sampleRule()); r.Number != 4 {
+		t.Errorf("number %d, want 4", r.Number)
 	}
 	rs, _ := db.Rules(testCtx)
-	if !slices.Equal(numbers(rs), []int{1, 2, 3}) {
+	if !slices.Equal(numbers(rs), []int{1, 2, 3, 4}) {
 		t.Errorf("numbers %v", numbers(rs))
 	}
 }
 
+// conflictingCounter is a store where another writer raises the rule
+// counter between each Get of it and the Put that follows, the first times.
+type conflictingCounter struct {
+	store.Store
+	mu    sync.Mutex
+	races int
+}
+
+func (c *conflictingCounter) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	c.mu.Lock()
+	race := r.Key == ruleCounterKey && c.races > 0
+	if race {
+		c.races--
+	}
+	c.mu.Unlock()
+	if race {
+		cur, err := c.Get(ctx, ruleCounterKey)
+		if err != nil {
+			return "", err
+		}
+		var rc ruleCounter
+		if err := decode(ruleCounterKey, cur, &rc); err != nil {
+			return "", err
+		}
+		rc.Last++
+		other, err := record(ruleCounterKey, rc)
+		if err != nil {
+			return "", err
+		}
+		if _, err := c.Store.Put(ctx, other); err != nil {
+			return "", err
+		}
+	}
+	return c.Store.Put(ctx, r)
+}
+
+func TestAddRuleTriesAgainWhenTheCounterChanged(t *testing.T) {
+	m := store.NewMemory()
+	mustAddRule(t, New(m), sampleRule())
+	cs := &conflictingCounter{Store: m, races: 2}
+	// The other writer took 2 and 3, so this rule gets 4.
+	if r := mustAddRule(t, New(cs), sampleRule()); r.Number != 4 {
+		t.Errorf("number %d, want 4", r.Number)
+	}
+	if cs.races != 0 {
+		t.Errorf("%d races left", cs.races)
+	}
+}
+
 func TestAddRuleConcurrentlyGivesDifferentNumbers(t *testing.T) {
-	db, _ := newDB(t)
+	t.Run("with a counter", func(t *testing.T) {
+		db, _ := newDB(t)
+		mustAddRule(t, db, sampleRule())
+		addConcurrently(t, db, 2)
+	})
+	t.Run("before there is a counter", func(t *testing.T) {
+		db, _ := newDB(t)
+		addConcurrently(t, db, 1)
+	})
+}
+
+// addConcurrently adds 20 rules at once and checks that they got the numbers
+// from first on, once each, and that every rule was stored.
+func addConcurrently(t *testing.T, db *DB, first int) {
+	t.Helper()
 	const n = 20
 	got := make([]int, n)
 	var wg sync.WaitGroup
@@ -169,9 +269,16 @@ func TestAddRuleConcurrentlyGivesDifferentNumbers(t *testing.T) {
 	wg.Wait()
 	slices.Sort(got)
 	for i, num := range got {
-		if num != i+1 {
-			t.Fatalf("numbers %v, want 1 to %d once each", got, n)
+		if num != first+i {
+			t.Fatalf("numbers %v, want %d to %d once each", got, first, first+n-1)
 		}
+	}
+	rs, err := db.Rules(testCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored := numbers(rs); !slices.Equal(stored[len(stored)-n:], got) {
+		t.Errorf("stored %v, want every rule added", stored)
 	}
 }
 

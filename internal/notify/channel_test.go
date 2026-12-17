@@ -378,15 +378,17 @@ func TestAPostWhoseRuleIsGoneGetsNoFollowUp(t *testing.T) {
 			t.Errorf("%d replies, want 0", got)
 		}
 	})
-	t.Run("number given to a rule for another channel", func(t *testing.T) {
+	t.Run("deleted, and another rule added in the channel", func(t *testing.T) {
 		e := newEnv(t)
 		e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeThread, records.ModeThread))
 		e.deliver(t, teamed(open()))
 		if err := e.db.DeleteRule(ctx, 1); err != nil {
 			t.Fatal(err)
 		}
-		if r := e.addRule(t, modes(rule(chan2, false), records.ModeMessage, records.ModeMessage, records.ModeMessage)); r.Number != 1 {
-			t.Fatalf("new rule took number %d, want 1", r.Number)
+		// The new rule does not take the deleted rule's number, so the old
+		// post is not followed up in the new rule's modes.
+		if r := e.addRule(t, modes(rule(chan1, false), records.ModeMessage, records.ModeMessage, records.ModeMessage)); r.Number == 1 {
+			t.Fatal("the new rule took the deleted rule's number")
 		}
 		e.deliver(t, mergedTeamed())
 		if got := len(e.chat.Calls()) - 1; got != 0 {

@@ -192,7 +192,7 @@ func (s *Service) List(ctx context.Context, c chat.Channel) ([]records.Rule, err
 	return out, nil
 }
 
-// Add checks a new rule and saves it under the next free number. A rule that
+// Add checks a new rule and saves it under a number no rule has had. A rule that
 // fails a check is refused with a *Refusal.
 func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule, error) {
 	ctx, cancel := context.WithTimeout(ctx, SaveLimit)

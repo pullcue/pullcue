@@ -17,7 +17,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Rule 1: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
+        "text": "Repositories: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
         "emoji": false
       }
     },
@@ -47,7 +47,7 @@
           "confirm": {
             "title": {
               "type": "plain_text",
-              "text": "Delete rule 1?",
+              "text": "Delete this rule?",
               "emoji": false
             },
             "text": {

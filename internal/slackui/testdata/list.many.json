@@ -26,7 +26,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Rule 1: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
+        "text": "Repositories: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
         "emoji": false
       }
     },
@@ -56,7 +56,7 @@
           "confirm": {
             "title": {
               "type": "plain_text",
-              "text": "Delete rule 1?",
+              "text": "Delete this rule?",
               "emoji": false
             },
             "text": {
@@ -84,7 +84,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Rule 2: acme/api\nMust have labels: frontend, needs review\nSkip if labelled: wip\nWhen approved: Post a new message. When merged: Do nothing. When closed: Do nothing.",
+        "text": "Repository: acme/api\nMust have labels: frontend, needs review\nSkip if labelled: wip\nWhen approved: Post a new message. When merged: Do nothing. When closed: Do nothing.",
         "emoji": false
       }
     },
@@ -114,7 +114,7 @@
           "confirm": {
             "title": {
               "type": "plain_text",
-              "text": "Delete rule 2?",
+              "text": "Delete this rule?",
               "emoji": false
             },
             "text": {
@@ -142,7 +142,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Rule 5: acme/web\nWhen approved: Do nothing. When merged: Do nothing. When closed: Do nothing.",
+        "text": "Repository: acme/web\nWhen approved: Do nothing. When merged: Do nothing. When closed: Do nothing.",
         "emoji": false
       }
     },
@@ -172,7 +172,7 @@
           "confirm": {
             "title": {
               "type": "plain_text",
-              "text": "Delete rule 5?",
+              "text": "Delete this rule?",
               "emoji": false
             },
             "text": {

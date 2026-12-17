@@ -293,8 +293,44 @@ func TestFormViewFromRule(t *testing.T) {
 		e.OnApproval != w.OnApproval || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
 		t.Errorf("read back as %+v", e)
 	}
-	if v.Title.Text != "Edit rule 1" {
+	if v.Title.Text != "Edit rule" {
 		t.Errorf("title %q", v.Title.Text)
+	}
+}
+
+// TestViewsShowNoRuleNumber checks that a rule's number appears in no text a
+// user sees, only in button values, block IDs and private metadata.
+func TestViewsShowNoRuleNumber(t *testing.T) {
+	r := sampleRules()[0]
+	r.Number = 4242
+	shown := func(v slack.ModalViewRequest) []string {
+		texts := []string{v.Title.Text}
+		for _, b := range v.Blocks.BlockSet {
+			switch b := b.(type) {
+			case *slack.SectionBlock:
+				texts = append(texts, b.Text.Text)
+			case *slack.ActionBlock:
+				for _, e := range b.Elements.ElementSet {
+					if btn := e.(*slack.ButtonBlockElement); btn.Confirm != nil {
+						texts = append(texts, btn.Text.Text, btn.Confirm.Title.Text, btn.Confirm.Text.Text)
+					}
+				}
+			}
+		}
+		return texts
+	}
+	for name, v := range map[string]slack.ModalViewRequest{
+		"list": ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}}),
+		"form": FormView(RuleForm{Edit: rules.EditOf(r), ListView: "VLIST"}),
+	} {
+		for _, text := range shown(v) {
+			if strings.Contains(text, "4242") {
+				t.Errorf("%s shows the number: %q", name, text)
+			}
+		}
+		if !strings.Contains(mustJSON(t, v), "4242") {
+			t.Errorf("%s does not carry the number", name)
+		}
 	}
 }
 
@@ -653,7 +689,7 @@ func TestRuleCommandStoreFailure(t *testing.T) {
 
 func TestAddAndEditButtons(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
-	stored := f.seed(t, sampleRules()[1], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan})
+	stored := f.seed(t, sampleRules()[1], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})
 
 	t.Run("unlinked", func(t *testing.T) {
 		for _, a := range []slackapp.Action{listAction(bob, actionAdd, ""), listAction(bob, actionEdit, "1")} {
@@ -682,7 +718,7 @@ func TestAddAndEditButtons(t *testing.T) {
 	t.Run("edit", func(t *testing.T) {
 		f.ui.Action(ctx, listAction(alice, actionEdit, "1"))
 		v := f.slack.expect(t, "views.push")[0].view(t)
-		if v.Title.Text != "Edit rule 1" {
+		if v.Title.Text != "Edit rule" {
 			t.Errorf("title %q", v.Title.Text)
 		}
 		want := metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: stored[0].Version}
@@ -694,12 +730,16 @@ func TestAddAndEditButtons(t *testing.T) {
 		}
 	})
 	t.Run("edit a rule that is gone", func(t *testing.T) {
-		// Rule 2 posts to another channel, and rule 9 does not exist.
+		// Rule 2 has been deleted since the list was drawn, and rule 9 never
+		// existed.
+		if err := f.db.DeleteRule(ctx, 2); err != nil {
+			t.Fatal(err)
+		}
 		for _, n := range []string{"2", "9"} {
 			f.ui.Action(ctx, listAction(alice, actionEdit, n))
 			c := f.slack.expect(t, "views.update")[0]
 			got, notice := listed(t, c.view(t))
-			if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) || notice != "Rule "+n+" has been deleted." {
+			if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) || notice != "That rule has been deleted since you opened the list." {
 				t.Errorf("updated %q to list %v with %q", c.ViewID, got, notice)
 			}
 		}
@@ -726,7 +766,6 @@ func TestDeleteButton(t *testing.T) {
 	seeded := f.seed(t,
 		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel},
 		records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel},
-		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan},
 	)
 	// del presses Delete on a rule as the list showed it.
 	del := func(user chat.User, r records.Rule) {
@@ -758,7 +797,7 @@ func TestDeleteButton(t *testing.T) {
 	}
 	del(alice, stale)
 	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"1", "2"}) || notice != "Rule 1 was changed since you opened the list, so it was not deleted. The list now shows it as it is." {
+	if !slices.Equal(got, []string{"1", "2"}) || notice != "That rule was changed since you opened the list, so it was not deleted. The list now shows it as it is." {
 		t.Errorf("changed: list %v with %q", got, notice)
 	}
 
@@ -769,34 +808,19 @@ func TestDeleteButton(t *testing.T) {
 		t.Errorf("deleted: list %v with %q", got, notice)
 	}
 
-	// Rule 3 posts to another channel: a stale list naming 3 deletes nothing.
-	// A rule already deleted redraws the list.
-	for _, r := range []records.Rule{seeded[2], current} {
-		del(alice, r)
-		got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-		if !slices.Equal(got, []string{"2"}) || notice != "" {
-			t.Errorf("delete %d: list %v with %q", r.Number, got, notice)
-		}
+	// A rule already deleted redraws the list. A rule added since takes a
+	// new number, so the old button does not delete it either.
+	added := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})[0]
+	if added.Number == current.Number {
+		t.Fatalf("the new rule took the deleted rule's number %d", added.Number)
+	}
+	del(alice, current)
+	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+	if !slices.Equal(got, []string{"2", "3"}) || notice != "" {
+		t.Errorf("deleted again: list %v with %q", got, notice)
 	}
 	if got := f.ruleNumbers(t); !slices.Equal(got, []int{2, 3}) {
 		t.Errorf("rules left %v, want 2 and 3", got)
-	}
-
-	// A list drawn before rule 3 was deleted and its number given to a new
-	// rule in the same channel does not delete the new rule.
-	if err := f.db.DeleteRule(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
-	reused := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})[0]
-	if reused.Number != 3 {
-		t.Fatalf("the new rule is %d, want 3", reused.Number)
-	}
-	old := seeded[2]
-	old.Channel = devChannel
-	del(alice, old)
-	got, _ = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"2", "3"}) {
-		t.Errorf("reused: list %v, want the new rule 3 kept", got)
 	}
 }
 

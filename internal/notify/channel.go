@@ -144,8 +144,8 @@ func (e *Engine) settledPost(ctx context.Context, pr records.PRRef, c chat.Chann
 
 // followUps follows up each of a pull request's channel posts on the
 // events, as the rule that posted it says. A post whose rule has been
-// deleted, or no longer posts to the post's channel because its number was
-// given to a new rule, gets nothing.
+// deleted gets nothing. A rule's number is never given to another rule, and
+// a rule keeps its channel, so the rule found is the one that posted.
 func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, all []records.Rule) error {
 	posts, err := e.db.Posts(ctx, pr.Ref)
 	if err != nil {
@@ -171,7 +171,7 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			p = settled
 		}
 		i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
-		if i < 0 || all[i].Channel != p.Channel {
+		if i < 0 {
 			e.logPost(pr.Ref, p.Channel, "skipped follow-up: rule deleted")
 			continue
 		}

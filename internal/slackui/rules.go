@@ -89,7 +89,7 @@ func readMetadata(s string) (metadata, error) {
 // RuleList is what the rule list shows.
 type RuleList struct {
 	Channel chat.Channel
-	// Rules are the channel's rules, in number order.
+	// Rules are the channel's rules, in the order they were added.
 	Rules []records.Rule
 	// Notice is shown at the top, such as why a delete was refused.
 	Notice string
@@ -119,7 +119,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 		del := slack.NewButtonBlockElement(actionDelete, n+":"+string(r.Version), plain("Delete")).
 			WithStyle(slack.StyleDanger).
 			WithConfirm(slack.NewConfirmationBlockObject(
-				plain("Delete rule "+n+"?"),
+				plain("Delete this rule?"),
 				plain("Pull Cue will stop posting the pull requests this rule matches in this channel."),
 				plain("Delete"),
 				plain("Cancel"),
@@ -149,12 +149,17 @@ func ListView(l RuleList) slack.ModalViewRequest {
 }
 
 // describe is a rule as the list shows it, by the names it was saved with.
+// The rule's number is not shown: it is only how the rule is stored.
 func describe(r records.Rule) string {
 	repos := make([]string, len(r.Repositories))
 	for i, repo := range r.Repositories {
 		repos[i] = repo.Name
 	}
-	lines := []string{fmt.Sprintf("Rule %d: %s", r.Number, strings.Join(repos, ", "))}
+	label := "Repositories: "
+	if len(repos) == 1 {
+		label = "Repository: "
+	}
+	lines := []string{label + strings.Join(repos, ", ")}
 	if r.Team != nil {
 		lines = append(lines, "Team requested: "+r.Team.Name)
 	}
@@ -194,7 +199,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	title := "Add a rule"
 	if e.Number != 0 {
-		title = fmt.Sprintf("Edit rule %d", e.Number)
+		title = "Edit rule"
 	}
 	blocks := []slack.Block{
 		mrkdwnSection("Pull Cue posts each pull request that matches this rule in <#" + e.Channel.ID +
@@ -380,8 +385,8 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			u.log.Error("could not read a rule", "rule", number, "err", err)
 			return
 		}
-		if !found || r.Channel != channel {
-			u.redrawList(ctx, a, channel, fmt.Sprintf("Rule %d has been deleted.", number))
+		if !found {
+			u.redrawList(ctx, a, channel, "That rule has been deleted since you opened the list.")
 			return
 		}
 		view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID})
@@ -401,14 +406,11 @@ func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Cha
 	case err != nil:
 		u.log.Error("could not read a rule", "rule", number, "err", err)
 		notice = "Something went wrong. Try again in a minute."
-	case found && r.Channel != channel:
-		// The number now belongs to a rule in another channel: the one the
-		// list showed is gone.
 	case found && r.Version != version:
-		// The rule was changed since the list was drawn, or deleted and its
-		// number given to a new rule: delete only what the user saw.
-		notice = fmt.Sprintf("Rule %d was changed since you opened the list, so it was not deleted. "+
-			"The list now shows it as it is.", number)
+		// The rule was changed since the list was drawn: delete only what
+		// the user saw.
+		notice = "That rule was changed since you opened the list, so it was not deleted. " +
+			"The list now shows it as it is."
 	case found:
 		err := u.rules.Delete(ctx, a.User, number)
 		var refusal *rules.Refusal
