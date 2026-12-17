@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-white.png" alt="PullCue" width="320"></p>
+<p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
 
 # PullCue
 
