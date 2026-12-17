@@ -29,13 +29,14 @@ type Views interface {
 }
 
 // The action IDs of the App Home tab's elements: Connect GitHub,
-// Disconnect, "Subscribe to a repository" and each repository's menu.
+// Disconnect, "Subscribe to a repository", and each repository's Edit and
+// Unsubscribe.
 const (
 	actionConnect     = "home_connect"
 	actionDisconnect  = "home_disconnect"
 	actionSubscribe   = "home_subscribe"
-	actionSubMenu     = "home_subscription"
-	menuUnsubscribe   = "unsubscribe"
+	actionEdit        = "home_edit"
+	actionUnsubscribe = "home_unsubscribe"
 	subscriptionBlock = "subscription_"
 )
 
@@ -50,13 +51,21 @@ type Home struct {
 	// Subscriptions are the repositories a linked user is subscribed to, in
 	// the order shown.
 	Subscriptions []subscriptions.Listed
+	// GitHubWeb is the GitHub site the repositories' names link to, with no
+	// trailing slash. Empty, the names are not links.
+	GitHubWeb string
 }
 
 // HomeView builds the App Home tab. A user with no link sees what Pull Cue
 // does and a button that opens ConnectURL. A linked user sees their GitHub
-// accounts with a Disconnect button, then one section for each repository
-// they are subscribed to, with a menu to edit or unsubscribe, or a line that
-// says they have none, and a button to subscribe to a repository.
+// accounts with a Disconnect button, then the subscribed repositories under
+// their heading, each in a box of its own with Edit and Unsubscribe, or a
+// line that says they have none, and a button to subscribe to a repository.
+//
+// Slack allows 100 blocks in a view, and counts only those at the top: a
+// layout and the blocks inside it are one. So each repository is one block,
+// and the most subscriptions take subscriptions.Limit blocks beside the five
+// of the rest of the tab.
 func HomeView(h Home) slack.HomeTabViewRequest {
 	blocks := []slack.Block{slack.NewHeaderBlock(plain("Pull Cue"))}
 	if len(h.Logins) == 0 {
@@ -87,42 +96,65 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 	account := section("account", "Your Slack account is linked to GitHub "+named(h.Logins)+".")
 	account.Accessory = slack.NewAccessory(disconnect)
 
-	blocks = append(blocks, account, slack.NewDividerBlock())
+	intro := "You will receive notifications from these repositories."
 	if len(h.Subscriptions) == 0 {
-		blocks = append(blocks, section("subscriptions", "Pull Cue sends you no direct messages until you subscribe to a repository. "+
-			"The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription."))
-	} else {
-		blocks = append(blocks, mrkdwnSection("*Your repositories*\nPull Cue sends you direct messages about your pull requests in these repositories."))
-		for _, l := range h.Subscriptions {
-			blocks = append(blocks, subscriptionSection(l))
-		}
+		intro = "Pull Cue sends you no direct messages until you subscribe to a repository. " +
+			"The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription."
+	}
+	heading := slack.NewLayoutBlock("Subscribed repositories",
+		slack.NewLayoutRow(slack.NewLayoutItem(section("", intro)))).
+		WithBlockID("subscriptions").WithLabelVisible(true)
+	blocks = append(blocks, account, slack.NewDividerBlock(), heading)
+	for _, l := range h.Subscriptions {
+		blocks = append(blocks, subscriptionLayout(l, h.GitHubWeb))
 	}
 	blocks = append(blocks, slack.NewActionBlock("subscribe",
 		slack.NewButtonBlockElement(actionSubscribe, "", plain("Subscribe to a repository")).WithStyle(slack.StylePrimary)))
 	return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
 }
 
-// subscriptionSection is one block: a subscribed repository's name and the
-// summary of its settings, or for one no installation covers now a line
-// that says so, with a menu of Edit and Unsubscribe. A repository that is
-// not available has no Edit, since saving it would be refused. The options'
-// values are edit:<repository ID> and unsubscribe:<repository ID>.
-func subscriptionSection(l subscriptions.Listed) *slack.SectionBlock {
+// subscriptionLayout is a subscribed repository in a box of its own, one
+// layout block: its name, linked to its page on web, beside what it notifies
+// about, and below them its Edit and Unsubscribe buttons. A repository that
+// no installation covers now says so in place of its settings, and has only
+// Unsubscribe, since saving its form would be refused. Each button's value
+// is the repository's ID. Unsubscribe asks to confirm in Slack's own dialog.
+func subscriptionLayout(l subscriptions.Listed, web string) *slack.LayoutBlock {
 	id := l.Repository.String()
-	name := "*" + mrkdwnEscaper.Replace(subscriptionName(l.Subscription)) + "*"
-	var text string
-	var options []*slack.OptionBlockObject
-	if l.Available {
-		text = name + "\n" + Summary(l.Settings)
-		options = append(options, slack.NewOptionBlockObject(menuEdit+":"+id, plain("Edit"), nil))
-	} else {
-		text = name + " (not available)\nPull Cue is no longer installed on this repository, or it was deleted. " +
+	name := subscriptionName(l.Subscription)
+	shown := mrkdwnEscaper.Replace(name)
+	if l.RepositoryName != "" {
+		shown = link(web, name, name)
+	}
+	details := settingsText(l.Settings)
+	if !l.Available {
+		details = "*Not available*\nPull Cue is no longer installed on this repository, or it was deleted. " +
 			"Nothing is sent about it until it comes back."
 	}
-	options = append(options, slack.NewOptionBlockObject(menuUnsubscribe+":"+id, plain("Unsubscribe"), nil))
-	return slack.NewSectionBlock(slack.NewTextBlockObject(slack.MarkdownType, text, false, false), nil,
-		slack.NewAccessory(slack.NewOverflowBlockElement(actionSubMenu, options...)),
-		slack.SectionBlockOptionBlockID(subscriptionBlock+id))
+	unsubscribe := slack.NewButtonBlockElement(actionUnsubscribe, id, plain("Unsubscribe")).
+		WithStyle(slack.StyleDanger).
+		WithConfirm(slack.NewConfirmationBlockObject(
+			plain("Unsubscribe from this repository?"),
+			plain(limit("Pull Cue will stop sending you direct messages about your pull requests in "+name+
+				" and won't offer it again. You can still subscribe with \"Subscribe to a repository\".", 300)),
+			plain("Unsubscribe"),
+			plain("Cancel"),
+		).WithStyle(slack.StyleDanger))
+	var buttons []slack.BlockElement
+	if l.Available {
+		buttons = append(buttons, slack.NewButtonBlockElement(actionEdit, id, plain("Edit")).WithStyle(slack.StylePrimary))
+	}
+	buttons = append(buttons, unsubscribe)
+	return slack.NewLayoutBlock(limit(name, 150),
+		slack.NewLayoutRow(
+			slack.NewLayoutItem(mrkdwnSection("*"+shown+"*")).WithWidth(slack.LayoutWidthNarrow),
+			slack.NewLayoutItem(mrkdwnSection(details)).WithWidth(slack.LayoutWidthWide),
+		),
+		slack.NewLayoutRow(
+			slack.NewLayoutItem(slack.NewActionBlock("", buttons...)).
+				WithWidth(slack.LayoutWidthNarrow).WithHorizontalAlignment(slack.LayoutHorizontalAlignmentEnd),
+		),
+	).WithBlockID(subscriptionBlock + id).WithGridLines(slack.LayoutGridLinesOuter)
 }
 
 // subscriptionName is a subscription's repository by its stored name, or by
@@ -134,44 +166,52 @@ func subscriptionName(s records.Subscription) string {
 	return "Repository " + s.Repository.String()
 }
 
-// Summary sums up a subscription's settings in a line, for example
-// "Reviews · Required checks · Post-merge · 2 ignored checks".
-func Summary(s records.SubscriptionSettings) string {
-	var parts []string
+// maxLabelsShown is the most characters a line of labels takes in a
+// repository's settings on the tab.
+const maxLabelsShown = 200
+
+// settingsText is what a subscription notifies about, in Slack's markup: a
+// heading, then a line for each event switched on, or one that says none
+// is, and then a line for each setting that is not the default: all checks
+// rather than required ones, the labels, and how many checks and workflows
+// are ignored.
+func settingsText(s records.SubscriptionSettings) string {
+	lines := []string{"*Notify PRs when*"}
 	if s.ReviewsComplete {
-		parts = append(parts, "Reviews")
+		lines = append(lines, "Ready to merge")
 	}
 	if s.ChecksFailed {
-		if s.RequiredChecksOnly {
-			parts = append(parts, "Required checks")
-		} else {
-			parts = append(parts, "All checks")
-		}
+		lines = append(lines, "Failed checks")
 	}
 	if s.WorkflowFailed {
-		parts = append(parts, "Post-merge")
+		lines = append(lines, "Failed workflow")
 	}
-	if len(parts) == 0 {
-		parts = append(parts, "Nothing switched on")
+	if len(lines) == 1 {
+		lines = append(lines, "Never: every notification is switched off")
 	}
-	for _, c := range []struct {
-		n    int
-		what string
-	}{
-		{len(s.RequireLabels), "required label"},
-		{len(s.ExcludeLabels), "skip label"},
-		{len(s.IgnoreChecks), "ignored check"},
-		{len(s.IgnoreWorkflows), "ignored workflow"},
-	} {
-		switch c.n {
-		case 0:
-		case 1:
-			parts = append(parts, "1 "+c.what)
-		default:
-			parts = append(parts, strconv.Itoa(c.n)+" "+c.what+"s")
-		}
+	if s.ChecksFailed && !s.RequiredChecksOnly {
+		lines = append(lines, "All checks, not only required ones")
 	}
-	return strings.Join(parts, " · ")
+	if len(s.RequireLabels) > 0 {
+		lines = append(lines, limit("Must have labels: "+strings.Join(escapeAll(s.RequireLabels), ", "), maxLabelsShown))
+	}
+	if len(s.ExcludeLabels) > 0 {
+		lines = append(lines, limit("Skip if labelled: "+strings.Join(escapeAll(s.ExcludeLabels), ", "), maxLabelsShown))
+	}
+	lines = append(lines, counted(len(s.IgnoreChecks), "ignored check")...)
+	lines = append(lines, counted(len(s.IgnoreWorkflows), "ignored workflow")...)
+	return strings.Join(lines, "\n")
+}
+
+// counted is "1 thing" or "n things" for n of a thing, or nothing for none.
+func counted(n int, thing string) []string {
+	switch n {
+	case 0:
+		return nil
+	case 1:
+		return []string{"1 " + thing}
+	}
+	return []string{strconv.Itoa(n) + " " + thing + "s"}
 }
 
 // plain is plain text, with emoji names left as they are.
@@ -200,6 +240,7 @@ func (u *UI) PublishHome(ctx context.Context, user chat.User) error {
 		for _, l := range links {
 			h.Logins = append(h.Logins, l.GitHubLogin)
 		}
+		h.GitHubWeb = u.githubWeb
 		if h.Subscriptions, err = u.subs.List(ctx, user); err != nil {
 			return fmt.Errorf("reading the chat user's subscriptions: %w", err)
 		}
@@ -226,14 +267,14 @@ func (u *UI) HomeOpened(ctx context.Context, h slackapp.HomeOpened) {
 }
 
 // Action handles the rule list's button and menus, the App Home tab's
-// buttons and menus, and a subscription offer's buttons. Disconnect removes
+// buttons, and a subscription offer's buttons. Disconnect removes
 // the user's links and draws the tab again. Pressing Connect GitHub opens
 // its link in the browser and needs nothing here.
 func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 	switch a.ActionID {
 	case actionAdd, actionRule:
 		u.ruleAction(ctx, a)
-	case actionSubscribe, actionSubMenu:
+	case actionSubscribe, actionEdit, actionUnsubscribe:
 		u.homeSubscriptionAction(ctx, a)
 	case subscriptions.ButtonSubscribe, subscriptions.ButtonDecline:
 		u.offerAction(ctx, a)

@@ -80,10 +80,12 @@ func TestHomeView(t *testing.T) {
 		{"home.unlinked.json", Home{ConnectURL: testConnectURL}},
 		{"home.linked.json", Home{Logins: []string{"octocat"}}},
 		{"home.linked.two.json", Home{Logins: []string{"octocat", "octocat-work"}}},
-		{"home.one.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{sandbox()}}},
-		{"home.one.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{sandbox()}}},
-		{"home.unavailable.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{unavailable()}}},
-		{"home.unavailable.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{unavailable()}}},
+		{"home.one.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{sandbox()}, GitHubWeb: web}},
+		{"home.one.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{sandbox()}, GitHubWeb: web}},
+		{"home.several.json", Home{Logins: []string{"octocat"}, Subscriptions: several(), GitHubWeb: web}},
+		{"home.several.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: several(), GitHubWeb: web}},
+		{"home.unavailable.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{unavailable()}, GitHubWeb: web}},
+		{"home.unavailable.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{unavailable()}, GitHubWeb: web}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -118,6 +120,19 @@ func unavailable() subscriptions.Listed {
 	}}
 }
 
+// several are subscriptions as listed, each with different settings, and
+// one not available.
+func several() []subscriptions.Listed {
+	return []subscriptions.Listed{
+		{Available: true, Subscription: records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+			State: records.SubscriptionSubscribed, Settings: customSettings()}},
+		unavailable(),
+		{Available: true, Subscription: records.Subscription{User: alice, Repository: 104, RepositoryName: "acme/quiet",
+			State: records.SubscriptionSubscribed, Settings: records.SubscriptionSettings{RequiredChecksOnly: true}}},
+		sandbox(),
+	}
+}
+
 // fifty are subscriptions.Limit subscriptions with the longest names GitHub
 // allows, every other one not available.
 func fifty() []subscriptions.Listed {
@@ -136,7 +151,7 @@ func fifty() []subscriptions.Listed {
 
 func TestHomeViewFifty(t *testing.T) {
 	for _, logins := range [][]string{{"octocat"}, {"octocat", "octocat-work"}} {
-		v := HomeView(Home{Logins: logins, Subscriptions: fifty()})
+		v := HomeView(Home{Logins: logins, Subscriptions: fifty(), GitHubWeb: web})
 		blocks := v.Blocks.BlockSet
 		// The header, the accounts, a divider, the heading, one block for
 		// each repository and the button to subscribe.
@@ -144,7 +159,7 @@ func TestHomeViewFifty(t *testing.T) {
 			t.Errorf("%d blocks, want %d", n, subscriptions.Limit+5)
 		}
 		for i, l := range fifty() {
-			got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionSection(l))
+			got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(l, web))
 			if got != want {
 				t.Errorf("block %d is %s, want %s", 4+i, got, want)
 			}
@@ -155,28 +170,42 @@ func TestHomeViewFifty(t *testing.T) {
 	}
 }
 
-func TestSummary(t *testing.T) {
+func TestSettingsText(t *testing.T) {
 	tests := []struct {
 		settings records.SubscriptionSettings
 		want     string
 	}{
-		{subscriptions.Defaults(), "Reviews · Required checks · Post-merge"},
-		{records.SubscriptionSettings{ChecksFailed: true}, "All checks"},
-		{records.SubscriptionSettings{RequiredChecksOnly: true}, "Nothing switched on"},
-		{records.SubscriptionSettings{ReviewsComplete: true, WorkflowFailed: true, RequiredChecksOnly: true,
-			RequireLabels: []string{"a"}, ExcludeLabels: []string{"b", "c"}, IgnoreChecks: []string{"d", "e"}, IgnoreWorkflows: []string{"f"}},
-			"Reviews · Post-merge · 1 required label · 2 skip labels · 2 ignored checks · 1 ignored workflow"},
+		{subscriptions.Defaults(), "*Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow"},
+		{records.SubscriptionSettings{ChecksFailed: true}, "*Notify PRs when*\nFailed checks\nAll checks, not only required ones"},
+		{records.SubscriptionSettings{RequiredChecksOnly: true}, "*Notify PRs when*\nNever: every notification is switched off"},
+		// All checks says nothing when Checks failed is off.
+		{records.SubscriptionSettings{ReviewsComplete: true, WorkflowFailed: true,
+			RequireLabels: []string{"a<b"}, ExcludeLabels: []string{"b", "c"}, IgnoreChecks: []string{"d", "e"}, IgnoreWorkflows: []string{"f"}},
+			"*Notify PRs when*\nReady to merge\nFailed workflow\nMust have labels: a&lt;b\nSkip if labelled: b, c\n2 ignored checks\n1 ignored workflow"},
+		{records.SubscriptionSettings{IgnoreChecks: []string{"d"}, IgnoreWorkflows: []string{"e", "f"}},
+			"*Notify PRs when*\nNever: every notification is switched off\n1 ignored check\n2 ignored workflows"},
 	}
 	for _, tt := range tests {
-		if got := Summary(tt.settings); got != tt.want {
-			t.Errorf("Summary(%+v) = %q, want %q", tt.settings, got, tt.want)
+		if got := settingsText(tt.settings); got != tt.want {
+			t.Errorf("settingsText(%+v) = %q, want %q", tt.settings, got, tt.want)
+		}
+	}
+	var many []string
+	for range 100 {
+		many = append(many, "label")
+	}
+	for _, line := range strings.Split(settingsText(records.SubscriptionSettings{RequireLabels: many, ExcludeLabels: many}), "\n") {
+		if n := len([]rune(line)); n > maxLabelsShown {
+			t.Errorf("a line of %d characters", n)
 		}
 	}
 }
 
 // TestHomeViewLimits checks the view against Slack's documented limits for
 // a Home tab and its blocks, with long logins, a real-length link and the
-// most subscriptions with the longest names.
+// most subscriptions with the longest names and many labels. Slack counts
+// only the blocks at the top against its 100: publishing showed it accepts
+// 100 layouts of 15 blocks each, and refuses 101 blocks.
 func TestHomeViewLimits(t *testing.T) {
 	// GitHub's logins are at most 39 characters.
 	logins := []string{strings.Repeat("a", 39), strings.Repeat("b", 39)}
@@ -185,10 +214,16 @@ func TestHomeViewLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subs := fifty()
+	for i := range subs {
+		for range 50 {
+			subs[i].Settings.RequireLabels = append(subs[i].Settings.RequireLabels, strings.Repeat("l", 50))
+		}
+	}
 	for _, h := range []Home{
 		{ConnectURL: link},
 		{Logins: logins},
-		{Logins: logins, Subscriptions: fifty()},
+		{Logins: logins, Subscriptions: subs, GitHubWeb: web},
 	} {
 		v := HomeView(h)
 		if n := len(v.Blocks.BlockSet); n > 100 {
@@ -200,28 +235,37 @@ func TestHomeViewLimits(t *testing.T) {
 				t.Errorf("%s is %d characters, Slack allows 1 to %d: %q", what, len([]rune(s)), max, s)
 			}
 		}
-		for _, b := range v.Blocks.BlockSet {
+		button := func(b *slack.ButtonBlockElement) {
+			check("button", b.Text.Text, 75)
+			if b.URL != "" || b.ActionID == actionConnect {
+				check("button link", b.URL, 3000)
+			}
+			if b.Value != "" {
+				check("button value", b.Value, 2000)
+			}
+			if c := b.Confirm; c != nil {
+				check("confirm title", c.Title.Text, 100)
+				check("confirm text", c.Text.Text, 300)
+				check("confirm button", c.Confirm.Text, 30)
+				check("deny button", c.Deny.Text, 30)
+			}
+		}
+		var block func(b slack.Block, nested bool)
+		block = func(b slack.Block, nested bool) {
+			if len(b.ID()) > 255 {
+				t.Errorf("block ID of %d characters", len(b.ID()))
+			}
 			switch b := b.(type) {
 			case *slack.HeaderBlock:
 				check("header", b.Text.Text, 150)
 			case *slack.SectionBlock:
 				check("section", b.Text.Text, 3000)
-				if len(b.BlockID) > 255 {
-					t.Errorf("block ID of %d characters", len(b.BlockID))
-				}
-				if b.Accessory != nil && b.Accessory.OverflowElement != nil {
-					for _, o := range b.Accessory.OverflowElement.Options {
-						check("menu option", o.Text.Text, 75)
-						check("menu value", o.Value, 150)
+				if b.Accessory != nil {
+					if b.Accessory.ButtonElement == nil {
+						t.Errorf("unexpected accessory %+v", b.Accessory)
+					} else {
+						button(b.Accessory.ButtonElement)
 					}
-				}
-				if b.Accessory != nil && b.Accessory.ButtonElement != nil {
-					btn := b.Accessory.ButtonElement
-					check("button", btn.Text.Text, 75)
-					check("confirm title", btn.Confirm.Title.Text, 100)
-					check("confirm text", btn.Confirm.Text.Text, 300)
-					check("confirm button", btn.Confirm.Confirm.Text, 30)
-					check("deny button", btn.Confirm.Deny.Text, 30)
 				}
 			case *slack.ContextBlock:
 				for _, e := range b.ContextElements.Elements {
@@ -232,20 +276,34 @@ func TestHomeViewLimits(t *testing.T) {
 					t.Errorf("%d elements in an actions block, Slack allows 25", n)
 				}
 				for _, e := range b.Elements.ElementSet {
-					switch e := e.(type) {
-					case *slack.ButtonBlockElement:
-						check("button", e.Text.Text, 75)
-						if e.URL != "" || e.ActionID == actionConnect {
-							check("button link", e.URL, 3000)
-						}
-					default:
+					if btn, ok := e.(*slack.ButtonBlockElement); ok {
+						button(btn)
+					} else {
 						t.Errorf("unexpected element %T", e)
+					}
+				}
+			case *slack.LayoutBlock:
+				if nested {
+					t.Error("a layout inside a layout")
+				}
+				if err := b.Validate(); err != nil {
+					t.Errorf("layout %s: %v", b.BlockID, err)
+				}
+				for _, r := range b.Rows {
+					for _, it := range r.Items {
+						block(it.Block, true)
 					}
 				}
 			case *slack.DividerBlock:
 			default:
 				t.Errorf("unexpected block %T", b)
 			}
+		}
+		for _, b := range v.Blocks.BlockSet {
+			block(b, false)
+		}
+		if n := len(mustJSON(t, v)); n > 250_000 {
+			t.Errorf("the view is %d bytes, Slack allows 250kB", n)
 		}
 	}
 }
@@ -383,19 +441,29 @@ func TestHomeOpenedWithSubscriptions(t *testing.T) {
 	)
 	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
 	v := f.onePublished(t, alice)
-	var listed []string
-	for _, b := range v.Blocks.BlockSet {
-		if s, ok := b.(*slack.SectionBlock); ok && strings.HasPrefix(s.BlockID, subscriptionBlock) {
-			listed = append(listed, s.Text.Text)
-		}
-	}
 	want := []string{
-		"*acme/deleted* (not available)\nPull Cue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
-		"*acme/web*\nReviews · Required checks · Post-merge",
+		"*<https://github.com/acme/deleted|acme/deleted>* | *Not available*\nPull Cue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
+		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow",
 	}
-	if !slices.Equal(listed, want) {
+	if listed := repoTexts(v); !slices.Equal(listed, want) {
 		t.Errorf("listed %q, want %q", listed, want)
 	}
+}
+
+// repoTexts returns, for each repository a tab lists, the text beside its
+// name and the text of its settings, joined by " | ".
+func repoTexts(v slack.HomeTabViewRequest) []string {
+	var out []string
+	for _, b := range v.Blocks.BlockSet {
+		if l, ok := b.(*slack.LayoutBlock); ok && strings.HasPrefix(l.BlockID, subscriptionBlock) {
+			var texts []string
+			for _, it := range l.Rows[0].Items {
+				texts = append(texts, it.Block.(*slack.SectionBlock).Text.Text)
+			}
+			out = append(out, strings.Join(texts, " | "))
+		}
+	}
+	return out
 }
 
 func TestMessagesTabOpened(t *testing.T) {
@@ -405,9 +473,10 @@ func TestMessagesTabOpened(t *testing.T) {
 }
 
 // Connect GitHub opens its link and needs nothing more. An element Pull
-// Cue does not know, such as one of an older tab, does nothing.
+// Cue does not know, such as one of an older tab, does nothing: the menu
+// each repository had before it had buttons, for one.
 func TestHomeActionsThatDoNothing(t *testing.T) {
-	for _, id := range []string{actionConnect, "home_events", "home_checks", "edit"} {
+	for _, id := range []string{actionConnect, "home_events", "home_checks", "home_subscription", "edit"} {
 		t.Run(id, func(t *testing.T) {
 			f := newFixture(t, store.NewMemory())
 			f.link(t, alice, 101, "octocat")

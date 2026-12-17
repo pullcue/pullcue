@@ -1,0 +1,445 @@
+{
+  "type": "home",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Your Slack account is linked to GitHub @octocat and @octocat-work.",
+        "emoji": false
+      },
+      "block_id": "account",
+      "accessory": {
+        "type": "button",
+        "text": {
+          "type": "plain_text",
+          "text": "Disconnect",
+          "emoji": false
+        },
+        "action_id": "home_disconnect",
+        "confirm": {
+          "title": {
+            "type": "plain_text",
+            "text": "Disconnect GitHub?",
+            "emoji": false
+          },
+          "text": {
+            "type": "plain_text",
+            "text": "Pull Cue will remove your links to GitHub and stop sending you direct messages. You can link again with /pullcue connect.",
+            "emoji": false
+          },
+          "confirm": {
+            "type": "plain_text",
+            "text": "Disconnect",
+            "emoji": false
+          },
+          "deny": {
+            "type": "plain_text",
+            "text": "Cancel",
+            "emoji": false
+          },
+          "style": "danger"
+        },
+        "style": "danger"
+      }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "layout",
+      "block_id": "subscriptions",
+      "label": "Subscribed repositories",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "plain_text",
+                  "text": "You will receive notifications from these repositories.",
+                  "emoji": false
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "is_label_visible": true
+    },
+    {
+      "type": "layout",
+      "block_id": "subscription_100",
+      "label": "acme/api",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*\u003chttps://github.com/acme/api|acme/api\u003e*"
+                }
+              },
+              "width": "narrow"
+            },
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Notify PRs when*\nFailed checks\nAll checks, not only required ones\nMust have labels: frontend, needs review\nSkip if labelled: wip\n2 ignored checks\n1 ignored workflow"
+                }
+              },
+              "width": "wide"
+            }
+          ]
+        },
+        {
+          "items": [
+            {
+              "block": {
+                "type": "actions",
+                "elements": [
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Edit",
+                      "emoji": false
+                    },
+                    "action_id": "home_edit",
+                    "value": "100",
+                    "style": "primary"
+                  },
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Unsubscribe",
+                      "emoji": false
+                    },
+                    "action_id": "home_unsubscribe",
+                    "value": "100",
+                    "confirm": {
+                      "title": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe from this repository?",
+                        "emoji": false
+                      },
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/api and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "emoji": false
+                      },
+                      "confirm": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe",
+                        "emoji": false
+                      },
+                      "deny": {
+                        "type": "plain_text",
+                        "text": "Cancel",
+                        "emoji": false
+                      },
+                      "style": "danger"
+                    },
+                    "style": "danger"
+                  }
+                ]
+              },
+              "width": "narrow",
+              "horizontal_alignment": "end"
+            }
+          ]
+        }
+      ],
+      "grid_lines": "outer"
+    },
+    {
+      "type": "layout",
+      "block_id": "subscription_103",
+      "label": "acme/\u003cgone\u003e",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*\u003chttps://github.com/acme/%3Cgone%3E|acme/\u0026lt;gone\u0026gt;\u003e*"
+                }
+              },
+              "width": "narrow"
+            },
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Not available*\nPull Cue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back."
+                }
+              },
+              "width": "wide"
+            }
+          ]
+        },
+        {
+          "items": [
+            {
+              "block": {
+                "type": "actions",
+                "elements": [
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Unsubscribe",
+                      "emoji": false
+                    },
+                    "action_id": "home_unsubscribe",
+                    "value": "103",
+                    "confirm": {
+                      "title": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe from this repository?",
+                        "emoji": false
+                      },
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/\u003cgone\u003e and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "emoji": false
+                      },
+                      "confirm": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe",
+                        "emoji": false
+                      },
+                      "deny": {
+                        "type": "plain_text",
+                        "text": "Cancel",
+                        "emoji": false
+                      },
+                      "style": "danger"
+                    },
+                    "style": "danger"
+                  }
+                ]
+              },
+              "width": "narrow",
+              "horizontal_alignment": "end"
+            }
+          ]
+        }
+      ],
+      "grid_lines": "outer"
+    },
+    {
+      "type": "layout",
+      "block_id": "subscription_104",
+      "label": "acme/quiet",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*\u003chttps://github.com/acme/quiet|acme/quiet\u003e*"
+                }
+              },
+              "width": "narrow"
+            },
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Notify PRs when*\nNever: every notification is switched off"
+                }
+              },
+              "width": "wide"
+            }
+          ]
+        },
+        {
+          "items": [
+            {
+              "block": {
+                "type": "actions",
+                "elements": [
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Edit",
+                      "emoji": false
+                    },
+                    "action_id": "home_edit",
+                    "value": "104",
+                    "style": "primary"
+                  },
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Unsubscribe",
+                      "emoji": false
+                    },
+                    "action_id": "home_unsubscribe",
+                    "value": "104",
+                    "confirm": {
+                      "title": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe from this repository?",
+                        "emoji": false
+                      },
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Pull Cue will stop sending you direct messages about your pull requests in acme/quiet and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "emoji": false
+                      },
+                      "confirm": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe",
+                        "emoji": false
+                      },
+                      "deny": {
+                        "type": "plain_text",
+                        "text": "Cancel",
+                        "emoji": false
+                      },
+                      "style": "danger"
+                    },
+                    "style": "danger"
+                  }
+                ]
+              },
+              "width": "narrow",
+              "horizontal_alignment": "end"
+            }
+          ]
+        }
+      ],
+      "grid_lines": "outer"
+    },
+    {
+      "type": "layout",
+      "block_id": "subscription_1499947447",
+      "label": "pullcue/sandbox",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*\u003chttps://github.com/pullcue/sandbox|pullcue/sandbox\u003e*"
+                }
+              },
+              "width": "narrow"
+            },
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow"
+                }
+              },
+              "width": "wide"
+            }
+          ]
+        },
+        {
+          "items": [
+            {
+              "block": {
+                "type": "actions",
+                "elements": [
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Edit",
+                      "emoji": false
+                    },
+                    "action_id": "home_edit",
+                    "value": "1499947447",
+                    "style": "primary"
+                  },
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Unsubscribe",
+                      "emoji": false
+                    },
+                    "action_id": "home_unsubscribe",
+                    "value": "1499947447",
+                    "confirm": {
+                      "title": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe from this repository?",
+                        "emoji": false
+                      },
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Pull Cue will stop sending you direct messages about your pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "emoji": false
+                      },
+                      "confirm": {
+                        "type": "plain_text",
+                        "text": "Unsubscribe",
+                        "emoji": false
+                      },
+                      "deny": {
+                        "type": "plain_text",
+                        "text": "Cancel",
+                        "emoji": false
+                      },
+                      "style": "danger"
+                    },
+                    "style": "danger"
+                  }
+                ]
+              },
+              "width": "narrow",
+              "horizontal_alignment": "end"
+            }
+          ]
+        }
+      ],
+      "grid_lines": "outer"
+    },
+    {
+      "type": "actions",
+      "block_id": "subscribe",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Subscribe to a repository",
+            "emoji": false
+          },
+          "action_id": "home_subscribe",
+          "style": "primary"
+        }
+      ]
+    }
+  ]
+}

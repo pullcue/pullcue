@@ -40,11 +40,9 @@ func TestSubscriptionFormView(t *testing.T) {
 		Edit: subscriptions.EditOf(0, subscriptions.Defaults())}))
 	golden(t, "subscription.edit.json", SubscriptionFormView(SubscriptionForm{
 		Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api", Subscribed: true}))
-	golden(t, "unsubscribe.json", UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: "acme/<api>"}))
 }
 
-// TestSubscriptionViewLimits checks the form and the unsubscribe view
-// against Slack's limits for a modal.
+// TestSubscriptionViewLimits checks the form against Slack's limits for a modal.
 func TestSubscriptionViewLimits(t *testing.T) {
 	long := records.SubscriptionSettings{}
 	for range 30 {
@@ -55,7 +53,6 @@ func TestSubscriptionViewLimits(t *testing.T) {
 	for _, v := range []slack.ModalViewRequest{
 		SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
 		SubscriptionFormView(SubscriptionForm{Edit: e, Name: name, Subscribed: true, Notice: "You are subscribed to " + name + " already."}),
-		UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: name}),
 	} {
 		if n := len(v.Blocks.BlockSet); n > 100 {
 			t.Errorf("%d blocks", n)
@@ -192,8 +189,8 @@ func (f fixture) sub(t *testing.T, user chat.User, repo records.RepositoryID) re
 func listedOn(v slack.HomeTabViewRequest) []string {
 	var out []string
 	for _, b := range v.Blocks.BlockSet {
-		if s, ok := b.(*slack.SectionBlock); ok && strings.HasPrefix(s.BlockID, subscriptionBlock) {
-			out = append(out, strings.TrimPrefix(s.BlockID, subscriptionBlock))
+		if l, ok := b.(*slack.LayoutBlock); ok && strings.HasPrefix(l.BlockID, subscriptionBlock) {
+			out = append(out, strings.TrimPrefix(l.BlockID, subscriptionBlock))
 		}
 	}
 	return out
@@ -295,7 +292,7 @@ func TestEditFromHome(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
 		State: records.SubscriptionSubscribed, Settings: customSettings()})
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "edit:100", Trigger: "trigger"})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionEdit, Value: "100", Trigger: "trigger"})
 	calls := f.slack.expect(t, "views.open")
 	v := calls[0].view(t)
 	if got, want := mustJSON(t, v), mustJSON(t, SubscriptionFormView(SubscriptionForm{
@@ -322,49 +319,100 @@ func TestEditFromHome(t *testing.T) {
 	if _, err := f.ui.subs.Decline(ctx, alice, apiRepo); err != nil {
 		t.Fatal(err)
 	}
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "edit:100", Trigger: "trigger"})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionEdit, Value: "100", Trigger: "trigger"})
 	f.slack.expect(t)
 	if listed := listedOn(f.onePublished(t, alice)); len(listed) != 0 {
 		t.Errorf("the tab lists %v", listed)
 	}
 }
 
+// Unsubscribe has been confirmed in Slack's dialog before the press
+// arrives, so it unsubscribes at once, on a repository that is available
+// and on one that is not, and draws the tab again.
 func TestUnsubscribeFromHome(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seedSubs(t,
+		records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+			State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()},
+		records.Subscription{User: alice, Repository: 999, RepositoryName: "acme/deleted",
+			State: records.SubscriptionSubscribed, Settings: customSettings()})
+	if listed := listedOn(f.homeNow(t)); !reflect.DeepEqual(listed, []string{"100", "999"}) {
+		t.Fatalf("the tab lists %v", listed)
+	}
+	unavailable := repoTexts(f.homeNow(t))[1]
+	if !strings.Contains(unavailable, "Not available") {
+		t.Fatalf("acme/deleted is listed as %q", unavailable)
+	}
+
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionUnsubscribe, Value: "999", Trigger: "trigger"})
+	if got := f.sub(t, alice, 999); got.State != records.SubscriptionDeclined || !reflect.DeepEqual(got.Settings, customSettings()) {
+		t.Errorf("stored %+v", got)
+	}
+	if listed := listedOn(f.onePublished(t, alice)); !reflect.DeepEqual(listed, []string{"100"}) {
+		t.Errorf("the tab lists %v", listed)
+	}
+
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionUnsubscribe, Value: "100", Trigger: "trigger"})
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
+		t.Errorf("stored %+v", got)
+	}
+	if v := f.onePublished(t, alice); !strings.Contains(mustJSON(t, v), "Pull Cue sends you no direct messages until you subscribe") {
+		t.Errorf("the tab is not the empty one: %s", mustJSON(t, v))
+	}
+
+	// Pressed again from a tab drawn before: the tab is drawn again, and
+	// nothing changes.
+	before := f.sub(t, alice, apiRepo)
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionUnsubscribe, Value: "100", Trigger: "trigger"})
+	f.onePublished(t, alice)
+	if after := f.sub(t, alice, apiRepo); !reflect.DeepEqual(after, before) {
+		t.Errorf("stored %+v, want %+v", after, before)
+	}
+	// No view is opened to confirm: Slack's dialog did that.
+	f.slack.expect(t)
+	if strings.Contains(f.log.String(), "level=ERROR") || strings.Contains(f.log.String(), "level=WARN") {
+		t.Errorf("log %s", f.log)
+	}
+}
+
+// Edit on a repository that is not available, from a tab drawn while it
+// was, opens its form, whose save is refused as the form test shows.
+func TestEditUnavailableFromHome(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.seedSubs(t, records.Subscription{User: alice, Repository: 999, RepositoryName: "acme/deleted",
 		State: records.SubscriptionSubscribed, Settings: customSettings()})
-	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: "unsubscribe:999", Trigger: "trigger"})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionEdit, Value: "999", Trigger: "trigger"})
 	calls := f.slack.expect(t, "views.open")
-	v := calls[0].view(t)
-	if v.CallbackID != callbackUnsubscribe {
-		t.Fatalf("opened %s", v.CallbackID)
+	if got, want := mustJSON(t, calls[0].view(t)), mustJSON(t, SubscriptionFormView(SubscriptionForm{
+		Edit: subscriptions.EditOf(999, customSettings()), Name: "acme/deleted", Subscribed: true})); got != want {
+		t.Errorf("opened %s", got)
 	}
 	f.nonePublished(t)
-	if got := f.sub(t, alice, 999); got.State != records.SubscriptionSubscribed {
-		t.Fatalf("unsubscribed before the confirmation: %+v", got)
-	}
-
-	reply := f.ui.Submission(ctx, slackapp.Submission{User: alice, ViewID: "V", CallbackID: callbackUnsubscribe, PrivateMetadata: v.PrivateMetadata})
-	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Errorf("reply %+v", reply)
-	}
-	if got := f.sub(t, alice, 999); got.State != records.SubscriptionDeclined || !reflect.DeepEqual(got.Settings, customSettings()) {
-		t.Errorf("stored %+v", got)
-	}
-	v2 := f.onePublished(t, alice)
-	if !strings.Contains(mustJSON(t, v2), "Pull Cue sends you no direct messages until you subscribe") {
-		t.Errorf("the tab is not the empty one: %s", mustJSON(t, v2))
-	}
 }
 
-func TestHomeMenuIgnoresBadValues(t *testing.T) {
-	for _, value := range []string{"", "edit", "edit:x", "delete:100", "unsubscribe:-1"} {
-		f := newFixture(t, store.NewMemory())
-		f.link(t, alice, 101, "octocat")
-		f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionSubMenu, Value: value, Trigger: "trigger"})
-		f.slack.expect(t)
-		f.nonePublished(t)
+// homeNow draws alice's tab and returns it.
+func (f fixture) homeNow(t *testing.T) slack.HomeTabViewRequest {
+	t.Helper()
+	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
+	return f.onePublished(t, alice)
+}
+
+func TestHomeButtonsIgnoreBadValues(t *testing.T) {
+	for _, id := range []string{actionEdit, actionUnsubscribe} {
+		for _, value := range []string{"", "x", "edit:100", "unsubscribe:100", "-1", "0"} {
+			f := newFixture(t, store.NewMemory())
+			f.link(t, alice, 101, "octocat")
+			f.seedSubs(t, records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
+				State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()})
+			f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: id, Value: value, Trigger: "trigger"})
+			f.slack.expect(t)
+			f.nonePublished(t)
+			if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionSubscribed {
+				t.Errorf("%s %q stored %+v", id, value, got)
+			}
+		}
 	}
 }
 
@@ -470,7 +518,7 @@ func TestOfferAnsweredFromHomeFirst(t *testing.T) {
 		t.Fatalf("reply %+v", reply)
 	}
 	f.onePublished(t, alice)
-	f.ui.Submission(ctx, slackapp.Submission{User: alice, CallbackID: callbackUnsubscribe, PrivateMetadata: subMetadata{Repository: apiRepo}.encode()})
+	f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: actionUnsubscribe, Value: "100", Trigger: "trigger"})
 	f.onePublished(t, alice)
 	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
 		t.Fatalf("stored %+v", got)

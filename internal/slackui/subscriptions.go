@@ -14,12 +14,8 @@ import (
 	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
-// The callback IDs of the subscription form and of the view that asks to
-// confirm an unsubscribe.
-const (
-	callbackSubscription = "subscription_form"
-	callbackUnsubscribe  = "subscription_unsubscribe"
-)
+// callbackSubscription is the callback ID of the subscription form.
+const callbackSubscription = "subscription_form"
 
 // The block IDs of the subscription form's inputs, which are also their
 // action IDs.
@@ -39,11 +35,10 @@ const (
 	checksAll      = "all"
 )
 
-// subMetadata is what the subscription form and the unsubscribe view carry
-// in their private metadata, so that nothing is kept in memory between
-// requests.
+// subMetadata is what the subscription form carries in its private
+// metadata, so that nothing is kept in memory between requests.
 type subMetadata struct {
-	// Repository is the repository the view is about, or 0 for a form whose
+	// Repository is the repository the form is about, or 0 for a form whose
 	// repository is typed.
 	Repository records.RepositoryID `json:"repository,omitempty"`
 }
@@ -196,39 +191,19 @@ func ReadSubscriptionForm(values map[string]string, selected map[string][]string
 	return e
 }
 
-// UnsubscribeView asks to confirm unsubscribing from a repository. A menu
-// cannot ask to confirm one of its options and not the other, so the
-// question is a view of its own, and submitting it is the confirmation.
-func UnsubscribeView(sub records.Subscription) slack.ModalViewRequest {
-	return slack.ModalViewRequest{
-		Type:   slack.VTModal,
-		Title:  plain("Unsubscribe"),
-		Submit: plain("Unsubscribe"),
-		Close:  plain("Cancel"),
-		Blocks: slack.Blocks{BlockSet: []slack.Block{
-			mrkdwnSection("Unsubscribe from *" + mrkdwnEscaper.Replace(subscriptionName(sub)) + "*?"),
-			section("", "Pull Cue will stop sending you direct messages about your pull requests in it, "+
-				"and won't offer it again. You can subscribe to it again on the App Home tab."),
-		}},
-		CallbackID:      callbackUnsubscribe,
-		PrivateMetadata: subMetadata{Repository: sub.Repository}.encode(),
-	}
-}
-
 // homeSubscriptionAction handles "Subscribe to a repository", which opens an
-// empty form with the default settings, and each repository's menu: Edit
-// opens the form filled from the subscription, and Unsubscribe the view
-// that asks to confirm. A repository that is no longer subscribed draws the
-// tab again instead.
+// empty form with the default settings, and each repository's buttons: Edit
+// opens the form filled from the subscription, and Unsubscribe, which Slack
+// has asked the user to confirm, unsubscribes and draws the tab again. A
+// repository that is no longer subscribed draws the tab again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 	if a.ActionID == actionSubscribe {
 		u.openSubscriptionForm(ctx, a, SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())})
 		return
 	}
-	op, value, _ := strings.Cut(a.Value, ":")
-	id, err := strconv.ParseInt(value, 10, 64)
-	if (op != menuEdit && op != menuUnsubscribe) || err != nil || id <= 0 {
-		u.log.Warn("a subscription menu names no repository", "chat_user", a.User.ID)
+	id, err := strconv.ParseInt(a.Value, 10, 64)
+	if err != nil || id <= 0 {
+		u.log.Warn("a subscription's button names no repository", "chat_user", a.User.ID)
 		return
 	}
 	repo := records.RepositoryID(id)
@@ -241,16 +216,19 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		u.publishHome(ctx, a.User)
 		return
 	}
-	var view slack.ModalViewRequest
-	if op == menuEdit {
-		view = SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(repo, sub.Settings),
-			Name: sub.RepositoryName, Subscribed: true})
-	} else {
-		view = UnsubscribeView(sub)
+	if a.ActionID == actionUnsubscribe {
+		// Nothing is checked first, so a repository that has gone can still
+		// be unsubscribed from.
+		if _, err := u.subs.Decline(ctx, a.User, repo); err != nil {
+			u.log.Error("could not unsubscribe", "chat_user", a.User.ID, "repository", repo, "err", err)
+			return
+		}
+		u.log.Info("unsubscribed", "chat_user", a.User.ID, "repository", repo)
+		u.publishHome(ctx, a.User)
+		return
 	}
-	if err := u.views.OpenView(ctx, a.Trigger, view); err != nil {
-		u.log.Error("could not open a subscription view", "chat_user", a.User.ID, "err", err)
-	}
+	u.openSubscriptionForm(ctx, a, SubscriptionForm{Edit: subscriptions.EditOf(repo, sub.Settings),
+		Name: sub.RepositoryName, Subscribed: true})
 }
 
 // openSubscriptionForm opens the subscription form with the press's trigger.
@@ -319,25 +297,6 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 		return slackapp.SubmissionReply{Errors: map[string]string{field: "Something went wrong. Try again in a minute."}}
 	}
 	u.log.Info("subscription saved", "chat_user", s.User.ID, "repository", saved.Repository)
-	u.publishHome(answerCtx, s.User)
-	return slackapp.SubmissionReply{}
-}
-
-// submitUnsubscribe unsubscribes from the repository a confirmed view names,
-// and draws the App Home tab again.
-func (u *UI) submitUnsubscribe(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
-	m, err := readSubMetadata(s.PrivateMetadata)
-	if err != nil || m.Repository <= 0 {
-		u.log.Warn("could not read an unsubscribe view's state", "chat_user", s.User.ID, "err", err)
-		return slackapp.SubmissionReply{}
-	}
-	if _, err := u.subs.Decline(ctx, s.User, m.Repository); err != nil {
-		u.log.Error("could not unsubscribe", "chat_user", s.User.ID, "repository", m.Repository, "err", err)
-		return slackapp.SubmissionReply{}
-	}
-	u.log.Info("unsubscribed", "chat_user", s.User.ID, "repository", m.Repository)
-	answerCtx, cancel := context.WithTimeout(ctx, answerLimit)
-	defer cancel()
 	u.publishHome(answerCtx, s.User)
 	return slackapp.SubmissionReply{}
 }

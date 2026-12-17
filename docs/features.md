@@ -177,11 +177,11 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
-- **Repositories.** Below the accounts is one line for each repository the user has subscribed to, by name, with a summary of its settings, for example "Reviews · Required checks · Post-merge · 2 ignored checks". Each has a menu with Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
+- **Subscribed repositories.** Below the accounts, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Ready to merge", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
 - **Subscribe to a repository.** A button that opens an empty subscription form with the default settings.
-- **No subscriptions.** The tab says that Pull Cue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
+- **No subscriptions.** Under the heading, the tab says that Pull Cue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
-- **A repository that has gone.** A repository Pull Cue is no longer installed on, or that was deleted, is listed as not available, with only Unsubscribe in its menu. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
+- **A repository that has gone.** A repository Pull Cue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
 
 #### The subscription form
 

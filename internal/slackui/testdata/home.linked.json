@@ -55,13 +55,26 @@
       "type": "divider"
     },
     {
-      "type": "section",
-      "text": {
-        "type": "plain_text",
-        "text": "Pull Cue sends you no direct messages until you subscribe to a repository. The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription.",
-        "emoji": false
-      },
-      "block_id": "subscriptions"
+      "type": "layout",
+      "block_id": "subscriptions",
+      "label": "Subscribed repositories",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "plain_text",
+                  "text": "Pull Cue sends you no direct messages until you subscribe to a repository. The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription.",
+                  "emoji": false
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "is_label_visible": true
     },
     {
       "type": "actions",

@@ -4,6 +4,7 @@ package slackui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -42,20 +43,57 @@ func liveHome(t *testing.T) (*slackapp.Client, chat.User) {
 
 // TestLiveHomeFifty publishes the tab of a user with two accounts and the
 // most subscriptions, with the longest names, half of them not available.
+// Each repository is a layout of four blocks, which Slack does not count
+// against its 100 blocks: only those at the top count. The test checks that
+// too, since the tab relies on it: 100 layouts of 15 blocks each are
+// accepted, and 101 blocks are not.
 func TestLiveHomeFifty(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v := HomeView(Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: fifty()})
+	v := HomeView(Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: fifty(), GitHubWeb: "https://github.com"})
 	t.Logf("%d blocks", len(v.Blocks.BlockSet))
+	if err := c.PublishHome(ctx, user, v); err != nil {
+		t.Fatalf("views.publish: %v", err)
+	}
+
+	layouts := func(n int) slack.HomeTabViewRequest {
+		var blocks []slack.Block
+		for i := range n {
+			l := slack.NewLayoutBlock(fmt.Sprint("Layout ", i))
+			for r := range 5 {
+				row := slack.NewLayoutRow()
+				for j := range 3 {
+					row.AddItem(slack.NewLayoutItem(section(fmt.Sprintf("b%d_%d_%d", i, r, j), "TestLiveHomeFifty")))
+				}
+				l.AddRow(row)
+			}
+			blocks = append(blocks, l)
+		}
+		return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
+	}
+	if err := c.PublishHome(ctx, user, layouts(100)); err != nil {
+		t.Errorf("100 layouts of 15 blocks: %v", err)
+	}
+	if err := c.PublishHome(ctx, user, layouts(101)); err == nil {
+		t.Error("101 blocks were accepted")
+	}
+}
+
+// TestLiveHomeSeveral publishes the tab of a user with a few subscriptions
+// with different settings, one not available.
+func TestLiveHomeSeveral(t *testing.T) {
+	c, user := liveHome(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	v := HomeView(Home{Logins: []string{"octocat"}, Subscriptions: several(), GitHubWeb: "https://github.com"})
 	if err := c.PublishHome(ctx, user, v); err != nil {
 		t.Fatalf("views.publish: %v", err)
 	}
 }
 
 // TestLiveSubscriptionViews publishes the blocks of the subscription form,
-// new and edited with a notice, and of the view that confirms an
-// unsubscribe, each once as the tab.
+// new and edited with a notice, each once as the tab.
 func TestLiveSubscriptionViews(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -64,7 +102,6 @@ func TestLiveSubscriptionViews(t *testing.T) {
 		"new": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
 		"edit": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api",
 			Subscribed: true, Notice: "You are subscribed to acme/api already. These are its settings."}),
-		"unsubscribe": UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: "acme/api"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := c.PublishHome(ctx, user, slack.HomeTabViewRequest{Blocks: v.Blocks}); err != nil {
