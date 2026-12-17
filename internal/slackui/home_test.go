@@ -26,6 +26,8 @@ type fakeViews struct {
 	mu        sync.Mutex
 	published []publishedView
 	err       error
+	// modals receives the modal calls.
+	modals *slackapp.Client
 }
 
 type publishedView struct {
@@ -41,6 +43,20 @@ func (f *fakeViews) PublishHome(_ context.Context, u chat.User, view slack.HomeT
 	}
 	f.published = append(f.published, publishedView{u, view})
 	return nil
+}
+
+// Modals go to a real slackapp.Client talking to the fake Slack server in
+// rules_test.go, so the rule flows are tested down to the calls Slack gets.
+func (f *fakeViews) OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+	return f.modals.OpenView(ctx, trigger, view)
+}
+
+func (f *fakeViews) PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+	return f.modals.PushView(ctx, trigger, view)
+}
+
+func (f *fakeViews) UpdateView(ctx context.Context, viewID string, view slack.ModalViewRequest) error {
+	return f.modals.UpdateView(ctx, viewID, view)
 }
 
 // take returns the views published since the last take.

@@ -400,6 +400,59 @@ func TestPublishHome(t *testing.T) {
 	}
 }
 
+func TestModalViews(t *testing.T) {
+	f := newFakeSlack(t)
+	c := f.client()
+	view := slack.ModalViewRequest{
+		Title:           slack.NewTextBlockObject(slack.PlainTextType, "Rules", false, false),
+		PrivateMetadata: `{"channel":"C1"}`,
+		Blocks: slack.Blocks{BlockSet: []slack.Block{
+			slack.NewSectionBlock(slack.NewTextBlockObject(slack.PlainTextType, "Hello", false, false), nil, nil),
+		}},
+	}
+	type sent struct {
+		Trigger string `json:"trigger_id"`
+		ViewID  string `json:"view_id"`
+		View    struct {
+			Type            string            `json:"type"`
+			PrivateMetadata string            `json:"private_metadata"`
+			Blocks          []json.RawMessage `json:"blocks"`
+		} `json:"view"`
+	}
+	for _, tt := range []struct {
+		method  string
+		call    func() error
+		trigger string
+		viewID  string
+	}{
+		{"views.open", func() error { return c.OpenView(context.Background(), "T-1", view) }, "T-1", ""},
+		{"views.push", func() error { return c.PushView(context.Background(), "T-2", view) }, "T-2", ""},
+		{"views.update", func() error { return c.UpdateView(context.Background(), "V-3", view) }, "", "V-3"},
+	} {
+		if err := tt.call(); err != nil {
+			t.Fatalf("%s: %v", tt.method, err)
+		}
+		calls := f.take()
+		if len(calls) != 1 || calls[0].Method != tt.method || calls[0].Auth != "Bearer "+testToken {
+			t.Fatalf("calls = %+v, want one %s with the bot token", calls, tt.method)
+		}
+		var got sent
+		if err := json.Unmarshal(calls[0].Body, &got); err != nil {
+			t.Fatalf("body %s: %v", calls[0].Body, err)
+		}
+		if got.Trigger != tt.trigger || got.ViewID != tt.viewID || got.View.Type != "modal" ||
+			got.View.PrivateMetadata != `{"channel":"C1"}` || len(got.View.Blocks) != 1 {
+			t.Errorf("%s sent %s", tt.method, calls[0].Body)
+		}
+
+		f.answerJSON(tt.method, `{"ok":false,"error":"expired_trigger_id"}`)
+		if err := tt.call(); errorCode(err) != "expired_trigger_id" || chat.IsPermanent(err) || !strings.Contains(err.Error(), tt.method) {
+			t.Errorf("%s refused: %v", tt.method, err)
+		}
+		f.take()
+	}
+}
+
 func TestCanPost(t *testing.T) {
 	f := newFakeSlack(t)
 	ok, err := f.client().CanPost(context.Background(), chat.Channel{ID: "C1"})

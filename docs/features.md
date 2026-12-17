@@ -184,7 +184,8 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 - **The form.** It has the fields from the table above. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** Pull Cue shows the channel's list with the change in it.
-- **Deleting.** Delete asks the user to confirm first.
+- **Deleting.** Delete asks the user to confirm first. If the rule cannot be deleted, the list says why.
+- **Long lists.** The list shows rules in the order they were added. A channel with more than 45 rules shows the first 45 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
 - **Invite the bot first.** The commands only work in a channel that Pull Cue's bot has been invited to. A user invites the bot and then runs the command.
 - **Direct messages.** In a direct message, both commands tell the user to run them in a channel.

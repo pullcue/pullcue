@@ -1,0 +1,226 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Channel rules",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
+        "emoji": false
+      },
+      "block_id": "notice"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "These rules post pull requests to \u003c#C1\u003e. When several match a pull request, it is posted once, and the first of them decides what follows."
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Rule 1: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "actions",
+      "block_id": "rule_1",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Edit",
+            "emoji": false
+          },
+          "action_id": "rules_edit",
+          "value": "1"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Delete",
+            "emoji": false
+          },
+          "action_id": "rules_delete",
+          "value": "1",
+          "confirm": {
+            "title": {
+              "type": "plain_text",
+              "text": "Delete rule 1?",
+              "emoji": false
+            },
+            "text": {
+              "type": "plain_text",
+              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "emoji": false
+            },
+            "confirm": {
+              "type": "plain_text",
+              "text": "Delete",
+              "emoji": false
+            },
+            "deny": {
+              "type": "plain_text",
+              "text": "Cancel",
+              "emoji": false
+            },
+            "style": "danger"
+          },
+          "style": "danger"
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Rule 2: acme/api\nMust have labels: frontend, needs review\nSkip if labelled: wip\nWhen approved: Post a new message. When merged: Do nothing. When closed: Do nothing.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "actions",
+      "block_id": "rule_2",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Edit",
+            "emoji": false
+          },
+          "action_id": "rules_edit",
+          "value": "2"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Delete",
+            "emoji": false
+          },
+          "action_id": "rules_delete",
+          "value": "2",
+          "confirm": {
+            "title": {
+              "type": "plain_text",
+              "text": "Delete rule 2?",
+              "emoji": false
+            },
+            "text": {
+              "type": "plain_text",
+              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "emoji": false
+            },
+            "confirm": {
+              "type": "plain_text",
+              "text": "Delete",
+              "emoji": false
+            },
+            "deny": {
+              "type": "plain_text",
+              "text": "Cancel",
+              "emoji": false
+            },
+            "style": "danger"
+          },
+          "style": "danger"
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Rule 5: acme/web\nWhen approved: Do nothing. When merged: Do nothing. When closed: Do nothing.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "actions",
+      "block_id": "rule_5",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Edit",
+            "emoji": false
+          },
+          "action_id": "rules_edit",
+          "value": "5"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Delete",
+            "emoji": false
+          },
+          "action_id": "rules_delete",
+          "value": "5",
+          "confirm": {
+            "title": {
+              "type": "plain_text",
+              "text": "Delete rule 5?",
+              "emoji": false
+            },
+            "text": {
+              "type": "plain_text",
+              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "emoji": false
+            },
+            "confirm": {
+              "type": "plain_text",
+              "text": "Delete",
+              "emoji": false
+            },
+            "deny": {
+              "type": "plain_text",
+              "text": "Cancel",
+              "emoji": false
+            },
+            "style": "danger"
+          },
+          "style": "danger"
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "actions",
+      "block_id": "add",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Add a rule",
+            "emoji": false
+          },
+          "action_id": "rules_add",
+          "style": "primary"
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "private_metadata": "{\"channel\":\"C1\"}",
+  "callback_id": "rule_list"
+}

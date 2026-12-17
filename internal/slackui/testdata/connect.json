@@ -1,0 +1,32 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Link GitHub first",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "To add, change or delete a rule, link your GitHub account first. Pull Cue needs it to check that you can read the rule's repositories.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Run /pullcue connect, then open the list again.",
+        "emoji": false
+      }
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "callback_id": "rule_connect"
+}

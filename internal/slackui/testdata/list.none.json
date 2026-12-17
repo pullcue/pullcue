@@ -1,0 +1,43 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Channel rules",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "No rules post to \u003c#C1\u003e yet. Add one to have Pull Cue post pull requests here."
+      }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "actions",
+      "block_id": "add",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Add a rule",
+            "emoji": false
+          },
+          "action_id": "rules_add",
+          "style": "primary"
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "private_metadata": "{\"channel\":\"C1\"}",
+  "callback_id": "rule_list"
+}

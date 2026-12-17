@@ -18,6 +18,12 @@ import (
 type Views interface {
 	// PublishHome publishes view as the user's App Home tab.
 	PublishHome(ctx context.Context, u chat.User, view slack.HomeTabViewRequest) error
+	// OpenView opens a modal with a trigger.
+	OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) error
+	// PushView puts a modal on top of the one whose button gave the trigger.
+	PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) error
+	// UpdateView replaces an open modal.
+	UpdateView(ctx context.Context, viewID string, view slack.ModalViewRequest) error
 }
 
 // The action IDs of the App Home tab's elements.
@@ -170,12 +176,16 @@ func (u *UI) HomeOpened(ctx context.Context, h slackapp.HomeOpened) {
 	}
 }
 
-// Action handles the App Home tab's elements. A checkbox or the choice of
-// checks changes the user's subscriptions, and Disconnect removes their
-// links. Each then draws the tab again. Pressing Connect GitHub opens its
-// link in the browser and needs nothing here.
+// Action handles the buttons of the rule list, and the App Home tab's
+// elements. On the tab, a checkbox or the choice of checks changes the
+// user's subscriptions, and Disconnect removes their links. Each then draws
+// the tab again. Pressing Connect GitHub opens its link in the browser and
+// needs nothing here.
 func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 	switch a.ActionID {
+	case actionAdd, actionEdit, actionDelete:
+		u.ruleAction(ctx, a)
+		return
 	case actionEvents:
 		u.changeSubscriptions(ctx, a.User, func(s *records.Subscriptions) {
 			s.ReviewsComplete = slices.Contains(a.Selected, optionReviewsComplete)

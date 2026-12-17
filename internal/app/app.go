@@ -104,7 +104,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Engine:   engine,
 		Rules:    ruleService,
 	}
-	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Views: slack, Log: log})
+	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Views: slack, Log: log})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)

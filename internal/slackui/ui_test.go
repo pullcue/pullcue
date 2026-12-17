@@ -15,6 +15,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -48,6 +49,9 @@ type fixture struct {
 	db     *records.DB
 	signer *linking.Signer
 	views  *fakeViews
+	slack  *fakeSlack
+	github *fakeGitHub
+	dir    *chattest.Fake
 	log    *bytes.Buffer
 }
 
@@ -71,8 +75,21 @@ func newFixture(t *testing.T, st store.Store) fixture {
 		Log:       log,
 		Platform:  "Slack",
 	})
-	views := &fakeViews{}
-	return fixture{ui: New(Deps{Linker: linker, Records: db, Views: views, Log: log}), db: db, signer: signer, views: views, log: &buf}
+	sl := newFakeSlack(t)
+	views := &fakeViews{modals: slackapp.NewClient("xoxb-test-token", sl.srv.URL+"/api/")}
+	gh := newFakeGitHub()
+	dir := &chattest.Fake{}
+	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }})
+	return fixture{
+		ui:     New(Deps{Linker: linker, Records: db, Rules: svc, Views: views, Log: log}),
+		db:     db,
+		signer: signer,
+		views:  views,
+		slack:  sl,
+		github: gh,
+		dir:    dir,
+		log:    &buf,
+	}
 }
 
 func (f fixture) link(t *testing.T, user chat.User, id records.GitHubUserID, login string) {
@@ -141,15 +158,6 @@ func TestHelp(t *testing.T) {
 	for _, text := range []string{"", "   ", "help", "conect", "list-rules", "rules", "connectx", "?"} {
 		got := f.ui.Command(ctx, command(alice, text)).PlainText()
 		if got != helpMessage {
-			t.Errorf("%q gave %q", text, got)
-		}
-	}
-}
-
-func TestNotBuiltYet(t *testing.T) {
-	f := newFixture(t, store.NewMemory())
-	for _, text := range []string{"list", "add", " LIST ", "Add rule", "\tadd\n"} {
-		if got := f.ui.Command(ctx, command(alice, text)).PlainText(); got != "Not built yet." {
 			t.Errorf("%q gave %q", text, got)
 		}
 	}

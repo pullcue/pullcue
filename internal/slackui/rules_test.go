@@ -1,0 +1,908 @@
+package slackui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/slack-go/slack"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// slackCall is one request the fake Slack received: the method and the JSON
+// body slack-go sends for the views methods.
+type slackCall struct {
+	Method  string
+	Trigger string `json:"trigger_id"`
+	ViewID  string `json:"view_id"`
+	View    json.RawMessage
+}
+
+// view decodes the call's view.
+func (c slackCall) view(t *testing.T) slack.ModalViewRequest {
+	t.Helper()
+	var v slack.ModalViewRequest
+	if err := json.Unmarshal(c.View, &v); err != nil {
+		t.Fatalf("%s sent a view that does not decode: %v", c.Method, err)
+	}
+	return v
+}
+
+// fakeSlack stands in for Slack's Web API. Every method answers ok, unless
+// it is told to fail.
+type fakeSlack struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	calls []slackCall
+	fail  map[string]string
+}
+
+func newFakeSlack(t *testing.T) *fakeSlack {
+	f := &fakeSlack{fail: map[string]string{}}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, _ := strings.CutPrefix(r.URL.Path, "/api/")
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+		c := slackCall{Method: method}
+		var req struct {
+			Trigger string          `json:"trigger_id"`
+			ViewID  string          `json:"view_id"`
+			View    json.RawMessage `json:"view"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("%s: the body is not JSON: %v", method, err)
+		}
+		c.Trigger, c.ViewID, c.View = req.Trigger, req.ViewID, req.View
+		if r.Header.Get("Authorization") != "Bearer xoxb-test-token" {
+			t.Errorf("%s was not sent the bot token", method)
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, c)
+		code := f.fail[method]
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if code != "" {
+			_, _ = fmt.Fprintf(w, `{"ok":false,"error":%q}`, code)
+			return
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"view":{"id":"VNEW"}}`)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+// failWith makes method answer with Slack's error code.
+func (f *fakeSlack) failWith(method, code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail[method] = code
+}
+
+// take returns the calls received since the last take.
+func (f *fakeSlack) take() []slackCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.calls
+	f.calls = nil
+	return c
+}
+
+// expect checks that the calls since the last take went to these methods,
+// in this order, and returns them.
+func (f *fakeSlack) expect(t *testing.T, methods ...string) []slackCall {
+	t.Helper()
+	calls := f.take()
+	var got []string
+	for _, c := range calls {
+		got = append(got, c.Method)
+	}
+	if !slices.Equal(got, methods) {
+		t.Fatalf("Slack calls = %v, want %v", got, methods)
+	}
+	return calls
+}
+
+// fakeGitHub answers the rules service from maps keyed by lower-case names.
+type fakeGitHub struct {
+	mu       sync.Mutex
+	installs map[string]int64
+	repos    map[string]githubapp.Repository
+	// perms is by "owner/name login". A pair not in it is not found.
+	perms map[string]string
+	teams map[string]githubapp.Team
+}
+
+func newFakeGitHub() *fakeGitHub {
+	org := githubapp.Account{Login: "acme", Type: "Organization"}
+	return &fakeGitHub{
+		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7},
+		repos: map[string]githubapp.Repository{
+			"acme/api":    {ID: 100, FullName: "acme/api", Owner: org},
+			"acme/web":    {ID: 101, FullName: "acme/web", Owner: org},
+			"acme/secret": {ID: 102, FullName: "acme/secret", Private: true, Owner: org},
+		},
+		perms: map[string]string{
+			"acme/api octocat":    githubapp.PermissionWrite,
+			"acme/web octocat":    githubapp.PermissionRead,
+			"acme/secret octocat": githubapp.PermissionNone,
+		},
+		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+	}
+}
+
+func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, ok := f.installs[strings.ToLower(owner+"/"+name)]
+	return githubapp.Installation{ID: id}, ok, nil
+}
+
+func (f *fakeGitHub) Repository(_ context.Context, _ int64, owner, name string) (githubapp.Repository, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.repos[strings.ToLower(owner+"/"+name)]
+	return r, ok, nil
+}
+
+func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
+	if !ok {
+		return "", &githubapp.Error{Status: http.StatusNotFound}
+	}
+	return p, nil
+}
+
+func (f *fakeGitHub) Team(_ context.Context, _ int64, org, slug string) (githubapp.Team, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, ok := f.teams[strings.ToLower(org+"/"+slug)]
+	return t, ok, nil
+}
+
+var (
+	devChannel = chat.Channel{ID: "C1"}
+	otherChan  = chat.Channel{ID: "C2"}
+)
+
+// sampleRules are three rules as stored, for the list.
+func sampleRules() []records.Rule {
+	return []records.Rule{
+		{
+			Number:       1,
+			Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 101, Name: "acme/web"}},
+			Team:         &records.RuleTeam{ID: 9, Name: "acme/payments"},
+			OnApproval:   records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+			Channel: devChannel,
+			Version: "11",
+		},
+		{
+			Number:        2,
+			Repositories:  []records.RuleRepository{{ID: 100, Name: "acme/api"}},
+			RequireLabels: []string{"frontend", "needs review"},
+			ExcludeLabels: []string{"wip"},
+			OnApproval:    records.ModeMessage, OnMerge: records.ModeNone, OnClose: records.ModeNone,
+			Channel: devChannel,
+			Version: "12",
+		},
+		{
+			Number:       5,
+			Repositories: []records.RuleRepository{{ID: 101, Name: "acme/web"}},
+			Channel:      devChannel,
+			Version:      "15",
+		},
+	}
+}
+
+// golden compares v, as indented JSON, with a file in testdata.
+func golden(t *testing.T, file string, v any) {
+	t.Helper()
+	got, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(got, '\n'), want) {
+		t.Errorf("%s: got\n%s\nwant\n%s", file, got, want)
+	}
+}
+
+func TestListView(t *testing.T) {
+	golden(t, "list.none.json", ListView(RuleList{Channel: devChannel}))
+	golden(t, "list.one.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules()[:1]}))
+	golden(t, "list.many.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules(),
+		Notice: "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
+}
+
+func TestFormView(t *testing.T) {
+	golden(t, "form.new.json", FormView(RuleForm{Edit: rules.Edit{Channel: devChannel}}))
+	golden(t, "form.edit.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST"}))
+	golden(t, "connect.json", ConnectView("/pullcue"))
+}
+
+func TestFormViewFromRule(t *testing.T) {
+	v := FormView(RuleForm{Edit: rules.EditOf(sampleRules()[0]), ListView: "VLIST"})
+	got := map[string]string{}
+	for _, b := range v.Blocks.BlockSet {
+		in, ok := b.(*slack.InputBlock)
+		if !ok {
+			continue
+		}
+		switch e := in.Element.(type) {
+		case *slack.PlainTextInputBlockElement:
+			got[in.BlockID] = e.InitialValue
+		case *slack.SelectBlockElement:
+			got[in.BlockID] = e.InitialOption.Value
+		}
+	}
+	want := map[string]string{
+		"repositories": "acme/api, acme/web", "team": "acme/payments", "require_labels": "", "exclude_labels": "",
+		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("inputs = %v, want %v", got, want)
+	}
+	// What the form shows, submitted unchanged, is the rule again.
+	e := ReadForm(got)
+	if w := rules.EditOf(sampleRules()[0]); e.Repositories != w.Repositories || e.Team != w.Team ||
+		e.OnApproval != w.OnApproval || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
+		t.Errorf("read back as %+v", e)
+	}
+	if v.Title.Text != "Edit rule 1" {
+		t.Errorf("title %q", v.Title.Text)
+	}
+}
+
+func TestListViewMoreThanFit(t *testing.T) {
+	var many []records.Rule
+	for i := 1; i <= 60; i++ {
+		many = append(many, records.Rule{Number: i, Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})
+	}
+	v := ListView(RuleList{Channel: devChannel, Rules: many, Notice: "A notice."})
+	edits := 0
+	for _, b := range v.Blocks.BlockSet {
+		if a, ok := b.(*slack.ActionBlock); ok && a.BlockID != "add" {
+			edits++
+		}
+	}
+	if edits != maxListed {
+		t.Errorf("%d rules listed, want %d", edits, maxListed)
+	}
+	var more string
+	for _, b := range v.Blocks.BlockSet {
+		if c, ok := b.(*slack.ContextBlock); ok && c.BlockID == "more" {
+			more = c.ContextElements.Elements[0].(*slack.TextBlockObject).Text
+		}
+	}
+	if want := "This channel has 60 rules, and the list shows the first 45. Delete a rule to see more."; more != want {
+		t.Errorf("more = %q, want %q", more, want)
+	}
+	if v := ListView(RuleList{Channel: devChannel, Rules: many[:maxListed]}); strings.Contains(mustJSON(t, v), "list shows the first") {
+		t.Error("a list that fits says it does not")
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestRuleViewLimits checks the views against Slack's documented limits for
+// a modal and its blocks, with far more and longer values than a real rule
+// has.
+func TestRuleViewLimits(t *testing.T) {
+	long := func(prefix string, n int) string { return prefix + strings.Repeat("x", n-len(prefix)) }
+	// A form takes at most 3,000 characters in a text input, so a rule saved
+	// from one names at most about 20 repositories with names this long.
+	var repos []records.RuleRepository
+	var names []string
+	for i := range 20 {
+		n := long(fmt.Sprintf("org%d/", i), 140)
+		repos = append(repos, records.RuleRepository{ID: records.RepositoryID(i + 1), Name: n})
+		names = append(names, n)
+	}
+	var labels []string
+	for i := range 50 {
+		labels = append(labels, long(fmt.Sprintf("l%d", i), 50))
+	}
+	var many []records.Rule
+	for i := 1; i <= 500; i++ {
+		many = append(many, records.Rule{
+			Number: 1_000_000 + i, Repositories: repos, Team: &records.RuleTeam{ID: 1, Name: long("org/", 140)},
+			RequireLabels: labels, ExcludeLabels: labels, OnApproval: records.ModeThreadChannel,
+			OnMerge: records.ModeThreadChannel, OnClose: records.ModeThreadChannel, Channel: devChannel,
+			Version: records.Version(strings.Repeat("9", 20)),
+		})
+	}
+	edit := rules.EditOf(many[0])
+	edit.Repositories = strings.Join(names, ", ")
+	views := map[string]slack.ModalViewRequest{
+		"list":       ListView(RuleList{Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
+		"empty list": ListView(RuleList{Channel: devChannel}),
+		"new form":   FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
+		"edit form":  FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
+		"connect":    ConnectView("/pullcue"),
+	}
+	for name, v := range views {
+		t.Run(name, func(t *testing.T) {
+			check := func(what string, s string, max int) {
+				t.Helper()
+				if s == "" || len([]rune(s)) > max {
+					t.Errorf("%s is %d characters, Slack allows 1 to %d", what, len([]rune(s)), max)
+				}
+			}
+			check("title", v.Title.Text, 24)
+			check("close", v.Close.Text, 24)
+			if v.Submit != nil {
+				check("submit", v.Submit.Text, 24)
+			}
+			if len(v.PrivateMetadata) > 3000 {
+				t.Errorf("private metadata is %d characters, Slack allows 3000", len(v.PrivateMetadata))
+			}
+			if n := len(v.Blocks.BlockSet); n > 100 {
+				t.Errorf("%d blocks, Slack allows 100", n)
+			}
+			ids := map[string]bool{}
+			for _, b := range v.Blocks.BlockSet {
+				if id := b.ID(); id != "" {
+					if ids[id] {
+						t.Errorf("block ID %q is used twice", id)
+					}
+					ids[id] = true
+					check("block ID", id, 255)
+				}
+				switch b := b.(type) {
+				case *slack.SectionBlock:
+					check("section", b.Text.Text, 3000)
+				case *slack.ContextBlock:
+					for _, e := range b.ContextElements.Elements {
+						check("context", e.(*slack.TextBlockObject).Text, 3000)
+					}
+				case *slack.ActionBlock:
+					if n := len(b.Elements.ElementSet); n > 25 {
+						t.Errorf("%d elements in an actions block, Slack allows 25", n)
+					}
+					for _, e := range b.Elements.ElementSet {
+						btn := e.(*slack.ButtonBlockElement)
+						check("button", btn.Text.Text, 75)
+						check("action ID", btn.ActionID, 255)
+						if btn.Value != "" {
+							check("button value", btn.Value, 2000)
+						}
+						if btn.Confirm != nil {
+							check("confirm title", btn.Confirm.Title.Text, 100)
+							check("confirm text", btn.Confirm.Text.Text, 300)
+							check("confirm button", btn.Confirm.Confirm.Text, 30)
+							check("deny button", btn.Confirm.Deny.Text, 30)
+						}
+					}
+				case *slack.InputBlock:
+					check("label", b.Label.Text, 2000)
+					if b.Hint != nil {
+						check("hint", b.Hint.Text, 2000)
+					}
+					switch e := b.Element.(type) {
+					case *slack.PlainTextInputBlockElement:
+						check("placeholder", e.Placeholder.Text, 150)
+						if len([]rune(e.InitialValue)) > 3000 {
+							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
+						}
+					case *slack.SelectBlockElement:
+						check("placeholder", e.Placeholder.Text, 150)
+						if len(e.Options) > 100 {
+							t.Errorf("%d options, Slack allows 100", len(e.Options))
+						}
+						for _, o := range e.Options {
+							check("option", o.Text.Text, 75)
+							check("option value", o.Value, 150)
+						}
+					default:
+						t.Errorf("unexpected input %T", e)
+					}
+				case *slack.DividerBlock:
+				default:
+					t.Errorf("unexpected block %T", b)
+				}
+			}
+		})
+	}
+}
+
+func TestReadForm(t *testing.T) {
+	tests := []struct {
+		name   string
+		values map[string]string
+		want   rules.Edit
+	}{
+		{"full", map[string]string{
+			"repositories": "acme/api, acme/web", "team": "acme/payments",
+			"require_labels": "frontend", "exclude_labels": "wip, draft",
+			"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
+		}, rules.Edit{
+			Repositories: "acme/api, acme/web", Team: "acme/payments", RequireLabels: "frontend", ExcludeLabels: "wip, draft",
+			OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+		}},
+		{"minimal", map[string]string{
+			"repositories": "acme/api", "team": "", "require_labels": "", "exclude_labels": "",
+			"notify_on_approval": "none", "notify_on_merge": "none", "notify_on_close": "none",
+		}, rules.Edit{Repositories: "acme/api", OnApproval: records.ModeNone, OnMerge: records.ModeNone, OnClose: records.ModeNone}},
+		{"untidy", map[string]string{
+			"repositories": "  acme/api ,acme/web,  ", "team": " acme/payments\t",
+			"require_labels": " , frontend,,", "notify_on_merge": " message ", "unknown": "x",
+		}, rules.Edit{
+			Repositories: "acme/api ,acme/web,", Team: "acme/payments", RequireLabels: ", frontend,,",
+			OnMerge: records.ModeMessage,
+		}},
+		{"nothing", nil, rules.Edit{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ReadForm(tt.values); got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMetadata(t *testing.T) {
+	for _, m := range []metadata{
+		{Channel: "C1"},
+		{Channel: "C1", List: "V1"},
+		{Channel: "C1", List: "V1", Rule: 12, Version: "345"},
+		{Channel: "C1", Rule: 3, Version: "7"},
+	} {
+		got, err := readMetadata(m.encode())
+		if err != nil || got != m {
+			t.Errorf("%+v came back as %+v, %v", m, got, err)
+		}
+	}
+	for _, bad := range []string{"", "{}", "not json", `{"list":"V1"}`, `{"channel":3}`} {
+		if _, err := readMetadata(bad); err == nil {
+			t.Errorf("%q was read", bad)
+		}
+	}
+	// The views carry it.
+	if got, _ := readMetadata(ListView(RuleList{Channel: devChannel}).PrivateMetadata); got != (metadata{Channel: "C1"}) {
+		t.Errorf("list metadata %+v", got)
+	}
+	e := rules.EditOf(sampleRules()[1])
+	if got, _ := readMetadata(FormView(RuleForm{Edit: e, ListView: "VLIST"}).PrivateMetadata); got != (metadata{Channel: "C1", List: "VLIST", Rule: 2, Version: "12"}) {
+		t.Errorf("form metadata %+v", got)
+	}
+}
+
+// listed returns the rule numbers a list view shows, and its notice.
+func listed(t *testing.T, v slack.ModalViewRequest) (numbers []string, notice string) {
+	t.Helper()
+	if v.CallbackID != callbackList {
+		t.Fatalf("view %q, want the list", v.CallbackID)
+	}
+	for _, b := range v.Blocks.BlockSet {
+		switch b := b.(type) {
+		case *slack.ActionBlock:
+			if n, ok := strings.CutPrefix(b.BlockID, "rule_"); ok {
+				numbers = append(numbers, n)
+			}
+		case *slack.SectionBlock:
+			if b.BlockID == "notice" {
+				notice = b.Text.Text
+			}
+		}
+	}
+	return numbers, notice
+}
+
+// seed saves rules straight to the store and returns them as stored.
+func (f fixture) seed(t *testing.T, rs ...records.Rule) []records.Rule {
+	t.Helper()
+	var out []records.Rule
+	for _, r := range rs {
+		r.Version = ""
+		saved, err := f.db.AddRule(ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, saved)
+	}
+	return out
+}
+
+func (f fixture) ruleNumbers(t *testing.T) []int {
+	t.Helper()
+	all, err := f.db.Rules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []int
+	for _, r := range all {
+		out = append(out, r.Number)
+	}
+	return out
+}
+
+func inChannel(user chat.User, text string, direct bool) slackapp.Command {
+	return slackapp.Command{User: user, Channel: devChannel, Direct: direct, Name: "/pullcue", Text: text, Trigger: "T-CMD"}
+}
+
+func listAction(user chat.User, actionID, value string) slackapp.Action {
+	return slackapp.Action{User: user, ViewID: "VLIST", PrivateMetadata: metadata{Channel: "C1"}.encode(),
+		ActionID: actionID, Value: value, Trigger: "T-ACT"}
+}
+
+func TestListCommand(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.seed(t, sampleRules()[0], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan}, sampleRules()[1])
+
+	// Unlinked users can list.
+	if msg := f.ui.Command(ctx, inChannel(bob, "list", false)); len(msg.Lines) != 0 {
+		t.Errorf("replied %q, want nothing", msg.PlainText())
+	}
+	c := f.slack.expect(t, "views.open")[0]
+	if c.Trigger != "T-CMD" {
+		t.Errorf("trigger %q", c.Trigger)
+	}
+	if got, _ := listed(t, c.view(t)); !slices.Equal(got, []string{"1", "3"}) {
+		t.Errorf("listed %v, want rules 1 and 3, not rule 2 of another channel", got)
+	}
+
+	f.slack.failWith("views.open", "expired_trigger_id")
+	if got := f.ui.Command(ctx, inChannel(bob, "list", false)).PlainText(); got != "Something went wrong. Try again in a minute." {
+		t.Errorf("a failed open replied %q", got)
+	}
+	f.slack.expect(t, "views.open")
+	if !strings.Contains(f.log.String(), "expired_trigger_id") {
+		t.Errorf("the failure was not logged: %s", f.log)
+	}
+}
+
+func TestRuleCommandsInDirectMessage(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	for text, want := range map[string]string{
+		"list": "Run /pullcue list in a channel to see the rules that post there.",
+		"add":  "Run /pullcue add in the channel the rule should post to.",
+	} {
+		if got := f.ui.Command(ctx, inChannel(alice, text, true)).PlainText(); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
+	f.slack.expect(t)
+}
+
+func TestAddCommand(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	want := "To add a rule, link your GitHub account first: run /pullcue connect. " +
+		"Pull Cue needs it to check that you can read the rule's repositories."
+	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != want {
+		t.Errorf("unlinked: %q, want %q", got, want)
+	}
+	f.slack.expect(t)
+
+	f.link(t, alice, 101, "octocat")
+	if msg := f.ui.Command(ctx, inChannel(alice, " ADD ", false)); len(msg.Lines) != 0 {
+		t.Errorf("replied %q, want nothing", msg.PlainText())
+	}
+	c := f.slack.expect(t, "views.open")[0]
+	v := c.view(t)
+	if c.Trigger != "T-CMD" || v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
+		t.Errorf("opened %q %q with trigger %q", v.CallbackID, v.Title.Text, c.Trigger)
+	}
+	if m, _ := readMetadata(v.PrivateMetadata); m != (metadata{Channel: "C1"}) {
+		t.Errorf("metadata %+v", m)
+	}
+}
+
+func TestRuleCommandStoreFailure(t *testing.T) {
+	f := newFixture(t, failingStore{store.NewMemory()})
+	for _, text := range []string{"list", "add"} {
+		if got := f.ui.Command(ctx, inChannel(alice, text, false)).PlainText(); got != "Something went wrong. Try again in a minute." {
+			t.Errorf("%s: %q", text, got)
+		}
+	}
+	f.slack.expect(t)
+}
+
+func TestAddAndEditButtons(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	stored := f.seed(t, sampleRules()[1], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan})
+
+	t.Run("unlinked", func(t *testing.T) {
+		for _, a := range []slackapp.Action{listAction(bob, actionAdd, ""), listAction(bob, actionEdit, "1")} {
+			f.ui.Action(ctx, a)
+			c := f.slack.expect(t, "views.push")[0]
+			if v := c.view(t); c.Trigger != "T-ACT" || v.CallbackID != callbackConnect {
+				t.Errorf("%s pushed %q with %q, want the view that says to link", a.ActionID, v.CallbackID, c.Trigger)
+			} else if !strings.Contains(mustJSON(t, v), "Run /pullcue connect, then open the list again.") {
+				t.Errorf("the view does not name the command: %s", c.View)
+			}
+		}
+	})
+
+	f.link(t, alice, 101, "octocat")
+	t.Run("add", func(t *testing.T) {
+		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+		c := f.slack.expect(t, "views.push")[0]
+		v := c.view(t)
+		if c.Trigger != "T-ACT" || v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
+			t.Errorf("pushed %q %q", v.CallbackID, v.Title.Text)
+		}
+		if m, _ := readMetadata(v.PrivateMetadata); m != (metadata{Channel: "C1", List: "VLIST"}) {
+			t.Errorf("metadata %+v", m)
+		}
+	})
+	t.Run("edit", func(t *testing.T) {
+		f.ui.Action(ctx, listAction(alice, actionEdit, "1"))
+		v := f.slack.expect(t, "views.push")[0].view(t)
+		if v.Title.Text != "Edit rule 1" {
+			t.Errorf("title %q", v.Title.Text)
+		}
+		want := metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: stored[0].Version}
+		if m, _ := readMetadata(v.PrivateMetadata); m != want {
+			t.Errorf("metadata %+v, want %+v", m, want)
+		}
+		if !strings.Contains(mustJSON(t, v), `"initial_value":"frontend, needs review"`) {
+			t.Error("the form is not filled from the rule")
+		}
+	})
+	t.Run("edit a rule that is gone", func(t *testing.T) {
+		// Rule 2 posts to another channel, and rule 9 does not exist.
+		for _, n := range []string{"2", "9"} {
+			f.ui.Action(ctx, listAction(alice, actionEdit, n))
+			c := f.slack.expect(t, "views.update")[0]
+			got, notice := listed(t, c.view(t))
+			if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) || notice != "Rule "+n+" has been deleted." {
+				t.Errorf("updated %q to list %v with %q", c.ViewID, got, notice)
+			}
+		}
+	})
+	t.Run("a bad button", func(t *testing.T) {
+		f.ui.Action(ctx, listAction(alice, actionEdit, "one"))
+		a := listAction(alice, actionAdd, "")
+		a.PrivateMetadata = "{}"
+		f.ui.Action(ctx, a)
+		f.slack.expect(t)
+	})
+	t.Run("push fails", func(t *testing.T) {
+		f.slack.failWith("views.push", "expired_trigger_id")
+		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+		f.slack.expect(t, "views.push")
+		if !strings.Contains(f.log.String(), "expired_trigger_id") {
+			t.Errorf("not logged: %s", f.log)
+		}
+	})
+}
+
+func TestDeleteButton(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.seed(t,
+		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel},
+		records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel},
+		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan},
+	)
+
+	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	c := f.slack.expect(t, "views.update")[0]
+	got, notice := listed(t, c.view(t))
+	want := "Link your GitHub account first: run /pullcue connect, then try again. " +
+		"Pull Cue needs it to check that you can read the rule's repositories."
+	if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1", "2"}) || notice != want {
+		t.Errorf("unlinked: list %v with %q", got, notice)
+	}
+
+	f.link(t, alice, 101, "octocat")
+	f.ui.Action(ctx, listAction(alice, actionDelete, "2"))
+	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+	if !slices.Equal(got, []string{"1", "2"}) || !strings.HasPrefix(notice, "You cannot delete this rule") {
+		t.Errorf("refused: list %v with %q", got, notice)
+	}
+
+	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+	if !slices.Equal(got, []string{"2"}) || notice != "" {
+		t.Errorf("deleted: list %v with %q", got, notice)
+	}
+
+	// Rule 3 posts to another channel: a stale list naming 3 deletes nothing.
+	// A rule already deleted redraws the list.
+	for _, n := range []string{"3", "1"} {
+		f.ui.Action(ctx, listAction(alice, actionDelete, n))
+		got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+		if !slices.Equal(got, []string{"2"}) || notice != "" {
+			t.Errorf("delete %s: list %v with %q", n, got, notice)
+		}
+	}
+	if got := f.ruleNumbers(t); !slices.Equal(got, []int{2, 3}) {
+		t.Errorf("rules left %v, want 2 and 3", got)
+	}
+}
+
+// formSubmission is a submitted form with the given metadata.
+func formSubmission(user chat.User, m metadata, values map[string]string) slackapp.Submission {
+	return slackapp.Submission{User: user, ViewID: "VFORM", CallbackID: callbackForm,
+		PrivateMetadata: m.encode(), Values: values, Trigger: "T-SUB"}
+}
+
+func goodValues() map[string]string {
+	return map[string]string{
+		"repositories": "acme/api", "team": "acme/payments", "require_labels": "frontend", "exclude_labels": "",
+		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "none",
+	}
+}
+
+func TestSubmitFromList(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
+	// The list was redrawn before the answer, which closes the form.
+	c := f.slack.expect(t, "views.update")[0]
+	if r.Errors != nil || r.View != nil {
+		t.Errorf("answered %+v, want nothing", r)
+	}
+	if got, _ := listed(t, c.view(t)); c.ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) {
+		t.Errorf("updated %q to list %v", c.ViewID, got)
+	}
+	saved, found, _ := f.db.Rule(ctx, 1)
+	if !found || saved.Channel != devChannel || saved.Team == nil || saved.OnMerge != records.ModeThreadChannel ||
+		!slices.Equal(saved.RequireLabels, []string{"frontend"}) {
+		t.Errorf("saved %+v", saved)
+	}
+
+	// Edit it from the list.
+	v := goodValues()
+	v["notify_on_close"] = "emoji"
+	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
+	f.slack.expect(t, "views.update")
+	if r.Errors != nil || r.View != nil {
+		t.Errorf("answered %+v, want nothing", r)
+	}
+	changed, _, _ := f.db.Rule(ctx, 1)
+	if changed.OnClose != records.ModeEmoji || changed.Version == saved.Version {
+		t.Errorf("changed to %+v", changed)
+	}
+
+	// The same form again holds the old version.
+	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
+	f.slack.expect(t)
+	want := "This rule was changed or deleted since you opened it. Open the list again to see it as it is now."
+	if r.Errors["repositories"] != want || len(r.Errors) != 1 {
+		t.Errorf("stale: %v", r.Errors)
+	}
+
+	// A failed redraw still closes the form: the rule is saved.
+	f.slack.failWith("views.update", "not_found")
+	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
+	f.slack.expect(t, "views.update")
+	if r.Errors != nil || r.View != nil {
+		t.Errorf("answered %+v, want nothing", r)
+	}
+	if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("rules %v", got)
+	}
+}
+
+func TestSubmitFromCommand(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.seed(t, sampleRules()[2])
+	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+	f.slack.expect(t)
+	if r.Errors != nil || r.View == nil {
+		t.Fatalf("answered %+v, want the list", r)
+	}
+	if got, _ := listed(t, *r.View); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("listed %v", got)
+	}
+	if m, _ := readMetadata(r.View.PrivateMetadata); m != (metadata{Channel: "C1"}) {
+		t.Errorf("the list's metadata %+v", m)
+	}
+}
+
+func TestSubmitRefused(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	bad := map[string]string{
+		"repositories": "acme/api, acme/secret", "team": "acme/nobody",
+		"require_labels": "wip", "exclude_labels": "WIP",
+		"notify_on_approval": "shout", "notify_on_merge": "none", "notify_on_close": "none",
+	}
+	m := metadata{Channel: "C1", List: "VLIST"}
+
+	r := f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	want := map[string]string{"repositories": "Link your GitHub account first: run /pullcue connect, then try again. " +
+		"Pull Cue needs it to check that you can read the rule's repositories."}
+	if !maps.Equal(r.Errors, want) {
+		t.Errorf("unlinked: %v", r.Errors)
+	}
+
+	f.link(t, alice, 101, "octocat")
+	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	for _, field := range []string{"repositories", "exclude_labels", "notify_on_approval"} {
+		if r.Errors[field] == "" {
+			t.Errorf("no message on %s: %v", field, r.Errors)
+		}
+	}
+	if !strings.Contains(r.Errors["repositories"], "acme/secret") {
+		t.Errorf("repositories: %q", r.Errors["repositories"])
+	}
+
+	// A refusal about the rule as a whole goes beside the repositories, first.
+	f.dir.NoPost = map[chat.Channel]bool{devChannel: true}
+	bad["repositories"] = "acme api"
+	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	if got := r.Errors["repositories"]; !strings.HasPrefix(got, "Pull Cue cannot post in this channel.") ||
+		!strings.Contains(got, `"acme api" is not.`) {
+		t.Errorf("repositories: %q", got)
+	}
+
+	f.slack.expect(t)
+	if got := f.ruleNumbers(t); len(got) != 0 {
+		t.Errorf("rules saved: %v", got)
+	}
+}
+
+func TestSubmitOtherForms(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	r := f.ui.Submission(ctx, slackapp.Submission{User: alice, CallbackID: "something_else", Values: goodValues()})
+	if r.Errors != nil || r.View != nil {
+		t.Errorf("answered %+v", r)
+	}
+	s := formSubmission(alice, metadata{}, goodValues())
+	s.PrivateMetadata = "garbage"
+	if r := f.ui.Submission(ctx, s); r.Errors["repositories"] != "Something went wrong. Close the form and open it again." {
+		t.Errorf("bad metadata: %v", r.Errors)
+	}
+	f.slack.expect(t)
+	if got := f.ruleNumbers(t); len(got) != 0 {
+		t.Errorf("rules saved: %v", got)
+	}
+}
+
+func TestRuleFlowsLogNoValues(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	m := metadata{Channel: "C1", List: "VSECRETLIST"}
+	v := goodValues()
+	v["require_labels"] = "secret-label"
+	f.ui.Command(ctx, inChannel(alice, "list", false))
+	f.ui.Command(ctx, inChannel(alice, "add", false))
+	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+	f.ui.Submission(ctx, formSubmission(alice, m, v))
+	v["notify_on_approval"] = "secret-mode"
+	f.ui.Submission(ctx, formSubmission(alice, m, v))
+	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	s := f.log.String()
+	for _, secret := range []string{"T-CMD", "T-ACT", "T-SUB", "VSECRETLIST", "secret-label", "secret-mode", `"channel"`} {
+		if strings.Contains(s, secret) {
+			t.Errorf("the log holds %q: %s", secret, s)
+		}
+	}
+	if !strings.Contains(s, "rule saved") || !strings.Contains(s, "rule refused") || !strings.Contains(s, "rule deleted") {
+		t.Errorf("the log lacks a save, a refusal or a delete: %s", s)
+	}
+}

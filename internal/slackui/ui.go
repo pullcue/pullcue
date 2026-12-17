@@ -1,6 +1,6 @@
-// Package slackui is Slack's own screens: the /pullcue command, the App Home
-// tab, and later the rule forms. It turns what arrives on the socket into
-// calls to the services, and their answers into what Slack shows.
+// Package slackui is Slack's own screens: the /pullcue command, the rule
+// list and form, and the App Home tab. It turns what arrives on the socket
+// into calls to the services, and their answers into what Slack shows.
 package slackui
 
 import (
@@ -12,6 +12,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -19,6 +20,7 @@ import (
 type UI struct {
 	linker *linking.Linker
 	db     *records.DB
+	rules  *rules.Service
 	views  Views
 	log    *slog.Logger
 	// command is the slash command, as the replies name it.
@@ -29,13 +31,14 @@ type UI struct {
 type Deps struct {
 	Linker  *linking.Linker
 	Records *records.DB
+	Rules   *rules.Service
 	Views   Views
 	Log     *slog.Logger
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, views: d.Views, log: d.Log, command: slackapp.CurrentSpec().Command}
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, views: d.Views, log: d.Log, command: slackapp.CurrentSpec().Command}
 }
 
 var _ slackapp.Handler = (*UI)(nil)
@@ -52,8 +55,10 @@ func (u *UI) Command(ctx context.Context, c slackapp.Command) chat.Message {
 		return u.connect(ctx, c.User)
 	case "disconnect":
 		return u.disconnect(ctx, c.User)
-	case "list", "add":
-		return text("Not built yet.")
+	case "list":
+		return u.listRules(ctx, c)
+	case "add":
+		return u.addRule(ctx, c)
 	}
 	return u.help()
 }
@@ -119,9 +124,12 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 		". Run " + u.command + " connect to link again.")
 }
 
-// Submission closes the form. There are no forms yet.
-func (u *UI) Submission(context.Context, slackapp.Submission) slackapp.SubmissionReply {
-	return slackapp.SubmissionReply{}
+// Submission handles a submitted rule form. Any other form is closed.
+func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
+	if s.CallbackID != callbackForm {
+		return slackapp.SubmissionReply{}
+	}
+	return u.submitRule(ctx, s)
 }
 
 // UserChanged removes the links and subscriptions of a user whose account
