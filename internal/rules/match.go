@@ -24,19 +24,10 @@ func Match(rule records.Rule, pr records.PullRequest) bool {
 	if rule.Team != nil && !slices.Contains(pr.Teams, rule.Team.ID) {
 		return false
 	}
-	for _, l := range rule.RequireLabels {
-		if !hasLabel(pr.Labels, l) {
-			return false
-		}
-	}
-	for _, l := range rule.ExcludeLabels {
-		if hasLabel(pr.Labels, l) {
-			return false
-		}
-	}
-	return true
+	return pr.LabelsMatch(rule.RequireLabels, rule.ExcludeLabels)
 }
 
+// hasLabel reports whether labels holds l, without regard to case.
 func hasLabel(labels []string, l string) bool {
 	return slices.ContainsFunc(labels, func(x string) bool { return strings.EqualFold(x, l) })
 }

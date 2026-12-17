@@ -1,6 +1,6 @@
 # Pull Cue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
+Status: built, 2026-12-17, apart from what is marked as not built yet: the `access` package, `subscriptions.Service` and what uses it, buttons in `chat.Message`, the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What Pull Cue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -11,7 +11,7 @@ Package, type and method names here are not final.
 - One binary, built from `cmd/pullcue`. Everything else is under `internal/`.
 - Two packages talk to the outside world, one for GitHub and one for Slack. They know nothing about the store or the features.
 - The features send through a neutral package, `chat`, and never through the Slack package. Another chat platform can then be added without changing them. See [The chat platform](#the-chat-platform).
-- Everything a user sees in Slack besides a notification is in one package: the command, the rule forms and the App Home tab.
+- Everything a user sees in Slack besides a notification is in one package: the command, the rule forms, the App Home tab, the subscription form and the offer's buttons.
 - One package owns every stored record and every key.
 - Each feature is a package with one main object. The object carries its dependencies and has a method for each thing that can happen.
 - Decisions are pure functions. Reading the store and calling GitHub or Slack happens around them.
@@ -30,9 +30,11 @@ internal/
   slackapp/      Slack: Web API calls, Socket Mode, install model, manifest. Implements chat
   notify/        pull request changes, personal and channel notifications
   rules/         channel rule operations and matching
+  subscriptions/ a user's subscriptions to repositories: what each asks for, and the operations on them
+  access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts. Not built yet
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
-  slackui/       Slack's screens: the /pullcue command, the rule forms and the App Home tab
+  slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
   setup/         the setup wizard. Not built yet
   status/        the status page and the health check. Only the health check is built
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. Not built yet
@@ -52,9 +54,11 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
-| `rules`, `linking` | `records`, `chat` |
-| `notify` | `records`, `rules`, `chat` |
-| `slackui` | `slackapp`, `records`, `rules`, `linking`, `chat` |
+| `access` (not built yet) | `records`, `chat` |
+| `rules`, `subscriptions` | `records`, `chat`, `access` (not built yet) |
+| `linking` | `records`, `chat` |
+| `notify` | `records`, `rules`, `subscriptions`, `chat` |
+| `slackui` | `slackapp`, `records`, `rules`, `subscriptions`, `linking`, `chat` |
 | `setup` (not built yet) | `githubapp`, `slackapp` |
 | `app` | Everything |
 
@@ -68,7 +72,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 - **Only five packages know the chat platform is Slack.** They are `slackapp`, `slackui`, and the three that configure and wire it: `config`, `setup` and `app`. Every other package sees `chat`.
 - **One package builds keys.** Only `records` knows a key's layout, the order in which a record and its pointer are written, and how a claim is made.
 - **Decisions are pure.** Working out what changed on a PR, whether a rule matches and what a message says are functions from values to values. They are tested without GitHub, Slack or a store.
-- **Operations are services, surfaces are thin.** `slackui` turns a command, a button or a submitted form into a call to `rules` or `linking`. Anything else that edits rules later, such as a chatbot or another platform's screens, calls the same methods.
+- **Operations are services, surfaces are thin.** `slackui` turns a command, a button or a submitted form into a call to `rules`, `subscriptions` or `linking`. Anything else that edits rules or subscriptions later, such as a chatbot or another platform's screens, calls the same methods.
 - **Each app's needs are declared once.** The permissions, events and scopes are one value per app. The manifest, the enterprise registration link and startup validation all read it.
 - **Objects hold configuration and dependencies, not shared state.** Anything two replicas must agree on is in the store. See [implementation.md](implementation.md#running-more-than-one-copy).
 - **A package receives only what it needs.** `app` hands each object its own values from the configuration. Nothing but `app` and `config` sees the whole structure.
@@ -83,7 +87,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
 | Store backends | A bbolt file, or a map. Firestore is not built yet | Implement `Store`. `store.Open` picks one from the store URL, and refuses a Firestore URL. The map is for tests |
 | `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire, by the prefixes `records` gives, and deletes those past their time. Skips a backend that says it expires records itself |
-| `records.DB` | A `Store` | Typed reads and writes for every record: links and their pointers, subscriptions, rules, pull requests with their head and merge pointers, channel posts, sent notifications, the catch-up time. Claims and releases. Deleting everything under an installation or a repository |
+| `records.DB` | A `Store` | Typed reads and writes for every record: links and their pointers, subscriptions by user and repository, rules, pull requests with their head and merge pointers, channel posts, sent notifications, the catch-up time. Claims and releases. Deleting everything under an installation or a repository |
 | `records.PRRef`, ID types | An installation, repository and PR number | Name what a `records.DB` method reads or writes, and `records` builds the key or prefix from them. Each kind of ID is its own type, so a repository ID cannot be passed where a team ID is wanted. A chat user is a `chat.User`, and `records` builds its keys from that |
 
 The backends are files in the `store` package, not packages of their own, so that `Open` can construct them. One test function exercises a `Store`, and each backend's test calls it.
@@ -99,7 +103,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `chat.User` | A tenant and a user ID | Names a person on the chat platform. Both values are the platform's own, and the rest of Pull Cue only stores and compares them |
 | `chat.Channel` | An ID | Names a channel, in the same way |
 | `chat.MessageRef` | Whatever the platform needs to find a message again | Returned when a message is sent. Pull Cue stores it and hands it back to reply to, edit or react to that message |
-| `chat.Message` | Lines made of text, bold text, links, and mentions of users and channels, and optionally a card: a title, subtitle, body and icon that present one item | A message with no platform's markup in it. The platform renders it, a card as a card where it has them and as lines where it does not |
+| `chat.Message` | Lines made of text, bold text, links, and mentions of users and channels, and optionally a card: a title, subtitle, body and icon that present one item. Optionally buttons, each with an ID, a label, a value and whether it is the primary one (not built yet) | A message with no platform's markup in it. The platform renders it, a card as a card where it has them and as lines where it does not. A message edited with no buttons loses them |
 | `chat.Sender` | Nothing. It is an interface | Sends a DM, posts in a channel, replies to a message, edits a message and adds a reaction. An error says whether trying again could help |
 | `chat.Directory` | Nothing. It is an interface | Gives a user's display name. Says whether the bot can post in a channel, that is whether it is a member, or that it cannot tell |
 
@@ -123,20 +127,23 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event Pull Cue subscribes to |
 | `slackapp.Spec` | The scopes, events, slash command and interactivity setting | Renders the manifest for a workspace or an org-level install |
 | `slackapp.Client` | The bot token and the install model read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Asks `conversations.info` whether the bot is a member of a channel, and names the missing scopes when Slack refuses for want of them. Also the calls only Slack has: opening, pushing and updating a modal view, and publishing the App Home tab. Listing an org-level install's workspaces is not built yet. A command's reply goes back in its acknowledgement, through `Socket` |
-| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns |
+| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press, with the `chat.MessageRef` of the message the button is in, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns |
 | Slack event types | The user as a `chat.User`, with the tenant already worked out. The channel, the trigger, and the view with its metadata and values | The tenant rule is applied here once, so nothing else handles an enterprise ID or a team ID. Only `slackui` sees these types |
 
 ### Features
 
 | Object | Carries | Does |
 |---|---|---|
-| `notify.Engine` | `records.DB`, GitHub, a `chat.Sender`, a clock and the reactions. The time windows are constants | One method per kind of GitHub event: a PR changed, a check failed, a workflow run failed, an installation or repository was removed. Each reads what it needs, decides, sends, saves the record last and returns an error if anything failed |
+| `notify.Engine` | `records.DB`, GitHub, a `chat.Sender`, a clock and the reactions. The time windows are constants | One method per kind of GitHub event: a PR changed, a check failed, a workflow run failed, an installation or repository was removed. Each reads what it needs, decides, sends, saves the record last and returns an error if anything failed. For a personal notification it reads the author's subscription to the PR's repository. A PR changed sends the subscription offer when one is due |
 | `notify.Diff` | Nothing. It is a function | Takes the stored PR record, if there is one, the state just read from GitHub, and the team a webhook named. Returns the new record and a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, new head, approved, approval lost, merged, closed, reopened. `notify.ReviewsComplete` holds the definition of approved |
 | `notify.Notification` | A destination (a user, a channel, or a message to reply to), a key and a message | What the personal and channel code both produce from a list of changes. A rule's mode decides which destination it gets. One send function then claims the key, calls the `Sender`, stores the `chat.MessageRef` it returns and releases the key on failure |
-| Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up |
-| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether Pull Cue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
+| Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up. The subscription offer and the messages that replace it once it is answered are built in `subscriptions` (not built yet) |
+| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository, a check that is to move to `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether Pull Cue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
 | `rules.Edit` | The fields of a rule as the user wrote them, with names and not IDs. The channel. For a change, the version of the rule that was read | The input to add and change |
-| `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record |
+| `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record. Its label test is `records.PullRequest.LabelsMatch`, which subscriptions use too |
+| `subscriptions.Service` (not built yet) | `records.DB`, `access`, a `chat.Sender` | List, subscribe, change, decline, unsubscribe and answer an offer, each taking the `chat.User` who asked. Checks the repository through `access`, and refuses a 51st subscription. The limit is a constant |
+| `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks` | Nothing. They are functions | Say whether a subscription asks for an event about a PR (its state, the event and the labels), whether a check's or a workflow's name matches an entry of an ignore list, and which of a PR's checks a checks failed DM is about. `subscriptions.Defaults` gives a new subscription's settings |
+| `access.Checker` (not built yet) | GitHub | Says whether an installation covers a repository and one of a user's linked GitHub accounts can read it. `rules.Service` and `subscriptions.Service` both call it |
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
 | `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
 | `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
@@ -145,9 +152,9 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 
 | Object | Carries | Does |
 |---|---|---|
-| `slackui.UI` | `linking.Linker`, `rules.Service`, `records.DB`, and `slackapp.Client` through a small interface for views | The handler for `slackapp.Socket`. Routes a command by its first word. Opens the rule list and the rule form, and handles their buttons and submissions by calling `rules.Service`. Draws the App Home tab and handles its buttons and toggles. Passes on a user's deactivation |
-| View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, and a user's link and subscriptions into the App Home tab |
-| `slackui.ReadForm` | Nothing. It is a function | Turns a submitted form's values into a `rules.Edit` |
+| `slackui.UI` | `linking.Linker`, `rules.Service`, `subscriptions.Service` (not built yet), `records.DB`, and `slackapp.Client` through a small interface for views | The handler for `slackapp.Socket`. Routes a command by its first word. Opens the rule list and the rule form, and handles their buttons and submissions by calling `rules.Service`. Draws the App Home tab and handles its buttons. Opens the subscription form and handles its submission and the offer's buttons by calling `subscriptions.Service`. Passes on a user's deactivation |
+| View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, a user's links and subscriptions into the App Home tab, and a subscription into the subscription form |
+| `slackui.ReadForm` | Nothing. It is a function | Turns a submitted form's values into a `rules.Edit`. The subscription form has a reader of its own (not built yet) |
 | `setup.Wizard` (not built yet) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
 | `status.Status` (not built yet; `status.Healthz` serves the health check) | Facts reported to it: validation results, whether the ping arrived, whether the socket is connected. A function to call for live counts | Setters for the facts. Serves the status page and the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. `app.Run` and the development tool both call it |
@@ -189,7 +196,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 
 ## Testing
 
-- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `slackui.ReadForm`, the view builders, the message builders and the private key parser.
+- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `slackui.ReadForm`, the view builders, the message builders and the private key parser.
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore will run it against Google's emulator.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.

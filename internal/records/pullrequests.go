@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,6 +98,27 @@ type prDoc struct {
 // Expires is when the record may be removed, as it was read or saved. Zero
 // means it is kept.
 func (p PullRequest) Expires() time.Time { return p.expires }
+
+// LabelsMatch reports whether every label in require is on the pull request
+// and none in exclude. Labels compare without regard to case. Channel rules
+// and subscriptions both filter by labels this way.
+func (p PullRequest) LabelsMatch(require, exclude []string) bool {
+	for _, l := range require {
+		if !p.hasLabel(l) {
+			return false
+		}
+	}
+	for _, l := range exclude {
+		if p.hasLabel(l) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p PullRequest) hasLabel(l string) bool {
+	return slices.ContainsFunc(p.Labels, func(x string) bool { return strings.EqualFold(x, l) })
+}
 
 func timePtr(t time.Time) *time.Time {
 	if t.IsZero() {
