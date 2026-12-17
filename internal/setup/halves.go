@@ -16,6 +16,9 @@ type halfView struct {
 	Found []string
 	// GitHub is the GitHub half's steps, shown while it is not working.
 	GitHub *githubSteps
+	// SlackForm shows the form that checks the two Slack tokens, while the
+	// Slack half is not working.
+	SlackForm bool
 }
 
 // Label is the state as the page writes it.

@@ -24,6 +24,10 @@ button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; b
 <body>
 <h1>{{.Title}}</h1>
 {{range .Lines}}<p>{{.}}</p>
+{{end}}{{range .Reasons}}<p class="wrong">{{.}}</p>
+{{end}}{{if .Block}}<h2>{{.BlockIntro}}</h2>
+<textarea readonly rows="3" aria-label="The block">{{.Block}}</textarea>
+<p><a href="{{.Download}}" download="{{.BlockFile}}">Download</a></p>
 {{end}}{{if .SignIn}}{{if .Refused}}<p class="refused">That is not the setup token.</p>
 {{end}}<form method="post" action="/setup/signin">
 <p><label for="token">Setup token</label><br>
@@ -60,6 +64,15 @@ button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; b
 <p><label for="name">Its name on GitHub</label><br>
 <input id="name" name="name" value="{{.Owner}}" required></p>
 <p><button type="submit">Register by hand</button></p>
+</form>
+{{end}}{{if .SlackForm}}<h3>Check the tokens</h3>
+<p>Paste the Slack App's two tokens. PullCue asks Slack about each and tells you what it found. It does not store them: it forgets them as soon as it has answered.</p>
+<form method="post" action="/setup/slack/check">
+<p><label for="bot">Bot User OAuth Token, starting xoxb-</label><br>
+<input id="bot" name="bot" type="password" autocomplete="off" required></p>
+<p><label for="app">App-level token, starting xapp-</label><br>
+<input id="app" name="app" type="password" autocomplete="off" required></p>
+<p><button type="submit">Check the tokens</button></p>
 </form>
 {{end}}</section>
 {{end}}{{range .Links}}<p><a href="{{.URL}}">{{.Text}}</a></p>

@@ -194,9 +194,61 @@ func TestCheckRefusals(t *testing.T) {
 	}
 }
 
+// A token with the other kind's prefix is refused as swapped without being
+// sent to Slack, and the other token is still checked.
+func TestCheckTokensCatchesSwappedPrefixes(t *testing.T) {
+	tests := []struct {
+		name               string
+		bot, app           string
+		botSwapped         bool
+		appSwapped         bool
+		calls              []string
+		botAccepted, appOK bool
+	}{
+		{"both swapped", checkApp, checkBot, true, true, nil, false, false},
+		{"two app-level tokens", checkApp, checkApp, true, false,
+			[]string{"apps.connections.open " + checkApp, "auth.test " + checkApp}, false, true},
+		{"two bot tokens", checkBot, checkBot, false, true,
+			[]string{"auth.test " + checkBot, "bots.info " + checkBot}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newCheckSlack(t)
+			c := s.check(tt.bot, tt.app)
+			if got := s.took(); !reflect.DeepEqual(got, tt.calls) {
+				t.Errorf("calls %q, want %q", got, tt.calls)
+			}
+			if tt.botSwapped && (!c.Bot.Given || !c.Bot.Refused || c.Bot.Reason != swappedBot || c.Bot.Err == nil) {
+				t.Errorf("bot: %+v", c.Bot)
+			}
+			if tt.appSwapped && (!c.App.Given || !c.App.Refused || c.App.Reason != swappedApp || c.App.Err == nil) {
+				t.Errorf("app: %+v", c.App)
+			}
+			if c.Bot.Accepted() != tt.botAccepted || c.App.Accepted() != tt.appOK || c.Working() {
+				t.Errorf("accepted: bot %v, app %v", c.Bot.Accepted(), c.App.Accepted())
+			}
+			for _, part := range []TokenCheck{c.Bot, c.App} {
+				if part.Err != nil && (strings.Contains(part.Err.Error(), checkBot) || strings.Contains(part.Err.Error(), checkApp)) {
+					t.Errorf("the error shows a token: %v", part.Err)
+				}
+			}
+		})
+	}
+}
+
+// Swapped tokens that reach Slack, as at startup, are recognised by what
+// Slack answers.
+func TestCheckSwappedBySlack(t *testing.T) {
+	s := newCheckSlack(t)
+	c := NewClient(checkApp, s.srv.URL+"/api/").Check(context.Background(), checkBot, CurrentSpec())
+	if !c.Bot.Refused || c.Bot.Reason != swappedBot || !c.App.Refused || c.App.Reason != swappedApp {
+		t.Errorf("check %+v", c)
+	}
+}
+
 func TestCheckSwappedBotTokenStopsAtAuthTest(t *testing.T) {
 	s := newCheckSlack(t)
-	c := s.check(checkApp, "")
+	c := NewClient(checkApp, s.srv.URL+"/api/").Check(context.Background(), "", CurrentSpec())
 	if c.Install != (Install{}) || c.Workspace != "" || c.AppID != "" || c.Scopes != nil {
 		t.Errorf("an app-level token as the bot token gave %+v", c)
 	}

@@ -319,6 +319,8 @@ func TestSetupRoutes(t *testing.T) {
 		{"saved from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/github/saved", nil), 403},
 		{"saved by GET", httptest.NewRequest(http.MethodGet, "/setup/github/saved", nil), 405},
 		{"by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/manual?kind=organization&name=acme", nil), 200},
+		{"Slack check from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/check", nil), 403},
+		{"Slack check by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/check", nil), 405},
 		{"below the setup page", httptest.NewRequest(http.MethodGet, "/setup/other", nil), 404},
 		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
 	}
@@ -353,10 +355,12 @@ func TestRouteTable(t *testing.T) {
 			t.Errorf("normal mode: %s answers %d", path, w.Code)
 		}
 	}
-	w := httptest.NewRecorder()
-	a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/setup/github/saved", nil))
-	if w.Code != http.StatusNotFound {
-		t.Errorf("normal mode: POST /setup/github/saved answers %d", w.Code)
+	for _, path := range []string{"/setup/github/saved", "/setup/slack/check"} {
+		w := httptest.NewRecorder()
+		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("normal mode: POST %s answers %d", path, w.Code)
+		}
 	}
 }
 

@@ -84,11 +84,38 @@ func (c Check) Working() bool {
 // header means only that the scopes are not known.
 const scopesHeader = "X-Oauth-Scopes"
 
+// The prefixes Slack gives each kind of token.
+const (
+	botTokenPrefix = "xoxb-"
+	appTokenPrefix = "xapp-"
+)
+
 // CheckTokens checks a bot token and an app-level token against spec, as
 // Client.Check does, with a client of its own that is then dropped. apiURL
 // is the Web API's root with a trailing slash. Empty means Slack's own.
+//
+// A token with the other kind's prefix, an app-level token where the bot
+// token belongs or the reverse, is refused as swapped before any call, and
+// is not sent to Slack.
 func CheckTokens(ctx context.Context, apiURL, botToken, appToken string, spec Spec) Check {
-	return NewClient(botToken, apiURL).Check(ctx, appToken, spec)
+	botSwapped := strings.HasPrefix(botToken, appTokenPrefix)
+	appSwapped := strings.HasPrefix(appToken, botTokenPrefix)
+	if botSwapped {
+		botToken = ""
+	}
+	if appSwapped {
+		appToken = ""
+	}
+	c := NewClient(botToken, apiURL).Check(ctx, appToken, spec)
+	if botSwapped {
+		c.Bot = TokenCheck{Given: true, Refused: true, Reason: swappedBot,
+			Err: errors.New("slack: the bot token starts with " + appTokenPrefix + ", as an app-level token does")}
+	}
+	if appSwapped {
+		c.App = TokenCheck{Given: true, Refused: true, Reason: swappedApp,
+			Err: errors.New("slack: the app-level token starts with " + botTokenPrefix + ", as a bot token does")}
+	}
+	return c
 }
 
 // Check checks the client's bot token and the given app-level token against

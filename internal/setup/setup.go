@@ -58,6 +58,9 @@ type Deps struct {
 	// GitHubWeb and GitHubAPI are the GitHub host's site and REST API.
 	GitHubWeb string
 	GitHubAPI string
+	// SlackAPI is Slack's Web API root with a trailing slash. Empty means
+	// Slack's own.
+	SlackAPI string
 	// Token is the setup token that signing in asks for.
 	Token string
 	// GitHubSpec and SlackSpec are what this release needs of each app.
@@ -192,8 +195,16 @@ type page struct {
 	// was wrong.
 	SignIn  bool
 	Refused bool
+	// Reasons are lines saying what is wrong.
+	Reasons []string
 	// Halves are the two sections of the setup page.
 	Halves []halfView
+	// Block is a block of credentials the page shows, below BlockIntro, with
+	// Download, the same as a data: address, saving it as BlockFile.
+	BlockIntro string
+	Block      string
+	BlockFile  string
+	Download   template.URL
 	// Links are links shown below the lines.
 	Links []link
 	Note  string
@@ -221,6 +232,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	if g.State != Working {
 		g.GitHub, target = w.githubSteps(r.Context())
 	}
+	s.SlackForm = s.State != Working
 	w.render(rw, http.StatusOK, page{
 		Title: "Set up PullCue",
 		Lines: []string{
