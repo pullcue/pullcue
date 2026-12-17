@@ -111,8 +111,8 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 		label string
 		on    bool
 	}{
-		{subscriptions.ReviewsComplete, "Reviews complete", e.ReviewsComplete},
-		{subscriptions.ChecksFailed, "Checks failed", e.ChecksFailed},
+		{subscriptions.ReviewsComplete, "Ready to merge", e.ReviewsComplete},
+		{subscriptions.ChecksFailed, "Checks fail", e.ChecksFailed},
 		{subscriptions.WorkflowFailed, "A workflow fails after merge", e.WorkflowFailed},
 	} {
 		opt := slack.NewOptionBlockObject(string(ev.value), plain(ev.label), nil)
@@ -132,7 +132,7 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 	blocks = append(blocks,
 		slack.NewInputBlock(inputEvents, plain("Notify me when"), nil, events).WithOptional(true),
 		slack.NewInputBlock(inputChecks, plain("Checks"),
-			plain("Which failed checks send Checks failed: only those the base branch requires, or all of them."), checks),
+			plain("Which failed checks send a notification: only those the base branch requires, or all of them."), checks),
 		subTextInput(inputRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, false),
 		subTextInput(inputExcludeLabels, "Skip if labelled", "wip",

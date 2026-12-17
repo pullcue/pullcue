@@ -28,7 +28,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Reviews complete",
+              "text": "Ready to merge",
               "emoji": false
             },
             "value": "reviews_complete"
@@ -36,7 +36,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Checks failed",
+              "text": "Checks fail",
               "emoji": false
             },
             "value": "checks_failed"
@@ -54,7 +54,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Checks failed",
+              "text": "Checks fail",
               "emoji": false
             },
             "value": "checks_failed"
@@ -103,7 +103,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "Which failed checks send Checks failed: only those the base branch requires, or all of them.",
+        "text": "Which failed checks send a notification: only those the base branch requires, or all of them.",
         "emoji": false
       }
     },

@@ -156,8 +156,8 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 | Setting | Meaning | Default |
 |---|---|---|
 | Repository | The repository, as `org/repo`. Typed when subscribing from the App Home tab, and fixed after that | |
-| Reviews complete | Send [Reviews complete](#reviews-complete) | On |
-| Checks failed | Send [Checks failed](#checks-failed) | On |
+| Ready to merge | Send [Reviews complete](#reviews-complete) | On |
+| Checks fail | Send [Checks failed](#checks-failed) | On |
 | Checks | Required checks only, or all checks | Required only |
 | A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | On |
 | Must have labels | Labels that must all be on the PR, separated by commas | None |
