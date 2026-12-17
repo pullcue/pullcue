@@ -93,6 +93,19 @@ func (db *DB) put(ctx context.Context, key string, v any) error {
 	return err
 }
 
+// createIfAbsent writes v as the record with the key, with no expiry, unless
+// a record with the key exists, which is then left as it is.
+func (db *DB) createIfAbsent(ctx context.Context, key string, v any) error {
+	r, err := record(key, v)
+	if err != nil {
+		return err
+	}
+	if _, err := db.s.Create(ctx, r); err != nil && !errors.Is(err, store.ErrExists) {
+		return err
+	}
+	return nil
+}
+
 // record encodes v as the record with the key, with no version and no
 // expiry.
 func record(key string, v any) (store.Record, error) {

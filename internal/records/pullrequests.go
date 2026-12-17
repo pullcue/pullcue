@@ -259,12 +259,14 @@ func (db *DB) SavePR(ctx context.Context, pr PullRequest) (PullRequest, error) {
 }
 
 // PutHead writes the pointer from a pull request's head commit to the pull
-// request.
+// request, unless it is already there. A pointer already there is left as it
+// is, so that one written by a webhook that is still working cannot clear
+// the expiry another webhook has just given it on closing the pull request.
 func (db *DB) PutHead(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a head pointer needs a commit")
 	}
-	return db.put(ctx, headKey(ref, sha), emptyValue)
+	return db.createIfAbsent(ctx, headKey(ref, sha), emptyValue)
 }
 
 // DeleteHead removes the pointer from a commit to a pull request.
@@ -300,12 +302,12 @@ type mergeDoc struct {
 }
 
 // PutMerge writes the pointer from a pull request's merge commit to the pull
-// request.
+// request, unless it is already there, as PutHead does.
 func (db *DB) PutMerge(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a merge pointer needs a commit")
 	}
-	return db.put(ctx, mergeKey(ref.Installation, ref.Repository, sha), mergeDoc{Number: ref.Number})
+	return db.createIfAbsent(ctx, mergeKey(ref.Installation, ref.Repository, sha), mergeDoc{Number: ref.Number})
 }
 
 // MergedPR returns the pull request whose merge commit is sha. found is false

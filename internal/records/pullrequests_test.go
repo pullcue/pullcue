@@ -275,6 +275,42 @@ func TestMergePointer(t *testing.T) {
 	}
 }
 
+// A webhook still working on a pull request can write its pointers after
+// another has closed the pull request and given them an expiry. Writing a
+// pointer that is already there keeps that expiry, so the pointer is still
+// swept.
+func TestPointersWrittenAgainKeepTheirExpiry(t *testing.T) {
+	db, s := newDB(t)
+	mustSavePR(t, db, samplePR(pr5))
+	if err := db.PutHead(testCtx, pr5, "hhh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutMerge(testCtx, pr5, "mmm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutHead(testCtx, pr5, "hhh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutMerge(testCtx, pr5, "mmm"); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"heads/7/100/hhh/5", "merges/7/100/mmm"} {
+		r, err := s.Get(testCtx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Expires.Equal(closed) {
+			t.Errorf("%s expires %v after being written again, want %v", key, r.Expires, closed)
+		}
+	}
+	if ref, found, err := db.MergedPR(testCtx, 7, 100, "mmm"); err != nil || !found || ref != pr5 {
+		t.Errorf("merged PR = %v, %v, %v", ref, found, err)
+	}
+}
+
 // seedPR writes a PR and every kind of record stored for it.
 func seedPR(t *testing.T, db *DB, s store.Store, ref PRRef) {
 	t.Helper()
