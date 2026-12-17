@@ -641,6 +641,25 @@ func TestGitHubHost(t *testing.T) {
 	}
 }
 
+func TestSetupToken(t *testing.T) {
+	const short = "nineteen-characters"
+	_, _, err := Load(t.TempDir(), []string{"PULLCUE_SETUP_TOKEN=" + short})
+	if err == nil || !strings.Contains(err.Error(), "PULLCUE_SETUP_TOKEN") {
+		t.Errorf("a token of 19 characters: error = %v", err)
+	} else if strings.Contains(err.Error(), short) {
+		t.Errorf("the error shows the token: %v", err)
+	}
+	// Without the setup token there is no setup mode, so a short one fails
+	// even with KeepInvalidCredentials.
+	if _, _, err := LoadWith(t.TempDir(), []string{"PULLCUE_SETUP_TOKEN=" + short}, Options{KeepInvalidCredentials: true}); err == nil {
+		t.Error("a short token was kept")
+	}
+	cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_SETUP_TOKEN=twenty-characters-ok"})
+	if err != nil || cfg.SetupToken.Reveal() != "twenty-characters-ok" {
+		t.Errorf("a token of 20 characters: %v", err)
+	}
+}
+
 func TestAppID(t *testing.T) {
 	for _, v := range []string{"abc", "0", "-3", "1.5"} {
 		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_GITHUB_APP_ID=" + v}); err == nil {

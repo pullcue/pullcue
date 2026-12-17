@@ -1,0 +1,351 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/setup"
+	"github.com/pullcue/pullcue/internal/slackapp"
+)
+
+const testSetupToken = "a-setup-token-for-the-tests"
+
+// fullConfig is a configuration with every variable set.
+func fullConfig(t *testing.T) config.Config {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{BaseURL: "https://pullcue.example.com", ListenAddr: "127.0.0.1:0", StoreURL: "mem:"}
+	cfg.GitHub.AppID = 1
+	cfg.GitHub.ClientID = "Iv1.test"
+	cfg.GitHub.ClientSecret = config.NewSecret("client-secret-value")
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	cfg.GitHub.WebhookSecret = config.NewSecret("webhook-secret-value")
+	cfg.Slack.BotToken = config.NewSecret("xoxb-test")
+	cfg.Slack.AppToken = config.NewSecret("xapp-test")
+	return cfg
+}
+
+func TestNeedsSetup(t *testing.T) {
+	refusedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 401}}
+	unreachedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 502}}
+	acceptedGitHub := &githubapp.AppCheck{}
+	refusedBot := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true}}
+	refusedApp := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true}, App: slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true}}
+	unreachedSlack := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true, Err: errors.New("timeout")}}
+	acceptedSlack := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true}, App: slackapp.TokenCheck{Given: true}}
+
+	full := fullConfig(t)
+	withToken := func(c config.Config) config.Config {
+		c.SetupToken = config.NewSecret(testSetupToken)
+		return c
+	}
+	noSlack := full
+	noSlack.Slack = config.Slack{}
+	noGitHub := full
+	noGitHub.GitHub = config.GitHub{}
+	invalidKey := full
+	invalidKey.GitHub.PrivateKey = config.Secret[*rsa.PrivateKey]{}
+	invalidKey.Invalid = map[string]error{config.VarGitHubPrivateKey: errors.New("PULLCUE_GITHUB_PRIVATE_KEY: not a key")}
+
+	tests := []struct {
+		name  string
+		cfg   config.Config
+		c     checks
+		setup bool
+	}{
+		{"no token, all accepted", full, checks{acceptedGitHub, acceptedSlack}, false},
+		{"no token, GitHub refused", full, checks{refusedGitHub, acceptedSlack}, false},
+		{"token, all accepted", withToken(full), checks{acceptedGitHub, acceptedSlack}, false},
+		{"token, nothing set", withToken(config.Config{BaseURL: full.BaseURL}), checks{}, true},
+		{"token, only GitHub", withToken(noSlack), checks{acceptedGitHub, nil}, true},
+		{"token, only Slack", withToken(noGitHub), checks{nil, acceptedSlack}, true},
+		{"token, a key that does not parse", withToken(invalidKey), checks{nil, acceptedSlack}, true},
+		{"token, GitHub refused", withToken(full), checks{refusedGitHub, acceptedSlack}, true},
+		{"token, bot token refused", withToken(full), checks{acceptedGitHub, refusedBot}, true},
+		{"token, app-level token refused", withToken(full), checks{acceptedGitHub, refusedApp}, true},
+		{"token, GitHub unreachable", withToken(full), checks{unreachedGitHub, acceptedSlack}, false},
+		{"token, Slack unreachable", withToken(full), checks{acceptedGitHub, unreachedSlack}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := needsSetup(tt.cfg, tt.c); got != tt.setup {
+				t.Errorf("setup mode = %v, want %v", got, tt.setup)
+			}
+		})
+	}
+}
+
+func TestRunRefusesToStart(t *testing.T) {
+	tests := []struct {
+		name    string
+		environ []string
+		want    []string
+		notWant []string
+	}{
+		{"no token and no credentials", []string{"PULLCUE_BASE_URL=https://pullcue.example.com"},
+			[]string{"PULLCUE_GITHUB_APP_ID", "PULLCUE_SLACK_APP_TOKEN"}, []string{"PULLCUE_BASE_URL"}},
+		{"a token but no base URL", []string{"PULLCUE_SETUP_TOKEN=" + testSetupToken},
+			[]string{"PULLCUE_BASE_URL"}, []string{"PULLCUE_GITHUB_APP_ID", testSetupToken}},
+		{"a token too short", []string{"PULLCUE_BASE_URL=https://pullcue.example.com", "PULLCUE_SETUP_TOKEN=short-token"},
+			[]string{"PULLCUE_SETUP_TOKEN", "20 characters"}, []string{"short-token"}},
+		{"no token and an app ID that is not a number",
+			[]string{"PULLCUE_BASE_URL=https://pullcue.example.com", "PULLCUE_GITHUB_APP_ID=abc"},
+			[]string{"PULLCUE_GITHUB_APP_ID"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			err := Run(context.Background(), quietLog(), t.TempDir(), tt.environ)
+			if err == nil {
+				t.Fatal("PullCue started")
+			}
+			for _, s := range tt.want {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("the error does not say %q: %v", s, err)
+				}
+			}
+			for _, s := range tt.notWant {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("the error says %q: %v", s, err)
+				}
+			}
+		})
+	}
+}
+
+// waitLog collects the log and reports when a line holding a word arrives.
+type waitLog struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	word string
+	seen chan struct{}
+	once sync.Once
+}
+
+func newWaitLog(word string) *waitLog { return &waitLog{word: word, seen: make(chan struct{})} }
+
+func (l *waitLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if bytes.Contains(p, []byte(l.word)) {
+		l.once.Do(func() { close(l.seen) })
+	}
+	return l.buf.Write(p)
+}
+
+func (l *waitLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// runUntilListening runs f until the log says PullCue is listening, then
+// stops it and returns the log.
+func runUntilListening(t *testing.T, f func(ctx context.Context, log *slog.Logger) error) string {
+	t.Helper()
+	logs := newWaitLog(`msg=listening`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- f(ctx, slog.New(slog.NewTextHandler(logs, nil))) }()
+	select {
+	case <-logs.seen:
+	case err := <-done:
+		t.Fatalf("stopped before listening: %v\n%s", err, logs)
+	case <-time.After(30 * time.Second):
+		t.Fatalf("not listening after 30 seconds:\n%s", logs)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("stopped with %v", err)
+	}
+	return logs.String()
+}
+
+// With the setup token and no credentials, PullCue runs in setup mode and
+// opens no store.
+func TestRunInSetupMode(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	dir := t.TempDir()
+	settings := "PULLCUE_BASE_URL=https://pullcue.example.com\nPULLCUE_LISTEN_ADDR=127.0.0.1:0\n"
+	if err := os.WriteFile(filepath.Join(dir, config.SettingsFile), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, config.SecretsFile), []byte("PULLCUE_SETUP_TOKEN="+testSetupToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return Run(ctx, log, dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
+	})
+	for _, s := range []string{"configuration loaded", `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong`,
+		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
+		if !strings.Contains(log, s) {
+			t.Errorf("the log lacks %q:\n%s", s, log)
+		}
+	}
+	if strings.Contains(log, testSetupToken) {
+		t.Errorf("the log shows the setup token:\n%s", log)
+	}
+	if entries, err := os.ReadDir(work); err != nil || len(entries) != 0 {
+		t.Errorf("setup mode left %v in the working directory (%v)", entries, err)
+	}
+}
+
+// standIns serves GitHub's API and Slack's Web API for start. GitHub answers
+// githubStatus to every call as the app.
+func standIns(t *testing.T, githubStatus int) (*githubapp.App, *slackapp.Client, *rsa.PrivateKey) {
+	t.Helper()
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(githubStatus)
+		if r.URL.Path == "/app/installations" {
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		_, _ = io.WriteString(w, fullRegistration)
+	}))
+	t.Cleanup(gh.Close)
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/auth.test" && r.Header.Get("Authorization") == "Bearer xoxb-test":
+			_, _ = io.WriteString(w, `{"ok":true,"team":"Example","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`)
+		case r.URL.Path == "/api/auth.test":
+			_, _ = io.WriteString(w, `{"ok":true,"app_id":"A1"}`)
+		case r.URL.Path == "/api/bots.info":
+			_, _ = io.WriteString(w, `{"ok":true,"bot":{"id":"B1","app_id":"A1","name":"PullCue"}}`)
+		default:
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		}
+	}))
+	t.Cleanup(slack.Close)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return githubapp.NewApp(1, key, gh.URL, gh.URL+"/graphql", time.Now), slackapp.NewClient("xoxb-test", slack.URL+"/api/"), key
+}
+
+// With the setup token, a credential GitHub refuses keeps PullCue in setup
+// mode, and the page says why.
+func TestStartRefusedCredentialWithToken(t *testing.T) {
+	gh, slack, key := standIns(t, http.StatusUnauthorized)
+	cfg := fullConfig(t)
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	cfg.SetupToken = config.NewSecret(testSetupToken)
+	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return start(ctx, log, cfg, gh, slack)
+	})
+	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub refused the app's credentials"} {
+		if !strings.Contains(log, s) {
+			t.Errorf("the log lacks %q:\n%s", s, log)
+		}
+	}
+	for _, s := range []string{"Slack install checked", "GitHub App registration checked", testSetupToken, "xoxb-test", "xapp-test"} {
+		if strings.Contains(log, s) {
+			t.Errorf("the log has %q:\n%s", s, log)
+		}
+	}
+}
+
+// Without the setup token, the same refusal stops PullCue.
+func TestStartRefusedCredentialWithoutToken(t *testing.T) {
+	gh, slack, key := standIns(t, http.StatusUnauthorized)
+	cfg := fullConfig(t)
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	err := start(context.Background(), quietLog(), cfg, gh, slack)
+	if err == nil || !strings.Contains(err.Error(), "GitHub refused") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func setupWizard(t *testing.T) *setup.Wizard {
+	t.Helper()
+	return setup.New(setup.Deps{
+		BaseURL: "https://pullcue.example.com",
+		Token:   testSetupToken,
+		GitHub:  setup.Half{Names: githubVars, Missing: githubVars},
+		Slack:   setup.Half{Names: slackVars, Missing: slackVars},
+		Now:     time.Now,
+		Log:     quietLog(),
+	})
+}
+
+func TestSetupRoutes(t *testing.T) {
+	mux := setupMux(setupWizard(t))
+	signIn := func(origin string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/setup/signin", strings.NewReader(url.Values{"token": {testSetupToken}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", origin)
+		return r
+	}
+	tests := []struct {
+		name string
+		req  *http.Request
+		want int
+	}{
+		{"health check", httptest.NewRequest(http.MethodGet, "/healthz", nil), 200},
+		{"status page", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
+		{"webhook", webhookRequest("ping", []byte(`{}`)), 503},
+		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},
+		{"callback", httptest.NewRequest(http.MethodGet, "/github/callback?state=x&code=y", nil), 503},
+		{"confirmation", confirmRequest("confirm=x"), 503},
+		{"installed", httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1", nil), 303},
+		{"setup page", httptest.NewRequest(http.MethodGet, "/setup", nil), 200},
+		{"setup page by POST", httptest.NewRequest(http.MethodPost, "/setup", nil), 405},
+		{"sign-in", signIn("https://pullcue.example.com"), 303},
+		{"sign-in from elsewhere", signIn("https://elsewhere.example.com"), 403},
+		{"sign-in by GET", httptest.NewRequest(http.MethodGet, "/setup/signin", nil), 405},
+		{"below the setup page", httptest.NewRequest(http.MethodGet, "/setup/other", nil), 404},
+		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, tt.req)
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+// Every route says who reaches it, and the setup paths answer only in setup
+// mode.
+func TestRouteTable(t *testing.T) {
+	for _, rt := range routes {
+		if rt.who == "" || (rt.normal == nil && rt.setup == nil) {
+			t.Errorf("%s: who %q, served in no mode", rt.pattern, rt.who)
+		}
+		_, path, _ := strings.Cut(rt.pattern, " ")
+		if strings.HasPrefix(path, setup.Path) && rt.normal != nil {
+			t.Errorf("%s is served in normal mode", rt.pattern)
+		}
+	}
+	a := testApp(t)
+	for _, path := range []string{"/setup", "/github/installed"} {
+		w := httptest.NewRecorder()
+		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("normal mode: %s answers %d", path, w.Code)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
+Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -35,7 +35,7 @@ internal/
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
-  setup/         the setup wizard. Not built yet
+  setup/         the setup page. Only signing in and the state of each half are built
   status/        the status page and the health check. Only the health check is built
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. Not built yet
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
@@ -59,7 +59,7 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `linking` | `records`, `chat` |
 | `notify` | `records`, `rules`, `subscriptions`, `chat` |
 | `slackui` | `slackapp`, `records`, `rules`, `subscriptions`, `linking`, `chat` |
-| `setup` (not built yet) | `githubapp`, `slackapp` |
+| `setup` | `githubapp`, `slackapp` |
 | `app` | Everything |
 
 Feature packages, `catchup` among them, also use `githubapp`, but only for its types, such as an event or a pull request's state. For the GitHub calls they make, each feature package declares a small interface of its own. The real client satisfies it, and tests supply a fake.
@@ -83,7 +83,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 
 | Object | Carries | Does |
 |---|---|---|
-| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `Missing` names the base URL and the credentials that are not set, and PullCue will not start while any is. `HasCredentials` is for choosing setup mode, once it is built. `WebhookURL` and `CallbackURL` derive from the base URL |
+| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `Missing` names the base URL and the credentials that are not set, and PullCue will not start while any is. `HasCredentials` is one part of choosing setup mode. `WebhookURL` and `CallbackURL` derive from the base URL |
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
 | Store backends | A bbolt file, or a map. Firestore is not built yet | Implement `Store`. `store.Open` picks one from the store URL, and refuses a Firestore URL. The map is for tests |
 | `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire, by the prefixes `records` gives, and deletes those past their time. Skips a backend that says it expires records itself |
@@ -156,10 +156,10 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `slackui.UI` | `linking.Linker`, `rules.Service`, `subscriptions.Service`, `records.DB`, and `slackapp.Client` through a small interface for views | The handler for `slackapp.Socket`. Routes a command by its first word. Opens the rule list and the rule form, and handles their buttons and submissions by calling `rules.Service`. Draws the App Home tab and handles its buttons. Opens the subscription form and draws it again when its boxes change, and handles its submission, the tab's Edit and Unsubscribe and the offer's buttons by calling `subscriptions.Service`. Passes on a user's deactivation |
 | View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, a user's links and subscriptions into the App Home tab, each repository in a layout block of its own, and a subscription into the subscription form |
 | `slackui.ReadForm`, `slackui.ReadSubscriptionForm` | Nothing. They are functions | Turn a submitted rule form's values into a `rules.Edit`, and a subscription form's into a `subscriptions.Edit`, a field the form does not hold keeping the value it is given |
-| `setup.Wizard` (not built yet) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
+| `setup.Wizard` (only signing in and the state of each half are built) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, what the configuration holds of each half and its startup check, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
 | `status.Status` (not built yet; `status.Healthz` serves the health check) | Facts reported to it: validation results, whether the ping arrived, whether the socket is connected. A function to call for live counts | Setters for the facts. Serves the status page and the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. `app.Run` and the development tool both call it |
-| `app.Run` | Nothing. It is a function | Loads the configuration. In setup mode, once it is built, serves the wizard and nothing else. Otherwise calls `Build`, checks both apps' registrations, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal |
+| `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set. In setup mode serves the wizard and nothing else, from the same table of routes as normal mode. Otherwise calls `Build`, checks both apps' registrations, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal |
 
 The optional Kubernetes Secret write in `setup` is one HTTPS call to the cluster API with the pod's service account token. It does not need a Kubernetes client library.
 

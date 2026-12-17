@@ -9,6 +9,8 @@ import (
 const (
 	WebhookPath  = "/github/webhook"
 	CallbackPath = "/github/callback"
+	// InstalledPath is where GitHub sends the owner after installing the app.
+	InstalledPath = "/github/installed"
 )
 
 // Spec is what this release of PullCue expects of its GitHub App: the

@@ -1,0 +1,76 @@
+package app
+
+import (
+	"net/http"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/setup"
+	"github.com/pullcue/pullcue/internal/status"
+)
+
+// Who reaches a path, in the words of the install pages.
+const (
+	byGitHub       = "GitHub"
+	byUsers        = "users' browsers"
+	bySetup        = "the people doing setup"
+	byOrchestrator = "the orchestrator or load balancer"
+)
+
+// route is one path PullCue serves, with its methods, who reaches it, and
+// its handler in each mode. A nil handler means the path is not served in
+// that mode, so it answers 404.
+type route struct {
+	// pattern is the method and path, as http.ServeMux takes them.
+	pattern string
+	who     string
+	normal  func(*App) http.HandlerFunc
+	setup   func(*setup.Wizard) http.HandlerFunc
+}
+
+// routes is every path PullCue serves, in both modes. Only the paths under
+// /github/ and /setup are meant to be reachable from outside.
+var routes = []route{
+	{"POST " + githubapp.WebhookPath, byGitHub,
+		func(a *App) http.HandlerFunc { return a.Webhooks.ServeHTTP },
+		func(w *setup.Wizard) http.HandlerFunc { return w.Webhook }},
+	{"GET " + githubapp.CallbackPath, byUsers,
+		func(a *App) http.HandlerFunc { return a.Linker.Callback },
+		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
+	{"POST " + githubapp.CallbackPath, byUsers,
+		func(a *App) http.HandlerFunc { return a.Linker.Confirm },
+		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
+	{"GET " + githubapp.InstalledPath, bySetup,
+		nil,
+		func(w *setup.Wizard) http.HandlerFunc { return w.Installed }},
+	{"GET " + setup.Path, bySetup,
+		nil,
+		func(w *setup.Wizard) http.HandlerFunc { return w.Page }},
+	{"POST " + setup.Path + "/signin", bySetup,
+		nil,
+		func(w *setup.Wizard) http.HandlerFunc { return w.SignIn }},
+	{"GET /healthz", byOrchestrator,
+		func(*App) http.HandlerFunc { return status.Healthz },
+		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},
+}
+
+// normalMux serves the paths of normal mode.
+func normalMux(a *App) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		if rt.normal != nil {
+			mux.HandleFunc(rt.pattern, rt.normal(a))
+		}
+	}
+	return mux
+}
+
+// setupMux serves the paths of setup mode.
+func setupMux(w *setup.Wizard) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		if rt.setup != nil {
+			mux.HandleFunc(rt.pattern, rt.setup(w))
+		}
+	}
+	return mux
+}

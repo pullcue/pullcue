@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // The variables PullCue reads.
@@ -54,6 +55,9 @@ const (
 	defaultGitHubGQL  = "https://api.github.com/graphql"
 	defaultGitHubWeb  = "https://github.com"
 )
+
+// MinSetupToken is the fewest characters a setup token may have.
+const MinSetupToken = 20
 
 // credentialVars are the variables that the setup wizard produces. Without
 // all of them PullCue cannot run normally.
@@ -192,11 +196,11 @@ func Load(dir string, environ []string) (Config, []string, error) {
 func LoadWith(dir string, environ []string, opts Options) (Config, []string, error) {
 	var warnings []string
 
-	settings, err := readEnvFile(dir, SettingsFile)
+	settings, err := ReadEnvFile(dir, SettingsFile)
 	if err != nil {
 		return Config{}, nil, err
 	}
-	secrets, err := readEnvFile(dir, SecretsFile)
+	secrets, err := ReadEnvFile(dir, SecretsFile)
 	if err != nil {
 		return Config{}, nil, err
 	}
@@ -311,7 +315,7 @@ func (l *loader) load() Config {
 		ListenAddr: l.get(VarListenAddr),
 		TLS:        l.tls(),
 		StoreURL:   l.get(VarStoreURL),
-		SetupToken: l.secretString(VarSetupToken),
+		SetupToken: l.setupToken(),
 		Slack: Slack{
 			BotToken: l.secretString(VarSlackBotToken),
 			AppToken: l.secretString(VarSlackAppToken),
@@ -351,6 +355,17 @@ func (l *loader) load() Config {
 	}
 	cfg.GitHub = gh
 	return cfg
+}
+
+// setupToken reads the setup token, which must be long enough not to be
+// guessed.
+func (l *loader) setupToken() Secret[string] {
+	token := l.secretString(VarSetupToken)
+	if token.IsSet() && utf8.RuneCountInString(token.Reveal()) < MinSetupToken {
+		l.fail("%s must be at least %d characters long", VarSetupToken, MinSetupToken)
+		return Secret[string]{}
+	}
+	return token
 }
 
 func (l *loader) baseURL() string {
@@ -422,9 +437,10 @@ func (l *loader) reactions(name, def string) []string {
 	return names
 }
 
-// readEnvFile reads and parses one of the two files. A file that does not
-// exist gives no variables.
-func readEnvFile(dir, name string) (map[string]string, error) {
+// ReadEnvFile reads and parses the file name in dir, in the format of
+// settings.env and secrets.env. A file that does not exist gives no
+// variables.
+func ReadEnvFile(dir, name string) (map[string]string, error) {
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

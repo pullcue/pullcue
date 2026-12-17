@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,9 +21,9 @@ import (
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/setup"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
-	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 	"github.com/pullcue/pullcue/internal/subscriptions"
 )
@@ -61,6 +63,12 @@ type App struct {
 // Build constructs every object from the configuration. Close releases what
 // it opened.
 func Build(cfg config.Config, log *slog.Logger) (*App, error) {
+	return build(cfg, log, NewGitHubApp(cfg), NewSlackClient(cfg))
+}
+
+// build constructs every object around the two clients, which Run has
+// already used for the startup checks.
+func build(cfg config.Config, log *slog.Logger, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
@@ -70,8 +78,6 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
 	db := records.New(st)
-	gh := NewGitHubApp(cfg)
-	slack := slackapp.NewClient(cfg.Slack.BotToken.Reveal(), "")
 	linker := linking.NewLinker(linking.Deps{
 		Records: db,
 		OAuth: githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
@@ -130,12 +136,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
 		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
-	mux := http.NewServeMux()
-	mux.Handle(githubapp.WebhookPath, a.Webhooks)
-	mux.HandleFunc("GET "+githubapp.CallbackPath, linker.Callback)
-	mux.HandleFunc("POST "+githubapp.CallbackPath, linker.Confirm)
-	mux.HandleFunc("GET /healthz", status.Healthz)
-	a.Handler = mux
+	a.Handler = normalMux(a)
 	return a, nil
 }
 
@@ -145,6 +146,11 @@ func NewGitHubApp(cfg config.Config) *githubapp.App {
 	return githubapp.NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now)
 }
 
+// NewSlackClient returns the client that calls Slack with the bot token.
+func NewSlackClient(cfg config.Config) *slackapp.Client {
+	return slackapp.NewClient(cfg.Slack.BotToken.Reveal(), "")
+}
+
 // validateTimeout bounds the startup validation.
 const validateTimeout = 30 * time.Second
 
@@ -152,9 +158,18 @@ const validateTimeout = 30 * time.Second
 // from what this release expects. It fails only if GitHub refuses the app's
 // credentials. Any other failure is logged, and PullCue starts anyway.
 func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) error {
+	return reportGitHub(log, checkGitHub(ctx, gh))
+}
+
+// checkGitHub checks the GitHub App's credentials and registration.
+func checkGitHub(ctx context.Context, gh *githubapp.App) githubapp.AppCheck {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	c := gh.Check(ctx, githubapp.CurrentSpec())
+	return gh.Check(ctx, githubapp.CurrentSpec())
+}
+
+// reportGitHub logs what checkGitHub found, as validateGitHub describes.
+func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 	if c.Refused() {
 		return fmt.Errorf("GitHub refused the app's credentials, so check %s and %s: %w",
 			config.VarGitHubAppID, config.VarGitHubPrivateKey, c.Err)
@@ -180,9 +195,19 @@ func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) er
 // PullCue starts anyway. Without the app's ID, messages name the App Home
 // tab without linking to it.
 func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client, appToken string) error {
+	return reportSlack(log, checkSlack(ctx, c, appToken))
+}
+
+// checkSlack checks the bot token and the app-level token. The client keeps
+// what the bot token's check finds.
+func checkSlack(ctx context.Context, c *slackapp.Client, appToken string) slackapp.Check {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	res := c.Check(ctx, appToken, slackapp.CurrentSpec())
+	return c.Check(ctx, appToken, slackapp.CurrentSpec())
+}
+
+// reportSlack logs what checkSlack found, as validateSlack describes.
+func reportSlack(log *slog.Logger, res slackapp.Check) error {
 	if res.Bot.Refused {
 		return fmt.Errorf("the Slack bot token was refused, so check %s. %s: %w", config.VarSlackBotToken, res.Bot.Reason, res.Bot.Err)
 	}
@@ -315,21 +340,135 @@ func (g installations) Permission(ctx context.Context, installation int64, owner
 
 // Run loads the configuration from configDir and environ and runs PullCue
 // until ctx is done or something fails.
-func Run(ctx context.Context, log *slog.Logger, configDir string, environ []string) (err error) {
-	cfg, warnings, err := config.Load(configDir, environ)
+func Run(ctx context.Context, log *slog.Logger, configDir string, environ []string) error {
+	cfg, warnings, err := loadConfig(configDir, environ)
 	if err != nil {
 		return fmt.Errorf("loading the configuration: %w", err)
 	}
 	for _, w := range warnings {
 		log.Warn(w)
 	}
-	// The setup wizard is not built, so every credential must be set.
-	if missing := cfg.Missing(); len(missing) > 0 {
-		return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
+	return start(ctx, log, cfg, NewGitHubApp(cfg), NewSlackClient(cfg))
+}
+
+// loadConfig loads the configuration. With the setup token set, a credential
+// that is set but cannot be used is kept beside it, for the setup page to
+// show. Without the setup token there is no setup mode, so it is an error,
+// as any other invalid value is.
+func loadConfig(dir string, environ []string) (config.Config, []string, error) {
+	cfg, warnings, err := config.LoadWith(dir, environ, config.Options{KeepInvalidCredentials: true})
+	if err != nil || cfg.SetupToken.IsSet() || len(cfg.Invalid) == 0 {
+		return cfg, warnings, err
+	}
+	names := slices.Sorted(maps.Keys(cfg.Invalid))
+	errs := make([]error, len(names))
+	for i, name := range names {
+		errs[i] = cfg.Invalid[name]
+	}
+	return config.Config{}, nil, errors.Join(errs...)
+}
+
+// The variables of each half, in the order of their blocks.
+var (
+	githubVars = []string{config.VarGitHubAppID, config.VarGitHubClientID, config.VarGitHubClientSecret,
+		config.VarGitHubPrivateKey, config.VarGitHubWebhookSec}
+	slackVars = []string{config.VarSlackBotToken, config.VarSlackAppToken}
+)
+
+// half returns what the configuration holds of the half whose variables are
+// names.
+func half(cfg config.Config, names []string) setup.Half {
+	h := setup.Half{Names: names}
+	missing := cfg.MissingCredentials()
+	for _, name := range names {
+		if slices.Contains(missing, name) {
+			h.Missing = append(h.Missing, name)
+		}
+		if err, ok := cfg.Invalid[name]; ok {
+			h.Invalid = append(h.Invalid, err.Error())
+		}
+	}
+	return h
+}
+
+// checks are the startup checks of the halves whose variables are all set
+// and usable. A nil check was not made.
+type checks struct {
+	github *githubapp.AppCheck
+	slack  *slackapp.Check
+}
+
+// needsSetup reports whether PullCue starts in setup mode. That is only
+// with the setup token set, and then if any credential is missing or
+// unusable, or GitHub or Slack refuses one. A service that could not be
+// reached has refused nothing, so PullCue starts normally and warns.
+func needsSetup(cfg config.Config, c checks) bool {
+	if !cfg.SetupToken.IsSet() {
+		return false
+	}
+	if !cfg.HasCredentials() {
+		return true
+	}
+	return (c.github != nil && c.github.Refused()) || (c.slack != nil && (c.slack.Bot.Refused || c.slack.App.Refused))
+}
+
+// start chooses the mode and runs PullCue in it. Without the setup token
+// every variable must be set and every credential accepted, or PullCue
+// exits. With it, PullCue runs in setup mode until both halves are.
+func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) (err error) {
+	switch {
+	case cfg.SetupToken.IsSet() && cfg.BaseURL == "":
+		return fmt.Errorf("these variables must be set: %s", config.VarBaseURL)
+	case !cfg.SetupToken.IsSet():
+		if missing := cfg.Missing(); len(missing) > 0 {
+			return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
+		}
 	}
 	log.Info("configuration loaded", "base_url", cfg.BaseURL)
 
-	a, err := Build(cfg, log)
+	ghHalf, slackHalf := half(cfg, githubVars), half(cfg, slackVars)
+	appToken := cfg.Slack.AppToken.Reveal()
+	var c checks
+	if ghHalf.Complete() {
+		r := checkGitHub(ctx, gh)
+		c.github = &r
+	}
+	if slackHalf.Complete() {
+		r := checkSlack(ctx, slack, appToken)
+		c.slack = &r
+	}
+	if needsSetup(cfg, c) {
+		wiz := setup.New(setup.Deps{
+			BaseURL:       cfg.BaseURL,
+			Owner:         cfg.GitHub.Owner,
+			GitHubWeb:     cfg.GitHub.WebURL,
+			GitHubAPI:     cfg.GitHub.APIURL,
+			Token:         cfg.SetupToken.Reveal(),
+			GitHubSpec:    githubapp.CurrentSpec(),
+			SlackSpec:     slackapp.CurrentSpec(),
+			GitHub:        ghHalf,
+			Slack:         slackHalf,
+			GitHubCheck:   c.github,
+			SlackCheck:    c.slack,
+			RecheckGitHub: func(ctx context.Context) githubapp.AppCheck { return gh.Check(ctx, githubapp.CurrentSpec()) },
+			RecheckSlack:  func(ctx context.Context) slackapp.Check { return slack.Check(ctx, appToken, slackapp.CurrentSpec()) },
+			Now:           time.Now,
+			Log:           log,
+		})
+		return runSetup(ctx, log, cfg, wiz)
+	}
+
+	if err := reportGitHub(log, *c.github); err != nil {
+		return err
+	}
+	if err := reportSlack(log, *c.slack); err != nil {
+		return err
+	}
+	if cfg.SetupToken.IsSet() {
+		log.Info("setup is finished, so the setup token can be removed", "variable", config.VarSetupToken)
+	}
+
+	a, err := build(cfg, log, gh, slack)
 	if err != nil {
 		return err
 	}
@@ -338,19 +477,11 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 			err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
 		}
 	}()
-	if err := validateGitHub(ctx, log, a.GitHub); err != nil {
-		return err
-	}
-	if err := validateSlack(ctx, log, a.Slack, cfg.Slack.AppToken.Reveal()); err != nil {
-		return err
-	}
 
-	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	srv, ln, err := openListener(log, cfg, a.Handler)
 	if err != nil {
-		return fmt.Errorf("listening: %w", err)
+		return err
 	}
-	srv := newServer(a.Handler, cfg.TLS.Reveal(), log)
-	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
 
 	// The socket and the timers run beside the HTTP server. If Slack refuses
 	// the app-level token, everything stops. The first catch-up pass runs now
@@ -371,6 +502,37 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	cancel()
 	waitTimers()
 	return errors.Join(<-socketErr, err)
+}
+
+// runSetup serves the setup page and the paths setup mode answers until
+// ctx is done. It opens no store and starts no socket and no timer.
+func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard) error {
+	gh, sl := wiz.States()
+	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State)
+	for _, h := range []struct {
+		name  string
+		state setup.HalfState
+	}{{"GitHub", gh}, {"Slack", sl}} {
+		for _, r := range h.state.Reasons {
+			log.Warn("a half of the setup is wrong", "half", h.name, "reason", r)
+		}
+	}
+	srv, ln, err := openListener(log, cfg, setupMux(wiz))
+	if err != nil {
+		return err
+	}
+	return serve(ctx, log, srv, ln, shutdownWait)
+}
+
+// openListener opens the listener and returns the server for h.
+func openListener(log *slog.Logger, cfg config.Config, h http.Handler) (*http.Server, net.Listener, error) {
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listening: %w", err)
+	}
+	srv := newServer(h, cfg.TLS.Reveal(), log)
+	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
+	return srv, ln, nil
 }
 
 // newServer returns a server for h, with HTTPS if cert is not nil. Its write

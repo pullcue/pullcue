@@ -1,0 +1,510 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
+)
+
+const (
+	testToken  = "the-setup-token-for-tests"
+	testBase   = "https://pullcue.example.com"
+	testOrigin = "https://pullcue.example.com"
+)
+
+var (
+	githubNames = []string{"PULLCUE_GITHUB_APP_ID", "PULLCUE_GITHUB_CLIENT_ID", "PULLCUE_GITHUB_CLIENT_SECRET",
+		"PULLCUE_GITHUB_PRIVATE_KEY", "PULLCUE_GITHUB_WEBHOOK_SECRET"}
+	slackNames = []string{"PULLCUE_SLACK_BOT_TOKEN", "PULLCUE_SLACK_APP_TOKEN"}
+	noGitHub   = Half{Names: githubNames, Missing: githubNames}
+	noSlack    = Half{Names: slackNames, Missing: slackNames}
+	allGitHub  = Half{Names: githubNames}
+	allSlack   = Half{Names: slackNames}
+)
+
+// clock is a settable clock.
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+// syncBuffer collects the log.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func newWizard(t *testing.T, d Deps) (*Wizard, *clock, *syncBuffer) {
+	t.Helper()
+	c := &clock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	logs := &syncBuffer{}
+	if d.BaseURL == "" {
+		d.BaseURL = testBase
+	}
+	d.Token = testToken
+	if d.GitHub.Names == nil {
+		d.GitHub = noGitHub
+	}
+	if d.Slack.Names == nil {
+		d.Slack = noSlack
+	}
+	d.Now = c.now
+	d.Log = slog.New(slog.NewTextHandler(logs, nil))
+	return New(d), c, logs
+}
+
+func signInRequest(token, origin string) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/setup/signin", strings.NewReader(url.Values{"token": {token}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	return r
+}
+
+// signIn signs in and returns the cookie.
+func signIn(t *testing.T, w *Wizard) *http.Cookie {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	w.SignIn(rec, signInRequest(testToken, testOrigin))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
+		t.Fatalf("sign-in: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("%d cookies", len(cookies))
+	}
+	return cookies[0]
+}
+
+// get draws the setup page, with the cookie if it is not nil.
+func get(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "/setup", nil)
+	if c != nil {
+		r.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	w.Page(rec, r)
+	return rec
+}
+
+func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	h := rec.Header()
+	for name, want := range map[string]string{
+		"Cache-Control":          "no-store",
+		"Referrer-Policy":        "no-referrer",
+		"X-Content-Type-Options": "nosniff",
+		"Content-Type":           "text/html; charset=utf-8",
+	} {
+		if got := h.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if csp := h.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") {
+		t.Errorf("Content-Security-Policy = %q", csp)
+	}
+}
+
+func isSignInForm(rec *httptest.ResponseRecorder) bool {
+	body := rec.Body.String()
+	return strings.Contains(body, `action="/setup/signin"`) && !strings.Contains(body, "<h2>GitHub</h2>")
+}
+
+func TestSignIn(t *testing.T) {
+	w, clk, logs := newWizard(t, Deps{})
+
+	rec := get(w, nil)
+	if rec.Code != http.StatusOK || !isSignInForm(rec) {
+		t.Fatalf("without the cookie: %d\n%s", rec.Code, rec.Body)
+	}
+	checkHeaders(t, rec)
+
+	c := signIn(t, w)
+	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/setup" || c.MaxAge != 12*3600 {
+		t.Errorf("cookie = %+v", c)
+	}
+	if strings.Contains(c.Value, testToken) {
+		t.Error("the cookie holds the token")
+	}
+	rec = get(w, c)
+	if rec.Code != http.StatusOK || isSignInForm(rec) || !strings.Contains(rec.Body.String(), "<h2>GitHub</h2>") ||
+		!strings.Contains(rec.Body.String(), "<h2>Slack</h2>") {
+		t.Fatalf("signed in: %d\n%s", rec.Code, rec.Body)
+	}
+	checkHeaders(t, rec)
+
+	// A restart keeps the sign-in: a new wizard with the same token accepts
+	// the cookie.
+	w2, clk2, _ := newWizard(t, Deps{})
+	clk2.t = clk.t.Add(time.Hour)
+	if rec := get(w2, c); isSignInForm(rec) {
+		t.Error("a restart signed the browser out")
+	}
+
+	// The cookie lasts twelve hours.
+	clk.t = clk.t.Add(12*time.Hour - time.Second)
+	if rec := get(w, c); isSignInForm(rec) {
+		t.Error("signed out before twelve hours")
+	}
+	clk.t = clk.t.Add(time.Second)
+	if rec := get(w, c); !isSignInForm(rec) {
+		t.Error("an expired cookie was accepted")
+	}
+
+	if strings.Contains(logs.String(), testToken) {
+		t.Errorf("the log shows the token:\n%s", logs)
+	}
+}
+
+func TestSignInRefused(t *testing.T) {
+	w, clk, logs := newWizard(t, Deps{})
+	tests := []struct {
+		name   string
+		req    *http.Request
+		status int
+	}{
+		{"wrong token", signInRequest("not-the-setup-token-at-all", testOrigin), http.StatusUnauthorized},
+		{"empty token", signInRequest("", testOrigin), http.StatusUnauthorized},
+		{"the token with a space", signInRequest(testToken+" ", testOrigin), http.StatusUnauthorized},
+		{"foreign origin", signInRequest(testToken, "https://evil.example.com"), http.StatusForbidden},
+		{"origin of plain HTTP", signInRequest(testToken, "http://pullcue.example.com"), http.StatusForbidden},
+		{"no origin", signInRequest(testToken, ""), http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			w.SignIn(rec, tt.req)
+			if rec.Code != tt.status {
+				t.Errorf("status = %d, want %d", rec.Code, tt.status)
+			}
+			if len(rec.Result().Cookies()) != 0 {
+				t.Error("a cookie was set")
+			}
+			checkHeaders(t, rec)
+			body := rec.Body.String()
+			if tt.status == http.StatusUnauthorized && (!isSignInForm(rec) || !strings.Contains(body, "That is not the setup token.")) {
+				t.Errorf("the form does not say the token was wrong:\n%s", body)
+			}
+			if strings.Contains(body, testToken) {
+				t.Error("the page shows the token")
+			}
+		})
+	}
+
+	// A cookie signed with another token, and cookies that are not cookies.
+	other, _, _ := newWizard(t, Deps{})
+	other.d.Token = "another-setup-token-entirely"
+	forged := &http.Cookie{Name: cookieName, Value: other.session(clk.t.Add(time.Hour))}
+	for _, c := range []*http.Cookie{
+		forged,
+		{Name: cookieName, Value: "garbage"},
+		{Name: cookieName, Value: "99999999999.AAAA"},
+		{Name: cookieName, Value: ""},
+	} {
+		if rec := get(w, c); !isSignInForm(rec) {
+			t.Errorf("cookie %q was accepted", c.Value)
+		}
+	}
+	if strings.Contains(logs.String(), testToken) {
+		t.Errorf("the log shows the token:\n%s", logs)
+	}
+}
+
+func TestCookieOverPlainHTTP(t *testing.T) {
+	w, _, _ := newWizard(t, Deps{BaseURL: "http://localhost:8080"})
+	rec := httptest.NewRecorder()
+	w.SignIn(rec, signInRequest(testToken, "http://localhost:8080"))
+	cookies := rec.Result().Cookies()
+	if rec.Code != http.StatusSeeOther || len(cookies) != 1 || cookies[0].Secure {
+		t.Errorf("%d, cookies %+v", rec.Code, cookies)
+	}
+}
+
+// githubError is GitHub answering with status.
+func githubError(status int) error {
+	return &githubapp.Error{Method: "GET", Path: "/app", Status: status}
+}
+
+func inst(login string, repos int) githubapp.InstallationCheck {
+	return githubapp.InstallationCheck{Installation: githubapp.Installation{ID: 1, Account: githubapp.Account{Login: login}}, Repositories: repos}
+}
+
+func accepted(insts ...githubapp.InstallationCheck) *githubapp.AppCheck {
+	return &githubapp.AppCheck{
+		Registration:  githubapp.Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: githubapp.Account{Login: "acme"}},
+		Installations: insts,
+	}
+}
+
+func TestGitHubHalf(t *testing.T) {
+	suspended := inst("acme", 0)
+	suspended.SuspendedAt = time.Now()
+	uncounted := inst("acme", 0)
+	uncounted.RepositoriesErr = errors.New("count failed")
+	differs := accepted(inst("acme", 2))
+	differs.Differences = []string{"event status: this release needs it, and the app is not subscribed to it"}
+	noList := accepted()
+	noList.InstallationsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
+
+	tests := []struct {
+		name    string
+		half    Half
+		check   *githubapp.AppCheck
+		state   State
+		want    []string
+		notWant []string
+	}{
+		{"not set up", noGitHub, nil, NotSetUp, []string{"Not set up"}, []string{"not set:"}},
+		{"some missing", Half{Names: githubNames, Missing: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET"}}, nil, Wrong,
+			[]string{"Wrong", "These variables are not set: PULLCUE_GITHUB_WEBHOOK_SECRET."}, nil},
+		{"a key that does not parse", Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}}, nil, Wrong,
+			[]string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}, nil},
+		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, []string{"GitHub refused the app&#39;s credentials"}, nil},
+		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, []string{"could not be asked", "502"}, nil},
+		{"a difference", allGitHub, differs, Wrong, []string{"event status: this release needs it"}, []string{"Working"}},
+		{"installations not listed", allGitHub, noList, Wrong, []string{"could not list the app&#39;s installations"}, nil},
+		{"working, installed nowhere", allGitHub, accepted(), Working,
+			[]string{"Working", "PullCue acme", "not installed anywhere yet", "proven later"}, []string{"Installed on"}},
+		{"working, two installations", allGitHub, accepted(inst("acme", 12), inst("octo", 1)), Working,
+			[]string{"Installed on acme, 12 repositories", "Installed on octo, 1 repository"}, []string{"not installed"}},
+		{"working, suspended", allGitHub, accepted(suspended), Working, []string{"Installed on acme, suspended"}, nil},
+		{"working, not counted", allGitHub, accepted(uncounted), Working, []string{"could not be counted"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, _, _ := newWizard(t, Deps{GitHub: tt.half, GitHubCheck: tt.check})
+			if g, _ := w.States(); g.State != tt.state {
+				t.Errorf("state = %q, want %q (%q)", g.State, tt.state, g.Reasons)
+			}
+			body := gitHubSection(t, get(w, signIn(t, w)).Body.String())
+			for _, s := range tt.want {
+				if !strings.Contains(body, s) {
+					t.Errorf("the section lacks %q:\n%s", s, body)
+				}
+			}
+			for _, s := range tt.notWant {
+				if strings.Contains(body, s) {
+					t.Errorf("the section has %q:\n%s", s, body)
+				}
+			}
+		})
+	}
+}
+
+// gitHubSection and slackSection cut one half's section out of the page.
+func gitHubSection(t *testing.T, body string) string {
+	t.Helper()
+	i, j := strings.Index(body, "<h2>GitHub</h2>"), strings.Index(body, "<h2>Slack</h2>")
+	if i < 0 || j < i {
+		t.Fatalf("no sections:\n%s", body)
+	}
+	return body[i:j]
+}
+
+func slackSection(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, "<h2>Slack</h2>")
+	if i < 0 {
+		t.Fatalf("no Slack section:\n%s", body)
+	}
+	return body[i:]
+}
+
+func slackAccepted() *slackapp.Check {
+	return &slackapp.Check{
+		Bot:       slackapp.TokenCheck{Given: true},
+		App:       slackapp.TokenCheck{Given: true},
+		Workspace: "Example",
+		BotName:   "PullCue",
+		Scopes:    []string{"commands"},
+	}
+}
+
+func TestSlackHalf(t *testing.T) {
+	refusedBot := slackAccepted()
+	refusedBot.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true, Reason: "Slack does not recognise this bot token."}
+	swapped := slackAccepted()
+	swapped.App = slackapp.TokenCheck{Given: true, Err: errors.New("not_allowed_token_type"), Refused: true, Reason: "The two tokens may be swapped."}
+	unreachable := slackAccepted()
+	unreachable.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("connection refused")}
+	scopes := slackAccepted()
+	scopes.MissingScopes = []string{"reactions:write"}
+	orgLevel := slackAccepted()
+	orgLevel.Install.OrgLevel = true
+	orgLevel.Workspace = "Acme Grid"
+
+	tests := []struct {
+		name    string
+		half    Half
+		check   *slackapp.Check
+		state   State
+		want    []string
+		notWant []string
+	}{
+		{"not set up", noSlack, nil, NotSetUp, []string{"Not set up"}, nil},
+		{"one missing", Half{Names: slackNames, Missing: []string{"PULLCUE_SLACK_APP_TOKEN"}}, nil, Wrong,
+			[]string{"These variables are not set: PULLCUE_SLACK_APP_TOKEN."}, nil},
+		{"both set together with their files", Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}}, nil, Wrong,
+			[]string{"are both set"}, nil},
+		{"bot token refused", allSlack, refusedBot, Wrong, []string{"does not recognise this bot token"}, []string{"Connected"}},
+		{"swapped", allSlack, swapped, Wrong, []string{"may be swapped", "Connected to the Example workspace"}, nil},
+		{"unreachable", allSlack, unreachable, Wrong, []string{"could not be asked about the bot token", "connection refused"}, nil},
+		{"a scope missing", allSlack, scopes, Wrong, []string{"reactions:write"}, nil},
+		{"working", allSlack, slackAccepted(), Working, []string{"Working", "Connected to the Example workspace as PullCue."}, []string{"Wrong"}},
+		{"working, org-level", allSlack, orgLevel, Working, []string{"Connected to the Acme Grid organization as PullCue."}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, _, _ := newWizard(t, Deps{Slack: tt.half, SlackCheck: tt.check})
+			if _, s := w.States(); s.State != tt.state {
+				t.Errorf("state = %q, want %q (%q)", s.State, tt.state, s.Reasons)
+			}
+			body := slackSection(t, get(w, signIn(t, w)).Body.String())
+			for _, s := range tt.want {
+				if !strings.Contains(body, s) {
+					t.Errorf("the section lacks %q:\n%s", s, body)
+				}
+			}
+			for _, s := range tt.notWant {
+				if strings.Contains(body, s) {
+					t.Errorf("the section has %q:\n%s", s, body)
+				}
+			}
+		})
+	}
+}
+
+// A check that could not reach the service is made again when the page is
+// drawn, and a conclusive one is not.
+func TestRecheck(t *testing.T) {
+	var githubCalls, slackCalls int
+	w, _, _ := newWizard(t, Deps{
+		GitHub:      allGitHub,
+		Slack:       allSlack,
+		GitHubCheck: &githubapp.AppCheck{Err: githubError(503)},
+		SlackCheck:  slackAccepted(),
+		RecheckGitHub: func(context.Context) githubapp.AppCheck {
+			githubCalls++
+			return *accepted(inst("acme", 2))
+		},
+		RecheckSlack: func(context.Context) slackapp.Check {
+			slackCalls++
+			return *slackAccepted()
+		},
+	})
+	if g, _ := w.States(); g.State != Wrong {
+		t.Fatalf("before drawing: %q", g.State)
+	}
+	c := signIn(t, w)
+	if rec := get(w, nil); !isSignInForm(rec) || githubCalls != 0 {
+		t.Fatalf("the sign-in form checked again: %d calls", githubCalls)
+	}
+	body := get(w, c).Body.String()
+	if githubCalls != 1 || !strings.Contains(gitHubSection(t, body), "Installed on acme, 2 repositories") {
+		t.Errorf("%d calls, page:\n%s", githubCalls, body)
+	}
+	_ = get(w, c)
+	if githubCalls != 1 || slackCalls != 0 {
+		t.Errorf("a conclusive check was made again: GitHub %d, Slack %d", githubCalls, slackCalls)
+	}
+	if g, s := w.States(); g.State != Working || s.State != Working {
+		t.Errorf("states = %q, %q", g.State, s.State)
+	}
+}
+
+func TestOtherPaths(t *testing.T) {
+	w, _, logs := newWizard(t, Deps{})
+
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/github/webhook", strings.NewReader(`{"zen":"x"}`))
+	r.Header.Set("X-GitHub-Event", "ping")
+	r.Header.Set("X-GitHub-Delivery", "guid-1")
+	w.Webhook(rec, r)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("webhook: %d", rec.Code)
+	}
+	if !strings.Contains(logs.String(), "delivery=guid-1") {
+		t.Errorf("the webhook is not logged:\n%s", logs)
+	}
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec = httptest.NewRecorder()
+		w.Callback(rec, httptest.NewRequest(method, "/github/callback?state=x&code=y", nil))
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "PullCue is being set up") {
+			t.Errorf("callback by %s: %d\n%s", method, rec.Code, rec.Body)
+		}
+		checkHeaders(t, rec)
+	}
+
+	rec = httptest.NewRecorder()
+	w.Installed(rec, httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1&setup_action=install", nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
+		t.Errorf("installed: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// No answer of the wizard, nor its log, holds the setup token.
+func TestNoSecretInAnswers(t *testing.T) {
+	w, _, logs := newWizard(t, Deps{GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 1)), Slack: allSlack, SlackCheck: slackAccepted()})
+	c := signIn(t, w)
+	reqs := []func() *httptest.ResponseRecorder{
+		func() *httptest.ResponseRecorder { return get(w, nil) },
+		func() *httptest.ResponseRecorder { return get(w, c) },
+		func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			w.SignIn(rec, signInRequest(testToken, testOrigin))
+			return rec
+		},
+		func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			w.SignIn(rec, signInRequest("wrong-token-wrong-token", testOrigin))
+			return rec
+		},
+		func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			w.Callback(rec, httptest.NewRequest(http.MethodGet, "/github/callback", nil))
+			return rec
+		},
+		func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			w.Webhook(rec, httptest.NewRequest(http.MethodPost, "/github/webhook", nil))
+			return rec
+		},
+	}
+	for i, do := range reqs {
+		rec := do()
+		var all strings.Builder
+		_ = rec.Header().Write(&all)
+		_, _ = io.Copy(&all, rec.Body)
+		if strings.Contains(all.String(), testToken) {
+			t.Errorf("answer %d holds the setup token", i)
+		}
+	}
+	if strings.Contains(logs.String(), testToken) {
+		t.Errorf("the log holds the setup token:\n%s", logs)
+	}
+}

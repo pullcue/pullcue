@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} - PullCue</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
+section { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.5rem 1rem; margin: 1.5rem 0; }
+input { font: inherit; padding: 0.4rem; width: 100%; box-sizing: border-box; }
+button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; }
+.state { font-weight: 600; }
+.working { color: #1a7f37; }
+.wrong, .refused { color: #d1242f; }
+.note { color: #59636e; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+{{range .Lines}}<p>{{.}}</p>
+{{end}}{{if .SignIn}}{{if .Refused}}<p class="refused">That is not the setup token.</p>
+{{end}}<form method="post" action="/setup/signin">
+<p><label for="token">Setup token</label><br>
+<input id="token" name="token" type="password" autocomplete="off" required autofocus></p>
+<p><button type="submit">Sign in</button></p>
+</form>
+{{end}}{{range .Halves}}<section>
+<h2>{{.Name}}</h2>
+<p class="state {{if eq .Label "Working"}}working{{else if eq .Label "Wrong"}}wrong{{end}}">{{.Label}}</p>
+{{range .Reasons}}<p class="wrong">{{.}}</p>
+{{end}}{{range .Found}}<p>{{.}}</p>
+{{end}}</section>
+{{end}}{{with .Note}}<p class="note">{{.}}</p>
+{{end}}</body>
+</html>

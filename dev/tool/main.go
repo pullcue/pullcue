@@ -13,9 +13,12 @@
 //	go run ./dev/tool home <user>          publishes a chat user's App Home tab
 //	go run ./dev/tool subs <user> [...]    prints a chat user's subscriptions, or changes one
 //	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
+//	go run ./dev/tool setup-run <half>     runs PullCue from local/setup-run with none, one or both halves
 //
 // The delivery commands and slack-manifest do not open the store, so they can
 // run beside PullCue. The others open the store, so PullCue must be stopped.
+// setup-run is PullCue itself, so it needs port 8080, and with both halves
+// it opens the store.
 package main
 
 import (
@@ -26,10 +29,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/app"
@@ -79,9 +85,24 @@ const usage = `usage:
                          delete a rule, as a chat user
                          The fields are repositories, team, require_labels,
                          exclude_labels, notify_on_approval, notify_on_merge
-                         and notify_on_close. A refusal is printed field by field`
+                         and notify_on_close. A refusal is printed field by field
+  tool setup-run none | github | slack | both
+                         run PullCue with the configuration in local/setup-run,
+                         adding only the named half's credentials from this
+                         directory's settings.env and secrets.env, until
+                         interrupted. No value is printed or written`
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "setup-run" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := setupRun(ctx, os.Args[2:])
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "tool:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	err := run(ctx, os.Args[1:], os.Stdout)
 	cancel()
@@ -766,4 +787,58 @@ func delivery(ctx context.Context, gh *githubapp.App, id int64, out io.Writer) e
 		Headers map[string]string `json:"headers"`
 		Payload json.RawMessage   `json:"payload"`
 	}{headers, d.Payload})
+}
+
+// setupRunDir is the configuration directory of setup-run: its base URL,
+// owner and setup token.
+const setupRunDir = "local/setup-run"
+
+// setupRun runs PullCue, as the product's main does, with the configuration
+// in setupRunDir and the credentials of the named halves, read from the
+// development settings.env and secrets.env in the working directory. The
+// credentials go only into PullCue's environment, which holds no other
+// PullCue variable, so that nothing else reaches it.
+func setupRun(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New(usage)
+	}
+	github := []string{config.VarGitHubAppID, config.VarGitHubClientID, config.VarGitHubClientSecret,
+		config.VarGitHubPrivateKey, config.VarGitHubWebhookSec}
+	slack := []string{config.VarSlackBotToken, config.VarSlackAppToken}
+	var names []string
+	switch args[0] {
+	case "none":
+	case "github":
+		names = github
+	case "slack":
+		names = slack
+	case "both":
+		names = slices.Concat(github, slack)
+	default:
+		return errors.New(usage)
+	}
+	if _, err := os.Stat(setupRunDir); err != nil {
+		return fmt.Errorf("%s must hold the setup run's settings.env and secrets.env: %w", setupRunDir, err)
+	}
+	dev := make(map[string]string)
+	for _, file := range []string{config.SettingsFile, config.SecretsFile} {
+		vars, err := config.ReadEnvFile(".", file)
+		if err != nil {
+			return err
+		}
+		maps.Copy(dev, vars)
+	}
+	var environ []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "PULLCUE_") {
+			environ = append(environ, kv)
+		}
+	}
+	for _, name := range names {
+		if dev[name] == "" {
+			return fmt.Errorf("%s is not set in the development configuration", name)
+		}
+		environ = append(environ, name+"="+dev[name])
+	}
+	return app.Run(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)), setupRunDir, environ)
 }
