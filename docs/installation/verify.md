@@ -41,7 +41,8 @@ The page shows:
 | GitHub App | Its name and owner, with no permission or event reported missing |
 | Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right |
 | Installations | Each organization the app is installed on, and how many repositories PullCue can see |
-| Slack | That the socket is connected, and whether the app is installed to one workspace or to an organization. For an organization, the workspaces it has been added to |
+| Slack | Whether the app is installed to one workspace or to an organization. For an organization, the workspaces it has been added to |
+| This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
 
 ## 3. Try it in Slack
 
