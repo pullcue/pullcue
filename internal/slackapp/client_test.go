@@ -622,6 +622,8 @@ func TestSettingsLink(t *testing.T) {
 			`"text":"Adjust it in \u003cslack://app?team=T1\u0026amp;id=A1\u0026amp;tab=home|App Home\u003e"`},
 		{"org-level, with no one workspace", `{"ok":true,"team_id":"","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, true,
 			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+		{"org-level, with a team named", `{"ok":true,"team_id":"E1","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, true,
+			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

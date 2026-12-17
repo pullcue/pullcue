@@ -175,7 +175,9 @@ func (c *Client) CheckApp(ctx context.Context) (string, error) {
 func (c *Client) homeURL() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.appID == "" || c.install.TeamID == "" {
+	// auth.test may name a team for an org-level install, but it is not a
+	// workspace the user is known to be in.
+	if c.appID == "" || c.install.TeamID == "" || c.install.OrgLevel {
 		return ""
 	}
 	return "slack://app?team=" + url.QueryEscape(c.install.TeamID) + "&id=" + url.QueryEscape(c.appID) + "&tab=home"
