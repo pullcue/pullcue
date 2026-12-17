@@ -1,0 +1,5 @@
+# Wish list
+
+This is a wish list of minor features. They may need fleshing out before being implemented. The items should be no more than a sentence or three.
+
+- [ ] In slack app, typeahead for repo name after organisation slug is selected, in at least channel rules box, but probably elsewhere too.
