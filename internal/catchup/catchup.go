@@ -31,6 +31,12 @@ const (
 	// RetryRecordLife is how long a retried-delivery record is kept: until
 	// GitHub has dropped the delivery from its log.
 	RetryRecordLife = 4 * 24 * time.Hour
+	// Recent is how lately a pass must have finished, by this replica or
+	// another, for a timer's pass to be skipped. It is half the interval, so
+	// a replica's own previous pass, one interval ago, never counts, and
+	// replicas whose timers fall in the same half of an interval run one pass
+	// between them.
+	Recent = Interval / 2
 )
 
 // events are the webhook events Pull Cue acts on, and so the only ones worth
@@ -141,6 +147,21 @@ func (r *Runner) Pass(ctx context.Context) error {
 	}
 	r.log.Info("catch-up pass finished", attrs...)
 	return nil
+}
+
+// TimedPass is the pass a timer runs. It is skipped if the catch-up record
+// shows a pass that finished less than Recent ago, since another replica has
+// then just done the work. The pass at startup is Pass, which always runs.
+func (r *Runner) TimedPass(ctx context.Context) error {
+	c, found, err := r.db.CatchUp(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the catch-up record: %w", err)
+	}
+	if found && r.now().Sub(c.FinishedAt) < Recent {
+		r.log.Info("catch-up pass skipped: a pass finished recently", "finished_at", c.FinishedAt)
+		return nil
+	}
+	return r.Pass(ctx)
 }
 
 // read lists the delivery log, newest first, a page at a time, until a page

@@ -422,3 +422,61 @@ func TestGroupsInAnyOrder(t *testing.T) {
 		t.Errorf("groups = %+v", gs)
 	}
 }
+
+func TestTimedPass(t *testing.T) {
+	tests := []struct {
+		name string
+		// finished is how long before the clock the last pass finished.
+		finished time.Duration
+		wantRun  bool
+	}{
+		{"this replica's own pass, one interval ago", Interval, true},
+		{"its own pass, a little under an interval ago because it took a while", Interval - time.Minute, true},
+		{"exactly the recent limit ago", Recent, true},
+		{"another replica's pass, a minute ago", time.Minute, false},
+		{"another replica's pass, just under the recent limit ago", Recent - time.Second, false},
+		{"a pass with a time ahead of this replica's clock", -time.Minute, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := bare(t)
+			before := records.CatchUp{ReadTo: t0, FinishedAt: f.clock.t.Add(-tt.finished)}
+			if err := f.db.PutCatchUp(ctx, before); err != nil {
+				t.Fatal(err)
+			}
+			id := f.log.fail("missed", "pull_request", t0.Add(time.Minute))
+			if err := f.run.TimedPass(ctx); err != nil {
+				t.Fatalf("TimedPass: %v", err)
+			}
+			c := f.record(t)
+			if tt.wantRun {
+				f.wantAsked(t, id)
+				if !c.ReadTo.Equal(f.clock.t) || !c.FinishedAt.Equal(f.clock.t) {
+					t.Errorf("record %+v, want both times %v", c, f.clock.t)
+				}
+				return
+			}
+			if f.log.pages != 0 {
+				t.Errorf("a skipped pass read %d pages", f.log.pages)
+			}
+			f.wantAsked(t)
+			if !c.ReadTo.Equal(before.ReadTo) || !c.FinishedAt.Equal(before.FinishedAt) {
+				t.Errorf("a skipped pass changed the record to %+v", c)
+			}
+		})
+	}
+}
+
+// With no record yet, the timer's pass starts catch-up as the startup pass
+// would, asking for nothing.
+func TestTimedPassFirstStart(t *testing.T) {
+	f := bare(t)
+	f.log.fail("old", "pull_request", t0)
+	if err := f.run.TimedPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.wantAsked(t)
+	if c := f.record(t); !c.ReadTo.Equal(f.clock.t) {
+		t.Errorf("record %+v, want read to %v", c, f.clock.t)
+	}
+}

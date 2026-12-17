@@ -79,7 +79,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 | `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `HasCredentials` chooses between setup and normal mode. `WebhookURL` and `CallbackURL` derive from the base URL |
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
 | Store backends | A bbolt file, a Firestore client, or a map | Implement `Store`. `store.Open` picks one from the store URL. The map is for tests |
-| `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire and deletes those past their time. Skips a backend that says it expires records itself |
+| `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire, by the prefixes `records` gives, and deletes those past their time. Skips a backend that says it expires records itself |
 | `records.DB` | A `Store` | Typed reads and writes for every record: links and their pointers, subscriptions, rules, pull requests with their head and merge pointers, channel posts, sent notifications, the catch-up time. Claims and releases. Deleting everything under an installation or a repository |
 | `records.PRRef`, ID types | An installation, repository and PR number | Give the key or prefix for what they name. Each kind of ID is its own type, so a repository ID cannot be passed where a team ID is wanted. A chat user is a `chat.User`, and `records` builds its keys from that |
 
@@ -136,7 +136,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record |
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links |
 | `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
-| `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log. A loop that runs a pass at startup and then on the interval |
+| `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
 
 ### Surfaces and wiring
 

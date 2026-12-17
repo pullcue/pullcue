@@ -422,7 +422,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 
 - **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and Pull Cue starts again from reading the PR, as for any conflict on its record. The PR's own record is written last.
 - **The expiry follows the record's state.** After saving a PR's record, Pull Cue sets the expiry if the PR is closed or merged and the record has none, counting from the close time GitHub gives, and clears it if the PR is open and the record has one. Since the PR's record changes last, a webhook that failed after the save, or part-way through the other records, finishes the job when it is redelivered.
-- **The sweep is a List and some Deletes.** It reads each kind of record that can expire and deletes those past their time. It needs nothing new from a backend.
+- **The sweep is a List and some Deletes.** It reads each kind of record that can expire (used linking states, retried deliveries, and the records of pull requests) and deletes those past their time. It needs nothing new from a backend. It runs at startup and then once a day, so that a Pull Cue restarted more often than daily still sweeps. A sweep that fails is logged and carries on at the next one.
 - **A backend may do the sweep itself.** Firestore's TTL policies delete documents by a timestamp field, so the Firestore backend can leave the work to them.
 - **Expiry is housekeeping, not logic.** A record may outlive its expiry time by a day or more. Pull Cue never relies on a record having gone. Where a time limit matters, as with a linking state or the post-merge window, Pull Cue checks the time itself.
 
@@ -522,7 +522,7 @@ A redelivered webhook arrives at the same endpoint as any other and is handled b
 4. For each group with no success, oldest first by its first attempt, it asks GitHub to redeliver the group's latest attempt.
 5. If every list and redelivery request succeeded, it writes the time it started, and the time it finished, to the catch-up record. Otherwise the record stays where it was, and the next pass reads the same stretch again.
 
-- **When it runs.** At startup, and then every 15 minutes (proposed).
+- **When it runs.** At startup, once the HTTP server is listening so that the webhooks it asks for can arrive, and then every 15 minutes (proposed). A pass that fails is logged, and the next one reads the same stretch again. A pass in flight when Pull Cue stops is cut off, and the catch-up record stays where it was.
 - **First start.** With no catch-up record there is nothing to look back for. Pull Cue writes the record and starts from now.
 - **How far back.** To the time in the catch-up record, and never further than GitHub's 3 days. If Pull Cue was stopped for longer, the older webhooks are lost.
 - **What counts as failed.** Any delivery GitHub did not record as exactly `OK`: an error status, no answer within 10 seconds, or no connection. With nothing listening behind a proxy, GitHub records `502 ` with a trailing space, and with no connection at all `failed to connect to host`, also with code 502. Pull Cue filters the list itself, because the API's own failure filter only covers error statuses.
@@ -555,7 +555,7 @@ What a replica does keep in memory is its own to keep: the configuration, the in
 
 Timers need no coordination either:
 
-- **The catch-up pass.** A replica skips its pass if the catch-up record shows that another finished one within the interval. If two replicas do run it together, GitHub redelivers some webhooks twice, and the second handling finds nothing to do.
+- **The catch-up pass.** A replica skips a pass on its timer if the catch-up record shows that a pass finished less than half the interval ago. Half, so that the replica's own previous pass, one interval ago, never counts, while replicas whose timers fall in the same half of an interval run one pass between them. The pass at startup always runs. If two replicas do run it together, GitHub redelivers some webhooks twice, and the second handling finds nothing to do.
 - **The sweep.** Two replicas deleting the same expired record is harmless.
 
 Two things still need a single replica:
@@ -587,7 +587,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 | What | How often |
 |---|---|
 | The [catch-up pass](#catching-up) | At startup, then every 15 minutes (proposed) |
-| The sweep of expired records | About once a day. Not needed on a backend that expires records itself |
+| The sweep of expired records | At startup, then once a day. Not needed on a backend that expires records itself |
 | Renewing an installation token | When a call finds the cached token close to its one-hour expiry |
 | Reconnecting the Slack websocket | When Slack closes it |
 

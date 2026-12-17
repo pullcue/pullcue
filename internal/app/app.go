@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
@@ -45,8 +46,13 @@ type App struct {
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
+	// CatchUp asks GitHub again for the webhooks Pull Cue missed.
+	CatchUp *catchup.Runner
 	// Handler serves every HTTP path.
 	Handler http.Handler
+
+	now func() time.Time
+	log *slog.Logger
 }
 
 // Build constructs every object from the configuration. Close releases what
@@ -103,6 +109,9 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Linker:   linker,
 		Engine:   engine,
 		Rules:    ruleService,
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
+		now:      time.Now,
+		log:      log,
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Views: slack, Log: log})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
@@ -312,10 +321,12 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	srv := newServer(a.Handler, cfg.TLS.Reveal(), log)
 	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
 
-	// The socket runs beside the HTTP server. If Slack refuses the app-level
-	// token, both stop.
+	// The socket and the timers run beside the HTTP server. If Slack refuses
+	// the app-level token, everything stops. The first catch-up pass runs now
+	// that the listener is open, so the webhooks it asks for can be received.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	waitTimers := startTimers(ctx, log, realTicker, a.timers())
 	socketErr := make(chan error, 1)
 	go func() {
 		err := a.Socket.Run(ctx)
@@ -327,6 +338,7 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	}()
 	err = serve(ctx, log, srv, ln, shutdownWait)
 	cancel()
+	waitTimers()
 	return errors.Join(<-socketErr, err)
 }
 
