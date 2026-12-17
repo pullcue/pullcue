@@ -50,8 +50,12 @@ type Action struct {
 	// ActionID names the element that was used.
 	ActionID string
 	// Value is a button's value, or the value of the option chosen in a
-	// select.
+	// select or a set of radio buttons.
 	Value string
+	// Selected holds the values of every option now chosen in a set of
+	// checkboxes or a multi-select. It is empty when none is chosen, and for
+	// any other element.
+	Selected []string
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
 	Trigger string
@@ -266,8 +270,19 @@ func decodeInteraction(payload []byte) (any, error) {
 		PrivateMetadata: ic.View.PrivateMetadata,
 		ActionID:        act.ActionID,
 		Value:           actionValue(*act),
+		Selected:        selected(*act),
 		Trigger:         ic.TriggerID,
 	}, nil
+}
+
+// selected is the values of the options chosen in a checkbox group or a
+// multi-select, or nil.
+func selected(a slack.BlockAction) []string {
+	var out []string
+	for _, o := range a.SelectedOptions {
+		out = append(out, o.Value)
+	}
+	return out
 }
 
 // values flattens a view's state to one value per block. Each input block

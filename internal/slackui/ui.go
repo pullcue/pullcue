@@ -1,5 +1,5 @@
-// Package slackui is Slack's own screens: the /pullcue command, and later the
-// rule forms and the App Home tab. It turns what arrives on the socket into
+// Package slackui is Slack's own screens: the /pullcue command, the App Home
+// tab, and later the rule forms. It turns what arrives on the socket into
 // calls to the services, and their answers into what Slack shows.
 package slackui
 
@@ -19,6 +19,7 @@ import (
 type UI struct {
 	linker *linking.Linker
 	db     *records.DB
+	views  Views
 	log    *slog.Logger
 	// command is the slash command, as the replies name it.
 	command string
@@ -28,12 +29,13 @@ type UI struct {
 type Deps struct {
 	Linker  *linking.Linker
 	Records *records.DB
+	Views   Views
 	Log     *slog.Logger
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, log: d.Log, command: slackapp.CurrentSpec().Command}
+	return &UI{linker: d.Linker, db: d.Records, views: d.Views, log: d.Log, command: slackapp.CurrentSpec().Command}
 }
 
 var _ slackapp.Handler = (*UI)(nil)
@@ -122,20 +124,14 @@ func (u *UI) Submission(context.Context, slackapp.Submission) slackapp.Submissio
 	return slackapp.SubmissionReply{}
 }
 
-// Action does nothing. There are no buttons yet.
-func (u *UI) Action(context.Context, slackapp.Action) {}
-
-// HomeOpened does nothing. There is no App Home tab yet.
-func (u *UI) HomeOpened(context.Context, slackapp.HomeOpened) {}
-
-// UserChanged removes the links of a user whose account was deactivated. Any
-// other change is ignored.
+// UserChanged removes the links and subscriptions of a user whose account
+// was deactivated. Any other change is ignored.
 func (u *UI) UserChanged(ctx context.Context, c slackapp.UserChange) {
 	if !c.Deactivated {
 		return
 	}
 	if err := u.linker.UserDeactivated(ctx, c.User); err != nil {
-		u.log.Error("could not remove a deactivated chat user's links", "chat_user", c.User.ID, "err", err)
+		u.log.Error("could not remove a deactivated chat user's links and subscriptions", "chat_user", c.User.ID, "err", err)
 	}
 }
 

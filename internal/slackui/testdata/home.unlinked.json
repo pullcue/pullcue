@@ -1,0 +1,56 @@
+{
+  "type": "home",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Pull Cue sends you a direct message when one of your pull requests needs your attention: when it has every approval it needs, when its checks fail, and when a workflow fails after it merges.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Link your GitHub account to start.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "actions",
+      "block_id": "connect",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Connect GitHub",
+            "emoji": false
+          },
+          "action_id": "home_connect",
+          "url": "https://github.example/login/oauth/authorize?client_id=client-id\u0026state=STATE",
+          "style": "primary"
+        }
+      ]
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "plain_text",
+          "text": "The button works once and expires in 10 minutes. Open this tab again for a new one.",
+          "emoji": false
+        }
+      ]
+    }
+  ]
+}

@@ -193,6 +193,18 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 - **Access is checked on Add, Edit and Delete, not on listing.**
 - **The manifest turns on interactivity.** Under Socket Mode that needs no request URL, and the view methods need no extra scope.
 
+### App Home tab
+
+What a user does there is in [features.md](features.md#subscribing).
+
+- **It is drawn when it is opened.** On `app_home_opened` for the Home tab, Pull Cue reads the user's links and subscriptions and publishes the tab with `views.publish`. Opening the Messages tab needs nothing.
+- **A user with no link** sees what Pull Cue does and a "Connect GitHub" button. The button is a link that already holds a fresh signed state, as `/pullcue connect` would give, so each opening of the tab makes a new one. Pressing it opens the link in the browser. Slack still reports the press, and Pull Cue acknowledges it and does nothing more.
+- **A linked user** sees their GitHub accounts, a Disconnect button behind Slack's confirmation dialog, a checkbox for each event, and a choice between required checks and all checks.
+- **A change is saved at once.** A checkbox sends the state of all three, and the choice of checks sends its own value. Pull Cue reads the subscriptions record, changes only the settings the element holds, writes the record and publishes the tab again. Disconnect removes the links as `/pullcue disconnect` does, and publishes the tab again, now offering to connect.
+- **The tab is not redrawn for changes made elsewhere**, such as a link confirmed in the browser. It is current the next time the user opens it.
+- **The record is written without a version.** Two changes made in the same moment, from two copies of the tab or two quick clicks, can lose one. The tab drawn after each shows what was stored.
+- **Nothing in it is logged** but the element's action ID. The view is never logged, since it can hold a signed link.
+
 ### Methods and events
 
 | Method | Used for |
@@ -256,8 +268,8 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 
 ### The flow
 
-1. `/pullcue connect` or the App Home button arrives from Slack. The signed payload gives the Slack user ID and the tenant ID.
-2. Pull Cue replies with an ephemeral link to GitHub's authorize URL. The link carries a `state` value that is signed by Pull Cue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
+1. `/pullcue connect` arrives from Slack, or the user opens the App Home tab. The signed payload gives the Slack user ID and the tenant ID.
+2. Pull Cue replies with an ephemeral link to GitHub's authorize URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by Pull Cue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
 3. GitHub redirects the user's browser to Pull Cue's callback with a code and the `state`.
 4. Pull Cue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
 5. Pull Cue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
@@ -298,7 +310,7 @@ link
 
 | Trigger | How Pull Cue learns of it |
 |---|---|
-| `/pullcue disconnect` | The slash command |
+| `/pullcue disconnect`, or Disconnect on the App Home tab | The slash command, or the button's `block_actions` event |
 | The Slack user is deactivated | The `user_change` event. On Grid this means deactivated in the organization. Removal from one workspace does not count |
 | The GitHub user leaves every organization with an installation | The `organization` event, followed by a membership check against every installation's organization. If the app is installed on any personal account, the link is kept, because membership cannot be checked there |
 

@@ -10,6 +10,8 @@
 //	go run ./dev/tool dump [prefix]        prints the store's records under a prefix
 //	go run ./dev/tool link <login> <user>  links a GitHub login to a chat user ID, as a supplied link
 //	go run ./dev/tool unlink <login>       removes a GitHub login's link
+//	go run ./dev/tool home <user>          publishes a chat user's App Home tab
+//	go run ./dev/tool subs <user> [...]    prints or changes a chat user's subscriptions
 //
 // The delivery commands and slack-manifest do not open the store, so they can
 // run beside Pull Cue. The others open the store, so Pull Cue must be stopped.
@@ -24,6 +26,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +49,15 @@ const usage = `usage:
   tool dump [prefix]     print the store's records under a prefix
   tool link <login> <chat user ID>
                          link a GitHub login to a chat user, as a supplied link
-  tool unlink <login>    remove a GitHub login's link`
+  tool unlink <login>    remove a GitHub login's link
+  tool home <chat user ID>
+                         publish a chat user's App Home tab
+  tool subs <chat user ID> [<setting>=on|off ...]
+                         print a chat user's subscriptions, or change them; the
+                         settings are reviews_complete, checks_failed,
+                         required_checks_only and workflow_failed
+  tool subs <chat user ID> default
+                         remove a chat user's subscriptions, so the defaults apply`
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -126,6 +137,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New(usage)
 		}
 		return withApp(func(a *app.App) error { return unlink(ctx, a, args[0], out) })
+	case "home":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return withApp(func(a *app.App) error { return home(ctx, a, args[0], out) })
+	case "subs":
+		if len(args) < 1 {
+			return errors.New(usage)
+		}
+		return withApp(func(a *app.App) error { return subs(ctx, a, args[0], args[1:], out) })
 	default:
 		return errors.New(usage)
 	}
@@ -246,6 +267,97 @@ func unlink(ctx context.Context, a *app.App, login string, out io.Writer) error 
 		return err
 	}
 	_, err = fmt.Fprintf(out, "removed the link of %s (%d)\n", acct.Login, acct.ID)
+	return err
+}
+
+// chatUser names a chat user ID in the tenant of the Slack install.
+func chatUser(ctx context.Context, a *app.App, id string) (chat.User, error) {
+	inst, err := a.Slack.CheckInstall(ctx)
+	if err != nil {
+		return chat.User{}, err
+	}
+	return chat.User{Tenant: inst.Tenant(), ID: id}, nil
+}
+
+// home publishes a chat user's App Home tab, as opening it does. It does not
+// print the view, which may hold a signed link.
+func home(ctx context.Context, a *app.App, id string, out io.Writer) error {
+	u, err := chatUser(ctx, a, id)
+	if err != nil {
+		return err
+	}
+	if err := a.UI.PublishHome(ctx, u); err != nil {
+		return err
+	}
+	links, err := a.Records.LinksFor(ctx, u)
+	if err != nil {
+		return err
+	}
+	shows := "the button to connect GitHub"
+	if len(links) > 0 {
+		logins := make([]string, len(links))
+		for i, l := range links {
+			logins[i] = l.GitHubLogin
+		}
+		shows = "the links to " + strings.Join(logins, ", ") + " and the subscriptions"
+	}
+	_, err = fmt.Fprintf(out, "published the App Home tab of %s/%s, showing %s\n", u.Tenant, u.ID, shows)
+	return err
+}
+
+// setting names one setting of records.Subscriptions, as the subs command
+// takes it.
+type setting struct {
+	name  string
+	field func(*records.Subscriptions) *bool
+}
+
+var subscriptionSettings = []setting{
+	{"reviews_complete", func(s *records.Subscriptions) *bool { return &s.ReviewsComplete }},
+	{"checks_failed", func(s *records.Subscriptions) *bool { return &s.ChecksFailed }},
+	{"required_checks_only", func(s *records.Subscriptions) *bool { return &s.RequiredChecksOnly }},
+	{"workflow_failed", func(s *records.Subscriptions) *bool { return &s.WorkflowFailed }},
+}
+
+// subs prints a chat user's subscriptions after applying the changes, each
+// <setting>=on or off. "default" removes the record instead.
+func subs(ctx context.Context, a *app.App, id string, changes []string, out io.Writer) error {
+	u, err := chatUser(ctx, a, id)
+	if err != nil {
+		return err
+	}
+	if len(changes) == 1 && changes[0] == "default" {
+		if err := a.Records.DeleteSubscriptions(ctx, u); err != nil {
+			return err
+		}
+		changes = nil
+	}
+	s, err := a.Records.Subscriptions(ctx, u)
+	if err != nil {
+		return err
+	}
+	if len(changes) > 0 {
+		for _, c := range changes {
+			name, value, _ := strings.Cut(c, "=")
+			i := slices.IndexFunc(subscriptionSettings, func(x setting) bool { return x.name == name })
+			if i < 0 || (value != "on" && value != "off") {
+				return fmt.Errorf("%q is not <setting>=on or off\n%s", c, usage)
+			}
+			*subscriptionSettings[i].field(&s) = value == "on"
+		}
+		if err := a.Records.PutSubscriptions(ctx, u, s); err != nil {
+			return err
+		}
+	}
+	parts := []string{u.Tenant + "/" + u.ID + ":"}
+	for _, x := range subscriptionSettings {
+		v := "off"
+		if *x.field(&s) {
+			v = "on"
+		}
+		parts = append(parts, x.name+"="+v)
+	}
+	_, err = fmt.Fprintln(out, strings.Join(parts, " "))
 	return err
 }
 

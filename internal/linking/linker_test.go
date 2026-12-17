@@ -814,14 +814,26 @@ func TestUserDeactivated(t *testing.T) {
 	h := newHarness(t)
 	h.link(t, alice, "code-octocat")
 	h.link(t, bob, "code-second")
+	off := records.Subscriptions{ChecksFailed: true}
+	for _, u := range []chat.User{alice, bob} {
+		if err := h.db.PutSubscriptions(ctx, u, off); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := h.linker.UserDeactivated(ctx, alice); err != nil {
 		t.Fatal(err)
 	}
 	if _, found, _ := h.db.Link(ctx, 101); found {
 		t.Error("alice's link is left")
 	}
+	if k := h.keys(t, "subscriptions/T1/U1"); len(k) != 0 {
+		t.Errorf("alice's subscriptions are left: %v", k)
+	}
 	if _, found, _ := h.db.Link(ctx, 103); !found {
 		t.Error("bob's link was removed")
+	}
+	if s, err := h.db.Subscriptions(ctx, bob); err != nil || s != off {
+		t.Errorf("bob's subscriptions = %+v, %v, want them kept", s, err)
 	}
 }
 

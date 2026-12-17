@@ -1,7 +1,9 @@
 package slackapp
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/slack-go/slack"
 
 	"github.com/pullcue/pullcue/internal/chat"
 )
@@ -20,7 +24,9 @@ const testToken = "xoxb-test-token"
 type call struct {
 	Method string
 	Form   url.Values
-	Auth   string
+	// Body is the request's body, for the methods slack-go sends as JSON.
+	Body []byte
+	Auth string
 }
 
 // fakeSlack stands in for Slack's Web API. Each method answers with the
@@ -40,11 +46,16 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		if r.Method != http.MethodPost || !ok {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
+		reqBody, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(reqBody))
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("%s: %v", method, err)
 		}
 		f.mu.Lock()
-		f.calls = append(f.calls, call{Method: method, Form: r.PostForm, Auth: r.Header.Get("Authorization")})
+		f.calls = append(f.calls, call{Method: method, Form: r.PostForm, Body: reqBody, Auth: r.Header.Get("Authorization")})
 		answer := f.answers[method]
 		f.mu.Unlock()
 		status, body := http.StatusOK, `{"ok":true}`
@@ -353,6 +364,39 @@ func TestDisplayName(t *testing.T) {
 			}
 			f.expect("users.info", map[string]string{"user": "U0DEV"})
 		})
+	}
+}
+
+func TestPublishHome(t *testing.T) {
+	f := newFakeSlack(t)
+	view := slack.HomeTabViewRequest{Blocks: slack.Blocks{BlockSet: []slack.Block{
+		slack.NewSectionBlock(slack.NewTextBlockObject(slack.PlainTextType, "Hello", false, false), nil, nil),
+	}}}
+	if err := f.client().PublishHome(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"}, view); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.take()
+	if len(calls) != 1 || calls[0].Method != "views.publish" || calls[0].Auth != "Bearer "+testToken {
+		t.Fatalf("calls = %+v, want one views.publish with the bot token", calls)
+	}
+	var got struct {
+		UserID string `json:"user_id"`
+		View   struct {
+			Type   string            `json:"type"`
+			Blocks []json.RawMessage `json:"blocks"`
+		} `json:"view"`
+	}
+	if err := json.Unmarshal(calls[0].Body, &got); err != nil {
+		t.Fatalf("body %s: %v", calls[0].Body, err)
+	}
+	if got.UserID != "U0DEV" || got.View.Type != "home" || len(got.View.Blocks) != 1 {
+		t.Errorf("published %s", calls[0].Body)
+	}
+
+	f.answerJSON("views.publish", `{"ok":false,"error":"invalid_blocks"}`)
+	err := f.client().PublishHome(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"}, view)
+	if errorCode(err) != "invalid_blocks" || chat.IsPermanent(err) {
+		t.Errorf("a refused view: %v", err)
 	}
 }
 

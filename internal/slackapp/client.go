@@ -220,6 +220,14 @@ func (c *Client) React(ctx context.Context, ref chat.MessageRef, name string) er
 	return wrap("reactions.add", err)
 }
 
+// PublishHome publishes view as the user's App Home tab, in place of what
+// was there.
+func (c *Client) PublishHome(ctx context.Context, u chat.User, view slack.HomeTabViewRequest) error {
+	view.Type = slack.VTHomeTab
+	_, err := c.api.PublishViewContext(ctx, slack.PublishViewContextRequest{UserID: u.ID, View: view})
+	return wrap("views.publish", err)
+}
+
 // DisplayName gives the user's display name, or their real name if they
 // have none, or their user name.
 func (c *Client) DisplayName(ctx context.Context, u chat.User) (string, error) {

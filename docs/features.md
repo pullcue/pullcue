@@ -37,7 +37,7 @@ Pull Cue has to know which Slack user a GitHub user is. Each user makes that lin
 ### How a user links
 
 1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab.
-2. Pull Cue replies, visible only to them, with a link to GitHub. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
+2. Pull Cue replies, visible only to them, with a link to GitHub. The button on the App Home tab is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
 3. The user approves on GitHub.
 4. Pull Cue shows a confirmation page naming both identities, for example "Link GitHub @octocat to Slack user Jane Doe?".
 5. When the user confirms, Pull Cue stores the link and confirms with a Slack DM.
@@ -54,8 +54,8 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Unlinking
 
-- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed.
-- Pull Cue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organization Pull Cue is installed on.
+- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab does the same, after asking to confirm.
+- Pull Cue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organization Pull Cue is installed on.
 
 ### Links supplied by the customer
 
@@ -108,7 +108,8 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 ### Subscribing
 
-- Users manage their subscriptions on the App Home tab: one toggle per event, plus the choice between all checks and required checks only. There is no command for this.
+- Users manage their subscriptions on the App Home tab: a checkbox per event, plus the choice between all checks and required checks only. A change takes effect at once. There is no command for this.
+- The App Home tab also names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
 - When a user links their account, all three events are switched on, with checks set to required only. They can switch any of them off.
 - Subscriptions apply to every repository Pull Cue can see, in every organization it is installed on. Per-repository filters could come later.
 

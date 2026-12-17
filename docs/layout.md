@@ -36,7 +36,7 @@ internal/
   setup/         the setup wizard
   status/        the status page and the health check
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code
-dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links
+dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions
 ```
 
 `githubapp` and `slackapp` are named that way so that they do not clash with the package names of client libraries.
@@ -179,7 +179,7 @@ Other GitHub events take the same first step and are routed elsewhere: a member 
 |---|---|---|
 | bbolt | `store` | The embedded file backend |
 | The Cloud Firestore client | `store` | The Firestore backend |
-| `slack-go/slack` | `slackapp` | Socket Mode needs a websocket client, which the standard library lacks, and has its own protocol for acknowledging and reconnecting |
+| `slack-go/slack` | `slackapp`, and `slackui` for its Block Kit types | Socket Mode needs a websocket client, which the standard library lacks, and has its own protocol for acknowledging and reconnecting. Its Block Kit types spare writing the views' JSON by hand |
 
 GitHub needs no library. `githubapp` makes about a dozen REST calls and two GraphQL queries with `net/http`, and signs the app's token with the standard library.
 

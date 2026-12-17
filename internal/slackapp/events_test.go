@@ -45,6 +45,20 @@ const blockActionInMessage = `{"type":"block_actions",
  "actions":[{"type":"static_select","action_id":"mode","block_id":"b",
    "selected_option":{"text":{"type":"plain_text","text":"Thread"},"value":"thread"},"action_ts":"1.1"}]}`
 
+func checkboxesOnHome(selected string) string {
+	return `{"type":"block_actions",
+ "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
+ "api_app_id":"A1","token":"verification",
+ "container":{"type":"view","view_id":"V3"},
+ "trigger_id":"1.2.TRIGGERMARKER",
+ "team":{"id":"T1","domain":"acme"},
+ "enterprise":null,"is_enterprise_install":false,
+ "view":{"id":"V3","team_id":"T1","type":"home","private_metadata":"","callback_id":"",
+   "state":{"values":{"events":{"home_events":{"type":"checkboxes","selected_options":[` + selected + `]}}}},"hash":"h"},
+ "actions":[{"type":"checkboxes","action_id":"home_events","block_id":"events",
+   "selected_options":[` + selected + `],"action_ts":"1.1"}]}`
+}
+
 const blockActionNone = `{"type":"block_actions",
  "user":{"id":"U1","team_id":"T1"},"team":{"id":"T1"},"actions":[]}`
 
@@ -115,6 +129,14 @@ func TestDecode(t *testing.T) {
 		}},
 		{"select in a message on grid", request("interactive", blockActionInMessage), Action{
 			User: gridUser, Channel: chat.Channel{ID: "C1"}, ActionID: "mode", Value: "thread", Trigger: "1.2.TRIGGERMARKER",
+		}},
+		{"checkboxes on the home tab", request("interactive", checkboxesOnHome(
+			`{"text":{"type":"plain_text","text":"Reviews complete"},"value":"reviews_complete"},`+
+				`{"text":{"type":"plain_text","text":"Checks failed"},"value":"checks_failed"}`)), Action{
+			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Selected: []string{"reviews_complete", "checks_failed"}, Trigger: "1.2.TRIGGERMARKER",
+		}},
+		{"checkboxes on the home tab, none chosen", request("interactive", checkboxesOnHome("")), Action{
+			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"submission", request("interactive", submissionPayload(`{"id":"T1","domain":"acme"}`, "null")), Submission{
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",

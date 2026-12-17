@@ -47,6 +47,7 @@ type fixture struct {
 	ui     *UI
 	db     *records.DB
 	signer *linking.Signer
+	views  *fakeViews
 	log    *bytes.Buffer
 }
 
@@ -70,7 +71,8 @@ func newFixture(t *testing.T, st store.Store) fixture {
 		Log:       log,
 		Platform:  "Slack",
 	})
-	return fixture{ui: New(Deps{Linker: linker, Records: db, Log: log}), db: db, signer: signer, log: &buf}
+	views := &fakeViews{}
+	return fixture{ui: New(Deps{Linker: linker, Records: db, Views: views, Log: log}), db: db, signer: signer, views: views, log: &buf}
 }
 
 func (f fixture) link(t *testing.T, user chat.User, id records.GitHubUserID, login string) {
@@ -254,9 +256,16 @@ func TestUserDeactivated(t *testing.T) {
 		t.Fatalf("an ordinary change left %v, want both links", got)
 	}
 
+	off := records.Subscriptions{ReviewsComplete: true}
+	if err := f.db.PutSubscriptions(ctx, alice, off); err != nil {
+		t.Fatal(err)
+	}
 	f.ui.UserChanged(ctx, slackapp.UserChange{User: alice, Deactivated: true})
 	if got := f.logins(t, alice); len(got) != 0 {
 		t.Errorf("deactivated user still has %v", got)
+	}
+	if got, err := f.db.Subscriptions(ctx, alice); err != nil || got != records.DefaultSubscriptions {
+		t.Errorf("deactivated user's subscriptions = %+v, %v, want the record gone", got, err)
 	}
 	if got := f.logins(t, bob); len(got) != 1 {
 		t.Errorf("bob has %v, want his one link kept", got)
