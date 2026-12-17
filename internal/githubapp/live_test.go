@@ -175,6 +175,12 @@ func TestLiveClient(t *testing.T) {
 	if _, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", 999999, true); err != nil || ok {
 		t.Errorf("an unknown pull request: ok %v, err %v", ok, err)
 	}
+	// pullcue/pullcue is private, where GitHub refuses a Commit object to an
+	// app without Contents. Its PR 1 merged with one check, licenses.
+	private, ok, err := c.PullRequest(ctx, "pullcue", "pullcue", 1, true)
+	if err != nil || !ok || private.State != PRMerged || len(private.MergeSHA) != 40 || private.HeadSHA == "" || len(private.Checks) == 0 {
+		t.Errorf("a merged pull request in a private repository: %+v, ok %v, err %v", private, ok, err)
+	}
 
 	number, _ := strconv.Atoi(os.Getenv("PULLCUE_LIVE_PR"))
 	if number == 0 {

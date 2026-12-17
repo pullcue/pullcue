@@ -197,7 +197,7 @@ The registration declares the permissions and the owner accepts or declines the 
 | Actions | Read | Workflow runs after a PR merges |
 | Members (organization) | Read | Org membership check when linking, and teams in channel rules |
 
-Contents is deliberately absent. The webhook events Pull Cue subscribes to are listed in [implementation.md](implementation.md#webhook-events).
+Contents is deliberately absent; [implementation.md](implementation.md#api-calls) says how PRs on private repositories are read without it. The webhook events Pull Cue subscribes to are listed in [implementation.md](implementation.md#webhook-events).
 
 Two consequences of this set:
 

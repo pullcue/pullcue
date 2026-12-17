@@ -18,7 +18,6 @@
         },
         "baseRefName": "main",
         "headRefOid": "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
-        "mergeCommit": null,
         "reviewDecision": "APPROVED",
         "labels": {
           "nodes": []
@@ -48,40 +47,31 @@
             }
           ]
         },
-        "commits": {
-          "nodes": [
-            {
-              "commit": {
-                "oid": "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
-                "statusCheckRollup": {
-                  "contexts": {
-                    "pageInfo": {
-                      "hasNextPage": true,
-                      "endCursor": "Mg"
-                    },
-                    "nodes": [
-                      {
-                        "__typename": "CheckRun",
-                        "name": "required",
-                        "status": "COMPLETED",
-                        "conclusion": "FAILURE",
-                        "detailsUrl": "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976419997",
-                        "isRequired": true
-                      },
-                      {
-                        "__typename": "CheckRun",
-                        "name": "optional",
-                        "status": "COMPLETED",
-                        "conclusion": "FAILURE",
-                        "detailsUrl": "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976420524",
-                        "isRequired": false
-                      }
-                    ]
-                  }
-                }
+        "statusCheckRollup": {
+          "contexts": {
+            "pageInfo": {
+              "hasNextPage": true,
+              "endCursor": "Mg"
+            },
+            "nodes": [
+              {
+                "__typename": "CheckRun",
+                "name": "required",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "detailsUrl": "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976419997",
+                "isRequired": true
+              },
+              {
+                "__typename": "CheckRun",
+                "name": "optional",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "detailsUrl": "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976420524",
+                "isRequired": false
               }
-            }
-          ]
+            ]
+          }
         }
       }
     }

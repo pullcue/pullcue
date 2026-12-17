@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,7 +37,8 @@ const (
 	ReviewRequired         = "REVIEW_REQUIRED"
 )
 
-// PullRequest is a pull request's current state, as one query reads it.
+// PullRequest is a pull request's current state, as one query reads it,
+// with a REST call for the merge commit once it has merged.
 type PullRequest struct {
 	RepositoryID int64
 	// Repository is the repository's current name, as owner/name.
@@ -158,25 +160,40 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 	pr = p.pullRequest()
 	pr.RepositoryID = data.Repository.DatabaseID
 	pr.Repository = data.Repository.NameWithOwner
+	if pr.State == PRMerged {
+		if pr.MergeSHA, err = c.mergeSHA(ctx, owner, name, number); err != nil {
+			return PullRequest{}, false, err
+		}
+	}
 	if !withChecks {
 		return pr, true, nil
 	}
 
 	pr.Checks = []Check{}
-	commit := p.Commits.head()
-	if commit == nil {
-		return pr, true, nil
-	}
-	page := commit.contexts()
+	page := p.StatusCheckRollup.contexts()
 	for {
 		pr.Checks = append(pr.Checks, page.checks()...)
 		if !page.PageInfo.HasNextPage {
 			return pr, true, nil
 		}
-		if page, err = c.moreChecks(ctx, owner, name, number, commit.OID, page.PageInfo.EndCursor); err != nil {
+		if page, err = c.moreChecks(ctx, owner, name, number, pr.HeadSHA, page.PageInfo.EndCursor); err != nil {
 			return PullRequest{}, false, err
 		}
 	}
+}
+
+// mergeSHA reads a merged pull request's merge commit by REST, which needs
+// only the Pull requests permission. GraphQL gives it only as a Commit
+// object, which GitHub refuses on a private repository without Contents.
+func (c *Client) mergeSHA(ctx context.Context, owner, name string, number int) (string, error) {
+	var pull struct {
+		MergeCommitSHA string `json:"merge_commit_sha"`
+	}
+	path := repoPath(owner, name) + "/pulls/" + strconv.Itoa(number)
+	if _, err := c.call(ctx, http.MethodGet, path, nil, &pull); err != nil {
+		return "", err
+	}
+	return pull.MergeCommitSHA, nil
 }
 
 // moreChecks reads the page of checks after cursor on the pull request's
@@ -185,7 +202,8 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 	var data struct {
 		Repository *struct {
 			PullRequest *struct {
-				Commits gqlCommits `json:"commits"`
+				HeadRefOid        string     `json:"headRefOid"`
+				StatusCheckRollup *gqlRollup `json:"statusCheckRollup"`
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
@@ -193,14 +211,10 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 	if err := c.query(ctx, "Checks", vars, &data); err != nil {
 		return gqlChecks{}, err
 	}
-	var commit *gqlCommit
-	if data.Repository != nil && data.Repository.PullRequest != nil {
-		commit = data.Repository.PullRequest.Commits.head()
-	}
-	if commit == nil || commit.OID != sha {
+	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.PullRequest.HeadRefOid != sha {
 		return gqlChecks{}, fmt.Errorf("pull request %s/%s#%d moved off %s while its checks were read", owner, name, number, sha)
 	}
-	return commit.contexts(), nil
+	return data.Repository.PullRequest.StatusCheckRollup.contexts(), nil
 }
 
 // query runs one operation from queries as the installation and decodes its
@@ -245,11 +259,8 @@ type gqlPullData struct {
 		Typename   string `json:"__typename"`
 		DatabaseID int64  `json:"databaseId"`
 	} `json:"author"`
-	BaseRefName string `json:"baseRefName"`
-	HeadRefOid  string `json:"headRefOid"`
-	MergeCommit *struct {
-		OID string `json:"oid"`
-	} `json:"mergeCommit"`
+	BaseRefName    string  `json:"baseRefName"`
+	HeadRefOid     string  `json:"headRefOid"`
 	ReviewDecision *string `json:"reviewDecision"`
 	Labels         struct {
 		Nodes []struct {
@@ -277,7 +288,7 @@ type gqlPullData struct {
 			} `json:"author"`
 		} `json:"nodes"`
 	} `json:"latestOpinionatedReviews"`
-	Commits gqlCommits `json:"commits"`
+	StatusCheckRollup *gqlRollup `json:"statusCheckRollup"`
 }
 
 func (p *gqlPullData) pullRequest() PullRequest {
@@ -303,9 +314,6 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	if a := p.Author; a != nil {
 		pr.Author = Account{ID: a.DatabaseID, Login: a.Login, Type: a.Typename}
 	}
-	if p.MergeCommit != nil {
-		pr.MergeSHA = p.MergeCommit.OID
-	}
 	if p.ReviewDecision != nil {
 		pr.ReviewDecision = *p.ReviewDecision
 	}
@@ -327,34 +335,19 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	return pr
 }
 
-// gqlCommits is a pull request's last commit, its head.
-type gqlCommits struct {
-	Nodes []struct {
-		Commit gqlCommit `json:"commit"`
-	} `json:"nodes"`
+// gqlRollup is the checks on a pull request's head commit. GitHub gives
+// none when nothing has reported on the commit.
+type gqlRollup struct {
+	Contexts gqlChecks `json:"contexts"`
 }
 
-func (c gqlCommits) head() *gqlCommit {
-	if len(c.Nodes) == 0 {
-		return nil
-	}
-	return &c.Nodes[0].Commit
-}
-
-type gqlCommit struct {
-	OID               string `json:"oid"`
-	StatusCheckRollup *struct {
-		Contexts gqlChecks `json:"contexts"`
-	} `json:"statusCheckRollup"`
-}
-
-// contexts returns the commit's page of checks, which is empty if the
-// commit has none.
-func (c *gqlCommit) contexts() gqlChecks {
-	if c.StatusCheckRollup == nil {
+// contexts returns the rollup's page of checks, which is empty if there is
+// no rollup.
+func (r *gqlRollup) contexts() gqlChecks {
+	if r == nil {
 		return gqlChecks{}
 	}
-	return c.StatusCheckRollup.Contexts
+	return r.Contexts
 }
 
 // gqlChecks is one page of checks, as the Checks fragment gives it.

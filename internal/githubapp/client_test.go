@@ -135,6 +135,9 @@ func TestPullRequestWithNoReviewDecision(t *testing.T) {
 func TestPullRequestMerged(t *testing.T) {
 	f := newFake(t)
 	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.merged.json") })
+	f.handle("GET /repos/pullcue/sandbox/pulls/11", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, apiFixture(t, "pull.merged.json"))
+	})
 	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
 	if err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
@@ -146,6 +149,20 @@ func TestPullRequestMerged(t *testing.T) {
 	}
 	if want := []string{"documentation", "enhancement"}; !reflect.DeepEqual(pr.Labels, want) {
 		t.Errorf("labels = %v", pr.Labels)
+	}
+}
+
+// The merge commit comes from REST. If that call fails, so does the read.
+func TestPullRequestMergedRESTError(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.merged.json") })
+	f.handle("GET /repos/pullcue/sandbox/pulls/11", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	e, isErr := errors.AsType[*Error](err)
+	if ok || !isErr || e.Status != http.StatusBadGateway || e.Path != "/repos/pullcue/sandbox/pulls/11" {
+		t.Errorf("ok %v, err %v", ok, err)
 	}
 }
 
@@ -245,11 +262,28 @@ func TestPullRequestWithNoChecks(t *testing.T) {
 	f.handleGraphQL(func(gqlRequest) string {
 		// A commit nothing has reported on has no rollup.
 		return strings.Replace(apiFixture(t, "pull_request.no_decision.json"), `"latestOpinionatedReviews"`,
-			`"commits":{"nodes":[{"commit":{"oid":"eb25","statusCheckRollup":null}}]},"latestOpinionatedReviews"`, 1)
+			`"statusCheckRollup":null,"latestOpinionatedReviews"`, 1)
 	})
 	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, true)
 	if err != nil || !ok || pr.Checks == nil || len(pr.Checks) != 0 {
 		t.Errorf("ok %v, err %v, checks %#v", ok, err, pr.Checks)
+	}
+}
+
+// GitHub refuses a Commit object to an app without the Contents permission
+// on a private repository, which the public sandbox cannot show. The queries
+// must ask for none.
+func TestQueriesAskForNoCommit(t *testing.T) {
+	var body strings.Builder
+	for line := range strings.Lines(queries) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			body.WriteString(line)
+		}
+	}
+	for _, field := range []string{"mergeCommit", "commits(", "commit {", "commit{"} {
+		if strings.Contains(body.String(), field) {
+			t.Errorf("queries.graphql asks for %q", field)
+		}
 	}
 }
 

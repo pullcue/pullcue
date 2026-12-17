@@ -3,6 +3,10 @@
 
 # A pull request's current state. The checks on its head commit are read only
 # when $withChecks is true, the first 100 of them here and the rest by Checks.
+#
+# Neither query asks for a Commit object, such as mergeCommit or commits, nor
+# for the rollup's commit: on a private repository GitHub refuses those to an
+# app without the Contents permission. The merge commit is read by REST.
 query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: Boolean!) {
   repository(owner: $owner, name: $name) {
     databaseId
@@ -23,7 +27,6 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       }
       baseRefName
       headRefOid
-      mergeCommit { oid }
       reviewDecision
       labels(first: 100) { nodes { name } }
       reviewRequests(first: 100) {
@@ -36,9 +39,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
         }
       }
       latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
-      commits(last: 1) @include(if: $withChecks) {
-        nodes { commit { oid statusCheckRollup { contexts(first: 100) { ...Checks } } } }
-      }
+      statusCheckRollup @include(if: $withChecks) { contexts(first: 100) { ...Checks } }
     }
   }
 }
@@ -47,9 +48,8 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
 query Checks($owner: String!, $name: String!, $number: Int!, $after: String!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      commits(last: 1) {
-        nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $after) { ...Checks } } } }
-      }
+      headRefOid
+      statusCheckRollup { contexts(first: 100, after: $after) { ...Checks } }
     }
   }
 }

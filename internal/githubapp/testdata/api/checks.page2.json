@@ -2,31 +2,23 @@
   "data": {
     "repository": {
       "pullRequest": {
-        "commits": {
-          "nodes": [
-            {
-              "commit": {
-                "oid": "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
-                "statusCheckRollup": {
-                  "contexts": {
-                    "pageInfo": {
-                      "hasNextPage": false,
-                      "endCursor": "Mw"
-                    },
-                    "nodes": [
-                      {
-                        "__typename": "StatusContext",
-                        "context": "test/status",
-                        "state": "FAILURE",
-                        "targetUrl": null,
-                        "isRequired": false
-                      }
-                    ]
-                  }
-                }
+        "headRefOid": "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
+        "statusCheckRollup": {
+          "contexts": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": "Mw"
+            },
+            "nodes": [
+              {
+                "__typename": "StatusContext",
+                "context": "test/status",
+                "state": "FAILURE",
+                "targetUrl": null,
+                "isRequired": false
               }
-            }
-          ]
+            ]
+          }
         }
       }
     }

@@ -18,9 +18,6 @@
         },
         "baseRefName": "test/base",
         "headRefOid": "eb2549d03edbef12789e527f6e35f228308259f3",
-        "mergeCommit": {
-          "oid": "dff0246acecd2ff49faef353575a410f01bdeeaf"
-        },
         "reviewDecision": null,
         "labels": {
           "nodes": [

@@ -84,7 +84,8 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 | The app's installations | For the membership checks and the status page | None beyond being the app |
 | The installation that covers a repository | When a rule is saved or deleted | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
-| A PR's current state, by GraphQL: open, draft or merged, head and merge commits, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
+| A PR's current state, by GraphQL: open, draft or merged, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
+| A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
 | A repository: its ID, current name, visibility and owner | When a rule is saved or deleted | Metadata |
 | A team by its slug | When a rule naming a team is saved | Members |
@@ -97,7 +98,9 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 
 The repository permission check uses `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token. A result of `read` or higher passes. It needs only Metadata. A user who is not a collaborator gets `read` on a public repository and `none` on a private one, so the same test serves both.
 
-The checks query returns each check's current result, not the one in the webhook. A failure that has since been re-run and passed is therefore not reported, however late the webhook arrives. A check run counts as failed when it concludes `FAILURE`, `TIMED_OUT` or `STARTUP_FAILURE`, and a commit status when it is `FAILURE` or `ERROR`. Whether a check is required comes from GraphQL's `isRequired` for the PR, which needs only the Checks and Commit statuses permissions, not Administration: on a protected branch it answers true for the check that protection requires and false for the others. The query reads 100 checks at a time and pages through the rest. A PR that does not exist, or that the installation cannot see, is not an error: the webhook about it counts as handled.
+The checks query returns each check's current result, not the one in the webhook. A failure that has since been re-run and passed is therefore not reported, however late the webhook arrives. A check run counts as failed when it concludes `FAILURE`, `TIMED_OUT` or `STARTUP_FAILURE`, and a commit status when it is `FAILURE` or `ERROR`. Whether a check is required comes from GraphQL's `isRequired` for the PR, which needs only the Checks and Commit statuses permissions, not Administration: on a protected branch it answers true for the check that protection requires and false for the others. The query reads them from the PR's `statusCheckRollup`, 100 at a time, and pages through the rest. A PR that does not exist, or that the installation cannot see, is not an error: the webhook about it counts as handled.
+
+The queries never ask for a `Commit` object: not the PR's `mergeCommit`, not its `commits`, and not the rollup's `commit`. On a private repository GitHub refuses those to an app without the Contents permission, and the whole query fails. That is why the merge commit comes from `GET /repos/{owner}/{repo}/pulls/{number}`, whose `merge_commit_sha` needs only Pull requests, and why paging the checks compares `headRefOid` to see that the head has not moved.
 
 ### Personal accounts
 
