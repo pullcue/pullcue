@@ -42,6 +42,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 ## Development environment
 
 - Development happens in the dev container defined in [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) (Go 1.27, GitHub CLI, Tailscale).
+- The container also has what the packaging needs: Docker, for building and running the image and for throwaway containers; Helm and kubectl; kind, for a local Kubernetes cluster; and GoReleaser. Delete any container or cluster you create when you are done with it.
 - **Read `local/AGENTS.md` too, if it exists.** It describes this machine: the tunnel address, ports, accounts and tools. It is not committed, and it takes precedence over this section where they differ.
 
 ### Configuration and secrets

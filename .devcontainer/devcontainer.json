@@ -7,7 +7,14 @@
     // Joins the tailnet so Tailscale Funnel can expose the webhook path to GitHub.
     // Its state lives in the tailscale-${devcontainerId} volume, which the
     // feature mounts at /var/lib/tailscale, so the node survives a rebuild.
-    "ghcr.io/tailscale/codespace/tailscale:1": {}
+    "ghcr.io/tailscale/codespace/tailscale:1": {},
+    // Docker inside the container, for building and running the image, for
+    // kind, and for trying the packages in throwaway containers. This
+    // feature runs the dev container privileged. "moby" is off because the
+    // image is Debian trixie, which has no moby packages.
+    "ghcr.io/devcontainers/features/docker-in-docker:4": { "moby": false },
+    // kubectl and Helm, for the chart. minikube is left out: kind is used.
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": { "minikube": "none" }
   },
 
   // Tokens are read from the host environment when the container starts.
@@ -32,7 +39,9 @@
     "source=codex-config-${devcontainerId},target=/home/vscode/.codex,type=volume"
   ],
 
-  "postCreateCommand": "if [ -f go.mod ]; then go mod download; fi",
+  // kind and GoReleaser have no official feature, and both are Go programs,
+  // so they are installed with go install, at fixed versions.
+  "postCreateCommand": "if [ -f go.mod ]; then go mod download; fi && go install sigs.k8s.io/kind@v0.33.0 && go install github.com/goreleaser/goreleaser/v2@v2.20.6",
   "postAttachCommand": "if [ -x .devcontainer/post-attach.local.sh ]; then .devcontainer/post-attach.local.sh; fi",
 
   // Fixed hostname instead of Docker's random container ID. It is also the
