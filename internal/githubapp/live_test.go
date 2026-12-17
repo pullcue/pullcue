@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"net/http"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func liveApp(t *testing.T) (*App, config.Config) {
 	if cfg.GitHub.AppID == 0 || !cfg.GitHub.PrivateKey.IsSet() {
 		t.Skip("the GitHub App's ID or private key is not set")
 	}
-	return NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, time.Now), cfg
+	return NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now), cfg
 }
 
 func TestLiveApp(t *testing.T) {
@@ -98,7 +99,106 @@ func TestLiveApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewApp(cfg.GitHub.AppID, other, cfg.GitHub.APIURL, time.Now).Registration(ctx); !IsUnauthorized(err) {
+	if _, err := NewApp(cfg.GitHub.AppID, other, cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now).Registration(ctx); !IsUnauthorized(err) {
 		t.Errorf("a wrong key: %v", err)
+	}
+}
+
+// TestLiveClient makes the calls as the sandbox's installation. The pull
+// request checks need PULLCUE_LIVE_PR: the number of an open sandbox pull
+// request into main that adds FAIL_REQUIRED and FAIL_OPTIONAL, whose checks
+// have finished.
+func TestLiveClient(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "sandbox")
+	if err != nil || !ok {
+		t.Fatalf("the sandbox's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+
+	repo, ok, err := c.Repository(ctx, "pullcue", "sandbox")
+	if err != nil || !ok || repo.FullName != "pullcue/sandbox" || repo.Private || repo.Owner.Type != "Organization" || repo.ID == 0 {
+		t.Errorf("the sandbox: %+v, ok %v, err %v", repo, ok, err)
+	}
+	if _, ok, err := c.Repository(ctx, "pullcue", "no-such-repository-here"); err != nil || ok {
+		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
+	}
+
+	repos, err := c.Repositories(ctx)
+	if err != nil {
+		t.Fatalf("the installation's repositories: %v", err)
+	}
+	found := false
+	for _, r := range repos {
+		found = found || r.ID == repo.ID
+	}
+	if !found {
+		t.Errorf("the sandbox is not among the installation's %d repositories", len(repos))
+	}
+
+	team, ok, err := c.Team(ctx, "pullcue", "testers")
+	if err != nil || !ok || team.ID == 0 || team.Slug != "testers" || team.Org != "pullcue" {
+		t.Errorf("the testers team: %+v, ok %v, err %v", team, ok, err)
+	}
+	if _, ok, err := c.Team(ctx, "pullcue", "no-such-team-here"); err != nil || ok {
+		t.Errorf("an unknown team: ok %v, err %v", ok, err)
+	}
+
+	if member, err := c.IsMember(ctx, "pullcue", "octocat"); err != nil || member {
+		t.Errorf("octocat a member: %v, err %v", member, err)
+	}
+	if perm, err := c.Permission(ctx, "pullcue", "sandbox", "octocat"); err != nil || perm != PermissionRead {
+		t.Errorf("octocat on the public sandbox: %q, err %v", perm, err)
+	}
+	// pullcue/pullcue is private, and octocat is no collaborator on it.
+	if perm, err := c.Permission(ctx, "pullcue", "pullcue", "octocat"); err != nil || perm != PermissionNone {
+		t.Errorf("octocat on a private repository: %q, err %v", perm, err)
+	}
+	if user, ok, err := c.User(ctx, "octocat"); err != nil || !ok || user.ID == 0 || user.Type != "User" {
+		t.Errorf("octocat: %+v, ok %v, err %v", user, ok, err)
+	}
+	if _, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", 999999, true); err != nil || ok {
+		t.Errorf("an unknown pull request: ok %v, err %v", ok, err)
+	}
+
+	number, _ := strconv.Atoi(os.Getenv("PULLCUE_LIVE_PR"))
+	if number == 0 {
+		t.Skip("PULLCUE_LIVE_PR is not set, so the pull request checks are skipped")
+	}
+	pr, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", number, true)
+	if err != nil || !ok {
+		t.Fatalf("pull request %d: ok %v, err %v", number, ok, err)
+	}
+	t.Logf("pull request %d: %s, draft %v, author %s (%s %d), decision %q, %d review requests, teams %+v, reviews %+v, labels %v",
+		pr.Number, pr.State, pr.Draft, pr.Author.Login, pr.Author.Type, pr.Author.ID, pr.ReviewDecision,
+		pr.ReviewRequests, pr.RequestedTeams, pr.Reviews, pr.Labels)
+	if pr.RepositoryID != repo.ID || pr.State != PROpen || pr.BaseBranch != "main" || pr.HeadSHA == "" {
+		t.Errorf("pull request %d: %+v", number, pr)
+	}
+	checks := map[string]Check{}
+	for _, ch := range pr.Checks {
+		t.Logf("check %q: result %s, failed %v, required %v, %s", ch.Name, ch.Result, ch.Failed(), ch.Required, ch.URL)
+		checks[ch.Name] = ch
+	}
+	if ch := checks["required"]; !ch.Failed() || !ch.Required {
+		t.Errorf("the required check: %+v", ch)
+	}
+	if ch := checks["optional"]; !ch.Failed() || ch.Required {
+		t.Errorf("the optional check: %+v", ch)
+	}
+
+	// The author is a member of the organization, and can be looked up.
+	if member, err := c.IsMember(ctx, "pullcue", pr.Author.Login); err != nil || !member {
+		t.Errorf("the author %s a member: %v, err %v", pr.Author.Login, member, err)
+	}
+	if user, ok, err := c.User(ctx, pr.Author.Login); err != nil || !ok || user.ID != pr.Author.ID {
+		t.Errorf("the author %s: %+v, ok %v, err %v", pr.Author.Login, user, ok, err)
+	}
+
+	without, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", number, false)
+	if err != nil || !ok || without.Checks != nil || without.HeadSHA != pr.HeadSHA {
+		t.Errorf("without checks: ok %v, err %v, checks %v", ok, err, without.Checks)
 	}
 }

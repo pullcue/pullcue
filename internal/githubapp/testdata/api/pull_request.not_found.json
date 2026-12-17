@@ -1,0 +1,24 @@
+{
+  "data": {
+    "repository": {
+      "databaseId": 1499947447,
+      "pullRequest": null
+    }
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "repository",
+        "pullRequest"
+      ],
+      "locations": [
+        {
+          "line": 9,
+          "column": 5
+        }
+      ],
+      "message": "Could not resolve to a PullRequest with the number of 99999."
+    }
+  ]
+}

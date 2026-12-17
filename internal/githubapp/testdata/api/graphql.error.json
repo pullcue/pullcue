@@ -1,0 +1,22 @@
+{
+  "errors": [
+    {
+      "extensions": {
+        "value": "ten",
+        "problems": [
+          {
+            "path": [],
+            "explanation": "Could not coerce value \"ten\" to Int"
+          }
+        ]
+      },
+      "locations": [
+        {
+          "line": 6,
+          "column": 52
+        }
+      ],
+      "message": "Variable $number of type Int! was provided invalid value"
+    }
+  ]
+}

@@ -51,7 +51,7 @@ func TestValidateGitHub(t *testing.T) {
 			defer srv.Close()
 			var buf bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&buf, nil))
-			err := validateGitHub(context.Background(), log, githubapp.NewApp(1, key, srv.URL, time.Now))
+			err := validateGitHub(context.Background(), log, githubapp.NewApp(1, key, srv.URL, srv.URL+"/graphql", time.Now))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v", err)
 			}

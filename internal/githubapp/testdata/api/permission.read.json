@@ -1,0 +1,9 @@
+{
+  "permission": "read",
+  "role_name": "read",
+  "user": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+  }
+}

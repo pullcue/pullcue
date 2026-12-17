@@ -1,0 +1,392 @@
+package githubapp
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// queries is the GraphQL document holding every query Pull Cue makes.
+//
+//go:embed queries.graphql
+var queries string
+
+// PRState is whether a pull request is open, closed or merged, in GitHub's
+// words.
+type PRState string
+
+// The states of a pull request.
+const (
+	PROpen   PRState = "OPEN"
+	PRClosed PRState = "CLOSED"
+	PRMerged PRState = "MERGED"
+)
+
+// Review decisions and review states, in GitHub's words. A review decision
+// is one of the first three, or empty when the base branch requires no
+// review. A review's state is approved or changes requested.
+const (
+	ReviewApproved         = "APPROVED"
+	ReviewChangesRequested = "CHANGES_REQUESTED"
+	ReviewRequired         = "REVIEW_REQUIRED"
+)
+
+// PullRequest is a pull request's current state, as one query reads it.
+type PullRequest struct {
+	RepositoryID int64
+	Number       int
+	Title        string
+	URL          string
+	State        PRState
+	Draft        bool
+	// Author is empty if the author's account has been deleted.
+	Author     Account
+	BaseBranch string
+	HeadSHA    string
+	// MergeSHA and MergedAt are set once the pull request has merged, and
+	// ClosedAt once it has closed or merged.
+	MergeSHA string
+	MergedAt time.Time
+	ClosedAt time.Time
+	// ReviewDecision is one of ReviewApproved, ReviewChangesRequested and
+	// ReviewRequired, or empty when GitHub gives none.
+	ReviewDecision string
+	Labels         []string
+	// RequestedTeams are the teams whose review is requested now.
+	RequestedTeams []Team
+	// ReviewRequests counts the outstanding review requests, of teams and of
+	// people.
+	ReviewRequests int
+	// Reviews holds each reviewer's latest review that approves or requests
+	// changes.
+	Reviews []Review
+	// Checks are the checks on the head commit. They are nil unless they
+	// were asked for.
+	Checks []Check
+}
+
+// Review is a reviewer's latest review.
+type Review struct {
+	// Login is empty if the reviewer's account has been deleted.
+	Login string
+	// State is ReviewApproved or ReviewChangesRequested.
+	State string
+}
+
+// Check is a check run or a commit status on a commit.
+type Check struct {
+	// Name is the check run's name or the status's context.
+	Name string
+	// Result is GitHub's: a check run's conclusion, or its status while it
+	// has none, such as "IN_PROGRESS", or a commit status's state.
+	Result string
+	// Required is whether the pull request's base branch requires the check.
+	Required bool
+	// URL is the check's page. It may be empty.
+	URL string
+}
+
+// Failed reports whether the check has failed.
+func (c Check) Failed() bool {
+	switch c.Result {
+	case "FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR":
+		return true
+	}
+	return false
+}
+
+// GraphQLError is GraphQL's array of errors, for a query GitHub answered
+// without success.
+type GraphQLError struct {
+	Errors []GraphQLMessage
+}
+
+// GraphQLMessage is one error in a GraphQL answer.
+type GraphQLMessage struct {
+	// Type is GitHub's classification, such as "NOT_FOUND". It may be empty.
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+func (e *GraphQLError) Error() string {
+	msgs := make([]string, len(e.Errors))
+	for i, m := range e.Errors {
+		msgs[i] = m.Message
+	}
+	return "GitHub GraphQL: " + strings.Join(msgs, "; ")
+}
+
+// notFound reports whether every error says that something does not exist.
+func (e *GraphQLError) notFound() bool {
+	for _, m := range e.Errors {
+		if m.Type != "NOT_FOUND" {
+			return false
+		}
+	}
+	return len(e.Errors) > 0
+}
+
+// PullRequest reads a pull request's current state, with the checks on its
+// head commit if withChecks is true. ok is false if the repository or the
+// pull request does not exist, or the installation cannot see it.
+func (c *Client) PullRequest(ctx context.Context, owner, name string, number int, withChecks bool) (pr PullRequest, ok bool, err error) {
+	var data struct {
+		Repository *struct {
+			DatabaseID  int64        `json:"databaseId"`
+			PullRequest *gqlPullData `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	vars := map[string]any{"owner": owner, "name": name, "number": number, "withChecks": withChecks}
+	if err := c.query(ctx, "PullRequest", vars, &data); err != nil {
+		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
+			return PullRequest{}, false, nil
+		}
+		return PullRequest{}, false, err
+	}
+	if data.Repository == nil || data.Repository.PullRequest == nil {
+		return PullRequest{}, false, nil
+	}
+	p := data.Repository.PullRequest
+	pr = p.pullRequest()
+	pr.RepositoryID = data.Repository.DatabaseID
+	if !withChecks {
+		return pr, true, nil
+	}
+
+	pr.Checks = []Check{}
+	commit := p.Commits.head()
+	if commit == nil {
+		return pr, true, nil
+	}
+	page := commit.contexts()
+	for {
+		pr.Checks = append(pr.Checks, page.checks()...)
+		if !page.PageInfo.HasNextPage {
+			return pr, true, nil
+		}
+		if page, err = c.moreChecks(ctx, owner, name, number, commit.OID, page.PageInfo.EndCursor); err != nil {
+			return PullRequest{}, false, err
+		}
+	}
+}
+
+// moreChecks reads the page of checks after cursor on the pull request's
+// head commit, which must still be sha.
+func (c *Client) moreChecks(ctx context.Context, owner, name string, number int, sha, cursor string) (gqlChecks, error) {
+	var data struct {
+		Repository *struct {
+			PullRequest *struct {
+				Commits gqlCommits `json:"commits"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": cursor}
+	if err := c.query(ctx, "Checks", vars, &data); err != nil {
+		return gqlChecks{}, err
+	}
+	var commit *gqlCommit
+	if data.Repository != nil && data.Repository.PullRequest != nil {
+		commit = data.Repository.PullRequest.Commits.head()
+	}
+	if commit == nil || commit.OID != sha {
+		return gqlChecks{}, fmt.Errorf("pull request %s/%s#%d moved off %s while its checks were read", owner, name, number, sha)
+	}
+	return commit.contexts(), nil
+}
+
+// query runs one operation from queries as the installation and decodes its
+// data into out. An answer with errors is a *GraphQLError.
+func (c *Client) query(ctx context.Context, operation string, vars map[string]any, out any) error {
+	token, err := c.app.installationToken(ctx, c.installation)
+	if err != nil {
+		return err
+	}
+	req := struct {
+		Query         string         `json:"query"`
+		OperationName string         `json:"operationName"`
+		Variables     map[string]any `json:"variables"`
+	}{queries, operation, vars}
+	var resp struct {
+		Data   json.RawMessage  `json:"data"`
+		Errors []GraphQLMessage `json:"errors"`
+	}
+	if _, err := c.app.do(ctx, http.MethodPost, c.app.graphQL, "token "+token, req, &resp); err != nil {
+		return err
+	}
+	if len(resp.Errors) > 0 {
+		return &GraphQLError{Errors: resp.Errors}
+	}
+	if err := json.Unmarshal(resp.Data, out); err != nil {
+		return fmt.Errorf("GitHub GraphQL %s: decoding the answer: %w", operation, err)
+	}
+	return nil
+}
+
+// gqlPullData is a pull request as the PullRequest query gives it.
+type gqlPullData struct {
+	Number   int        `json:"number"`
+	Title    string     `json:"title"`
+	URL      string     `json:"url"`
+	State    PRState    `json:"state"`
+	IsDraft  bool       `json:"isDraft"`
+	MergedAt *time.Time `json:"mergedAt"`
+	ClosedAt *time.Time `json:"closedAt"`
+	Author   *struct {
+		Login      string `json:"login"`
+		Typename   string `json:"__typename"`
+		DatabaseID int64  `json:"databaseId"`
+	} `json:"author"`
+	BaseRefName string `json:"baseRefName"`
+	HeadRefOid  string `json:"headRefOid"`
+	MergeCommit *struct {
+		OID string `json:"oid"`
+	} `json:"mergeCommit"`
+	ReviewDecision *string `json:"reviewDecision"`
+	Labels         struct {
+		Nodes []struct {
+			Name string `json:"name"`
+		} `json:"nodes"`
+	} `json:"labels"`
+	ReviewRequests struct {
+		TotalCount int `json:"totalCount"`
+		Nodes      []struct {
+			RequestedReviewer *struct {
+				Typename     string `json:"__typename"`
+				DatabaseID   int64  `json:"databaseId"`
+				Slug         string `json:"slug"`
+				Organization struct {
+					Login string `json:"login"`
+				} `json:"organization"`
+			} `json:"requestedReviewer"`
+		} `json:"nodes"`
+	} `json:"reviewRequests"`
+	LatestOpinionatedReviews struct {
+		Nodes []struct {
+			State  string `json:"state"`
+			Author *struct {
+				Login string `json:"login"`
+			} `json:"author"`
+		} `json:"nodes"`
+	} `json:"latestOpinionatedReviews"`
+	Commits gqlCommits `json:"commits"`
+}
+
+func (p *gqlPullData) pullRequest() PullRequest {
+	pr := PullRequest{
+		Number:         p.Number,
+		Title:          p.Title,
+		URL:            p.URL,
+		State:          p.State,
+		Draft:          p.IsDraft,
+		BaseBranch:     p.BaseRefName,
+		HeadSHA:        p.HeadRefOid,
+		ReviewRequests: p.ReviewRequests.TotalCount,
+		Labels:         []string{},
+		RequestedTeams: []Team{},
+		Reviews:        []Review{},
+	}
+	if p.MergedAt != nil {
+		pr.MergedAt = p.MergedAt.UTC()
+	}
+	if p.ClosedAt != nil {
+		pr.ClosedAt = p.ClosedAt.UTC()
+	}
+	if a := p.Author; a != nil {
+		pr.Author = Account{ID: a.DatabaseID, Login: a.Login, Type: a.Typename}
+	}
+	if p.MergeCommit != nil {
+		pr.MergeSHA = p.MergeCommit.OID
+	}
+	if p.ReviewDecision != nil {
+		pr.ReviewDecision = *p.ReviewDecision
+	}
+	for _, l := range p.Labels.Nodes {
+		pr.Labels = append(pr.Labels, l.Name)
+	}
+	for _, n := range p.ReviewRequests.Nodes {
+		if r := n.RequestedReviewer; r != nil && r.Typename == "Team" {
+			pr.RequestedTeams = append(pr.RequestedTeams, Team{ID: r.DatabaseID, Slug: r.Slug, Org: r.Organization.Login})
+		}
+	}
+	for _, n := range p.LatestOpinionatedReviews.Nodes {
+		r := Review{State: n.State}
+		if n.Author != nil {
+			r.Login = n.Author.Login
+		}
+		pr.Reviews = append(pr.Reviews, r)
+	}
+	return pr
+}
+
+// gqlCommits is a pull request's last commit, its head.
+type gqlCommits struct {
+	Nodes []struct {
+		Commit gqlCommit `json:"commit"`
+	} `json:"nodes"`
+}
+
+func (c gqlCommits) head() *gqlCommit {
+	if len(c.Nodes) == 0 {
+		return nil
+	}
+	return &c.Nodes[0].Commit
+}
+
+type gqlCommit struct {
+	OID               string `json:"oid"`
+	StatusCheckRollup *struct {
+		Contexts gqlChecks `json:"contexts"`
+	} `json:"statusCheckRollup"`
+}
+
+// contexts returns the commit's page of checks, which is empty if the
+// commit has none.
+func (c *gqlCommit) contexts() gqlChecks {
+	if c.StatusCheckRollup == nil {
+		return gqlChecks{}
+	}
+	return c.StatusCheckRollup.Contexts
+}
+
+// gqlChecks is one page of checks, as the Checks fragment gives it.
+type gqlChecks struct {
+	PageInfo struct {
+		HasNextPage bool   `json:"hasNextPage"`
+		EndCursor   string `json:"endCursor"`
+	} `json:"pageInfo"`
+	Nodes []struct {
+		Typename   string `json:"__typename"`
+		IsRequired bool   `json:"isRequired"`
+		// A check run.
+		Name       string `json:"name"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		DetailsURL string `json:"detailsUrl"`
+		// A commit status.
+		Context   string `json:"context"`
+		State     string `json:"state"`
+		TargetURL string `json:"targetUrl"`
+	} `json:"nodes"`
+}
+
+func (g gqlChecks) checks() []Check {
+	var out []Check
+	for _, n := range g.Nodes {
+		switch n.Typename {
+		case "CheckRun":
+			result := n.Conclusion
+			if result == "" {
+				result = n.Status
+			}
+			out = append(out, Check{Name: n.Name, Result: result, Required: n.IsRequired, URL: n.DetailsURL})
+		case "StatusContext":
+			out = append(out, Check{Name: n.Context, Result: n.State, Required: n.IsRequired, URL: n.TargetURL})
+		}
+	}
+	return out
+}

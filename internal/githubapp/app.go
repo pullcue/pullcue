@@ -30,10 +30,11 @@ const (
 	tokenRenewal = 5 * time.Minute
 )
 
-// Account is a GitHub user or organization.
+// Account is a GitHub user, bot or organization.
 type Account struct {
+	ID    int64  `json:"id"`
 	Login string `json:"login"`
-	// Type is "User" or "Organization".
+	// Type is "User", "Bot" or "Organization".
 	Type string `json:"type"`
 }
 
@@ -93,26 +94,29 @@ type AttemptDetail struct {
 // one of its installations. It keeps one installation token per
 // installation, in memory. It is safe for concurrent use.
 type App struct {
-	id   int64
-	key  *rsa.PrivateKey
-	api  string
-	http *http.Client
-	now  func() time.Time
+	id      int64
+	key     *rsa.PrivateKey
+	api     string
+	graphQL string
+	http    *http.Client
+	now     func() time.Time
 
 	mu     sync.Mutex
 	tokens map[int64]*cachedToken
 }
 
 // NewApp returns an App for the app with the given ID and private key, on
-// the REST API rooted at apiURL. now is the clock.
-func NewApp(appID int64, key *rsa.PrivateKey, apiURL string, now func() time.Time) *App {
+// the REST API rooted at apiURL and the GraphQL endpoint graphQLURL. now is
+// the clock.
+func NewApp(appID int64, key *rsa.PrivateKey, apiURL, graphQLURL string, now func() time.Time) *App {
 	return &App{
-		id:     appID,
-		key:    key,
-		api:    strings.TrimRight(apiURL, "/"),
-		http:   &http.Client{Timeout: callTimeout},
-		now:    now,
-		tokens: make(map[int64]*cachedToken),
+		id:      appID,
+		key:     key,
+		api:     strings.TrimRight(apiURL, "/"),
+		graphQL: graphQLURL,
+		http:    &http.Client{Timeout: callTimeout},
+		now:     now,
+		tokens:  make(map[int64]*cachedToken),
 	}
 }
 
@@ -217,13 +221,13 @@ type Client struct {
 	installation int64
 }
 
-// call makes a call as the installation, with its token.
+// call makes a REST call as the installation, with its token.
 func (c *Client) call(ctx context.Context, method, path string, in, out any) (http.Header, error) {
 	token, err := c.app.installationToken(ctx, c.installation)
 	if err != nil {
 		return nil, err
 	}
-	return c.app.do(ctx, method, path, "token "+token, in, out)
+	return c.app.do(ctx, method, c.app.api+path, "token "+token, in, out)
 }
 
 // cachedToken is one installation's token. sem is held by the one caller
@@ -276,14 +280,15 @@ func (a *App) asApp(ctx context.Context, method, path string, in, out any) (http
 	if err != nil {
 		return nil, err
 	}
-	return a.do(ctx, method, path, "Bearer "+token, in, out)
+	return a.do(ctx, method, a.api+path, "Bearer "+token, in, out)
 }
 
-// do makes one call to the REST API. path is relative to the API's root and
-// may carry a query. in, if not nil, is sent as JSON, and a successful
-// answer is decoded into out if out is not nil. It returns the answer's
-// headers.
-func (a *App) do(ctx context.Context, method, path, auth string, in, out any) (http.Header, error) {
+// do makes one call to GitHub's API at target, which may carry a query. in,
+// if not nil, is sent as JSON, and a successful answer is decoded into out if
+// out is not nil. It returns the answer's headers.
+func (a *App) do(ctx context.Context, method, target, auth string, in, out any) (http.Header, error) {
+	// Errors name a REST call by its path, without the query.
+	path := trimQuery(strings.TrimPrefix(target, a.api))
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
@@ -292,7 +297,7 @@ func (a *App) do(ctx context.Context, method, path, auth string, in, out any) (h
 		}
 		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, a.api+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, err
 	}
@@ -305,15 +310,15 @@ func (a *App) do(ctx context.Context, method, path, auth string, in, out any) (h
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("GitHub %s %s: %w", method, trimQuery(path), err)
+		return nil, fmt.Errorf("GitHub %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, newError(method, trimQuery(path), resp)
+		return nil, newError(method, path, resp)
 	}
 	if out != nil {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			return nil, fmt.Errorf("GitHub %s %s: decoding the answer: %w", method, trimQuery(path), err)
+			return nil, fmt.Errorf("GitHub %s %s: decoding the answer: %w", method, path, err)
 		}
 	}
 	return resp.Header, nil

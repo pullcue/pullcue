@@ -85,16 +85,19 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 | The installation that covers a repository | When a rule is saved | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head and merge commits, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
-| The checks on a commit, by GraphQL: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
+| The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
+| A repository: its ID, current name, visibility and owner | When a rule is saved | Metadata |
 | A team by its slug | When a rule naming a team is saved | Members |
 | Organization membership of a user | After a user links, for the wrong-account warning, and after a member leaves an organization | Members |
 | The owner account's type | In the setup wizard, to tell a personal account from an organization | None |
 | A user's permission on a repository | When a rule is saved | Metadata |
+| The repositories an installation covers | For the wrong-account warning on a personal account | None beyond being the installation |
+| A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
 | The authenticated user | Once during linking, with the user's own token | None |
 
-The repository permission check uses `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token. A result of `read` or higher passes.
+The repository permission check uses `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token. A result of `read` or higher passes. It needs only Metadata. A user who is not a collaborator gets `read` on a public repository and `none` on a private one, so the same test serves both.
 
-The checks query returns each check's current result, not the one in the webhook. A failure that has since been re-run and passed is therefore not reported, however late the webhook arrives.
+The checks query returns each check's current result, not the one in the webhook. A failure that has since been re-run and passed is therefore not reported, however late the webhook arrives. A check run counts as failed when it concludes `FAILURE`, `TIMED_OUT` or `STARTUP_FAILURE`, and a commit status when it is `FAILURE` or `ERROR`. Whether a check is required comes from GraphQL's `isRequired` for the PR, which needs only the Checks and Commit statuses permissions, not Administration: on a protected branch it answers true for the check that protection requires and false for the others. The query reads 100 checks at a time and pages through the rest. A PR that does not exist, or that the installation cannot see, is not an error: the webhook about it counts as handled.
 
 ### Personal accounts
 
@@ -499,8 +502,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 
 ## Open questions
 
-- **Required checks lookup.** We believe GraphQL's `isRequired` on check runs and statuses works with Checks and Commit statuses read access, and needs no Administration permission. Not confirmed.
-- **Repository permission check.** GitHub documents the endpoint as needing only Metadata: read. How it answers for public and internal repositories, where a user can read without being a collaborator, needs testing.
+- **Repository permission check on internal repositories.** For a user who is not a collaborator, the check answers `read` on a public repository and `none` on a private one. How it answers on an internal repository of an enterprise has not been tested.
 - **Channel membership check.** Checking that the bot is in a rule's channel when the rule is saved needs `conversations.info`, which needs the `channels:read` and `groups:read` scopes. The check may not be needed, because `/pullcue` only works in a channel the bot is in, so a rule is always added from one. What is left is a bot removed from the channel later, which Pull Cue finds out when a post fails.
 - **Saving a rule in 3 seconds.** Saving makes one GitHub call per repository, plus one for the team. Made together, that fits for a handful of repositories and may not for dozens. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
 - **Rule forms.** The modal flow follows Slack's documentation and has not been tested. The documentation does not say whether the list can be redrawn with `views.update` while the form is still closing above it. To be found out when it is built.

@@ -1,0 +1,76 @@
+# The GraphQL queries Pull Cue makes as an installation. Each request sends
+# this whole document and names the operation to run.
+
+# A pull request's current state. The checks on its head commit are read only
+# when $withChecks is true, the first 100 of them here and the rest by Checks.
+query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: Boolean!) {
+  repository(owner: $owner, name: $name) {
+    databaseId
+    pullRequest(number: $number) {
+      number
+      title
+      url
+      state
+      isDraft
+      mergedAt
+      closedAt
+      author {
+        login
+        __typename
+        ... on User { databaseId }
+        ... on Bot { databaseId }
+      }
+      baseRefName
+      headRefOid
+      mergeCommit { oid }
+      reviewDecision
+      labels(first: 100) { nodes { name } }
+      reviewRequests(first: 100) {
+        totalCount
+        nodes {
+          requestedReviewer {
+            __typename
+            ... on Team { databaseId slug organization { login } }
+          }
+        }
+      }
+      latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+      commits(last: 1) @include(if: $withChecks) {
+        nodes { commit { oid statusCheckRollup { contexts(first: 100) { ...Checks } } } }
+      }
+    }
+  }
+}
+
+# The checks on a pull request's head commit after the cursor $after.
+query Checks($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 1) {
+        nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $after) { ...Checks } } } }
+      }
+    }
+  }
+}
+
+# One page of checks: check runs and commit statuses, each with whether the
+# pull request's base branch requires it.
+fragment Checks on StatusCheckRollupContextConnection {
+  pageInfo { hasNextPage endCursor }
+  nodes {
+    __typename
+    ... on CheckRun {
+      name
+      status
+      conclusion
+      detailsUrl
+      isRequired(pullRequestNumber: $number)
+    }
+    ... on StatusContext {
+      context
+      state
+      targetUrl
+      isRequired(pullRequestNumber: $number)
+    }
+  }
+}

@@ -54,7 +54,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 // NewGitHubApp returns the client that calls GitHub as the app. It opens
 // nothing, so the development tool can use it beside a running Pull Cue.
 func NewGitHubApp(cfg config.Config) *githubapp.App {
-	return githubapp.NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, time.Now)
+	return githubapp.NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now)
 }
 
 // validateTimeout bounds the startup validation.

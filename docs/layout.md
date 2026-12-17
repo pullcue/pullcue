@@ -114,7 +114,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 |---|---|---|
 | `githubapp.Spec` | The permissions, events and URL paths this release expects | Renders the manifest and the enterprise registration link. Compares itself with the live registration and reports the differences |
 | `githubapp.App` | The app ID, private key, API host and a cache of installation tokens | Calls made as the app: the registration, the installations, the installation for a repository, the delivery log and redelivery. Hands out a `Client` for an installation |
-| `githubapp.Client` | One installation's token source | Calls made as an installation: a PR's current state, the checks on a commit, a team, a membership, a user's permission on a repository |
+| `githubapp.Client` | One installation's token source | Calls made as an installation: a PR's current state, with the checks on its head commit when asked, a repository, the installation's repositories, a team, a membership, a user's permission on a repository, and a user by login |
 | `githubapp.OAuth` | The client ID and secret | Builds the authorize URL. Turns a code into a GitHub user, and never returns the token |
 | `githubapp.Webhooks` | The webhook secret and a handler function | An HTTP handler. Verifies the signature, decodes the payload into a typed event and calls the function. Answers success or an error according to what the function returns, and keeps going if GitHub stops waiting |
 | GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event Pull Cue subscribes to |

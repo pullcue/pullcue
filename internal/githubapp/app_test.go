@@ -70,7 +70,9 @@ func newFake(t *testing.T) *fakeGitHub {
 
 func (f *fakeGitHub) handle(pattern string, h http.HandlerFunc) { f.routes[pattern] = h }
 
-func (f *fakeGitHub) app() *App { return NewApp(testAppID, key(f.t), f.srv.URL, f.clock.now) }
+func (f *fakeGitHub) app() *App {
+	return NewApp(testAppID, key(f.t), f.srv.URL, f.srv.URL+"/graphql", f.clock.now)
+}
 
 func (f *fakeGitHub) tokenCount(installation string) int {
 	f.mu.Lock()

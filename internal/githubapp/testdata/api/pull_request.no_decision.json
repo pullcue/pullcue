@@ -1,0 +1,35 @@
+{
+  "data": {
+    "repository": {
+      "databaseId": 1499947447,
+      "pullRequest": {
+        "number": 11,
+        "title": "Add a note",
+        "url": "https://github.com/pullcue/sandbox/pull/11",
+        "state": "OPEN",
+        "isDraft": false,
+        "mergedAt": null,
+        "closedAt": null,
+        "author": {
+          "login": "vibesquirrel",
+          "__typename": "User",
+          "databaseId": 365590094
+        },
+        "baseRefName": "test/base",
+        "headRefOid": "eb2549d03edbef12789e527f6e35f228308259f3",
+        "mergeCommit": null,
+        "reviewDecision": null,
+        "labels": {
+          "nodes": []
+        },
+        "reviewRequests": {
+          "totalCount": 0,
+          "nodes": []
+        },
+        "latestOpinionatedReviews": {
+          "nodes": []
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,402 @@
+package githubapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// apiFixture returns a response recorded from GitHub's API.
+func apiFixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "api", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// gqlRequest is a GraphQL request as the fake receives it.
+type gqlRequest struct {
+	Query         string         `json:"query"`
+	OperationName string         `json:"operationName"`
+	Variables     map[string]any `json:"variables"`
+}
+
+// handleGraphQL serves GraphQL requests with answer, after checking that each
+// sends the whole document and names an operation in it.
+func (f *fakeGitHub) handleGraphQL(answer func(req gqlRequest) string) {
+	f.handle("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+		var req gqlRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			f.t.Errorf("decoding the GraphQL request: %v", err)
+		}
+		if req.Query != queries || !strings.Contains(queries, "query "+req.OperationName+"(") {
+			f.t.Errorf("GraphQL request for %q does not carry the document", req.OperationName)
+		}
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "token ghs_") {
+			f.t.Errorf("GraphQL Authorization %q", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, answer(req))
+	})
+}
+
+func TestPullRequestWithFailingChecks(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(req gqlRequest) string {
+		want := map[string]any{"owner": "pullcue", "name": "sandbox", "number": float64(10), "withChecks": true}
+		if req.OperationName != "PullRequest" || !reflect.DeepEqual(req.Variables, want) {
+			t.Errorf("request %s %v", req.OperationName, req.Variables)
+		}
+		return apiFixture(t, "pull_request.checks_failed.json")
+	})
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, true)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+	want := PullRequest{
+		RepositoryID:   1499947447,
+		Number:         10,
+		Title:          "Fail the required and optional checks",
+		URL:            "https://github.com/pullcue/sandbox/pull/10",
+		State:          PROpen,
+		Author:         Account{ID: 365590094, Login: "vibesquirrel", Type: "User"},
+		BaseBranch:     "main",
+		HeadSHA:        "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
+		ReviewDecision: ReviewRequired,
+		Labels:         []string{},
+		RequestedTeams: []Team{{ID: 21222860, Slug: "testers", Org: "pullcue"}},
+		ReviewRequests: 1,
+		Reviews:        []Review{},
+		Checks: []Check{
+			{Name: "required", Result: "FAILURE", Required: true, URL: "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976419997"},
+			{Name: "optional", Result: "FAILURE", URL: "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976420524"},
+			{Name: "test/status", Result: "FAILURE"},
+		},
+	}
+	if !reflect.DeepEqual(pr, want) {
+		t.Errorf("pull request =\n%+v\nwant\n%+v", pr, want)
+	}
+	for _, c := range pr.Checks {
+		if !c.Failed() {
+			t.Errorf("%s is not failed", c.Name)
+		}
+	}
+}
+
+func TestPullRequestApproved(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(req gqlRequest) string {
+		if req.Variables["withChecks"] != false {
+			t.Errorf("withChecks = %v", req.Variables["withChecks"])
+		}
+		return apiFixture(t, "pull_request.approved.json")
+	})
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+	if pr.ReviewDecision != ReviewApproved || pr.ReviewRequests != 1 || len(pr.RequestedTeams) != 1 {
+		t.Errorf("decision %q, %d requests, teams %v", pr.ReviewDecision, pr.ReviewRequests, pr.RequestedTeams)
+	}
+	if want := []Review{{Login: "github-actions", State: ReviewApproved}}; !reflect.DeepEqual(pr.Reviews, want) {
+		t.Errorf("reviews = %+v", pr.Reviews)
+	}
+	if pr.Checks != nil {
+		t.Errorf("checks read although not asked for: %v", pr.Checks)
+	}
+}
+
+func TestPullRequestWithNoReviewDecision(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.no_decision.json") })
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+	if pr.ReviewDecision != "" || pr.ReviewRequests != 0 || len(pr.RequestedTeams) != 0 || len(pr.Reviews) != 0 {
+		t.Errorf("pull request = %+v", pr)
+	}
+	if pr.State != PROpen || pr.BaseBranch != "test/base" || pr.MergeSHA != "" || !pr.MergedAt.IsZero() || !pr.ClosedAt.IsZero() {
+		t.Errorf("pull request = %+v", pr)
+	}
+}
+
+func TestPullRequestMerged(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.merged.json") })
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+	merged := time.Date(2026, 12, 17, 1, 58, 55, 0, time.UTC)
+	if pr.State != PRMerged || pr.MergeSHA != "dff0246acecd2ff49faef353575a410f01bdeeaf" ||
+		pr.MergedAt != merged || pr.ClosedAt != merged || pr.ReviewDecision != "" {
+		t.Errorf("pull request = %+v", pr)
+	}
+	if want := []string{"documentation", "enhancement"}; !reflect.DeepEqual(pr.Labels, want) {
+		t.Errorf("labels = %v", pr.Labels)
+	}
+}
+
+func TestPullRequestNotFound(t *testing.T) {
+	for _, fixture := range []string{"pull_request.not_found.json", "pull_request.no_repository.json"} {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, fixture) })
+		pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 99999, true)
+		if err != nil || ok || !reflect.DeepEqual(pr, PullRequest{}) {
+			t.Errorf("%s: ok %v, err %v, %+v", fixture, ok, err, pr)
+		}
+	}
+}
+
+func TestPullRequestGraphQLErrors(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "graphql.error.json") })
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	qe, isQE := errors.AsType[*GraphQLError](err)
+	if ok || !isQE || len(qe.Errors) != 1 {
+		t.Fatalf("ok %v, err %T %v", ok, err, err)
+	}
+	if got, want := err.Error(), "GitHub GraphQL: Variable $number of type Int! was provided invalid value"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+
+	// A NOT_FOUND beside another error is an error, not "not found".
+	f.handleGraphQL(func(gqlRequest) string {
+		return `{"data":null,"errors":[{"type":"NOT_FOUND","message":"a"},{"type":"FORBIDDEN","message":"b"}]}`
+	})
+	if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false); ok || err == nil {
+		t.Errorf("mixed errors: ok %v, err %v", ok, err)
+	}
+}
+
+func TestPullRequestHTTPError(t *testing.T) {
+	f := newFake(t)
+	f.handle("POST /graphql", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	e, isErr := errors.AsType[*Error](err)
+	if ok || !isErr || e.Status != http.StatusBadGateway || e.Path != "/graphql" {
+		t.Errorf("ok %v, err %v", ok, err)
+	}
+}
+
+func TestPullRequestSecondPageOfChecks(t *testing.T) {
+	page2 := apiFixture(t, "checks.page2.json")
+	for _, tt := range []struct {
+		name   string
+		page2  string
+		checks []string
+	}{
+		{"same head", page2, []string{"required", "optional", "test/status"}},
+		{"head moved", strings.Replace(page2, "a4b93c1083b55e47fc2b9401e31fda871c464ad7", "0000000000000000000000000000000000000000", 1), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.handleGraphQL(func(req gqlRequest) string {
+				switch req.OperationName {
+				case "PullRequest":
+					return apiFixture(t, "pull_request.checks_page1.json")
+				case "Checks":
+					want := map[string]any{"owner": "pullcue", "name": "sandbox", "number": float64(10), "after": "Mg"}
+					if !reflect.DeepEqual(req.Variables, want) {
+						t.Errorf("Checks variables %v", req.Variables)
+					}
+					return tt.page2
+				}
+				t.Errorf("operation %q", req.OperationName)
+				return "{}"
+			})
+			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, true)
+			if tt.checks == nil {
+				if ok || err == nil {
+					t.Errorf("ok %v, err %v", ok, err)
+				}
+				return
+			}
+			if err != nil || !ok {
+				t.Fatalf("ok %v, err %v", ok, err)
+			}
+			var names []string
+			for _, c := range pr.Checks {
+				names = append(names, c.Name)
+			}
+			if !reflect.DeepEqual(names, tt.checks) {
+				t.Errorf("checks = %v", names)
+			}
+		})
+	}
+}
+
+func TestPullRequestWithNoChecks(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string {
+		// A commit nothing has reported on has no rollup.
+		return strings.Replace(apiFixture(t, "pull_request.no_decision.json"), `"latestOpinionatedReviews"`,
+			`"commits":{"nodes":[{"commit":{"oid":"eb25","statusCheckRollup":null}}]},"latestOpinionatedReviews"`, 1)
+	})
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, true)
+	if err != nil || !ok || pr.Checks == nil || len(pr.Checks) != 0 {
+		t.Errorf("ok %v, err %v, checks %#v", ok, err, pr.Checks)
+	}
+}
+
+func TestCheckFailed(t *testing.T) {
+	tests := map[string]bool{
+		"FAILURE": true, "TIMED_OUT": true, "STARTUP_FAILURE": true, "ERROR": true,
+		"SUCCESS": false, "NEUTRAL": false, "SKIPPED": false, "CANCELLED": false, "ACTION_REQUIRED": false,
+		"STALE": false, "PENDING": false, "EXPECTED": false, "IN_PROGRESS": false, "QUEUED": false, "": false,
+	}
+	for result, want := range tests {
+		if got := (Check{Result: result}).Failed(); got != want {
+			t.Errorf("%q failed = %v, want %v", result, got, want)
+		}
+	}
+}
+
+func TestRepository(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repos/{owner}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("name") != "sandbox" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "repository.json"))
+	})
+	c := f.app().Client(7)
+	repo, ok, err := c.Repository(context.Background(), "pullcue", "sandbox")
+	want := Repository{ID: 1499947447, FullName: "pullcue/sandbox", Owner: Account{ID: 370073078, Login: "pullcue", Type: "Organization"}}
+	if err != nil || !ok || repo != want {
+		t.Errorf("repository = %+v, ok %v, err %v", repo, ok, err)
+	}
+	if repo, ok, err := c.Repository(context.Background(), "pullcue", "missing"); err != nil || ok || repo != (Repository{}) {
+		t.Errorf("missing: %+v, ok %v, err %v", repo, ok, err)
+	}
+}
+
+func TestRepositoriesPaging(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("per_page = %q", r.URL.Query().Get("per_page"))
+		}
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = io.WriteString(w, `{"total_count":3,"repositories":[{"id":3,"full_name":"someone/else","private":true,"owner":{"login":"someone","type":"User"}}]}`)
+			return
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s/installation/repositories?per_page=100&page=2>; rel="next"`, f.srv.URL))
+		_, _ = io.WriteString(w, apiFixture(t, "installation_repositories.json"))
+	})
+	repos, err := f.app().Client(7).Repositories(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, r := range repos {
+		names = append(names, fmt.Sprintf("%s %d %v %s", r.FullName, r.ID, r.Private, r.Owner.Type))
+	}
+	want := []string{
+		"pullcue/pullcue 1499900725 true Organization",
+		"pullcue/sandbox 1499947447 false Organization",
+		"someone/else 3 true User",
+	}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("repositories = %q", names)
+	}
+}
+
+func TestTeam(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /orgs/{org}/teams/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("org") != "pullcue" || r.PathValue("slug") != "testers" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "team.json"))
+	})
+	c := f.app().Client(7)
+	team, ok, err := c.Team(context.Background(), "pullcue", "testers")
+	if err != nil || !ok || team != (Team{ID: 21222860, Slug: "testers", Org: "pullcue"}) {
+		t.Errorf("team = %+v, ok %v, err %v", team, ok, err)
+	}
+	if team, ok, err := c.Team(context.Background(), "pullcue", "nobody"); err != nil || ok || team != (Team{}) {
+		t.Errorf("unknown team = %+v, ok %v, err %v", team, ok, err)
+	}
+}
+
+func TestIsMember(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /orgs/{org}/members/{login}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("login") {
+		case "vibesquirrel":
+			w.WriteHeader(http.StatusNoContent)
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c := f.app().Client(7)
+	for login, want := range map[string]bool{"vibesquirrel": true, "octocat": false} {
+		if got, err := c.IsMember(context.Background(), "pullcue", login); err != nil || got != want {
+			t.Errorf("%s: member %v, err %v", login, got, err)
+		}
+	}
+	if got, err := c.IsMember(context.Background(), "pullcue", "broken"); err == nil || got {
+		t.Errorf("a failure: member %v, err %v", got, err)
+	}
+}
+
+func TestPermission(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repos/{owner}/{name}/collaborators/{login}/permission", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("login") {
+		case "vibesquirrel":
+			_, _ = io.WriteString(w, apiFixture(t, "permission.admin.json"))
+		case "octocat":
+			_, _ = io.WriteString(w, apiFixture(t, "permission.read.json"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c := f.app().Client(7)
+	for login, want := range map[string]string{"vibesquirrel": PermissionAdmin, "octocat": PermissionRead} {
+		if got, err := c.Permission(context.Background(), "pullcue", "sandbox", login); err != nil || got != want {
+			t.Errorf("%s: permission %q, err %v", login, got, err)
+		}
+	}
+	if _, err := c.Permission(context.Background(), "pullcue", "sandbox", "nobody"); !IsNotFound(err) {
+		t.Errorf("an unknown user: %v", err)
+	}
+}
+
+func TestUser(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /users/{login}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("login") != "vibesquirrel" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "user.json"))
+	})
+	c := f.app().Client(7)
+	user, ok, err := c.User(context.Background(), "vibesquirrel")
+	if err != nil || !ok || user != (Account{ID: 365590094, Login: "vibesquirrel", Type: "User"}) {
+		t.Errorf("user = %+v, ok %v, err %v", user, ok, err)
+	}
+	if user, ok, err := c.User(context.Background(), "nobody"); err != nil || ok || user != (Account{}) {
+		t.Errorf("unknown user = %+v, ok %v, err %v", user, ok, err)
+	}
+}
