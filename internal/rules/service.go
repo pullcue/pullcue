@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/access"
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -24,22 +25,10 @@ const SaveLimit = 2500 * time.Millisecond
 // for a command, a button or a form.
 const postCheckLimit = time.Second
 
-// GitHub is what the service asks GitHub to check a rule.
+// GitHub is what the service asks GitHub to check a rule: what the
+// repository check asks, and the team and the installations.
 type GitHub interface {
-	// RepositoryInstallation finds the app's installation that covers a
-	// repository, asking as the app. ok is false if none does.
-	RepositoryInstallation(ctx context.Context, owner, name string) (inst githubapp.Installation, ok bool, err error)
-	// RepositoryInstallationByID does the same for a repository named by its
-	// ID.
-	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
-	// Repository reads a repository as an installation. ok is false if it is
-	// not found.
-	Repository(ctx context.Context, installation int64, owner, name string) (repo githubapp.Repository, ok bool, err error)
-	// RepositoryByID does the same for a repository named by its ID.
-	RepositoryByID(ctx context.Context, installation int64, id int64) (repo githubapp.Repository, ok bool, err error)
-	// Permission gives login's permission on a repository, asking as an
-	// installation.
-	Permission(ctx context.Context, installation int64, owner, name, login string) (string, error)
+	access.GitHub
 	// Team reads a team by its organization and slug, asking as an
 	// installation. ok is false if there is no such team.
 	Team(ctx context.Context, installation int64, org, slug string) (team githubapp.Team, ok bool, err error)
@@ -187,6 +176,7 @@ const (
 type Service struct {
 	db     *records.DB
 	github GitHub
+	access *access.Checker
 	dir    chat.Directory
 	now    func() time.Time
 	log    *slog.Logger
@@ -208,7 +198,7 @@ func NewService(d Deps) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: d.Records, github: d.GitHub, dir: d.Directory, now: d.Now, log: log}
+	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, now: d.Now, log: log}
 }
 
 // CanPost says whether Pull Cue can post in a channel, and so whether the
@@ -317,11 +307,14 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 	if err != nil || !found {
 		return tooSlow(ctx, err)
 	}
-	checks := s.checkRepos(ctx, storedRepos(r), logins)
-	if err := firstError(checks); err != nil {
+	// A repository no installation covers any more is not checked, so that a
+	// rule naming one that was deleted or left the installation can still be
+	// deleted.
+	checks := s.access.CheckAll(ctx, storedRepos(r), logins)
+	if err := access.FirstError(checks); err != nil {
 		return tooSlow(ctx, err)
 	}
-	if bad := unreadable(covered(checks)); len(bad) > 0 {
+	if bad := access.Unreadable(access.Covered(checks)); len(bad) > 0 {
 		return refuse(ReasonCheck, FieldNone, fmt.Sprintf(
 			"You cannot delete this rule, because Pull Cue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
@@ -357,21 +350,12 @@ func (s *Service) logins(ctx context.Context, user chat.User) ([]string, error) 
 	return logins, nil
 }
 
-// repoName is a repository as owner/name. id is set for one a stored rule
-// names, which is then looked up by its ID, not its name, so that a rename,
-// or another repository taking its name, changes nothing.
-type repoName struct {
-	owner, name string
-	id          records.RepositoryID
-}
-
-func (n repoName) String() string { return n.owner + "/" + n.name }
-
-func storedRepos(r records.Rule) []repoName {
-	out := make([]repoName, 0, len(r.Repositories))
+// storedRepos are the repositories a stored rule names, each with its ID.
+func storedRepos(r records.Rule) []access.Repo {
+	out := make([]access.Repo, 0, len(r.Repositories))
 	for _, repo := range r.Repositories {
 		owner, name, _ := strings.Cut(repo.Name, "/")
-		out = append(out, repoName{owner: owner, name: name, id: repo.ID})
+		out = append(out, access.Repo{Owner: owner, Name: name, ID: repo.ID})
 	}
 	return out
 }
@@ -401,8 +385,8 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 
 	// The repositories and team are names in the organization, so they are
 	// read only once it is known.
-	var repos []repoName
-	var team *repoName
+	var repos []access.Repo
+	var team *access.Repo
 	org := strings.TrimSpace(e.Org)
 	if org == "" || strings.ContainsAny(org, "/ \t\r\n") {
 		bad[FieldOrg] = "Choose the organization that owns the repositories."
@@ -457,39 +441,41 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 		// One the rule names already, by its stored name, is checked by its
 		// stored ID.
 		toCheck := slices.Clone(repos)
-		var formerly []repoName
+		var formerly []access.Repo
 		if old != nil {
 			for _, n := range storedRepos(*old) {
-				i := slices.IndexFunc(repos, func(x repoName) bool { return strings.EqualFold(x.String(), n.String()) })
+				i := slices.IndexFunc(repos, func(x access.Repo) bool { return strings.EqualFold(x.String(), n.String()) })
 				if i < 0 {
 					formerly = append(formerly, n)
 				} else {
-					toCheck[i].id = n.id
+					toCheck[i].ID = n.ID
 				}
 			}
 			toCheck = append(toCheck, formerly...)
 		}
-		checks := s.checkRepos(ctx, toCheck, logins)
-		if err := firstError(checks); err != nil {
+		checks := s.access.CheckAll(ctx, toCheck, logins)
+		if err := access.FirstError(checks); err != nil {
 			return records.Rule{}, err
 		}
 		now, before := checks[:len(repos)], checks[len(repos):]
 		if msg := missingNow(now, old); msg != "" {
 			bad[FieldRepositories] = msg
-		} else if missing := unreadable(covered(before)); len(missing) > 0 {
+		} else if missing := access.Unreadable(access.Covered(before)); len(missing) > 0 {
+			// One the rule named before that no installation covers any
+			// more is not checked, so that the rule can still be changed.
 			bad[FieldRepositories] = fmt.Sprintf(
 				"You cannot change this rule, because Pull Cue cannot find %s, which it names now, or you cannot read it on GitHub.",
 				joinOr(missing))
 		} else {
 			for _, c := range now {
 				r.Repositories = append(r.Repositories, records.RuleRepository{
-					ID: records.RepositoryID(c.repo.ID), Name: c.repo.FullName})
+					ID: records.RepositoryID(c.Repository.ID), Name: c.Repository.FullName})
 			}
 			if team != nil {
 				if msg := teamOrg(*team, now); msg != "" {
 					bad[FieldTeam] = msg
 				} else {
-					t, ok, err := s.github.Team(ctx, now[0].installation, team.owner, team.name)
+					t, ok, err := s.github.Team(ctx, now[0].Installation, team.Owner, team.Name)
 					if err != nil {
 						return records.Rule{}, err
 					}
@@ -516,17 +502,17 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 // "" if the user can read every one. A repository the rule already named that
 // no installation covers any more gets a message of its own, saying to remove
 // it. Any other gets the one message for a repository that cannot be used.
-func missingNow(now []repoCheck, old *records.Rule) string {
+func missingNow(now []access.Result, old *records.Rule) string {
 	var gone, missing []string
 	for _, c := range now {
 		switch {
-		case c.readable:
-		case c.uncovered && old != nil && slices.ContainsFunc(old.Repositories, func(r records.RuleRepository) bool {
-			return strings.EqualFold(r.Name, c.asked.String())
+		case c.Readable:
+		case c.Uncovered && old != nil && slices.ContainsFunc(old.Repositories, func(r records.RuleRepository) bool {
+			return strings.EqualFold(r.Name, c.Asked.String())
 		}):
-			gone = append(gone, c.asked.String())
+			gone = append(gone, c.Asked.String())
 		default:
-			missing = append(missing, c.asked.String())
+			missing = append(missing, c.Asked.String())
 		}
 	}
 	var msgs []string
@@ -547,28 +533,28 @@ func missingNow(now []repoCheck, old *records.Rule) string {
 
 // teamOrg checks that a team can be requested on every repository: each is
 // owned by the team's organization, and not by a personal account.
-func teamOrg(team repoName, repos []repoCheck) string {
+func teamOrg(team access.Repo, repos []access.Result) string {
 	for _, c := range repos {
-		if c.repo.Owner.Type == "User" {
-			return fmt.Sprintf("%s belongs to a personal account, which has no teams. Leave the team empty.", c.repo.FullName)
+		if c.Repository.Owner.Type == "User" {
+			return fmt.Sprintf("%s belongs to a personal account, which has no teams. Leave the team empty.", c.Repository.FullName)
 		}
 	}
 	var others []string
 	for _, c := range repos {
-		if !strings.EqualFold(c.repo.Owner.Login, team.owner) {
-			others = append(others, c.repo.FullName)
+		if !strings.EqualFold(c.Repository.Owner.Login, team.Owner) {
+			others = append(others, c.Repository.FullName)
 		}
 	}
 	if len(others) > 0 {
 		return fmt.Sprintf("The team must be in the same organization as the repositories. It is in %s, which does not own %s.",
-			team.owner, joinOr(others))
+			team.Owner, joinOr(others))
 	}
 	return ""
 }
 
 // parseRepos reads a comma-separated list of repositories in org. msg says
 // what is wrong with it, if anything.
-func parseRepos(org, s string) (repos []repoName, msg string) {
+func parseRepos(org, s string) (repos []access.Repo, msg string) {
 	for _, part := range strings.Split(s, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -578,8 +564,8 @@ func parseRepos(org, s string) (repos []repoName, msg string) {
 		if msg != "" {
 			return nil, msg
 		}
-		if slices.ContainsFunc(repos, func(x repoName) bool { return strings.EqualFold(x.String(), n.String()) }) {
-			return nil, fmt.Sprintf("%s is named twice.", n.name)
+		if slices.ContainsFunc(repos, func(x access.Repo) bool { return strings.EqualFold(x.String(), n.String()) }) {
+			return nil, fmt.Sprintf("%s is named twice.", n.Name)
 		}
 		repos = append(repos, n)
 	}
@@ -591,19 +577,19 @@ func parseRepos(org, s string) (repos []repoName, msg string) {
 
 // parseName reads the name of a repository or team, what, in org: the name
 // alone, or org/name. msg says what is wrong with it, if anything.
-func parseName(org, s, what string) (n repoName, msg string) {
+func parseName(org, s, what string) (n access.Repo, msg string) {
 	name := s
 	if owner, rest, ok := strings.Cut(s, "/"); ok {
 		if !strings.EqualFold(owner, org) {
-			return repoName{}, fmt.Sprintf("%s is not in %s. A rule names one organization's repositories and team; add another rule for %s.",
+			return access.Repo{}, fmt.Sprintf("%s is not in %s. A rule names one organization's repositories and team; add another rule for %s.",
 				s, org, owner)
 		}
 		name = rest
 	}
 	if name == "" || strings.ContainsAny(name, "/ \t\r\n") {
-		return repoName{}, fmt.Sprintf("%q is not a %s name.", s, what)
+		return access.Repo{}, fmt.Sprintf("%q is not a %s name.", s, what)
 	}
-	return repoName{owner: org, name: name}, ""
+	return access.Repo{Owner: org, Name: name}, ""
 }
 
 // parseLabels reads a comma-separated list of labels, leaving out blanks and
@@ -625,129 +611,6 @@ func modeList() string {
 		names[i] = string(m)
 	}
 	return joinWith(names, "or")
-}
-
-// repoCheck is what GitHub said about one repository.
-type repoCheck struct {
-	asked        repoName
-	installation int64
-	repo         githubapp.Repository
-	// readable is true if the app covers the repository, it is the one a
-	// stored rule names, and one of the user's accounts can read it.
-	readable bool
-	// uncovered is true only if GitHub answered that no installation covers
-	// the repository, or that the installation that covered it no longer
-	// finds it: the repository was deleted or left the installation. It is
-	// never set for a repository an installation covers, whoever can read it,
-	// nor when GitHub could not be asked.
-	uncovered bool
-	err       error
-}
-
-// checkRepos checks every repository at the same time, and returns the
-// results in the order asked.
-func (s *Service) checkRepos(ctx context.Context, repos []repoName, logins []string) []repoCheck {
-	out := make([]repoCheck, len(repos))
-	var wg sync.WaitGroup
-	for i, n := range repos {
-		wg.Go(func() { out[i] = s.checkRepo(ctx, n, logins) })
-	}
-	wg.Wait()
-	return out
-}
-
-// checkRepo finds the installation that covers a repository, reads it as that
-// installation, and asks for each of the user's accounts in turn whether it
-// can read it. A repository a stored rule names is found by its ID.
-func (s *Service) checkRepo(ctx context.Context, n repoName, logins []string) repoCheck {
-	c := repoCheck{asked: n}
-	var inst githubapp.Installation
-	var ok bool
-	var err error
-	if n.id != 0 {
-		inst, ok, err = s.github.RepositoryInstallationByID(ctx, int64(n.id))
-	} else {
-		inst, ok, err = s.github.RepositoryInstallation(ctx, n.owner, n.name)
-	}
-	if err != nil {
-		c.err = err
-		return c
-	}
-	if !ok {
-		c.uncovered = true
-		return c
-	}
-	c.installation = inst.ID
-	var repo githubapp.Repository
-	if n.id != 0 {
-		repo, ok, err = s.github.RepositoryByID(ctx, inst.ID, int64(n.id))
-	} else {
-		repo, ok, err = s.github.Repository(ctx, inst.ID, n.owner, n.name)
-	}
-	if err != nil {
-		c.err = err
-		return c
-	}
-	if !ok {
-		c.uncovered = true
-		return c
-	}
-	c.repo = repo
-	if n.id != 0 && records.RepositoryID(repo.ID) != n.id {
-		return c
-	}
-	owner, name, _ := strings.Cut(repo.FullName, "/")
-	for _, login := range logins {
-		perm, err := s.github.Permission(ctx, inst.ID, owner, name, login)
-		if githubapp.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			c.err = err
-			return c
-		}
-		if perm != "" && perm != githubapp.PermissionNone {
-			c.readable = true
-			return c
-		}
-	}
-	return c
-}
-
-func firstError(checks []repoCheck) error {
-	for _, c := range checks {
-		if c.err != nil {
-			return fmt.Errorf("checking %s: %w", c.asked, c.err)
-		}
-	}
-	return nil
-}
-
-// unreadable names the repositories that were not found, are not covered,
-// or that none of the user's accounts can read. These are one case, so that
-// a refusal does not tell whether a private repository exists.
-func unreadable(checks []repoCheck) []string {
-	var out []string
-	for _, c := range checks {
-		if !c.readable {
-			out = append(out, c.asked.String())
-		}
-	}
-	return out
-}
-
-// covered leaves out the repositories that no installation covers any more.
-// Their access is not checked for a stored rule, so that a rule naming a
-// repository that was deleted or left the installation can still be changed
-// or deleted.
-func covered(checks []repoCheck) []repoCheck {
-	var out []repoCheck
-	for _, c := range checks {
-		if !c.uncovered {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func joinAnd(s []string) string { return joinWith(s, "and") }

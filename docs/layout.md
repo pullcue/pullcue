@@ -1,6 +1,6 @@
 # Pull Cue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: the `access` package, `subscriptions.Service` and what uses it, the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
+Status: built, 2026-12-17, apart from what is marked as not built yet: `subscriptions.Service` and what uses it, the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What Pull Cue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -31,7 +31,7 @@ internal/
   notify/        pull request changes, personal and channel notifications
   rules/         channel rule operations and matching
   subscriptions/ a user's subscriptions to repositories: what each asks for, and the operations on them
-  access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts. Not built yet
+  access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
@@ -54,8 +54,8 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
-| `access` (not built yet) | `records`, `chat` |
-| `rules`, `subscriptions` | `records`, `chat`, `access` (not built yet) |
+| `access` | `records` |
+| `rules`, `subscriptions` | `records`, `chat`, `access` |
 | `linking` | `records`, `chat` |
 | `notify` | `records`, `rules`, `subscriptions`, `chat` |
 | `slackui` | `slackapp`, `records`, `rules`, `subscriptions`, `linking`, `chat` |
@@ -138,12 +138,12 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `notify.Diff` | Nothing. It is a function | Takes the stored PR record, if there is one, the state just read from GitHub, and the team a webhook named. Returns the new record and a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, new head, approved, approval lost, merged, closed, reopened. `notify.ReviewsComplete` holds the definition of approved |
 | `notify.Notification` | A destination (a user, a channel, or a message to reply to), a key and a message | What the personal and channel code both produce from a list of changes. A rule's mode decides which destination it gets. One send function then claims the key, calls the `Sender`, stores the `chat.MessageRef` it returns and releases the key on failure |
 | Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up. The subscription offer is built in `subscriptions`, by `subscriptions.OfferMessage`, and so are the messages that replace it once it is answered (not built yet) |
-| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository, a check that is to move to `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether Pull Cue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
+| `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository through `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether Pull Cue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
 | `rules.Edit` | The fields of a rule as the user wrote them, with names and not IDs. The channel. For a change, the version of the rule that was read | The input to add and change |
 | `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record. Its label test is `records.PullRequest.LabelsMatch`, which subscriptions use too |
 | `subscriptions.Service` (not built yet) | `records.DB`, `access`, a `chat.Sender` | List, subscribe, change, decline, unsubscribe and answer an offer, each taking the `chat.User` who asked. Checks the repository through `access`, and refuses a 51st subscription. The limit is a constant |
 | `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `subscriptions.IgnoresWorkflow` | Nothing. They are functions | Say whether a subscription asks for an event about a PR (its state, the event and the labels), whether a check's or a workflow's name matches an entry of an ignore list, which of a PR's checks a checks failed DM is about, and whether a subscription ignores a workflow's failed runs. `subscriptions.Defaults` gives a new subscription's settings |
-| `access.Checker` (not built yet) | GitHub | Says whether an installation covers a repository and one of a user's linked GitHub accounts can read it. `rules.Service` and `subscriptions.Service` both call it |
+| `access.Checker` | GitHub, through a small interface of its own that `rules` adds to | Says whether an installation covers a repository and one of a user's linked GitHub accounts can read it, for several repositories at once. A repository is found by its ID when it has one, so a rename changes nothing. Tells a repository no installation covers from one that cannot be read. `rules.Service` and `subscriptions.Service` both call it |
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
 | `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
 | `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
