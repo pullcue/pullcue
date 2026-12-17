@@ -71,6 +71,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 - Standard Go tooling: `gofmt`, `go vet`, `go test ./...`. Lint with `golangci-lint`.
 - Work on `main` until further notice. Commit directly to it and do not create a branch for a change, even if your own defaults say to branch first. The developer will say when this changes.
 - Keep changes small and focused. Don't add dependencies without a clear reason.
+- After adding, removing or updating a dependency, run `dev/licenses/generate.sh` and commit `THIRD_PARTY_LICENSES` with the change. CI fails if the file is out of date or a dependency's licence is not in the script's allowed list.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
 - Naming: write "Pull Cue" when talking about the product. Use "PullCue" where the name should be one word, such as the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
 - Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". The one exception is a required `Co-Authored-By` trailer on commits and PRs.
