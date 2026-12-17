@@ -110,8 +110,18 @@ func (e *env) wait(_ context.Context, d time.Duration) error {
 // linked to author.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	mem := store.NewMemory()
-	e := &env{db: records.New(mem), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}}
+	return newEnvOver(t, store.NewMemory(), nil)
+}
+
+// newEnvOver is newEnv with the engine's store wrapped by wrap, if it is not
+// nil.
+func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.Store) *env {
+	t.Helper()
+	var s store.Store = mem
+	if wrap != nil {
+		s = wrap(mem)
+	}
+	e := &env{db: records.New(s), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}}
 	e.engine = NewEngine(Deps{
 		Records: e.db,
 		GitHub:  e.gh,
@@ -623,6 +633,54 @@ func TestExpiryIsFinishedByTheRedelivery(t *testing.T) {
 	e.deliver(t, closed)
 	if pr, _ := e.record(t); !pr.Expires().Equal(closedAt.Add(Retention)) {
 		t.Errorf("expiry = %v, want it set again", pr.Expires())
+	}
+}
+
+// conflictOnce writes a record again just before the first write that gives
+// it an expiry, as another webhook would.
+type conflictOnce struct {
+	store.Store
+	key  string
+	done bool
+}
+
+func (c *conflictOnce) Put(ctx context.Context, rec store.Record) (store.Version, error) {
+	if rec.Key == c.key && rec.Version != "" && !rec.Expires.IsZero() && !c.done {
+		c.done = true
+		cur, err := c.Get(ctx, rec.Key)
+		if err != nil {
+			return "", err
+		}
+		cur.Version = ""
+		if _, err := c.Store.Put(ctx, cur); err != nil {
+			return "", err
+		}
+	}
+	return c.Store.Put(ctx, rec)
+}
+
+func TestConflictWhileSettingTheExpiryStartsAgain(t *testing.T) {
+	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store {
+		return &conflictOnce{Store: s, key: "sent/7/100/5/dm/approved/1"}
+	})
+	e.deliver(t, approvedPR())
+	closed := approvedPR()
+	closed.State = githubapp.PRClosed
+	closed.ClosedAt = closedAt
+	e.deliver(t, closed)
+
+	want := closedAt.Add(Retention)
+	for _, key := range append(e.keys(t, "prs/"), append(e.keys(t, "heads/"), e.keys(t, "sent/")...)...) {
+		r, err := e.mem.Get(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Expires.Equal(want) {
+			t.Errorf("%s expires %v, want %v", key, r.Expires, want)
+		}
+	}
+	if got := len(e.dms()); got != 1 {
+		t.Errorf("%d DMs, want 1", got)
 	}
 }
 

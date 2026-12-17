@@ -387,21 +387,60 @@ func (r *racingStore) Put(ctx context.Context, rec store.Record) (store.Version,
 	return r.Store.Put(ctx, rec)
 }
 
-func TestSetPRExpiryReadsAgainAfterAConflict(t *testing.T) {
+func TestSetPRExpiryConflict(t *testing.T) {
 	m := store.NewMemory()
-	rs := &racingStore{Store: m, key: "prs/7/100/5", races: 2}
+	rs := &racingStore{Store: m, key: "prs/7/100/5", races: 1}
 	db := New(rs)
 	mustSavePR(t, db, samplePR(pr5))
+	if err := db.SetPRExpiry(testCtx, pr5, closed); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.IsZero() {
+		t.Errorf("expiry = %v after a conflict, want the other write kept", r.Expires)
+	}
 	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.Equal(closed) {
 		t.Errorf("expiry = %v", r.Expires)
 	}
+}
 
-	rs.races = expiryTries
-	if err := db.ClearPRExpiry(testCtx, pr5); !errors.Is(err, ErrConflict) {
-		t.Errorf("err = %v, want ErrConflict after %d conflicts", err, expiryTries)
+// The pull request's record changes last, so a failure part-way leaves it as
+// it was, and the next try does the rest.
+func TestPRExpiryWritesThePullRequestLast(t *testing.T) {
+	for _, set := range []bool{true, false} {
+		m := store.NewMemory()
+		rs := &racingStore{Store: m, key: "sent/7/100/5/dm/approved/1"}
+		db := New(rs)
+		seedPR(t, db, m, pr5)
+		if !set {
+			if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, after := closed, time.Time{}
+		change := db.ClearPRExpiry
+		if set {
+			before, after = time.Time{}, closed
+			change = func(ctx context.Context, ref PRRef) error { return db.SetPRExpiry(ctx, ref, closed) }
+		}
+
+		rs.races = 1
+		if err := change(testCtx, pr5); !errors.Is(err, ErrConflict) {
+			t.Fatalf("set %v: err = %v, want ErrConflict", set, err)
+		}
+		if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.Equal(before) {
+			t.Errorf("set %v: the pull request's expiry = %v after a failure part-way, want %v", set, r.Expires, before)
+		}
+		if err := change(testCtx, pr5); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range keys(t, m, "") {
+			if r, _ := m.Get(testCtx, k); !r.Expires.Equal(after) {
+				t.Errorf("set %v: %s expires %v, want %v", set, k, r.Expires, after)
+			}
+		}
 	}
 }
 

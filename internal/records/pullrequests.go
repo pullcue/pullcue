@@ -320,7 +320,10 @@ func (db *DB) MergedPR(ctx context.Context, inst InstallationID, repo Repository
 }
 
 // SetPRExpiry marks the record of a pull request, and everything stored for
-// it, as removable after t.
+// it, as removable after t. The pull request's own record is written last,
+// so while it has no expiry, some of the rest may not have one either. Each
+// record is written with the version it was read at, and ErrConflict means
+// another write got in between.
 func (db *DB) SetPRExpiry(ctx context.Context, ref PRRef, t time.Time) error {
 	if t.IsZero() {
 		return errors.New("an expiry needs a time")
@@ -329,7 +332,8 @@ func (db *DB) SetPRExpiry(ctx context.Context, ref PRRef, t time.Time) error {
 }
 
 // ClearPRExpiry keeps the record of a pull request, and everything stored for
-// it, until an expiry is set again.
+// it, until an expiry is set again. Like SetPRExpiry, it writes the pull
+// request's own record last.
 func (db *DB) ClearPRExpiry(ctx context.Context, ref PRRef) error {
 	return db.setPRExpiry(ctx, ref, time.Time{})
 }
@@ -347,9 +351,11 @@ func (db *DB) setPRExpiry(ctx context.Context, ref PRRef, t time.Time) error {
 	return nil
 }
 
-// prKeys lists the keys of everything stored for a pull request.
+// prKeys lists the keys of everything stored for a pull request, its record
+// last. The record's expiry is how the engine tells whether the rest still
+// needs it, so it changes only once the rest has.
 func (db *DB) prKeys(ctx context.Context, ref PRRef) ([]string, error) {
-	keys := []string{prKey(ref)}
+	var keys []string
 	for _, prefix := range []string{postsPrefix, sentPrefix} {
 		recs, err := db.s.List(ctx, prefix+prPart(ref)+"/")
 		if err != nil {
@@ -382,34 +388,29 @@ func (db *DB) prKeys(ctx context.Context, ref PRRef) ([]string, error) {
 			keys = append(keys, r.Key)
 		}
 	}
-	return keys, nil
+	return append(keys, prKey(ref)), nil
 }
 
-// expiryTries is how many times setExpiry reads a record again when another
-// write gets in between its read and its write.
-const expiryTries = 3
-
 // setExpiry gives the record with the key a new expiry and leaves its value
-// as it is. A record that is not there is left alone.
+// as it is, with the version it read. A record that is not there is left
+// alone. If another write gets in between, it returns ErrConflict, and the
+// caller starts again from reading the pull request.
 func (db *DB) setExpiry(ctx context.Context, key string, t time.Time) error {
-	for range expiryTries {
-		r, err := db.s.Get(ctx, key)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if r.Expires.Equal(t) {
-			return nil
-		}
-		r.Expires = t
-		_, err = db.s.Put(ctx, r)
-		if !errors.Is(err, store.ErrConflict) {
-			return err
-		}
+	r, err := db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
 	}
-	return fmt.Errorf("setting the expiry of %q: %w", key, ErrConflict)
+	if err != nil {
+		return err
+	}
+	if r.Expires.Equal(t) {
+		return nil
+	}
+	r.Expires = t
+	if _, err := db.s.Put(ctx, r); err != nil {
+		return fmt.Errorf("setting the expiry of %q: %w", key, err)
+	}
+	return nil
 }
 
 // DeleteRepository deletes everything stored about the pull requests of a
