@@ -1,16 +1,36 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
 	"io"
 	"log/slog"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/config"
 )
 
+func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
 func TestRunWithoutCredentials(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	err := Run(context.Background(), log, t.TempDir(), []string{"PULLCUE_SLACK_BOT_TOKEN=xoxb-SECRETMARKERVALUE"})
+	err := Run(context.Background(), quietLog(), t.TempDir(), []string{"PULLCUE_SLACK_BOT_TOKEN=xoxb-SECRETMARKERVALUE"})
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -23,4 +43,184 @@ func TestRunWithoutCredentials(t *testing.T) {
 	if strings.Contains(msg, "PULLCUE_SLACK_BOT_TOKEN") || strings.Contains(msg, "SECRETMARKERVALUE") {
 		t.Errorf("error names a variable that is set, or a value: %v", err)
 	}
+}
+
+const testSecret = "test-webhook-secret"
+
+func testApp(t *testing.T) *App {
+	t.Helper()
+	cfg := config.Config{StoreURL: "mem:"}
+	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
+	a, err := Build(cfg, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a
+}
+
+func webhookRequest(event string, body []byte) *http.Request {
+	mac := hmac.New(sha256.New, []byte(testSecret))
+	mac.Write(body)
+	r := httptest.NewRequest(http.MethodPost, "/github/webhook", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-GitHub-Event", event)
+	r.Header.Set("X-GitHub-Delivery", "guid-1")
+	r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	return r
+}
+
+func TestRoutes(t *testing.T) {
+	a := testApp(t)
+	unsigned := webhookRequest("ping", []byte(`{}`))
+	unsigned.Header.Del("X-Hub-Signature-256")
+	tests := []struct {
+		name string
+		req  *http.Request
+		want int
+	}{
+		{"health check", httptest.NewRequest(http.MethodGet, "/healthz", nil), 200},
+		{"signed ping", webhookRequest("ping", []byte(`{"zen":"x","hook_id":1}`)), 200},
+		{"an event Pull Cue does not handle", webhookRequest("fork", []byte(`{"action":"x"}`)), 200},
+		{"unsigned webhook", unsigned, 401},
+		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},
+		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
+		{"callback, not built yet", httptest.NewRequest(http.MethodGet, "/github/callback", nil), 404},
+		{"under the webhook path", httptest.NewRequest(http.MethodPost, "/github/webhook/x", nil), 404},
+		{"status page, not built yet", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			a.Handler.ServeHTTP(w, tt.req)
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+// closeListener reports when it is closed, which is the first thing
+// http.Server.Shutdown does.
+type closeListener struct {
+	net.Listener
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (l *closeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+func listen(t *testing.T) *closeListener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &closeListener{Listener: ln, closed: make(chan struct{})}
+}
+
+// Shutdown waits for a request in flight, which then gets its answer.
+func TestShutdownWaitsForHandler(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var served atomic.Bool
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		if served.Load() {
+			t.Error("serve returned before the handler finished")
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	ln := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan error, 1)
+	go func() {
+		err := serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute)
+		served.Store(true)
+		serveDone <- err
+	}()
+
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/")
+		if err != nil {
+			t.Error(err)
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+
+	<-entered
+	cancel()
+	<-ln.closed
+	select {
+	case err := <-serveDone:
+		t.Fatalf("serve returned while a handler was running: %v", err)
+	default:
+	}
+	close(release)
+	if code := <-status; code != http.StatusOK {
+		t.Errorf("the request in flight got %d", code)
+	}
+	if err := <-serveDone; err != nil {
+		t.Errorf("serve: %v", err)
+	}
+}
+
+func TestServeHTTPS(t *testing.T) {
+	cert, pool := selfSigned(t)
+	ln := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- serve(ctx, quietLog(), newServer(testApp(t).Handler, cert, quietLog()), ln, time.Minute)
+	}()
+
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	resp, err := client.Get("https://" + ln.Addr().String() + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.TLS == nil {
+		t.Errorf("status = %d, TLS = %v", resp.StatusCode, resp.TLS != nil)
+	}
+	cancel()
+	if err := <-serveDone; err != nil {
+		t.Errorf("serve: %v", err)
+	}
+}
+
+// selfSigned returns a certificate for 127.0.0.1, generated for the test, and
+// a pool that trusts it.
+func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
 }
