@@ -1,0 +1,17 @@
+# For pullcue/pullcue: .github/workflows/website.yml
+# Asks pullcue/website to rebuild when the published docs change.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/installation/**']
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          # A fine-grained token with Contents: write on pullcue/website.
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: gh api repos/pullcue/website/dispatches -f event_type=docs-changed
