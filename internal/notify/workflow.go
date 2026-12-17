@@ -66,7 +66,8 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		return nil
 	}
 	// The record's labels are the ones the pull request had when it merged.
-	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, pr.Repository)
+	// The webhook's name for the repository is newer than the record's.
+	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, webhookName(run.Repository.Owner, run.Repository.Name))
 	if err != nil {
 		return err
 	}

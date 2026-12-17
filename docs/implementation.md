@@ -510,7 +510,7 @@ Each personal notification depends on the author's subscription to the PR's repo
 
 - **One Get.** For a personal notification, Pull Cue reads the subscription record of the author's chat user for the PR's repository. A missing record, or any state but `subscribed`, sends nothing, and the log says `skipped: not subscribed`. Otherwise the event must be switched on, and the PR must have every label the subscription requires and none it skips, compared without regard to case. Reviews complete and checks failed use the labels just read from GitHub. A post-merge failure uses the labels in the PR record, which are the ones the PR had when it merged.
 - **Names to ignore.** A check's or a workflow's name matches an entry of the subscription's ignore lists without regard to case, with `*` matching any run of characters, including none, and nothing else special.
-- **The stored name follows renames.** When the record's repository name differs from the PR's, Pull Cue writes the new name with the record's version, and ignores a conflict.
+- **The stored name follows renames.** When the record's repository name differs from the repository's name now, Pull Cue writes the new name with the record's version, and ignores a conflict. The name now is the one GitHub just gave for a `pull_request` or `pull_request_review` webhook, and the webhook's own for a check, status or workflow run webhook, never the PR record's, which can be older than a name saved from the form.
 
 #### The subscription offer
 

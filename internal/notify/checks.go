@@ -100,7 +100,9 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		return err
 	}
 	key := records.ChecksDM(ref, c.SHA)
-	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, pr.Repository)
+	// The webhook's name for the repository is newer than the record's,
+	// which is the name when the pull request last changed.
+	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, webhookName(c.Owner, c.Name))
 	if err != nil {
 		return err
 	}

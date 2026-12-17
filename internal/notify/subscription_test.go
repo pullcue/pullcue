@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -270,6 +271,36 @@ func TestStoredNameFollowsARename(t *testing.T) {
 	e.deliver(t, open())
 	if s, _ := e.sub(t); s.RepositoryName != "acme/api" || s.State != records.SubscriptionSubscribed {
 		t.Errorf("record = %+v, want the new name and the state kept", s)
+	}
+}
+
+// A check or a workflow run takes the repository's name from its webhook,
+// not from the pull request's record, which keeps the name from when the
+// pull request last changed. A name saved since is not put back to the old
+// one.
+func TestStoredNameIsNotTakenFromAnOldRecord(t *testing.T) {
+	oldName := func(pr *githubapp.PullRequest) { pr.Repository = "acme/old-name" }
+	renamed := func(e *env) {
+		e.changeSub(t, func(s *records.Subscription) { s.RepositoryName = "acme/api" })
+	}
+
+	e := newEnv(t)
+	e.deliver(t, with(oldName))
+	renamed(e)
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	if s, _ := e.sub(t); s.RepositoryName != "acme/api" {
+		t.Errorf("after a check, name = %q, want acme/api", s.RepositoryName)
+	}
+
+	e = newEnv(t)
+	e.deliver(t, with(oldName))
+	m := mergedPR()
+	oldName(&m)
+	e.deliver(t, m)
+	renamed(e)
+	e.run(t, failedRun(time.Minute))
+	if s, _ := e.sub(t); s.RepositoryName != "acme/api" {
+		t.Errorf("after a workflow run, name = %q, want acme/api", s.RepositoryName)
 	}
 }
 

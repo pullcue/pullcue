@@ -35,6 +35,15 @@ func (e *Engine) subscription(ctx context.Context, u chat.User, repo records.Rep
 	}
 }
 
+// webhookName is a repository's name as owner/name, from a webhook, or
+// empty if the webhook did not give both parts, so that nothing is written.
+func webhookName(owner, name string) string {
+	if owner == "" || name == "" {
+		return ""
+	}
+	return owner + "/" + name
+}
+
 // wanted says whether a subscription, found or not, asks for a personal
 // notification about a pull request, and logs why not if it does not.
 func (e *Engine) wanted(key records.SentKey, to chat.User, sub records.Subscription, found bool, ev subscriptions.Event, pr records.PullRequest) bool {
