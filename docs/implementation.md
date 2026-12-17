@@ -41,7 +41,7 @@ Pull Cue serves these paths on its base URL. Who must be able to reach each one 
 
 ### Authentication
 
-Pull Cue signs a short-lived token with the app's private key and exchanges it for an installation token, which lasts one hour. It keeps one installation token per installation in memory and requests a new one when the old one is about to expire.
+Pull Cue signs a short-lived token with the app's private key and exchanges it for an installation token, which lasts one hour. It keeps one installation token per installation in memory and requests a new one when a call finds less than 5 minutes left on the old one. Callers that need the same installation's token at once wait for one request rather than each making their own.
 
 ### Installations
 
@@ -483,7 +483,7 @@ The rest of Pull Cue does not know where a value came from or how Pull Cue is ho
 
 ### Startup validation
 
-- **GitHub.** Pull Cue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted.
+- **GitHub.** Pull Cue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. If GitHub refuses the app's credentials, Pull Cue exits with an error. If GitHub cannot be reached, it logs a warning and starts anyway.
 - **Slack.** Pull Cue calls `auth.test` to work out the install model. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
 
 ## Timers

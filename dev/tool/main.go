@@ -1,0 +1,141 @@
+// Command tool is a development aid for Pull Cue. It is never shipped. It
+// does what otherwise needs a person in a browser, through the same objects
+// the product uses. Run it from the directory that holds settings.env and
+// secrets.env.
+//
+//	go run ./dev/tool deliveries           lists the newest page of GitHub's delivery log
+//	go run ./dev/tool delivery <id>        prints one delivery's headers and payload
+//	go run ./dev/tool redeliver <id>       asks GitHub to send a delivery again
+//
+// These commands do not open the store, so they can run beside Pull Cue.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/app"
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
+)
+
+const usage = `usage:
+  tool deliveries        list the newest page of GitHub's delivery log
+  tool delivery <id>     print one delivery's headers and payload
+  tool redeliver <id>    ask GitHub to send a delivery again`
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	err := run(ctx, os.Args[1:], os.Stdout)
+	cancel()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tool:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	cmd, args := args[0], args[1:]
+	switch cmd {
+	case "deliveries":
+		if len(args) != 0 {
+			return errors.New(usage)
+		}
+		gh, err := githubApp()
+		if err != nil {
+			return err
+		}
+		return deliveries(ctx, gh, out)
+	case "delivery", "redeliver":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return fmt.Errorf("%q is not a delivery ID", args[0])
+		}
+		gh, err := githubApp()
+		if err != nil {
+			return err
+		}
+		if cmd == "delivery" {
+			return delivery(ctx, gh, id, out)
+		}
+		if err := gh.Redeliver(ctx, id); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "asked GitHub to redeliver %d\n", id)
+		return err
+	default:
+		return errors.New(usage)
+	}
+}
+
+// githubApp loads the configuration from the working directory and returns
+// the client that calls GitHub as the app.
+func githubApp() (*githubapp.App, error) {
+	cfg, _, err := config.Load(".", os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("loading the configuration: %w", err)
+	}
+	if cfg.GitHub.AppID == 0 || !cfg.GitHub.PrivateKey.IsSet() {
+		return nil, fmt.Errorf("%s and %s must be set", config.VarGitHubAppID, config.VarGitHubPrivateKey)
+	}
+	return app.NewGitHubApp(cfg), nil
+}
+
+// deliveries prints one line per attempt in the newest page of the log. The
+// status is quoted, because GitHub's can end in a space.
+func deliveries(ctx context.Context, gh *githubapp.App, out io.Writer) error {
+	attempts, _, err := gh.Deliveries(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, a := range attempts {
+		event := a.Event
+		if a.Action != "" {
+			event += "." + a.Action
+		}
+		redelivery := ""
+		if a.Redelivery {
+			redelivery = " redelivery"
+		}
+		if _, err := fmt.Fprintf(out, "%d %s %s %-40s %d %q%s\n",
+			a.ID, a.DeliveredAt.UTC().Format(time.RFC3339), a.GUID, event, a.StatusCode, a.Status, redelivery); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// delivery prints one attempt's request as JSON: its headers, without the
+// signatures, and its payload.
+func delivery(ctx context.Context, gh *githubapp.App, id int64, out io.Writer) error {
+	d, err := gh.DeliveryAttempt(ctx, id)
+	if err != nil {
+		return err
+	}
+	headers := make(map[string]string, len(d.Headers))
+	for k, v := range d.Headers {
+		if strings.HasPrefix(strings.ToLower(k), "x-hub-signature") {
+			continue
+		}
+		headers[k] = v
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(struct {
+		Headers map[string]string `json:"headers"`
+		Payload json.RawMessage   `json:"payload"`
+	}{headers, d.Payload})
+}

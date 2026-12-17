@@ -25,6 +25,7 @@ const shutdownWait = 30 * time.Second
 type App struct {
 	Config   config.Config
 	Store    store.Store
+	GitHub   *githubapp.App
 	Webhooks *githubapp.Webhooks
 	// Handler serves every HTTP path.
 	Handler http.Handler
@@ -40,13 +41,48 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 	a := &App{
 		Config:   cfg,
 		Store:    st,
+		GitHub:   NewGitHubApp(cfg),
 		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log), log),
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/github/webhook", a.Webhooks)
+	mux.Handle(githubapp.WebhookPath, a.Webhooks)
 	mux.HandleFunc("GET /healthz", status.Healthz)
 	a.Handler = mux
 	return a, nil
+}
+
+// NewGitHubApp returns the client that calls GitHub as the app. It opens
+// nothing, so the development tool can use it beside a running Pull Cue.
+func NewGitHubApp(cfg config.Config) *githubapp.App {
+	return githubapp.NewApp(cfg.GitHub.AppID, cfg.GitHub.PrivateKey.Reveal(), cfg.GitHub.APIURL, time.Now)
+}
+
+// validateTimeout bounds the startup validation.
+const validateTimeout = 30 * time.Second
+
+// validateGitHub reads the app's registration and logs each way it differs
+// from what this release expects. It fails only if GitHub refuses the app's
+// credentials. Any other failure is logged, and Pull Cue starts anyway.
+func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) error {
+	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
+	defer cancel()
+	reg, err := gh.Registration(ctx)
+	if githubapp.IsUnauthorized(err) {
+		return fmt.Errorf("GitHub refused the app's credentials, so check %s and %s: %w",
+			config.VarGitHubAppID, config.VarGitHubPrivateKey, err)
+	}
+	if err != nil {
+		log.Warn("could not read the GitHub App's registration to check it", "err", err)
+		return nil
+	}
+	diffs := githubapp.CurrentSpec().Diff(reg)
+	for _, d := range diffs {
+		log.Warn("the GitHub App's registration differs from what this release needs", "app", reg.Slug, "difference", d)
+	}
+	if len(diffs) == 0 {
+		log.Info("GitHub App registration checked", "app", reg.Slug, "owner", reg.Owner.Login)
+	}
+	return nil
 }
 
 // Close releases what Build opened.
@@ -88,6 +124,9 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 			err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
 		}
 	}()
+	if err := validateGitHub(ctx, log, a.GitHub); err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {

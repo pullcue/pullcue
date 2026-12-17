@@ -1,0 +1,393 @@
+package githubapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const testAppID = 4242
+
+// clock is a settable time source.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// fakeGitHub is a REST API standing in for GitHub. Each handler is given the
+// request after the app token or installation token has been checked.
+type fakeGitHub struct {
+	t      *testing.T
+	srv    *httptest.Server
+	clock  *clock
+	routes map[string]http.HandlerFunc
+	// tokens counts the installation tokens handed out, per installation.
+	mu     sync.Mutex
+	tokens map[string]int
+}
+
+func newFake(t *testing.T) *fakeGitHub {
+	f := &fakeGitHub{
+		t:      t,
+		clock:  &clock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)},
+		routes: make(map[string]http.HandlerFunc),
+		tokens: make(map[string]int),
+	}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	f.handle("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		f.mu.Lock()
+		f.tokens[id]++
+		n := f.tokens[id]
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprintf(w, `{"token":"ghs_%s_%d","expires_at":%q}`,
+			id, n, f.clock.now().Add(time.Hour).Format(time.RFC3339))
+	})
+	return f
+}
+
+func (f *fakeGitHub) handle(pattern string, h http.HandlerFunc) { f.routes[pattern] = h }
+
+func (f *fakeGitHub) app() *App { return NewApp(testAppID, key(f.t), f.srv.URL, f.clock.now) }
+
+func (f *fakeGitHub) tokenCount(installation string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tokens[installation]
+}
+
+func (f *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Accept") != "application/vnd.github+json" ||
+		r.Header.Get("X-GitHub-Api-Version") != apiVersion || r.Header.Get("User-Agent") == "" {
+		f.t.Errorf("%s %s: headers %v", r.Method, r.URL.Path, r.Header)
+	}
+	auth := r.Header.Get("Authorization")
+	if token, ok := strings.CutPrefix(auth, "Bearer "); ok {
+		_, claims := verifyJWT(f.t, token, &key(f.t).PublicKey)
+		if claims["iss"] != float64(testAppID) {
+			f.t.Errorf("iss = %v", claims["iss"])
+		}
+	} else if !strings.HasPrefix(auth, "token ghs_") {
+		f.t.Errorf("%s %s: Authorization %q", r.Method, r.URL.Path, auth)
+	}
+	mux := http.NewServeMux()
+	for pattern, h := range f.routes {
+		mux.HandleFunc(pattern, h)
+	}
+	mux.ServeHTTP(w, r)
+}
+
+func TestRegistration(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":1,"slug":"pullcue","name":"PullCue","owner":{"login":"pullcue","type":"Organization"},
+			"permissions":{"checks":"read","metadata":"read"},"events":["check_run","status"],"unknown":true}`)
+	})
+	reg, err := f.app().Registration(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.Slug != "pullcue" || reg.Owner.Login != "pullcue" || reg.Owner.Type != "Organization" ||
+		reg.Permissions["checks"] != "read" || len(reg.Events) != 2 {
+		t.Errorf("registration = %+v", reg)
+	}
+}
+
+// pages serves items in pages of two, linking each page to the next with a
+// Link header built by link.
+func pages(f *fakeGitHub, items []string, link func(page int) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		page := 0
+		if p := r.URL.Query().Get("page"); p != "" {
+			_, _ = fmt.Sscan(p, &page)
+		}
+		if c := r.URL.Query().Get("cursor"); c != "" {
+			_, _ = fmt.Sscanf(c, "c%d", &page)
+		}
+		if r.URL.Query().Get("per_page") != "100" {
+			f.t.Errorf("per_page = %q", r.URL.Query().Get("per_page"))
+		}
+		end := min(page*2+2, len(items))
+		if end < len(items) {
+			w.Header().Set("Link", link(page+1))
+		}
+		_, _ = io.WriteString(w, "["+strings.Join(items[page*2:end], ",")+"]")
+	}
+}
+
+func TestInstallationsPaging(t *testing.T) {
+	f := newFake(t)
+	items := []string{
+		`{"id":1,"account":{"login":"a","type":"Organization"}}`,
+		`{"id":2,"account":{"login":"b","type":"User"}}`,
+		`{"id":3,"account":{"login":"c","type":"Organization"}}`,
+	}
+	f.handle("GET /app/installations", pages(f, items, func(page int) string {
+		return fmt.Sprintf(`<%s/app/installations?per_page=100&page=%d>; rel="next", <%s/app/installations?page=9>; rel="last"`,
+			f.srv.URL, page, f.srv.URL)
+	}))
+	got, err := f.app().Installations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ID != 1 || got[1].Account.Type != "User" || got[2].Account.Login != "c" {
+		t.Errorf("installations = %+v", got)
+	}
+}
+
+func TestPagingRefusesALinkOutsideTheAPI(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Link", `<https://elsewhere.example/app/installations?page=2>; rel="next"`)
+		_, _ = io.WriteString(w, `[{"id":1}]`)
+	})
+	if _, err := f.app().Installations(context.Background()); err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestDeliveriesPaging(t *testing.T) {
+	f := newFake(t)
+	items := []string{
+		`{"id":30,"guid":"g3","delivered_at":"2026-12-17T11:00:00Z","redelivery":true,"status":"OK","status_code":200,
+		  "event":"pull_request","action":"opened","installation_id":7,"repository_id":8,"duration":0.1}`,
+		`{"id":20,"guid":"g2","delivered_at":"2026-12-17T10:00:00Z","redelivery":false,"status":"502 ","status_code":502,
+		  "event":"check_run","action":"completed","installation_id":7,"repository_id":8}`,
+		`{"id":10,"guid":"g1","delivered_at":"2026-12-17T09:00:00Z","redelivery":false,"status":"failed to connect to host","status_code":502,
+		  "event":"ping","action":null,"installation_id":null,"repository_id":null}`,
+	}
+	f.handle("GET /app/hook/deliveries", pages(f, items, func(page int) string {
+		return fmt.Sprintf(`<%s/app/hook/deliveries?per_page=100&cursor=c%d>; rel="next"`, f.srv.URL, page)
+	}))
+	a := f.app()
+	first, next, err := a.Deliveries(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 2 || next != "c1" {
+		t.Fatalf("first page: %d attempts, next %q", len(first), next)
+	}
+	want := Attempt{ID: 30, GUID: "g3", DeliveredAt: time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC), Redelivery: true,
+		Status: "OK", StatusCode: 200, Event: "pull_request", Action: "opened", InstallationID: 7, RepositoryID: 8}
+	if !first[0].DeliveredAt.Equal(want.DeliveredAt) {
+		t.Errorf("delivered at %v", first[0].DeliveredAt)
+	}
+	first[0].DeliveredAt = want.DeliveredAt
+	if first[0] != want {
+		t.Errorf("attempt = %+v\nwant %+v", first[0], want)
+	}
+	if !first[0].OK() || first[1].OK() {
+		t.Error("OK is wrong: only exactly \"OK\" succeeds")
+	}
+
+	last, next, err := a.Deliveries(context.Background(), next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(last) != 1 || next != "" || last[0].Action != "" || last[0].InstallationID != 0 || last[0].OK() {
+		t.Errorf("last page = %+v, next %q", last, next)
+	}
+}
+
+func TestDeliveryAttemptAndRedeliver(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app/hook/deliveries/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != "55" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":55,"guid":"g","status":"OK","status_code":200,"event":"ping",
+			"request":{"headers":{"X-Github-Event":"ping"},"payload":{"zen":"z"}},
+			"response":{"headers":{},"payload":"ok"}}`)
+	})
+	var redelivered atomic.Int32
+	f.handle("POST /app/hook/deliveries/{id}/attempts", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == "55" {
+			redelivered.Add(1)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{}`)
+	})
+	a := f.app()
+	d, err := a.DeliveryAttempt(context.Background(), 55)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ID != 55 || d.Event != "ping" || d.Headers["X-Github-Event"] != "ping" || string(d.Payload) != `{"zen":"z"}` {
+		t.Errorf("detail = %+v, payload %s", d, d.Payload)
+	}
+	if _, err := a.DeliveryAttempt(context.Background(), 56); !IsNotFound(err) {
+		t.Errorf("unknown attempt: %v", err)
+	}
+	if err := a.Redeliver(context.Background(), 55); err != nil {
+		t.Fatal(err)
+	}
+	if redelivered.Load() != 1 {
+		t.Error("no redelivery asked for")
+	}
+}
+
+func TestRepositoryInstallation(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /repos/{owner}/{name}/installation", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("name") {
+		case "sandbox":
+			_, _ = io.WriteString(w, `{"id":193,"account":{"login":"pullcue","type":"Organization"}}`)
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+		}
+	})
+	a := f.app()
+	inst, ok, err := a.RepositoryInstallation(context.Background(), "pullcue", "sandbox")
+	if err != nil || !ok || inst.ID != 193 || inst.Account.Login != "pullcue" {
+		t.Errorf("sandbox: %+v, %v, %v", inst, ok, err)
+	}
+	if _, ok, err := a.RepositoryInstallation(context.Background(), "pullcue", "other"); err != nil || ok {
+		t.Errorf("not installed: %v, %v", ok, err)
+	}
+	if _, _, err := a.RepositoryInstallation(context.Background(), "pullcue", "broken"); err == nil {
+		t.Error("a server error gave no error")
+	}
+}
+
+func TestErrors(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"message":"API rate limit exceeded","documentation_url":"x"}`)
+	})
+	_, err := f.app().Registration(context.Background())
+	e, ok := errors.AsType[*Error](err)
+	if !ok {
+		t.Fatalf("error is %T: %v", err, err)
+	}
+	if e.Status != 403 || e.Message != "API rate limit exceeded" || e.Method != "GET" || e.Path != "/app" {
+		t.Errorf("error = %+v", e)
+	}
+	if IsNotFound(err) || IsUnauthorized(err) {
+		t.Error("a rate limit is reported as not found or unauthorized")
+	}
+	if got, want := err.Error(), "GitHub GET /app: 403 Forbidden: API rate limit exceeded"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if !IsNotFound(fmt.Errorf("wrapped: %w", &Error{Status: 404})) {
+		t.Error("a wrapped 404 is not found")
+	}
+	if !IsUnauthorized(&Error{Status: 401}) || IsNotFound(nil) {
+		t.Error("IsUnauthorized or IsNotFound is wrong")
+	}
+}
+
+// installationCall makes a call as an installation, so its token is used.
+func installationCall(c *Client) error {
+	_, err := c.call(context.Background(), http.MethodGet, "/installation/repositories", nil, nil)
+	return err
+}
+
+func TestInstallationTokenFetchedOnceForConcurrentCallers(t *testing.T) {
+	f := newFake(t)
+	var seen sync.Map
+	f.handle("GET /installation/repositories", func(_ http.ResponseWriter, r *http.Request) {
+		seen.Store(r.Header.Get("Authorization"), true)
+	})
+	a := f.app()
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			if err := installationCall(a.Client(7)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := f.tokenCount("7"); n != 1 {
+		t.Errorf("%d tokens fetched for 50 concurrent callers", n)
+	}
+	if _, ok := seen.Load("token ghs_7_1"); !ok {
+		t.Error("the call did not use the installation's token")
+	}
+
+	if err := installationCall(a.Client(8)); err != nil {
+		t.Fatal(err)
+	}
+	if f.tokenCount("8") != 1 || f.tokenCount("7") != 1 {
+		t.Error("another installation did not get its own token")
+	}
+}
+
+func TestInstallationTokenRenewedNearExpiry(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {})
+	a := f.app()
+	c := a.Client(7)
+	if err := installationCall(c); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.advance(54 * time.Minute) // 6 minutes left
+	if err := installationCall(c); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.tokenCount("7"); n != 1 {
+		t.Errorf("renewed with 6 minutes left: %d fetches", n)
+	}
+	f.clock.advance(2 * time.Minute) // 4 minutes left
+	if err := installationCall(c); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.tokenCount("7"); n != 2 {
+		t.Errorf("not renewed with 4 minutes left: %d fetches", n)
+	}
+}
+
+func TestInstallationTokenRefused(t *testing.T) {
+	f := newFake(t)
+	f.handle("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	if err := installationCall(f.app().Client(9)); !IsNotFound(err) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestNextLink(t *testing.T) {
+	tests := []struct{ header, want string }{
+		{"", ""},
+		{`<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"`, "https://api.github.com/x?page=2"},
+		{`<https://api.github.com/x?page=1>; rel="prev", <https://api.github.com/x?page=3>; rel="next"`, "https://api.github.com/x?page=3"},
+		{`<https://api.github.com/x?page=5>; rel="last"`, ""},
+	}
+	for _, tt := range tests {
+		h := http.Header{}
+		if tt.header != "" {
+			h.Set("Link", tt.header)
+		}
+		if got := nextLink(h); got != tt.want {
+			t.Errorf("nextLink(%q) = %q, want %q", tt.header, got, tt.want)
+		}
+	}
+}
