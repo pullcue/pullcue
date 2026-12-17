@@ -123,6 +123,18 @@ func TestWebhookRequests(t *testing.T) {
 	}
 }
 
+// Without a secret every request is refused, including one signed with the
+// empty key.
+func TestWebhookWithoutSecret(t *testing.T) {
+	rec := &recorder{}
+	wh := NewWebhooks("", rec.handle, quietLog())
+	w := httptest.NewRecorder()
+	wh.ServeHTTP(w, newRequest(testBody, sign("", testBody)))
+	if w.Code != http.StatusUnauthorized || len(rec.got) != 0 {
+		t.Errorf("status = %d, handler called %d times, want 401 and none", w.Code, len(rec.got))
+	}
+}
+
 func TestWebhookPassesDelivery(t *testing.T) {
 	rec := &recorder{}
 	wh := NewWebhooks(testSecret, rec.handle, quietLog())

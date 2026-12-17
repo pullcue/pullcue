@@ -126,7 +126,12 @@ func (wh *Webhooks) call(parent context.Context, d Delivery) (err error) {
 }
 
 // verify reports whether header is the HMAC-SHA256 of body under the secret.
+// With no secret it refuses everything, since anyone can sign with an empty
+// key.
 func (wh *Webhooks) verify(header string, body []byte) bool {
+	if len(wh.secret) == 0 {
+		return false
+	}
 	hexSum, ok := strings.CutPrefix(header, signaturePrefix)
 	if !ok {
 		return false
