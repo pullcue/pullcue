@@ -41,9 +41,30 @@ Nothing in those documents is built yet. Treat them as the current intent, not a
 
 ## Development environment
 
-- Development happens in the dev container defined in [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) (Go 1.27, GitHub CLI).
-- Secrets (`GITHUB_TOKEN`, `SLACK_*`) come from the host environment. Never write them to files or commit them.
-- Port 8080 is forwarded for the HTTP server that receives webhooks and events.
+- Development happens in the dev container defined in [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) (Go 1.27, GitHub CLI, Tailscale).
+- **Read `local/AGENTS.md` too, if it exists.** It describes this machine: the tunnel address, ports, accounts and tools. It is not committed, and it takes precedence over this section where they differ.
+
+### Configuration and secrets
+
+- The development configuration is in `settings.env` and `secrets.env` at the repository root, in the format [docs/design.md](docs/design.md#secrets-and-configuration) describes. Both are in `.gitignore`. Pull Cue reads them from its working directory.
+- `secrets.env` holds the credentials of the development GitHub App and Slack App. Use them only by running Pull Cue, or a script that reads the file itself.
+- Never print, log or echo a value from `secrets.env`, and never copy one into the conversation, another file, a test fixture, a commit or a PR. To check the file, list its variable names only, for example `sed 's/=.*/=…/' secrets.env`.
+- Do not edit either file without asking. If a change needs a new variable, say so.
+
+### Development apps
+
+- **GitHub.** The `pullcue` organization owns the development GitHub App, `PullCue`. It is installed on `pullcue/pullcue` and `pullcue/sandbox`.
+- **Slack.** The development Slack App is in the `pullcue` Slack workspace and uses Socket Mode. Its command is `/pullcue`.
+- **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run Pull Cue on its default `:8080`. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
+
+### Testing against GitHub and Slack
+
+- **Test PRs go in `pullcue/sandbox`**, a public repository for that purpose. Open branches, PRs and workflows there freely, and close what you open. Never use `pullcue/pullcue` for test PRs.
+- **The sandbox's `main` is protected.** It needs one approving review and the `required` check. Its [README](https://github.com/pullcue/sandbox) lists the files that make a check fail: a required check, an optional one, or a workflow after merge. If your account can bypass the protection, do not, except to clean up, because the protection is what the tests exercise.
+- **The `testers` team** in the `pullcue` organization is for rules that name a team.
+- **GitHub does not let an author approve their own PR.** When a test needs a second person, such as an approval, ask the developer.
+- **Slack channel `#pullcue-dev`** is for test posts. The bot is a member.
+- **Some steps need the developer.** No tool here can run a slash command, submit a Slack form or click through GitHub's authorization page. At those points, say exactly what to do and what you expect to see.
 
 ## Conventions
 

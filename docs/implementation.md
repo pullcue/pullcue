@@ -21,6 +21,22 @@ If any step fails, Pull Cue answers GitHub with an error. GitHub records the del
 
 Slack events and commands arrive on the Socket Mode websocket and are handled the same way: verify, read or change the store, reply.
 
+## HTTP paths
+
+Pull Cue serves these paths on its base URL. Who must be able to reach each one is in [design.md](design.md#connectivity).
+
+| Path | Method | Used for | Reached by |
+|---|---|---|---|
+| `/github/webhook` | POST | GitHub webhooks | GitHub |
+| `/github/callback` | GET | GitHub's redirect after a user authorizes, which shows the confirmation page. See [The flow](#the-flow) | The user's browser |
+| `/github/callback` | POST | The confirmation page's form | The user's browser |
+| `/setup` and below | GET, POST | The setup wizard, including the return from GitHub's manifest flow. Served only in setup mode | The person installing |
+| `/status` | GET | The status page | Whoever runs the deployment |
+| `/healthz` | GET | The health check | A load balancer or orchestrator |
+
+- The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths.
+- The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just the two under `/github/`.
+
 ## GitHub
 
 ### Authentication
