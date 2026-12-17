@@ -105,6 +105,14 @@ func TestBlocks(t *testing.T) {
 		t.Errorf("a long title: %s", b)
 	}
 
+	// A body line of empty text is an empty line, which puts space between
+	// the lines around it. A line with nothing in it is left out.
+	spaced := chat.Message{Card: &chat.Card{Title: chat.Line{chat.Text("t")},
+		Body: []chat.Line{{chat.Text("a")}, nil, {chat.Text("")}, {chat.Text("b")}}}}
+	if b := mustMarshal(t, blocks(spaced)); !strings.Contains(b, `"text":"a\n\nb"`) {
+		t.Errorf("a body with an empty line: %s", b)
+	}
+
 	// Lines and no body: no divider.
 	noBody := chat.Message{Card: &chat.Card{Title: chat.Line{chat.Text("t")}}, Lines: []chat.Line{{chat.Text("x")}}}
 	if b := mustMarshal(t, blocks(noBody)); strings.Contains(b, "divider") || !strings.Contains(b, `"context"`) {

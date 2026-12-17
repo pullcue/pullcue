@@ -144,7 +144,8 @@ func TestLiveOfferCards(t *testing.T) {
 			State: records.SubscriptionDeclined}, web)},
 		{"subscribed", subscriptions.OfferAnswered(records.Subscription{Repository: apiRepo, RepositoryName: name,
 			State: records.SubscriptionSubscribed}, web)},
-		{"refused", subscriptions.OfferRefused(name, apiRepo, subscriptions.MsgLimit, web)},
+		{"refused", subscriptions.OfferRefused(name, apiRepo,
+			&subscriptions.Refusal{Reason: subscriptions.ReasonLimit, Message: subscriptions.MsgLimit}, web)},
 	} {
 		if err := c.Edit(ctx, ref, signed(step.msg, "edited to "+step.what)); err != nil {
 			t.Fatalf("editing to %s: %v", step.what, err)

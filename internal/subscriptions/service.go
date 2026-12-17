@@ -71,7 +71,8 @@ const (
 	msgNotAName  = "Write the repository as owner/name, such as acme/api."
 )
 
-// MsgLimit says that the user is at the limit.
+// MsgLimit says that the user is at the limit. It is the form's message: an
+// offer says it in words of its own, which OfferRefused gives.
 var MsgLimit = fmt.Sprintf("You have %d subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first.", Limit)
 
 // cantFind is the one message for a repository that does not exist, that no
@@ -304,7 +305,7 @@ func (s *Service) AnswerOffer(ctx context.Context, user chat.User, offer chat.Me
 		if err != nil {
 			return err
 		}
-		msg = OfferRefused(stored.RepositoryName, repo, refusal.Message, s.githubWeb)
+		msg = OfferRefused(stored.RepositoryName, repo, refusal, s.githubWeb)
 	case err != nil:
 		return err
 	default:

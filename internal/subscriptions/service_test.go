@@ -596,7 +596,7 @@ func TestAnswerOfferRefused(t *testing.T) {
 		t.Fatalf("calls %+v", calls)
 	}
 	msg := calls[0].Message
-	if got := msg.PlainText(); got != offerTitle+"\n"+MsgLimit+"\n"+offerAsk {
+	if got := msg.PlainText(); got != offerTitle+"\n"+offerAsk+"\n\n"+offerLimitText {
 		t.Errorf("offer edited to %q", got)
 	}
 	if msg.Card == nil || msg.Card.Icon != chat.IconSubscribe || !reflect.DeepEqual(msg.Buttons, offerButtonsWant) {

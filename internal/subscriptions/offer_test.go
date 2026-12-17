@@ -114,12 +114,42 @@ func TestOfferAnswered(t *testing.T) {
 	}
 }
 
+// offerLimitText is the refusal at the limit, as an offer says it.
+const offerLimitText = "However, you have 50 subscriptions, the most Pull Cue allows. " +
+	"You will need to remove one in App Home before you can subscribe to this one."
+
 func TestOfferRefused(t *testing.T) {
-	m := OfferRefused("acme/api", 100, MsgLimit, site)
-	if got, want := m.PlainText(), offerTitle+"\n"+MsgLimit+"\n"+offerAsk; got != want {
-		t.Errorf("text =\n%s\nwant\n%s", got, want)
+	cantRead := "However, Pull Cue can't find this repository, or your GitHub account can't read it."
+	for _, tt := range []struct {
+		name    string
+		refusal Refusal
+		text    string
+	}{
+		{"limit", Refusal{Reason: ReasonLimit, Message: MsgLimit}, offerLimitText},
+		{"not linked", Refusal{Reason: ReasonNotLinked, Message: msgNotLinked},
+			"However, you will need to link your GitHub account first, so that Pull Cue can check that you can read this repository."},
+		// One text for a repository that is not found, not installed or not
+		// readable, whatever the form would say.
+		{"can't find", Refusal{Reason: ReasonRepository, Message: cantFind("acme/api")}, cantRead},
+		{"other", Refusal{Reason: ReasonRepository, Message: msgNotAName}, cantRead},
+		{"too slow", Refusal{Reason: ReasonRepository, Message: msgTooSlow},
+			"However, checking this repository took too long. Press Subscribe to try again."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := OfferRefused("acme/api", 100, &tt.refusal, site)
+			// The question, an empty line, then the refusal.
+			if got, want := m.PlainText(), offerTitle+"\n"+offerAsk+"\n\n"+tt.text; got != want {
+				t.Errorf("text =\n%s\nwant\n%s", got, want)
+			}
+			if m.Card == nil || m.Card.Icon != chat.IconSubscribe || !reflect.DeepEqual(m.Buttons, offerButtonsWant) {
+				t.Errorf("message %+v", m)
+			}
+		})
 	}
-	if m.Card == nil || m.Card.Icon != chat.IconSubscribe || !reflect.DeepEqual(m.Buttons, offerButtonsWant) {
-		t.Errorf("message %+v", m)
+	// At the limit, App Home is the link to the settings.
+	m := OfferRefused("acme/api", 100, &Refusal{Reason: ReasonLimit, Message: MsgLimit}, site)
+	last := m.Card.Body[len(m.Card.Body)-1]
+	if len(last) != 3 || last[1] != chat.SettingsLink("App Home") {
+		t.Errorf("the refusal is %+v, want App Home linked to the settings", last)
 	}
 }

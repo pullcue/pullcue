@@ -195,7 +195,8 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 
 A user can subscribe to at most 50 repositories. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
 
-- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository", with "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." On an offer the message is shown at the top of the offer, which keeps its buttons, so the user can press Subscribe again once they have freed a place.
+- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository". The form says "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." An offer says, below its question and after a blank line, "However, you have 50 subscriptions, the most Pull Cue allows. You will need to remove one in App Home before you can subscribe to this one.", with App Home a link to the tab. The offer keeps its buttons, so the user can press Subscribe again once they have freed a place.
+- **An offer's other refusals** take the same place, after the question. A repository that does not exist any more, that Pull Cue is no longer installed on or that the user can no longer read gets one message, "However, Pull Cue can't find this repository, or your GitHub account can't read it.", so the offer does not say which. A user with no linked account is told "However, you will need to link your GitHub account first, so that Pull Cue can check that you can read this repository."
 - **Offers are still sent at the limit.** Otherwise the user would never find out about the repository they are missing.
 - **Only subscriptions count**, not repositories offered or turned down.
 

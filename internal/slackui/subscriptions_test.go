@@ -548,7 +548,8 @@ func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 		f, ref := full(t)
 		f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
 		text, buttons := f.edited(t, ref)
-		wantText := strings.Replace(offerText, "\n", "\n"+subscriptions.MsgLimit+"\n", 1)
+		wantText := offerText + "\n\nHowever, you have 50 subscriptions, the most Pull Cue allows. " +
+			"You will need to remove one in App Home before you can subscribe to this one."
 		if text != wantText || len(buttons) != 2 {
 			t.Errorf("offer edited to %q with %v", text, buttons)
 		}
