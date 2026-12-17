@@ -220,7 +220,7 @@ See [features.md](features.md#who-can-manage-rules).
 - The app uses Socket Mode, so Slack needs no inbound route to Pull Cue.
 - Expected bot scopes are `commands`, `chat:write`, `reactions:write` and `users:read`.
 - User-facing surfaces are a slash command (`/pullcue`), the forms it opens for channel rules, and the App Home tab for a user's own settings.
-- The App Home has its Home tab and its Messages tab, which is where Pull Cue's DMs appear. The Messages tab is not read-only, so that `/pullcue` can be typed there.
+- The App Home has its Home tab and its Messages tab, which is where Pull Cue's DMs appear. The Messages tab is read-only, because Pull Cue reads no message sent to it. Slack tells a user there that sending messages to the app is turned off, and `/pullcue` is typed in a channel or another conversation instead.
 - The app's name in Slack is PullCue, and its command is `/pullcue`.
 - None of this needs a paid Slack plan. On the free plan Pull Cue counts as one of the 10 apps a workspace may install.
 

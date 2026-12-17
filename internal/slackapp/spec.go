@@ -26,26 +26,29 @@ type Spec struct {
 	// websocket, so Slack needs no request URL.
 	SocketMode bool
 	// HomeTab and MessagesTab turn on the App Home's two tabs. The Messages
-	// tab is not read-only, so that /pullcue can be typed in it.
-	HomeTab     bool
-	MessagesTab bool
+	// tab holds Pull Cue's DMs. With MessagesTabReadOnly nobody can write in
+	// it, since Pull Cue reads no message sent to it.
+	HomeTab             bool
+	MessagesTab         bool
+	MessagesTabReadOnly bool
 }
 
 // CurrentSpec returns what this release expects.
 func CurrentSpec() Spec {
 	return Spec{
-		Name:               "PullCue",
-		Description:        "Tells you in Slack when a pull request needs your attention.",
-		BotName:            "Pull Cue",
-		Scopes:             []string{"commands", "chat:write", "reactions:write", "users:read"},
-		BotEvents:          []string{"app_home_opened", "user_change"},
-		Command:            "/pullcue",
-		CommandDescription: "Link your GitHub account, or edit this channel's rules",
-		CommandUsageHint:   "connect | disconnect | list | add",
-		Interactivity:      true,
-		SocketMode:         true,
-		HomeTab:            true,
-		MessagesTab:        true,
+		Name:                "PullCue",
+		Description:         "Tells you in Slack when a pull request needs your attention.",
+		BotName:             "Pull Cue",
+		Scopes:              []string{"commands", "chat:write", "reactions:write", "users:read"},
+		BotEvents:           []string{"app_home_opened", "user_change"},
+		Command:             "/pullcue",
+		CommandDescription:  "Link your GitHub account, or edit this channel's rules",
+		CommandUsageHint:    "connect | disconnect | list | add",
+		Interactivity:       true,
+		SocketMode:          true,
+		HomeTab:             true,
+		MessagesTab:         true,
+		MessagesTabReadOnly: true,
 	}
 }
 
@@ -100,6 +103,7 @@ func (s Spec) Manifest(orgLevel bool) ([]byte, error) {
 	m.DisplayInformation.Description = s.Description
 	m.Features.AppHome.HomeTabEnabled = s.HomeTab
 	m.Features.AppHome.MessagesTabEnabled = s.MessagesTab
+	m.Features.AppHome.MessagesTabReadOnlyEnabled = s.MessagesTabReadOnly
 	m.Features.BotUser.DisplayName = s.BotName
 	m.Features.SlashCommands = []manifestCommand{{
 		Command:     s.Command,

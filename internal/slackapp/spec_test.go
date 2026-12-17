@@ -51,7 +51,7 @@ func TestManifest(t *testing.T) {
 		if m.DisplayInformation.Name != "PullCue" || m.Features.BotUser.DisplayName != "Pull Cue" {
 			t.Errorf("names %q and %q", m.DisplayInformation.Name, m.Features.BotUser.DisplayName)
 		}
-		if a := m.Features.AppHome; !a.HomeTab || !a.MessagesTab || a.MessagesReadOnly {
+		if a := m.Features.AppHome; !a.HomeTab || !a.MessagesTab || !a.MessagesReadOnly {
 			t.Errorf("app home %+v", a)
 		}
 		if len(m.Features.SlashCommands) != 1 || m.Features.SlashCommands[0].Command != "/pullcue" {
