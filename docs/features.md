@@ -48,6 +48,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 - **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, Pull Cue warns the user if the account they linked does not belong to any organization Pull Cue is installed on.
 - **Forwarded link.** If a user sends their link to someone else, that person's GitHub account would be tied to the sender's Slack account. The confirmation page in step 4 guards against this.
+- **An account linked by someone else.** A user who authorizes as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorizing as that account takes the link back.
 - **People who have not linked.** They receive no personal notifications and cannot manage channel rules. Channel posts about their PRs name their GitHub login.
 - **Bot accounts.** Ignored.
 

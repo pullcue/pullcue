@@ -75,7 +75,7 @@ func newFixture(t *testing.T, st store.Store) fixture {
 
 func (f fixture) link(t *testing.T, user chat.User, id records.GitHubUserID, login string) {
 	t.Helper()
-	err := f.db.PutLink(ctx, records.Link{GitHubUserID: id, GitHubLogin: login, Chat: user, Source: records.SourceSelf, LinkedAt: now})
+	_, _, err := f.db.PutLink(ctx, records.Link{GitHubUserID: id, GitHubLogin: login, Chat: user, Source: records.SourceSelf, LinkedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}

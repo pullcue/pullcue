@@ -196,7 +196,7 @@ func (l *Linker) Import(ctx context.Context, pairs []Pair) (skipped []Pair, err 
 			Source:       records.SourceAdmin,
 			LinkedAt:     l.now(),
 		}
-		if err := l.db.PutLink(ctx, link); err != nil {
+		if _, _, err := l.db.PutLink(ctx, link); err != nil {
 			return skipped, err
 		}
 	}
@@ -214,8 +214,9 @@ func (l *Linker) Remove(ctx context.Context, id records.GitHubUserID) (found boo
 }
 
 // confirm writes a confirmed link, checks the account against the
-// installations, and DMs the chat user. It is the last step of linking, once
-// the state has been claimed.
+// installations, and DMs the chat user. If the link was taken from another
+// chat user, that user is told too. It is the last step of linking, once the
+// state has been claimed, so it runs once per state.
 func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 	link := records.Link{
 		GitHubUserID: v.GitHub,
@@ -224,8 +225,14 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 		Source:       records.SourceSelf,
 		LinkedAt:     l.now(),
 	}
-	if err := l.db.PutLink(ctx, link); err != nil {
+	previous, found, err := l.db.PutLink(ctx, link)
+	if err != nil {
 		return fmt.Errorf("writing the link: %w", err)
+	}
+	if found && previous.Chat != v.User {
+		if _, err := l.sender.DM(ctx, previous.Chat, l.movedMessage(v.Login)); err != nil {
+			l.log.Warn("could not send the DM that tells a chat user their link moved", "chat_user", previous.Chat.ID, "github_login", v.Login, "err", err)
+		}
 	}
 	belongs, err := l.belongs(ctx, v.Login, true)
 	if err != nil {
@@ -290,4 +297,11 @@ func linkedMessage(login string, warn bool) chat.Message {
 			"and run /pullcue connect again.")})
 	}
 	return chat.NewMessage(lines...)
+}
+
+// movedMessage is the DM to a chat user whose link to a GitHub account was
+// taken by another chat user. It does not name the new holder.
+func (l *Linker) movedMessage(login string) chat.Message {
+	return chat.NewMessage(chat.Line{chat.Text("GitHub @" + login + " is now linked to another " + l.platform +
+		" user. If that was not you, run /pullcue connect.")})
 }

@@ -611,10 +611,28 @@ func TestTwoAccountsOneUser(t *testing.T) {
 	}
 }
 
+// dmsTo gives the DMs sent to u, as plain text.
+func (h *harness) dmsTo(u chat.User) []string {
+	var out []string
+	for _, c := range h.chat.CallsOf(chattest.OpDM) {
+		if c.User == u {
+			out = append(out, c.Message.PlainText())
+		}
+	}
+	return out
+}
+
+const movedDM = "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect."
+
 func TestAccountTakenBySecondUser(t *testing.T) {
 	h := newHarness(t)
 	h.link(t, alice, "code-octocat")
-	h.link(t, bob, "code-octocat")
+	if got := h.dmsTo(alice); len(got) != 1 {
+		t.Fatalf("alice's DMs after linking %q", got)
+	}
+	if w := h.link(t, bob, "code-octocat"); w.Code != http.StatusOK {
+		t.Fatalf("result %d", w.Code)
+	}
 	l, _, _ := h.db.Link(ctx, 101)
 	if l.Chat != bob {
 		t.Errorf("link belongs to %v", l.Chat)
@@ -624,6 +642,100 @@ func TestAccountTakenBySecondUser(t *testing.T) {
 	}
 	if links, _ := h.db.LinksFor(ctx, alice); len(links) != 0 {
 		t.Errorf("alice still has %v", links)
+	}
+	got := h.dmsTo(alice)
+	if len(got) != 2 || got[1] != movedDM {
+		t.Errorf("alice's DMs %q, want the takeover DM once after the first", got)
+	}
+	for _, text := range got {
+		if strings.Contains(text, bob.ID) || strings.Contains(text, "Bob") {
+			t.Errorf("a DM to alice names bob: %q", text)
+		}
+	}
+	if got := h.dmsTo(bob); !slices.Equal(got, []string{"Your GitHub account @octocat is now linked to Pull Cue."}) {
+		t.Errorf("bob's DMs %q", got)
+	}
+}
+
+// TestNoTakeoverDM checks that only a link moving to another chat user tells
+// anyone it moved.
+func TestNoTakeoverDM(t *testing.T) {
+	t.Run("first link", func(t *testing.T) {
+		h := newHarness(t)
+		h.link(t, alice, "code-octocat")
+		if dms := h.chat.CallsOf(chattest.OpDM); len(dms) != 1 || dms[0].User != alice {
+			t.Errorf("DMs %v", dms)
+		}
+	})
+	t.Run("the same user links again", func(t *testing.T) {
+		h := newHarness(t)
+		h.link(t, alice, "code-octocat")
+		h.link(t, alice, "code-octocat")
+		got := h.dmsTo(alice)
+		if len(got) != 2 || slices.Contains(got, movedDM) {
+			t.Errorf("alice's DMs %q", got)
+		}
+		if n := len(h.chat.CallsOf(chattest.OpDM)); n != 2 {
+			t.Errorf("%d DMs, want 2", n)
+		}
+	})
+	t.Run("import", func(t *testing.T) {
+		h := newHarness(t)
+		if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 101, GitHubLogin: "octocat", Chat: alice}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 101, GitHubLogin: "octocat", Chat: bob}}); err != nil {
+			t.Fatal(err)
+		}
+		if c := h.chat.Calls(); len(c) != 0 {
+			t.Errorf("an import moving a link sent %v", c)
+		}
+		h.link(t, alice, "code-octocat")
+		if _, err := h.linker.Import(ctx, []Pair{{GitHubUserID: 101, GitHubLogin: "octocat", Chat: bob}}); err != nil {
+			t.Fatal(err)
+		}
+		if l, _, _ := h.db.Link(ctx, 101); l.Chat != alice {
+			t.Errorf("link belongs to %v", l.Chat)
+		}
+		// Bob held the imported link that alice's own link replaced, so the
+		// one takeover DM is his. Import itself sent nothing.
+		if got := h.dmsTo(bob); !slices.Equal(got, []string{movedDM}) {
+			t.Errorf("bob's DMs %q", got)
+		}
+		if got := h.dmsTo(alice); len(got) != 1 || got[0] == movedDM {
+			t.Errorf("alice's DMs %q", got)
+		}
+	})
+}
+
+// failDMsTo fails every DM to one chat user and passes the rest to the fake.
+type failDMsTo struct {
+	*chattest.Fake
+	user chat.User
+}
+
+func (f failDMsTo) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
+	if to == f.user {
+		return "", chattest.ErrRetryable
+	}
+	return f.Fake.DM(ctx, to, msg)
+}
+
+func TestTakeoverDMFailureKeepsTheLink(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	h.linker.sender = failDMsTo{h.chat, alice}
+	if w := h.link(t, bob, "code-octocat"); w.Code != http.StatusOK {
+		t.Errorf("result %d:\n%s", w.Code, w.Body)
+	}
+	if l, found, _ := h.db.Link(ctx, 101); !found || l.Chat != bob {
+		t.Errorf("link %+v %v, want bob's", l, found)
+	}
+	if got := h.dmsTo(bob); len(got) != 1 {
+		t.Errorf("bob's DMs %q", got)
+	}
+	if got := h.dmsTo(alice); len(got) != 1 {
+		t.Errorf("alice's DMs %q, want only the first link's", got)
 	}
 }
 

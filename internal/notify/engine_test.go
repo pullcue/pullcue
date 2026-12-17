@@ -75,7 +75,7 @@ func newEnv(t *testing.T) *env {
 		Now:     func() time.Time { return clock },
 		Log:     slog.New(slog.DiscardHandler),
 	})
-	if err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
+	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
 		t.Fatal(err)
 	}
 	return e

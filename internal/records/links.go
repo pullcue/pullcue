@@ -101,27 +101,33 @@ func (db *DB) Link(ctx context.Context, id GitHubUserID) (l Link, found bool, er
 // PutLink writes a link, replacing any link for the same GitHub account. The
 // chat user's pointer is written first. If the account was linked to another
 // chat user, that user's pointer is deleted last.
-func (db *DB) PutLink(ctx context.Context, l Link) error {
+//
+// previous is the link that was replaced, and found is false if there was
+// none. It is read from the link record itself, never from pointers, which
+// can be left behind by a write that failed part way.
+func (db *DB) PutLink(ctx context.Context, l Link) (previous Link, found bool, err error) {
 	if l.GitHubUserID <= 0 {
-		return errors.New("a link needs a GitHub user ID")
+		return Link{}, false, errors.New("a link needs a GitHub user ID")
 	}
 	if l.Chat.Tenant == "" || l.Chat.ID == "" {
-		return errors.New("a link needs a chat tenant and user")
+		return Link{}, false, errors.New("a link needs a chat tenant and user")
 	}
 	old, found, err := db.Link(ctx, l.GitHubUserID)
 	if err != nil {
-		return err
+		return Link{}, false, err
 	}
 	if err := db.put(ctx, linkPointerKey(l.Chat, l.GitHubUserID), emptyValue); err != nil {
-		return err
+		return Link{}, false, err
 	}
 	if err := db.put(ctx, linkKey(l.GitHubUserID), l.doc()); err != nil {
-		return err
+		return Link{}, false, err
 	}
 	if found && old.Chat != l.Chat {
-		return db.s.Delete(ctx, linkPointerKey(old.Chat, l.GitHubUserID))
+		if err := db.s.Delete(ctx, linkPointerKey(old.Chat, l.GitHubUserID)); err != nil {
+			return old, true, err
+		}
 	}
-	return nil
+	return old, found, nil
 }
 
 // SetLinkLogin changes the login a link holds for its GitHub account, which

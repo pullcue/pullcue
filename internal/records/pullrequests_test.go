@@ -411,7 +411,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	seedPR(t, db, s, pr15)
 	seedPR(t, db, s, otherPR)
 	seedPR(t, db, s, otherIn)
-	if err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.PutSubscriptions(testCtx, alice, Subscriptions{}); err != nil {

@@ -261,8 +261,9 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 3. GitHub redirects the user's browser to Pull Cue's callback with a code and the `state`.
 4. Pull Cue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
 5. Pull Cue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
-6. On confirmation Pull Cue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. Once the state is claimed, these run to the end even if the browser goes away. A DM that fails is logged, and the link stands.
+6. On confirmation Pull Cue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. If the link was taken from another chat user, that user gets a DM too. Once the state is claimed, these run to the end even if the browser goes away. A DM that fails is logged, and the link stands.
 
+- **The DM to the previous holder** goes when the link record the write replaced named a different chat user: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." It does not name the new holder. The previous holder is read from the link record just before it is written, never from the pointers, which a failed write can leave behind. Nothing goes on a first link, when the same chat user links the same account again, or when a supplied link is written. Each state is claimed once, so one takeover sends one such DM.
 - **The wrong-account check** passes if the GitHub user is a member of any organization with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning. If GitHub cannot be asked, the link stands and no warning is sent.
 - **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches the callback whatever the base URL.
 - **Every failure has a page that says what to do**, usually to run `/pullcue connect` again. A missing, malformed, expired or already used value, a denied authorization and a bot account are answered 400. A failed exchange with GitHub or call to Slack is answered 502, and a failure of the store 500. A refusal writes nothing.
@@ -305,7 +306,7 @@ link
 
 Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs. Pull Cue writes them as links with source `admin`. A self-made link for the same GitHub account replaces a supplied one, and a supplied link never replaces a self-made one. How the list reaches Pull Cue is not decided.
 
-A user who proves a GitHub account by authorizing takes its link, whoever held it before. The previous chat user's pointer is deleted.
+A user who proves a GitHub account by authorizing takes its link, whoever held it before. The previous chat user's pointer is deleted, and that user is told by DM, as [the flow](#the-flow) describes.
 
 ### Suggested links, later
 

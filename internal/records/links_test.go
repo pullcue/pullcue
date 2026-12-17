@@ -61,7 +61,7 @@ func mustLinksFor(t *testing.T, db *DB, u chat.User) []Link {
 func TestPutLinkWritesLinkAndPointer(t *testing.T) {
 	db, s := newDB(t)
 	want := link(42, "octocat", alice)
-	if err := db.PutLink(testCtx, want); err != nil {
+	if _, _, err := db.PutLink(testCtx, want); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +116,7 @@ func TestPutLinkRefusesIncompleteLink(t *testing.T) {
 		link(1, "x", chat.User{Tenant: "T1"}),
 		link(1, "x", chat.User{ID: "U1"}),
 	} {
-		if err := db.PutLink(testCtx, l); err == nil {
+		if _, _, err := db.PutLink(testCtx, l); err == nil {
 			t.Errorf("PutLink(%+v) succeeded", l)
 		}
 	}
@@ -128,7 +128,7 @@ func TestPutLinkRefusesIncompleteLink(t *testing.T) {
 func TestTwoGitHubAccountsForOneUser(t *testing.T) {
 	db, _ := newDB(t)
 	for _, l := range []Link{link(42, "octocat", alice), link(7, "octo-work", alice)} {
-		if err := db.PutLink(testCtx, l); err != nil {
+		if _, _, err := db.PutLink(testCtx, l); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,10 +140,23 @@ func TestTwoGitHubAccountsForOneUser(t *testing.T) {
 
 func TestLinkReplacedByAnotherChatUser(t *testing.T) {
 	db, s := newDB(t)
-	if err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
+	if _, found, err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil || found {
+		t.Fatalf("first PutLink: replaced %v, %v", found, err)
+	}
+	// A pointer left behind for a third user must not be taken for the
+	// previous holder: the link record says who that was.
+	carol := chat.User{Tenant: "T1", ID: "U3"}
+	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(carol, 42), Value: emptyValue}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+	prev, found, err := db.PutLink(testCtx, link(42, "octocat", bob))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || prev != link(42, "octocat", alice) {
+		t.Errorf("replaced %+v, %v, want alice's link", prev, found)
+	}
+	if err := s.Delete(testCtx, linkPointerKey(carol, 42)); err != nil {
 		t.Fatal(err)
 	}
 	if ls := mustLinksFor(t, db, alice); len(ls) != 0 {
@@ -166,13 +179,13 @@ func TestLinksForIgnoresStalePointers(t *testing.T) {
 	}
 	// A pointer whose link now belongs to someone else, as after a crash
 	// before the old pointer was deleted.
-	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(alice, 42), Value: emptyValue}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PutLink(testCtx, link(9, "mine", alice)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(9, "mine", alice)); err != nil {
 		t.Fatal(err)
 	}
 	if got := logins(mustLinksFor(t, db, alice)); !slices.Equal(got, []string{"mine"}) {
@@ -187,7 +200,7 @@ func TestLinksForDoesNotMixUsers(t *testing.T) {
 	other := chat.User{Tenant: "T10", ID: "U1"}
 	slash := chat.User{Tenant: "T1", ID: "U1/2"}
 	for i, u := range []chat.User{u1, u10, other, slash} {
-		if err := db.PutLink(testCtx, link(GitHubUserID(i+1), u.Tenant+":"+u.ID, u)); err != nil {
+		if _, _, err := db.PutLink(testCtx, link(GitHubUserID(i+1), u.Tenant+":"+u.ID, u)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,7 +215,7 @@ func TestLinksForDoesNotMixUsers(t *testing.T) {
 func TestDeleteLink(t *testing.T) {
 	db, s := newDB(t)
 	for _, l := range []Link{link(42, "octocat", alice), link(7, "octo-work", alice)} {
-		if err := db.PutLink(testCtx, l); err != nil {
+		if _, _, err := db.PutLink(testCtx, l); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -226,7 +239,7 @@ func TestDeleteLink(t *testing.T) {
 
 func TestDeleteLinkLeavesAnotherUsersLink(t *testing.T) {
 	db, s := newDB(t)
-	if err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(42, "octocat", bob)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Put(testCtx, store.Record{Key: linkPointerKey(alice, 42), Value: emptyValue}); err != nil {
@@ -278,7 +291,7 @@ func TestClaimLinkState(t *testing.T) {
 
 func TestSetLinkLogin(t *testing.T) {
 	db, _ := newDB(t)
-	if err := db.PutLink(testCtx, link(1, "old", alice)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(1, "old", alice)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SetLinkLogin(testCtx, alice, 1, "new"); err != nil {
@@ -294,7 +307,7 @@ func TestSetLinkLogin(t *testing.T) {
 	}
 
 	// The link now belongs to bob: alice's stale view changes nothing.
-	if err := db.PutLink(testCtx, link(1, "new", bob)); err != nil {
+	if _, _, err := db.PutLink(testCtx, link(1, "new", bob)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SetLinkLogin(testCtx, alice, 1, "other"); err != nil {
