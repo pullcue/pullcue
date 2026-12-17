@@ -211,12 +211,21 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 | `block_actions` | A button in the rule list or on the App Home tab, and a toggle on the App Home tab |
 | `view_submission` | A submitted rule form |
 
+### Sending messages
+
+- **Markup.** A message is sent as the `text` of `chat.postMessage`, in Slack's markup. `&`, `<` and `>` in text are escaped. A link is `<url|text>`, a user mention `<@U…>` and a channel mention `<#C…>`. Links and media are not unfurled.
+- **References.** A DM is posted to the user's ID. Slack answers with the DM conversation's ID, and the message reference holds that, so the DM can be edited later. A reply uses the reference's timestamp as its thread.
+- **Reactions.** `already_reacted` counts as success.
+- **Failures that cannot be retried** are the ones about the destination: `channel_not_found`, `not_in_channel`, `is_archived`, `user_not_found`, `user_disabled`, `message_not_found`, `cant_update_message`, `edit_window_closed`, `cannot_dm_bot`, `msg_too_long`, `too_many_reactions` and the `restricted_action` family. Every other failure can be retried, including a refused token and a rate limit, because someone can fix those within the retry limit.
+- **Whether the bot can post in a channel** is answered yes without asking Slack. Asking needs `conversations.info` and the `channels:read` and `groups:read` scopes, and the check is hardly needed: `/pullcue` only works in a channel the bot is in, so a rule is always added from one. A bot removed from the channel later is found out when a post fails with `not_in_channel`, which cannot be retried.
+
 ### Telling the install models apart
 
 At startup Pull Cue calls `auth.test`:
 
 - If the response has an `enterprise_id`, the workspace belongs to a Grid organization.
 - If `is_enterprise_install` is true, the install is org-level.
+- If Slack refuses the bot token, Pull Cue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway.
 
 ### Org-level installs
 
@@ -503,7 +512,6 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 ## Open questions
 
 - **Repository permission check on internal repositories.** For a user who is not a collaborator, the check answers `read` on a public repository and `none` on a private one. How it answers on an internal repository of an enterprise has not been tested.
-- **Channel membership check.** Checking that the bot is in a rule's channel when the rule is saved needs `conversations.info`, which needs the `channels:read` and `groups:read` scopes. The check may not be needed, because `/pullcue` only works in a channel the bot is in, so a rule is always added from one. What is left is a bot removed from the channel later, which Pull Cue finds out when a post fails.
 - **Saving a rule in 3 seconds.** Saving makes one GitHub call per repository, plus one for the team. Made together, that fits for a handful of repositories and may not for dozens. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
 - **Rule forms.** The modal flow follows Slack's documentation and has not been tested. The documentation does not say whether the list can be redrawn with `views.update` while the form is still closing above it. To be found out when it is built.
 - **Member-left event.** We believe the `organization` webhook event is available with Members: read. Not confirmed.

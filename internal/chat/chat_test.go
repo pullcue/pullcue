@@ -1,0 +1,54 @@
+package chat
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func TestPlainText(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  Message
+		want string
+	}{
+		{"empty", Message{}, ""},
+		{"text", NewMessage(Line{Text("Your PR is fully approved")}), "Your PR is fully approved"},
+		{"lines", NewMessage(Line{Text("one")}, Line{}, Line{Text("three")}), "one\n\nthree"},
+		{
+			"spans",
+			NewMessage(
+				Line{Text("Required checks failed")},
+				Line{Link("https://github.com/acme/api/pull/1423", "acme/api #1423"), Text("  Add <rate> & limiting")},
+				Line{Text("by "), MentionUser(User{Tenant: "T1", ID: "U1"}), Text(" in "), MentionChannel(Channel{ID: "C1"})},
+				Line{Link("https://example.com/x", "")},
+			),
+			"Required checks failed\nacme/api #1423  Add <rate> & limiting\nby @U1 in #C1\nhttps://example.com/x",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.msg.PlainText(); got != tt.want {
+				t.Errorf("PlainText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPermanent(t *testing.T) {
+	base := errors.New("channel_not_found")
+	if Permanent(nil) != nil {
+		t.Error("Permanent(nil) is not nil")
+	}
+	p := Permanent(base)
+	if !IsPermanent(p) || p.Error() != "channel_not_found" || !errors.Is(p, base) {
+		t.Errorf("Permanent: %v, permanent %v, is base %v", p, IsPermanent(p), errors.Is(p, base))
+	}
+	wrapped := fmt.Errorf("posting: %w", p)
+	if !IsPermanent(wrapped) {
+		t.Error("a wrapped permanent error is not permanent")
+	}
+	if IsPermanent(base) || IsPermanent(nil) || IsPermanent(fmt.Errorf("x: %w", base)) {
+		t.Error("an unmarked error is permanent")
+	}
+}

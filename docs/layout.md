@@ -186,7 +186,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 ## Testing
 
 - **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `slackui.ReadForm`, the view builders, the message builders and the private key parser.
-- **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform that records what was sent.
+- **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore runs it against Google's emulator.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.
 

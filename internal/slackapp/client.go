@@ -1,0 +1,238 @@
+// Package slackapp talks to Slack: the Web API calls Pull Cue makes, and
+// the install model. It implements chat.Sender and chat.Directory. It reads
+// no store and decides nothing.
+package slackapp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/slack-go/slack"
+
+	"github.com/pullcue/pullcue/internal/chat"
+)
+
+// Client calls Slack's Web API with the bot token. It is safe for
+// concurrent use.
+type Client struct {
+	api    *slack.Client
+	token  string
+	apiURL string
+	http   *http.Client
+
+	mu      sync.Mutex
+	install Install
+}
+
+var (
+	_ chat.Sender    = (*Client)(nil)
+	_ chat.Directory = (*Client)(nil)
+)
+
+// NewClient returns a client that calls Slack with the bot token. apiURL is
+// the Web API's root with a trailing slash. Empty means Slack's own; tests
+// pass a local server's.
+func NewClient(botToken, apiURL string) *Client {
+	if apiURL == "" {
+		apiURL = slack.APIURL
+	}
+	hc := &http.Client{}
+	return &Client{
+		api:    slack.New(botToken, slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc)),
+		token:  botToken,
+		apiURL: apiURL,
+		http:   hc,
+	}
+}
+
+// Install is the install model, as auth.test describes it.
+type Install struct {
+	// TeamID is the workspace the token belongs to.
+	TeamID string
+	// EnterpriseID is the Grid organization, if the workspace is in one.
+	EnterpriseID string
+	// OrgLevel is true for an org-level install on a Grid organization.
+	OrgLevel bool
+	// BotUserID is the bot's own user.
+	BotUserID string
+}
+
+// Model names the install model for the log.
+func (i Install) Model() string {
+	switch {
+	case i.OrgLevel:
+		return "org-level install"
+	case i.EnterpriseID != "":
+		return "workspace install in a Grid organization"
+	default:
+		return "workspace install"
+	}
+}
+
+// CheckInstall calls auth.test, keeps the install model it describes and
+// returns it. IsRefused tells a refused token from any other failure.
+//
+// slack-go's AuthTest does not return is_enterprise_install, so this call
+// is made directly.
+func (c *Client) CheckInstall(ctx context.Context) (Install, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL+"auth.test", strings.NewReader(""))
+	if err != nil {
+		return Install{}, wrap("auth.test", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Install{}, wrap("auth.test", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		return Install{}, wrap("auth.test", slack.StatusCodeError{Code: resp.StatusCode, Status: resp.Status})
+	}
+	var body struct {
+		OK                  bool   `json:"ok"`
+		Error               string `json:"error"`
+		TeamID              string `json:"team_id"`
+		EnterpriseID        string `json:"enterprise_id"`
+		UserID              string `json:"user_id"`
+		IsEnterpriseInstall bool   `json:"is_enterprise_install"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return Install{}, wrap("auth.test", fmt.Errorf("decoding the answer: %w", err))
+	}
+	if !body.OK {
+		return Install{}, wrap("auth.test", slack.SlackErrorResponse{Err: body.Error})
+	}
+	inst := Install{
+		TeamID:       body.TeamID,
+		EnterpriseID: body.EnterpriseID,
+		OrgLevel:     body.IsEnterpriseInstall,
+		BotUserID:    body.UserID,
+	}
+	c.mu.Lock()
+	c.install = inst
+	c.mu.Unlock()
+	return inst, nil
+}
+
+// Install returns the install model CheckInstall found, or the zero value
+// if it has not succeeded.
+func (c *Client) Install() Install {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.install
+}
+
+// A message reference on Slack is the channel's ID and the message's
+// timestamp, joined by refSep. Neither contains it.
+const refSep = "/"
+
+func makeRef(channel, ts string) chat.MessageRef {
+	return chat.MessageRef(channel + refSep + ts)
+}
+
+// parseRef splits a reference made by makeRef. A reference that is not one
+// is a permanent error, since no retry can make it one.
+func parseRef(ref chat.MessageRef) (channel, ts string, err error) {
+	channel, ts, ok := strings.Cut(string(ref), refSep)
+	if !ok || channel == "" || ts == "" {
+		return "", "", chat.Permanent(fmt.Errorf("slack: %q is not a message reference", ref))
+	}
+	return channel, ts, nil
+}
+
+// messageOptions are the options for sending msg: its markup, and no
+// unfurling of links.
+func messageOptions(msg chat.Message) []slack.MsgOption {
+	return []slack.MsgOption{
+		slack.MsgOptionText(render(msg), false),
+		slack.MsgOptionDisableLinkUnfurl(),
+		slack.MsgOptionDisableMediaUnfurl(),
+	}
+}
+
+// post calls chat.postMessage and returns the reference to the new message,
+// in the channel Slack answers with.
+func (c *Client) post(ctx context.Context, channel string, opts ...slack.MsgOption) (chat.MessageRef, error) {
+	ch, ts, err := c.api.PostMessageContext(ctx, channel, opts...)
+	if err != nil {
+		return "", wrap("chat.postMessage", err)
+	}
+	return makeRef(ch, ts), nil
+}
+
+// DM sends a direct message to the user's ID. The reference holds the DM
+// conversation Slack answers with, so that Edit can find the message.
+func (c *Client) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
+	return c.post(ctx, to.ID, messageOptions(msg)...)
+}
+
+// Post posts a message in a channel.
+func (c *Client) Post(ctx context.Context, to chat.Channel, msg chat.Message) (chat.MessageRef, error) {
+	return c.post(ctx, to.ID, messageOptions(msg)...)
+}
+
+// Reply replies in the message's thread, and with alsoInChannel sends the
+// reply to the channel too.
+func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message, alsoInChannel bool) (chat.MessageRef, error) {
+	channel, ts, err := parseRef(to)
+	if err != nil {
+		return "", err
+	}
+	opts := append(messageOptions(msg), slack.MsgOptionTS(ts))
+	if alsoInChannel {
+		opts = append(opts, slack.MsgOptionBroadcast())
+	}
+	return c.post(ctx, channel, opts...)
+}
+
+// Edit replaces a message's text.
+func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message) error {
+	channel, ts, err := parseRef(ref)
+	if err != nil {
+		return err
+	}
+	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts, slack.MsgOptionText(render(msg), false))
+	return wrap("chat.update", err)
+}
+
+// React adds a reaction, named without colons. A reaction that is already
+// there counts as added.
+func (c *Client) React(ctx context.Context, ref chat.MessageRef, name string) error {
+	channel, ts, err := parseRef(ref)
+	if err != nil {
+		return err
+	}
+	err = c.api.AddReactionContext(ctx, name, slack.NewRefToMessage(channel, ts))
+	if errorCode(err) == "already_reacted" {
+		return nil
+	}
+	return wrap("reactions.add", err)
+}
+
+// DisplayName gives the user's display name, or their real name if they
+// have none, or their user name.
+func (c *Client) DisplayName(ctx context.Context, u chat.User) (string, error) {
+	info, err := c.api.GetUserInfoContext(ctx, u.ID)
+	if err != nil {
+		return "", wrap("users.info", err)
+	}
+	for _, name := range []string{info.Profile.DisplayName, info.Profile.RealName, info.RealName, info.Name} {
+		if name != "" {
+			return name, nil
+		}
+	}
+	return u.ID, nil
+}
+
+// CanPost answers yes without asking Slack. Asking would need the
+// channels:read and groups:read scopes, and a rule is added from its own
+// channel, where the command only works if the bot is a member. A bot
+// removed later is found out when a post fails with a permanent error.
+func (c *Client) CanPost(context.Context, chat.Channel) (bool, error) { return true, nil }

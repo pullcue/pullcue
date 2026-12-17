@@ -14,6 +14,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -27,6 +28,7 @@ type App struct {
 	Store    store.Store
 	GitHub   *githubapp.App
 	Webhooks *githubapp.Webhooks
+	Slack    *slackapp.Client
 	// Handler serves every HTTP path.
 	Handler http.Handler
 }
@@ -43,6 +45,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Store:    st,
 		GitHub:   NewGitHubApp(cfg),
 		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log), log),
+		Slack:    slackapp.NewClient(cfg.Slack.BotToken.Reveal(), ""),
 	}
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)
@@ -82,6 +85,25 @@ func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) er
 	if len(diffs) == 0 {
 		log.Info("GitHub App registration checked", "app", reg.Slug, "owner", reg.Owner.Login)
 	}
+	return nil
+}
+
+// validateSlack calls auth.test, which keeps the install model in the client,
+// and logs the model. It fails only if Slack refuses the bot token. Any other
+// failure is logged, and Pull Cue starts anyway.
+func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
+	defer cancel()
+	inst, err := c.CheckInstall(ctx)
+	if slackapp.IsRefused(err) {
+		return fmt.Errorf("the Slack bot token was refused, so check %s: %w", config.VarSlackBotToken, err)
+	}
+	if err != nil {
+		log.Warn("could not check the Slack install model", "err", err)
+		return nil
+	}
+	log.Info("Slack install checked", "model", inst.Model(), "team", inst.TeamID,
+		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID)
 	return nil
 }
 
@@ -126,6 +148,9 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 		}
 	}()
 	if err := validateGitHub(ctx, log, a.GitHub); err != nil {
+		return err
+	}
+	if err := validateSlack(ctx, log, a.Slack); err != nil {
 		return err
 	}
 

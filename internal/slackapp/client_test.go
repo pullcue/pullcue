@@ -1,0 +1,363 @@
+package slackapp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/pullcue/pullcue/internal/chat"
+)
+
+const testToken = "xoxb-test-token"
+
+// call is one request the fake Slack received.
+type call struct {
+	Method string
+	Form   url.Values
+	Auth   string
+}
+
+// fakeSlack stands in for Slack's Web API. Each method answers with the
+// JSON its handler gives, or ok with nothing else.
+type fakeSlack struct {
+	t       *testing.T
+	srv     *httptest.Server
+	mu      sync.Mutex
+	calls   []call
+	answers map[string]func(url.Values) (int, string)
+}
+
+func newFakeSlack(t *testing.T) *fakeSlack {
+	f := &fakeSlack{t: t, answers: map[string]func(url.Values) (int, string){}}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, ok := strings.CutPrefix(r.URL.Path, "/api/")
+		if r.Method != http.MethodPost || !ok {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, call{Method: method, Form: r.PostForm, Auth: r.Header.Get("Authorization")})
+		answer := f.answers[method]
+		f.mu.Unlock()
+		status, body := http.StatusOK, `{"ok":true}`
+		if answer != nil {
+			status, body = answer(r.PostForm)
+		}
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "30")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeSlack) answer(method string, fn func(url.Values) (int, string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers[method] = fn
+}
+
+// answerJSON makes method answer 200 with body.
+func (f *fakeSlack) answerJSON(method, body string) {
+	f.answer(method, func(url.Values) (int, string) { return http.StatusOK, body })
+}
+
+func (f *fakeSlack) client() *Client { return NewClient(testToken, f.srv.URL+"/api/") }
+
+// take returns the calls received since the last take.
+func (f *fakeSlack) take() []call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.calls
+	f.calls = nil
+	return c
+}
+
+// expect checks that exactly one call was made since the last take, to
+// method, with the token and the given form values. A value of "" means the
+// field must be absent.
+func (f *fakeSlack) expect(method string, want map[string]string) {
+	f.t.Helper()
+	calls := f.take()
+	if len(calls) != 1 {
+		f.t.Fatalf("%d calls, want one to %s: %+v", len(calls), method, calls)
+	}
+	c := calls[0]
+	if c.Method != method {
+		f.t.Errorf("called %s, want %s", c.Method, method)
+	}
+	if c.Form.Get("token") != testToken && c.Auth != "Bearer "+testToken {
+		f.t.Errorf("%s was not sent the bot token", method)
+	}
+	for k, v := range want {
+		if _, present := c.Form[k]; v == "" && present {
+			f.t.Errorf("%s: %s = %q, want it absent", method, k, c.Form.Get(k))
+		} else if got := c.Form.Get(k); got != v {
+			f.t.Errorf("%s: %s = %q, want %q", method, k, got, v)
+		}
+	}
+}
+
+var testMessage = chat.NewMessage(
+	chat.Line{chat.Text("Your PR is fully approved")},
+	chat.Line{chat.Link("https://github.com/acme/api/pull/7", "acme/api #7"), chat.Text("  Use <b> & co")},
+)
+
+const testMarkup = "Your PR is fully approved\n<https://github.com/acme/api/pull/7|acme/api #7>  Use &lt;b&gt; &amp; co"
+
+func TestDMThenEdit(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answerJSON("chat.postMessage", `{"ok":true,"channel":"D0DM","ts":"1700000000.000100"}`)
+	c := f.client()
+	ctx := context.Background()
+
+	ref, err := c.DM(ctx, chat.User{Tenant: "T1", ID: "U0DEV"}, testMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref != "D0DM/1700000000.000100" {
+		t.Errorf("ref %q holds the user, not the conversation", ref)
+	}
+	f.expect("chat.postMessage", map[string]string{
+		"channel": "U0DEV", "text": testMarkup, "unfurl_links": "false", "unfurl_media": "false",
+		"thread_ts": "", "reply_broadcast": "",
+	})
+
+	edited := chat.NewMessage(chat.Line{chat.Text("edited")})
+	if err := c.Edit(ctx, ref, edited); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.update", map[string]string{"channel": "D0DM", "ts": "1700000000.000100", "text": "edited"})
+}
+
+func TestPostReplyReact(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answer("chat.postMessage", func(v url.Values) (int, string) {
+		ts := "1700000000.000200"
+		if v.Get("thread_ts") != "" {
+			ts = "1700000000.000300"
+		}
+		return http.StatusOK, `{"ok":true,"channel":"C0DEV","ts":"` + ts + `"}`
+	})
+	c := f.client()
+	ctx := context.Background()
+
+	ref, err := c.Post(ctx, chat.Channel{ID: "C0DEV"}, testMessage)
+	if err != nil || ref != "C0DEV/1700000000.000200" {
+		t.Fatalf("post: %q, %v", ref, err)
+	}
+	f.expect("chat.postMessage", map[string]string{
+		"channel": "C0DEV", "text": testMarkup, "unfurl_links": "false", "unfurl_media": "false", "thread_ts": "",
+	})
+
+	reply, err := c.Reply(ctx, ref, testMessage, false)
+	if err != nil || reply != "C0DEV/1700000000.000300" {
+		t.Fatalf("reply: %q, %v", reply, err)
+	}
+	f.expect("chat.postMessage", map[string]string{
+		"channel": "C0DEV", "thread_ts": "1700000000.000200", "text": testMarkup, "reply_broadcast": "",
+	})
+
+	if _, err := c.Reply(ctx, ref, testMessage, true); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.postMessage", map[string]string{
+		"channel": "C0DEV", "thread_ts": "1700000000.000200", "reply_broadcast": "true",
+	})
+
+	if err := c.React(ctx, ref, "tada"); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("reactions.add", map[string]string{"channel": "C0DEV", "timestamp": "1700000000.000200", "name": "tada"})
+
+	f.answerJSON("reactions.add", `{"ok":false,"error":"already_reacted"}`)
+	if err := c.React(ctx, ref, "tada"); err != nil {
+		t.Errorf("a reaction already there: %v", err)
+	}
+	f.expect("reactions.add", map[string]string{"name": "tada"})
+}
+
+func TestErrorClass(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		permanent bool
+		refused   bool
+	}{
+		{"channel not found", 200, `{"ok":false,"error":"channel_not_found"}`, true, false},
+		{"not in channel", 200, `{"ok":false,"error":"not_in_channel"}`, true, false},
+		{"archived", 200, `{"ok":false,"error":"is_archived"}`, true, false},
+		{"user not found", 200, `{"ok":false,"error":"user_not_found"}`, true, false},
+		{"message not found", 200, `{"ok":false,"error":"message_not_found"}`, true, false},
+		{"cannot DM a bot", 200, `{"ok":false,"error":"cannot_dm_bot"}`, true, false},
+		{"too long", 200, `{"ok":false,"error":"msg_too_long"}`, true, false},
+		{"bad token", 200, `{"ok":false,"error":"invalid_auth"}`, false, true},
+		{"revoked token", 200, `{"ok":false,"error":"token_revoked"}`, false, true},
+		{"missing scope", 200, `{"ok":false,"error":"missing_scope"}`, false, false},
+		{"rate limited", 429, `{"ok":false,"error":"ratelimited"}`, false, false},
+		{"rate limited in the body", 200, `{"ok":false,"error":"ratelimited"}`, false, false},
+		{"server error", 500, `<html>oops</html>`, false, false},
+		{"internal error", 200, `{"ok":false,"error":"internal_error"}`, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			for _, m := range []string{"chat.postMessage", "chat.update", "reactions.add", "users.info", "auth.test"} {
+				f.answer(m, func(url.Values) (int, string) { return tt.status, tt.body })
+			}
+			c := f.client()
+			ctx := context.Background()
+			ref := chat.MessageRef("C1/1.2")
+			_, postErr := c.Post(ctx, chat.Channel{ID: "C1"}, testMessage)
+			_, dmErr := c.DM(ctx, chat.User{ID: "U1"}, testMessage)
+			_, replyErr := c.Reply(ctx, ref, testMessage, true)
+			_, nameErr := c.DisplayName(ctx, chat.User{ID: "U1"})
+			_, authErr := c.CheckInstall(ctx)
+			errs := map[string]error{
+				"post": postErr, "dm": dmErr, "reply": replyErr,
+				"edit": c.Edit(ctx, ref, testMessage), "react": c.React(ctx, ref, "x"),
+				"users.info": nameErr, "auth.test": authErr,
+			}
+			for op, err := range errs {
+				if err == nil {
+					t.Errorf("%s: no error", op)
+					continue
+				}
+				if chat.IsPermanent(err) != tt.permanent {
+					t.Errorf("%s: %v: permanent %v, want %v", op, err, chat.IsPermanent(err), tt.permanent)
+				}
+				if IsRefused(err) != tt.refused {
+					t.Errorf("%s: %v: refused %v, want %v", op, err, IsRefused(err), tt.refused)
+				}
+				if strings.Contains(err.Error(), testToken) {
+					t.Errorf("%s: the error shows the token", op)
+				}
+			}
+		})
+	}
+}
+
+func TestBadReference(t *testing.T) {
+	f := newFakeSlack(t)
+	c := f.client()
+	ctx := context.Background()
+	for _, ref := range []chat.MessageRef{"", "C1", "C1/", "/1.2"} {
+		_, replyErr := c.Reply(ctx, ref, testMessage, false)
+		for op, err := range map[string]error{
+			"reply": replyErr, "edit": c.Edit(ctx, ref, testMessage), "react": c.React(ctx, ref, "x"),
+		} {
+			if !chat.IsPermanent(err) {
+				t.Errorf("%s on %q: %v, want a permanent error", op, ref, err)
+			}
+		}
+	}
+	if calls := f.take(); len(calls) != 0 {
+		t.Errorf("Slack was called for a bad reference: %+v", calls)
+	}
+}
+
+func TestCheckInstall(t *testing.T) {
+	tests := []struct {
+		name  string
+		body  string
+		want  Install
+		model string
+	}{
+		{
+			"workspace",
+			`{"ok":true,"url":"https://x.slack.com/","team":"x","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`,
+			Install{TeamID: "T1", BotUserID: "U0BOT"},
+			"workspace install",
+		},
+		{
+			"workspace in Grid",
+			`{"ok":true,"team_id":"T1","user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":false}`,
+			Install{TeamID: "T1", EnterpriseID: "E1", BotUserID: "U0BOT"},
+			"workspace install in a Grid organization",
+		},
+		{
+			"org-level",
+			`{"ok":true,"team_id":"","user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":true}`,
+			Install{EnterpriseID: "E1", OrgLevel: true, BotUserID: "U0BOT"},
+			"org-level install",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("auth.test", tt.body)
+			c := f.client()
+			if got := c.Install(); got != (Install{}) {
+				t.Errorf("before the check: %+v", got)
+			}
+			got, err := c.CheckInstall(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want || c.Install() != tt.want {
+				t.Errorf("install %+v, kept %+v, want %+v", got, c.Install(), tt.want)
+			}
+			if got.Model() != tt.model {
+				t.Errorf("model %q, want %q", got.Model(), tt.model)
+			}
+			f.expect("auth.test", nil)
+		})
+	}
+}
+
+func TestDisplayName(t *testing.T) {
+	tests := []struct {
+		name string
+		user string
+		want string
+	}{
+		{"display name", `{"name":"dev","real_name":"Dev Eloper","profile":{"display_name":"devvy","real_name":"Dev Eloper"}}`, "devvy"},
+		{"real name", `{"name":"dev","real_name":"Dev Eloper","profile":{"display_name":"","real_name":"Dev Eloper"}}`, "Dev Eloper"},
+		{"user name", `{"name":"dev","profile":{}}`, "dev"},
+		{"nothing", `{"profile":{}}`, "U0DEV"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("users.info", `{"ok":true,"user":`+tt.user+`}`)
+			got, err := f.client().DisplayName(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"})
+			if err != nil || got != tt.want {
+				t.Errorf("DisplayName = %q, %v, want %q", got, err, tt.want)
+			}
+			f.expect("users.info", map[string]string{"user": "U0DEV"})
+		})
+	}
+}
+
+func TestCanPost(t *testing.T) {
+	f := newFakeSlack(t)
+	ok, err := f.client().CanPost(context.Background(), chat.Channel{ID: "C1"})
+	if !ok || err != nil {
+		t.Errorf("CanPost = %v, %v", ok, err)
+	}
+	if calls := f.take(); len(calls) != 0 {
+		t.Errorf("CanPost called Slack: %+v", calls)
+	}
+}
+
+func TestCanceled(t *testing.T) {
+	f := newFakeSlack(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := f.client().Post(ctx, chat.Channel{ID: "C1"}, testMessage)
+	if !errors.Is(err, context.Canceled) || chat.IsPermanent(err) {
+		t.Errorf("a canceled post: %v", err)
+	}
+}
