@@ -1,0 +1,695 @@
+package rules
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/chat/chattest"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+var (
+	ctx     = context.Background()
+	dev     = chat.User{Tenant: "T1", ID: "U1"}
+	other   = chat.User{Tenant: "T1", ID: "U2"}
+	nobody  = chat.User{Tenant: "T1", ID: "U3"}
+	channel = chat.Channel{ID: "C1"}
+	now     = time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
+)
+
+// fakeGitHub answers from maps keyed by lower-case names.
+type fakeGitHub struct {
+	mu sync.Mutex
+	// installs gives the installation that covers a repository.
+	installs map[string]int64
+	repos    map[string]githubapp.Repository
+	// perms is by "owner/name login". A pair not in it is not found.
+	perms map[string]string
+	teams map[string]githubapp.Team
+	// err fails every call.
+	err error
+	// onPermission is called on each permission check.
+	onPermission func()
+	calls        int
+}
+
+func newFakeGitHub() *fakeGitHub {
+	return &fakeGitHub{
+		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7, "solo/tool": 8},
+		repos: map[string]githubapp.Repository{
+			"acme/api":    {ID: 100, FullName: "acme/api", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
+			"acme/web":    {ID: 101, FullName: "acme/web", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
+			"acme/secret": {ID: 102, FullName: "acme/secret", Private: true, Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
+			"solo/tool":   {ID: 200, FullName: "solo/tool", Owner: githubapp.Account{Login: "solo", Type: "User"}},
+		},
+		perms: map[string]string{
+			"acme/api octocat":    githubapp.PermissionWrite,
+			"acme/web octocat":    githubapp.PermissionRead,
+			"acme/secret octocat": githubapp.PermissionNone,
+			"solo/tool octocat":   githubapp.PermissionAdmin,
+			"acme/api hubot":      githubapp.PermissionRead,
+			"acme/web hubot":      githubapp.PermissionRead,
+		},
+		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+	}
+}
+
+func (f *fakeGitHub) call() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return f.err
+}
+
+func notFound() error { return &githubapp.Error{Status: http.StatusNotFound} }
+
+func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	if err := f.call(); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	id, ok := f.installs[strings.ToLower(owner+"/"+name)]
+	return githubapp.Installation{ID: id}, ok, nil
+}
+
+func (f *fakeGitHub) Repository(_ context.Context, inst int64, owner, name string) (githubapp.Repository, bool, error) {
+	if err := f.call(); err != nil {
+		return githubapp.Repository{}, false, err
+	}
+	key := strings.ToLower(owner + "/" + name)
+	if f.installs[key] != inst {
+		return githubapp.Repository{}, false, nil
+	}
+	r, ok := f.repos[key]
+	return r, ok, nil
+}
+
+func (f *fakeGitHub) Permission(_ context.Context, inst int64, owner, name, login string) (string, error) {
+	if err := f.call(); err != nil {
+		return "", err
+	}
+	if f.onPermission != nil {
+		f.onPermission()
+	}
+	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
+	if !ok {
+		return "", notFound()
+	}
+	return p, nil
+}
+
+func (f *fakeGitHub) Team(_ context.Context, inst int64, org, slug string) (githubapp.Team, bool, error) {
+	if err := f.call(); err != nil {
+		return githubapp.Team{}, false, err
+	}
+	t, ok := f.teams[strings.ToLower(org+"/"+slug)]
+	return t, ok, nil
+}
+
+type fixture struct {
+	svc *Service
+	db  *records.DB
+	gh  *fakeGitHub
+	dir *chattest.Fake
+}
+
+// newFixture links dev to octocat, and other to octocat's colleague hubot.
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	db := records.New(store.NewMemory())
+	for _, l := range []records.Link{
+		{GitHubUserID: 1, GitHubLogin: "octocat", Chat: dev, Source: records.SourceSelf},
+		{GitHubUserID: 2, GitHubLogin: "hubot", Chat: other, Source: records.SourceSelf},
+	} {
+		if _, _, err := db.PutLink(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gh := newFakeGitHub()
+	dir := &chattest.Fake{}
+	svc := NewService(Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }})
+	return fixture{svc: svc, db: db, gh: gh, dir: dir}
+}
+
+func goodEdit() Edit {
+	return Edit{
+		Channel:       channel,
+		Repositories:  "acme/api, acme/web",
+		Team:          "acme/payments",
+		RequireLabels: "frontend",
+		OnApproval:    records.ModeThread,
+		OnMerge:       records.ModeThreadChannel,
+		OnClose:       records.ModeEmoji,
+	}
+}
+
+func refusal(t *testing.T, err error) *Refusal {
+	t.Helper()
+	ref, ok := errors.AsType[*Refusal](err)
+	if !ok {
+		t.Fatalf("error %v, want a refusal", err)
+	}
+	return ref
+}
+
+func fields(r *Refusal) []Field {
+	return slices.Sorted(maps.Keys(r.Fields))
+}
+
+func (fx fixture) ruleNumbers(t *testing.T) []int {
+	t.Helper()
+	rs, err := fx.db.Rules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []int
+	for _, r := range rs {
+		out = append(out, r.Number)
+	}
+	return out
+}
+
+func TestAdd(t *testing.T) {
+	fx := newFixture(t)
+	e := goodEdit()
+	e.Repositories = " Acme/API ,acme/web, "
+	e.RequireLabels = "frontend, Frontend, ,urgent"
+	e.ExcludeLabels = "wip"
+	r, err := fx.svc.Add(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := records.Rule{
+		Number:        1,
+		Repositories:  []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 101, Name: "acme/web"}},
+		Team:          &records.RuleTeam{ID: 9, Name: "acme/payments"},
+		RequireLabels: []string{"frontend", "urgent"},
+		ExcludeLabels: []string{"wip"},
+		OnApproval:    records.ModeThread,
+		OnMerge:       records.ModeThreadChannel,
+		OnClose:       records.ModeEmoji,
+		Channel:       channel,
+		SavedBy:       dev,
+		SavedAt:       now,
+		Version:       r.Version,
+	}
+	if !reflect.DeepEqual(r, want) {
+		t.Errorf("added\n%+v\nwant\n%+v", r, want)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if !reflect.DeepEqual(stored, want) {
+		t.Errorf("stored\n%+v\nwant\n%+v", stored, want)
+	}
+}
+
+func TestAddWithNoTeamOrModes(t *testing.T) {
+	fx := newFixture(t)
+	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "solo/tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Team != nil || r.OnApproval != records.ModeNone || r.OnMerge != records.ModeNone || r.OnClose != records.ModeNone {
+		t.Errorf("added %+v", r)
+	}
+}
+
+func TestAddRefusals(t *testing.T) {
+	cannotFind := func(name string) string {
+		return "Pull Cue cannot find " + name + ". Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."
+	}
+	tests := []struct {
+		name  string
+		edit  func(*Edit)
+		setup func(fixture)
+		field Field
+		msg   string
+	}{
+		{"no repositories", func(e *Edit) { e.Repositories = " , " }, nil,
+			FieldRepositories, "Name at least one repository, as owner/name."},
+		{"a repository without an owner", func(e *Edit) { e.Repositories = "acme/api, web" }, nil,
+			FieldRepositories, `Write each repository as owner/name, separated by commas. "web" is not.`},
+		{"a repository with two slashes", func(e *Edit) { e.Repositories = "acme/api/x" }, nil,
+			FieldRepositories, `Write each repository as owner/name, separated by commas. "acme/api/x" is not.`},
+		{"repositories separated by a space", func(e *Edit) { e.Repositories = "acme/api acme/web" }, nil,
+			FieldRepositories, `Write each repository as owner/name, separated by commas. "acme/api acme/web" is not.`},
+		{"a repository twice", func(e *Edit) { e.Repositories = "acme/api, ACME/api" }, nil,
+			FieldRepositories, "ACME/api is named twice."},
+		{"an unknown repository", func(e *Edit) { e.Repositories = "acme/api, acme/nope" }, nil,
+			FieldRepositories, cannotFind("acme/nope")},
+		{"a repository not installed", func(e *Edit) { e.Repositories = "acme/api, other/lib" }, nil,
+			FieldRepositories, cannotFind("other/lib")},
+		{"a repository the user cannot read", func(e *Edit) { e.Repositories = "acme/secret" }, nil,
+			FieldRepositories, cannotFind("acme/secret")},
+		{"two repositories", func(e *Edit) { e.Repositories = "acme/secret, acme/api, other/lib" }, nil,
+			FieldRepositories, "Pull Cue cannot find acme/secret or other/lib. Check the name, that Pull Cue is installed on it, and that you can read it on GitHub."},
+		{"a team without an organization", func(e *Edit) { e.Team = "payments" }, nil,
+			FieldTeam, "Write the team as org/team-slug."},
+		{"a team in another organization", func(e *Edit) { e.Team = "other/payments" }, nil,
+			FieldTeam, "The team must be in the same organization as the repositories. It is in other, which does not own acme/api or acme/web."},
+		{"repositories of two organizations", func(e *Edit) { e.Repositories = "acme/api, solo/tool"; e.Team = "" }, nil,
+			"", ""},
+		{"a team for a personal account", func(e *Edit) { e.Repositories = "solo/tool"; e.Team = "solo/x" }, nil,
+			FieldTeam, "solo/tool belongs to a personal account, which has no teams. Leave the team empty."},
+		{"an unknown team", func(e *Edit) { e.Team = "acme/nope" }, nil,
+			FieldTeam, "Pull Cue cannot find the team acme/nope."},
+		{"a label in both lists", func(e *Edit) { e.RequireLabels = "frontend, wip"; e.ExcludeLabels = "WIP, Frontend" }, nil,
+			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
+		{"an unknown approval mode", func(e *Edit) { e.OnApproval = "shout" }, nil,
+			FieldOnApproval, "Choose one of none, message, thread, thread_channel or emoji."},
+		{"an unknown merge mode", func(e *Edit) { e.OnMerge = "Thread" }, nil,
+			FieldOnMerge, "Choose one of none, message, thread, thread_channel or emoji."},
+		{"an unknown close mode", func(e *Edit) { e.OnClose = "x" }, nil,
+			FieldOnClose, "Choose one of none, message, thread, thread_channel or emoji."},
+		{"a channel the bot cannot post in", nil, func(fx fixture) { fx.dir.NoPost = map[chat.Channel]bool{channel: true} },
+			FieldNone, "Pull Cue cannot post in this channel. Invite its bot to the channel, then save again."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			if tt.setup != nil {
+				tt.setup(fx)
+			}
+			e := goodEdit()
+			if tt.edit != nil {
+				tt.edit(&e)
+			}
+			_, err := fx.svc.Add(ctx, dev, e)
+			if tt.field == "" && tt.msg == "" {
+				// A rule with no team may name several organizations.
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			ref := refusal(t, err)
+			if ref.Reason != ReasonCheck {
+				t.Errorf("reason %q", ref.Reason)
+			}
+			if got := fields(ref); !slices.Equal(got, []Field{tt.field}) {
+				t.Errorf("fields %q, want %q", got, tt.field)
+			}
+			if got := ref.Fields[tt.field]; got != tt.msg {
+				t.Errorf("message\n%s\nwant\n%s", got, tt.msg)
+			}
+			if n := fx.ruleNumbers(t); len(n) != 0 {
+				t.Errorf("rules %v were saved", n)
+			}
+		})
+	}
+}
+
+func TestAddReportsEveryFieldAtOnce(t *testing.T) {
+	fx := newFixture(t)
+	e := goodEdit()
+	e.Team = "acme/nope"
+	e.ExcludeLabels = "frontend"
+	e.OnClose = "x"
+	ref := refusal(t, func() error { _, err := fx.svc.Add(ctx, dev, e); return err }())
+	want := []Field{FieldExcludeLabels, FieldOnClose, FieldTeam}
+	if got := fields(ref); !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+}
+
+// The three reasons a repository cannot be used give the same message, so a
+// refusal does not tell whether a private repository exists.
+func TestOneMessageForMissingUninstalledAndUnreadable(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.installs["acme/gone"] = 7 // installed, but GitHub no longer finds it
+	var msgs []string
+	for _, repo := range []string{"acme/nope", "other/lib", "acme/secret", "acme/gone"} {
+		_, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: repo})
+		msgs = append(msgs, strings.ReplaceAll(refusal(t, err).Fields[FieldRepositories], repo, "<repo>"))
+	}
+	for _, m := range msgs[1:] {
+		if m != msgs[0] {
+			t.Errorf("messages differ:\n%s", strings.Join(msgs, "\n"))
+		}
+	}
+}
+
+func TestTwoAccountsEachReadingOneRepository(t *testing.T) {
+	fx := newFixture(t)
+	if _, _, err := fx.db.PutLink(ctx, records.Link{GitHubUserID: 3, GitHubLogin: "monalisa", Chat: dev, Source: records.SourceSelf}); err != nil {
+		t.Fatal(err)
+	}
+	// octocat cannot read acme/secret. monalisa can read it, and not acme/api.
+	fx.gh.perms["acme/secret monalisa"] = githubapp.PermissionRead
+	r, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Repositories) != 2 {
+		t.Errorf("repositories %+v", r.Repositories)
+	}
+}
+
+func TestUnlinkedUserCanListAndNotEdit(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := fx.svc.List(ctx, channel)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list %+v, err %v", list, err)
+	}
+	calls := fx.gh.calls
+
+	_, err = fx.svc.Add(ctx, nobody, goodEdit())
+	if ref := refusal(t, err); ref.Reason != ReasonNotLinked || ref.Fields[FieldNone] == "" {
+		t.Errorf("add: %+v", ref)
+	}
+	_, err = fx.svc.Change(ctx, nobody, EditOf(added))
+	if ref := refusal(t, err); ref.Reason != ReasonNotLinked {
+		t.Errorf("change: %+v", ref)
+	}
+	if ref := refusal(t, fx.svc.Delete(ctx, nobody, added.Number)); ref.Reason != ReasonNotLinked {
+		t.Errorf("delete: %+v", ref)
+	}
+	if fx.gh.calls != calls {
+		t.Error("GitHub was asked about an unlinked user")
+	}
+	if n := fx.ruleNumbers(t); !slices.Equal(n, []int{1}) {
+		t.Errorf("rules %v", n)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if stored.Version != added.Version {
+		t.Error("the rule changed")
+	}
+}
+
+func TestList(t *testing.T) {
+	fx := newFixture(t)
+	elsewhere := goodEdit()
+	elsewhere.Channel = chat.Channel{ID: "C2"}
+	for _, e := range []Edit{goodEdit(), elsewhere, goodEdit()} {
+		if _, err := fx.svc.Add(ctx, dev, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := fx.svc.List(ctx, channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, r := range list {
+		got = append(got, r.Number)
+	}
+	if !slices.Equal(got, []int{1, 3}) {
+		t.Errorf("C1's rules %v, want 1 and 3", got)
+	}
+	if list, _ := fx.svc.List(ctx, chat.Channel{ID: "C9"}); len(list) != 0 {
+		t.Errorf("C9's rules %+v", list)
+	}
+}
+
+func TestChange(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := EditOf(added)
+	e.Channel = chat.Channel{ID: "C2"} // a change keeps the rule's channel
+	e.Repositories = "acme/web"
+	e.Team = ""
+	e.OnClose = records.ModeNone
+	changed, err := fx.svc.Change(ctx, other, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.Number != 1 || changed.Channel != channel || changed.Team != nil || changed.SavedBy != other ||
+		changed.OnClose != records.ModeNone || changed.OnMerge != records.ModeThreadChannel ||
+		!reflect.DeepEqual(changed.Repositories, []records.RuleRepository{{ID: 101, Name: "acme/web"}}) {
+		t.Errorf("changed %+v", changed)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if !reflect.DeepEqual(stored, changed) {
+		t.Errorf("stored %+v", stored)
+	}
+	if n := fx.ruleNumbers(t); !slices.Equal(n, []int{1}) {
+		t.Errorf("rules %v", n)
+	}
+}
+
+func TestEditOf(t *testing.T) {
+	fx := newFixture(t)
+	e := goodEdit()
+	e.Repositories = "acme/api,acme/web"
+	e.RequireLabels = "frontend,urgent"
+	e.ExcludeLabels = "wip"
+	added, err := fx.svc.Add(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := EditOf(added)
+	want := Edit{
+		Channel: channel, Number: 1, Version: added.Version,
+		Repositories: "acme/api, acme/web", Team: "acme/payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
+		OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+	}
+	if got != want {
+		t.Errorf("EditOf\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestChangeThatDropsARepositoryTheUserCannotRead(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.perms["acme/secret hubot"] = githubapp.PermissionRead
+	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/api, acme/secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// octocat can read acme/api, and not acme/secret, which the rule names now.
+	e := EditOf(added)
+	e.Repositories = "acme/api"
+	_, err = fx.svc.Change(ctx, dev, e)
+	ref := refusal(t, err)
+	want := "You cannot change this rule, because Pull Cue cannot find acme/secret, which it names now, or you cannot read it on GitHub."
+	if ref.Reason != ReasonCheck || ref.Fields[FieldRepositories] != want || len(ref.Fields) != 1 {
+		t.Errorf("refusal %+v", ref)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if stored.Version != added.Version {
+		t.Error("the rule changed")
+	}
+}
+
+func TestChangeOfARepositoryWhoseNameNowFindsAnother(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Repositories: "acme/api, acme/web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// acme/web was renamed, and a new repository took its name.
+	fx.gh.repos["acme/web"] = githubapp.Repository{ID: 999, FullName: "acme/web", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+	e := EditOf(added)
+	e.Repositories = "acme/api"
+	if _, err := fx.svc.Change(ctx, dev, e); refusal(t, err).Fields[FieldRepositories] == "" {
+		t.Errorf("refusal %v", err)
+	}
+}
+
+func TestChangeOnAStaleVersion(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := EditOf(added)
+	first.ExcludeLabels = "wip"
+	if _, err := fx.svc.Change(ctx, dev, first); err != nil {
+		t.Fatal(err)
+	}
+	second := EditOf(added) // read before the first change
+	second.ExcludeLabels = "draft"
+	_, err = fx.svc.Change(ctx, other, second)
+	if ref := refusal(t, err); ref.Reason != ReasonChanged || ref.Fields[FieldNone] == "" {
+		t.Errorf("refusal %+v", ref)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if !slices.Equal(stored.ExcludeLabels, []string{"wip"}) {
+		t.Errorf("stored %+v", stored)
+	}
+
+	noVersion := EditOf(stored)
+	noVersion.Version = ""
+	if _, err := fx.svc.Change(ctx, dev, noVersion); refusal(t, err).Reason != ReasonChanged {
+		t.Errorf("no version: %v", err)
+	}
+}
+
+func TestChangeOfADeletedRule(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.svc.Delete(ctx, dev, added.Number); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.svc.Change(ctx, dev, EditOf(added)); refusal(t, err).Reason != ReasonChanged {
+		t.Errorf("change: %v", err)
+	}
+	if n := fx.ruleNumbers(t); len(n) != 0 {
+		t.Errorf("rules %v", n)
+	}
+}
+
+// A rule changed by someone else while the checks run is not overwritten.
+func TestChangeRacingAnotherChange(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	fx.gh.onPermission = func() {
+		once.Do(func() {
+			r := added
+			r.ExcludeLabels = []string{"theirs"}
+			if _, err := fx.db.PutRule(ctx, r); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	e := EditOf(added)
+	e.ExcludeLabels = "mine"
+	if _, err := fx.svc.Change(ctx, dev, e); refusal(t, err).Reason != ReasonChanged {
+		t.Errorf("change: %v", err)
+	}
+	stored, _, _ := fx.db.Rule(ctx, 1)
+	if !slices.Equal(stored.ExcludeLabels, []string{"theirs"}) {
+		t.Errorf("stored %+v", stored)
+	}
+}
+
+func TestTwoAddsAtOnce(t *testing.T) {
+	fx := newFixture(t)
+	const n = 10
+	got := make([]int, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			r, err := fx.svc.Add(ctx, dev, goodEdit())
+			if err != nil {
+				t.Error(err)
+			}
+			got[i] = r.Number
+		})
+	}
+	wg.Wait()
+	slices.Sort(got)
+	if !slices.Equal(got, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
+		t.Errorf("numbers %v", got)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.perms["acme/secret hubot"] = githubapp.PermissionRead
+	secret, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Repositories: "acme/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// octocat cannot read acme/secret.
+	ref := refusal(t, fx.svc.Delete(ctx, dev, secret.Number))
+	want := "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."
+	if ref.Reason != ReasonCheck || ref.Fields[FieldNone] != want {
+		t.Errorf("refusal %+v", ref)
+	}
+	if err := fx.svc.Delete(ctx, dev, open.Number); err != nil {
+		t.Fatal(err)
+	}
+	if n := fx.ruleNumbers(t); !slices.Equal(n, []int{secret.Number}) {
+		t.Errorf("rules %v", n)
+	}
+	if err := fx.svc.Delete(ctx, dev, open.Number); err != nil {
+		t.Errorf("deleting a deleted rule: %v", err)
+	}
+}
+
+func TestRunningOutOfTime(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.err = context.DeadlineExceeded
+	_, err := fx.svc.Add(ctx, dev, goodEdit())
+	ref := refusal(t, err)
+	if ref.Fields[FieldRepositories] != msgTooSlow || len(ref.Fields) != 1 {
+		t.Errorf("refusal %+v", ref)
+	}
+	if n := fx.ruleNumbers(t); len(n) != 0 {
+		t.Errorf("rules %v", n)
+	}
+}
+
+// deadlineGitHub records the deadline of the context each call gets.
+type deadlineGitHub struct {
+	*fakeGitHub
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (d *deadlineGitHub) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	dl, ok := ctx.Deadline()
+	if ok {
+		d.mu.Lock()
+		d.deadlines = append(d.deadlines, dl)
+		d.mu.Unlock()
+	}
+	return d.fakeGitHub.RepositoryInstallation(ctx, owner, name)
+}
+
+func TestTheChecksHaveALimit(t *testing.T) {
+	fx := newFixture(t)
+	gh := &deadlineGitHub{fakeGitHub: fx.gh}
+	svc := NewService(Deps{Records: fx.db, GitHub: gh, Directory: fx.dir, Now: func() time.Time { return now }})
+	start := time.Now()
+	if _, err := svc.Add(ctx, dev, goodEdit()); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now()
+	if len(gh.deadlines) != 2 {
+		t.Fatalf("%d calls had a deadline, want 2", len(gh.deadlines))
+	}
+	for _, dl := range gh.deadlines {
+		if dl.Before(start.Add(SaveLimit)) || dl.After(end.Add(SaveLimit)) {
+			t.Errorf("deadline %v after the start, want %v", dl.Sub(start), SaveLimit)
+		}
+	}
+}
+
+func TestAGitHubFailureIsNotARefusal(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.err = &githubapp.Error{Status: http.StatusBadGateway}
+	_, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err == nil {
+		t.Fatal("added")
+	}
+	if _, ok := errors.AsType[*Refusal](err); ok {
+		t.Errorf("error %v is a refusal", err)
+	}
+}
+
+func TestRefusalError(t *testing.T) {
+	r := &Refusal{Reason: ReasonCheck, Fields: map[Field]string{FieldTeam: "No team.", FieldNone: "No bot.", FieldRepositories: "No repo."}}
+	want := "rule refused (check failed): No bot.; repositories: No repo.; team: No team."
+	if r.Error() != want {
+		t.Errorf("Error() = %q, want %q", r.Error(), want)
+	}
+}

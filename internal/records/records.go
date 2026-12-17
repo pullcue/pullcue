@@ -57,6 +57,9 @@ var emptyValue = json.RawMessage(`{}`)
 // use as one segment of a key: it cannot contain a slash.
 func segment(s string) string { return url.PathEscape(s) }
 
+// unescape reads back a value that segment made safe.
+func unescape(s string) (string, error) { return url.PathUnescape(s) }
+
 // get reads the record with the key into v. found is false if there is none.
 func (db *DB) get(ctx context.Context, key string, v any) (found bool, err error) {
 	r, err := db.s.Get(ctx, key)

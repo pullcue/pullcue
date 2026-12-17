@@ -1,0 +1,397 @@
+package records
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// Version identifies one write of a record, as the store gives it. Compare
+// versions for equality only.
+type Version = store.Version
+
+// Mode is what a channel rule does about one follow-up event.
+type Mode string
+
+// The follow-up modes.
+const (
+	ModeNone          Mode = "none"
+	ModeMessage       Mode = "message"
+	ModeThread        Mode = "thread"
+	ModeThreadChannel Mode = "thread_channel"
+	ModeEmoji         Mode = "emoji"
+)
+
+// Modes are the follow-up modes, in the order a form lists them.
+var Modes = []Mode{ModeNone, ModeMessage, ModeThread, ModeThreadChannel, ModeEmoji}
+
+// RuleRepository is a repository a rule names: its ID, which is what matches,
+// and its name as it was when the rule was saved, which is what is shown.
+type RuleRepository struct {
+	ID   RepositoryID `json:"id"`
+	Name string       `json:"name"`
+}
+
+// RuleTeam is the team a rule names: its ID, which is what matches, and its
+// name as org/slug when the rule was saved, which is what is shown.
+type RuleTeam struct {
+	ID   TeamID `json:"id"`
+	Name string `json:"name"`
+}
+
+// Rule is a channel rule: which pull requests to post in a channel, and what
+// to do when they are approved, merged or closed.
+//
+// A rule read with Rule or Rules carries its Version, so a copy that is
+// changed and passed to PutRule is written only if the rule has not changed
+// since.
+type Rule struct {
+	// Number identifies the rule. Rules are listed in number order.
+	Number       int
+	Repositories []RuleRepository
+	// Team is nil for a rule that names no team.
+	Team          *RuleTeam
+	RequireLabels []string
+	ExcludeLabels []string
+	OnApproval    Mode
+	OnMerge       Mode
+	OnClose       Mode
+	// Channel is where the rule posts.
+	Channel chat.Channel
+	// SavedBy and SavedAt say who saved the rule last, and when.
+	SavedBy chat.User
+	SavedAt time.Time
+	Version Version
+}
+
+// ruleDoc is a rule as stored.
+type ruleDoc struct {
+	Number        int              `json:"number"`
+	Repositories  []RuleRepository `json:"repositories"`
+	Team          *RuleTeam        `json:"team,omitempty"`
+	RequireLabels []string         `json:"require_labels"`
+	ExcludeLabels []string         `json:"exclude_labels"`
+	OnApproval    Mode             `json:"notify_on_approval"`
+	OnMerge       Mode             `json:"notify_on_merge"`
+	OnClose       Mode             `json:"notify_on_close"`
+	ChatChannelID string           `json:"chat_channel_id"`
+	SavedByTenant string           `json:"saved_by_chat_tenant_id"`
+	SavedByUser   string           `json:"saved_by_chat_user_id"`
+	SavedAt       time.Time        `json:"saved_at"`
+}
+
+// modeOrNone reads an absent mode as ModeNone.
+func modeOrNone(m Mode) Mode {
+	if m == "" {
+		return ModeNone
+	}
+	return m
+}
+
+func (r Rule) doc() ruleDoc {
+	return ruleDoc{
+		Number:        r.Number,
+		Repositories:  nonNil(r.Repositories),
+		Team:          r.Team,
+		RequireLabels: nonNil(r.RequireLabels),
+		ExcludeLabels: nonNil(r.ExcludeLabels),
+		OnApproval:    modeOrNone(r.OnApproval),
+		OnMerge:       modeOrNone(r.OnMerge),
+		OnClose:       modeOrNone(r.OnClose),
+		ChatChannelID: r.Channel.ID,
+		SavedByTenant: r.SavedBy.Tenant,
+		SavedByUser:   r.SavedBy.ID,
+		SavedAt:       r.SavedAt.UTC(),
+	}
+}
+
+func (d ruleDoc) rule(v Version) Rule {
+	return Rule{
+		Number:        d.Number,
+		Repositories:  nonNil(d.Repositories),
+		Team:          d.Team,
+		RequireLabels: nonNil(d.RequireLabels),
+		ExcludeLabels: nonNil(d.ExcludeLabels),
+		OnApproval:    modeOrNone(d.OnApproval),
+		OnMerge:       modeOrNone(d.OnMerge),
+		OnClose:       modeOrNone(d.OnClose),
+		Channel:       chat.Channel{ID: d.ChatChannelID},
+		SavedBy:       chat.User{Tenant: d.SavedByTenant, ID: d.SavedByUser},
+		SavedAt:       d.SavedAt,
+		Version:       v,
+	}
+}
+
+const rulesPrefix = "rules/"
+
+func ruleKey(n int) string { return rulesPrefix + strconv.Itoa(n) }
+
+// checkRule refuses a rule that cannot be stored.
+func checkRule(r Rule) error {
+	switch {
+	case r.Number <= 0:
+		return errors.New("a rule needs a number")
+	case len(r.Repositories) == 0:
+		return errors.New("a rule needs a repository")
+	case r.Channel.ID == "":
+		return errors.New("a rule needs a channel")
+	}
+	return nil
+}
+
+// readRule decodes a stored rule, checking that its key and its number agree.
+func readRule(rec store.Record) (Rule, error) {
+	var d ruleDoc
+	if err := decode(rec.Key, rec, &d); err != nil {
+		return Rule{}, err
+	}
+	if rec.Key != ruleKey(d.Number) {
+		return Rule{}, fmt.Errorf("the rule %q holds the number %d", rec.Key, d.Number)
+	}
+	return d.rule(rec.Version), nil
+}
+
+// Rules returns every rule, in number order.
+func (db *DB) Rules(ctx context.Context) ([]Rule, error) {
+	recs, err := db.s.List(ctx, rulesPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Rule, 0, len(recs))
+	for _, rec := range recs {
+		r, err := readRule(rec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	// Keys sort as text, so rules/10 comes before rules/2.
+	slices.SortFunc(out, func(a, b Rule) int { return cmp.Compare(a.Number, b.Number) })
+	return out, nil
+}
+
+// Rule reads one rule. found is false if there is none with the number.
+func (db *DB) Rule(ctx context.Context, n int) (r Rule, found bool, err error) {
+	rec, err := db.s.Get(ctx, ruleKey(n))
+	if errors.Is(err, store.ErrNotFound) {
+		return Rule{}, false, nil
+	}
+	if err != nil {
+		return Rule{}, false, err
+	}
+	r, err = readRule(rec)
+	if err != nil {
+		return Rule{}, false, err
+	}
+	return r, true, nil
+}
+
+// AddRule stores a new rule under the next free number, one more than the
+// highest in use, and returns it as stored. If another rule takes that number
+// first, it tries the following one. The number and version r carries are
+// ignored.
+func (db *DB) AddRule(ctx context.Context, r Rule) (Rule, error) {
+	r.Number = 1
+	if err := checkRule(r); err != nil {
+		return Rule{}, err
+	}
+	existing, err := db.Rules(ctx)
+	if err != nil {
+		return Rule{}, err
+	}
+	if len(existing) > 0 {
+		r.Number = existing[len(existing)-1].Number + 1
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return Rule{}, err
+		}
+		rec, err := record(ruleKey(r.Number), r.doc())
+		if err != nil {
+			return Rule{}, err
+		}
+		v, err := db.s.Create(ctx, rec)
+		if errors.Is(err, store.ErrExists) {
+			r.Number++
+			continue
+		}
+		if err != nil {
+			return Rule{}, err
+		}
+		r.Version = v
+		return r, nil
+	}
+}
+
+// PutRule writes a changed rule, read with Rule or Rules, and returns it as
+// stored. It returns ErrConflict if the rule has changed or been deleted since
+// it was read.
+func (db *DB) PutRule(ctx context.Context, r Rule) (Rule, error) {
+	if err := checkRule(r); err != nil {
+		return Rule{}, err
+	}
+	if r.Version == "" {
+		return Rule{}, errors.New("a rule must be read before it is changed")
+	}
+	rec, err := record(ruleKey(r.Number), r.doc())
+	if err != nil {
+		return Rule{}, err
+	}
+	rec.Version = r.Version
+	v, err := db.s.Put(ctx, rec)
+	if err != nil {
+		return Rule{}, err
+	}
+	r.Version = v
+	return r, nil
+}
+
+// DeleteRule removes a rule. Removing a rule that is not there succeeds.
+func (db *DB) DeleteRule(ctx context.Context, n int) error {
+	return db.s.Delete(ctx, ruleKey(n))
+}
+
+// Post is the record of a pull request's original message in a channel: the
+// rule that posted it and, once it has gone, the message.
+//
+// A record returned by ClaimPost, Post or Posts remembers its version and
+// expiry, so a copy that is changed and passed to PutPost is a versioned
+// write.
+type Post struct {
+	PR      PRRef
+	Channel chat.Channel
+	// Rule is the number of the rule that posted.
+	Rule int
+	// ClaimedAt is when the post was claimed.
+	ClaimedAt time.Time
+	// Ref is the message posted. It is empty until the message has gone.
+	Ref chat.MessageRef
+
+	version store.Version
+	expires time.Time
+}
+
+// postDoc is a channel post as stored.
+type postDoc struct {
+	Rule      int             `json:"rule"`
+	ClaimedAt time.Time       `json:"claimed_at"`
+	Ref       chat.MessageRef `json:"message_ref,omitempty"`
+}
+
+// postsOf is the prefix of a pull request's channel posts.
+func postsOf(pr PRRef) string { return postsPrefix + prPart(pr) + "/" }
+
+func postKey(pr PRRef, c chat.Channel) string { return postsOf(pr) + segment(c.ID) }
+
+// ClaimPost claims a pull request's original message in a channel before it
+// is posted. claimed is false if it was claimed already, which means it has
+// been posted or is being posted. The record may be removed after expires;
+// zero means never.
+func (db *DB) ClaimPost(ctx context.Context, pr PRRef, c chat.Channel, rule int, at, expires time.Time) (p Post, claimed bool, err error) {
+	if c.ID == "" {
+		return Post{}, false, errors.New("a channel post needs a channel")
+	}
+	p = Post{PR: pr, Channel: c, Rule: rule, ClaimedAt: at.UTC(), expires: expires}
+	rec, err := record(postKey(pr, c), postDoc{Rule: rule, ClaimedAt: p.ClaimedAt})
+	if err != nil {
+		return Post{}, false, err
+	}
+	rec.Expires = expires
+	v, err := db.s.Create(ctx, rec)
+	if errors.Is(err, store.ErrExists) {
+		return Post{}, false, nil
+	}
+	if err != nil {
+		return Post{}, false, err
+	}
+	p.version = v
+	return p, true, nil
+}
+
+// ReleasePost gives up a claim on a channel post, so that it can be posted
+// later.
+func (db *DB) ReleasePost(ctx context.Context, pr PRRef, c chat.Channel) error {
+	return db.s.Delete(ctx, postKey(pr, c))
+}
+
+// Post reads a pull request's post in a channel. found is false if it has not
+// been claimed.
+func (db *DB) Post(ctx context.Context, pr PRRef, c chat.Channel) (p Post, found bool, err error) {
+	key := postKey(pr, c)
+	rec, err := db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return Post{}, false, nil
+	}
+	if err != nil {
+		return Post{}, false, err
+	}
+	p, err = readPost(pr, rec)
+	if err != nil {
+		return Post{}, false, err
+	}
+	return p, true, nil
+}
+
+// Posts returns a pull request's posts in every channel, in key order.
+func (db *DB) Posts(ctx context.Context, pr PRRef) ([]Post, error) {
+	recs, err := db.s.List(ctx, postsOf(pr))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Post, 0, len(recs))
+	for _, rec := range recs {
+		p, err := readPost(pr, rec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func readPost(pr PRRef, rec store.Record) (Post, error) {
+	var d postDoc
+	if err := decode(rec.Key, rec, &d); err != nil {
+		return Post{}, err
+	}
+	id, err := unescape(strings.TrimPrefix(rec.Key, postsOf(pr)))
+	if err != nil {
+		return Post{}, fmt.Errorf("the channel post %q names no channel: %w", rec.Key, err)
+	}
+	return Post{
+		PR:        pr,
+		Channel:   chat.Channel{ID: id},
+		Rule:      d.Rule,
+		ClaimedAt: d.ClaimedAt,
+		Ref:       d.Ref,
+		version:   rec.Version,
+		expires:   rec.Expires,
+	}, nil
+}
+
+// PutPost writes a claimed post's record back, with the message posted. It
+// returns ErrConflict if the record changed or went since it was read.
+func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
+	if p.version == "" {
+		return Post{}, errors.New("a channel post must be claimed or read before it is written")
+	}
+	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref})
+	if err != nil {
+		return Post{}, err
+	}
+	rec.Version, rec.Expires = p.version, p.expires
+	v, err := db.s.Put(ctx, rec)
+	if err != nil {
+		return Post{}, err
+	}
+	p.version = v
+	return p, nil
+}

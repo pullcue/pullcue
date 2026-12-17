@@ -12,6 +12,7 @@
 //	go run ./dev/tool unlink <login>       removes a GitHub login's link
 //	go run ./dev/tool home <user>          publishes a chat user's App Home tab
 //	go run ./dev/tool subs <user> [...]    prints or changes a chat user's subscriptions
+//	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
 //
 // The delivery commands and slack-manifest do not open the store, so they can
 // run beside Pull Cue. The others open the store, so Pull Cue must be stopped.
@@ -37,6 +38,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -57,7 +59,18 @@ const usage = `usage:
                          settings are reviews_complete, checks_failed,
                          required_checks_only and workflow_failed
   tool subs <chat user ID> default
-                         remove a chat user's subscriptions, so the defaults apply`
+                         remove a chat user's subscriptions, so the defaults apply
+  tool rule list [<channel ID>]
+                         print every rule, or those that post to a channel
+  tool rule add <chat user ID> <channel ID> [<field>=<value> ...]
+                         add a rule that posts to a channel, as a chat user
+  tool rule change <chat user ID> <number> [<field>=<value> ...]
+                         change the given fields of a rule, as a chat user
+  tool rule delete <chat user ID> <number>
+                         delete a rule, as a chat user
+                         The fields are repositories, team, require_labels,
+                         exclude_labels, notify_on_approval, notify_on_merge
+                         and notify_on_close. A refusal is printed field by field`
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -147,6 +160,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New(usage)
 		}
 		return withApp(func(a *app.App) error { return subs(ctx, a, args[0], args[1:], out) })
+	case "rule":
+		if len(args) < 1 {
+			return errors.New(usage)
+		}
+		return withApp(func(a *app.App) error { return rule(ctx, a, args[0], args[1:], out) })
 	default:
 		return errors.New(usage)
 	}
@@ -358,6 +376,166 @@ func subs(ctx context.Context, a *app.App, id string, changes []string, out io.W
 		parts = append(parts, x.name+"="+v)
 	}
 	_, err = fmt.Fprintln(out, strings.Join(parts, " "))
+	return err
+}
+
+// rule runs one of the rule commands through the rule service, as the
+// product's forms do.
+func rule(ctx context.Context, a *app.App, cmd string, args []string, out io.Writer) error {
+	switch {
+	case cmd == "list" && len(args) <= 1:
+		var list []records.Rule
+		var err error
+		if len(args) == 1 {
+			list, err = a.Rules.List(ctx, chat.Channel{ID: args[0]})
+		} else {
+			list, err = a.Records.Rules(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		for _, r := range list {
+			if err := printRule(out, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	case cmd == "add" && len(args) >= 2:
+		u, err := chatUser(ctx, a, args[0])
+		if err != nil {
+			return err
+		}
+		e := rules.Edit{Channel: chat.Channel{ID: args[1]}}
+		if err := setFields(&e, args[2:]); err != nil {
+			return err
+		}
+		r, err := a.Rules.Add(ctx, u, e)
+		return printSaved(out, "added", r, err)
+	case cmd == "change" && len(args) >= 2:
+		u, err := chatUser(ctx, a, args[0])
+		if err != nil {
+			return err
+		}
+		n, err := ruleNumber(args[1])
+		if err != nil {
+			return err
+		}
+		old, found, err := a.Records.Rule(ctx, n)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("there is no rule %d", n)
+		}
+		e := rules.EditOf(old)
+		if err := setFields(&e, args[2:]); err != nil {
+			return err
+		}
+		r, err := a.Rules.Change(ctx, u, e)
+		return printSaved(out, "changed", r, err)
+	case cmd == "delete" && len(args) == 2:
+		u, err := chatUser(ctx, a, args[0])
+		if err != nil {
+			return err
+		}
+		n, err := ruleNumber(args[1])
+		if err != nil {
+			return err
+		}
+		if err := a.Rules.Delete(ctx, u, n); err != nil {
+			return printRefusal(out, err)
+		}
+		_, err = fmt.Fprintf(out, "deleted rule %d\n", n)
+		return err
+	default:
+		return errors.New(usage)
+	}
+}
+
+func ruleNumber(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is not a rule number", s)
+	}
+	return n, nil
+}
+
+// ruleFields are the fields of an edit, by the names the rule commands take.
+var ruleFields = map[rules.Field]func(*rules.Edit, string){
+	rules.FieldRepositories:  func(e *rules.Edit, v string) { e.Repositories = v },
+	rules.FieldTeam:          func(e *rules.Edit, v string) { e.Team = v },
+	rules.FieldRequireLabels: func(e *rules.Edit, v string) { e.RequireLabels = v },
+	rules.FieldExcludeLabels: func(e *rules.Edit, v string) { e.ExcludeLabels = v },
+	rules.FieldOnApproval:    func(e *rules.Edit, v string) { e.OnApproval = records.Mode(v) },
+	rules.FieldOnMerge:       func(e *rules.Edit, v string) { e.OnMerge = records.Mode(v) },
+	rules.FieldOnClose:       func(e *rules.Edit, v string) { e.OnClose = records.Mode(v) },
+}
+
+// setFields applies <field>=<value> arguments to an edit.
+func setFields(e *rules.Edit, args []string) error {
+	for _, arg := range args {
+		name, value, ok := strings.Cut(arg, "=")
+		set, known := ruleFields[rules.Field(name)]
+		if !ok || !known {
+			return fmt.Errorf("%q is not <field>=<value>\n%s", arg, usage)
+		}
+		set(e, value)
+	}
+	return nil
+}
+
+// printSaved prints a saved rule, or the refusal.
+func printSaved(out io.Writer, did string, r records.Rule, err error) error {
+	if err != nil {
+		return printRefusal(out, err)
+	}
+	if _, err := fmt.Fprintf(out, "%s rule %d\n", did, r.Number); err != nil {
+		return err
+	}
+	return printRule(out, r)
+}
+
+// printRefusal prints a refusal field by field and returns an error that says
+// it was refused. Any other error is returned as it is.
+func printRefusal(out io.Writer, err error) error {
+	var ref *rules.Refusal
+	if !errors.As(err, &ref) {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "refused (%s):\n", ref.Reason); err != nil {
+		return err
+	}
+	for _, f := range rules.Fields {
+		msg, ok := ref.Fields[f]
+		if !ok {
+			continue
+		}
+		name := string(f)
+		if f == rules.FieldNone {
+			name = "(rule)"
+		}
+		if _, err := fmt.Fprintf(out, "  %s: %s\n", name, msg); err != nil {
+			return err
+		}
+	}
+	return errors.New("the rule was refused")
+}
+
+// printRule prints a rule on one line, by the names it was saved with.
+func printRule(out io.Writer, r records.Rule) error {
+	e := rules.EditOf(r)
+	team := ""
+	if r.Team != nil {
+		team = fmt.Sprintf("%s (%d)", r.Team.Name, r.Team.ID)
+	}
+	ids := make([]string, len(r.Repositories))
+	for i, repo := range r.Repositories {
+		ids[i] = repo.ID.String()
+	}
+	_, err := fmt.Fprintf(out,
+		"%d channel=%s repositories=%q (%s) team=%q require_labels=%q exclude_labels=%q notify_on_approval=%s notify_on_merge=%s notify_on_close=%s saved_by=%s/%s saved_at=%s\n",
+		r.Number, r.Channel.ID, e.Repositories, strings.Join(ids, ", "), team, e.RequireLabels, e.ExcludeLabels,
+		r.OnApproval, r.OnMerge, r.OnClose, r.SavedBy.Tenant, r.SavedBy.ID, r.SavedAt.UTC().Format(time.RFC3339))
 	return err
 }
 

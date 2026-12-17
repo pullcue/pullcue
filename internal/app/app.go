@@ -17,6 +17,7 @@ import (
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
 	"github.com/pullcue/pullcue/internal/status"
@@ -38,6 +39,8 @@ type App struct {
 	Linker *linking.Linker
 	// Engine turns GitHub events into notifications.
 	Engine *notify.Engine
+	// Rules lists, adds, changes and deletes channel rules.
+	Rules *rules.Service
 	// UI handles Slack's commands, interactions and events.
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
@@ -79,6 +82,12 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Now:     time.Now,
 		Log:     log,
 	})
+	ruleService := rules.NewService(rules.Deps{
+		Records:   db,
+		GitHub:    installations{gh},
+		Directory: slack,
+		Now:       time.Now,
+	})
 	a := &App{
 		Config:   cfg,
 		Store:    st,
@@ -88,6 +97,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Slack:    slack,
 		Linker:   linker,
 		Engine:   engine,
+		Rules:    ruleService,
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Views: slack, Log: log})
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
@@ -214,8 +224,8 @@ func pullRequestChanged(ctx context.Context, engine *notify.Engine, inst int64, 
 	}, hint)
 }
 
-// installations makes the GitHub calls of the linker and the engine, each as
-// the installation it names.
+// installations makes the GitHub calls of the linker, the engine and the rule
+// service, each as the installation it names, or as the app.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
@@ -232,6 +242,18 @@ func (g installations) IsMember(ctx context.Context, installation int64, org, lo
 
 func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
 	return g.app.Client(installation).Repositories(ctx)
+}
+
+func (g installations) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	return g.app.RepositoryInstallation(ctx, owner, name)
+}
+
+func (g installations) Repository(ctx context.Context, installation int64, owner, name string) (githubapp.Repository, bool, error) {
+	return g.app.Client(installation).Repository(ctx, owner, name)
+}
+
+func (g installations) Team(ctx context.Context, installation int64, org, slug string) (githubapp.Team, bool, error) {
+	return g.app.Client(installation).Team(ctx, org, slug)
 }
 
 func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {

@@ -158,7 +158,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 
 A rule with no `team` and no labels matches every PR in its repositories. The three `notify_on_*` fields default to `none`.
 
-Pull Cue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by name.
+Pull Cue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by the names they had when the rule was last saved.
 
 Example: a payments team sends frontend PRs to one channel and everything else to another. Each rule is added from the channel it should post to.
 
@@ -195,7 +195,7 @@ Typing repositories and labels is the first version. Choosing them from lists is
 
 There is no admin role. Any user can add, change or delete a rule, on one condition:
 
-- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it.
+- **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it.
 
 That is the only condition. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub.
 
@@ -213,6 +213,8 @@ When a rule is saved, Pull Cue checks that:
 - Every repository is one Pull Cue is installed on.
 - The team, if there is one, exists and is in the same organization as the rule's repositories. Repositories owned by a personal account cannot have a team.
 - The bot is a member of the channel.
+
+If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, Pull Cue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from Pull Cue stays, and matches nothing.
 
 ### Matching
 

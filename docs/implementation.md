@@ -82,15 +82,15 @@ Pull Cue calls the GitHub API in response to an event or a user's action. The on
 |---|---|---|
 | The app's own registration | At startup, for validation | None beyond being the app |
 | The app's installations | For the membership checks and the status page | None beyond being the app |
-| The installation that covers a repository | When a rule is saved | None beyond being the app |
+| The installation that covers a repository | When a rule is saved or deleted | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head and merge commits, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
-| A repository: its ID, current name, visibility and owner | When a rule is saved | Metadata |
+| A repository: its ID, current name, visibility and owner | When a rule is saved or deleted | Metadata |
 | A team by its slug | When a rule naming a team is saved | Members |
 | Organization membership of a user | After a user links, for the wrong-account warning, and after a member leaves an organization | Members |
 | The owner account's type | In the setup wizard, to tell a personal account from an organization | None |
-| A user's permission on a repository | When a rule is saved | Metadata |
+| A user's permission on a repository | When a rule is saved or deleted | Metadata |
 | The repositories an installation covers | For the wrong-account warning on a personal account | None beyond being the installation |
 | A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
 | The authenticated user | Once during linking, with the user's own token | None |
@@ -367,11 +367,11 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 | Link pointer | `links_by_chat/<tenant>/<chat_user>/<github_user_id>` | Nothing. The key is the content |
 | Used linking state | `link_states/<state_id>` | Nothing |
 | Subscriptions | `subscriptions/<tenant>/<chat_user>` | One user's settings: each event on or off, and required checks only. A user with no record, or a setting missing from it, has the default: every event on, required checks only |
-| Channel rule | `rules/<number>` | The rule's fields, with repositories, team and channel held as IDs, plus who saved it and when |
+| Channel rule | `rules/<number>` | The rule's fields, with repositories, team and channel held as IDs, and beside each repository and the team its name when the rule was saved. Plus who saved it and when |
 | Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: the repository's name, the PR's URL, title, author, base branch, labels, open, closed or merged, draft or not, head commit, the number of review requests outstanding, and the approvers. Also the merge commit, the merge and close times, every team ever requested, whether it is approved and how many times it has become approved. See [The pull request record](#the-pull-request-record) |
 | Head pointer | `heads/<installation>/<repository>/<head_commit>/<number>` | Nothing. A List by commit finds the PRs whose head it is, so a check or status can be matched to its PR |
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
-| Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted and the original message's reference |
+| Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and the original message's reference once it is posted |
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
 | Catch-up | `catchup` | The time up to which the delivery log has been read |
 | Retried delivery | `retries/<delivery_guid>` | When Pull Cue first asked for the delivery again |
@@ -472,8 +472,15 @@ A `check_run` or `status` webhook names a commit and a result. Pull Cue handles 
 
 - **Evaluation.** When a PR event arrives, Pull Cue reads the list of rules and tests the ones that name the PR's repository. The list is small.
 - **Posting.** For each match, Pull Cue calls Create on the channel post's key before posting, so that a PR is posted once per channel.
-- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's link, and calls the repository permission check for each repository the rule names, old and new. It makes those calls at the same time, because the answer is due in 3 seconds.
-- **Numbering.** A new rule takes the next free number. Pull Cue claims it with Create and tries the following number if another rule got there first.
+- **Saving.** A rule is saved from the [rule form](#rule-forms). Slack names the user, and the form carries the channel. Pull Cue finds the user's links, and for each repository the rule names, old and new, finds the installation that covers it, reads its ID and current name, and calls the repository permission check. It makes those calls for every repository at the same time, because the answer is due in 3 seconds. A team is then read by its organization and slug, as the installation of the rule's repositories.
+- **Any linked account will do.** A user with several linked GitHub accounts may save a rule if, for each repository, one of their accounts can read it.
+- **One message for a repository that cannot be used.** A repository that does not exist, that no installation covers, or that none of the user's accounts can read gets the same message, so that the form does not confirm that a private repository exists.
+- **The checks on save**, beside that: at least one repository, each written `owner/name` and none named twice; a team written `org/slug`, in the organization that owns every repository, not for a repository owned by a personal account, and found on GitHub; no label in both lists; each follow-up one of the five modes; and a channel the bot can post in. A refusal names each field at fault, and every check runs, so the user sees all of them at once. Not being linked, and a rule changed or deleted since it was read, are refusals of their own.
+- **A time limit.** Adding, changing or deleting a rule, checks included, has 2.5 seconds. If that runs out, the refusal says that checking the repositories took too long, and to try again or name fewer.
+- **Names and IDs.** A rule stores each repository's and the team's ID, which is what matching uses, and beside it the name as it was when the rule was saved, which is what the list shows. Opening the list reads only the store, so it cannot ask GitHub for current names. Saving a rule again stores the current names.
+- **A change keeps the rule's channel.** To check the repositories a change removes, Pull Cue reads each by its stored name and requires the ID it finds to be the one stored. A repository that has been deleted or left the installation therefore stops anyone from changing or deleting the rules that name it.
+- **Rules for a removed repository stay.** Removing a repository or an installation deletes its pull requests' records, not the rules that name it. Such a rule matches nothing.
+- **Numbering.** A new rule takes the number after the highest in use, so rules are listed in the order they were added. Pull Cue claims it with Create and tries the following number if another rule got there first. Keys sort as text, so the list is sorted by number after it is read.
 - **Follow-ups.** Approval, merge and close each list the PR's channel posts by prefix and act on each according to its rule.
 
 ### The post-merge window
@@ -575,7 +582,9 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 ## Open questions
 
 - **Repository permission check on internal repositories.** For a user who is not a collaborator, the check answers `read` on a public repository and `none` on a private one. How it answers on an internal repository of an enterprise has not been tested.
-- **Saving a rule in 3 seconds.** Saving makes one GitHub call per repository, plus one for the team. Made together, that fits for a handful of repositories and may not for dozens. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
+- **Saving a rule in 3 seconds.** Saving makes three GitHub calls per repository, one after another (the installation, the repository and the permission, and one more permission call per further linked account until one can read it), with the repositories checked at the same time, then one for the team. With two repositories that fits easily. Dozens may not, and then the save is refused as taking too long. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
+- **The installation that covers a repository.** Pull Cue takes `GET /repos/{owner}/{repo}/installation` answering 404 to mean that no installation covers the repository. Whether it answers 404 for a repository of an organization whose installation is on selected repositories and does not select it has not been tested. If it does not, a public repository the installation does not cover could be named in a rule, and would match nothing.
+- **Rules for a removed repository.** A rule that names a repository that was deleted or left the installation can no longer be changed or deleted by anyone, because nobody can show they can read that repository. It matches nothing, so it does no harm, but it stays in the channel's list. One option is to skip the check for a repository that no installation covers any more.
 - **Rule forms.** The modal flow follows Slack's documentation and has not been tested. The documentation does not say whether the list can be redrawn with `views.update` while the form is still closing above it. To be found out when it is built.
 - **Member-left event.** We believe the `organization` webhook event is available with Members: read. Not confirmed.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Three things to confirm:
