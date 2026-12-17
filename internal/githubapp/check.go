@@ -3,6 +3,7 @@ package githubapp
 import (
 	"context"
 	"net/http"
+	"sync"
 )
 
 // AppCheck is what GitHub says about the app's credentials and registration,
@@ -41,10 +42,17 @@ func (c AppCheck) Accepted() bool { return c.Err == nil }
 // opposed to not being reached.
 func (c AppCheck) Refused() bool { return IsUnauthorized(c.Err) }
 
+// countsAtOnce is how many installations Check counts at the same time. An
+// app installed on dozens of organizations, as an enterprise's app may be,
+// is then counted within a few seconds, and GitHub is never sent more than
+// a handful of requests at once.
+const countsAtOnce = 8
+
 // Check reads the app's registration, compares it with spec, lists the
-// installations and counts each one's repositories. It stops after the
-// registration if GitHub does not accept the app's credentials. A failure
-// to list or count is kept in the value, and the rest is still checked.
+// installations and counts each one's repositories, several at a time. It
+// stops after the registration if GitHub does not accept the app's
+// credentials. A failure to list or count is kept in the value, and the
+// rest is still checked.
 func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 	c := a.CheckRegistration(ctx, spec)
 	if c.Err != nil {
@@ -55,14 +63,22 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 		c.InstallationsErr = err
 		return c
 	}
-	c.Installations = make([]InstallationCheck, 0, len(insts))
-	for _, inst := range insts {
-		ic := InstallationCheck{Installation: inst}
-		if !inst.Suspended() {
-			ic.Repositories, ic.RepositoriesErr = a.Client(inst.ID).RepositoryCount(ctx)
+	c.Installations = make([]InstallationCheck, len(insts))
+	slots := make(chan struct{}, countsAtOnce)
+	var wg sync.WaitGroup
+	for n, inst := range insts {
+		ic := &c.Installations[n]
+		ic.Installation = inst
+		if inst.Suspended() {
+			continue
 		}
-		c.Installations = append(c.Installations, ic)
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			ic.Repositories, ic.RepositoriesErr = a.Client(inst.ID).RepositoryCount(ctx)
+		})
 	}
+	wg.Wait()
 	return c
 }
 

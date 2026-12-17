@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -142,6 +143,56 @@ func TestCheckCountFails(t *testing.T) {
 	c := f.app().Check(context.Background(), CurrentSpec())
 	if len(c.Installations) != 2 || c.Installations[0].RepositoriesErr == nil || c.Installations[1].Repositories != 5 {
 		t.Errorf("installations %+v", c.Installations)
+	}
+}
+
+// The installations are counted at the same time, so that many of them fit
+// in a short limit, and no more than countsAtOnce at once.
+func TestCheckCountsAtOnce(t *testing.T) {
+	const installs = countsAtOnce + 4
+	var list []string
+	for i := 1; i <= installs; i++ {
+		list = append(list, fmt.Sprintf(`{"id":%d,"account":{"login":"org%d","type":"Organization"}}`, i, i))
+	}
+	f := checkFake(t, checkRegistration, "["+strings.Join(list, ",")+"]", nil)
+	var mu sync.Mutex
+	inFlight, most := 0, 0
+	full := make(chan struct{})
+	f.handle("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		inFlight++
+		most = max(most, inFlight)
+		if inFlight == countsAtOnce {
+			close(full)
+		}
+		mu.Unlock()
+		// Hold each answer until countsAtOnce are waiting together, which
+		// counting one after another never reaches.
+		select {
+		case <-full:
+		case <-time.After(5 * time.Second):
+		}
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"total_count":2,"repositories":[{"id":1}]}`)
+	})
+	c := f.app().Check(context.Background(), CurrentSpec())
+	if len(c.Installations) != installs {
+		t.Fatalf("installations %+v, err %v", c.Installations, c.InstallationsErr)
+	}
+	for n, ic := range c.Installations {
+		if ic.Account.Login != fmt.Sprintf("org%d", n+1) || ic.Repositories != 2 || ic.RepositoriesErr != nil {
+			t.Errorf("installation %d: %+v", n, ic)
+		}
+	}
+	select {
+	case <-full:
+	default:
+		t.Error("the installations were not counted at the same time")
+	}
+	if most > countsAtOnce {
+		t.Errorf("%d counted at once, more than %d", most, countsAtOnce)
 	}
 }
 
