@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -233,6 +234,45 @@ func TestCheckTokensCatchesSwappedPrefixes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Only the swap is caught by prefix: a rotated token, which starts
+// xoxe.xoxb-, is sent to Slack in either place, and Slack's answer decides.
+func TestCheckTokensSendsRotatedTokens(t *testing.T) {
+	const rotated = "xoxe.xoxb-1-rotated"
+	s := newCheckSlack(t)
+	s.auth[rotated] = checkWorkspace
+	s.open[rotated] = `{"ok":false,"error":"not_allowed_token_type"}`
+
+	c := s.check(rotated, checkApp)
+	if !c.Bot.Accepted() || !c.App.Accepted() {
+		t.Errorf("a rotated bot token: bot %+v, app %+v", c.Bot, c.App)
+	}
+	c = s.check(checkBot, rotated)
+	if !c.Bot.Accepted() || !c.App.Refused || c.App.Reason != swappedApp {
+		t.Errorf("a rotated bot token as the app-level token: bot %+v, app %+v", c.Bot, c.App)
+	}
+	calls := s.took()
+	for _, want := range []string{"auth.test " + rotated, "apps.connections.open " + rotated} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("calls %q lack %q", calls, want)
+		}
+	}
+}
+
+// A token that auth.test accepts but names no bot for, such as a user
+// token, is not taken as the bot token by the setup page's check.
+func TestCheckTokensRefusesATokenWithNoBot(t *testing.T) {
+	const user = "xoxp-check-user"
+	s := newCheckSlack(t)
+	s.auth[user] = `{"ok":true,"team":"Example","user":"someone","team_id":"T1","user_id":"U1"}`
+	c := s.check(user, checkApp)
+	if c.Bot.Accepted() || !c.Bot.Refused || c.Bot.Reason != notBot || c.Bot.Err == nil || strings.Contains(c.Bot.Err.Error(), user) {
+		t.Errorf("bot %+v", c.Bot)
+	}
+	if !c.App.Accepted() || c.Working() {
+		t.Errorf("app %+v, working %v", c.App, c.Working())
 	}
 }
 

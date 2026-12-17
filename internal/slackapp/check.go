@@ -96,7 +96,10 @@ const (
 //
 // A token with the other kind's prefix, an app-level token where the bot
 // token belongs or the reverse, is refused as swapped before any call, and
-// is not sent to Slack.
+// is not sent to Slack. Only the swap is caught by prefix: a rotated token
+// starts xoxe.xoxb-, so a token without xoxb- is not refused for that. A
+// token auth.test accepts but names no bot for, such as a user token, is
+// refused as not a bot token.
 func CheckTokens(ctx context.Context, apiURL, botToken, appToken string, spec Spec) Check {
 	botSwapped := strings.HasPrefix(botToken, appTokenPrefix)
 	appSwapped := strings.HasPrefix(appToken, botTokenPrefix)
@@ -107,6 +110,10 @@ func CheckTokens(ctx context.Context, apiURL, botToken, appToken string, spec Sp
 		appToken = ""
 	}
 	c := NewClient(botToken, apiURL).Check(ctx, appToken, spec)
+	if c.Bot.Accepted() && c.Install.BotID == "" {
+		c.Bot = TokenCheck{Given: true, Refused: true, Reason: notBot,
+			Err: errors.New("slack auth.test: the token names no bot, so it is not a bot token")}
+	}
 	if botSwapped {
 		c.Bot = TokenCheck{Given: true, Refused: true, Reason: swappedBot,
 			Err: errors.New("slack: the bot token starts with " + appTokenPrefix + ", as an app-level token does")}
@@ -219,6 +226,8 @@ const (
 	revokedBot = "This bot token no longer works: it was revoked, or the app was uninstalled. Install the app again and copy the new Bot User OAuth Token."
 	revokedApp = "This app-level token no longer works: it was revoked. Generate a new one under Basic Information, App-Level Tokens, with the connections:write scope."
 
+	notBot = "Slack does not accept this kind of token as the bot token. Copy the Bot User OAuth Token, which starts with xoxb-, from OAuth & Permissions."
+
 	noScopeApp = "This app-level token lacks the connections:write scope. Generate a new one under Basic Information, App-Level Tokens, with that scope."
 )
 
@@ -231,7 +240,7 @@ func botReason(code string) (reason string, ok bool) {
 	case "token_revoked", "token_expired", "account_inactive":
 		return revokedBot, true
 	case "not_allowed_token_type":
-		return "Slack does not accept this kind of token as the bot token. Copy the Bot User OAuth Token, which starts with xoxb-, from OAuth & Permissions.", true
+		return notBot, true
 	}
 	return "", false
 }

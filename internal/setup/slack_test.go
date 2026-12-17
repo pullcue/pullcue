@@ -173,6 +173,9 @@ func TestSlackCheckNotWorking(t *testing.T) {
 		{"swapped", goodApp, goodBot, nil,
 			[]string{"This is the app-level token, not the bot token. The two tokens look swapped",
 				"This is not an app-level token. The two tokens may be swapped"}, 0},
+		{"a user token as the bot token", "xoxp-user", goodApp, func(f *fakeSlack) {
+			f.auth["xoxp-user"] = `{"ok":true,"team":"Example","user":"someone","team_id":"T1","user_id":"U1"}`
+		}, []string{"Slack does not accept this kind of token as the bot token", "Slack accepted the app-level token"}, -1},
 		{"app-level token empty", goodBot, "", nil,
 			[]string{"Connected to the Example workspace as PullCue.", "No app-level token was entered."}, -1},
 		{"bot token empty", "", goodApp, nil,
@@ -214,7 +217,7 @@ func TestSlackCheckNotWorking(t *testing.T) {
 			if !strings.Contains(body, "PullCue kept neither token") {
 				t.Errorf("the result does not say nothing was kept:\n%s", body)
 			}
-			secrets := []string{goodBot, goodApp, "xoxb-cut-short", "xapp-cut-short"}
+			secrets := []string{goodBot, goodApp, "xoxb-cut-short", "xapp-cut-short", "xoxp-user"}
 			if s := holdsAny(allOf(rec), secrets); s != "" {
 				t.Errorf("the result holds %q", s)
 			}
