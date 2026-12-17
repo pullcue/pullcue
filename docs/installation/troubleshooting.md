@@ -1,0 +1,62 @@
+# Troubleshooting
+
+Start with the log, then the setup page or the status page. Between them they name most problems.
+
+| Way of running | The log |
+|---|---|
+| Kubernetes | `kubectl -n pullcue logs deployment/pullcue` |
+| Container | `docker logs pullcue` |
+| Package | `journalctl -u pullcue` |
+
+Pull Cue never writes a secret's value to its log.
+
+## Starting
+
+| What you see | Cause and fix |
+|---|---|
+| Pull Cue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise store the values it names |
+| The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
+| The log says a variable and its `_FILE` form are both set | Keep one of the two |
+| The log says the private key cannot be read | The key was damaged on the way. Store it again from the original block. Do not add quotes or line breaks |
+| Pull Cue exits saying GitHub refused the app's credentials | The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Store the right pair, or [generate a new key](maintenance.md#rotating-credentials) |
+| A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
+
+## The setup page
+
+| What you see | Cause and fix |
+|---|---|
+| `/setup` answers "not found" | Pull Cue is not in setup mode. Either both halves are stored and it is working, which the [status page](verify.md#2-open-the-status-page) confirms, or your ingress does not route `/setup` |
+| The setup token is refused | Read it back from where you stored it. If you changed it, restart Pull Cue |
+| A half still shows as not set up after you stored it | Pull Cue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
+| A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
+| GitHub did not send you back after creating the app | Your browser cannot open Pull Cue's address. The address in `PULLCUE_BASE_URL` must be the one you reach Pull Cue at |
+| You closed the page before saving the GitHub block | Delete the app in GitHub and create it again. See [Create the GitHub App](github-app.md#if-something-goes-wrong) |
+
+## GitHub
+
+GitHub keeps a record of every webhook it sent and the answer it got. Open the app's settings in GitHub, choose **Advanced**, and look at **Recent Deliveries**.
+
+| What you see | Cause and fix |
+|---|---|
+| The status page says no webhook has arrived, and Recent Deliveries shows failures to connect | GitHub cannot reach your address. Check DNS, the certificate, and that `/github/webhook` is routed to Pull Cue. See [Network access](network.md) |
+| Recent Deliveries shows answers of 404 | Your ingress or proxy does not route `/github/webhook` to Pull Cue |
+| Recent Deliveries shows answers of 401 | The webhook secret Pull Cue has differs from the app's. Set a new one in the app's settings and store the same value. See [Rotating credentials](maintenance.md#rotating-credentials) |
+| The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
+| The status page shows no installations, or no repositories | The app was created but not installed, or was installed on a selection that is empty. Open the app in GitHub and choose **Install App** |
+| Linking an account ends with GitHub complaining about the redirect address | The callback address in the app's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
+
+## Slack
+
+| What you see | Cause and fix |
+|---|---|
+| `/pullcue` fails with `dispatch_failed`, or Slack says the app did not respond | Pull Cue is not connected to Slack. It is stopped, still in setup mode, or its app-level token is wrong. Check the log for `Slack socket connected` |
+| The log shows the socket failing to connect | The app-level token lacks the `connections:write` scope, or Socket Mode has been turned off in the app's settings |
+| Slack does not know the `/pullcue` command | The app is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
+| Commands work only some of the time | Another Pull Cue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
+| `/pullcue add` says Pull Cue is not in the channel | Type `/invite @Pull Cue` in the channel first |
+| A pull request was not posted to a channel | Check the channel's rules with `/pullcue list`. The pull request has to match one: its repository, and the team or labels if the rule names any |
+| A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on the app's Home tab |
+
+## Still stuck
+
+Collect the log from a start of Pull Cue and a screenshot of the status page, and open an issue at [github.com/pullcue/pullcue](https://github.com/pullcue/pullcue/issues). Neither contains secrets, but check before you post.

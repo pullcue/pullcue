@@ -1,0 +1,156 @@
+# Create the Slack App
+
+Pull Cue talks to Slack through a Slack App that belongs to your workspace. This page creates it and collects its two tokens.
+
+**Who does this:** anyone who can create and install an app in your Slack workspace. If your workspace requires approval for apps, an admin approves the request along the way.
+
+**It ends with:** a block of two lines to [store](secrets.md).
+
+This page needs nothing from Pull Cue, so it can be done before Pull Cue is deployed. The app connects out to Slack, and Slack never connects in to you.
+
+For a Slack Enterprise Grid organization, where the app should work across several workspaces, read [Enterprise Grid](#enterprise-grid) first.
+
+## 1. Create the app
+
+Open **[Create the Slack App][create]**. Slack opens its app creation page with Pull Cue's settings filled in. Pick your workspace, review the summary and click **Create**.
+
+To do the same by hand: go to [api.slack.com/apps](https://api.slack.com/apps), click **Create New App**, choose to create it from a manifest, pick your workspace, and paste [the manifest below](#the-manifest).
+
+## 2. Install it to your workspace
+
+In the app's settings, open **Install App** and install it to your workspace. Slack lists what the app may do and asks you to allow it.
+
+If your workspace requires approval, the button asks for approval instead. Come back to this page once an admin has approved the request, and install then.
+
+## 3. Copy the bot token
+
+In the app's settings, open **OAuth & Permissions** and copy the **Bot User OAuth Token**. It starts with `xoxb-`.
+
+## 4. Create the app-level token
+
+Slack has no way to create this token for you.
+
+1. In the app's settings, open **Basic Information** and find **App-Level Tokens**.
+2. Click **Generate Token and Scopes**.
+3. Give it any name, such as `pullcue`.
+4. Add the scope `connections:write`.
+5. Generate the token and copy it. It starts with `xapp-`.
+
+## 5. Check the tokens (optional)
+
+If Pull Cue is deployed and in setup mode, it can check the two tokens before you store them.
+
+Open Pull Cue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and paste both tokens into the Slack section. Pull Cue asks Slack about each and tells you what it found, for example "Connected to the Example workspace as Pull Cue".
+
+**This checks the tokens. It does not store them.** Pull Cue forgets them as soon as it has answered. The page then shows the block below, with a **Download** button, for you to store.
+
+The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
+
+## 6. Save the block
+
+The two tokens make a block of two lines. If you used the check, download it as `slack.env`. Otherwise write it yourself:
+
+```
+PULLCUE_SLACK_BOT_TOKEN=<the token starting xoxb->
+PULLCUE_SLACK_APP_TOKEN=<the token starting xapp->
+```
+
+[Store the block](secrets.md), or pass it to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send it by email or chat.
+
+If you can reach your organization's secret manager yourself, you can type the two tokens straight into it and skip the handover. See [Doppler](secrets-doppler.md).
+
+## What the app can do
+
+The app reads no messages. Its bot has six permissions:
+
+| Scope | Why |
+|---|---|
+| `commands` | The `/pullcue` command |
+| `chat:write` | Sending direct messages and channel posts |
+| `reactions:write` | Adding a reaction to a post when a pull request is approved, merged or closed |
+| `users:read` | Showing a person's name when they link their GitHub account, and learning when an account is deactivated |
+| `channels:read` | Knowing whether the bot is in a public channel, so that it offers rules only where it can post |
+| `groups:read` | The same for a private channel |
+
+## Things to know
+
+- **Free workspaces** can install 10 apps. Pull Cue counts as one.
+- **One Slack App per deployment.** Slack shares events between every Pull Cue connected to one app. A test deployment needs a Slack App of its own.
+- **People do not install anything themselves.** Once the app is in the workspace, everyone can use `/pullcue`.
+
+## Enterprise Grid
+
+On Enterprise Grid you can install the app once for the whole organization, then choose which workspaces have it. This takes an Org Admin or Org Owner.
+
+A Grid organization whose engineers are all in one workspace can ignore this section and follow the steps above for that workspace.
+
+1. **Create the app** with **[Create the Slack App for an organization][create-org]**, and pick any workspace in the organization to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organization-wide install.
+2. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on the app, or request the install and wait for an Org Admin to approve it.
+3. **Install to the organization.** This gives one bot token, starting `xoxb-`, for the whole organization.
+4. **Add the app to workspaces.** The install starts in no workspaces. In the organization's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the app to the workspaces that should have it. Nobody can use Pull Cue until this is done. More workspaces can be added at any time, and Pull Cue follows the change without a restart.
+5. **Create the app-level token and save the block,** as in steps 4 to 6 above.
+
+The two lines of the block are the same for both kinds of install. Pull Cue asks Slack which kind it has.
+
+## The manifest
+
+```json
+{
+  "display_information": {
+    "name": "PullCue",
+    "description": "Tells you in Slack when a pull request needs your attention."
+  },
+  "features": {
+    "app_home": {
+      "home_tab_enabled": true,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": true
+    },
+    "bot_user": {
+      "display_name": "Pull Cue"
+    },
+    "slash_commands": [
+      {
+        "command": "/pullcue",
+        "description": "Link your GitHub account, or edit this channel's rules",
+        "usage_hint": "connect | disconnect | list | add",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "commands",
+        "chat:write",
+        "reactions:write",
+        "users:read",
+        "channels:read",
+        "groups:read"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "bot_events": [
+        "app_home_opened",
+        "user_change"
+      ]
+    },
+    "interactivity": {
+      "is_enabled": true
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": true
+  }
+}
+```
+
+For an Enterprise Grid organization, set `org_deploy_enabled` to `true`.
+
+## Next
+
+[Store the secrets](secrets.md).
+
+[create]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22Pull%20Cue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Atrue%7D%7D
+[create-org]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22Pull%20Cue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Atrue%2C%22socket_mode_enabled%22%3Atrue%7D%7D

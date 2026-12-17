@@ -1,0 +1,114 @@
+# Store the secrets in Doppler
+
+This page keeps Pull Cue's secrets in Doppler and delivers them to Kubernetes with Doppler's operator. It follows [Deploy on Kubernetes](kubernetes.md) and uses its names: the namespace `pullcue` and the release `pullcue`.
+
+Doppler stays the one place the secrets live. The operator copies them into a Kubernetes Secret that it manages, and Pull Cue reads that Secret. Pull Cue never writes to it.
+
+## Before you start
+
+- [Doppler's Kubernetes operator](https://docs.doppler.com/docs/kubernetes-operator) is installed in the cluster.
+- A Doppler project and config for Pull Cue. This page calls them `pullcue` and `prd`.
+
+## 1. Put the blocks into Doppler
+
+Upload each block when it arrives:
+
+```sh
+doppler secrets upload github.env --project pullcue --config prd
+doppler secrets upload slack.env --project pullcue --config prd
+rm github.env slack.env
+```
+
+Or enter the values in Doppler's dashboard. The names are the ones on the left of each line in the block.
+
+**Someone with access to Doppler can skip the handover.** A Slack admin who can reach the config can type the two Slack tokens straight into Doppler, and no block needs to pass between people.
+
+## 2. Give the operator access
+
+Create a service token for the `prd` config in Doppler, then store it where the operator can read it:
+
+```sh
+kubectl create secret generic pullcue-doppler-token \
+  --namespace doppler-operator-system \
+  --from-literal=serviceToken=<the service token>
+```
+
+## 3. Create the DopplerSecret
+
+Save this as `pullcue-doppler.yaml` and apply it with `kubectl apply -f pullcue-doppler.yaml`:
+
+```yaml
+apiVersion: secrets.doppler.com/v1alpha1
+kind: DopplerSecret
+metadata:
+  name: pullcue
+  namespace: doppler-operator-system
+spec:
+  tokenSecret:
+    name: pullcue-doppler-token
+  project: pullcue
+  config: prd
+  managedSecret:
+    name: pullcue-doppler
+    namespace: pullcue
+    type: Opaque
+```
+
+The operator creates the Secret `pullcue-doppler` in the `pullcue` namespace and keeps it in step with Doppler, checking once a minute.
+
+## 4. Point the chart at it
+
+Add this to your `values.yaml`:
+
+```yaml
+secretNames:
+  - pullcue-setup
+  - pullcue-doppler
+
+deploymentAnnotations:
+  secrets.doppler.com/reload: "true"
+```
+
+Then apply it:
+
+```sh
+helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+  --namespace pullcue --values values.yaml
+```
+
+- **`secretNames`** replaces the chart's default list with the setup token's Secret and the one Doppler manages.
+- **The annotation** makes the operator restart Pull Cue whenever the secrets change in Doppler.
+
+## What happens next
+
+You do not restart Pull Cue by hand. Within about a minute of a change in Doppler, the operator updates the Secret and restarts Pull Cue.
+
+- With one half in Doppler, Pull Cue stays in setup mode, and the setup page shows that half as working.
+- With both halves in Doppler, Pull Cue leaves setup mode. Go on to [Start and verify](verify.md).
+
+Doppler adds a few variables of its own to the Secret, such as `DOPPLER_PROJECT`. Pull Cue ignores variables it does not know.
+
+## Remove the setup token
+
+Once Pull Cue is working, delete the setup token and take it out of the list:
+
+```sh
+kubectl -n pullcue delete secret pullcue-setup
+```
+
+```yaml
+secretNames:
+  - pullcue-doppler
+```
+
+## Doppler without Kubernetes
+
+On a server, start Pull Cue through Doppler's command line, which sets the variables for it:
+
+```sh
+doppler run --project pullcue --config prd -- pullcue
+```
+
+## Next
+
+[Start and verify](verify.md).

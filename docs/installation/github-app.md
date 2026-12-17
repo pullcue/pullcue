@@ -1,0 +1,89 @@
+# Create the GitHub App
+
+Pull Cue reads pull requests through a GitHub App that belongs to your organization. This page creates that app from Pull Cue's setup page. It takes a few minutes and three clicks, and nothing is typed into GitHub.
+
+**Who does this:** an owner of the GitHub organization. For a personal account, the account's owner.
+
+**It ends with:** a block of five lines to [store](secrets.md).
+
+If the app is to be owned by a GitHub enterprise and installed on several organizations, GitHub does not allow this short path. Use [Registering the GitHub App by hand](github-app-manual.md).
+
+## Before you start
+
+- Pull Cue is deployed and in setup mode.
+- You have the address of its setup page, such as `https://pullcue.example.com/setup`, and the setup token. Whoever deployed Pull Cue has both.
+
+## 1. Open the setup page
+
+Open the setup page and enter the setup token. The page shows two sections, GitHub and Slack, and says which are done.
+
+## 2. Create the app
+
+Click **Create the GitHub App**.
+
+GitHub opens and asks you to confirm the app's name. The suggested name is PullCue followed by your organization's name, because a GitHub App's name must be unique across all of GitHub. Change it if you like, then confirm.
+
+GitHub creates the app and sends you back to Pull Cue.
+
+## 3. Save the block
+
+Pull Cue now shows the app's credentials as a block of five lines:
+
+```
+PULLCUE_GITHUB_APP_ID=<the app's ID>
+PULLCUE_GITHUB_CLIENT_ID=<the client ID>
+PULLCUE_GITHUB_CLIENT_SECRET=<the client secret>
+PULLCUE_GITHUB_PRIVATE_KEY=<the private key, on one line>
+PULLCUE_GITHUB_WEBHOOK_SECRET=<the webhook secret>
+```
+
+**Save it now.** Click **Download** to save it as `github.env`, or copy it into your password manager. Pull Cue shows the block once and does not keep it. GitHub hands out the private key only this one time.
+
+## 4. Install the app
+
+Click **Install the app**.
+
+GitHub asks which repositories Pull Cue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and Pull Cue follows the change without a restart.
+
+GitHub sends you back to Pull Cue, which confirms what it can now see, for example "Installed on example-org, 12 repositories".
+
+## 5. Hand over the block
+
+[Store the block](secrets.md), or pass it to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send it by email or chat.
+
+Delete your copy once it is stored.
+
+## What the app can see
+
+The app asks for read access only, and never for your code.
+
+| Permission | Why |
+|---|---|
+| Metadata | Required by GitHub for every app. Also used to check that a person can read a repository before they send its pull requests to a channel |
+| Pull requests | A pull request's state, reviewers, reviews and labels |
+| Issues | Comments on a pull request's conversation |
+| Checks | Check runs on a pull request |
+| Commit statuses | Statuses on a pull request |
+| Actions | Workflow runs after a pull request merges |
+| Members (organization) | Whether a person belongs to your organization, and your teams, for rules that name a team |
+
+The app is private to your organization. Nobody outside it can install the app.
+
+## If something goes wrong
+
+- **You lost the block before saving it.** Delete the app and start again from step 2. In GitHub, open your organization's settings, then Developer settings, then GitHub Apps. Open the app, choose Advanced, and delete it.
+- **GitHub says the name is taken.** Choose another name on GitHub's confirmation page. The name is only a label.
+- **GitHub did not send you back to Pull Cue.** Your browser must be able to open Pull Cue's address. Check with whoever deployed it.
+- **You are not an owner.** GitHub will not offer to create the app for the organization. Ask an owner to do this page.
+
+More in [Troubleshooting](troubleshooting.md).
+
+## Notes
+
+- **A personal account** works the same way. There are no teams and no members there, so channel rules use repositories and labels.
+- **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` set to your server's hostname before Pull Cue starts. See [Configuration](configuration.md).
+- **The private key passes through Pull Cue once,** on its way from GitHub to your screen. If your policy needs a key that no service has seen, generate a new one in the app's settings after setup and delete the first, or [register the app by hand](github-app-manual.md).
+
+## Next
+
+[Store the secrets](secrets.md).

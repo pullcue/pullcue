@@ -1,0 +1,103 @@
+# Deploy on Kubernetes
+
+This page installs Pull Cue with its Helm chart. At the end Pull Cue is running in setup mode, ready for the two apps to be created.
+
+## Before you start
+
+- A cluster, with `kubectl` and Helm 3.8 or later.
+- An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
+- DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
+- A default storage class. Pull Cue keeps its data in one small file on a persistent volume.
+
+## 1. Create the namespace and the setup token
+
+The setup token is a random value that protects the setup page.
+
+```sh
+kubectl create namespace pullcue
+
+kubectl -n pullcue create secret generic pullcue-setup \
+  --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+```
+
+## 2. Write your values
+
+Save this as `values.yaml`, with your own address and GitHub organization:
+
+```yaml
+baseURL: https://pullcue.example.com
+
+github:
+  owner: example-org
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    secretName: pullcue-tls
+```
+
+- **`baseURL`** is the address Pull Cue is served at. The GitHub App is registered with it, so it must be final.
+- **`github.owner`** is the organization, or personal account, that will own the GitHub App.
+
+Every value is listed in [Configuration](configuration.md#helm-values).
+
+## 3. Install the chart
+
+```sh
+helm install pullcue oci://ghcr.io/pullcue/charts/pullcue \
+  --namespace pullcue --values values.yaml
+```
+
+## 4. Check that it is in setup mode
+
+```sh
+kubectl -n pullcue rollout status deployment/pullcue
+kubectl -n pullcue logs deployment/pullcue
+```
+
+The log says that Pull Cue is in setup mode and gives the address of the setup page.
+
+Open `https://pullcue.example.com/setup`. It asks for the setup token, which you can read back with:
+
+```sh
+kubectl -n pullcue get secret pullcue-setup \
+  -o jsonpath='{.data.PULLCUE_SETUP_TOKEN}' | base64 --decode; echo
+```
+
+## What the chart created
+
+| Object | What it is for |
+|---|---|
+| Deployment `pullcue` | One copy of Pull Cue |
+| Service `pullcue` | Port 8080 |
+| PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, Pull Cue's data |
+| Ingress `pullcue` | Routes `/github/` and `/setup` on your address |
+
+The chart creates no Secrets. Pull Cue loads its secrets from three Secrets that you create, and each is optional until it exists:
+
+| Secret | Holds | Created in |
+|---|---|---|
+| `pullcue-setup` | The setup token | Step 1 above |
+| `pullcue-github` | The GitHub App's credentials | [Store the secrets](secrets-kubectl.md) |
+| `pullcue-slack` | The Slack App's tokens | [Store the secrets](secrets-kubectl.md) |
+
+If your secrets come from Doppler or another secret manager, you name its Secret instead. See [Doppler](secrets-doppler.md) and [Another secret manager](secrets.md#another-secret-manager).
+
+Because nothing is generated at install time, the chart behaves the same under Argo CD and Flux as it does with `helm install`.
+
+## Using your own ingress
+
+Set `ingress.enabled: false` and route these two path prefixes on your address to the Service `pullcue`, port 8080:
+
+- `/github/`
+- `/setup`
+
+Leave `/status` and `/healthz` unrouted. [Network access](network.md) explains who needs each path.
+
+## Next
+
+- [Create the GitHub App](github-app.md). Send the GitHub organization owner the setup page's address and the setup token.
+- [Create the Slack App](slack-app.md).

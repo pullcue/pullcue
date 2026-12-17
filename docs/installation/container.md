@@ -1,0 +1,74 @@
+# Deploy as a container
+
+This page runs Pull Cue with Docker on one host. At the end Pull Cue is running in setup mode, ready for the two apps to be created.
+
+The same image works with Podman and with other orchestrators. For Kubernetes, use the [Helm chart](kubernetes.md).
+
+## Before you start
+
+- A host with Docker.
+- Your address, such as `https://pullcue.example.com`, reaching port 8080 on that host over HTTPS. A reverse proxy such as Caddy, nginx or Traefik usually does this. See [Network access](network.md) for the paths to route and for letting Pull Cue serve HTTPS itself.
+
+## 1. Write the two configuration files
+
+Pull Cue's configuration is two files of `KEY=value` lines: `settings.env` for ordinary settings and `secrets.env` for secrets.
+
+```sh
+mkdir pullcue && cd pullcue
+
+cat > settings.env <<EOF
+PULLCUE_BASE_URL=https://pullcue.example.com
+PULLCUE_GITHUB_OWNER=example-org
+EOF
+
+echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" > secrets.env
+chmod 600 secrets.env
+```
+
+- **`PULLCUE_BASE_URL`** is the address Pull Cue is served at. The GitHub App is registered with it, so it must be final.
+- **`PULLCUE_GITHUB_OWNER`** is the organization, or personal account, that will own the GitHub App.
+- **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
+
+## 2. Start the container
+
+```sh
+docker run -d --name pullcue --restart unless-stopped \
+  -p 8080:8080 \
+  -v pullcue-data:/data \
+  --env-file settings.env --env-file secrets.env \
+  ghcr.io/pullcue/pullcue:1.0.0
+```
+
+Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `1.0.0`.
+
+The volume at `/data` holds `pullcue.db`, Pull Cue's data. Keep it when you replace the container.
+
+## 3. Check that it is in setup mode
+
+```sh
+docker logs pullcue
+```
+
+The log says that Pull Cue is in setup mode and gives the address of the setup page.
+
+Open `https://pullcue.example.com/setup`. It asks for the setup token, which is the value in `secrets.env`.
+
+## Changing the configuration later
+
+Docker reads the env files when it creates a container, not when it restarts one. After you change either file, remove the container and run it again:
+
+```sh
+docker rm -f pullcue
+docker run -d --name pullcue --restart unless-stopped \
+  -p 8080:8080 \
+  -v pullcue-data:/data \
+  --env-file settings.env --env-file secrets.env \
+  ghcr.io/pullcue/pullcue:1.0.0
+```
+
+The data in the volume is kept.
+
+## Next
+
+- [Create the GitHub App](github-app.md). Send the GitHub organization owner the setup page's address and the setup token.
+- [Create the Slack App](slack-app.md).
