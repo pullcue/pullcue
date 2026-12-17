@@ -182,13 +182,13 @@ func newFixtureOn(t *testing.T, st store.Store) fixture {
 	}
 	gh := newFakeGitHub()
 	sender := &chattest.Fake{}
-	offer, err := sender.DM(ctx, dev, OfferMessage(records.PullRequest{Repository: "acme/api"}))
+	offer, err := sender.DM(ctx, dev, OfferMessage(records.PullRequest{Repository: "acme/api"}, site))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
 	svc := NewService(Deps{Records: db, GitHub: gh, Sender: sender, Now: func() time.Time { return now },
-		Log: slog.New(slog.NewTextHandler(&buf, nil))})
+		Log: slog.New(slog.NewTextHandler(&buf, nil)), GitHubWeb: site})
 	return fixture{svc: svc, db: db, gh: gh, sender: sender, offer: offer, log: &buf}
 }
 
@@ -544,18 +544,13 @@ func TestAnswerOffer(t *testing.T) {
 		state     records.SubscriptionState
 		text      string
 	}{
-		{"subscribe", records.SubscriptionOffered, true, records.SubscriptionSubscribed,
-			"Subscribed to acme/api. Change this on the App Home tab."},
-		{"not this repository", records.SubscriptionOffered, false, records.SubscriptionDeclined,
-			"Not subscribed to acme/api. Pull Cue won't offer it again. You can subscribe on the App Home tab."},
-		{"subscribe after declining on the App Home tab", records.SubscriptionDeclined, true, records.SubscriptionSubscribed,
-			"Subscribed to acme/api. Change this on the App Home tab."},
-		{"decline after subscribing on the App Home tab", records.SubscriptionSubscribed, false, records.SubscriptionDeclined,
-			"Not subscribed to acme/api. Pull Cue won't offer it again. You can subscribe on the App Home tab."},
-		{"subscribe after the record was removed", "", true, records.SubscriptionSubscribed,
-			"Subscribed to acme/api. Change this on the App Home tab."},
+		{"subscribe", records.SubscriptionOffered, true, records.SubscriptionSubscribed, subscribedText},
+		{"ignore repository", records.SubscriptionOffered, false, records.SubscriptionDeclined, ignoredText},
+		{"subscribe after declining on the App Home tab", records.SubscriptionDeclined, true, records.SubscriptionSubscribed, subscribedText},
+		{"decline after subscribing on the App Home tab", records.SubscriptionSubscribed, false, records.SubscriptionDeclined, ignoredText},
+		{"subscribe after the record was removed", "", true, records.SubscriptionSubscribed, subscribedText},
 		{"decline after the record was removed", "", false, records.SubscriptionDeclined,
-			"Not subscribed to this repository. Pull Cue won't offer it again. You can subscribe on the App Home tab."},
+			"Repository ignored\nYou will receive no notifications for your PRs in this repository. You can subscribe in the App Home tab"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -573,8 +568,14 @@ func TestAnswerOffer(t *testing.T) {
 			if len(calls) != 1 || calls[0].Op != chattest.OpEdit || calls[0].Ref != fx.offer {
 				t.Fatalf("calls %+v", calls)
 			}
-			if got := calls[0].Message.PlainText(); got != tt.text || len(calls[0].Message.Buttons) != 0 {
-				t.Errorf("offer edited to %q with %d buttons", got, len(calls[0].Message.Buttons))
+			m := calls[0].Message
+			if got := m.PlainText(); got != tt.text || len(m.Buttons) != 0 || m.Card == nil || m.Card.Icon != "" {
+				t.Errorf("offer edited to %q with %d buttons, card %+v", got, len(m.Buttons), m.Card)
+			}
+			// The ignored repository links to GitHub.
+			if tt.state == records.SubscriptionDeclined && tt.before != "" &&
+				!reflect.DeepEqual(m.Card.Title[1], chat.Link("https://github.com/acme/api", "acme/api")) {
+				t.Errorf("title %+v", m.Card.Title)
 			}
 		})
 	}
@@ -595,15 +596,11 @@ func TestAnswerOfferRefused(t *testing.T) {
 		t.Fatalf("calls %+v", calls)
 	}
 	msg := calls[0].Message
-	if got := msg.PlainText(); got != MsgLimit+"\nGet notifications about your PRs in acme/api?" {
+	if got := msg.PlainText(); got != offerTitle+"\n"+MsgLimit+"\n"+offerAsk {
 		t.Errorf("offer edited to %q", got)
 	}
-	want := []chat.Button{
-		{ID: ButtonSubscribe, Label: "Subscribe", Value: "100", Primary: true},
-		{ID: ButtonDecline, Label: "Not this repository", Value: "100"},
-	}
-	if !reflect.DeepEqual(msg.Buttons, want) {
-		t.Errorf("buttons %+v", msg.Buttons)
+	if msg.Card == nil || msg.Card.Icon != chat.IconSubscribe || !reflect.DeepEqual(msg.Buttons, offerButtonsWant) {
+		t.Errorf("offer edited to %+v", msg)
 	}
 
 	// Once a place is free, Subscribe works.

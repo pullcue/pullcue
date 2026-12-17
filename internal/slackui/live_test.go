@@ -73,3 +73,45 @@ func TestLiveSubscriptionViews(t *testing.T) {
 		})
 	}
 }
+
+// TestLiveOfferCards DMs PULLCUE_LIVE_USER a subscription offer and edits
+// it to each of its answers in turn, ending on a refusal, so that Slack
+// validates each card, the subscribe icon and the link to the App Home tab.
+// Each names this test. The repository is acme/api's made-up ID with a real
+// name, so a press of the last card's buttons changes nothing that matters.
+func TestLiveOfferCards(t *testing.T) {
+	c, user := liveHome(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, err := c.CheckInstall(ctx); err != nil {
+		t.Fatalf("auth.test: %v", err)
+	}
+	if _, err := c.CheckApp(ctx); err != nil {
+		t.Fatalf("bots.info: %v", err)
+	}
+	const name, web = "pullcue/sandbox", "https://github.com"
+	signed := func(m chat.Message, what string) chat.Message {
+		m.Lines = append(m.Lines, chat.Line{chat.Text("Sent by TestLiveOfferCards: " + what)})
+		return m
+	}
+	ref, err := c.DM(ctx, user, signed(subscriptions.OfferMessage(records.PullRequest{Repository: name,
+		Ref: records.PRRef{Repository: apiRepo, Number: 1}}, web), "the offer"))
+	if err != nil {
+		t.Fatalf("the offer: %v", err)
+	}
+	for _, step := range []struct {
+		what string
+		msg  chat.Message
+	}{
+		{"ignored", subscriptions.OfferAnswered(records.Subscription{Repository: apiRepo, RepositoryName: name,
+			State: records.SubscriptionDeclined}, web)},
+		{"subscribed", subscriptions.OfferAnswered(records.Subscription{Repository: apiRepo, RepositoryName: name,
+			State: records.SubscriptionSubscribed}, web)},
+		{"refused", subscriptions.OfferRefused(name, apiRepo, subscriptions.MsgLimit, web)},
+	} {
+		if err := c.Edit(ctx, ref, signed(step.msg, "edited to "+step.what)); err != nil {
+			t.Fatalf("editing to %s: %v", step.what, err)
+		}
+		t.Logf("edited to %s", step.what)
+	}
+}

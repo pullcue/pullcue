@@ -159,6 +159,8 @@ type Service struct {
 	sender chat.Sender
 	now    func() time.Time
 	log    *slog.Logger
+	// githubWeb is the GitHub site an offer's repository links to.
+	githubWeb string
 }
 
 // Deps is what a Service is built from.
@@ -171,6 +173,9 @@ type Deps struct {
 	// Log is where failures that change nothing for the user are reported.
 	// Nil discards them.
 	Log *slog.Logger
+	// GitHubWeb is the GitHub site users visit, with no trailing slash,
+	// which an offer's repository links to. Empty means no link.
+	GitHubWeb string
 }
 
 // NewService returns a Service.
@@ -179,7 +184,8 @@ func NewService(d Deps) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: d.Records, access: access.NewChecker(d.GitHub), sender: d.Sender, now: d.Now, log: log}
+	return &Service{db: d.Records, access: access.NewChecker(d.GitHub), sender: d.Sender, now: d.Now, log: log,
+		githubWeb: d.GitHubWeb}
 }
 
 // List returns the repositories a user is subscribed to, by name, each with
@@ -277,8 +283,8 @@ func (s *Service) Decline(ctx context.Context, user chat.User, repo records.Repo
 	})
 }
 
-// AnswerOffer applies the press of an offer's Subscribe button, or of Not
-// this repository with subscribe false, whatever the record's state is now:
+// AnswerOffer applies the press of an offer's Subscribe button, or of Ignore
+// repository with subscribe false, whatever the record's state is now:
 // the last decision wins. Then it edits the offer, the message the button
 // is in, to show the result without buttons. A refusal is shown in the
 // offer, which keeps its buttons, and is not returned.
@@ -298,11 +304,11 @@ func (s *Service) AnswerOffer(ctx context.Context, user chat.User, offer chat.Me
 		if err != nil {
 			return err
 		}
-		msg = OfferRefused(stored.RepositoryName, repo, refusal.Message)
+		msg = OfferRefused(stored.RepositoryName, repo, refusal.Message, s.githubWeb)
 	case err != nil:
 		return err
 	default:
-		msg = OfferAnswered(sub)
+		msg = OfferAnswered(sub, s.githubWeb)
 	}
 	if offer == "" {
 		return nil

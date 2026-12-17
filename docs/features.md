@@ -123,21 +123,32 @@ There are no settings for every repository, with exceptions for some. The settin
 
 #### The subscription offer
 
-So that nobody misses out without knowing it, Pull Cue offers a subscription by DM the first time it sees one of the user's PRs in a repository they have not decided on:
+So that nobody misses out without knowing it, Pull Cue offers a subscription by DM the first time it sees one of the user's PRs in a repository they have not decided on. The offer is a box like the other DMs, with a subscribe icon, and the repository's name in it links to the repository on GitHub:
 
 ```
-You have a PR in acme/api
-acme/api #1423  Add rate limiting to /search
-Get notifications about your PRs in acme/api?
-[Subscribe]  [Not this repository]
+Subscribe to repository acme/api?
+You recently created a PR in acme/api. Would you like to receive notifications when your PRs in this repository need attention?
+[Subscribe]  [Ignore repository]
 ```
 
 - **When it is sent.** Something happens to an open PR that is not a draft, its author is linked, and the author has not subscribed to its repository, turned it down or been offered it. This covers a new PR, and a user who has just linked and already has open PRs: the next event on any of them sends the offer. There is no separate offer when a user links.
 - **Drafts.** A draft never sends an offer. A PR opened as a draft sends one when it is marked ready for review, if nothing has been decided for its repository by then.
 - **Subscribe** subscribes with the default settings. They can be changed afterwards on the App Home tab.
-- **Not this repository** turns the repository down. Pull Cue does not offer it again. The user can still subscribe from the App Home tab.
-- **After an answer**, Pull Cue edits the offer to say what happened and removes its buttons, for example "Subscribed to acme/api. Change this on the App Home tab."
-- **Once per repository.** An offer is sent once, like any notification. One the user ignores is not sent again, and its buttons keep working. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
+- **Ignore repository** turns the repository down. Pull Cue does not offer it again. The user can still subscribe from the App Home tab.
+- **After an answer**, Pull Cue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens Pull Cue's App Home tab:
+
+  ```
+  Subscribed to acme/api
+  You will receive notifications for your PRs in this repository. You can adjust your settings in App Home
+  ```
+
+  ```
+  Repository acme/api ignored
+  You will receive no notifications for your PRs in this repository. You can subscribe in the App Home tab
+  ```
+
+  The repository's name in the second links to it on GitHub.
+- **Once per repository.** An offer is sent once, like any notification. One the user leaves unanswered is not sent again, and its buttons keep working. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
 - **Not retroactive.** The event that sends the offer sends no notification, because the user was not subscribed when it happened. A PR approved before its author subscribed does not send "Reviews complete" afterwards. Its next change of state sends as usual.
 
 #### Subscription settings
@@ -184,7 +195,7 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 
 A user can subscribe to at most 50 repositories. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
 
-- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository", with "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." On an offer the message takes the place of the result, and the buttons stay, so the user can press Subscribe again once they have freed a place.
+- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository", with "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." On an offer the message is shown at the top of the offer, which keeps its buttons, so the user can press Subscribe again once they have freed a place.
 - **Offers are still sent at the limit.** Otherwise the user would never find out about the repository they are missing.
 - **Only subscriptions count**, not repositories offered or turned down.
 

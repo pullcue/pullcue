@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -16,7 +17,8 @@ import (
 	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
-const offerDM = "You have a PR in acme/api\n" + prLineText + "\nGet notifications about your PRs in acme/api?"
+const offerDM = "Subscribe to repository acme/api?\n" +
+	"You recently created a PR in acme/api. Would you like to receive notifications when your PRs in this repository need attention?"
 
 // offers returns the offers sent, by their text.
 func (e *env) offers() []string {
@@ -41,6 +43,7 @@ func (e *env) sub(t *testing.T) (records.Subscription, bool) {
 
 func TestOfferSentOnceForANewPR(t *testing.T) {
 	e := newEnv(t)
+	e.engine.githubWeb = "https://github.com"
 	e.noSub(t)
 	e.deliver(t, open())
 
@@ -53,6 +56,10 @@ func TestOfferSentOnceForANewPR(t *testing.T) {
 	}
 	if got := len(calls[0].Message.Buttons); got != 2 {
 		t.Errorf("%d buttons, want 2", got)
+	}
+	if c := calls[0].Message.Card; c == nil || c.Icon != chat.IconSubscribe ||
+		c.Body[0][1] != chat.Link("https://github.com/acme/api", "acme/api") {
+		t.Errorf("card %+v, want the subscribe icon and the repository linked to GitHub", c)
 	}
 	s, found := e.sub(t)
 	if !found || s.State != records.SubscriptionOffered || s.Offer != calls[0].Ref ||

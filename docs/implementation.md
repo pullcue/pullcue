@@ -241,8 +241,8 @@ The subscription form:
 
 The offer's buttons:
 
-- **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Not this repository** sets it to `declined`, checking nothing. Either way Pull Cue then edits the offer with `chat.update` to show the result, without buttons: "Subscribed to <owner/repo>. Change this on the App Home tab." or "Not subscribed to <owner/repo>. Pull Cue won't offer it again. You can subscribe on the App Home tab." The App Home tab is not published again.
-- **A refused Subscribe**, at the limit or because the repository can no longer be read, edits the offer to show the refusal and the question again, and keeps the buttons, so that the user can press it again once they have dealt with it.
+- **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Ignore repository** sets it to `declined`, checking nothing. Either way Pull Cue then edits the offer with `chat.update` to show the result, as a card with no icon and no buttons: "Subscribed to <owner/repo>" or "Repository <owner/repo> ignored", with a line that links to the App Home tab, as [Sending messages](#sending-messages) describes. The App Home tab is not published again.
+- **A refused Subscribe**, at the limit or because the repository can no longer be read, edits the offer to show the refusal at the top of its card, and keeps its icon and buttons, so that the user can press it again once they have dealt with it.
 - **A failure**, of GitHub, the store or Slack, is logged and changes nothing the user sees. The press can be made again.
 - **A press of a button offers no longer have**, Customize… on an offer sent by an earlier release, is acknowledged and does nothing, like any action Pull Cue does not know.
 - **A press on an offer already answered**, on the App Home tab or with another button, is applied all the same. The last decision wins.
@@ -526,7 +526,7 @@ The offer is sent while handling a `pull_request` or `pull_request_review` webho
 4. It stores the offer's message reference in the record, with the version Create gave. A conflict means the user has answered already, and the reference is left out.
 5. It sends none of the personal notifications the webhook would otherwise have sent, because the author was not subscribed when it happened. Channel posts and follow-ups go as usual.
 
-- **Once.** The Create is the claim, so a repeated webhook, catch-up or another replica finds the record and sends nothing. An offer the user ignores stays `offered` and is not sent again. If Pull Cue is stopped between the Create and the DM, that one offer is lost, as [Sending once](#sending-once) describes, and the user can still subscribe from the App Home tab.
+- **Once.** The Create is the claim, so a repeated webhook, catch-up or another replica finds the record and sends nothing. An offer the user leaves unanswered stays `offered` and is not sent again. If Pull Cue is stopped between the Create and the DM, that one offer is lost, as [Sending once](#sending-once) describes, and the user can still subscribe from the App Home tab.
 - **The buttons.** Each of the offer's two buttons holds the repository ID. A press is handled as [App Home tab](#app-home-tab) describes.
 
 ### Checks failed
@@ -670,6 +670,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 - **Repository permission check on internal repositories.** For a user who is not a collaborator, the check answers `read` on a public repository and `none` on a private one. How it answers on an internal repository of an enterprise has not been tested.
 - **Saving a rule in 3 seconds.** Saving makes three GitHub calls per repository, one after another (the installation, the repository and the permission, and one more permission call per further linked account until one can read it), with the repositories checked at the same time, then one for the team. With two repositories that fits easily. Dozens may not, and then the save is refused as taking too long. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
 - **Rule forms.** The modal flow follows Slack's documentation, and Slack accepts the views' blocks, but no person has yet run it in Slack. The list is redrawn with `views.update` while the form is still open above it, before the submission is answered; the documentation does not say whether Slack then shows the redrawn list when the form closes.
+- **Links to the App Home tab.** Slack accepts a message with the `slack://app` link and keeps it as a link, but nobody has clicked one yet, in the desktop app, the mobile apps or Slack in a browser, which the documentation does not list.
 - **Member-left event.** A real `member_removed` payload has not been received yet. Its decoding follows GitHub's documented payload.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Four things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.

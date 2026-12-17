@@ -105,11 +105,12 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		Log:       log,
 	})
 	subscriptionService := subscriptions.NewService(subscriptions.Deps{
-		Records: db,
-		GitHub:  installations{gh},
-		Sender:  slack,
-		Now:     time.Now,
-		Log:     log,
+		Records:   db,
+		GitHub:    installations{gh},
+		Sender:    slack,
+		Now:       time.Now,
+		Log:       log,
+		GitHubWeb: cfg.GitHub.WebURL,
 	})
 	a := &App{
 		Config:        cfg,

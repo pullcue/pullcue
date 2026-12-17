@@ -85,7 +85,7 @@ func (e *Engine) offer(ctx context.Context, pr records.PullRequest, author chat.
 	if err != nil {
 		return false, err
 	}
-	ref, err := e.sender.DM(ctx, author, subscriptions.OfferMessage(pr))
+	ref, err := e.sender.DM(ctx, author, subscriptions.OfferMessage(pr, e.githubWeb))
 	if err != nil {
 		if chat.IsPermanent(err) {
 			e.log.Warn("notification", "key", "offer", "pr", refAttr(pr.Ref), "to", author.ID, "outcome", "dropped", "err", err)

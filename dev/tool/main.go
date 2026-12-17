@@ -396,7 +396,7 @@ func subs(ctx context.Context, a *app.App, id string, args []string, out io.Writ
 // changeSub applies the subs command's changes, in order, to a chat user's
 // record for a repository named owner/name, through the subscription
 // service, as the App Home tab and the offer's buttons do: subscribe is the
-// offer's Subscribe button, decline is Not this repository, and a run of
+// offer's Subscribe button, decline is Ignore repository, and a run of
 // <setting>=<value> changes a subscribed repository's settings and saves
 // them as the form does. clear deletes the record directly.
 func changeSub(ctx context.Context, a *app.App, u chat.User, fullName string, changes []string, out io.Writer) error {

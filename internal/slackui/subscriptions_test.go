@@ -375,7 +375,7 @@ func offerFixture(t *testing.T) (fixture, chat.MessageRef) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	ref, err := f.sender.DM(ctx, alice, subscriptions.OfferMessage(records.PullRequest{Repository: "acme/api",
-		Ref: records.PRRef{Repository: apiRepo, Number: 1}}))
+		Ref: records.PRRef{Repository: apiRepo, Number: 1}}, "https://github.com"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,15 +388,31 @@ func offerPress(user chat.User, ref chat.MessageRef, button string) slackapp.Act
 	return slackapp.Action{User: user, Channel: chat.Channel{ID: "D1"}, Message: ref, ActionID: button, Value: "100", Trigger: "trigger"}
 }
 
+// The texts of the cards an offer for acme/api is edited to.
+const (
+	subscribedText = "Subscribed to acme/api\nYou will receive notifications for your PRs in this repository. You can adjust your settings in App Home"
+	ignoredText    = "Repository acme/api ignored\nYou will receive no notifications for your PRs in this repository. You can subscribe in the App Home tab"
+	offerText      = "Subscribe to repository acme/api?\n" +
+		"You recently created a PR in acme/api. Would you like to receive notifications when your PRs in this repository need attention?"
+)
+
 // edited returns the text and buttons of the one edit of the offer since
-// the fixture was made.
+// the fixture was made. An answered offer is a card with no icon, and a
+// refused one keeps the offer's icon.
 func (f fixture) edited(t *testing.T, ref chat.MessageRef) (string, []chat.Button) {
 	t.Helper()
 	edits := f.sender.CallsOf(chattest.OpEdit)
 	if len(edits) != 1 || edits[0].Ref != ref {
 		t.Fatalf("edits %+v, want one of the offer", edits)
 	}
-	return edits[0].Message.PlainText(), edits[0].Message.Buttons
+	m := edits[0].Message
+	if m.Card == nil {
+		t.Fatalf("the offer was edited to %+v, with no card", m)
+	}
+	if wantIcon := len(m.Buttons) > 0; (m.Card.Icon == chat.IconSubscribe) != wantIcon {
+		t.Errorf("the edited offer has the icon %q and %d buttons", m.Card.Icon, len(m.Buttons))
+	}
+	return m.PlainText(), m.Buttons
 }
 
 func TestOfferSubscribe(t *testing.T) {
@@ -406,7 +422,7 @@ func TestOfferSubscribe(t *testing.T) {
 		!reflect.DeepEqual(got.Settings, stored(subscriptions.Defaults())) {
 		t.Errorf("stored %+v", got)
 	}
-	if text, buttons := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." || len(buttons) != 0 {
+	if text, buttons := f.edited(t, ref); text != subscribedText || len(buttons) != 0 {
 		t.Errorf("offer edited to %q with %v", text, buttons)
 	}
 	// Answering an offer does not draw the tab.
@@ -420,7 +436,7 @@ func TestOfferDecline(t *testing.T) {
 	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionDeclined {
 		t.Errorf("stored %+v", got)
 	}
-	if text, buttons := f.edited(t, ref); !strings.HasPrefix(text, "Not subscribed to acme/api.") || len(buttons) != 0 {
+	if text, buttons := f.edited(t, ref); text != ignoredText || len(buttons) != 0 {
 		t.Errorf("offer edited to %q with %v", text, buttons)
 	}
 	f.nonePublished(t)
@@ -465,7 +481,7 @@ func TestOfferAnsweredFromHomeFirst(t *testing.T) {
 	if got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings, stored(subscriptions.Defaults())) {
 		t.Errorf("stored %+v, want subscribed with the defaults", got)
 	}
-	if text, _ := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." {
+	if text, _ := f.edited(t, ref); text != subscribedText {
 		t.Errorf("offer edited to %q", text)
 	}
 }
@@ -484,7 +500,8 @@ func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 		f, ref := full(t)
 		f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
 		text, buttons := f.edited(t, ref)
-		if text != subscriptions.MsgLimit+"\nGet notifications about your PRs in acme/api?" || len(buttons) != 2 {
+		wantText := strings.Replace(offerText, "\n", "\n"+subscriptions.MsgLimit+"\n", 1)
+		if text != wantText || len(buttons) != 2 {
 			t.Errorf("offer edited to %q with %v", text, buttons)
 		}
 		if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {

@@ -260,7 +260,7 @@ func (u *UI) openSubscriptionForm(ctx context.Context, a slackapp.Action, f Subs
 	}
 }
 
-// offerAction handles a subscription offer's buttons, Subscribe and Not this
+// offerAction handles a subscription offer's buttons, Subscribe and Ignore
 // repository, which the service answers and which edit the offer.
 func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 	id, err := strconv.ParseInt(a.Value, 10, 64)

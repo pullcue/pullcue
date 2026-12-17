@@ -84,7 +84,8 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	dir := &chattest.Fake{}
 	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }, Log: log})
 	sender := &chattest.Fake{}
-	subs := subscriptions.NewService(subscriptions.Deps{Records: db, GitHub: gh, Sender: sender, Now: func() time.Time { return now }, Log: log})
+	subs := subscriptions.NewService(subscriptions.Deps{Records: db, GitHub: gh, Sender: sender, Now: func() time.Time { return now }, Log: log,
+		GitHubWeb: "https://github.com"})
 	return fixture{
 		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Subscriptions: subs, Views: views, Log: log,
 			GitHubWeb: "https://github.com"}),
