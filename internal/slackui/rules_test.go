@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -722,13 +723,17 @@ func TestAddAndEditButtons(t *testing.T) {
 
 func TestDeleteButton(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
-	f.seed(t,
+	seeded := f.seed(t,
 		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel},
 		records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel},
 		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan},
 	)
+	// del presses Delete on a rule as the list showed it.
+	del := func(user chat.User, r records.Rule) {
+		f.ui.Action(ctx, listAction(user, actionDelete, strconv.Itoa(r.Number)+":"+string(r.Version)))
+	}
 
-	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	del(alice, seeded[0])
 	c := f.slack.expect(t, "views.update")[0]
 	got, notice := listed(t, c.view(t))
 	want := "Link your GitHub account first: run /pullcue connect, then try again. " +
@@ -738,13 +743,27 @@ func TestDeleteButton(t *testing.T) {
 	}
 
 	f.link(t, alice, 101, "octocat")
-	f.ui.Action(ctx, listAction(alice, actionDelete, "2"))
+	del(alice, seeded[1])
 	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
 	if !slices.Equal(got, []string{"1", "2"}) || !strings.HasPrefix(notice, "You cannot delete this rule") {
 		t.Errorf("refused: list %v with %q", got, notice)
 	}
 
-	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	// A rule changed since the list was drawn is not deleted.
+	stale := seeded[0]
+	changed := stale
+	changed.ExcludeLabels = []string{"wip"}
+	if _, err := f.db.PutRule(ctx, changed); err != nil {
+		t.Fatal(err)
+	}
+	del(alice, stale)
+	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+	if !slices.Equal(got, []string{"1", "2"}) || notice != "Rule 1 was changed since you opened the list, so it was not deleted. The list now shows it as it is." {
+		t.Errorf("changed: list %v with %q", got, notice)
+	}
+
+	current, _, _ := f.db.Rule(ctx, 1)
+	del(alice, current)
 	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
 	if !slices.Equal(got, []string{"2"}) || notice != "" {
 		t.Errorf("deleted: list %v with %q", got, notice)
@@ -752,15 +771,32 @@ func TestDeleteButton(t *testing.T) {
 
 	// Rule 3 posts to another channel: a stale list naming 3 deletes nothing.
 	// A rule already deleted redraws the list.
-	for _, n := range []string{"3", "1"} {
-		f.ui.Action(ctx, listAction(alice, actionDelete, n))
+	for _, r := range []records.Rule{seeded[2], current} {
+		del(alice, r)
 		got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
 		if !slices.Equal(got, []string{"2"}) || notice != "" {
-			t.Errorf("delete %s: list %v with %q", n, got, notice)
+			t.Errorf("delete %d: list %v with %q", r.Number, got, notice)
 		}
 	}
 	if got := f.ruleNumbers(t); !slices.Equal(got, []int{2, 3}) {
 		t.Errorf("rules left %v, want 2 and 3", got)
+	}
+
+	// A list drawn before rule 3 was deleted and its number given to a new
+	// rule in the same channel does not delete the new rule.
+	if err := f.db.DeleteRule(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	reused := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})[0]
+	if reused.Number != 3 {
+		t.Fatalf("the new rule is %d, want 3", reused.Number)
+	}
+	old := seeded[2]
+	old.Channel = devChannel
+	del(alice, old)
+	got, _ = listed(t, f.slack.expect(t, "views.update")[0].view(t))
+	if !slices.Equal(got, []string{"2", "3"}) {
+		t.Errorf("reused: list %v, want the new rule 3 kept", got)
 	}
 }
 
@@ -921,7 +957,8 @@ func TestRuleFlowsLogNoValues(t *testing.T) {
 	f.ui.Submission(ctx, formSubmission(alice, m, v))
 	v["notify_on_approval"] = "secret-mode"
 	f.ui.Submission(ctx, formSubmission(alice, m, v))
-	f.ui.Action(ctx, listAction(alice, actionDelete, "1"))
+	saved, _, _ := f.db.Rule(ctx, 1)
+	f.ui.Action(ctx, listAction(alice, actionDelete, "1:"+string(saved.Version)))
 	s := f.log.String()
 	for _, secret := range []string{"T-CMD", "T-ACT", "T-SUB", "VSECRETLIST", "secret-label", "secret-mode", `"channel"`} {
 		if strings.Contains(s, secret) {

@@ -25,8 +25,9 @@ const (
 	callbackConnect = "rule_connect"
 )
 
-// The action IDs of the rule list's buttons. Edit and Delete carry the
-// rule's number as their value.
+// The action IDs of the rule list's buttons. Edit carries the rule's number
+// as its value, and Delete the number and the version the list shows, as
+// <number>:<version>.
 const (
 	actionAdd    = "rules_add"
 	actionEdit   = "rules_edit"
@@ -115,7 +116,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	for _, r := range shown {
 		n := strconv.Itoa(r.Number)
 		edit := slack.NewButtonBlockElement(actionEdit, n, plain("Edit"))
-		del := slack.NewButtonBlockElement(actionDelete, n, plain("Delete")).
+		del := slack.NewButtonBlockElement(actionDelete, n+":"+string(r.Version), plain("Delete")).
 			WithStyle(slack.StyleDanger).
 			WithConfirm(slack.NewConfirmationBlockObject(
 				plain("Delete rule "+n+"?"),
@@ -349,15 +350,16 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	}
 	channel := chat.Channel{ID: m.Channel}
 	number := 0
+	value, version, _ := strings.Cut(a.Value, ":")
 	if a.ActionID != actionAdd {
-		if number, err = strconv.Atoi(a.Value); err != nil || number <= 0 {
+		if number, err = strconv.Atoi(value); err != nil || number <= 0 {
 			u.log.Warn("a rule list button names no rule", "chat_user", a.User.ID, "action", a.ActionID)
 			return
 		}
 	}
 
 	if a.ActionID == actionDelete {
-		u.deleteRule(ctx, a, channel, number)
+		u.deleteRule(ctx, a, channel, number, records.Version(version))
 		return
 	}
 
@@ -389,9 +391,10 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	}
 }
 
-// deleteRule deletes a rule the list shows and redraws the list. A refusal
-// is shown at the top of the list.
-func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Channel, number int) {
+// deleteRule deletes a rule the list shows, if it is still the version the
+// list showed, and redraws the list. A refusal is shown at the top of the
+// list.
+func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Channel, number int, version records.Version) {
 	notice := ""
 	r, found, err := u.db.Rule(ctx, number)
 	switch {
@@ -401,6 +404,11 @@ func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Cha
 	case found && r.Channel != channel:
 		// The number now belongs to a rule in another channel: the one the
 		// list showed is gone.
+	case found && r.Version != version:
+		// The rule was changed since the list was drawn, or deleted and its
+		// number given to a new rule: delete only what the user saw.
+		notice = fmt.Sprintf("Rule %d was changed since you opened the list, so it was not deleted. "+
+			"The list now shows it as it is.", number)
 	case found:
 		err := u.rules.Delete(ctx, a.User, number)
 		var refusal *rules.Refusal

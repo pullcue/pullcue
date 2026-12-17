@@ -52,7 +52,7 @@
             "emoji": false
           },
           "action_id": "rules_delete",
-          "value": "1",
+          "value": "1:11",
           "confirm": {
             "title": {
               "type": "plain_text",
@@ -110,7 +110,7 @@
             "emoji": false
           },
           "action_id": "rules_delete",
-          "value": "2",
+          "value": "2:12",
           "confirm": {
             "title": {
               "type": "plain_text",
@@ -168,7 +168,7 @@
             "emoji": false
           },
           "action_id": "rules_delete",
-          "value": "5",
+          "value": "5:15",
           "confirm": {
             "title": {
               "type": "plain_text",

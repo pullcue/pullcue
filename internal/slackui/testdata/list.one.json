@@ -43,7 +43,7 @@
             "emoji": false
           },
           "action_id": "rules_delete",
-          "value": "1",
+          "value": "1:11",
           "confirm": {
             "title": {
               "type": "plain_text",
