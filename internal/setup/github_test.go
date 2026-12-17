@@ -326,7 +326,7 @@ func TestGitHubFlow(t *testing.T) {
 	body = gitHubSection(t, rec.Body.String())
 	app := githubapp.CreatedApp{ID: 101, ClientID: firstApp.clientID, ClientSecret: firstApp.clientSecret, WebhookSecret: firstApp.webhookSecret, PEM: f.pem}
 	block := githubBlock(app)
-	if !strings.Contains(body, html.EscapeString(block)) || !strings.Contains(body, "I have saved it") || !strings.Contains(body, "only time") {
+	if !strings.Contains(body, html.EscapeString(block)) || !strings.Contains(body, "I have saved it") || !strings.Contains(body, "for an hour at most") {
 		t.Errorf("no block:\n%s", body)
 	}
 	dl := downloadRE.FindStringSubmatch(body)

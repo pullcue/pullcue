@@ -43,7 +43,7 @@ button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; b
 <p class="note">GitHub asks you to confirm the app's name, then sends you back here.</p>
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}{{if .AppName}}{{if .Block}}<h3>Save the block</h3>
-<p>These are the credentials of {{.AppName}}. Save them now: click Download to save them as github.env, or copy them into your password manager. This is the only time they are shown. PullCue does not keep them, and GitHub hands out the private key only this once.</p>
+<p>These are the credentials of {{.AppName}}. Save them now: click Download to save them as github.env, or copy them into your password manager, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
 <textarea readonly rows="6" aria-label="The GitHub block">{{.Block}}</textarea>
 <p><a href="{{.Download}}" download="github.env">Download</a></p>
 <form method="post" action="/setup/github/saved">

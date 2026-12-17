@@ -37,7 +37,7 @@ PULLCUE_GITHUB_PRIVATE_KEY=<the private key, on one line>
 PULLCUE_GITHUB_WEBHOOK_SECRET=<the webhook secret>
 ```
 
-**Save it now.** Click **Download** to save it as `github.env`, or copy it into your password manager. PullCue shows the block once and does not keep it. GitHub hands out the private key only this one time.
+**Save it now.** Click **Download** to save it as `github.env`, or copy it into your password manager, then click **I have saved it**. PullCue shows the block until then, for an hour at most, and does not keep it. GitHub hands out the private key only this one time.
 
 ## 4. Install the app
 

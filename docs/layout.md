@@ -35,7 +35,7 @@ internal/
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
-  setup/         the setup page. Only signing in and the state of each half are built
+  setup/         the setup page. The Slack half's check is not built yet
   status/        the status page and the health check. Only the health check is built
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. Not built yet
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
