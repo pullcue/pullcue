@@ -1,7 +1,13 @@
 package slackapp
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/slack-go/slack"
 
 	"github.com/pullcue/pullcue/internal/chat"
 )
@@ -35,6 +41,9 @@ func TestRender(t *testing.T) {
 			"Required checks failed\n<https://github.com/acme/api/pull/1423|acme/api #1423>  Add rate limiting to /search\n" +
 				"- <https://github.com/acme/api/runs/1|build>: failed\nby <@U1> in <#C1>",
 		},
+		{"bold", chat.NewMessage(chat.Line{chat.Strong("Add <b>"), chat.Text(" and "), chat.Strong(" ")}), "*Add &lt;b&gt;* and  "},
+		{"a card's lines first", cardMessage, "<https://github.com/acme/api/pull/7|PR 7> is fully approved!\nacme/api\n" +
+			"*Use &lt;b&gt; &amp; co*\nApproved by <https://github.com/alice|@alice>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,5 +51,126 @@ func TestRender(t *testing.T) {
 				t.Errorf("render() =\n%q\nwant\n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+// cardMessage is a DM with a card, as notify builds one.
+var cardMessage = chat.Message{
+	Card: &chat.Card{
+		Title:    chat.Line{chat.Link("https://github.com/acme/api/pull/7", "PR 7"), chat.Text(" is fully approved!")},
+		Subtitle: chat.Line{chat.Text("acme/api")},
+		Body:     chat.Line{chat.Strong("Use <b> & co")},
+		Icon:     chat.IconApproved,
+	},
+	Lines: []chat.Line{{chat.Text("Approved by "), chat.Link("https://github.com/alice", "@alice")}},
+}
+
+func TestBlocks(t *testing.T) {
+	if b := blocks(testMessage); b != nil {
+		t.Errorf("a message without a card has blocks: %v", b)
+	}
+	got, err := json.Marshal(blocks(cardMessage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"container",` +
+		`"rich_text_title":{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
+		`{"type":"link","url":"https://github.com/acme/api/pull/7","text":"PR 7"},` +
+		`{"type":"text","text":" is fully approved!"}]}]},` +
+		`"subtitle":{"type":"plain_text","text":"acme/api","emoji":true},` +
+		`"icon":{"type":"image","image_url":"https://pullcue.dev/assets/approved-pull-request.png","alt_text":"Approved"},` +
+		`"child_blocks":[` +
+		`{"type":"section","text":{"type":"mrkdwn","text":"*Use \u0026lt;b\u0026gt; \u0026amp; co*"}},` +
+		`{"type":"divider"},` +
+		`{"type":"context","elements":[{"type":"mrkdwn","text":"Approved by \u003chttps://github.com/alice|@alice\u003e"}]}]}]`
+	if string(got) != want {
+		t.Errorf("blocks\n%s\nwant\n%s", got, want)
+	}
+
+	// A card with a title alone still has the child block a container
+	// needs, and no subtitle, icon or divider.
+	only := chat.Message{Card: &chat.Card{Title: chat.Line{chat.Strong("t"), chat.MentionUser(chat.User{ID: "U1"})}}}
+	b := mustMarshal(t, blocks(only))
+	want = `[{"type":"container","rich_text_title":{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
+		`{"type":"text","text":"t","style":{"bold":true}},{"type":"user","user_id":"U1"}]}]},` +
+		`"child_blocks":[{"type":"section","text":{"type":"mrkdwn","text":" "}}]}]`
+	if b != want {
+		t.Errorf("a card with a title alone:\n%s\nwant\n%s", b, want)
+	}
+
+	// A title too long is plain text, cut short.
+	long := chat.Message{Card: &chat.Card{Title: chat.Line{chat.Link("https://example.com/", "PR 1"), chat.Text(strings.Repeat(" x", 100))}}}
+	b = mustMarshal(t, blocks(long))
+	if strings.Contains(b, "rich_text_title") || !strings.Contains(b, `"title":{"type":"plain_text","text":"PR 1 x x`) || !strings.Contains(b, `…"`) {
+		t.Errorf("a long title: %s", b)
+	}
+
+	// Lines and no body: no divider.
+	noBody := chat.Message{Card: &chat.Card{Title: chat.Line{chat.Text("t")}}, Lines: []chat.Line{{chat.Text("x")}}}
+	if b := mustMarshal(t, blocks(noBody)); strings.Contains(b, "divider") || !strings.Contains(b, `"context"`) {
+		t.Errorf("a card with lines and no body: %s", b)
+	}
+}
+
+func mustMarshal(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestFit(t *testing.T) {
+	short := chat.Line{chat.Link("https://example.com/1", "PR 1"), chat.Text(" ok")}
+	if got := fit(short, 150); got != "<https://example.com/1|PR 1> ok" {
+		t.Errorf("short line = %q", got)
+	}
+	// Too long with its link: the link goes first.
+	long := chat.Line{chat.Link("https://example.com/"+strings.Repeat("p", 150), "PR 1"), chat.Text(" ok")}
+	if got := fit(long, 150); got != "PR 1 ok" {
+		t.Errorf("long link = %q", got)
+	}
+	// Too long as text: cut, never through an escape.
+	for _, s := range []string{strings.Repeat("x", 300), strings.Repeat("&", 300), strings.Repeat("a", 146) + "&&&&"} {
+		got := fit(chat.Line{chat.Strong(s)}, 150)
+		if n := utf8.RuneCountInString(got); n > 150 || !strings.HasSuffix(got, "…") {
+			t.Errorf("%d characters, ending %q", n, got[max(0, len(got)-12):])
+		}
+		if i := strings.LastIndex(got, "&"); i >= 0 && !strings.Contains(got[i:], ";") {
+			t.Errorf("an escape was cut: %q", got[i:])
+		}
+	}
+}
+
+func TestPlainFit(t *testing.T) {
+	if got := plainFit(chat.Line{chat.Link("https://example.com/", "PR 1"), chat.Text(" & <b>")}, 150); got != "PR 1 & <b>" {
+		t.Errorf("short line = %q", got)
+	}
+	got := plainFit(chat.Line{chat.Text(strings.Repeat("é", 200))}, 150)
+	if n := utf8.RuneCountInString(got); n != 150 || !strings.HasSuffix(got, "…") {
+		t.Errorf("long line: %d characters, ending %q", n, got[len(got)-6:])
+	}
+}
+
+func TestContextItems(t *testing.T) {
+	line := func(n int) chat.Line { return chat.Line{chat.Text(strings.Repeat("x", n))} }
+	lengths := func(lines []chat.Line) []int {
+		var out []int
+		for _, e := range contextItems(lines) {
+			out = append(out, utf8.RuneCountInString(e.(*slack.TextBlockObject).Text))
+		}
+		return out
+	}
+	// Lines are joined while they fit, and one too long is cut.
+	if got, want := lengths([]chat.Line{line(1000), line(1000), line(1000), line(5000)}), []int{2001, 1000, 3000}; !slices.Equal(got, want) {
+		t.Errorf("packed into texts of %v characters, want %v", got, want)
+	}
+	var many []chat.Line
+	for range 30 {
+		many = append(many, line(2000))
+	}
+	if n := len(lengths(many)); n != maxContextItems {
+		t.Errorf("%d texts, want %d", n, maxContextItems)
 	}
 }

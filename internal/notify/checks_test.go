@@ -65,9 +65,10 @@ func allChecks(s *records.Subscriptions) { s.RequiredChecksOnly = false }
 
 const (
 	prLineText  = "acme/api #5  Add rate limiting"
-	requiredDM  = "Required checks failed\n" + prLineText + "\n- required: failed"
-	optionalDM  = "Checks failed\n" + prLineText + "\n- optional: failed"
-	bothDM      = "Required checks failed\n" + prLineText + "\n- required: failed\n- optional: failed"
+	prCardText  = "\nacme/api\nAdd rate limiting" // a DM's card below its title
+	requiredDM  = "❌ Required checks failed on PR 5" + prCardText + "\n• required: failed"
+	optionalDM  = "❌ Checks failed on PR 5" + prCardText + "\n• optional: failed"
+	bothDM      = "❌ Required checks failed on PR 5" + prCardText + "\n• required: failed\n• optional: failed"
 	requiredKey = "sent/7/100/5/dm/checks/aaa"
 )
 
@@ -83,7 +84,7 @@ func TestFailedRequiredCheckSendsOneDM(t *testing.T) {
 	if got := calls[0].Message.PlainText(); got != requiredDM {
 		t.Errorf("DM =\n%s\nwant\n%s", got, requiredDM)
 	}
-	if got := calls[0].Message.Lines[2][1]; got.URL != requiredFailed.URL {
+	if got := calls[0].Message.Lines[0][1]; got.URL != requiredFailed.URL {
 		t.Errorf("the check links to %q, want its page", got.URL)
 	}
 	s, found, err := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
@@ -289,7 +290,7 @@ func TestFailedStatusWithAllChecks(t *testing.T) {
 	e.check(t, withChecks(buildPassed, statusError), Status(githubapp.StatusEvent{
 		InstallationID: 7, Repository: repoRef, SHA: "aaa", Context: "test/status", State: "error",
 	}))
-	want := "Checks failed\n" + prLineText + "\n- test/status: error"
+	want := "❌ Checks failed on PR 5" + prCardText + "\n• test/status: error"
 	if got := e.dms(); !slices.Equal(got, []string{want}) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}
@@ -309,7 +310,7 @@ func TestTwoPullRequestsWithTheSameHead(t *testing.T) {
 	e.gh.others[6] = other
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 
-	want := []string{requiredDM, "Required checks failed\nacme/api #6  Same branch, other base\n- required: failed"}
+	want := []string{requiredDM, "❌ Required checks failed on PR 6\nacme/api\nSame branch, other base\n• required: failed"}
 	if got := e.dms(); !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}

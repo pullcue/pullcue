@@ -151,14 +151,18 @@ func parseRef(ref chat.MessageRef) (channel, ts string, err error) {
 	return channel, ts, nil
 }
 
-// messageOptions are the options for sending msg: its markup, and no
-// unfurling of links.
+// messageOptions are the options for sending msg: its markup, its blocks if
+// it has a card, and no unfurling of links.
 func messageOptions(msg chat.Message) []slack.MsgOption {
-	return []slack.MsgOption{
+	opts := []slack.MsgOption{
 		slack.MsgOptionText(render(msg), false),
 		slack.MsgOptionDisableLinkUnfurl(),
 		slack.MsgOptionDisableMediaUnfurl(),
 	}
+	if b := blocks(msg); len(b) > 0 {
+		opts = append(opts, slack.MsgOptionBlocks(b...))
+	}
+	return opts
 }
 
 // post calls chat.postMessage and returns the reference to the new message,
@@ -196,13 +200,15 @@ func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message
 	return c.post(ctx, channel, opts...)
 }
 
-// Edit replaces a message's text.
+// Edit replaces a message's text, and its blocks: an edit with no card
+// removes any the message had.
 func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message) error {
 	channel, ts, err := parseRef(ref)
 	if err != nil {
 		return err
 	}
-	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts, slack.MsgOptionText(render(msg), false))
+	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts,
+		slack.MsgOptionText(render(msg), false), slack.MsgOptionBlocks(blocks(msg)...))
 	return wrap("chat.update", err)
 }
 

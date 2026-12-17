@@ -58,7 +58,52 @@ type Directory interface {
 // Message is a message with no platform's markup in it: lines made of spans.
 // The platform renders it.
 type Message struct {
+	// Card, if there is one, is what the message is about, shown first. A
+	// platform with cards shows it as one, and Lines below it as details. One
+	// without shows its lines first, as more lines.
+	Card  *Card
 	Lines []Line
+}
+
+// Card presents one item, such as a pull request: a title, a subtitle and a
+// body, each one line and each optional, and an icon. A platform may cut long
+// ones short, and show the title and subtitle without links or bold.
+type Card struct {
+	Title    Line
+	Subtitle Line
+	Body     Line
+	// Icon, if not empty, is shown beside the title, where the platform has
+	// a picture for it.
+	Icon Icon
+}
+
+// Icon names a picture a card can show.
+type Icon string
+
+// The icons.
+const (
+	// IconApproved is a pull request that is fully approved.
+	IconApproved Icon = "approved"
+)
+
+// lines gives the card's lines that are not empty, in order.
+func (c *Card) lines() []Line {
+	if c == nil {
+		return nil
+	}
+	var out []Line
+	for _, l := range []Line{c.Title, c.Subtitle, c.Body} {
+		if len(l) > 0 {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// AllLines gives the message as lines alone: the card's, then the rest. It
+// is how a platform with no cards shows the message.
+func (m Message) AllLines() []Line {
+	return append(m.Card.lines(), m.Lines...)
 }
 
 // Line is one line of a message.
@@ -85,6 +130,8 @@ type Span struct {
 	Kind SpanKind
 	// Text is the text, or a link's text.
 	Text string
+	// Strong text is shown in bold, where the platform can.
+	Strong bool
 	// URL is a link's target.
 	URL string
 	// User is the user a mention names.
@@ -95,6 +142,9 @@ type Span struct {
 
 // Text is a span of plain text.
 func Text(s string) Span { return Span{Kind: SpanText, Text: s} }
+
+// Strong is a span of plain text shown in bold.
+func Strong(s string) Span { return Span{Kind: SpanText, Text: s, Strong: true} }
 
 // Link is a link to url showing text. Empty text shows the URL.
 func Link(url, text string) Span { return Span{Kind: SpanLink, URL: url, Text: text} }
@@ -108,12 +158,12 @@ func MentionChannel(c Channel) Span { return Span{Kind: SpanChannel, Channel: c}
 // NewMessage returns a message with the given lines.
 func NewMessage(lines ...Line) Message { return Message{Lines: lines} }
 
-// PlainText gives the message's text with no markup, one line per line. A
-// link gives its text, or its URL if it has none. A mention gives @ or #
-// and the ID, since the message holds no name for it.
+// PlainText gives the message's text with no markup, one line per line, the
+// card's first. A link gives its text, or its URL if it has none. A mention
+// gives @ or # and the ID, since the message holds no name for it.
 func (m Message) PlainText() string {
 	var b strings.Builder
-	for i, line := range m.Lines {
+	for i, line := range m.AllLines() {
 		if i > 0 {
 			b.WriteByte('\n')
 		}

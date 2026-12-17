@@ -117,28 +117,31 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 ### What a DM contains
 
-Each DM names the repository, PR number and title, links to the PR, and says what happened. For example:
+Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for an approved PR. Inside it is the PR's title in bold, and below a line the details, in smaller text. For example:
 
 ```
-Your PR is fully approved
-acme/api #1423  Add rate limiting to /search
-Approved by alice, bob
-```
-
-```
-Required checks failed
-acme/api #1423  Add rate limiting to /search
-- build: failed
-- test / integration: timed out
+PR 1423 is fully approved!
+acme/api
+Add rate limiting to /search
+Approved by @alice, @bob
 ```
 
 ```
-A workflow failed after your PR merged
-acme/api #1423  Add rate limiting to /search
+❌ Required checks failed on PR 1423
+acme/api
+Add rate limiting to /search
+• build: failed
+• test / integration: timed out
+```
+
+```
+⚠️ A workflow failed after PR 1423 merged
+acme/api
+Add rate limiting to /search
 deploy-staging failed on main at a1b2c3d
 ```
 
-Failed checks and workflow runs link to their GitHub pages. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
+Approvers link to their GitHub profiles, and failed checks and workflow runs to their GitHub pages. A title too long for the box is cut short. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
 
 ## Channel notifications
 

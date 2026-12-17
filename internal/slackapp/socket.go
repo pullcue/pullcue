@@ -223,7 +223,7 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 	case Command:
 		msg := s.handler.Command(ctx, ev)
 		var payload any
-		if len(msg.Lines) > 0 {
+		if len(msg.AllLines()) > 0 {
 			payload = commandAck{ResponseType: "ephemeral", Text: render(msg)}
 			reply = "ephemeral"
 		}

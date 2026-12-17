@@ -99,7 +99,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `chat.User` | A tenant and a user ID | Names a person on the chat platform. Both values are the platform's own, and the rest of Pull Cue only stores and compares them |
 | `chat.Channel` | An ID | Names a channel, in the same way |
 | `chat.MessageRef` | Whatever the platform needs to find a message again | Returned when a message is sent. Pull Cue stores it and hands it back to reply to, edit or react to that message |
-| `chat.Message` | Lines made of text, links, and mentions of users and channels | A message with no platform's markup in it. The platform renders it |
+| `chat.Message` | Lines made of text, bold text, links, and mentions of users and channels, and optionally a card: a title, subtitle, body and icon that present one item | A message with no platform's markup in it. The platform renders it, a card as a card where it has them and as lines where it does not |
 | `chat.Sender` | Nothing. It is an interface | Sends a DM, posts in a channel, replies to a message, edits a message and adds a reaction. An error says whether trying again could help |
 | `chat.Directory` | Nothing. It is an interface | Gives a user's display name. Says whether the bot can post in a channel, that is whether it is a member, or that it cannot tell |
 

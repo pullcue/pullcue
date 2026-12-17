@@ -188,7 +188,7 @@ func approvedPR() githubapp.PullRequest {
 	return pr
 }
 
-const approvedDM = "Your PR is fully approved\nacme/api #5  Add rate limiting\nApproved by alice, github-actions"
+const approvedDM = "PR 5 is fully approved!" + prCardText + "\nApproved by @alice, @github-actions"
 
 func TestApprovedSendsOneDM(t *testing.T) {
 	e := newEnv(t)
@@ -303,7 +303,7 @@ func TestAnApprovalStillBeingSent(t *testing.T) {
 		e.deliver(t, open())
 		s := claimPending(t, e, clock.Add(-time.Second))
 		e.onWait = func() {
-			ref, err := e.chat.DM(ctx, author, ReviewsCompleteMessage(records.PullRequest{}))
+			ref, err := e.chat.DM(ctx, author, ReviewsCompleteMessage(records.PullRequest{}, ""))
 			if err != nil {
 				t.Error(err)
 			}

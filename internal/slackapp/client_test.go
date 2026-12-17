@@ -149,7 +149,28 @@ func TestDMThenEdit(t *testing.T) {
 	if err := c.Edit(ctx, ref, edited); err != nil {
 		t.Fatal(err)
 	}
-	f.expect("chat.update", map[string]string{"channel": "D0DM", "ts": "1700000000.000100", "text": "edited"})
+	// An edit with no card clears any blocks the message had.
+	f.expect("chat.update", map[string]string{"channel": "D0DM", "ts": "1700000000.000100", "text": "edited", "blocks": "[]"})
+}
+
+// A message with a card goes as blocks, with its text for notifications,
+// when sent and when edited.
+func TestDMWithACard(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answerJSON("chat.postMessage", `{"ok":true,"channel":"D0DM","ts":"1700000000.000100"}`)
+	c := f.client()
+	ctx := context.Background()
+	blocksJSON := mustMarshal(t, blocks(cardMessage))
+
+	ref, err := c.DM(ctx, chat.User{Tenant: "T1", ID: "U0DEV"}, cardMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.postMessage", map[string]string{"channel": "U0DEV", "text": render(cardMessage), "blocks": blocksJSON})
+	if err := c.Edit(ctx, ref, cardMessage); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.update", map[string]string{"channel": "D0DM", "text": render(cardMessage), "blocks": blocksJSON})
 }
 
 func TestPostReplyReact(t *testing.T) {

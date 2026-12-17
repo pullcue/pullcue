@@ -90,8 +90,9 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 			Merged:   cfg.Reactions.Merged,
 			Closed:   cfg.Reactions.Closed,
 		},
-		Now: time.Now,
-		Log: log,
+		GitHubWeb: cfg.GitHub.WebURL,
+		Now:       time.Now,
+		Log:       log,
 	})
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,

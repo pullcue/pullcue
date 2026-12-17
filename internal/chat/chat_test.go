@@ -25,6 +25,17 @@ func TestPlainText(t *testing.T) {
 			),
 			"Required checks failed\nacme/api #1423  Add <rate> & limiting\nby @U1 in #C1\nhttps://example.com/x",
 		},
+		{
+			"a card, then lines",
+			Message{
+				Card: &Card{
+					Title: Line{Link("https://github.com/acme/api/pull/1423", "PR 1423"), Text(" is fully approved")},
+					Body:  Line{Strong("Add rate limiting")},
+				},
+				Lines: []Line{{Text("Approved by alice")}},
+			},
+			"PR 1423 is fully approved\nAdd rate limiting\nApproved by alice",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

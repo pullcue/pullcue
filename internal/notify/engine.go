@@ -36,6 +36,7 @@ type Engine struct {
 	github    GitHub
 	sender    chat.Sender
 	reactions Reactions
+	githubWeb string
 	now       func() time.Time
 	wait      func(context.Context, time.Duration) error
 	log       *slog.Logger
@@ -48,6 +49,9 @@ type Deps struct {
 	Sender  chat.Sender
 	// Reactions are what the reaction mode adds to a channel post.
 	Reactions Reactions
+	// GitHubWeb is the GitHub site users visit, with no trailing slash, which
+	// a DM links people's names to. Empty, names are not links.
+	GitHubWeb string
 	Now       func() time.Time
 	// Wait pauses for a duration, or until ctx is done. Nil means a real
 	// timer; tests pass their own.
@@ -61,7 +65,8 @@ func NewEngine(d Deps) *Engine {
 	if wait == nil {
 		wait = sleep
 	}
-	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, reactions: d.Reactions, now: d.Now, wait: wait, log: d.Log}
+	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, reactions: d.Reactions, githubWeb: d.GitHubWeb,
+		now: d.Now, wait: wait, log: d.Log}
 }
 
 // sleep waits for d, or until ctx is done.
@@ -201,7 +206,7 @@ func (e *Engine) personal(ctx context.Context, pr records.PullRequest, changes C
 		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
 		return nil, nil
 	}
-	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr)}}, nil
+	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)}}, nil
 }
 
 // keepFor sets the expiry of a closed or merged pull request's records, and

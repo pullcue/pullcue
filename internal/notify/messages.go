@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -29,40 +30,64 @@ func prLine(pr records.PullRequest) chat.Line {
 	}
 }
 
+// prCard presents a pull request in a DM: the title says what happened to
+// it, with "PR <number>" linked to it, the subtitle names its repository, and
+// the body is its title in bold.
+func prCard(pr records.PullRequest, before, after string, icon chat.Icon) *chat.Card {
+	return &chat.Card{
+		Title:    chat.Line{chat.Text(before), chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number)), chat.Text(after)},
+		Subtitle: chat.Line{chat.Text(pr.Repository)},
+		Body:     chat.Line{chat.Strong(pr.Title)},
+		Icon:     icon,
+	}
+}
+
 // ReviewsCompleteMessage is the DM telling an author that their pull request
-// has every review it needs.
-func ReviewsCompleteMessage(pr records.PullRequest) chat.Message {
-	m := chat.NewMessage(chat.Line{chat.Text("Your PR is fully approved")}, prLine(pr))
+// has every review it needs. The approvers link to their GitHub profiles on
+// githubWeb, unless it is empty.
+func ReviewsCompleteMessage(pr records.PullRequest, githubWeb string) chat.Message {
+	m := chat.Message{Card: prCard(pr, "", " is fully approved!", chat.IconApproved)}
 	if len(pr.Approvers) > 0 {
-		m.Lines = append(m.Lines, chat.Line{chat.Text("Approved by " + strings.Join(pr.Approvers, ", "))})
+		line := chat.Line{chat.Text("Approved by ")}
+		for i, login := range pr.Approvers {
+			if i > 0 {
+				line = append(line, chat.Text(", "))
+			}
+			if githubWeb == "" {
+				line = append(line, chat.Text("@"+login))
+			} else {
+				line = append(line, chat.Link(githubWeb+"/"+url.PathEscape(login), "@"+login))
+			}
+		}
+		m.Lines = append(m.Lines, line)
 	}
 	return m
 }
 
 // ChecksFailedMessage is the DM telling an author that checks failed on
-// their pull request's head commit. The heading says required when any of
-// the checks is required. Each check links to its page.
+// their pull request's head commit. The title says required when any of the
+// checks is required. Each check links to its page.
 func ChecksFailedMessage(pr records.PullRequest, failed []githubapp.Check) chat.Message {
-	heading := "Checks failed"
+	heading := "❌ Checks failed on "
 	for _, c := range failed {
 		if c.Required {
-			heading = "Required checks failed"
+			heading = "❌ Required checks failed on "
 			break
 		}
 	}
-	m := chat.NewMessage(chat.Line{chat.Text(heading)}, prLine(pr))
+	m := chat.Message{Card: prCard(pr, heading, "", "")}
 	length := 0
 	for i, c := range failed {
-		length += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(c.URL) + len("- : timed out")
+		length += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(c.URL) + len("• : timed out")
 		if i == maxListedChecks || length > maxListedLength {
-			m.Lines = append(m.Lines, chat.Line{chat.Text("- and " + strconv.Itoa(len(failed)-i) + " more")})
+			m.Lines = append(m.Lines, chat.Line{chat.Text("• and " + strconv.Itoa(len(failed)-i) + " more")})
 			break
 		}
 		name := chat.Text(c.Name)
 		if c.URL != "" {
 			name = chat.Link(c.URL, c.Name)
 		}
-		m.Lines = append(m.Lines, chat.Line{chat.Text("- "), name, chat.Text(": " + resultWords(c.Result))})
+		m.Lines = append(m.Lines, chat.Line{chat.Text("• "), name, chat.Text(": " + resultWords(c.Result))})
 	}
 	return m
 }
@@ -88,11 +113,10 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 	if run.URL != "" {
 		name = chat.Link(run.URL, run.Name)
 	}
-	return chat.NewMessage(
-		chat.Line{chat.Text("A workflow failed after your PR merged")},
-		prLine(pr),
-		chat.Line{name, chat.Text(" failed on " + run.HeadBranch + " at " + shortSHA(run.HeadSHA))},
-	)
+	return chat.Message{
+		Card:  prCard(pr, "⚠️ A workflow failed after ", " merged", ""),
+		Lines: []chat.Line{{name, chat.Text(" failed on " + run.HeadBranch + " at " + shortSHA(run.HeadSHA))}},
+	}
 }
 
 // PostMessage is a pull request's original message in a rule's channel. It
