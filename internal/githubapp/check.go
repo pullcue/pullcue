@@ -46,13 +46,10 @@ func (c AppCheck) Refused() bool { return IsUnauthorized(c.Err) }
 // registration if GitHub does not accept the app's credentials. A failure
 // to list or count is kept in the value, and the rest is still checked.
 func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
-	var c AppCheck
-	c.Registration, c.Err = a.Registration(ctx)
+	c := a.CheckRegistration(ctx, spec)
 	if c.Err != nil {
-		c.Registration = Registration{}
 		return c
 	}
-	c.Differences = spec.Diff(c.Registration)
 	insts, err := a.Installations(ctx)
 	if err != nil {
 		c.InstallationsErr = err
@@ -66,6 +63,20 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 		}
 		c.Installations = append(c.Installations, ic)
 	}
+	return c
+}
+
+// CheckRegistration is the first part of Check: it reads the app's
+// registration and compares it with spec, with one call. It leaves the
+// installations out.
+func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
+	var c AppCheck
+	c.Registration, c.Err = a.Registration(ctx)
+	if c.Err != nil {
+		c.Registration = Registration{}
+		return c
+	}
+	c.Differences = spec.Diff(c.Registration)
 	return c
 }
 

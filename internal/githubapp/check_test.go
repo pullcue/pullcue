@@ -158,3 +158,18 @@ func TestCheckInstallationsFail(t *testing.T) {
 		t.Errorf("check %+v", c)
 	}
 }
+
+func TestCheckRegistration(t *testing.T) {
+	reg := strings.Replace(checkRegistration, `"members":"read"`, `"administration":"read"`, 1)
+	f := newFake(t)
+	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, reg)
+	})
+	f.handle("GET /app/installations", func(http.ResponseWriter, *http.Request) {
+		t.Error("the installations were listed")
+	})
+	c := f.app().CheckRegistration(context.Background(), CurrentSpec())
+	if !c.Accepted() || c.Registration.Slug != "pullcue-acme" || len(c.Differences) != 1 || c.Installations != nil || c.InstallationsErr != nil {
+		t.Errorf("check %+v", c)
+	}
+}

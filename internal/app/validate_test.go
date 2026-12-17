@@ -46,10 +46,8 @@ func TestValidateGitHub(t *testing.T) {
 				if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 					t.Errorf("%s %s: not called as the app", r.Method, r.URL.Path)
 				}
-				if r.URL.Path == "/app/installations" && tt.status == 200 {
-					_, _ = io.WriteString(w, `[]`)
-					return
-				}
+				// The installations are listed only when the setup page
+				// may show them.
 				if r.URL.Path != "/app" {
 					t.Errorf("%s %s", r.Method, r.URL.Path)
 				}
@@ -173,5 +171,34 @@ func TestValidateSlack(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// With the setup token set, the check also lists the installations and
+// counts their repositories, for the setup page.
+func TestCheckGitHubInstallations(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = io.WriteString(w, fullRegistration)
+		case "/app/installations":
+			listed++
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	gh := githubapp.NewApp(1, key, srv.URL, srv.URL+"/graphql", time.Now)
+	if c := checkGitHub(context.Background(), gh, false); !c.Accepted() || c.Installations != nil || listed != 0 {
+		t.Errorf("without installations: %+v, listed %d times", c, listed)
+	}
+	if c := checkGitHub(context.Background(), gh, true); !c.Accepted() || c.Installations == nil || listed != 1 {
+		t.Errorf("with installations: %+v, listed %d times", c, listed)
 	}
 }

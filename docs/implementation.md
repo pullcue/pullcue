@@ -81,8 +81,8 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 | Call | When | Permission |
 |---|---|---|
 | The app's own registration | At startup, for validation | None beyond being the app |
-| The app's installations | At startup, for validation, for the membership checks and for the status page | None beyond being the app |
-| The number of repositories an installation covers, from one short page of its list | At startup, for validation, and for the status page | None beyond being the installation |
+| The app's installations | At startup while the setup token is set, for the setup page, for the membership checks and for the status page | None beyond being the app |
+| The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |

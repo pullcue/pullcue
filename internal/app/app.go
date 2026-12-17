@@ -158,13 +158,19 @@ const validateTimeout = 30 * time.Second
 // from what this release expects. It fails only if GitHub refuses the app's
 // credentials. Any other failure is logged, and PullCue starts anyway.
 func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) error {
-	return reportGitHub(log, checkGitHub(ctx, gh))
+	return reportGitHub(log, checkGitHub(ctx, gh, false))
 }
 
-// checkGitHub checks the GitHub App's credentials and registration.
-func checkGitHub(ctx context.Context, gh *githubapp.App) githubapp.AppCheck {
+// checkGitHub checks the GitHub App's credentials and registration and,
+// with installations, lists the installations and counts their
+// repositories. That is a token and a call for each installation, so it is
+// done only when the setup page may show them.
+func checkGitHub(ctx context.Context, gh *githubapp.App, installations bool) githubapp.AppCheck {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
+	if !installations {
+		return gh.CheckRegistration(ctx, githubapp.CurrentSpec())
+	}
 	return gh.Check(ctx, githubapp.CurrentSpec())
 }
 
@@ -430,7 +436,7 @@ func start(ctx context.Context, log *slog.Logger, cfg config.Config, gh *githuba
 	appToken := cfg.Slack.AppToken.Reveal()
 	var c checks
 	if ghHalf.Complete() {
-		r := checkGitHub(ctx, gh)
+		r := checkGitHub(ctx, gh, cfg.SetupToken.IsSet())
 		c.github = &r
 	}
 	if slackHalf.Complete() {
