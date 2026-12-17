@@ -54,19 +54,16 @@ func TestLiveHomeFifty(t *testing.T) {
 }
 
 // TestLiveSubscriptionViews publishes the blocks of the subscription form,
-// new, edited with a notice, and from an offer, and of the view that
-// confirms an unsubscribe, each once as the tab.
+// new and edited with a notice, and of the view that confirms an
+// unsubscribe, each once as the tab.
 func TestLiveSubscriptionViews(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	offer := subscriptions.EditOf(apiRepo, subscriptions.Defaults())
-	offer.Offer = "D0123456789/1700000000.000100"
 	for name, v := range map[string]slack.ModalViewRequest{
 		"new": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
 		"edit": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api",
 			Subscribed: true, Notice: "You are subscribed to acme/api already. These are its settings."}),
-		"offer":       SubscriptionFormView(SubscriptionForm{Edit: offer, Name: "acme/api"}),
 		"unsubscribe": UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: "acme/api"}),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -24,7 +24,6 @@ func TestOfferMessage(t *testing.T) {
 	}
 	wantButtons := []chat.Button{
 		{ID: ButtonSubscribe, Label: "Subscribe", Value: "100", Primary: true},
-		{ID: ButtonCustomize, Label: "Customize…", Value: "100"},
 		{ID: ButtonDecline, Label: "Not this repository", Value: "100"},
 	}
 	if len(m.Buttons) != len(wantButtons) {

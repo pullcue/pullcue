@@ -231,20 +231,20 @@ What a user does there, with the subscription form and the offer's buttons, is i
 
 The subscription form:
 
-- **It is a modal** opened with `views.open`, with the trigger of the press that asked for it: Edit, "Subscribe to a repository", or an offer's Customize… button. It holds a text input for the repository when it is new, which becomes plain text once the subscription exists, a checkbox for each event, the choice of checks, a text input for each label field, and a multi-line input for each ignore list.
-- **Its private metadata** holds the repository ID when it edits a subscription, and the offer's message reference when it was opened from an offer. Nothing is held in memory.
-- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule, and the checks are given 2.5 seconds of them. For a repository that is typed, Pull Cue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that is fixed, from Edit or an offer, is checked the same way by its ID. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message, "Pull Cue can't find <owner/repo>, or your GitHub account can't read it." Text that is not `owner/name`, not being linked, the limit and running out of time are refusals too. A refusal is shown beside the repository, or, when the repository is fixed and has no input, beside the first field, the events. Saving writes the repository's current name, so a renamed repository shows its new name.
+- **It is a modal** opened with `views.open`, with the trigger of the press that asked for it: Edit or "Subscribe to a repository". It holds a text input for the repository when it is new, which becomes plain text once the subscription exists, a checkbox for each event, the choice of checks, a text input for each label field, and a multi-line input for each ignore list.
+- **Its private metadata** holds the repository ID when it edits a subscription. Nothing is held in memory.
+- **Saving happens in the answer to the submission**, within Slack's 3 seconds, as for a rule, and the checks are given 2.5 seconds of them. For a repository that is typed, Pull Cue finds the installation that covers it, reads its ID and current name, and runs the [repository permission check](#api-calls) for the user's linked accounts until one can read it. These are the calls a rule makes for each repository. A repository that is fixed, from Edit, is checked the same way by its ID. A repository that does not exist, that no installation covers or that no linked account can read is refused with one message, "Pull Cue can't find <owner/repo>, or your GitHub account can't read it." Text that is not `owner/name`, not being linked, the limit and running out of time are refusals too. A refusal is shown beside the repository, or, when the repository is fixed and has no input, beside the first field, the events. Saving writes the repository's current name, so a renamed repository shows its new name.
 - **A repository already subscribed** is not refused. The form is replaced by that subscription's form, with its settings and a line at the top that says so, and nothing is saved.
 - **Labels** are read as in the rule form, separated by commas. Ignored names are one per line. Both are trimmed, with blanks left out and repeats, compared without regard to case, kept once.
 - **The limit of 50.** Subscribing counts the user's other records in the `subscribed` state, from the same List the tab uses, and refuses when there are 50. Changing a subscription the user has is not subscribing, so it is never refused for the limit. There is no lock, so two subscriptions saved at the same moment can make 51. That is harmless.
-- **After a save.** Saved from the App Home tab, the tab is published again and then the form closes; if publishing fails, the failure is logged and the form closes all the same. Saved from an offer, the offer is edited with `chat.update` to say what happened, with no buttons, and the form closes; a failed edit is logged, since the subscription is saved. Cancel changes nothing.
+- **After a save**, the App Home tab is published again and then the form closes; if publishing fails, the failure is logged and the form closes all the same. Cancel changes nothing.
 
 The offer's buttons:
 
 - **Subscribe** checks the repository as the form does, by its ID, and sets the record to `subscribed`, unless the user is at the limit. A record that was not subscribed already gets the default settings, and one that was keeps its own. **Not this repository** sets it to `declined`, checking nothing. Either way Pull Cue then edits the offer with `chat.update` to show the result, without buttons: "Subscribed to <owner/repo>. Change this on the App Home tab." or "Not subscribed to <owner/repo>. Pull Cue won't offer it again. You can subscribe on the App Home tab." The App Home tab is not published again.
 - **A refused Subscribe**, at the limit or because the repository can no longer be read, edits the offer to show the refusal and the question again, and keeps the buttons, so that the user can press it again once they have dealt with it.
 - **A failure**, of GitHub, the store or Slack, is logged and changes nothing the user sees. The press can be made again.
-- **Customize…** opens the subscription form for the offer's repository, filled in with the default settings, using the press's trigger.
+- **A press of a button offers no longer have**, Customize… on an offer sent by an earlier release, is acknowledged and does nothing, like any action Pull Cue does not know.
 - **A press on an offer already answered**, on the App Home tab or with another button, is applied all the same. The last decision wins.
 
 ### Methods and events
@@ -259,7 +259,7 @@ The offer's buttons:
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
-| `views.open` | Also the subscription form, from the App Home tab or from an offer's Customize… button, and the view that confirms an unsubscribe. See [App Home tab](#app-home-tab) |
+| `views.open` | Also the subscription form, from the App Home tab, and the view that confirms an unsubscribe. See [App Home tab](#app-home-tab) |
 | `users.info` | A user's name for the linking confirmation page |
 
 | Event | Used for |
@@ -523,7 +523,7 @@ The offer is sent while handling a `pull_request` or `pull_request_review` webho
 5. It sends none of the personal notifications the webhook would otherwise have sent, because the author was not subscribed when it happened. Channel posts and follow-ups go as usual.
 
 - **Once.** The Create is the claim, so a repeated webhook, catch-up or another replica finds the record and sends nothing. An offer the user ignores stays `offered` and is not sent again. If Pull Cue is stopped between the Create and the DM, that one offer is lost, as [Sending once](#sending-once) describes, and the user can still subscribe from the App Home tab.
-- **The buttons.** Each of the offer's three buttons holds the repository ID. A press is handled as [App Home tab](#app-home-tab) describes.
+- **The buttons.** Each of the offer's two buttons holds the repository ID. A press is handled as [App Home tab](#app-home-tab) describes.
 
 ### Checks failed
 

@@ -51,8 +51,8 @@ func TestOfferSentOnceForANewPR(t *testing.T) {
 	if got := calls[0].Message.PlainText(); got != offerDM {
 		t.Errorf("offer =\n%s\nwant\n%s", got, offerDM)
 	}
-	if got := len(calls[0].Message.Buttons); got != 3 {
-		t.Errorf("%d buttons, want 3", got)
+	if got := len(calls[0].Message.Buttons); got != 2 {
+		t.Errorf("%d buttons, want 2", got)
 	}
 	s, found := e.sub(t)
 	if !found || s.State != records.SubscriptionOffered || s.Offer != calls[0].Ref ||

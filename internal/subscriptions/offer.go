@@ -11,13 +11,12 @@ import (
 // ID.
 const (
 	ButtonSubscribe = "offer_subscribe"
-	ButtonCustomize = "offer_customize"
 	ButtonDecline   = "offer_decline"
 )
 
 // OfferMessage is the DM that offers a user a subscription to the
 // repository of one of their pull requests: it names the repository and the
-// pull request, linked to it, and asks with three buttons, Subscribe first.
+// pull request, linked to it, and asks with two buttons, Subscribe first.
 func OfferMessage(pr records.PullRequest) chat.Message {
 	repo := pr.Repository
 	return chat.Message{
@@ -30,12 +29,11 @@ func OfferMessage(pr records.PullRequest) chat.Message {
 	}
 }
 
-// offerButtons are the offer's three buttons for a repository.
+// offerButtons are the offer's two buttons for a repository.
 func offerButtons(repo records.RepositoryID) []chat.Button {
 	value := repo.String()
 	return []chat.Button{
 		{ID: ButtonSubscribe, Label: "Subscribe", Value: value, Primary: true},
-		{ID: ButtonCustomize, Label: "Customize…", Value: value},
 		{ID: ButtonDecline, Label: "Not this repository", Value: value},
 	}
 }
@@ -52,7 +50,7 @@ func OfferAnswered(sub records.Subscription) chat.Message {
 }
 
 // OfferRefused is what an offer says when pressing Subscribe was refused:
-// why, and the question again with the three buttons, so that the user can
+// why, and the question again with the two buttons, so that the user can
 // press Subscribe again once they have dealt with it.
 func OfferRefused(name string, repo records.RepositoryID, reason string) chat.Message {
 	return chat.Message{

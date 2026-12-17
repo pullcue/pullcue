@@ -235,7 +235,7 @@ func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 		u.ruleAction(ctx, a)
 	case actionSubscribe, actionSubMenu:
 		u.homeSubscriptionAction(ctx, a)
-	case subscriptions.ButtonSubscribe, subscriptions.ButtonCustomize, subscriptions.ButtonDecline:
+	case subscriptions.ButtonSubscribe, subscriptions.ButtonDecline:
 		u.offerAction(ctx, a)
 	case actionDisconnect:
 		logins, err := u.linker.Disconnect(ctx, a.User)

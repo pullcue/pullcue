@@ -40,9 +40,6 @@ func TestSubscriptionFormView(t *testing.T) {
 		Edit: subscriptions.EditOf(0, subscriptions.Defaults())}))
 	golden(t, "subscription.edit.json", SubscriptionFormView(SubscriptionForm{
 		Edit: subscriptions.EditOf(apiRepo, customSettings()), Name: "acme/api", Subscribed: true}))
-	e := subscriptions.EditOf(apiRepo, subscriptions.Defaults())
-	e.Offer = "D1/1700000000.000100"
-	golden(t, "subscription.offer.json", SubscriptionFormView(SubscriptionForm{Edit: e, Name: "acme/api"}))
 	golden(t, "unsubscribe.json", UnsubscribeView(records.Subscription{Repository: apiRepo, RepositoryName: "acme/<api>"}))
 }
 
@@ -55,7 +52,6 @@ func TestSubscriptionViewLimits(t *testing.T) {
 	}
 	name := strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100)
 	e := subscriptions.EditOf(apiRepo, long)
-	e.Offer = "D0123456789/1700000000.000100"
 	for _, v := range []slack.ModalViewRequest{
 		SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
 		SubscriptionFormView(SubscriptionForm{Edit: e, Name: name, Subscribed: true, Notice: "You are subscribed to " + name + " already."}),
@@ -135,7 +131,7 @@ func TestReadSubscriptionForm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := ReadSubscriptionForm(tt.values, tt.selected)
-			if e.Repository != tt.repo || e.RepositoryID != 0 || e.Offer != "" {
+			if e.Repository != tt.repo || e.RepositoryID != 0 {
 				t.Errorf("read %+v", e)
 			}
 			if got := e.Settings(); !reflect.DeepEqual(got, tt.want) {
@@ -430,42 +426,23 @@ func TestOfferDecline(t *testing.T) {
 	f.nonePublished(t)
 }
 
-func TestOfferCustomize(t *testing.T) {
+// An offer sent before it lost its Customize… button may still be in a DM.
+// A press of that button is acknowledged like any unknown action, and does
+// nothing.
+func TestOldCustomizeButtonDoesNothing(t *testing.T) {
 	f, ref := offerFixture(t)
-	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonCustomize))
-	calls := f.slack.expect(t, "views.open")
-	v := calls[0].view(t)
-	e := subscriptions.EditOf(apiRepo, subscriptions.Defaults())
-	e.Offer = ref
-	if got, want := mustJSON(t, v), mustJSON(t, SubscriptionFormView(SubscriptionForm{Edit: e, Name: "acme/api"})); got != want {
-		t.Errorf("opened %s, want %s", got, want)
-	}
-	// Opening the form changes nothing, so cancelling it leaves the offer
-	// as it was.
-	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
-		t.Errorf("stored %+v", got)
-	}
+	f.ui.Action(ctx, offerPress(alice, ref, "offer_customize"))
+	f.slack.expect(t)
+	f.nonePublished(t)
 	if edits := f.sender.CallsOf(chattest.OpEdit); len(edits) != 0 {
 		t.Errorf("edits %+v", edits)
 	}
-
-	m, err := readSubMetadata(v.PrivateMetadata)
-	if err != nil || m.Repository != apiRepo || m.Offer != ref {
-		t.Fatalf("metadata %+v, %v", m, err)
-	}
-	s := subscriptions.Defaults()
-	s.WorkflowFailed = false
-	s.IgnoreChecks = []string{"test (*)"}
-	if reply := f.ui.Submission(ctx, subscriptionSubmission(alice, m, "", s)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Errorf("reply %+v", reply)
-	}
-	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings, stored(s)) {
+	if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
 		t.Errorf("stored %+v", got)
 	}
-	if text, buttons := f.edited(t, ref); text != "Subscribed to acme/api. Change this on the App Home tab." || len(buttons) != 0 {
-		t.Errorf("offer edited to %q with %v", text, buttons)
+	if strings.Contains(f.log.String(), "level=ERROR") || strings.Contains(f.log.String(), "level=WARN") {
+		t.Errorf("log %s", f.log)
 	}
-	f.nonePublished(t)
 }
 
 // A press on an offer already answered on the App Home tab is applied: the
@@ -493,7 +470,7 @@ func TestOfferAnsweredFromHomeFirst(t *testing.T) {
 	}
 }
 
-// The limit refuses a 51st subscription from each of the three places.
+// The limit refuses a 51st subscription from the offer and from the form.
 func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 	full := func(t *testing.T) (fixture, chat.MessageRef) {
 		f, ref := offerFixture(t)
@@ -507,21 +484,11 @@ func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 		f, ref := full(t)
 		f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonSubscribe))
 		text, buttons := f.edited(t, ref)
-		if text != subscriptions.MsgLimit+"\nGet notifications about your PRs in acme/api?" || len(buttons) != 3 {
+		if text != subscriptions.MsgLimit+"\nGet notifications about your PRs in acme/api?" || len(buttons) != 2 {
 			t.Errorf("offer edited to %q with %v", text, buttons)
 		}
 		if got := f.sub(t, alice, apiRepo); got.State != records.SubscriptionOffered {
 			t.Errorf("stored %+v", got)
-		}
-	})
-	t.Run("Customize…", func(t *testing.T) {
-		f, ref := full(t)
-		reply := f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{Repository: apiRepo, Offer: ref}, "", subscriptions.Defaults()))
-		if !reflect.DeepEqual(reply.Errors, map[string]string{inputEvents: subscriptions.MsgLimit}) {
-			t.Errorf("reply %+v", reply)
-		}
-		if edits := f.sender.CallsOf(chattest.OpEdit); len(edits) != 0 {
-			t.Errorf("edits %+v", edits)
 		}
 	})
 	t.Run("Subscribe to a repository", func(t *testing.T) {
@@ -550,8 +517,7 @@ func TestOfferButtonsIgnoreBadValues(t *testing.T) {
 }
 
 func TestSubscriptionFlowsLogNoValues(t *testing.T) {
-	f, ref := offerFixture(t)
-	f.ui.Action(ctx, offerPress(alice, ref, subscriptions.ButtonCustomize))
+	f, _ := offerFixture(t)
 	f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/VALUEMARKER", records.SubscriptionSettings{
 		RequireLabels: []string{"LABELMARKER"}, IgnoreChecks: []string{"NAMEMARKER"}}))
 	f.ui.Submission(ctx, subscriptionSubmission(alice, subMetadata{}, "acme/web", records.SubscriptionSettings{
@@ -574,7 +540,7 @@ func stored(s records.SubscriptionSettings) records.SubscriptionSettings {
 }
 
 func TestSubMetadata(t *testing.T) {
-	for _, m := range []subMetadata{{}, {Repository: 100}, {Repository: 100, Offer: "D1/1.1"}} {
+	for _, m := range []subMetadata{{}, {Repository: 100}} {
 		got, err := readSubMetadata(m.encode())
 		if err != nil || got != m {
 			t.Errorf("round trip of %+v gave %+v, %v", m, got, err)
@@ -584,8 +550,8 @@ func TestSubMetadata(t *testing.T) {
 		t.Error("bad metadata read")
 	}
 	var raw map[string]any
-	if err := json.Unmarshal([]byte(subMetadata{Repository: 100, Offer: "D1/1.1"}.encode()), &raw); err != nil ||
-		raw["repository"] != float64(100) || raw["offer"] != "D1/1.1" {
+	if err := json.Unmarshal([]byte(subMetadata{Repository: 100}.encode()), &raw); err != nil ||
+		raw["repository"] != float64(100) || len(raw) != 1 {
 		t.Errorf("encoded %v", raw)
 	}
 }

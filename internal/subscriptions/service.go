@@ -88,9 +88,6 @@ type Edit struct {
 	// for one, and then Repository is ignored.
 	Repository   string
 	RepositoryID records.RepositoryID
-	// Offer is the offer the form was opened from, if it was. Saving edits
-	// it to show the result.
-	Offer chat.MessageRef
 
 	ReviewsComplete    bool
 	ChecksFailed       bool
@@ -244,8 +241,7 @@ func (s *Service) Subscribe(ctx context.Context, user chat.User, repo records.Re
 // one they are subscribed to. The repository is checked first, and so is
 // the limit, all within SaveLimit. A repository typed as new that the user
 // is subscribed to already is not changed: Save returns it with
-// ErrAlreadySubscribed. A refusal is a *Refusal. After a save from an offer,
-// the offer is edited to show the result.
+// ErrAlreadySubscribed. A refusal is a *Refusal.
 func (s *Service) Save(ctx context.Context, user chat.User, e Edit) (records.Subscription, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, SaveLimit)
 	defer cancel()
@@ -264,15 +260,7 @@ func (s *Service) Save(ctx context.Context, user chat.User, e Edit) (records.Sub
 		}
 	}
 	settings := e.Settings()
-	saved, err := s.subscribe(checkCtx, user, r, &settings, typed)
-	if err != nil || e.Offer == "" {
-		return saved, err
-	}
-	if err := s.sender.Edit(ctx, e.Offer, OfferAnswered(saved)); err != nil {
-		s.log.Warn("could not edit a subscription offer to show it was answered",
-			"chat_user", user.ID, "repository", saved.Repository, "err", err)
-	}
-	return saved, nil
+	return s.subscribe(checkCtx, user, r, &settings, typed)
 }
 
 // Decline sets a user's record for a repository to declined, whatever it

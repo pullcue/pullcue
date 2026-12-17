@@ -9,7 +9,6 @@ import (
 
 	"github.com/slack-go/slack"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/subscriptions"
@@ -47,8 +46,6 @@ type subMetadata struct {
 	// Repository is the repository the view is about, or 0 for a form whose
 	// repository is typed.
 	Repository records.RepositoryID `json:"repository,omitempty"`
-	// Offer is the offer the form was opened from, if it was.
-	Offer chat.MessageRef `json:"offer,omitempty"`
 }
 
 func (m subMetadata) encode() string {
@@ -74,8 +71,7 @@ func readSubMetadata(s string) (subMetadata, error) {
 type SubscriptionForm struct {
 	// Edit holds the values to show. With RepositoryID 0 the repository is
 	// typed, and Repository is what to start with. Otherwise it is fixed,
-	// and shown by Name. Offer is the offer the form was opened from, if it
-	// was.
+	// and shown by Name.
 	Edit subscriptions.Edit
 	Name string
 	// Subscribed is true when the form changes a subscription the user has,
@@ -159,7 +155,7 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 		Submit:          plain(submit),
 		Close:           plain("Cancel"),
 		CallbackID:      callbackSubscription,
-		PrivateMetadata: subMetadata{Repository: e.RepositoryID, Offer: e.Offer}.encode(),
+		PrivateMetadata: subMetadata{Repository: e.RepositoryID}.encode(),
 		Blocks:          slack.Blocks{BlockSet: blocks},
 	}
 }
@@ -264,10 +260,8 @@ func (u *UI) openSubscriptionForm(ctx context.Context, a slackapp.Action, f Subs
 	}
 }
 
-// offerAction handles a subscription offer's buttons. Subscribe and Not this
-// repository are answered by the service, which edits the offer. Customize…
-// opens the form for the offer's repository, filled with the default
-// settings.
+// offerAction handles a subscription offer's buttons, Subscribe and Not this
+// repository, which the service answers and which edit the offer.
 func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 	id, err := strconv.ParseInt(a.Value, 10, 64)
 	if err != nil || id <= 0 {
@@ -275,17 +269,6 @@ func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 		return
 	}
 	repo := records.RepositoryID(id)
-	if a.ActionID == subscriptions.ButtonCustomize {
-		sub, _, err := u.db.Subscription(ctx, a.User, repo)
-		if err != nil {
-			u.log.Error("could not read a subscription", "chat_user", a.User.ID, "repository", repo, "err", err)
-			return
-		}
-		e := subscriptions.EditOf(repo, subscriptions.Defaults())
-		e.Offer = a.Message
-		u.openSubscriptionForm(ctx, a, SubscriptionForm{Edit: e, Name: sub.RepositoryName})
-		return
-	}
 	subscribe := a.ActionID == subscriptions.ButtonSubscribe
 	if err := u.subs.AnswerOffer(ctx, a.User, a.Message, repo, subscribe); err != nil {
 		u.log.Error("could not answer a subscription offer", "chat_user", a.User.ID, "repository", repo,
@@ -298,9 +281,8 @@ func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 // submitSubscription saves a submitted subscription form. A refusal goes
 // back as a message beside the repository, or beside the first field when
 // the repository is fixed. A typed repository the user is subscribed to
-// already replaces the form with that subscription's. Saved from the App
-// Home tab, the tab is drawn again before the form closes. Saved from an
-// offer, the service has edited the offer.
+// already replaces the form with that subscription's. Once it is saved, the
+// App Home tab is drawn again before the form closes.
 func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
 	answerCtx, cancel := context.WithTimeout(ctx, answerLimit)
 	defer cancel()
@@ -314,7 +296,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 		field = inputEvents
 	}
 	e := ReadSubscriptionForm(s.Values, s.Selected)
-	e.RepositoryID, e.Offer = m.Repository, m.Offer
+	e.RepositoryID = m.Repository
 	saved, err := u.subs.Save(ctx, s.User, e)
 	refusal, refused := errors.AsType[*subscriptions.Refusal](err)
 	switch {
@@ -336,10 +318,8 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission) slac
 		u.log.Error("could not save a subscription", "chat_user", s.User.ID, "repository", m.Repository, "err", err)
 		return slackapp.SubmissionReply{Errors: map[string]string{field: "Something went wrong. Try again in a minute."}}
 	}
-	u.log.Info("subscription saved", "chat_user", s.User.ID, "repository", saved.Repository, "from_offer", m.Offer != "")
-	if m.Offer == "" {
-		u.publishHome(answerCtx, s.User)
-	}
+	u.log.Info("subscription saved", "chat_user", s.User.ID, "repository", saved.Repository)
+	u.publishHome(answerCtx, s.User)
 	return slackapp.SubmissionReply{}
 }
 

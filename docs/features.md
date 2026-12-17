@@ -129,13 +129,12 @@ So that nobody misses out without knowing it, Pull Cue offers a subscription by 
 You have a PR in acme/api
 acme/api #1423  Add rate limiting to /search
 Get notifications about your PRs in acme/api?
-[Subscribe]  [Customize…]  [Not this repository]
+[Subscribe]  [Not this repository]
 ```
 
 - **When it is sent.** Something happens to an open PR that is not a draft, its author is linked, and the author has not subscribed to its repository, turned it down or been offered it. This covers a new PR, and a user who has just linked and already has open PRs: the next event on any of them sends the offer. There is no separate offer when a user links.
 - **Drafts.** A draft never sends an offer. A PR opened as a draft sends one when it is marked ready for review, if nothing has been decided for its repository by then.
-- **Subscribe** subscribes with the default settings.
-- **Customize…** opens the [subscription form](#the-subscription-form) for the repository, filled in with the default settings. Saving it subscribes. Cancelling leaves the offer as it was.
+- **Subscribe** subscribes with the default settings. They can be changed afterwards on the App Home tab.
 - **Not this repository** turns the repository down. Pull Cue does not offer it again. The user can still subscribe from the App Home tab.
 - **After an answer**, Pull Cue edits the offer to say what happened and removes its buttons, for example "Subscribed to acme/api. Change this on the App Home tab."
 - **Once per repository.** An offer is sent once, like any notification. One the user ignores is not sent again, and its buttons keep working. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
@@ -179,13 +178,13 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 - When it is saved, Pull Cue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
 - Both failures give the same message beside the repository, "Pull Cue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
 - A repository the user has already subscribed to opens its existing settings instead.
-- The repository is fixed once the subscription exists, and in a form opened from an offer. A refusal is then shown beside the first setting.
+- The repository is fixed once the subscription exists. A refusal is then shown beside the first setting.
 
 #### At most 50 subscriptions
 
 A user can subscribe to at most 50 repositories. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
 
-- **Subscribing past the limit is refused**, from an offer's Subscribe button, from Customize…, or from "Subscribe to a repository", with "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." On an offer the message takes the place of the result, and the buttons stay, so the user can press Subscribe again once they have freed a place.
+- **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository", with "You have 50 subscriptions, the most Pull Cue allows. Unsubscribe from one on the App Home tab first." On an offer the message takes the place of the result, and the buttons stay, so the user can press Subscribe again once they have freed a place.
 - **Offers are still sent at the limit.** Otherwise the user would never find out about the repository they are missing.
 - **Only subscriptions count**, not repositories offered or turned down.
 

@@ -506,52 +506,6 @@ func TestSaveByIDFollowsRename(t *testing.T) {
 	}
 }
 
-func TestSaveFromOffer(t *testing.T) {
-	fx := newFixture(t)
-	fx.seed(t, records.Subscription{Repository: api, RepositoryName: "acme/api", State: records.SubscriptionOffered, Offer: fx.offer})
-	got, err := fx.svc.Save(ctx, dev, Edit{RepositoryID: api, Offer: fx.offer, ReviewsComplete: true, IgnoreChecks: "lint"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.State != records.SubscriptionSubscribed || !reflect.DeepEqual(got.Settings.IgnoreChecks, []string{"lint"}) {
-		t.Errorf("saved %+v", got)
-	}
-	calls := fx.sender.CallsOf(chattest.OpEdit)
-	if len(calls) != 1 || calls[0].Op != chattest.OpEdit || calls[0].Ref != fx.offer {
-		t.Fatalf("calls %+v", calls)
-	}
-	if text := calls[0].Message.PlainText(); text != "Subscribed to acme/api. Change this on the App Home tab." ||
-		len(calls[0].Message.Buttons) != 0 {
-		t.Errorf("offer edited to %q with %d buttons", text, len(calls[0].Message.Buttons))
-	}
-}
-
-func TestSaveFromOfferRefusedOrFailing(t *testing.T) {
-	fx := newFixture(t)
-	fx.fill(t, Limit, records.SubscriptionSubscribed)
-	fx.seed(t, records.Subscription{Repository: api, RepositoryName: "acme/api", State: records.SubscriptionOffered, Offer: fx.offer})
-	if _, err := fx.svc.Save(ctx, dev, Edit{RepositoryID: api, Offer: fx.offer}); refusal(t, err).Reason != ReasonLimit {
-		t.Errorf("err = %v", err)
-	}
-	if calls := fx.sender.CallsOf(chattest.OpEdit); len(calls) != 0 {
-		t.Errorf("the offer was edited: %+v", calls)
-	}
-
-	// A failed edit of the offer is logged: the subscription is saved.
-	fx = newFixture(t)
-	fx.seed(t, records.Subscription{Repository: api, RepositoryName: "acme/api", State: records.SubscriptionOffered, Offer: fx.offer})
-	fx.sender.Fail(chattest.ErrRetryable)
-	if _, err := fx.svc.Save(ctx, dev, Edit{RepositoryID: api, Offer: fx.offer}); err != nil {
-		t.Fatal(err)
-	}
-	if rec, _ := fx.record(t, dev, api); rec.State != records.SubscriptionSubscribed {
-		t.Errorf("state %s", rec.State)
-	}
-	if !strings.Contains(fx.log.String(), "could not edit a subscription offer") {
-		t.Errorf("log %s", fx.log)
-	}
-}
-
 func TestDecline(t *testing.T) {
 	for _, before := range []records.SubscriptionState{"", records.SubscriptionOffered, records.SubscriptionSubscribed, records.SubscriptionDeclined} {
 		t.Run(string(before), func(t *testing.T) {
@@ -646,7 +600,6 @@ func TestAnswerOfferRefused(t *testing.T) {
 	}
 	want := []chat.Button{
 		{ID: ButtonSubscribe, Label: "Subscribe", Value: "100", Primary: true},
-		{ID: ButtonCustomize, Label: "Customize…", Value: "100"},
 		{ID: ButtonDecline, Label: "Not this repository", Value: "100"},
 	}
 	if !reflect.DeepEqual(msg.Buttons, want) {
