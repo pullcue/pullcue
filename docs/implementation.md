@@ -305,7 +305,8 @@ A backend implements five operations and nothing else:
 - A record is a JSON document. A key is a string built from IDs.
 - There are no queries, no joins and no transactions across records.
 - Get and List return a version with each record. The version is an opaque value that changes whenever the record is written.
-- Put takes an optional version. Given one, it writes only if the record still has that version, and otherwise reports a conflict. This is how Pull Cue changes a record without losing a change made by another webhook or another replica.
+- Put takes an optional version. Given one, it writes only if the record still has that version, and otherwise reports a conflict. A record that has been deleted is a conflict too. This is how Pull Cue changes a record without losing a change made by another webhook or another replica.
+- Deleting a record that is not there succeeds.
 - Create and Put with a version are the only operations that must be atomic.
 - Put and Create take an optional expiry time. See [Removing old records](#removing-old-records).
 - These operations map directly onto a document database, onto an embedded key-value file, and onto a SQL table with a key column, a version column and a document column.
@@ -345,8 +346,9 @@ Embedded file, using bbolt:
 
 - bbolt is pure Go, so the binary stays static.
 - The file is created in the working directory. The package's systemd unit sets that to `/var/lib/pullcue`.
-- bbolt locks the file, which is why this backend allows only one Pull Cue process.
-- The version is a counter stored with the record. A Put with a version checks it inside a bbolt write transaction.
+- bbolt locks the file, which is why this backend allows only one Pull Cue process. A second process that opens the file waits a second and then stops, saying that another Pull Cue process has it open.
+- All records are in one bucket. The version is the bucket's sequence number at the time of the write, stored with the record. Every write therefore gets a version no record has had before, and a record that is deleted and created again never repeats one.
+- A Put with a version and a Create each check the existing record inside the same bbolt write transaction that writes the new one.
 
 Cloud Firestore:
 
