@@ -1,6 +1,6 @@
 # Pull Cue features: account linking and notifications
 
-Status: proposed, 2026-12-16. Nothing here is built yet.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. Linking through GitHub's authorization page, the rule list and form, and the App Home tab's controls have been tested against Slack's and GitHub's documented payloads, but not yet by a person in Slack.
 
 This document describes what Pull Cue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How Pull Cue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [install.md](install.md).
 
@@ -98,6 +98,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - With "required checks only", Pull Cue ignores checks that branch protection or rulesets do not require on the base branch.
 - Pull Cue sends one DM per head commit. If more checks fail on the same commit, Pull Cue edits that DM to list them, rather than sending another. A new push starts again.
 - A re-run that passes sends nothing.
+- Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
 
@@ -347,7 +348,6 @@ Pull Cue can be installed on repositories owned by a personal account, with no G
 ## Open questions
 
 - **Reviews complete without required reviews.** On a branch with no review requirement, GitHub's own decision makes the first approval fire the event, so Pull Cue's stricter fallback rarely applies. Is that right, or should repositories with no review requirement never send this event?
-- **Drafts and checks failed.** Should checks failed be sent for draft PRs? Proposed: yes.
 - **Who caused a post-merge failure.** When several PRs merge close together, a workflow with a concurrency group may run only on the latest commit, and the failure is reported to that PR's author even if an earlier PR caused it. Also, should the person who merged hear as well as the author?
 - **All matches or first match.** Rules are evaluated independently. An ordered list where the first match wins would make splitting a team between channels simpler, but makes the list order matter.
 - **PR stops matching.** Should Pull Cue delete or mark the post when, for example, a required label is removed?

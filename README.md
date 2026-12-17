@@ -4,7 +4,7 @@
 
 Pull Cue watches pull requests on GitHub and tells people in Slack when something needs their attention.
 
-> **Status:** early development. Nothing is built yet. The documents in [docs/](docs/) describe what is intended to build.
+> **Status:** early development. Account linking, personal notifications, channel rules and catching up after a stop are built, and run from a configuration written by hand with the embedded store. Not built yet: the setup wizard, the Firestore backend, the status page and the packages. Each document in [docs/](docs/) says at the top what of it is built.
 
 ## What it does
 

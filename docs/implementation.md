@@ -1,6 +1,6 @@
 # Pull Cue implementation: how it works inside
 
-Status: proposed, 2026-12-16. Nothing here is built yet.
+Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the status page, the option that restricts Pull Cue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested.
 
 This document describes how Pull Cue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What Pull Cue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -61,7 +61,7 @@ Pull Cue signs a short-lived token with the app's private key and exchanges it f
 | `status` | Commit statuses on a PR's head commit |
 | `workflow_run` | Workflow runs finishing on a merge commit |
 | `installation`, `installation_repositories` | An installation or a repository being removed |
-| `organization` | A member leaving an organization, so that their link can be dropped. Not sent for a personal account |
+| `organization` | A member leaving an organization, so that their link can be dropped. Not sent for a personal account. Available with Members: read, the only organization permission the app asks for |
 
 ### Handling a webhook
 
@@ -597,7 +597,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 - **Saving a rule in 3 seconds.** Saving makes three GitHub calls per repository, one after another (the installation, the repository and the permission, and one more permission call per further linked account until one can read it), with the repositories checked at the same time, then one for the team. With two repositories that fits easily. Dozens may not, and then the save is refused as taking too long. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
 - **The installation that covers a repository.** Pull Cue takes `GET /repos/{owner}/{repo}/installation` answering 404 to mean that no installation covers the repository. Whether it answers 404 for a repository of an organization whose installation is on selected repositories and does not select it has not been tested. If it does not, a public repository the installation does not cover could be named in a rule, and would match nothing.
 - **Rule forms.** The modal flow follows Slack's documentation, and Slack accepts the views' blocks, but no person has yet run it in Slack. The list is redrawn with `views.update` while the form is still open above it, before the submission is answered; the documentation does not say whether Slack then shows the redrawn list when the form closes.
-- **Member-left event.** We believe the `organization` webhook event is available with Members: read. Not confirmed.
+- **Member-left event.** A real `member_removed` payload has not been received yet. Its decoding follows GitHub's documented payload.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Three things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.
   - Whether an org-level app can DM a user who is in none of the workspaces it has been added to.
@@ -608,7 +608,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 - **Webhooks that depend on an earlier one.** A check or a workflow run is matched to its PR through a pointer that a `pull_request` webhook wrote. If both were missed and the later one is redelivered first, it finds no pointer and is ignored. Asking oldest first makes this unlikely, not impossible. One fix is to answer such a webhook with an error so that it is retried, but most checks and runs with no pointer simply belong to no PR.
 - **Catch-up timings.** The 15-minute interval and the 24-hour limit on retries are proposals. Running the pass only at startup would be simpler still, but a notification that failed because Slack was unreachable would then wait for the next restart.
 - **A chat platform other than Slack.** The operations in [The chat platform](#the-chat-platform) were drawn from what Slack does and have not been checked against any other platform. One gap is known: a platform that cannot do the `thread_channel` or `emoji` mode has no way to say so. That is left until a second platform needs it.
-- **Embedded store library.** bbolt is proposed. It has not been compared in depth with the alternatives.
+- **Embedded store library.** bbolt is used. It has not been compared in depth with the alternatives.
 - **Retention period.** 30 days after a PR closes is a proposal. It may need to be configurable.
 
 ## References

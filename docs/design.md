@@ -1,6 +1,6 @@
 # Pull Cue design: hosting, apps and configuration
 
-Status: proposed, 2026-12-16. Nothing here is built yet.
+Status: partly built, 2026-12-17. Pull Cue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, and the checks at startup, which go to the log. Not built yet: setup mode and its wizard, the Firestore backend, the status page (only the health check is served), packaging (the container image, the Helm chart and the OS packages), the option that restricts Pull Cue to named organizations, and a way to supply account links. Slack org-level installs and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are not yet listed at startup.
 
 This document describes Pull Cue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Four other documents cover the rest:
 
@@ -309,7 +309,7 @@ Customers use different secret managers. Doppler, External Secrets and plain Kub
 
 ### Variables
 
-The Secret column says which file the wizard puts a variable in. Proposed variables (names are not final):
+The Secret column says which file the wizard puts a variable in. `PULLCUE_GITHUB_OWNER` and `PULLCUE_SETUP_TOKEN` are read but have no use until the wizard is built.
 
 | Variable | Secret | Purpose |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Pull Cue install process
 
-Status: proposed, 2026-12-16. This describes the install process we intend to build. It is not yet customer-facing documentation.
+Status: proposed, 2026-12-17. This describes the install process we intend to build. It is not yet customer-facing documentation. Setup mode, the wizard and the packages are not built yet, so today Pull Cue runs only from a `settings.env` and `secrets.env` written by hand, with apps registered by hand. With the credentials or the base URL missing, it names the missing variables and exits, as [Setup mode](#setup-mode) describes for a half-finished configuration.
 
 The design behind this process is in [design.md](design.md). What Pull Cue checks when it starts is in [implementation.md](implementation.md#startup-validation).
 

@@ -29,15 +29,15 @@ Principles to respect in any change:
 
 The details are in [docs/](docs/). Read the one that covers your change:
 
-- [docs/design.md](docs/design.md): the app from the outside: hosting, GitHub and Slack apps, configuration (proposed)
-- [docs/features.md](docs/features.md): what it does for users: account linking and notifications (proposed)
-- [docs/implementation.md](docs/implementation.md): how it works inside: events, API calls, storage, timers (proposed)
-- [docs/install.md](docs/install.md): intended install process (proposed)
-- [docs/layout.md](docs/layout.md): how the Go code is organised: packages and their main objects (proposed)
+- [docs/design.md](docs/design.md): the app from the outside: hosting, GitHub and Slack apps, configuration (partly built)
+- [docs/features.md](docs/features.md): what it does for users: account linking and notifications (built, with exceptions)
+- [docs/implementation.md](docs/implementation.md): how it works inside: events, API calls, storage, timers (built, with exceptions)
+- [docs/install.md](docs/install.md): intended install process (proposed, not built)
+- [docs/layout.md](docs/layout.md): how the Go code is organised: packages and their main objects (built, with exceptions)
 
 Keep each document to its subject. A webhook event, an API call or a storage key belongs in implementation.md, not in design.md or features.md. A package or an object belongs in layout.md.
 
-Nothing in those documents is built yet. Treat them as the current intent, not as a description of existing code.
+Each document's status line says what of it is built. Treat what is not built yet as the current intent, not as a description of existing code.
 
 ## Development environment
 
