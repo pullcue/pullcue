@@ -378,7 +378,7 @@ The two writes are not atomic. Pull Cue writes the pointer first and deletes it 
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and the original message's reference once it is posted |
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
-| Catch-up | `catchup` | The time up to which the delivery log has been read |
+| Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When Pull Cue first asked for the delivery again |
 
 - Repositories, teams, channels and users are held by ID, never by name.
@@ -517,16 +517,17 @@ A redelivered webhook arrives at the same endpoint as any other and is handled b
 ### The pass
 
 1. Pull Cue reads the catch-up record. It holds the time up to which the log has been read.
-2. It lists the app's deliveries, newest first, back to that time less a small overlap. The list is paged, and Pull Cue stops at the first page that reaches the time.
-3. It groups the deliveries by GUID. A redelivery has the same GUID as the original, so a group with a successful attempt needs nothing.
-4. For each group with no success, oldest first, it asks GitHub to redeliver.
-5. It writes the time it started to the catch-up record.
+2. It lists the app's deliveries, newest first, back to that time less an overlap of 5 minutes, for deliveries that reached the log late. The list is paged, and Pull Cue stops at the first page that reaches the time.
+3. It groups the deliveries by GUID. A redelivery has the same GUID as the original, so a group with a successful attempt needs nothing, even one older than the time read back to. A group whose attempts are all older than that time was the previous pass's.
+4. For each group with no success, oldest first by its first attempt, it asks GitHub to redeliver the group's latest attempt.
+5. If every list and redelivery request succeeded, it writes the time it started, and the time it finished, to the catch-up record. Otherwise the record stays where it was, and the next pass reads the same stretch again.
 
 - **When it runs.** At startup, and then every 15 minutes (proposed).
 - **First start.** With no catch-up record there is nothing to look back for. Pull Cue writes the record and starts from now.
 - **How far back.** To the time in the catch-up record, and never further than GitHub's 3 days. If Pull Cue was stopped for longer, the older webhooks are lost.
-- **What counts as failed.** Any delivery GitHub did not record as `OK`: an error status, no answer within 10 seconds, or no connection. Pull Cue filters the list itself, because the API's own failure filter only covers error statuses.
-- **Giving up.** The first time Pull Cue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook Pull Cue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses nothing.
+- **What counts as failed.** Any delivery GitHub did not record as exactly `OK`: an error status, no answer within 10 seconds, or no connection. With nothing listening behind a proxy, GitHub records `502 ` with a trailing space, and with no connection at all `failed to connect to host`, also with code 502. Pull Cue filters the list itself, because the API's own failure filter only covers error statuses.
+- **What is not asked for again.** Only the events Pull Cue handles are asked for: `pull_request`, `pull_request_review`, `check_run`, `status`, `workflow_run`, `organization`, `installation` and `installation_repositories`. A `ping`, or an event Pull Cue does not use, is not. Nor is a delivery whose latest attempt Pull Cue answered 400, because Pull Cue could not decode its payload and sending it again cannot change that. A webhook Pull Cue answered 500, including one it failed on purpose so that a redelivery finishes it, is asked for.
+- **Giving up.** The first time Pull Cue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook Pull Cue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses nothing. A delivery that keeps failing is seen again at each pass through its newest attempt, and asked for again until then.
 - **Authentication.** These calls are made as the app, with the same signed token used to request installation tokens. They need no permission.
 
 ### What it does not cover
@@ -603,7 +604,7 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
   - What Slack sends when a user is removed from one workspace but stays active in the organization.
 - **Workspace that joins a Grid organization.** Users who existed before the migration get new organization-wide IDs, so stored Slack users would need rekeying. Slack offers `migration.exchange` and the `grid_migration_finished` event for this. Not designed yet.
 - **SAML lookup permission.** For suggested links, we believe Members: read is enough to read SAML identities. Not confirmed.
-- **The delivery log.** Catching up follows GitHub's documentation and has not been tested. Things to confirm: how GitHub records a delivery it could not connect for, how many pages a busy app's log runs to in 15 minutes, and the rate limit on the calls.
+- **The delivery log.** Catching up follows GitHub's documentation, and the log's fields and failure statuses have been read from a live app. Things to confirm: how many pages a busy app's log runs to in 15 minutes, and the rate limit on the calls.
 - **Webhooks that depend on an earlier one.** A check or a workflow run is matched to its PR through a pointer that a `pull_request` webhook wrote. If both were missed and the later one is redelivered first, it finds no pointer and is ignored. Asking oldest first makes this unlikely, not impossible. One fix is to answer such a webhook with an error so that it is retried, but most checks and runs with no pointer simply belong to no PR.
 - **Catch-up timings.** The 15-minute interval and the 24-hour limit on retries are proposals. Running the pass only at startup would be simpler still, but a notification that failed because Slack was unreachable would then wait for the next restart.
 - **A chat platform other than Slack.** The operations in [The chat platform](#the-chat-platform) were drawn from what Slack does and have not been checked against any other platform. One gap is known: a platform that cannot do the `thread_channel` or `emoji` mode has no way to say so. That is left until a second platform needs it.

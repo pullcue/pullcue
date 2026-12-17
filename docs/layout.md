@@ -136,7 +136,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record |
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links |
 | `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
-| `catchup.Runner` | `githubapp.App`, `records.DB`, a clock, the interval and the retry limit | One pass over the delivery log. A loop that runs a pass at startup and then on the interval |
+| `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log. A loop that runs a pass at startup and then on the interval |
 
 ### Surfaces and wiring
 

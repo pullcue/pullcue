@@ -1,0 +1,81 @@
+package records
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// CatchUp is the catch-up record: how far GitHub's delivery log has been
+// read, and when the last pass that read it finished.
+type CatchUp struct {
+	// ReadTo is the time up to which the delivery log has been read: the
+	// time the last complete pass started.
+	ReadTo time.Time `json:"read_to"`
+	// FinishedAt is when that pass finished.
+	FinishedAt time.Time `json:"finished_at"`
+}
+
+const (
+	catchUpKey    = "catchup"
+	retriesPrefix = "retries/"
+)
+
+func retryKey(guid string) string { return retriesPrefix + segment(guid) }
+
+// CatchUp reads the catch-up record. found is false if there is none, which
+// means catch-up has never run.
+func (db *DB) CatchUp(ctx context.Context) (c CatchUp, found bool, err error) {
+	found, err = db.get(ctx, catchUpKey, &c)
+	return c, found, err
+}
+
+// PutCatchUp writes the catch-up record, replacing any there.
+func (db *DB) PutCatchUp(ctx context.Context, c CatchUp) error {
+	if c.ReadTo.IsZero() {
+		return errors.New("the catch-up record needs the time it has read to")
+	}
+	return db.put(ctx, catchUpKey, c)
+}
+
+// retry is the document of a retried-delivery record.
+type retry struct {
+	FirstAsked time.Time `json:"first_asked"`
+}
+
+// FirstRetry records that Pull Cue asked GitHub, at the time at, to redeliver
+// the delivery with the GUID, unless it has asked before. It returns the time
+// of the first ask, which is at if this is the first. The record may be
+// removed after expires.
+func (db *DB) FirstRetry(ctx context.Context, guid string, at, expires time.Time) (firstAsked time.Time, err error) {
+	if guid == "" {
+		return time.Time{}, errors.New("a retried delivery needs a GUID")
+	}
+	key := retryKey(guid)
+	rec, err := record(key, retry{FirstAsked: at})
+	if err != nil {
+		return time.Time{}, err
+	}
+	rec.Expires = expires
+	_, err = db.s.Create(ctx, rec)
+	if err == nil {
+		return at, nil
+	}
+	if !errors.Is(err, store.ErrExists) {
+		return time.Time{}, err
+	}
+	var r retry
+	found, err := db.get(ctx, key, &r)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !found {
+		// Removed between the two calls: the sweep found it expired, so
+		// the first ask was long ago.
+		return time.Time{}, fmt.Errorf("the retried delivery %q went while it was being read", guid)
+	}
+	return r.FirstAsked, nil
+}

@@ -1,0 +1,258 @@
+// Package catchup reads GitHub's webhook delivery log and asks GitHub to
+// send again the deliveries that Pull Cue did not handle, so that webhooks
+// missed while it was stopped, unreachable or failing are handled late
+// rather than lost.
+package catchup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+const (
+	// Interval is how often a pass runs after the first.
+	Interval = 15 * time.Minute
+	// Overlap is how far before the catch-up record's time a pass reads,
+	// for deliveries that reached the log late.
+	Overlap = 5 * time.Minute
+	// LogLife is how long GitHub keeps a delivery in its log. A pass never
+	// reads further back.
+	LogLife = 3 * 24 * time.Hour
+	// RetryLimit is how long after first asking for a delivery again Pull
+	// Cue keeps asking.
+	RetryLimit = 24 * time.Hour
+	// RetryRecordLife is how long a retried-delivery record is kept: until
+	// GitHub has dropped the delivery from its log.
+	RetryRecordLife = 4 * 24 * time.Hour
+)
+
+// events are the webhook events Pull Cue acts on, and so the only ones worth
+// asking for again. ping, and events Pull Cue does not use, are not.
+var events = []string{
+	"check_run",
+	"installation",
+	"installation_repositories",
+	"organization",
+	"pull_request",
+	"pull_request_review",
+	"status",
+	"workflow_run",
+}
+
+// GitHub is the app's delivery log.
+type GitHub interface {
+	// Deliveries returns one page of the delivery log, newest first. An
+	// empty cursor asks for the first page, and next is empty after the
+	// last.
+	Deliveries(ctx context.Context, cursor string) (attempts []githubapp.Attempt, next string, err error)
+	// Redeliver asks GitHub to send the delivery of an attempt again.
+	Redeliver(ctx context.Context, id int64) error
+}
+
+// Runner runs passes over the delivery log. It keeps nothing between passes:
+// what it must remember is in the store.
+type Runner struct {
+	db     *records.DB
+	github GitHub
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// Deps is what a Runner is built from.
+type Deps struct {
+	Records *records.DB
+	GitHub  GitHub
+	Now     func() time.Time
+	Log     *slog.Logger
+}
+
+// NewRunner returns a Runner.
+func NewRunner(d Deps) *Runner {
+	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log}
+}
+
+// group is every attempt of one delivery, by its GUID.
+type group struct {
+	guid string
+	// first is the earliest attempt read, latest the newest.
+	first, latest githubapp.Attempt
+	ok            bool
+	// inWindow is true if an attempt is newer than the time the pass reads
+	// back to.
+	inWindow bool
+}
+
+// Pass reads the delivery log back to the time in the catch-up record, less
+// the overlap, and asks GitHub to redeliver each delivery of an event Pull
+// Cue handles that has no successful attempt, oldest first. With no catch-up
+// record it writes one with the current time and asks for nothing. The record
+// moves forward only if every call succeeded; otherwise Pass returns the
+// errors and the next pass reads the same stretch again.
+func (r *Runner) Pass(ctx context.Context) error {
+	start := r.now()
+	c, found, err := r.db.CatchUp(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the catch-up record: %w", err)
+	}
+	if !found {
+		if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: start}); err != nil {
+			return fmt.Errorf("writing the first catch-up record: %w", err)
+		}
+		r.log.Info("catch-up started", "from", start)
+		return nil
+	}
+
+	since := c.ReadTo.Add(-Overlap)
+	if oldest := start.Add(-LogLife); since.Before(oldest) {
+		since = oldest
+	}
+	attempts, pages, err := r.read(ctx, since)
+	if err != nil {
+		return fmt.Errorf("reading the delivery log: %w", err)
+	}
+
+	var asked, givenUp int
+	var errs []error
+	for _, g := range pending(groups(attempts, since)) {
+		retried, err := r.ask(ctx, g)
+		switch {
+		case err != nil:
+			errs = append(errs, err)
+		case retried:
+			asked++
+		default:
+			givenUp++
+		}
+	}
+	attrs := []any{"since", since, "pages", pages, "attempts", len(attempts), "asked", asked, "given_up", givenUp, "failed", len(errs)}
+	if len(errs) > 0 {
+		r.log.Warn("catch-up pass failed", attrs...)
+		return errors.Join(errs...)
+	}
+	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: r.now()}); err != nil {
+		return fmt.Errorf("writing the catch-up record: %w", err)
+	}
+	r.log.Info("catch-up pass finished", attrs...)
+	return nil
+}
+
+// read lists the delivery log, newest first, a page at a time, until a page
+// reaches back to since or the log ends.
+func (r *Runner) read(ctx context.Context, since time.Time) (attempts []githubapp.Attempt, pages int, err error) {
+	cursor := ""
+	for {
+		page, next, err := r.github.Deliveries(ctx, cursor)
+		if err != nil {
+			return nil, pages, err
+		}
+		pages++
+		attempts = append(attempts, page...)
+		if next == "" || len(page) == 0 || reaches(page, since) {
+			return attempts, pages, nil
+		}
+		cursor = next
+	}
+}
+
+// reaches reports whether a page holds an attempt from since or earlier.
+func reaches(page []githubapp.Attempt, since time.Time) bool {
+	for _, a := range page {
+		if !a.DeliveredAt.After(since) {
+			return true
+		}
+	}
+	return false
+}
+
+// groups gathers the attempts by GUID. Every attempt read counts towards
+// whether a delivery succeeded, but only a delivery with an attempt after
+// since is in the pass's window: the ones before were the previous pass's.
+func groups(attempts []githubapp.Attempt, since time.Time) []*group {
+	byGUID := make(map[string]*group)
+	var out []*group
+	for _, a := range attempts {
+		if a.GUID == "" {
+			continue
+		}
+		g := byGUID[a.GUID]
+		if g == nil {
+			g = &group{guid: a.GUID, first: a, latest: a}
+			byGUID[a.GUID] = g
+			out = append(out, g)
+		}
+		if earlier(a, g.first) {
+			g.first = a
+		}
+		if earlier(g.latest, a) {
+			g.latest = a
+		}
+		g.ok = g.ok || a.OK()
+		g.inWindow = g.inWindow || a.DeliveredAt.After(since)
+	}
+	return out
+}
+
+// pending picks the deliveries to ask for again, oldest first by their
+// first attempt: those in the window, of an event Pull Cue handles, with no
+// successful attempt. A delivery whose latest attempt Pull Cue answered 400
+// is left out too: Pull Cue could not decode it, and sending it again cannot
+// change that.
+func pending(gs []*group) []*group {
+	var out []*group
+	for _, g := range gs {
+		if !g.inWindow || g.ok || !slices.Contains(events, g.latest.Event) || g.latest.StatusCode == 400 {
+			continue
+		}
+		out = append(out, g)
+	}
+	slices.SortFunc(out, func(a, b *group) int {
+		switch {
+		case earlier(a.first, b.first):
+			return -1
+		case earlier(b.first, a.first):
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+// earlier orders attempts by time, and by ID within a second, since GitHub
+// gives times to the second and IDs in the order it made the attempts.
+func earlier(a, b githubapp.Attempt) bool {
+	if !a.DeliveredAt.Equal(b.DeliveredAt) {
+		return a.DeliveredAt.Before(b.DeliveredAt)
+	}
+	return a.ID < b.ID
+}
+
+// ask asks GitHub to redeliver a delivery's latest attempt, unless Pull Cue
+// first asked for it more than RetryLimit ago. retried is false when it gave
+// up.
+func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
+	now := r.now()
+	first, err := r.db.FirstRetry(ctx, g.guid, now, now.Add(RetryRecordLife))
+	if err != nil {
+		r.log.Warn("could not record a retried delivery", "delivery", g.guid, "err", err)
+		return false, fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)
+	}
+	attrs := []any{"delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
+		"attempt", g.latest.ID, "status", g.latest.Status, "first_asked", first}
+	if now.Sub(first) > RetryLimit {
+		r.log.Info("delivery given up", attrs...)
+		return false, nil
+	}
+	if err := r.github.Redeliver(ctx, g.latest.ID); err != nil {
+		r.log.Warn("redelivery request failed", append(attrs, "err", err)...)
+		return false, fmt.Errorf("asking for the delivery %s again: %w", g.guid, err)
+	}
+	r.log.Info("redelivery requested", attrs...)
+	return true, nil
+}

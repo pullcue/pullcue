@@ -1,0 +1,424 @@
+package catchup
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// The real app is what the runner reads in production.
+var _ GitHub = (*githubapp.App)(nil)
+
+var (
+	ctx = context.Background()
+	// t0 is when the catch-up record of most tests says the log was read to.
+	t0 = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+)
+
+// fakeLog is a delivery log. It serves its attempts newest first, pageSize at
+// a time, and records what it is asked.
+type fakeLog struct {
+	attempts []githubapp.Attempt
+	pageSize int
+	// failPage makes that page (counting from 1 in each pass) fail.
+	failPage int
+	// failRedeliver makes asking for these attempts fail.
+	failRedeliver map[int64]bool
+	// onRedeliver, if set, runs after a successful request, to add the
+	// attempt GitHub would make.
+	onRedeliver func(id int64)
+
+	pages       int
+	redelivered []int64
+	nextID      int64
+}
+
+func (f *fakeLog) Deliveries(_ context.Context, cursor string) ([]githubapp.Attempt, string, error) {
+	f.pages++
+	if f.pages == f.failPage {
+		return nil, "", errors.New("GitHub GET /app/hook/deliveries: 502")
+	}
+	all := slices.Clone(f.attempts)
+	slices.SortFunc(all, func(a, b githubapp.Attempt) int {
+		if earlier(a, b) {
+			return 1
+		}
+		if earlier(b, a) {
+			return -1
+		}
+		return 0
+	})
+	start := 0
+	if cursor != "" {
+		start, _ = strconv.Atoi(cursor)
+	}
+	size := f.pageSize
+	if size == 0 {
+		size = 100
+	}
+	end := min(start+size, len(all))
+	next := ""
+	if end < len(all) {
+		next = strconv.Itoa(end)
+	}
+	return all[start:end], next, nil
+}
+
+func (f *fakeLog) Redeliver(_ context.Context, id int64) error {
+	if f.failRedeliver[id] {
+		return errors.New("GitHub POST /app/hook/deliveries/attempts: 502")
+	}
+	f.redelivered = append(f.redelivered, id)
+	if f.onRedeliver != nil {
+		f.onRedeliver(id)
+	}
+	return nil
+}
+
+// add appends an attempt and returns its ID. IDs rise with each call.
+func (f *fakeLog) add(guid, event string, at time.Time, status string, code int) int64 {
+	f.nextID++
+	f.attempts = append(f.attempts, githubapp.Attempt{
+		ID: f.nextID, GUID: guid, DeliveredAt: at, Redelivery: slices.ContainsFunc(f.attempts, func(a githubapp.Attempt) bool { return a.GUID == guid }),
+		Status: status, StatusCode: code, Event: event, Action: "opened",
+	})
+	return f.nextID
+}
+
+func (f *fakeLog) ok(guid, event string, at time.Time) int64 {
+	return f.add(guid, event, at, "OK", 200)
+}
+
+func (f *fakeLog) fail(guid, event string, at time.Time) int64 {
+	return f.add(guid, event, at, "502 ", 502)
+}
+
+// clock is a settable time.
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+type fixture struct {
+	log   *fakeLog
+	clock *clock
+	db    *records.DB
+	run   *Runner
+}
+
+// newFixture returns a runner whose catch-up record says the log was read
+// to t0, and whose clock is 15 minutes later.
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := bare(t)
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// bare returns a runner with no catch-up record.
+func bare(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{log: &fakeLog{}, clock: &clock{t: t0.Add(15 * time.Minute)}, db: records.New(store.NewMemory())}
+	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: slog.New(slog.DiscardHandler)})
+	return f
+}
+
+func (f *fixture) pass(t *testing.T) {
+	t.Helper()
+	if err := f.run.Pass(ctx); err != nil {
+		t.Fatalf("Pass: %v", err)
+	}
+}
+
+func (f *fixture) record(t *testing.T) records.CatchUp {
+	t.Helper()
+	c, found, err := f.db.CatchUp(ctx)
+	if err != nil || !found {
+		t.Fatalf("CatchUp: found %v, %v", found, err)
+	}
+	return c
+}
+
+func (f *fixture) wantAsked(t *testing.T, ids ...int64) {
+	t.Helper()
+	if !slices.Equal(f.log.redelivered, ids) {
+		t.Errorf("redelivered %v, want %v", f.log.redelivered, ids)
+	}
+}
+
+func TestFirstStart(t *testing.T) {
+	f := bare(t)
+	f.log.fail("old", "pull_request", t0)
+	f.pass(t)
+	if f.log.pages != 0 {
+		t.Errorf("read %d pages of the log on the first start", f.log.pages)
+	}
+	f.wantAsked(t)
+	want := records.CatchUp{ReadTo: f.clock.t, FinishedAt: f.clock.t}
+	if c := f.record(t); !c.ReadTo.Equal(want.ReadTo) || !c.FinishedAt.Equal(want.FinishedAt) {
+		t.Errorf("record %+v, want %+v", c, want)
+	}
+
+	// The next pass starts from the record, so the old failure stays
+	// unasked.
+	f.clock.t = f.clock.t.Add(Interval)
+	f.pass(t)
+	f.wantAsked(t)
+}
+
+func TestSuccessesNeedNothing(t *testing.T) {
+	f := newFixture(t)
+	f.log.ok("a", "pull_request", t0.Add(time.Minute))
+	f.log.ok("b", "check_run", t0.Add(2*time.Minute))
+	start := f.clock.t
+	f.pass(t)
+	f.wantAsked(t)
+	if c := f.record(t); !c.ReadTo.Equal(start) {
+		t.Errorf("read to %v, want the pass's start %v", c.ReadTo, start)
+	}
+}
+
+func TestFailedDeliveryAskedOnce(t *testing.T) {
+	f := newFixture(t)
+	id := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.pass(t)
+	f.wantAsked(t, id)
+
+	first, err := f.db.FirstRetry(ctx, "a", f.clock.t.Add(time.Hour), time.Time{})
+	if err != nil || !first.Equal(t0.Add(15*time.Minute)) {
+		t.Errorf("retried delivery first asked %v, %v; want the pass's time", first, err)
+	}
+}
+
+func TestLaterSuccessNeedsNothing(t *testing.T) {
+	f := newFixture(t)
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.log.ok("a", "pull_request", t0.Add(2*time.Minute))
+	f.pass(t)
+	f.wantAsked(t)
+}
+
+func TestSuccessBeforeTheWindowCounts(t *testing.T) {
+	// The original succeeded before the window, and someone asked for it
+	// again by hand, which failed. It was handled once, so it needs nothing.
+	f := newFixture(t)
+	f.log.ok("a", "pull_request", t0.Add(-time.Hour))
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.pass(t)
+	f.wantAsked(t)
+}
+
+func TestTwoFailedAttemptsOneRequest(t *testing.T) {
+	f := newFixture(t)
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	latest := f.log.fail("a", "pull_request", t0.Add(3*time.Minute))
+	f.pass(t)
+	f.wantAsked(t, latest)
+}
+
+func TestOldestFirst(t *testing.T) {
+	f := newFixture(t)
+	c := f.log.fail("c", "check_run", t0.Add(3*time.Minute))
+	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.log.fail("b", "workflow_run", t0.Add(2*time.Minute))
+	b := f.log.fail("b", "workflow_run", t0.Add(4*time.Minute))
+	// Same second: the attempt GitHub made first goes first.
+	d := f.log.fail("d", "status", t0.Add(5*time.Minute))
+	e := f.log.fail("e", "status", t0.Add(5*time.Minute))
+	f.pass(t)
+	// b's first attempt is older than c's, so b goes before c, by its
+	// latest attempt.
+	f.wantAsked(t, a, b, c, d, e)
+}
+
+func TestPagingStopsAtTheRecord(t *testing.T) {
+	f := newFixture(t)
+	f.log.pageSize = 2
+	// Newest first: page 1 is e and d, page 2 is c and b (b reaches back
+	// past the record less the overlap), page 3 is a.
+	f.log.ok("a", "pull_request", t0.Add(-2*time.Hour))
+	f.log.ok("b", "pull_request", t0.Add(-time.Hour))
+	f.log.ok("c", "pull_request", t0.Add(time.Minute))
+	f.log.ok("d", "pull_request", t0.Add(2*time.Minute))
+	f.log.ok("e", "pull_request", t0.Add(3*time.Minute))
+	f.pass(t)
+	if f.log.pages != 2 {
+		t.Errorf("read %d pages, want 2", f.log.pages)
+	}
+}
+
+func TestPagingReadsToTheEnd(t *testing.T) {
+	f := newFixture(t)
+	f.log.pageSize = 2
+	var want []int64
+	for i := range 5 {
+		want = append(want, f.log.fail("g"+strconv.Itoa(i), "pull_request", t0.Add(time.Duration(i+1)*time.Minute)))
+	}
+	f.pass(t)
+	if f.log.pages != 3 {
+		t.Errorf("read %d pages, want 3", f.log.pages)
+	}
+	f.wantAsked(t, want...)
+}
+
+func TestOverlap(t *testing.T) {
+	f := newFixture(t)
+	inside := f.log.fail("inside", "pull_request", t0.Add(-Overlap+time.Second))
+	f.log.fail("before", "pull_request", t0.Add(-Overlap-time.Second))
+	f.log.fail("edge", "pull_request", t0.Add(-Overlap))
+	f.pass(t)
+	f.wantAsked(t, inside)
+}
+
+func TestNoFurtherThanTheLog(t *testing.T) {
+	f := newFixture(t)
+	f.clock.t = t0.Add(10 * 24 * time.Hour)
+	f.log.pageSize = 1
+	kept := f.log.fail("kept", "pull_request", f.clock.t.Add(-LogLife+time.Hour))
+	f.log.fail("dropped", "pull_request", f.clock.t.Add(-LogLife-time.Hour))
+	f.log.fail("older", "pull_request", f.clock.t.Add(-LogLife-2*time.Hour))
+	f.pass(t)
+	f.wantAsked(t, kept)
+	if f.log.pages != 2 {
+		t.Errorf("read %d pages, want 2", f.log.pages)
+	}
+}
+
+func TestRetryLimit(t *testing.T) {
+	f := newFixture(t)
+	old := f.clock.t.Add(-RetryLimit - time.Minute)
+	if _, err := f.db.FirstRetry(ctx, "a", old, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	f.pass(t)
+	f.wantAsked(t, b)
+	if c := f.record(t); !c.ReadTo.Equal(t0.Add(15 * time.Minute)) {
+		t.Errorf("giving up stopped the record moving: %+v", c)
+	}
+}
+
+func TestDeliveryThatKeepsFailing(t *testing.T) {
+	f := newFixture(t)
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	// Each redelivery fails again a few seconds after it is asked for.
+	f.log.onRedeliver = func(int64) { f.log.fail("a", "pull_request", f.clock.t.Add(5*time.Second)) }
+
+	firstAsk := f.clock.t
+	passes := 0
+	for f.clock.t.Sub(firstAsk) <= RetryLimit+2*Interval {
+		f.pass(t)
+		passes++
+		f.clock.t = f.clock.t.Add(Interval)
+	}
+	// Asked at every pass up to and including 24 hours after the first, and
+	// never after.
+	want := int(RetryLimit/Interval) + 1
+	if len(f.log.redelivered) != want {
+		t.Errorf("asked %d times in %d passes, want %d", len(f.log.redelivered), passes, want)
+	}
+	// Each request names the newest attempt.
+	for i, id := range f.log.redelivered {
+		if i > 0 && id <= f.log.redelivered[i-1] {
+			t.Errorf("request %d names attempt %d, not the newest", i, id)
+		}
+	}
+}
+
+func TestFailedRedeliveryKeepsTheRecord(t *testing.T) {
+	f := newFixture(t)
+	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	f.log.failRedeliver = map[int64]bool{a: true}
+	if err := f.run.Pass(ctx); err == nil {
+		t.Fatal("Pass succeeded with a failed request")
+	}
+	// The other delivery is still asked for.
+	f.wantAsked(t, b)
+	if c := f.record(t); !c.ReadTo.Equal(t0) {
+		t.Errorf("record moved to %v after a failed request", c.ReadTo)
+	}
+
+	// The next pass reads the same stretch again and asks for a.
+	f.log.failRedeliver = nil
+	f.clock.t = f.clock.t.Add(Interval)
+	f.pass(t)
+	f.wantAsked(t, b, a, b)
+	if c := f.record(t); !c.ReadTo.Equal(f.clock.t) {
+		t.Errorf("record at %v, want %v", c.ReadTo, f.clock.t)
+	}
+}
+
+func TestFailedListKeepsTheRecord(t *testing.T) {
+	f := newFixture(t)
+	f.log.pageSize = 1
+	f.log.failPage = 2
+	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	if err := f.run.Pass(ctx); err == nil {
+		t.Fatal("Pass succeeded with a failed list")
+	}
+	f.wantAsked(t)
+	if c := f.record(t); !c.ReadTo.Equal(t0) {
+		t.Errorf("record moved to %v after a failed list", c.ReadTo)
+	}
+}
+
+func TestOnlyHandledEvents(t *testing.T) {
+	f := newFixture(t)
+	f.log.fail("ping", "ping", t0.Add(time.Minute))
+	f.log.fail("push", "push", t0.Add(2*time.Minute))
+	org := f.log.fail("org", "organization", t0.Add(3*time.Minute))
+	f.pass(t)
+	f.wantAsked(t, org)
+}
+
+func TestUndecodablePayloadNotAsked(t *testing.T) {
+	f := newFixture(t)
+	f.log.add("bad", "pull_request", t0.Add(time.Minute), "Invalid HTTP Response: 400", 400)
+	// Answered 400 once and later failed another way: the latest decides.
+	f.log.add("then502", "pull_request", t0.Add(2*time.Minute), "Invalid HTTP Response: 400", 400)
+	later := f.log.fail("then502", "pull_request", t0.Add(3*time.Minute))
+	f.log.fail("then400", "pull_request", t0.Add(4*time.Minute))
+	f.log.add("then400", "pull_request", t0.Add(5*time.Minute), "Invalid HTTP Response: 400", 400)
+	f.pass(t)
+	f.wantAsked(t, later)
+}
+
+func TestHandlerFailureAsked(t *testing.T) {
+	// A webhook Pull Cue answered 500 so that it is sent again.
+	f := newFixture(t)
+	id := f.log.add("a", "check_run", t0.Add(time.Minute), "Invalid HTTP Response: 500", 500)
+	f.pass(t)
+	f.wantAsked(t, id)
+}
+
+func TestEventsCoverTheSpec(t *testing.T) {
+	want := append(slices.Clone(githubapp.CurrentSpec().Events), "installation", "installation_repositories")
+	slices.Sort(want)
+	got := slices.Sorted(slices.Values(events))
+	if !slices.Equal(got, want) {
+		t.Errorf("events %v, want %v", got, want)
+	}
+}
+
+func TestGroupsInAnyOrder(t *testing.T) {
+	// GitHub lists newest first, but grouping does not rely on it.
+	at := func(id int64, minutes int, status string) githubapp.Attempt {
+		return githubapp.Attempt{ID: id, GUID: "a", Event: "pull_request", DeliveredAt: t0.Add(time.Duration(minutes) * time.Minute), Status: status}
+	}
+	gs := groups([]githubapp.Attempt{at(1, 1, "502 "), at(3, 3, "502 "), at(2, 2, "502 ")}, t0)
+	if len(gs) != 1 || gs[0].first.ID != 1 || gs[0].latest.ID != 3 || gs[0].ok {
+		t.Errorf("groups = %+v", gs)
+	}
+}
