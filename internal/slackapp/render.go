@@ -72,6 +72,7 @@ var iconURLs = map[chat.Icon]string{
 	chat.IconChecksFailed:     "https://pullcue.dev/assets/pr-checks-failed-solid-red.png",
 	chat.IconWorkflowFailed:   "https://pullcue.dev/assets/merged-workflow-failed-solid-slate.png",
 	chat.IconChangesRequested: "https://pullcue.dev/assets/pr-changes-required-solid-orange.png",
+	chat.IconSubscribe:        "https://pullcue.dev/assets/subscribe-solid-teal.png",
 }
 
 // iconAlt is the alternative text for each icon's picture.
@@ -80,6 +81,7 @@ var iconAlt = map[chat.Icon]string{
 	chat.IconChecksFailed:     "Checks failed",
 	chat.IconWorkflowFailed:   "Workflow failed",
 	chat.IconChangesRequested: "Changes requested",
+	chat.IconSubscribe:        "Subscribe",
 }
 
 // blocks lays out a message as blocks. A card is one container block, as

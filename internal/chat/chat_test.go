@@ -25,6 +25,7 @@ func TestPlainText(t *testing.T) {
 			),
 			"Required checks failed\nacme/api #1423  Add <rate> & limiting\nby @U1 in #C1\nhttps://example.com/x",
 		},
+		{"settings link", NewMessage(Line{Text("Change this in "), SettingsLink("App Home")}), "Change this in App Home"},
 		{
 			"a card, then lines",
 			Message{

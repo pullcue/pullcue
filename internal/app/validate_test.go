@@ -81,16 +81,22 @@ func TestValidateSlack(t *testing.T) {
 		wantErr  bool
 		wantLogs []string
 	}{
-		{"workspace", 200, `{"ok":true,"team_id":"T1","user_id":"U0BOT","is_enterprise_install":false}`, false,
-			[]string{"Slack install checked", "workspace install", "team=T1"}},
-		{"org-level", 200, `{"ok":true,"user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":true}`, false,
-			[]string{"Slack install checked", "org-level install", "enterprise=E1"}},
+		{"workspace", 200, `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`, false,
+			[]string{"Slack install checked", "workspace install", "team=T1", "app=A1"}},
+		{"org-level", 200, `{"ok":true,"user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, false,
+			[]string{"Slack install checked", "org-level install", "enterprise=E1", "app=A1"}},
+		{"no bot ID", 200, `{"ok":true,"team_id":"T1","user_id":"U0BOT"}`, false,
+			[]string{"WARN", "could not read the Slack App's ID", "Slack install checked", "team=T1"}},
 		{"token refused", 200, `{"ok":false,"error":"invalid_auth"}`, true, nil},
 		{"Slack failing", 503, ``, false, []string{"WARN", "could not check"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/bots.info" {
+					_, _ = io.WriteString(w, `{"ok":true,"bot":{"id":"B1","app_id":"A1"}}`)
+					return
+				}
 				if r.URL.Path != "/api/auth.test" || r.Header.Get("Authorization") != "Bearer xoxb-test" {
 					t.Errorf("%s %s", r.Method, r.URL.Path)
 				}

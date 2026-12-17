@@ -225,7 +225,7 @@ See [features.md](features.md#who-can-manage-rules).
   | `commands` | The `/pullcue` command |
   | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM |
   | `reactions:write` | Follow-ups that add a reaction |
-  | `users:read` | A user's name on the linking confirmation page, and the event that says a user was deactivated |
+  | `users:read` | A user's name on the linking confirmation page, the event that says a user was deactivated, and the app's own ID at startup, which links to its App Home tab need |
   | `channels:read` | Whether the bot is a member of a public channel, so that rules are not listed, added or saved in a channel where it cannot post |
   | `groups:read` | The same for a private channel |
 

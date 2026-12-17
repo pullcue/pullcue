@@ -226,7 +226,7 @@ func TestContextItems(t *testing.T) {
 }
 
 func TestEveryIconHasAPicture(t *testing.T) {
-	for _, icon := range []chat.Icon{chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested} {
+	for _, icon := range []chat.Icon{chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested, chat.IconSubscribe} {
 		if !strings.HasPrefix(iconURLs[icon], "https://pullcue.dev/assets/") || iconAlt[icon] == "" {
 			t.Errorf("icon %q: picture %q, alternative text %q", icon, iconURLs[icon], iconAlt[icon])
 		}

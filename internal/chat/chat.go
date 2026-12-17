@@ -109,6 +109,8 @@ const (
 	// IconChangesRequested is a pull request a reviewer has asked to change.
 	// Nothing sends it yet.
 	IconChangesRequested Icon = "changes-requested"
+	// IconSubscribe is an offer to subscribe to a repository.
+	IconSubscribe Icon = "subscribe"
 )
 
 // lines gives the card's lines that are not empty, in order.
@@ -147,10 +149,13 @@ const (
 	SpanUser
 	// SpanChannel mentions a channel.
 	SpanChannel
+	// SpanSettings is a link to the user's own settings page in the chat
+	// app, showing text. A platform that cannot link to one shows the text.
+	SpanSettings
 )
 
-// Span is one piece of a line. Build one with Text, Link, MentionUser or
-// MentionChannel.
+// Span is one piece of a line. Build one with Text, Strong, Link,
+// MentionUser, MentionChannel or SettingsLink.
 type Span struct {
 	Kind SpanKind
 	// Text is the text, or a link's text.
@@ -180,12 +185,17 @@ func MentionUser(u User) Span { return Span{Kind: SpanUser, User: u} }
 // MentionChannel is a mention of a channel.
 func MentionChannel(c Channel) Span { return Span{Kind: SpanChannel, Channel: c} }
 
+// SettingsLink is a link to the user's own settings page in the chat app,
+// where they manage what Pull Cue sends them, showing text.
+func SettingsLink(text string) Span { return Span{Kind: SpanSettings, Text: text} }
+
 // NewMessage returns a message with the given lines.
 func NewMessage(lines ...Line) Message { return Message{Lines: lines} }
 
 // PlainText gives the message's text with no markup, one line per line, the
-// card's first. A link gives its text, or its URL if it has none. A mention
-// gives @ or # and the ID, since the message holds no name for it.
+// card's first. A link gives its text, or its URL if it has none, and a link
+// to the settings page its text. A mention gives @ or # and the ID, since the
+// message holds no name for it.
 func (m Message) PlainText() string {
 	var b strings.Builder
 	for i, line := range m.AllLines() {

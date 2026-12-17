@@ -6,9 +6,12 @@ package slackapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -27,6 +30,8 @@ type Client struct {
 
 	mu      sync.Mutex
 	install Install
+	// appID is the Slack App's ID, which links to its Home tab need.
+	appID string
 }
 
 var (
@@ -60,6 +65,8 @@ type Install struct {
 	OrgLevel bool
 	// BotUserID is the bot's own user.
 	BotUserID string
+	// BotID is the bot's ID, which bots.info reads the app's ID from.
+	BotID string
 }
 
 // Model names the install model for the log.
@@ -105,6 +112,7 @@ func (c *Client) CheckInstall(ctx context.Context) (Install, error) {
 		TeamID              string `json:"team_id"`
 		EnterpriseID        string `json:"enterprise_id"`
 		UserID              string `json:"user_id"`
+		BotID               string `json:"bot_id"`
 		IsEnterpriseInstall bool   `json:"is_enterprise_install"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
@@ -118,6 +126,7 @@ func (c *Client) CheckInstall(ctx context.Context) (Install, error) {
 		EnterpriseID: body.EnterpriseID,
 		OrgLevel:     body.IsEnterpriseInstall,
 		BotUserID:    body.UserID,
+		BotID:        body.BotID,
 	}
 	c.mu.Lock()
 	c.install = inst
@@ -131,6 +140,86 @@ func (c *Client) Install() Install {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.install
+}
+
+// CheckApp reads the Slack App's ID with bots.info, for the bot that
+// CheckInstall found, and keeps it. auth.test does not give it. With the
+// app's ID and the workspace's, a link to the user's settings page is sent
+// as a link that opens the app's Home tab. Without them it is sent as text.
+func (c *Client) CheckApp(ctx context.Context) (string, error) {
+	inst := c.Install()
+	if inst.BotID == "" {
+		return "", errors.New("slack: bots.info: the bot's ID is not known, because auth.test has not succeeded")
+	}
+	p := slack.GetBotInfoParameters{Bot: inst.BotID}
+	if inst.OrgLevel {
+		// An org-level token must name the organization the bot is in.
+		p.TeamID = inst.EnterpriseID
+	}
+	bot, err := c.api.GetBotInfoContext(ctx, p)
+	if err != nil {
+		return "", wrap("bots.info", err)
+	}
+	if bot.AppID == "" {
+		return "", errors.New("slack: bots.info: the answer names no app")
+	}
+	c.mu.Lock()
+	c.appID = bot.AppID
+	c.mu.Unlock()
+	return bot.AppID, nil
+}
+
+// homeURL is Slack's deep link to the app's Home tab in the install's
+// workspace, or empty if the app's ID or the workspace is not known. An
+// org-level install has no one workspace, so it has no link.
+func (c *Client) homeURL() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.appID == "" || c.install.TeamID == "" {
+		return ""
+	}
+	return "slack://app?team=" + url.QueryEscape(c.install.TeamID) + "&id=" + url.QueryEscape(c.appID) + "&tab=home"
+}
+
+// withHome gives msg with each link to the user's settings page made a link
+// to the app's Home tab, or text when there is no link to make. msg itself
+// is not changed.
+func (c *Client) withHome(msg chat.Message) chat.Message {
+	home := c.homeURL()
+	resolve := func(line chat.Line) chat.Line {
+		if !slices.ContainsFunc(line, func(s chat.Span) bool { return s.Kind == chat.SpanSettings }) {
+			return line
+		}
+		out := slices.Clone(line)
+		for i, s := range out {
+			if s.Kind != chat.SpanSettings {
+				continue
+			}
+			if home == "" {
+				out[i] = chat.Span{Kind: chat.SpanText, Text: s.Text, Strong: s.Strong}
+			} else {
+				out[i] = chat.Span{Kind: chat.SpanLink, Text: s.Text, Strong: s.Strong, URL: home}
+			}
+		}
+		return out
+	}
+	lines := func(ls []chat.Line) []chat.Line {
+		if ls == nil {
+			return nil
+		}
+		out := make([]chat.Line, len(ls))
+		for i, l := range ls {
+			out[i] = resolve(l)
+		}
+		return out
+	}
+	if msg.Card != nil {
+		card := *msg.Card
+		card.Title, card.Subtitle, card.Body = resolve(card.Title), resolve(card.Subtitle), lines(card.Body)
+		msg.Card = &card
+	}
+	msg.Lines = lines(msg.Lines)
+	return msg
 }
 
 // A message reference on Slack is the channel's ID and the message's
@@ -178,12 +267,12 @@ func (c *Client) post(ctx context.Context, channel string, opts ...slack.MsgOpti
 // DM sends a direct message to the user's ID. The reference holds the DM
 // conversation Slack answers with, so that Edit can find the message.
 func (c *Client) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
-	return c.post(ctx, to.ID, messageOptions(msg)...)
+	return c.post(ctx, to.ID, messageOptions(c.withHome(msg))...)
 }
 
 // Post posts a message in a channel.
 func (c *Client) Post(ctx context.Context, to chat.Channel, msg chat.Message) (chat.MessageRef, error) {
-	return c.post(ctx, to.ID, messageOptions(msg)...)
+	return c.post(ctx, to.ID, messageOptions(c.withHome(msg))...)
 }
 
 // Reply replies in the message's thread, and with alsoInChannel sends the
@@ -193,7 +282,7 @@ func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message
 	if err != nil {
 		return "", err
 	}
-	opts := append(messageOptions(msg), slack.MsgOptionTS(ts))
+	opts := append(messageOptions(c.withHome(msg)), slack.MsgOptionTS(ts))
 	if alsoInChannel {
 		opts = append(opts, slack.MsgOptionBroadcast())
 	}
@@ -207,6 +296,7 @@ func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message
 	if err != nil {
 		return err
 	}
+	msg = c.withHome(msg)
 	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts,
 		slack.MsgOptionText(render(msg), false), slack.MsgOptionBlocks(blocks(msg)...))
 	return wrap("chat.update", err)

@@ -252,6 +252,7 @@ The offer's buttons:
 | Method | Used for |
 |---|---|
 | `auth.test` | Working out the install model at startup |
+| `bots.info` | Reading the app's own ID at startup, for links to its App Home tab. See [Sending messages](#sending-messages) |
 | `auth.teams.list` | Listing the workspaces of an org-level install |
 | `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail, and a subscription offer once it is answered |
@@ -278,6 +279,7 @@ The offer's buttons:
 - **Markup.** A message is sent as the `text` of `chat.postMessage`, in Slack's markup. `&`, `<` and `>` in text are escaped. Bold text is `*text*`. A link is `<url|text>`, a user mention `<@U…>` and a channel mention `<#C…>`. Links and media are not unfurled.
 - **Cards.** A message with a card, as every DM has, is also sent as blocks: one `container` block whose title, subtitle and icon are the card's, holding a `section` with the card's body, which may be several lines, then a `divider` and a `context` block with the message's other lines, if it has any. The `text` holds all of it, for notifications and screen readers. The title is sent as rich text, which keeps its link, and the subtitle as plain text. Slack allows 150 characters in a title and subtitle, and a title longer than that is sent as plain text, without its link, and cut. A section holds 3,000 characters: the line of a body that does not fit loses its links and then its end, and any lines after it are left out. A checks failed DM keeps its list of checks short enough that this does not happen. A context text holds 3,000 characters and a block 10 texts, so the lines are packed into texts and any past the tenth are left out. The icons are pictures on `https://pullcue.dev/assets/`, which Slack fetches. An edit sends the blocks again, and an edit of a message without a card sends none, which clears them.
 - **Buttons.** A message with buttons, such as a subscription offer, is also sent with an `actions` block holding them, after the rest, with the primary one styled `primary`. Each button's value names what it acts on. An edit of a message without buttons sends no `actions` block, which removes them.
+- **Links to the App Home tab.** A message that links to the user's settings page, such as an answered subscription offer, links to Slack's deep link for the app's Home tab: `slack://app?team=<team ID>&id=<app ID>&tab=home`, with the workspace's team ID from `auth.test` and the app's ID from `bots.info`. In the markup it is `<slack://app?…|App Home>`, as any link. Slack's documentation describes the link and says it opens the app's Home tab in Slack's desktop and mobile apps. It does not say whether a `slack://` link works in a message, or which workspace to name for an org-level install. An org-level install has no single workspace in `auth.test`, so it sends the words as text. When the app's ID is not known, so does any install.
 - **References.** A DM is posted to the user's ID. Slack answers with the DM conversation's ID, and the message reference holds that, so the DM can be edited later. A reply uses the reference's timestamp as its thread.
 - **Reactions.** `already_reacted` counts as success.
 - **Failures that cannot be retried** are the ones about the destination: `channel_not_found`, `not_in_channel`, `is_archived`, `is_inactive`, `ekm_access_denied`, `user_not_found`, `user_disabled`, `message_not_found`, `cant_update_message`, `edit_window_closed`, `cannot_dm_bot`, `cannot_reply_to_message`, `msg_too_long`, `too_many_reactions`, `too_many_emoji`, `not_reactable`, `thread_locked` and the `restricted_action` family. Every other failure can be retried, including a refused token, a missing scope, an unknown emoji name and a rate limit, because someone can fix those within the retry limit. `no_permission` is retried too, since Slack gives it both for a conversation the bot is not in and for a token that lacks access.
@@ -293,6 +295,8 @@ At startup Pull Cue calls `auth.test`:
 - If the response has an `enterprise_id`, the workspace belongs to a Grid organization.
 - If `is_enterprise_install` is true, the install is org-level.
 - If Slack refuses the bot token, Pull Cue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway.
+
+Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and Pull Cue has no setting for it. An org-level token must name the organization, so for an org-level install Pull Cue passes the enterprise ID as `team_id`. If the call fails, Pull Cue logs a warning, starts anyway, and sends "App Home" as text instead of a link.
 
 ### Org-level installs
 
@@ -667,10 +671,11 @@ Pull Cue polls one thing, GitHub's delivery log. It never polls pull requests. T
 - **Saving a rule in 3 seconds.** Saving makes three GitHub calls per repository, one after another (the installation, the repository and the permission, and one more permission call per further linked account until one can read it), with the repositories checked at the same time, then one for the team. With two repositories that fits easily. Dozens may not, and then the save is refused as taking too long. The fallback is to replace the form with a "checking" view and redraw it when the checks finish. Not designed, and to be added only if it proves necessary.
 - **Rule forms.** The modal flow follows Slack's documentation, and Slack accepts the views' blocks, but no person has yet run it in Slack. The list is redrawn with `views.update` while the form is still open above it, before the submission is answered; the documentation does not say whether Slack then shows the redrawn list when the form closes.
 - **Member-left event.** A real `member_removed` payload has not been received yet. Its decoding follows GitHub's documented payload.
-- **Slack Enterprise Grid.** Not tested on a Grid organization. Three things to confirm:
+- **Slack Enterprise Grid.** Not tested on a Grid organization. Four things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.
   - Whether an org-level app can DM a user who is in none of the workspaces it has been added to.
   - What Slack sends when a user is removed from one workspace but stays active in the organization.
+  - Whether `bots.info` answers an org-level token with the enterprise ID as `team_id`, and which workspace a link to the App Home tab could name. Today an org-level install sends "App Home" as text.
 - **Workspace that joins a Grid organization.** Users who existed before the migration get new organization-wide IDs, so stored Slack users would need rekeying. Slack offers `migration.exchange` and the `grid_migration_finished` event for this. Not designed yet.
 - **SAML lookup permission.** For suggested links, we believe Members: read is enough to read SAML identities. Not confirmed.
 - **The delivery log.** Catching up follows GitHub's documentation, and the log's fields and failure statuses have been read from a live app. Things to confirm: how many pages a busy app's log runs to in 15 minutes, and the rate limit on the calls. A pass makes one call per page of 100 attempts and one per delivery it asks for. A call refused for the rate limit fails like any other: the pass goes on to the next delivery, and the record stays where it was.

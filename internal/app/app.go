@@ -173,8 +173,10 @@ func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) er
 }
 
 // validateSlack calls auth.test, which keeps the install model in the client,
-// and logs the model. It fails only if Slack refuses the bot token. Any other
-// failure is logged, and Pull Cue starts anyway.
+// and then bots.info, which keeps the app's ID, and logs both. It fails only
+// if Slack refuses the bot token. Any other failure is logged, and Pull Cue
+// starts anyway. Without the app's ID, messages name the App Home tab
+// without linking to it.
 func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) error {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
@@ -186,8 +188,12 @@ func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) er
 		log.Warn("could not check the Slack install model", "err", err)
 		return nil
 	}
+	app, err := c.CheckApp(ctx)
+	if err != nil {
+		log.Warn("could not read the Slack App's ID, so messages will not link to its Home tab", "err", err)
+	}
 	log.Info("Slack install checked", "model", inst.Model(), "team", inst.TeamID,
-		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID)
+		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "app", app)
 	return nil
 }
 

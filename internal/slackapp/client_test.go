@@ -342,7 +342,7 @@ func TestCheckInstall(t *testing.T) {
 		{
 			"workspace",
 			`{"ok":true,"url":"https://x.slack.com/","team":"x","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`,
-			Install{TeamID: "T1", BotUserID: "U0BOT"},
+			Install{TeamID: "T1", BotUserID: "U0BOT", BotID: "B1"},
 			"workspace install",
 			"T1",
 		},
@@ -541,5 +541,127 @@ func TestCanceled(t *testing.T) {
 	_, err := f.client().Post(ctx, chat.Channel{ID: "C1"}, testMessage)
 	if !errors.Is(err, context.Canceled) || chat.IsPermanent(err) {
 		t.Errorf("a canceled post: %v", err)
+	}
+}
+
+func TestCheckApp(t *testing.T) {
+	tests := []struct {
+		name string
+		auth string
+		want map[string]string
+	}{
+		{"workspace", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, map[string]string{"bot": "B1", "team_id": ""}},
+		{"org-level", `{"ok":true,"team_id":"","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`,
+			map[string]string{"bot": "B1", "team_id": "E1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("auth.test", tt.auth)
+			f.answerJSON("bots.info", `{"ok":true,"bot":{"id":"B1","app_id":"A1","user_id":"U0BOT","name":"pull_cue"}}`)
+			c := f.client()
+			if _, err := c.CheckInstall(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			f.take()
+			app, err := c.CheckApp(context.Background())
+			if err != nil || app != "A1" {
+				t.Fatalf("CheckApp = %q, %v", app, err)
+			}
+			f.expect("bots.info", tt.want)
+		})
+	}
+
+	// Before auth.test has succeeded there is no bot to ask about.
+	f := newFakeSlack(t)
+	if _, err := f.client().CheckApp(context.Background()); err == nil {
+		t.Error("no error before CheckInstall")
+	}
+	if calls := f.take(); len(calls) != 0 {
+		t.Errorf("calls %+v", calls)
+	}
+
+	// A failure, or an answer with no app, keeps no app.
+	for _, body := range []string{`{"ok":false,"error":"missing_scope"}`, `{"ok":true,"bot":{"id":"B1"}}`} {
+		f := newFakeSlack(t)
+		f.answerJSON("auth.test", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`)
+		f.answerJSON("bots.info", body)
+		c := f.client()
+		if _, err := c.CheckInstall(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.CheckApp(context.Background()); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+		if c.homeURL() != "" {
+			t.Errorf("%s: home %q", body, c.homeURL())
+		}
+	}
+}
+
+// A link to the settings page goes as a link to the app's Home tab once the
+// app and the workspace are known, in the text and in the blocks, and as
+// text before.
+func TestSettingsLink(t *testing.T) {
+	msg := chat.Message{
+		Card:  &chat.Card{Title: chat.Line{chat.Text("Subscribed")}, Body: []chat.Line{{chat.Text("Adjust it in "), chat.SettingsLink("App Home")}}},
+		Lines: []chat.Line{{chat.SettingsLink("Settings")}},
+	}
+	const link = "slack://app?team=T1&id=A1&tab=home"
+	tests := []struct {
+		name    string
+		auth    string
+		app     bool
+		text    string
+		inBlock string
+	}{
+		{"app not known", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, false,
+			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+		{"workspace", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, true,
+			"Subscribed\nAdjust it in <slack://app?team=T1&amp;id=A1&amp;tab=home|App Home>\n<slack://app?team=T1&amp;id=A1&amp;tab=home|Settings>",
+			`"text":"Adjust it in \u003cslack://app?team=T1\u0026amp;id=A1\u0026amp;tab=home|App Home\u003e"`},
+		{"org-level, with no one workspace", `{"ok":true,"team_id":"","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, true,
+			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("auth.test", tt.auth)
+			f.answerJSON("bots.info", `{"ok":true,"bot":{"id":"B1","app_id":"A1"}}`)
+			f.answerJSON("chat.postMessage", `{"ok":true,"channel":"D0DM","ts":"1700000000.000100"}`)
+			c := f.client()
+			ctx := context.Background()
+			if _, err := c.CheckInstall(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tt.app {
+				if _, err := c.CheckApp(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.take()
+			ref, err := c.DM(ctx, chat.User{Tenant: "T1", ID: "U0DEV"}, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Edit(ctx, ref, msg); err != nil {
+				t.Fatal(err)
+			}
+			for _, cl := range f.take() {
+				if got := cl.Form.Get("text"); got != tt.text {
+					t.Errorf("%s: text %q, want %q", cl.Method, got, tt.text)
+				}
+				if b := cl.Form.Get("blocks"); !strings.Contains(b, tt.inBlock) {
+					t.Errorf("%s: blocks %s lack %s", cl.Method, b, tt.inBlock)
+				}
+			}
+			// The message sent is not changed.
+			if msg.Card.Body[0][1].Kind != chat.SpanSettings || msg.Lines[0][0].Kind != chat.SpanSettings {
+				t.Error("the caller's message was changed")
+			}
+			if tt.name == "workspace" && c.homeURL() != link {
+				t.Errorf("home %q", c.homeURL())
+			}
+		})
 	}
 }
