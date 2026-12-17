@@ -31,3 +31,12 @@ Pull Cue is self-hosted. There is no hosted version: each deployment registers i
 - [docs/install.md](docs/install.md): the install process
 - [docs/implementation.md](docs/implementation.md): how it works inside
 - [docs/layout.md](docs/layout.md): how the Go code is organised
+
+## Licence
+
+Copyright © 2026 Nick Clifford, and PullCue contributors.
+
+PullCue is licensed under the GNU Affero General Public License,
+version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+
+Commercial licensing is also available from Nick Clifford.
