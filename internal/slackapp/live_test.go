@@ -155,3 +155,45 @@ func TestLiveMembership(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveCheck checks the development app's two tokens, then the same
+// tokens swapped and cut short. It only reads, and logs no token.
+func TestLiveCheck(t *testing.T) {
+	cfg, _, err := config.Load("../..", os.Environ())
+	if err != nil {
+		t.Fatalf("loading the configuration: %v", err)
+	}
+	if !cfg.Slack.BotToken.IsSet() || !cfg.Slack.AppToken.IsSet() {
+		t.Skip("the Slack tokens are not set")
+	}
+	bot, app := cfg.Slack.BotToken.Reveal(), cfg.Slack.AppToken.Reveal()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	c := CheckTokens(ctx, "", bot, app, CurrentSpec())
+	t.Logf("bot: accepted %v, err %v; app-level: accepted %v, err %v", c.Bot.Accepted(), c.Bot.Err, c.App.Accepted(), c.App.Err)
+	t.Logf("%s, workspace %q (%s), bot %q (%s), app %s, the app-level token's app %s, scopes %q, missing %q, problems %q",
+		c.Install.Model(), c.Workspace, c.Install.TeamID, c.BotName, c.Install.BotUserID, c.AppID, c.TokenAppID,
+		c.Scopes, c.MissingScopes, c.Problems())
+	if !c.Working() || c.Install.Model() != "workspace install" || c.Workspace == "" || c.BotName == "" {
+		t.Errorf("the development tokens: %+v", c)
+	}
+	if c.Scopes == nil {
+		t.Error("Slack reported no scopes")
+	}
+	if c.AppID == "" || c.TokenAppID != c.AppID {
+		t.Errorf("the bot's app %q, the app-level token's app %q", c.AppID, c.TokenAppID)
+	}
+
+	swapped := CheckTokens(ctx, "", app, bot, CurrentSpec())
+	t.Logf("swapped: bot %v (%q), app-level %v (%q)", swapped.Bot.Err, swapped.Bot.Reason, swapped.App.Err, swapped.App.Reason)
+	if swapped.Bot.Reason != swappedBot || swapped.App.Reason != swappedApp {
+		t.Errorf("swapped: %+v", swapped)
+	}
+
+	short := CheckTokens(ctx, "", bot[:len(bot)-4], app[:len(app)-4], CurrentSpec())
+	t.Logf("cut short: bot %v, app-level %v", short.Bot.Err, short.App.Err)
+	if short.Bot.Reason != unknownBot || short.App.Reason != unknownApp {
+		t.Errorf("cut short: %+v", short)
+	}
+}

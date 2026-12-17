@@ -43,7 +43,14 @@ func TestValidateGitHub(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/app" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+					t.Errorf("%s %s: not called as the app", r.Method, r.URL.Path)
+				}
+				if r.URL.Path == "/app/installations" && tt.status == 200 {
+					_, _ = io.WriteString(w, `[]`)
+					return
+				}
+				if r.URL.Path != "/app" {
 					t.Errorf("%s %s", r.Method, r.URL.Path)
 				}
 				w.WriteHeader(tt.status)
@@ -74,53 +81,96 @@ func TestValidateGitHub(t *testing.T) {
 }
 
 func TestValidateSlack(t *testing.T) {
+	const (
+		workspace = `{"ok":true,"team":"Example","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`
+		appAuth   = `{"ok":true,"app_id":"A1","app_name":"PullCue"}`
+		scopes    = "commands,chat:write,reactions:write,users:read,channels:read,groups:read"
+	)
+	type answer struct {
+		status int
+		body   string
+	}
+	ok := answer{200, `{"ok":true}`}
 	tests := []struct {
 		name     string
-		status   int
-		body     string
-		wantErr  bool
+		appToken string
+		auth     answer
+		appAuth  answer
+		open     answer
+		scopes   string
+		wantErr  string
 		wantLogs []string
+		notLogs  []string
 	}{
-		{"workspace", 200, `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`, false,
-			[]string{"Slack install checked", "workspace install", "team=T1", "app=A1"}},
-		{"org-level", 200, `{"ok":true,"user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, false,
-			[]string{"Slack install checked", "org-level install", "enterprise=E1", "app=A1"}},
-		{"no bot ID", 200, `{"ok":true,"team_id":"T1","user_id":"U0BOT"}`, false,
-			[]string{"WARN", "could not read the Slack App's ID", "Slack install checked", "team=T1"}},
-		{"token refused", 200, `{"ok":false,"error":"invalid_auth"}`, true, nil},
-		{"Slack failing", 503, ``, false, []string{"WARN", "could not check"}},
+		{"workspace", "", answer{200, workspace}, ok, ok, scopes, "",
+			[]string{"Slack install checked", "workspace install", "team=T1", "app=A1"}, []string{"WARN"}},
+		{"org-level", "", answer{200, `{"ok":true,"user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`}, ok, ok, scopes, "",
+			[]string{"Slack install checked", "org-level install", "enterprise=E1", "app=A1"}, []string{"WARN"}},
+		{"no bot ID", "", answer{200, `{"ok":true,"team_id":"T1","user_id":"U0BOT"}`}, ok, ok, scopes, "",
+			[]string{"WARN", "could not read the Slack App's ID", "Slack install checked", "team=T1"}, nil},
+		{"bot token refused", "", answer{200, `{"ok":false,"error":"invalid_auth"}`}, ok, ok, "", "PULLCUE_SLACK_BOT_TOKEN", nil, nil},
+		{"Slack failing", "", answer{503, ``}, ok, ok, "", "", []string{"WARN", "could not check the Slack install model"}, []string{"Slack install checked"}},
+		{"both tokens accepted", "xapp-test", answer{200, workspace}, answer{200, appAuth}, ok, scopes, "",
+			[]string{"Slack install checked", "app=A1"}, []string{"WARN"}},
+		{"app-level token refused", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{200, `{"ok":false,"error":"invalid_auth"}`}, scopes,
+			"PULLCUE_SLACK_APP_TOKEN", nil, nil},
+		{"app-level token without connections:write", "xapp-test", answer{200, workspace}, answer{200, appAuth},
+			answer{200, `{"ok":false,"error":"missing_scope","needed":"connections:write"}`}, scopes, "connections:write", nil, nil},
+		{"tokens swapped", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{200, `{"ok":false,"error":"not_allowed_token_type"}`}, scopes,
+			"swapped", nil, nil},
+		{"app-level token not checked", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{503, ``}, scopes, "",
+			[]string{"WARN", "could not check the Slack app-level token", "Slack install checked"}, nil},
+		{"tokens of two apps", "xapp-test", answer{200, workspace}, answer{200, `{"ok":true,"app_id":"A2"}`}, ok, scopes, "",
+			[]string{"WARN", "different Slack Apps", "Slack install checked", "app=A1"}, nil},
+		{"a scope missing", "xapp-test", answer{200, workspace}, answer{200, appAuth}, ok, "commands,chat:write,users:read", "",
+			[]string{"WARN", "reactions:write", "Slack install checked"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/bots.info" {
-					_, _ = io.WriteString(w, `{"ok":true,"bot":{"id":"B1","app_id":"A1"}}`)
-					return
+				auth := r.Header.Get("Authorization")
+				var a answer
+				switch {
+				case r.URL.Path == "/api/bots.info":
+					a = answer{200, `{"ok":true,"bot":{"id":"B1","app_id":"A1","name":"PullCue"}}`}
+				case r.URL.Path == "/api/auth.test" && auth == "Bearer xoxb-test":
+					w.Header().Set("X-OAuth-Scopes", tt.scopes)
+					a = tt.auth
+				case r.URL.Path == "/api/auth.test" && auth == "Bearer xapp-test":
+					a = tt.appAuth
+				case r.URL.Path == "/api/apps.connections.open" && auth == "Bearer xapp-test":
+					a = tt.open
+				default:
+					t.Errorf("%s %s with %q", r.Method, r.URL.Path, auth)
 				}
-				if r.URL.Path != "/api/auth.test" || r.Header.Get("Authorization") != "Bearer xoxb-test" {
-					t.Errorf("%s %s", r.Method, r.URL.Path)
-				}
-				w.WriteHeader(tt.status)
-				_, _ = io.WriteString(w, tt.body)
+				w.WriteHeader(a.status)
+				_, _ = io.WriteString(w, a.body)
 			}))
 			defer srv.Close()
 			var buf bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&buf, nil))
 			c := slackapp.NewClient("xoxb-test", srv.URL+"/api/")
-			err := validateSlack(context.Background(), log, c)
-			if (err != nil) != tt.wantErr {
+			err := validateSlack(context.Background(), log, c, tt.appToken)
+			if (err != nil) != (tt.wantErr != "") {
 				t.Fatalf("err = %v", err)
 			}
-			if err != nil && !strings.Contains(err.Error(), "PULLCUE_SLACK_BOT_TOKEN") {
-				t.Errorf("the error does not say what to check: %v", err)
+			if err != nil && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("the error does not say %q: %v", tt.wantErr, err)
 			}
 			for _, s := range tt.wantLogs {
 				if !strings.Contains(buf.String(), s) {
 					t.Errorf("log lacks %q:\n%s", s, buf.String())
 				}
 			}
-			if strings.Contains(buf.String(), "xoxb-test") {
-				t.Error("the log shows the token")
+			for _, s := range tt.notLogs {
+				if strings.Contains(buf.String(), s) {
+					t.Errorf("log has %q:\n%s", s, buf.String())
+				}
+			}
+			for _, secret := range []string{"xoxb-test", "xapp-test"} {
+				if strings.Contains(buf.String(), secret) || (err != nil && strings.Contains(err.Error(), secret)) {
+					t.Errorf("the log or the error shows %s", secret)
+				}
 			}
 		})
 	}

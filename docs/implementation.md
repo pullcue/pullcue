@@ -81,7 +81,8 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 | Call | When | Permission |
 |---|---|---|
 | The app's own registration | At startup, for validation | None beyond being the app |
-| The app's installations | For the membership checks and the status page | None beyond being the app |
+| The app's installations | At startup, for validation, for the membership checks and for the status page | None beyond being the app |
+| The number of repositories an installation covers, from one short page of its list | At startup, for validation, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
@@ -254,8 +255,9 @@ The offer's buttons:
 
 | Method | Used for |
 |---|---|
-| `auth.test` | Working out the install model at startup |
+| `auth.test` | Working out the install model at startup, with the bot token. Its `X-OAuth-Scopes` header, which Slack does not document, lists the bot token's scopes, which are compared with what this release needs. Called with the app-level token, it names only the token's app, in `app_id`, which is compared with the bot's |
 | `bots.info` | Reading the app's own ID at startup, for links to its App Home tab. See [Sending messages](#sending-messages) |
+| `apps.connections.open` | Checking the app-level token at startup, before the socket starts. The connection it offers is not used. The socket calls it again each time it connects |
 | `auth.teams.list` | Listing the workspaces of an org-level install |
 | `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail, and a subscription offer once it is answered |
@@ -655,7 +657,7 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 ### Startup validation
 
 - **GitHub.** PullCue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. If GitHub refuses the app's credentials, PullCue exits with an error. If GitHub cannot be reached, it logs a warning and starts anyway.
-- **Slack.** PullCue calls `auth.test` to work out the install model. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
+- **Slack.** PullCue calls `auth.test` to work out the install model, and `apps.connections.open` to check the app-level token. If Slack refuses either token, PullCue exits with an error that says what is likely wrong, such as the two tokens swapped. If Slack cannot be reached, it logs a warning and starts anyway. A bot token without a scope this release needs, or two tokens of different Slack Apps, is logged as a warning. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
 
 ## Timers
 

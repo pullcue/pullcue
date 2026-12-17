@@ -91,47 +91,90 @@ func (i Install) Tenant() string { return tenant(i.EnterpriseID, i.TeamID) }
 // slack-go's AuthTest does not return is_enterprise_install, so this call
 // is made directly.
 func (c *Client) CheckInstall(ctx context.Context) (Install, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL+"auth.test", strings.NewReader(""))
+	a, _, err := c.authTest(ctx, c.token)
 	if err != nil {
-		return Install{}, wrap("auth.test", err)
+		return Install{}, err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Install{}, wrap("auth.test", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return Install{}, wrap("auth.test", slack.StatusCodeError{Code: resp.StatusCode, Status: resp.Status})
-	}
-	var body struct {
-		OK                  bool   `json:"ok"`
-		Error               string `json:"error"`
-		TeamID              string `json:"team_id"`
-		EnterpriseID        string `json:"enterprise_id"`
-		UserID              string `json:"user_id"`
-		BotID               string `json:"bot_id"`
-		IsEnterpriseInstall bool   `json:"is_enterprise_install"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
-		return Install{}, wrap("auth.test", fmt.Errorf("decoding the answer: %w", err))
-	}
-	if !body.OK {
-		return Install{}, wrap("auth.test", slack.SlackErrorResponse{Err: body.Error})
-	}
-	inst := Install{
-		TeamID:       body.TeamID,
-		EnterpriseID: body.EnterpriseID,
-		OrgLevel:     body.IsEnterpriseInstall,
-		BotUserID:    body.UserID,
-		BotID:        body.BotID,
-	}
+	inst := a.install()
 	c.mu.Lock()
 	c.install = inst
 	c.mu.Unlock()
 	return inst, nil
+}
+
+// authAnswer is auth.test's answer. Called with an app-level token, it names
+// only the app.
+type authAnswer struct {
+	Team                string `json:"team"`
+	User                string `json:"user"`
+	TeamID              string `json:"team_id"`
+	EnterpriseID        string `json:"enterprise_id"`
+	UserID              string `json:"user_id"`
+	BotID               string `json:"bot_id"`
+	IsEnterpriseInstall bool   `json:"is_enterprise_install"`
+	AppID               string `json:"app_id"`
+}
+
+func (a authAnswer) install() Install {
+	return Install{
+		TeamID:       a.TeamID,
+		EnterpriseID: a.EnterpriseID,
+		OrgLevel:     a.IsEnterpriseInstall,
+		BotUserID:    a.UserID,
+		BotID:        a.BotID,
+	}
+}
+
+// authTest calls auth.test with token and returns its answer and headers.
+//
+// slack-go's AuthTest does not return is_enterprise_install, so this call
+// is made directly.
+func (c *Client) authTest(ctx context.Context, token string) (authAnswer, http.Header, error) {
+	var a authAnswer
+	h, err := c.callWith(ctx, "auth.test", token, &a)
+	return a, h, err
+}
+
+// callWith calls a Web API method that takes no arguments, with token in the
+// Authorization header, and decodes a successful answer into out. Slack's
+// refusal is returned as a slack.SlackErrorResponse, so that errorCode and
+// IsRefused read it. No error holds the token.
+func (c *Client) callWith(ctx context.Context, method, token string, out any) (http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL+method, strings.NewReader(""))
+	if err != nil {
+		return nil, wrap(method, err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, wrap(method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		return nil, wrap(method, slack.StatusCodeError{Code: resp.StatusCode, Status: resp.Status})
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, wrap(method, err)
+	}
+	var status struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(data, &status); err != nil {
+		return nil, wrap(method, fmt.Errorf("decoding the answer: %w", err))
+	}
+	if !status.OK {
+		return nil, wrap(method, slack.SlackErrorResponse{Err: status.Error})
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return nil, wrap(method, fmt.Errorf("decoding the answer: %w", err))
+		}
+	}
+	return resp.Header, nil
 }
 
 // Install returns the install model CheckInstall found, or the zero value
@@ -147,9 +190,15 @@ func (c *Client) Install() Install {
 // app's ID and the workspace's, a link to the user's settings page is sent
 // as a link that opens the app's Home tab. Without them it is sent as text.
 func (c *Client) CheckApp(ctx context.Context) (string, error) {
+	bot, err := c.checkBot(ctx)
+	return bot.AppID, err
+}
+
+// checkBot does CheckApp's work, and returns all bots.info says about the bot.
+func (c *Client) checkBot(ctx context.Context) (slack.Bot, error) {
 	inst := c.Install()
 	if inst.BotID == "" {
-		return "", errors.New("slack: bots.info: the bot's ID is not known, because auth.test has not succeeded")
+		return slack.Bot{}, errors.New("slack: bots.info: the bot's ID is not known, because auth.test has not succeeded")
 	}
 	p := slack.GetBotInfoParameters{Bot: inst.BotID}
 	if inst.OrgLevel {
@@ -158,15 +207,15 @@ func (c *Client) CheckApp(ctx context.Context) (string, error) {
 	}
 	bot, err := c.api.GetBotInfoContext(ctx, p)
 	if err != nil {
-		return "", wrap("bots.info", err)
+		return slack.Bot{}, wrap("bots.info", err)
 	}
 	if bot.AppID == "" {
-		return "", errors.New("slack: bots.info: the answer names no app")
+		return slack.Bot{}, errors.New("slack: bots.info: the answer names no app")
 	}
 	c.mu.Lock()
 	c.appID = bot.AppID
 	c.mu.Unlock()
-	return bot.AppID, nil
+	return *bot, nil
 }
 
 // homeURL is Slack's deep link to the app's Home tab in the install's

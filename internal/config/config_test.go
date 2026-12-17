@@ -375,6 +375,97 @@ func TestLoadPrivateKeyErrorHidesValue(t *testing.T) {
 	}
 }
 
+func TestKeepInvalidCredentials(t *testing.T) {
+	// A damaged private key: the base64 of a PEM with its body cut short.
+	damaged := base64.StdEncoding.EncodeToString([]byte(pkcs1PEM(t)[:200] + "\n-----END RSA PRIVATE KEY-----\n"))
+	secrets := strings.Replace(fullSecrets(t), "PULLCUE_GITHUB_PRIVATE_KEY=", "PULLCUE_GITHUB_PRIVATE_KEY="+damaged+"\n#", 1)
+	dir := t.TempDir()
+	writeFile(t, dir, SettingsFile, fullSettings)
+	writeFile(t, dir, SecretsFile, secrets)
+
+	t.Run("without the flag", func(t *testing.T) {
+		_, _, err := Load(dir, nil)
+		if err == nil || !strings.Contains(err.Error(), "PULLCUE_GITHUB_PRIVATE_KEY") || strings.Contains(err.Error(), damaged[:40]) {
+			t.Errorf("error = %v", err)
+		}
+	})
+
+	t.Run("with the flag", func(t *testing.T) {
+		cfg, _, err := LoadWith(dir, nil, Options{KeepInvalidCredentials: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Invalid) != 1 || cfg.Invalid[VarGitHubPrivateKey] == nil {
+			t.Fatalf("invalid = %v", cfg.Invalid)
+		}
+		reason := cfg.Invalid[VarGitHubPrivateKey].Error()
+		if !strings.Contains(reason, "PULLCUE_GITHUB_PRIVATE_KEY") || strings.Contains(reason, damaged[:40]) {
+			t.Errorf("reason = %q", reason)
+		}
+		if cfg.GitHub.PrivateKey.IsSet() {
+			t.Error("the damaged key is set")
+		}
+		// The key is set, so it is not missing, and the rest loaded.
+		if m := cfg.Missing(); len(m) != 0 {
+			t.Errorf("missing = %q", m)
+		}
+		if cfg.HasCredentials() {
+			t.Error("HasCredentials with a damaged key")
+		}
+		if cfg.GitHub.AppID != 12345 || cfg.Slack.BotToken.Reveal() != "xoxb-bot-token-value" || cfg.BaseURL != "https://pullcue.example.com" {
+			t.Errorf("the rest did not load: %+v", cfg)
+		}
+	})
+
+	t.Run("every credential", func(t *testing.T) {
+		env := []string{
+			"PULLCUE_GITHUB_APP_ID=twelve",
+			"PULLCUE_GITHUB_PRIVATE_KEY=SECRETMARKERVALUE",
+			"PULLCUE_SLACK_BOT_TOKEN=xoxb-inline", "PULLCUE_SLACK_BOT_TOKEN_FILE=bot.txt",
+			"PULLCUE_SLACK_APP_TOKEN_FILE=no-such-file.txt",
+		}
+		cfg, _, err := LoadWith(t.TempDir(), env, Options{KeepInvalidCredentials: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{VarGitHubAppID, VarGitHubPrivateKey, VarSlackBotToken, VarSlackAppToken} {
+			if cfg.Invalid[name] == nil {
+				t.Errorf("%s is not invalid", name)
+			}
+		}
+		for name, reason := range cfg.Invalid {
+			if !strings.Contains(reason.Error(), name) || strings.Contains(reason.Error(), "SECRETMARKERVALUE") || strings.Contains(reason.Error(), "xoxb-inline") {
+				t.Errorf("%s: %v", name, reason)
+			}
+		}
+		if cfg.GitHub.AppID != 0 {
+			t.Errorf("app ID %d", cfg.GitHub.AppID)
+		}
+		want := []string{VarGitHubClientID, VarGitHubClientSecret, VarGitHubWebhookSec}
+		if got := cfg.MissingCredentials(); !reflect.DeepEqual(got, want) {
+			t.Errorf("missing = %q", got)
+		}
+	})
+
+	t.Run("other values still fail", func(t *testing.T) {
+		_, _, err := LoadWith(t.TempDir(), []string{"PULLCUE_BASE_URL=ftp://x", "PULLCUE_GITHUB_PRIVATE_KEY=bad"},
+			Options{KeepInvalidCredentials: true})
+		if err == nil || !strings.Contains(err.Error(), "PULLCUE_BASE_URL") || strings.Contains(err.Error(), "PRIVATE_KEY") {
+			t.Errorf("error = %v", err)
+		}
+	})
+
+	t.Run("nothing invalid", func(t *testing.T) {
+		d := t.TempDir()
+		writeFile(t, d, SettingsFile, fullSettings)
+		writeFile(t, d, SecretsFile, fullSecrets(t))
+		cfg, _, err := LoadWith(d, nil, Options{KeepInvalidCredentials: true})
+		if err != nil || cfg.Invalid != nil || !cfg.HasCredentials() {
+			t.Errorf("invalid %v, err %v", cfg.Invalid, err)
+		}
+	})
+}
+
 func TestMissing(t *testing.T) {
 	t.Run("nothing set", func(t *testing.T) {
 		cfg, _, err := Load(t.TempDir(), nil)

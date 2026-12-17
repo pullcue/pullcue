@@ -221,3 +221,35 @@ func TestLiveClient(t *testing.T) {
 		t.Errorf("without checks: ok %v, err %v, checks %v", ok, err, without.Checks)
 	}
 }
+
+// TestLiveCheck checks the development app: GitHub accepts it, its
+// registration is as this release needs, and it is installed once, on two
+// repositories.
+func TestLiveCheck(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	c := a.Check(ctx, CurrentSpec())
+	if !c.Accepted() {
+		t.Fatalf("not accepted: %v", c.Err)
+	}
+	t.Logf("app %s (%q) owned by %s", c.Registration.Slug, c.Registration.Name, c.Registration.Owner.Login)
+	if len(c.Differences) != 0 {
+		t.Errorf("differences %q", c.Differences)
+	}
+	if c.InstallationsErr != nil {
+		t.Fatalf("installations: %v", c.InstallationsErr)
+	}
+	for _, inst := range c.Installations {
+		t.Logf("installation %d on %s (%s), %s, suspended %v, %d repositories, err %v", inst.ID, inst.Account.Login,
+			inst.Account.Type, inst.RepositorySelection, inst.Suspended(), inst.Repositories, inst.RepositoriesErr)
+	}
+	if len(c.Installations) != 1 {
+		t.Fatalf("%d installations, want 1", len(c.Installations))
+	}
+	inst := c.Installations[0]
+	if inst.Account.Login != "pullcue" || inst.RepositorySelection != "selected" || inst.Suspended() ||
+		inst.Repositories != 2 || inst.RepositoriesErr != nil {
+		t.Errorf("installation %+v", inst)
+	}
+}

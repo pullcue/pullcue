@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -82,6 +83,12 @@ type Config struct {
 	GitHub     GitHub
 	Slack      Slack
 	Reactions  Reactions
+	// Invalid maps each credential variable that is set but cannot be used,
+	// such as a private key that does not parse, to the reason, which names
+	// the variable. The variable is left unset in the configuration. Only LoadWith with
+	// KeepInvalidCredentials fills it: Load fails instead. No reason holds
+	// any part of the value.
+	Invalid map[string]error
 }
 
 // GitHub holds the GitHub host's URLs and the GitHub App's credentials.
@@ -122,7 +129,7 @@ func (c Config) WebhookURL() string { return c.BaseURL + "/github/webhook" }
 func (c Config) CallbackURL() string { return c.BaseURL + "/github/callback" }
 
 // MissingCredentials returns the names of the credential variables that are
-// not set.
+// not set. A variable in Invalid is set, so it is not among them.
 func (c Config) MissingCredentials() []string {
 	set := map[string]bool{
 		VarGitHubAppID:        c.GitHub.AppID != 0,
@@ -135,15 +142,21 @@ func (c Config) MissingCredentials() []string {
 	}
 	var missing []string
 	for _, name := range credentialVars {
-		if !set[name] {
+		if _, invalid := c.Invalid[name]; !set[name] && !invalid {
 			missing = append(missing, name)
 		}
 	}
 	return missing
 }
 
-// HasCredentials reports whether every credential is set.
-func (c Config) HasCredentials() bool { return len(c.MissingCredentials()) == 0 }
+// HasCredentials reports whether every credential is set and usable.
+func (c Config) HasCredentials() bool {
+	return len(c.MissingCredentials()) == 0 && len(c.Invalid) == 0
+}
+
+// IsCredential reports whether name is one of the credential variables: the
+// GitHub App's and the Slack App's.
+func IsCredential(name string) bool { return slices.Contains(credentialVars, name) }
 
 // Missing returns the names of every variable PullCue needs to run normally
 // that is not set: the base URL and the credentials.
@@ -155,7 +168,20 @@ func (c Config) Missing() []string {
 	return append(missing, c.MissingCredentials()...)
 }
 
-// Load reads the configuration. Each variable is taken from the process
+// Options change how LoadWith treats what it reads.
+type Options struct {
+	// KeepInvalidCredentials makes a credential variable that is set but
+	// cannot be used a reason in Config.Invalid, not a failure. Any other
+	// invalid value still fails.
+	KeepInvalidCredentials bool
+}
+
+// Load reads the configuration, as LoadWith does with no options.
+func Load(dir string, environ []string) (Config, []string, error) {
+	return LoadWith(dir, environ, Options{})
+}
+
+// LoadWith reads the configuration. Each variable is taken from the process
 // environment (given as environ, in os.Environ's form), then secrets.env,
 // then settings.env, both in dir. A variable with an empty value counts as
 // unset, and variables PullCue does not know are ignored. A secret's _FILE
@@ -163,7 +189,7 @@ func (c Config) Missing() []string {
 //
 // Load checks every value that is set. It does not require any: use Missing
 // for that. The warnings are for the operator to read.
-func Load(dir string, environ []string) (Config, []string, error) {
+func LoadWith(dir string, environ []string, opts Options) (Config, []string, error) {
 	var warnings []string
 
 	settings, err := readEnvFile(dir, SettingsFile)
@@ -187,11 +213,12 @@ func Load(dir string, environ []string) (Config, []string, error) {
 		}
 	}
 
-	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}}
+	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}, keepInvalid: opts.KeepInvalidCredentials}
 	cfg := l.load()
 	if len(l.errs) > 0 {
 		return Config{}, nil, errors.Join(l.errs...)
 	}
+	cfg.Invalid = l.invalid
 	return cfg, warnings, nil
 }
 
@@ -201,10 +228,27 @@ type loader struct {
 	dir     string
 	sources []map[string]string
 	errs    []error
+	// keepInvalid puts a credential's problem in invalid, not in errs.
+	keepInvalid bool
+	invalid     map[string]error
 }
 
 func (l *loader) fail(format string, args ...any) {
 	l.errs = append(l.errs, fmt.Errorf(format, args...))
+}
+
+// failVar records err, a problem with the variable name that names it. With
+// keepInvalid, a credential's problem is kept beside the configuration
+// instead.
+func (l *loader) failVar(name string, err error) {
+	if l.keepInvalid && IsCredential(name) {
+		if l.invalid == nil {
+			l.invalid = make(map[string]error)
+		}
+		l.invalid[name] = err
+		return
+	}
+	l.errs = append(l.errs, err)
 }
 
 // get returns the value of name from the first source that sets it to
@@ -225,12 +269,12 @@ func (l *loader) secret(name string) (string, bool) {
 	path := l.get(name + fileSuffix)
 	switch {
 	case value != "" && path != "":
-		l.fail("%s and %s%s are both set: set one of them", name, name, fileSuffix)
+		l.failVar(name, fmt.Errorf("%s and %s%s are both set: set one of them", name, name, fileSuffix))
 		return "", false
 	case path != "":
 		data, err := os.ReadFile(l.path(path))
 		if err != nil {
-			l.fail("%s%s: %w", name, fileSuffix, err)
+			l.failVar(name, fmt.Errorf("%s%s: %w", name, fileSuffix, err))
 			return "", false
 		}
 		s := string(data)
@@ -292,14 +336,15 @@ func (l *loader) load() Config {
 	if v := l.get(VarGitHubAppID); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id <= 0 {
-			l.fail("%s must be a positive whole number", VarGitHubAppID)
+			l.failVar(VarGitHubAppID, fmt.Errorf("%s must be a positive whole number", VarGitHubAppID))
+		} else {
+			gh.AppID = id
 		}
-		gh.AppID = id
 	}
 	if v, ok := l.secret(VarGitHubPrivateKey); ok {
 		key, err := ParsePrivateKey(v)
 		if err != nil {
-			l.fail("%s: %w", VarGitHubPrivateKey, err)
+			l.failVar(VarGitHubPrivateKey, fmt.Errorf("%s: %w", VarGitHubPrivateKey, err))
 		} else {
 			gh.PrivateKey = NewSecret(key)
 		}

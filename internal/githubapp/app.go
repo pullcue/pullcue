@@ -55,7 +55,16 @@ type Registration struct {
 type Installation struct {
 	ID      int64   `json:"id"`
 	Account Account `json:"account"`
+	// RepositorySelection is "all" or "selected".
+	RepositorySelection string `json:"repository_selection"`
+	// SuspendedAt is when the installation was suspended, and zero if it is
+	// not.
+	SuspendedAt time.Time `json:"suspended_at"`
 }
+
+// Suspended reports whether the installation is suspended. GitHub sends a
+// suspended installation no webhooks and gives it no token.
+func (i Installation) Suspended() bool { return !i.SuspendedAt.IsZero() }
 
 // Attempt is one entry in the app's webhook delivery log. A redelivery is a
 // new attempt, with its own ID and the original's GUID.

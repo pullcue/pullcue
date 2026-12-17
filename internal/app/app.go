@@ -154,47 +154,57 @@ const validateTimeout = 30 * time.Second
 func validateGitHub(ctx context.Context, log *slog.Logger, gh *githubapp.App) error {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	reg, err := gh.Registration(ctx)
-	if githubapp.IsUnauthorized(err) {
+	c := gh.Check(ctx, githubapp.CurrentSpec())
+	if c.Refused() {
 		return fmt.Errorf("GitHub refused the app's credentials, so check %s and %s: %w",
-			config.VarGitHubAppID, config.VarGitHubPrivateKey, err)
+			config.VarGitHubAppID, config.VarGitHubPrivateKey, c.Err)
 	}
-	if err != nil {
-		log.Warn("could not read the GitHub App's registration to check it", "err", err)
+	if c.Err != nil {
+		log.Warn("could not read the GitHub App's registration to check it", "err", c.Err)
 		return nil
 	}
-	diffs := githubapp.CurrentSpec().Diff(reg)
-	for _, d := range diffs {
+	reg := c.Registration
+	for _, d := range c.Differences {
 		log.Warn("the GitHub App's registration differs from what this release needs", "app", reg.Slug, "difference", d)
 	}
-	if len(diffs) == 0 {
+	if len(c.Differences) == 0 {
 		log.Info("GitHub App registration checked", "app", reg.Slug, "owner", reg.Owner.Login)
 	}
 	return nil
 }
 
-// validateSlack calls auth.test, which keeps the install model in the client,
-// and then bots.info, which keeps the app's ID, and logs both. It fails only
-// if Slack refuses the bot token. Any other failure is logged, and PullCue
-// starts anyway. Without the app's ID, messages name the App Home tab
-// without linking to it.
-func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client) error {
+// validateSlack checks the two tokens. The bot token's check keeps the
+// install model and the app's ID in the client, and both are logged. It
+// fails if Slack refuses either token, so that a refused app-level token is
+// reported before the socket starts. Any other failure is logged, and
+// PullCue starts anyway. Without the app's ID, messages name the App Home
+// tab without linking to it.
+func validateSlack(ctx context.Context, log *slog.Logger, c *slackapp.Client, appToken string) error {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	inst, err := c.CheckInstall(ctx)
-	if slackapp.IsRefused(err) {
-		return fmt.Errorf("the Slack bot token was refused, so check %s: %w", config.VarSlackBotToken, err)
+	res := c.Check(ctx, appToken, slackapp.CurrentSpec())
+	if res.Bot.Refused {
+		return fmt.Errorf("the Slack bot token was refused, so check %s. %s: %w", config.VarSlackBotToken, res.Bot.Reason, res.Bot.Err)
 	}
-	if err != nil {
-		log.Warn("could not check the Slack install model", "err", err)
+	if res.App.Refused {
+		return fmt.Errorf("the Slack app-level token was refused, so check %s. %s: %w", config.VarSlackAppToken, res.App.Reason, res.App.Err)
+	}
+	if res.App.Err != nil {
+		log.Warn("could not check the Slack app-level token", "err", res.App.Err)
+	}
+	if res.Bot.Err != nil {
+		log.Warn("could not check the Slack install model", "err", res.Bot.Err)
 		return nil
 	}
-	app, err := c.CheckApp(ctx)
-	if err != nil {
-		log.Warn("could not read the Slack App's ID, so messages will not link to its Home tab", "err", err)
+	if res.AppIDErr != nil {
+		log.Warn("could not read the Slack App's ID, so messages will not link to its Home tab", "err", res.AppIDErr)
 	}
+	for _, p := range res.Problems() {
+		log.Warn("the Slack App's tokens are not as this release needs", "problem", p)
+	}
+	inst := res.Install
 	log.Info("Slack install checked", "model", inst.Model(), "team", inst.TeamID,
-		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "app", app)
+		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "app", res.AppID)
 	return nil
 }
 
@@ -331,7 +341,7 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	if err := validateGitHub(ctx, log, a.GitHub); err != nil {
 		return err
 	}
-	if err := validateSlack(ctx, log, a.Slack); err != nil {
+	if err := validateSlack(ctx, log, a.Slack, cfg.Slack.AppToken.Reveal()); err != nil {
 		return err
 	}
 
