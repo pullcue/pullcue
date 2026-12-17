@@ -39,7 +39,7 @@ The page shows:
 | Item | What you want to see |
 |---|---|
 | GitHub App | Its name and owner, with no permission or event reported missing |
-| Webhooks | That GitHub's first webhook, a ping, has arrived. This proves GitHub can reach your address and that the webhook secret is right |
+| Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right |
 | Installations | Each organization the app is installed on, and how many repositories PullCue can see |
 | Slack | That the socket is connected, and whether the app is installed to one workspace or to an organization. For an organization, the workspaces it has been added to |
 

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Status - PullCue</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
+section { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.5rem 1rem; margin: 1.5rem 0; }
+.problem { color: #d1242f; }
+.note { color: #59636e; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>PullCue status</h1>
+<p class="note">Read at {{.Drawn}}.</p>
+{{range .Sections}}<section>
+<h2>{{.Name}}</h2>
+{{with .Note}}<p class="note">{{.}}</p>
+{{end}}{{range .Lines}}<p{{if .Problem}} class="problem"{{end}}>{{.Text}}</p>
+{{end}}</section>
+{{end}}</body>
+</html>

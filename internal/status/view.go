@@ -1,0 +1,232 @@
+package status
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// page is what the template draws.
+type page struct {
+	Drawn    string
+	Sections []section
+}
+
+// section is one part of the page: lines, some of them problems, in the
+// order they are drawn.
+type section struct {
+	Name  string
+	Note  string
+	Lines []line
+}
+
+// line is one line of a section.
+type line struct {
+	Text    string
+	Problem bool
+}
+
+func (s *section) line(text string)    { s.Lines = append(s.Lines, line{Text: text}) }
+func (s *section) problem(text string) { s.Lines = append(s.Lines, line{Text: text, Problem: true}) }
+
+// view turns the facts, this copy's state and the time the page is drawn
+// into the page.
+func view(f Facts, c Copy, now time.Time) page {
+	return page{
+		Drawn: at(now),
+		Sections: []section{
+			appSection(f.App),
+			webhooksSection(f.Webhooks),
+			installationsSection(f.Installations),
+			slackSection(f.Slack),
+			catchUpSection(f.CatchUp),
+			copySection(c),
+		},
+	}
+}
+
+// unread is the line for a fact that could not be read.
+func unread(err error) string { return "Could not be read: " + err.Error() }
+
+func appSection(a App) section {
+	s := section{Name: "GitHub App"}
+	if a.Err != nil {
+		s.problem(unread(a.Err))
+		return s
+	}
+	s.line(fmt.Sprintf("%s (%s), owned by %s.", a.Name, a.Slug, a.Owner))
+	if len(a.Differences) == 0 {
+		s.line("Its permissions and events are what this release needs.")
+		return s
+	}
+	for _, d := range a.Differences {
+		s.problem(sentence(d))
+	}
+	return s
+}
+
+func webhooksSection(w Webhooks) section {
+	s := section{Name: "Webhooks", Note: "GitHub's most recent webhooks, and whether PullCue accepted them."}
+	switch {
+	case w.Err != nil:
+		s.problem(unread(w.Err))
+		return s
+	case w.Sent == 0:
+		s.problem("No webhook has arrived. GitHub's log of recent webhooks is empty.")
+		return s
+	case w.Accepted == 0:
+		s.problem(fmt.Sprintf("No webhook has arrived. PullCue accepted none of GitHub's %s.", recent(w.Sent)))
+	default:
+		s.line(fmt.Sprintf("PullCue accepted %d of GitHub's %s.", w.Accepted, recent(w.Sent)))
+	}
+	d := w.Newest
+	if d.Accepted {
+		s.line(fmt.Sprintf("The newest, %s at %s, was accepted.", event(d), at(d.At)))
+	} else {
+		s.problem(fmt.Sprintf("The newest, %s at %s, was not accepted: %s.", event(d), at(d.At), answer(d)))
+	}
+	return s
+}
+
+// recent names the number of recent webhooks.
+func recent(n int) string {
+	if n == 1 {
+		return "1 most recent webhook"
+	}
+	return strconv.Itoa(n) + " most recent webhooks"
+}
+
+// event names a delivery's event and action, as GitHub's log does.
+func event(d Delivery) string {
+	if d.Action == "" {
+		return d.Event
+	}
+	return d.Event + "." + d.Action
+}
+
+// answer says how a delivery was answered, from GitHub's summary and the
+// status code.
+func answer(d Delivery) string {
+	outcome := strings.TrimSpace(d.Outcome)
+	code := strconv.Itoa(d.Code)
+	switch {
+	case d.Code == 0 && outcome == "":
+		return "no answer"
+	case d.Code == 0, strings.HasPrefix(outcome, code):
+		return outcome
+	case outcome == "":
+		return code
+	}
+	return code + " " + outcome
+}
+
+func installationsSection(in Installations) section {
+	s := section{Name: "Installations"}
+	switch {
+	case in.Err != nil:
+		s.problem(unread(in.Err))
+		return s
+	case len(in.List) == 0:
+		s.problem("The app is installed nowhere. Open the app in GitHub and choose Install App.")
+		return s
+	}
+	for _, i := range in.List {
+		switch {
+		case i.Suspended:
+			s.problem(i.Account + ": suspended, so GitHub sends PullCue nothing from it.")
+		case i.RepositoriesErr != nil:
+			s.problem(i.Account + ": the repositories could not be counted: " + i.RepositoriesErr.Error())
+		case i.Repositories == 0:
+			s.problem(i.Account + ": no repositories. Choose some in the installation's settings in GitHub.")
+		case i.Repositories == 1:
+			s.line(i.Account + ": 1 repository.")
+		default:
+			s.line(fmt.Sprintf("%s: %d repositories.", i.Account, i.Repositories))
+		}
+	}
+	return s
+}
+
+func slackSection(sl Slack) section {
+	s := section{Name: "Slack"}
+	if sl.Err != nil {
+		s.problem(unread(sl.Err))
+		if sl.Reason != "" {
+			s.problem(sl.Reason)
+		}
+		return s
+	}
+	if sl.OrgLevel {
+		s.line(fmt.Sprintf("%s, as %s.", capital(sl.Model), sl.Bot))
+	} else {
+		s.line(fmt.Sprintf("%s, in the %s workspace, as %s.", capital(sl.Model), sl.Workspace, sl.Bot))
+	}
+	for _, p := range sl.Problems {
+		s.problem(p)
+	}
+	if !sl.OrgLevel {
+		return s
+	}
+	switch {
+	case sl.WorkspacesErr != nil:
+		s.problem("The workspaces it has been added to could not be read: " + sl.WorkspacesErr.Error())
+	case len(sl.Workspaces) == 0:
+		s.problem("It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it.")
+	case len(sl.Workspaces) == 1:
+		s.line("Added to 1 workspace: " + sl.Workspaces[0] + ".")
+	default:
+		s.line(fmt.Sprintf("Added to %d workspaces: %s.", len(sl.Workspaces), strings.Join(sl.Workspaces, ", ")))
+	}
+	return s
+}
+
+func catchUpSection(c CatchUp) section {
+	s := section{Name: "Catch-up", Note: "PullCue asks GitHub to send again the webhooks it missed."}
+	switch {
+	case c.Err != nil:
+		s.problem(unread(c.Err))
+	case !c.Found:
+		s.line("No pass has finished yet.")
+	default:
+		s.line("The last pass finished at " + at(c.FinishedAt) + ".")
+	}
+	return s
+}
+
+func copySection(c Copy) section {
+	s := section{Name: "This copy", Note: "Each running copy of PullCue has its own connection to Slack. This is the copy that drew this page."}
+	s.line("Started at " + at(c.Started) + ".")
+	switch {
+	case c.Since.IsZero():
+		s.problem("Slack socket: not connected yet.")
+	case c.Connected:
+		s.line("Slack socket: connected since " + at(c.Since) + ".")
+	default:
+		s.problem("Slack socket: not connected since " + at(c.Since) + ". The log says why.")
+	}
+	return s
+}
+
+// at writes a time for the page, in UTC to the second.
+func at(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") }
+
+// sentence starts s with a capital and ends it with a full stop.
+func sentence(s string) string {
+	s = capital(s)
+	if s != "" && !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
+}
+
+// capital starts s with a capital.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}

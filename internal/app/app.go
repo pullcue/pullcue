@@ -24,6 +24,7 @@ import (
 	"github.com/pullcue/pullcue/internal/setup"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
+	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 	"github.com/pullcue/pullcue/internal/subscriptions"
 )
@@ -53,6 +54,8 @@ type App struct {
 	Socket *slackapp.Socket
 	// CatchUp asks GitHub again for the webhooks PullCue missed.
 	CatchUp *catchup.Runner
+	// Status serves the status page.
+	Status *status.Status
 	// Handler serves every HTTP path.
 	Handler http.Handler
 
@@ -135,7 +138,9 @@ func build(cfg config.Config, log *slog.Logger, gh *githubapp.App, slack *slacka
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
 		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
+	a.Status = status.New(a.statusFacts, a.now)
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", a.UI, log)
+	a.Socket.OnConnection = a.Status.SetSocket
 	a.Handler = normalMux(a)
 	return a, nil
 }

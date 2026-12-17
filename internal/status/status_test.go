@@ -1,9 +1,13 @@
 package status
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestHealthz(t *testing.T) {
@@ -11,5 +15,310 @@ func TestHealthz(t *testing.T) {
 	Healthz(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d", w.Code)
+	}
+}
+
+var (
+	started = time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	drawn   = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+)
+
+// healthy are the facts of a deployment with nothing wrong.
+func healthy() Facts {
+	return Facts{
+		App:           App{Name: "PullCue acme", Slug: "pullcue-acme", Owner: "acme"},
+		Installations: Installations{List: []Installation{{Account: "acme", Repositories: 12}, {Account: "octocat", Repositories: 1}}},
+		Webhooks: Webhooks{Sent: 5, Accepted: 4, Newest: Delivery{
+			At: time.Date(2026, 12, 17, 9, 58, 7, 0, time.UTC), Event: "pull_request", Action: "closed", Accepted: true, Outcome: "OK", Code: 200}},
+		Slack:   Slack{Model: "workspace install", Workspace: "Example", Bot: "PullCue"},
+		CatchUp: CatchUp{Found: true, FinishedAt: time.Date(2026, 12, 17, 9, 50, 0, 0, time.UTC)},
+	}
+}
+
+// draw serves the page for the facts, with the socket reported as in
+// socket (none, true, or false after true), and returns the response.
+func draw(t *testing.T, f Facts, socket ...bool) *httptest.ResponseRecorder {
+	t.Helper()
+	now := started
+	s := New(func(context.Context) Facts { return f }, func() time.Time { return now })
+	for _, c := range socket {
+		now = now.Add(time.Minute)
+		s.SetSocket(c)
+	}
+	now = drawn
+	w := httptest.NewRecorder()
+	s.Page(w, httptest.NewRequest(http.MethodGet, Path, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	return w
+}
+
+// sectionOf returns the HTML of the page's section with the heading name.
+func sectionOf(t *testing.T, body, name string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(body, "<h2>"+name+"</h2>")
+	if !ok {
+		t.Fatalf("no section %q in\n%s", name, body)
+	}
+	s, _, _ := strings.Cut(rest, "</section>")
+	return s
+}
+
+// problems are the problem lines of a section.
+func problems(section string) []string {
+	var p []string
+	for _, part := range strings.Split(section, `<p class="problem">`)[1:] {
+		text, _, _ := strings.Cut(part, "</p>")
+		p = append(p, text)
+	}
+	return p
+}
+
+func expectIn(t *testing.T, where, html string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(html, w) {
+			t.Errorf("%s lacks %q:\n%s", where, w, html)
+		}
+	}
+}
+
+func TestHealthyPage(t *testing.T) {
+	w := draw(t, healthy(), true)
+	body := w.Body.String()
+	for header, want := range map[string]string{
+		"Content-Type":            "text/html; charset=utf-8",
+		"Cache-Control":           "no-store",
+		"Referrer-Policy":         "no-referrer",
+		"X-Content-Type-Options":  "nosniff",
+		"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+	} {
+		if got := w.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	if strings.Contains(body, `class="problem"`) {
+		t.Errorf("a healthy page shows a problem:\n%s", body)
+	}
+	expectIn(t, "the page", body, "Read at 2026-12-17 10:00:00 UTC.")
+	expectIn(t, "GitHub App", sectionOf(t, body, "GitHub App"),
+		"PullCue acme (pullcue-acme), owned by acme.", "Its permissions and events are what this release needs.")
+	expectIn(t, "Webhooks", sectionOf(t, body, "Webhooks"),
+		"GitHub&#39;s most recent webhooks, and whether PullCue accepted them.",
+		"PullCue accepted 4 of GitHub&#39;s 5 most recent webhooks.",
+		"The newest, pull_request.closed at 2026-12-17 09:58:07 UTC, was accepted.")
+	expectIn(t, "Installations", sectionOf(t, body, "Installations"), "acme: 12 repositories.", "octocat: 1 repository.")
+	expectIn(t, "Slack", sectionOf(t, body, "Slack"), "Workspace install, in the Example workspace, as PullCue.")
+	expectIn(t, "Catch-up", sectionOf(t, body, "Catch-up"), "The last pass finished at 2026-12-17 09:50:00 UTC.")
+	expectIn(t, "This copy", sectionOf(t, body, "This copy"),
+		"Started at 2026-12-17 09:00:00 UTC.", "Slack socket: connected since 2026-12-17 09:01:00 UTC.")
+}
+
+func TestDifferences(t *testing.T) {
+	f := healthy()
+	f.App.Differences = []string{
+		"permission checks: this release needs read, and the app does not have it",
+		"event workflow_run: this release needs it, and the app is not subscribed to it",
+	}
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "GitHub App")
+	got := problems(sec)
+	want := []string{
+		"Permission checks: this release needs read, and the app does not have it.",
+		"Event workflow_run: this release needs it, and the app is not subscribed to it.",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("problems %q, want %q", got, want)
+	}
+	if strings.Contains(sec, "what this release needs.</p>\n<p>") || strings.Contains(sec, "Its permissions") {
+		t.Errorf("the section still says the registration is right:\n%s", sec)
+	}
+}
+
+func TestInstallations(t *testing.T) {
+	f := healthy()
+	f.Installations.List = nil
+	expectIn(t, "no installations", sectionOf(t, draw(t, f, true).Body.String(), "Installations"),
+		`<p class="problem">The app is installed nowhere. Open the app in GitHub and choose Install App.</p>`)
+
+	f.Installations.List = []Installation{
+		{Account: "acme", Repositories: 3},
+		{Account: "suspended-org", Suspended: true},
+		{Account: "empty-org"},
+		{Account: "slow-org", RepositoriesErr: errors.New("GitHub GET /installation/repositories: 502")},
+	}
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "Installations")
+	expectIn(t, "installations", sec, "<p>acme: 3 repositories.</p>")
+	if p := problems(sec); len(p) != 3 ||
+		!strings.Contains(p[0], "suspended-org: suspended") ||
+		!strings.Contains(p[1], "empty-org: no repositories") ||
+		!strings.Contains(p[2], "slow-org: the repositories could not be counted: GitHub GET /installation/repositories: 502") {
+		t.Errorf("problems %q", p)
+	}
+}
+
+func TestWebhooks(t *testing.T) {
+	tests := []struct {
+		name     string
+		webhooks Webhooks
+		lines    []string
+		problems []string
+	}{
+		{"failed newest",
+			Webhooks{Sent: 3, Accepted: 2, Newest: Delivery{At: drawn, Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503}},
+			[]string{"PullCue accepted 2 of GitHub&#39;s 3 most recent webhooks."},
+			[]string{"The newest, pull_request.opened at 2026-12-17 10:00:00 UTC, was not accepted: 503 Service Unavailable."}},
+		{"no connection",
+			Webhooks{Sent: 1, Newest: Delivery{At: drawn, Event: "ping", Outcome: "failed to connect to host", Code: 502}},
+			nil,
+			[]string{"No webhook has arrived. PullCue accepted none of GitHub&#39;s 1 most recent webhook.",
+				"The newest, ping at 2026-12-17 10:00:00 UTC, was not accepted: 502 failed to connect to host."}},
+		{"nothing listening behind a proxy",
+			Webhooks{Sent: 2, Accepted: 1, Newest: Delivery{At: drawn, Event: "check_run", Action: "completed", Outcome: "502 ", Code: 502}},
+			nil,
+			[]string{"The newest, check_run.completed at 2026-12-17 10:00:00 UTC, was not accepted: 502."}},
+		{"none sent",
+			Webhooks{},
+			nil,
+			[]string{"No webhook has arrived. GitHub&#39;s log of recent webhooks is empty."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Webhooks = tt.webhooks
+			sec := sectionOf(t, draw(t, f, true).Body.String(), "Webhooks")
+			expectIn(t, "Webhooks", sec, tt.lines...)
+			if got := problems(sec); strings.Join(got, "|") != strings.Join(tt.problems, "|") {
+				t.Errorf("problems %q, want %q", got, tt.problems)
+			}
+		})
+	}
+}
+
+// A fact that could not be read says so with the reason, and every other
+// fact is still shown.
+func TestUnreadable(t *testing.T) {
+	err := errors.New("context deadline exceeded")
+	tests := []struct {
+		section string
+		spoil   func(*Facts)
+	}{
+		{"GitHub App", func(f *Facts) { f.App = App{Err: err} }},
+		{"Installations", func(f *Facts) { f.Installations = Installations{Err: err} }},
+		{"Webhooks", func(f *Facts) { f.Webhooks = Webhooks{Err: err} }},
+		{"Slack", func(f *Facts) { f.Slack = Slack{Err: err} }},
+		{"Catch-up", func(f *Facts) { f.CatchUp = CatchUp{Err: err} }},
+	}
+	whole := map[string]string{
+		"GitHub App":    "owned by acme.",
+		"Installations": "acme: 12 repositories.",
+		"Webhooks":      "was accepted.",
+		"Slack":         "in the Example workspace",
+		"Catch-up":      "The last pass finished",
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			f := healthy()
+			tt.spoil(&f)
+			body := draw(t, f, true).Body.String()
+			if p := problems(sectionOf(t, body, tt.section)); len(p) != 1 || p[0] != "Could not be read: context deadline exceeded" {
+				t.Errorf("problems %q", p)
+			}
+			for name, want := range whole {
+				if name != tt.section {
+					expectIn(t, name, sectionOf(t, body, name), want)
+				}
+			}
+			expectIn(t, "This copy", sectionOf(t, body, "This copy"), "connected since")
+		})
+	}
+
+	// A refused bot token gives the sentence that says what to do.
+	f := healthy()
+	f.Slack = Slack{Err: errors.New("slack auth.test: invalid_auth"), Reason: "Slack does not recognise this bot token."}
+	if p := problems(sectionOf(t, draw(t, f, true).Body.String(), "Slack")); len(p) != 2 || p[1] != "Slack does not recognise this bot token." {
+		t.Errorf("problems %q", p)
+	}
+}
+
+func TestSocket(t *testing.T) {
+	sec := sectionOf(t, draw(t, healthy()).Body.String(), "This copy")
+	if p := problems(sec); len(p) != 1 || p[0] != "Slack socket: not connected yet." {
+		t.Errorf("before it reports: %q", p)
+	}
+	// Connected at 09:01, lost at 09:02, and lost again at 09:03, which
+	// keeps the time it was lost first.
+	sec = sectionOf(t, draw(t, healthy(), true, false, false).Body.String(), "This copy")
+	if p := problems(sec); len(p) != 1 || p[0] != "Slack socket: not connected since 2026-12-17 09:02:00 UTC. The log says why." {
+		t.Errorf("disconnected: %q", p)
+	}
+	sec = sectionOf(t, draw(t, healthy(), true, false, true).Body.String(), "This copy")
+	expectIn(t, "reconnected", sec, "Slack socket: connected since 2026-12-17 09:03:00 UTC.")
+}
+
+func TestOrgLevelInstall(t *testing.T) {
+	org := Slack{Model: "org-level install", OrgLevel: true, Workspace: "ignored", Bot: "PullCue"}
+	tests := []struct {
+		name       string
+		workspaces []string
+		err        error
+		line       string
+		problems   []string
+	}{
+		{"two workspaces", []string{"Alpha", "Beta"}, nil, "Added to 2 workspaces: Alpha, Beta.", nil},
+		{"one workspace", []string{"Alpha"}, nil, "Added to 1 workspace: Alpha.", nil},
+		{"no workspace", nil, nil, "",
+			[]string{"It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it."}},
+		{"workspaces unreadable", nil, errors.New("slack auth.teams.list: ratelimited"), "",
+			[]string{"The workspaces it has been added to could not be read: slack auth.teams.list: ratelimited"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Slack = org
+			f.Slack.Workspaces, f.Slack.WorkspacesErr = tt.workspaces, tt.err
+			sec := sectionOf(t, draw(t, f, true).Body.String(), "Slack")
+			expectIn(t, "Slack", sec, "<p>Org-level install, as PullCue.</p>", tt.line)
+			if strings.Contains(sec, "ignored") {
+				t.Errorf("an org-level install names a workspace:\n%s", sec)
+			}
+			if got := problems(sec); strings.Join(got, "|") != strings.Join(tt.problems, "|") {
+				t.Errorf("problems %q, want %q", got, tt.problems)
+			}
+		})
+	}
+
+	// The install's own problems are shown too.
+	f := healthy()
+	f.Slack.Problems = []string{"The bot token lacks the scopes users:read."}
+	if p := problems(sectionOf(t, draw(t, f, true).Body.String(), "Slack")); len(p) != 1 || p[0] != f.Slack.Problems[0] {
+		t.Errorf("problems %q", p)
+	}
+}
+
+func TestCatchUpNeverRun(t *testing.T) {
+	f := healthy()
+	f.CatchUp = CatchUp{}
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "Catch-up")
+	expectIn(t, "Catch-up", sec, "<p>No pass has finished yet.</p>")
+}
+
+// Each draw gathers the facts afresh, with the request's context.
+func TestGathersEachTime(t *testing.T) {
+	type key struct{}
+	calls := 0
+	s := New(func(ctx context.Context) Facts {
+		if ctx.Value(key{}) != "request" {
+			t.Error("the facts were not gathered with the request's context")
+		}
+		calls++
+		return healthy()
+	}, time.Now)
+	for range 2 {
+		r := httptest.NewRequest(http.MethodGet, Path, nil)
+		s.Page(httptest.NewRecorder(), r.WithContext(context.WithValue(r.Context(), key{}, "request")))
+	}
+	if calls != 2 {
+		t.Errorf("gathered %d times, want 2", calls)
 	}
 }

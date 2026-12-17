@@ -14,6 +14,7 @@ const (
 	byUsers        = "users' browsers"
 	bySetup        = "the people doing setup"
 	byOrchestrator = "the orchestrator or load balancer"
+	byOperator     = "whoever runs PullCue"
 )
 
 // route is one path PullCue serves, with its methods, who reaches it, and
@@ -60,6 +61,9 @@ var routes = []route{
 	{"POST " + setup.CheckPath, bySetup,
 		nil,
 		func(w *setup.Wizard) http.HandlerFunc { return w.CheckSlack }},
+	{"GET " + status.Path, byOperator,
+		func(a *App) http.HandlerFunc { return a.Status.Page },
+		nil},
 	{"GET /healthz", byOrchestrator,
 		func(*App) http.HandlerFunc { return status.Healthz },
 		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -354,3 +355,47 @@ func TestRunStops(t *testing.T) {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// The socket reports connecting and losing the connection to OnConnection,
+// and that it is not connected once Run returns.
+func TestOnConnection(t *testing.T) {
+	ctx := context.Background()
+	s, _, _, _ := testSocket(t, &fakeHandler{})
+	var got []bool
+	s.OnConnection = func(connected bool) { got = append(got, connected) }
+	for _, evt := range []socketmode.Event{
+		{Type: socketmode.EventTypeConnecting, Data: &slack.ConnectingEvent{Attempt: 1}},
+		{Type: socketmode.EventTypeConnected, Data: &socketmode.ConnectedEvent{}},
+		{Type: socketmode.EventTypeIncomingError, Data: &slack.IncomingEventError{ErrorObj: errors.New("read failed")}},
+		{Type: socketmode.EventTypeConnecting, Data: &slack.ConnectingEvent{Attempt: 1, ConnectionCount: 1}},
+		{Type: socketmode.EventTypeConnectionError, Data: &slack.ConnectionErrorEvent{Attempt: 1, ErrorObj: errors.New("dial failed")}},
+		{Type: socketmode.EventTypeConnected, Data: &socketmode.ConnectedEvent{ConnectionCount: 1}},
+	} {
+		if err := s.event(ctx, ctx, evt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []bool{false, true, false, false, false, true}; !slices.Equal(got, want) {
+		t.Errorf("reported %v, want %v", got, want)
+	}
+
+	// Run reports the socket not connected when it stops.
+	f := newFakeSlack(t)
+	f.answerJSON("apps.connections.open", `{"ok":false,"error":"invalid_auth"}`)
+	run := NewSocket("xapp-test-token", f.srv.URL+"/api/", &fakeHandler{log: &[]string{}}, quietLog())
+	var mu sync.Mutex
+	var last []bool
+	run.OnConnection = func(connected bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		last = append(last, connected)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = run.Run(rctx)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(last) == 0 || last[len(last)-1] {
+		t.Errorf("reported %v, want false last", last)
+	}
+}

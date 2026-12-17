@@ -1,11 +1,183 @@
-// Package status serves PullCue's health check. The status page is not
-// built yet.
+// Package status serves PullCue's status page and its health check. It uses
+// no other PullCue package: app hands it a function that gathers the facts
+// each time the page is drawn, and tells it when this copy's socket connects
+// and loses its connection.
 package status
 
-import "net/http"
+import (
+	"context"
+	"embed"
+	"html/template"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// Path is the status page's path.
+const Path = "/status"
 
 // Healthz answers the health check with 200 while PullCue is serving.
 func Healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte("ok\n"))
 }
+
+// Facts is what the status page shows of the whole deployment, read from
+// GitHub, Slack and the store when the page is drawn. Each part has an Err,
+// set when it could not be read. One part's failure leaves the others
+// whole.
+type Facts struct {
+	App           App
+	Installations Installations
+	Webhooks      Webhooks
+	Slack         Slack
+	CatchUp       CatchUp
+}
+
+// App is the GitHub App's registration.
+type App struct {
+	Err   error
+	Name  string
+	Slug  string
+	Owner string
+	// Differences are the ways the registration falls short of what this
+	// release needs, as sentences.
+	Differences []string
+}
+
+// Installations are the GitHub App's installations.
+type Installations struct {
+	Err  error
+	List []Installation
+}
+
+// Installation is one installation of the GitHub App.
+type Installation struct {
+	// Account is the organization's or user's login.
+	Account   string
+	Suspended bool
+	// Repositories is how many repositories the installation covers.
+	// RepositoriesErr is why they could not be counted.
+	Repositories    int
+	RepositoriesErr error
+}
+
+// Webhooks sums up the first page of GitHub's delivery log, its most recent
+// webhooks.
+type Webhooks struct {
+	Err error
+	// Sent is how many webhooks the page holds, and Accepted how many of
+	// them PullCue answered with success, each by its latest attempt.
+	Sent     int
+	Accepted int
+	// Newest is the most recent attempt. It is the zero value when Sent is
+	// zero.
+	Newest Delivery
+}
+
+// Delivery is one attempt GitHub made to send a webhook.
+type Delivery struct {
+	At     time.Time
+	Event  string
+	Action string
+	// Accepted is whether PullCue answered with success. Outcome is GitHub's
+	// own summary of the answer, such as "OK" or "Service Unavailable", and
+	// Code its HTTP status, zero if there was none.
+	Accepted bool
+	Outcome  string
+	Code     int
+}
+
+// Slack is what the bot token says about the Slack App's install.
+type Slack struct {
+	Err error
+	// Reason says, when Slack refused the bot token, what is likely wrong.
+	Reason string
+	// Model is the install model, such as "workspace install". OrgLevel is
+	// true for an org-level install.
+	Model     string
+	OrgLevel  bool
+	Workspace string
+	Bot       string
+	// Problems are the ways the install falls short, as sentences.
+	Problems []string
+	// Workspaces are the workspaces an org-level install has been added
+	// to, read only for one. WorkspacesErr is why they could not be read.
+	Workspaces    []string
+	WorkspacesErr error
+}
+
+// CatchUp is the catch-up record's last finished pass.
+type CatchUp struct {
+	Err error
+	// Found is false if no pass has finished yet.
+	Found      bool
+	FinishedAt time.Time
+}
+
+// Status serves the status page. The facts about the whole deployment are
+// gathered each time the page is drawn, with nothing cached. It keeps only
+// what belongs to this copy of PullCue: when it started, and its socket's
+// state. It is safe for concurrent use.
+type Status struct {
+	gather  func(context.Context) Facts
+	now     func() time.Time
+	started time.Time
+
+	mu sync.Mutex
+	// connected is the socket's state, and since when it has been in it.
+	// since is zero until the socket first reports.
+	connected bool
+	since     time.Time
+}
+
+// New returns the status page, which calls gather each time it is drawn.
+// now is the clock, and the copy's start is taken from it.
+func New(gather func(context.Context) Facts, now func() time.Time) *Status {
+	return &Status{gather: gather, now: now, started: now()}
+}
+
+// SetSocket records whether this copy's socket is connected. A report that
+// does not change the state keeps the time it changed.
+func (s *Status) SetSocket(connected bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.since.IsZero() || s.connected != connected {
+		s.connected, s.since = connected, s.now()
+	}
+}
+
+// thisCopy returns what belongs to this copy.
+func (s *Status) thisCopy() Copy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Copy{Started: s.started, Connected: s.connected, Since: s.since}
+}
+
+// Copy is what the page shows of this copy of PullCue.
+type Copy struct {
+	Started time.Time
+	// Connected is whether the socket is connected, and Since when it
+	// became so, or stopped being so. Since is zero before the socket has
+	// reported.
+	Connected bool
+	Since     time.Time
+}
+
+// Page serves the status page, gathering the facts afresh.
+func (s *Status) Page(w http.ResponseWriter, r *http.Request) {
+	p := view(s.gather(r.Context()), s.thisCopy(), s.now())
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(http.StatusOK)
+	_ = pageTemplate.Execute(w, p)
+}
+
+//go:embed page.html
+var pageFS embed.FS
+
+var pageTemplate = template.Must(template.ParseFS(pageFS, "page.html"))

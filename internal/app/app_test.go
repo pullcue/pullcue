@@ -106,7 +106,6 @@ func TestRoutes(t *testing.T) {
 		{"confirmation with a garbage value", confirmRequest("confirm=garbage"), 400},
 		{"callback by PUT", httptest.NewRequest(http.MethodPut, "/github/callback", nil), 405},
 		{"under the webhook path", httptest.NewRequest(http.MethodPost, "/github/webhook/x", nil), 404},
-		{"status page, not built yet", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

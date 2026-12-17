@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, `deploy/`, the Firestore backend and the status page. Today `status` holds only the health check, and startup checks go to the log.
+Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, `deploy/` and the Firestore backend.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -35,8 +35,8 @@ internal/
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
-  setup/         the setup page. The Slack half's check is not built yet
-  status/        the status page and the health check. Only the health check is built
+  setup/         the setup page
+  status/        the status page and the health check
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. Not built yet
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
@@ -112,7 +112,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 - **Each feature is handed only the interface it needs.** `notify` gets a `Sender`. `rules` gets a `Directory`. `linking` gets both.
 - **How events arrive is the platform's own business.** Slack uses a websocket. A platform that sends commands by HTTP would get another path on the server that already receives GitHub's webhooks. `app` starts whichever it is.
 - **A platform that has to store something uses the same store.** `slackapp` keeps nothing. A platform that had to remember something, for example before it could send a user a DM, would be handed `records.DB` like any feature, and `records` would define its records and keys.
-- **Startup validation is outside it too.** The install model and the list of workspaces are Slack's. `app` asks `slackapp` for them directly, as the value its check returns, and logs them. Reporting them to `status` waits for the status page. The install model is read today, the list of workspaces not yet.
+- **Startup validation is outside it too.** The install model and the list of workspaces are Slack's. `app` asks `slackapp` for them directly, as the value its check returns, and logs the install model at startup. Each time the status page is drawn, `app` reads the install model again, and for an org-level install the list of workspaces, and hands them to `status` as plain values.
 - **A second platform would be two packages beside Slack's.** One is its client, with its own `Spec`. The other is its screens. It would also bring its own step in the wizard, and `app` would choose between the platforms from the configuration.
 
 ### GitHub and Slack
@@ -127,8 +127,8 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `githubapp.Webhooks` | The webhook secret and a handler function | An HTTP handler. Verifies the signature, decodes the payload into a typed event and calls the function. Answers success or an error according to what the function returns, and keeps going if GitHub stops waiting |
 | GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event PullCue subscribes to |
 | `slackapp.Spec` | The scopes, events, slash command and interactivity setting | Renders the manifest for a workspace or an org-level install |
-| `slackapp.Client` | The bot token, and the install model and the app's ID read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, with a link to the settings page as a link to the app's Home tab, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Asks `conversations.info` whether the bot is a member of a channel, and names the missing scopes when Slack refuses for want of them. Also the calls only Slack has: opening, pushing and updating a modal view, and publishing the App Home tab. Listing an org-level install's workspaces is not built yet. A command's reply goes back in its acknowledgement, through `Socket`. Its check of the bot token and an app-level token returns a value, `slackapp.Check`: whether Slack accepted each token and, if not, a sentence saying why; the install model, the names, the bot's scopes, and whether the two tokens belong to one app |
-| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press or other block action, with the `chat.MessageRef` of the message it is in or the values of the view it is in, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns |
+| `slackapp.Client` | The bot token, and the install model and the app's ID read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, with a link to the settings page as a link to the app's Home tab, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Asks `conversations.info` whether the bot is a member of a channel, and names the missing scopes when Slack refuses for want of them. Also the calls only Slack has: opening, pushing and updating a modal view, and publishing the App Home tab. Lists the workspaces the bot token can reach with `auth.teams.list`, which for an org-level install are those the app has been added to. A command's reply goes back in its acknowledgement, through `Socket`. Its check of the bot token and an app-level token returns a value, `slackapp.Check`: whether Slack accepted each token and, if not, a sentence saying why; the install model, the names, the bot's scopes, and whether the two tokens belong to one app |
+| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press or other block action, with the `chat.MessageRef` of the message it is in or the values of the view it is in, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns. Reports to a callback when it connects and when it loses the connection |
 | Slack event types | The user as a `chat.User`, with the tenant already worked out. The channel, the trigger, and the view with its metadata and values | The tenant rule is applied here once, so nothing else handles an enterprise ID or a team ID. Only `slackui` sees these types |
 
 ### Features
@@ -158,7 +158,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, a user's links and subscriptions into the App Home tab, each repository in a layout block of its own, and a subscription into the subscription form |
 | `slackui.ReadForm`, `slackui.ReadSubscriptionForm` | Nothing. They are functions | Turn a submitted rule form's values into a `rules.Edit`, and a subscription form's into a `subscriptions.Edit`, a field the form does not hold keeping the value it is given |
 | `setup.Wizard` (signing in, the state of each half, the GitHub half's steps and the Slack check are built) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, what the configuration holds of each half and its startup check, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
-| `status.Status` (not built yet; `status.Healthz` serves the health check) | Facts reported to it: validation results, whether the ping arrived, whether the socket is connected. A function to call for live counts | Setters for the facts. Serves the status page and the health check |
+| `status.Status` | A function that gathers the facts about the whole deployment, and what belongs to this copy: its start time and its socket's state | Serves the status page. Calls the function each time the page is drawn, with nothing cached, and shows what it returns, a fact that could not be read with the reason, beside this copy's state. A setter takes the socket's state. `status.Healthz` serves the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. The development tool calls it. `app.Run` builds the same objects around the two clients its startup checks used |
 | `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set. In setup mode serves the wizard and nothing else, from the same table of routes as normal mode. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal |
 
@@ -184,7 +184,7 @@ Adding a rule from a channel's list:
 5. The UI returns nothing, or the fields at fault. `slackapp.Socket` sends that as the acknowledgement.
 6. After a save, the UI redraws the list through `slackapp.Client`.
 
-Other GitHub events take the same first step and are routed elsewhere: a member leaving goes to `linking.Linker`, and the ping is logged until `status.Status` is built.
+Other GitHub events take the same first step and are routed elsewhere: a member leaving goes to `linking.Linker`, and the ping is logged.
 
 ## Dependencies
 

@@ -61,6 +61,18 @@ type Socket struct {
 	ack func(ctx context.Context, envelopeID string, payload any) error
 	// handlers counts the calls to the handler in flight.
 	handlers sync.WaitGroup
+
+	// OnConnection, if set, is called with true when the socket connects,
+	// and with false when it loses the connection, starts connecting again
+	// or stops. Set it before Run.
+	OnConnection func(connected bool)
+}
+
+// connection reports a change in the connection to OnConnection.
+func (s *Socket) connection(connected bool) {
+	if s.OnConnection != nil {
+		s.OnConnection(connected)
+	}
 }
 
 // NewSocket returns a socket that connects with the app-level token and
@@ -80,6 +92,7 @@ func NewSocket(appToken, apiURL string, h Handler, log *slog.Logger) *Socket {
 // if Slack refuses the app-level token. Any other failure to connect is
 // logged and tried again.
 func (s *Socket) Run(ctx context.Context) error {
+	defer s.connection(false)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
@@ -122,7 +135,7 @@ loop:
 }
 
 // event handles one event from the Socket Mode client: a change in the
-// connection, which is logged, or a request from Slack, which is dispatched
+// connection, which is logged and reported to OnConnection, or a request from Slack, which is dispatched
 // in its own goroutine. It returns an error only if Slack refused the
 // app-level token.
 func (s *Socket) event(ctx, handlerCtx context.Context, evt socketmode.Event) error {
@@ -133,7 +146,11 @@ func (s *Socket) event(ctx, handlerCtx context.Context, evt socketmode.Event) er
 			n = c.ConnectionCount
 		}
 		s.log.Info("Slack socket connected", "connection", n+1)
+		s.connection(true)
+	case socketmode.EventTypeConnecting:
+		s.connection(false)
 	case socketmode.EventTypeConnectionError:
+		s.connection(false)
 		if c, ok := evt.Data.(*slack.ConnectionErrorEvent); ok {
 			if IsRefused(c.ErrorObj) {
 				return c.ErrorObj
@@ -141,6 +158,7 @@ func (s *Socket) event(ctx, handlerCtx context.Context, evt socketmode.Event) er
 			s.log.Warn("could not connect the Slack socket, trying again", "attempt", c.Attempt, "backoff", c.Backoff, "err", c.ErrorObj)
 		}
 	case socketmode.EventTypeIncomingError:
+		s.connection(false)
 		if e, ok := evt.Data.(*slack.IncomingEventError); ok {
 			s.log.Warn("the Slack socket failed to read, reconnecting", "err", e.ErrorObj)
 		}

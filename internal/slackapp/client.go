@@ -194,6 +194,37 @@ func (c *Client) CheckApp(ctx context.Context) (string, error) {
 	return bot.AppID, err
 }
 
+// Workspace is a Slack workspace.
+type Workspace struct {
+	ID   string
+	Name string
+}
+
+// workspacesPage is how many workspaces each call to auth.teams.list asks
+// for.
+const workspacesPage = 100
+
+// Workspaces lists the workspaces the bot token can reach, with
+// auth.teams.list, page by page. For an org-level install these are the
+// workspaces the app has been added to.
+func (c *Client) Workspaces(ctx context.Context) ([]Workspace, error) {
+	var all []Workspace
+	p := slack.ListTeamsParameters{Limit: workspacesPage}
+	for {
+		teams, next, err := c.api.ListTeamsContext(ctx, p)
+		if err != nil {
+			return nil, wrap("auth.teams.list", err)
+		}
+		for _, t := range teams {
+			all = append(all, Workspace{ID: t.ID, Name: t.Name})
+		}
+		if next == "" {
+			return all, nil
+		}
+		p.Cursor = next
+	}
+}
+
 // checkBot does CheckApp's work, and returns all bots.info says about the bot.
 func (c *Client) checkBot(ctx context.Context) (slack.Bot, error) {
 	inst := c.Install()

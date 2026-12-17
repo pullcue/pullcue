@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -665,5 +666,42 @@ func TestSettingsLink(t *testing.T) {
 				t.Errorf("home %q", c.homeURL())
 			}
 		})
+	}
+}
+
+// Workspaces reads every page of auth.teams.list with the bot token.
+func TestWorkspaces(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answer("auth.teams.list", func(form url.Values) (int, string) {
+		if form.Get("cursor") == "" {
+			return http.StatusOK, `{"ok":true,"teams":[{"id":"T1","name":"Alpha"}],"response_metadata":{"next_cursor":"page2"}}`
+		}
+		return http.StatusOK, `{"ok":true,"teams":[{"id":"T2","name":"Beta"}],"response_metadata":{"next_cursor":""}}`
+	})
+	got, err := f.client().Workspaces(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Workspace{{"T1", "Alpha"}, {"T2", "Beta"}}; !slices.Equal(got, want) {
+		t.Errorf("workspaces %v, want %v", got, want)
+	}
+	calls := f.take()
+	if len(calls) != 2 || calls[1].Form.Get("cursor") != "page2" || calls[0].Form.Get("limit") != "100" {
+		t.Errorf("calls %+v", calls)
+	}
+	for _, c := range calls {
+		if c.Form.Get("token") != testToken && c.Auth != "Bearer "+testToken {
+			t.Errorf("%s was not sent the bot token", c.Method)
+		}
+	}
+
+	// None, and a refusal.
+	f.answerJSON("auth.teams.list", `{"ok":true,"teams":[]}`)
+	if got, err := f.client().Workspaces(context.Background()); err != nil || len(got) != 0 {
+		t.Errorf("none: %v, %v", got, err)
+	}
+	f.answerJSON("auth.teams.list", `{"ok":false,"error":"invalid_auth"}`)
+	if _, err := f.client().Workspaces(context.Background()); err == nil || !strings.Contains(err.Error(), "auth.teams.list") {
+		t.Errorf("refused: %v", err)
 	}
 }

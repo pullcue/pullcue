@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the status page, the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list`, and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -80,11 +80,11 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 
 | Call | When | Permission |
 |---|---|---|
-| The app's own registration | At startup, for validation | None beyond being the app |
+| The app's own registration | At startup, for validation, and for the status page | None beyond being the app |
 | The app's installations | At startup while the setup token is set, for the setup page, for the membership checks and for the status page | None beyond being the app |
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
-| The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up) | None beyond being the app |
+| The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page reads the first page of deliveries | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
@@ -256,10 +256,10 @@ The offer's buttons:
 
 | Method | Used for |
 |---|---|
-| `auth.test` | Working out the install model at startup, with the bot token. Its `X-OAuth-Scopes` header, which Slack does not document, lists the bot token's scopes, which are compared with what this release needs. Called with the app-level token, it names only the token's app, in `app_id`, which is compared with the bot's |
-| `bots.info` | Reading the app's own ID at startup, for links to its App Home tab. See [Sending messages](#sending-messages) |
+| `auth.test` | Working out the install model at startup and for the status page, with the bot token. Its `X-OAuth-Scopes` header, which Slack does not document, lists the bot token's scopes, which are compared with what this release needs. Called with the app-level token, it names only the token's app, in `app_id`, which is compared with the bot's |
+| `bots.info` | Reading the app's own ID at startup and for the status page, for links to its App Home tab. See [Sending messages](#sending-messages) |
 | `apps.connections.open` | Checking the app-level token at startup, before the socket starts. The connection it offers is not used. The socket calls it again each time it connects |
-| `auth.teams.list` | Listing the workspaces of an org-level install |
+| `auth.teams.list` | Listing the workspaces of an org-level install, for the status page |
 | `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail, and a subscription offer once it is answered |
 | `conversations.info` | Whether the bot is a member of a channel, for `/pullcue list`, `/pullcue add` and saving a rule |
