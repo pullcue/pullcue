@@ -81,6 +81,7 @@ Pull Cue starts in setup mode when it has no GitHub or Slack credentials. It is 
 - The wizard requires the setup token.
 - Setup mode runs as one copy. In path A the wizard holds the new credentials in memory until it shows them, so a second copy would not have them. On Kubernetes the replica count stays at 1 until setup is finished.
 - Once Pull Cue starts with credentials present, the setup endpoint is disabled.
+- Setup mode is only for a deployment with none of the credentials. If some are set and others are not, Pull Cue starts in neither mode: it names the variables that are missing and exits with an error, since a half-finished configuration is more likely a mistake than a new install. It does the same when the base URL is not set.
 
 ## Path A: account-owned or org-owned app
 
