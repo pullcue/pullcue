@@ -36,7 +36,7 @@ internal/
   setup/         the setup wizard
   status/        the status page and the health check
 deploy/          Dockerfile, Helm chart, systemd unit. Not Go code
-dev/tool/        a command for development only, never shipped: reads GitHub's delivery log and asks for redeliveries
+dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest
 ```
 
 `githubapp` and `slackapp` are named that way so that they do not clash with the package names of client libraries.
@@ -119,8 +119,8 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `githubapp.Webhooks` | The webhook secret and a handler function | An HTTP handler. Verifies the signature, decodes the payload into a typed event and calls the function. Answers success or an error according to what the function returns, and keeps going if GitHub stops waiting |
 | GitHub event types | IDs, and the facts that cannot go stale | One type per webhook event Pull Cue subscribes to |
 | `slackapp.Spec` | The scopes, events, slash command and interactivity setting | Renders the manifest for a workspace or an org-level install |
-| `slackapp.Client` | The bot token and the install model read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Also the calls only Slack has: opening, pushing and updating a modal view, publishing the App Home tab, replying to a command and listing workspaces |
-| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a submitted form, whose acknowledgement carries what the handler returns |
+| `slackapp.Client` | The bot token and the install model read at startup | Implements `chat.Sender` and `chat.Directory`: renders a `chat.Message` as Slack's markup, sends it, and returns a `chat.MessageRef` holding the channel and timestamp. Also the calls only Slack has: opening, pushing and updating a modal view, publishing the App Home tab and listing workspaces. A command's reply goes back in its acknowledgement, through `Socket` |
+| `slackapp.Socket` | The app-level token and a handler | Runs the websocket: connect, acknowledge, reconnect. Decodes what arrives into a command, a button press, a submitted form, a home-opened event or a user change, and calls the handler. Acknowledges at once, except for a command and a submitted form, whose acknowledgements carry what the handler returns |
 | Slack event types | The user as a `chat.User`, with the tenant already worked out. The channel, the trigger, and the view with its metadata and values | The tenant rule is applied here once, so nothing else handles an enterprise ID or a team ID. Only `slackui` sees these types |
 
 ### Features

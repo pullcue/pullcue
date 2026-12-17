@@ -1,0 +1,320 @@
+package slackapp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/slack-go/slack"
+	"github.com/slack-go/slack/slackevents"
+	"github.com/slack-go/slack/socketmode"
+
+	"github.com/pullcue/pullcue/internal/chat"
+)
+
+// The types below are what arrives on the socket, decoded. Each names its
+// user as a chat.User with the tenant already worked out, so nothing else
+// handles an enterprise ID or a team ID.
+//
+// Triggers, values and private metadata are never logged. Each type's
+// LogValue leaves them out.
+
+// Command is a slash command.
+type Command struct {
+	User    chat.User
+	Channel chat.Channel
+	// Direct is true when the command was run in a direct message, with the
+	// bot or between people, and not in a channel.
+	Direct bool
+	// Name is the command as registered, such as /pullcue.
+	Name string
+	// Text is what the user typed after the command.
+	Text string
+	// Trigger lets the handler open a view, once and within 3 seconds.
+	Trigger string
+}
+
+// Action is a press of a button, or another block action, in a view or a
+// message.
+type Action struct {
+	User chat.User
+	// Channel is the channel of the message the action is in. It is empty
+	// for an action in a view.
+	Channel chat.Channel
+	// ViewID is the view the action is in, if it is in one.
+	ViewID string
+	// PrivateMetadata is the view's private metadata.
+	PrivateMetadata string
+	// ActionID names the element that was used.
+	ActionID string
+	// Value is a button's value, or the value of the option chosen in a
+	// select.
+	Value string
+	// Trigger lets the handler open or push a view, once and within 3
+	// seconds.
+	Trigger string
+}
+
+// Submission is a submitted form.
+type Submission struct {
+	User chat.User
+	// ViewID and CallbackID name the view that was submitted.
+	ViewID     string
+	CallbackID string
+	// PrivateMetadata is the view's private metadata.
+	PrivateMetadata string
+	// Values holds each input's value by its block ID: a text input's text,
+	// or the value of the option chosen in a select. An empty input gives
+	// an empty string.
+	Values map[string]string
+	// Trigger lets the handler open or push a view, once and within 3
+	// seconds.
+	Trigger string
+}
+
+// HomeOpened is a user opening the app's App Home.
+type HomeOpened struct {
+	User chat.User
+	// Tab is the tab opened: TabHome or TabMessages.
+	Tab string
+}
+
+// The App Home's tabs.
+const (
+	TabHome     = "home"
+	TabMessages = "messages"
+)
+
+// UserChange is a change to a user's account.
+type UserChange struct {
+	User chat.User
+	// Deactivated is true when the account has been deactivated.
+	Deactivated bool
+}
+
+// LogValue names the command, the user and the channel, and not the text or
+// the trigger.
+func (c Command) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "command"),
+		slog.String("command", c.Name),
+		slog.String("tenant", c.User.Tenant),
+		slog.String("user", c.User.ID),
+		slog.String("channel", c.Channel.ID),
+		slog.Bool("direct", c.Direct),
+	)
+}
+
+// LogValue names the action and the user, and not the value, the metadata or
+// the trigger.
+func (a Action) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "action"),
+		slog.String("action", a.ActionID),
+		slog.String("tenant", a.User.Tenant),
+		slog.String("user", a.User.ID),
+		slog.String("channel", a.Channel.ID),
+		slog.String("view", a.ViewID),
+	)
+}
+
+// LogValue names the form and the user, and not the values, the metadata or
+// the trigger.
+func (s Submission) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "submission"),
+		slog.String("callback", s.CallbackID),
+		slog.String("tenant", s.User.Tenant),
+		slog.String("user", s.User.ID),
+		slog.String("view", s.ViewID),
+	)
+}
+
+// LogValue names the user and the tab.
+func (h HomeOpened) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "home_opened"),
+		slog.String("tab", h.Tab),
+		slog.String("tenant", h.User.Tenant),
+		slog.String("user", h.User.ID),
+	)
+}
+
+// LogValue names the user and whether they were deactivated.
+func (u UserChange) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "user_change"),
+		slog.String("tenant", u.User.Tenant),
+		slog.String("user", u.User.ID),
+		slog.Bool("deactivated", u.Deactivated),
+	)
+}
+
+// tenant is the tenant rule: the enterprise ID when the workspace belongs to
+// a Grid organization, and the team ID otherwise. It is the only place the
+// rule is written.
+func tenant(enterpriseID, teamID string) string {
+	if enterpriseID != "" {
+		return enterpriseID
+	}
+	return teamID
+}
+
+// user builds a chat.User, or fails if Slack named no user or no tenant.
+func user(enterpriseID, teamID, userID string) (chat.User, error) {
+	u := chat.User{Tenant: tenant(enterpriseID, teamID), ID: userID}
+	if u.Tenant == "" || u.ID == "" {
+		return chat.User{}, errors.New("the payload names no user or no team")
+	}
+	return u, nil
+}
+
+// decode turns a request from the socket into a Command, Action, Submission,
+// HomeOpened or UserChange. It returns nil and no error for a request Pull
+// Cue does not use.
+func decode(req socketmode.Request) (any, error) {
+	switch req.Type {
+	case socketmode.RequestTypeSlashCommands:
+		return decodeCommand(req.Payload)
+	case socketmode.RequestTypeInteractive:
+		return decodeInteraction(req.Payload)
+	case socketmode.RequestTypeEventsAPI:
+		return decodeEvent(req.Payload)
+	}
+	return nil, nil
+}
+
+func decodeCommand(payload []byte) (any, error) {
+	var c slack.SlashCommand
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return nil, fmt.Errorf("decoding a slash command: %w", err)
+	}
+	u, err := user(c.EnterpriseID, c.TeamID, c.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("decoding a slash command: %w", err)
+	}
+	return Command{
+		User:    u,
+		Channel: chat.Channel{ID: c.ChannelID},
+		Direct:  isDirect(c.ChannelID, c.ChannelName),
+		Name:    c.Command,
+		Text:    c.Text,
+		Trigger: c.TriggerID,
+	}, nil
+}
+
+// isDirect tells a direct message from a channel. Slack names a direct
+// message "directmessage" and gives it an ID starting with D, and names a
+// group direct message "mpdm-" followed by its members.
+func isDirect(id, name string) bool {
+	return strings.HasPrefix(id, "D") || name == "directmessage" || strings.HasPrefix(name, "mpdm-")
+}
+
+func decodeInteraction(payload []byte) (any, error) {
+	var ic slack.InteractionCallback
+	if err := json.Unmarshal(payload, &ic); err != nil {
+		return nil, fmt.Errorf("decoding an interaction: %w", err)
+	}
+	switch ic.Type {
+	case slack.InteractionTypeBlockActions, slack.InteractionTypeViewSubmission:
+	default:
+		return nil, nil
+	}
+	enterprise := ic.Enterprise.ID
+	if enterprise == "" {
+		enterprise = ic.Team.EnterpriseID
+	}
+	team := ic.Team.ID
+	if team == "" {
+		team = ic.User.TeamID
+	}
+	u, err := user(enterprise, team, ic.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", ic.Type, err)
+	}
+
+	if ic.Type == slack.InteractionTypeViewSubmission {
+		return Submission{
+			User:            u,
+			ViewID:          ic.View.ID,
+			CallbackID:      ic.View.CallbackID,
+			PrivateMetadata: ic.View.PrivateMetadata,
+			Values:          values(ic.View.State),
+			Trigger:         ic.TriggerID,
+		}, nil
+	}
+
+	actions := ic.ActionCallback.BlockActions
+	if len(actions) == 0 {
+		return nil, fmt.Errorf("decoding %s: no action", ic.Type)
+	}
+	act := actions[0]
+	channel := ic.Channel.ID
+	if channel == "" {
+		channel = ic.Container.ChannelID
+	}
+	viewID := ic.View.ID
+	if viewID == "" {
+		viewID = ic.Container.ViewID
+	}
+	return Action{
+		User:            u,
+		Channel:         chat.Channel{ID: channel},
+		ViewID:          viewID,
+		PrivateMetadata: ic.View.PrivateMetadata,
+		ActionID:        act.ActionID,
+		Value:           actionValue(*act),
+		Trigger:         ic.TriggerID,
+	}, nil
+}
+
+// values flattens a view's state to one value per block. Each input block
+// holds one element.
+func values(state *slack.ViewState) map[string]string {
+	out := map[string]string{}
+	if state == nil {
+		return out
+	}
+	for blockID, elements := range state.Values {
+		for _, a := range elements {
+			out[blockID] = actionValue(a)
+		}
+	}
+	return out
+}
+
+// actionValue is an element's value: its own, or the option chosen.
+func actionValue(a slack.BlockAction) string {
+	if a.Value != "" {
+		return a.Value
+	}
+	return a.SelectedOption.Value
+}
+
+func decodeEvent(payload []byte) (any, error) {
+	ev, err := slackevents.ParseEvent(payload, slackevents.OptionNoVerifyToken())
+	if err != nil {
+		return nil, fmt.Errorf("decoding an event: %w", err)
+	}
+	switch inner := ev.InnerEvent.Data.(type) {
+	case *slackevents.AppHomeOpenedEvent:
+		u, err := user(ev.EnterpriseID, ev.TeamID, inner.User)
+		if err != nil {
+			return nil, fmt.Errorf("decoding app_home_opened: %w", err)
+		}
+		return HomeOpened{User: u, Tab: inner.Tab}, nil
+	case *slackevents.UserChangeEvent:
+		team := ev.TeamID
+		if team == "" {
+			team = inner.User.TeamID
+		}
+		u, err := user(ev.EnterpriseID, team, inner.User.ID)
+		if err != nil {
+			return nil, fmt.Errorf("decoding user_change: %w", err)
+		}
+		return UserChange{User: u, Deactivated: inner.User.Deleted}, nil
+	}
+	return nil, nil
+}

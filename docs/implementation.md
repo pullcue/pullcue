@@ -151,6 +151,11 @@ Neither of these needs anything new.
 
 Pull Cue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, button presses, submitted forms and App Home events all arrive on it. Pull Cue's answer to each goes back on the same connection, in its acknowledgement.
 
+- **What is acknowledged when.** A slash command and a submitted form are acknowledged with Pull Cue's answer, so the answer has to be ready within Slack's 3 seconds: an ephemeral reply or nothing for a command, and for a form nothing, the fields at fault, or a view to replace it. Everything else, a button press, `app_home_opened` and `user_change`, is acknowledged as soon as it arrives and handled afterwards.
+- **Each request is handled on its own**, so a slow one does not hold up the next.
+- **A request that cannot be read** is acknowledged with nothing and logged, so that Slack does not send it again. Its content is not logged, because it can hold a trigger or a response URL.
+- **If Slack cannot be reached**, Pull Cue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token, Pull Cue exits with an error.
+
 ### Slash commands
 
 There is one slash command, `/pullcue`. The first word of its text chooses the action:
@@ -167,6 +172,7 @@ There is one slash command, `/pullcue`. The first word of its text chooses the a
 - No action takes arguments, so nothing a user types in a command has to be parsed.
 - The command does not work in a channel the bot has not been invited to. That is accepted, because a rule needs the bot in its channel anyway. Approved: developer.
 - Replies are ephemeral: only the user who ran the command sees them.
+- A group direct message counts as a direct message, as a one-to-one one does. Slack names one `mpdm-` followed by its members.
 
 ### Rule forms
 

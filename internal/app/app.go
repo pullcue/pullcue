@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/slackapp"
@@ -29,6 +30,8 @@ type App struct {
 	GitHub   *githubapp.App
 	Webhooks *githubapp.Webhooks
 	Slack    *slackapp.Client
+	// Socket receives Slack's commands, interactions and events.
+	Socket *slackapp.Socket
 	// Handler serves every HTTP path.
 	Handler http.Handler
 }
@@ -46,6 +49,7 @@ func Build(cfg config.Config, log *slog.Logger) (*App, error) {
 		GitHub:   NewGitHubApp(cfg),
 		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log), log),
 		Slack:    slackapp.NewClient(cfg.Slack.BotToken.Reveal(), ""),
+		Socket:   slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), "", placeholderUI{}, log),
 	}
 	mux := http.NewServeMux()
 	mux.Handle(githubapp.WebhookPath, a.Webhooks)
@@ -122,6 +126,22 @@ func handleEvent(log *slog.Logger) githubapp.HandlerFunc {
 	}
 }
 
+// placeholderUI answers every command with a line saying Pull Cue is
+// running, and does nothing else. The socket logs each request.
+type placeholderUI struct{}
+
+func (placeholderUI) Command(context.Context, slackapp.Command) chat.Message {
+	return chat.NewMessage(chat.Line{chat.Text("Pull Cue is running.")})
+}
+
+func (placeholderUI) Submission(context.Context, slackapp.Submission) slackapp.SubmissionReply {
+	return slackapp.SubmissionReply{}
+}
+
+func (placeholderUI) Action(context.Context, slackapp.Action)          {}
+func (placeholderUI) HomeOpened(context.Context, slackapp.HomeOpened)  {}
+func (placeholderUI) UserChanged(context.Context, slackapp.UserChange) {}
+
 // Run loads the configuration from configDir and environ and runs Pull Cue
 // until ctx is done or something fails.
 func Run(ctx context.Context, log *slog.Logger, configDir string, environ []string) (err error) {
@@ -160,7 +180,23 @@ func Run(ctx context.Context, log *slog.Logger, configDir string, environ []stri
 	}
 	srv := newServer(a.Handler, cfg.TLS.Reveal(), log)
 	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
-	return serve(ctx, log, srv, ln, shutdownWait)
+
+	// The socket runs beside the HTTP server. If Slack refuses the app-level
+	// token, both stop.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	socketErr := make(chan error, 1)
+	go func() {
+		err := a.Socket.Run(ctx)
+		if slackapp.IsRefused(err) {
+			err = fmt.Errorf("the Slack app-level token was refused, so check %s: %w", config.VarSlackAppToken, err)
+		}
+		socketErr <- err
+		cancel()
+	}()
+	err = serve(ctx, log, srv, ln, shutdownWait)
+	cancel()
+	return errors.Join(<-socketErr, err)
 }
 
 // newServer returns a server for h, with HTTPS if cert is not nil. Its write

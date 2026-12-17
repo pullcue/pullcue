@@ -6,6 +6,7 @@
 //	go run ./dev/tool deliveries           lists the newest page of GitHub's delivery log
 //	go run ./dev/tool delivery <id>        prints one delivery's headers and payload
 //	go run ./dev/tool redeliver <id>       asks GitHub to send a delivery again
+//	go run ./dev/tool slack-manifest       prints the Slack App manifest
 //
 // These commands do not open the store, so they can run beside Pull Cue.
 package main
@@ -24,12 +25,14 @@ import (
 	"github.com/pullcue/pullcue/internal/app"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
 const usage = `usage:
   tool deliveries        list the newest page of GitHub's delivery log
   tool delivery <id>     print one delivery's headers and payload
-  tool redeliver <id>    ask GitHub to send a delivery again`
+  tool redeliver <id>    ask GitHub to send a delivery again
+  tool slack-manifest    print the Slack App manifest`
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -75,6 +78,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		_, err = fmt.Fprintf(out, "asked GitHub to redeliver %d\n", id)
+		return err
+	case "slack-manifest":
+		if len(args) != 0 {
+			return errors.New(usage)
+		}
+		m, err := slackapp.CurrentSpec().Manifest(false)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "%s\n", m)
 		return err
 	default:
 		return errors.New(usage)

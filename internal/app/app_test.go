@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -224,4 +225,14 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
+}
+
+func TestPlaceholderUIAnswersCommands(t *testing.T) {
+	msg := placeholderUI{}.Command(context.Background(), slackapp.Command{Name: "/pullcue", Text: "connect"})
+	if got := msg.PlainText(); got != "Pull Cue is running." {
+		t.Errorf("reply %q", got)
+	}
+	if r := (placeholderUI{}).Submission(context.Background(), slackapp.Submission{}); len(r.Errors) != 0 || r.View != nil {
+		t.Errorf("submission reply %+v, want one that closes the form", r)
+	}
 }

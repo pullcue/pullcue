@@ -1,0 +1,355 @@
+package slackapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/slack-go/slack"
+	"github.com/slack-go/slack/socketmode"
+
+	"github.com/pullcue/pullcue/internal/chat"
+)
+
+// fakeHandler records each call, in order with the acknowledgements, and
+// answers with what it is given.
+type fakeHandler struct {
+	mu      sync.Mutex
+	log     *[]string
+	got     []any
+	command chat.Message
+	reply   SubmissionReply
+	panics  bool
+}
+
+func (h *fakeHandler) record(ev any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.got = append(h.got, ev)
+	*h.log = append(*h.log, "handle")
+	if h.panics {
+		panic("handler failed")
+	}
+}
+
+func (h *fakeHandler) Command(_ context.Context, c Command) chat.Message {
+	h.record(c)
+	return h.command
+}
+
+func (h *fakeHandler) Submission(_ context.Context, s Submission) SubmissionReply {
+	h.record(s)
+	return h.reply
+}
+
+func (h *fakeHandler) Action(_ context.Context, a Action)          { h.record(a) }
+func (h *fakeHandler) HomeOpened(_ context.Context, o HomeOpened)  { h.record(o) }
+func (h *fakeHandler) UserChanged(_ context.Context, u UserChange) { h.record(u) }
+
+// ackRecord is one acknowledgement, with its payload as JSON.
+type ackRecord struct {
+	EnvelopeID string
+	Payload    string
+}
+
+// testSocket returns a socket with h as its handler, whose acknowledgements
+// are recorded in acks and whose log is written to logs. Each handler call
+// and each acknowledgement is noted in order.
+func testSocket(t *testing.T, h *fakeHandler) (s *Socket, acks *[]ackRecord, order *[]string, logs *bytes.Buffer) {
+	t.Helper()
+	var mu sync.Mutex
+	acks, order, logs = &[]ackRecord{}, &[]string{}, &bytes.Buffer{}
+	h.log = order
+	s = &Socket{
+		handler: h,
+		log:     slog.New(slog.NewTextHandler(&lockedWriter{w: logs}, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		ack: func(_ context.Context, envelopeID string, payload any) error {
+			mu.Lock()
+			defer mu.Unlock()
+			p := ""
+			if payload != nil {
+				b, err := json.Marshal(payload)
+				if err != nil {
+					t.Errorf("acknowledgement payload: %v", err)
+				}
+				p = string(b)
+			}
+			*acks = append(*acks, ackRecord{envelopeID, p})
+			h.mu.Lock()
+			*order = append(*order, "ack")
+			h.mu.Unlock()
+			return nil
+		},
+	}
+	return s, acks, order, logs
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  *bytes.Buffer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func TestDispatchAcknowledgements(t *testing.T) {
+	view := &slack.ModalViewRequest{Type: slack.VTModal, Title: slack.NewTextBlockObject(slack.PlainTextType, "Rules", false, false)}
+	tests := []struct {
+		name      string
+		req       socketmode.Request
+		handler   *fakeHandler
+		wantAck   string
+		wantOrder string
+	}{
+		{
+			name:      "a command answered",
+			req:       request("slash_commands", commandPayload("")),
+			handler:   &fakeHandler{command: chat.NewMessage(chat.Line{chat.Text("Pull Cue <is> running & "), chat.Link("https://example.com/a", "here")})},
+			wantAck:   `{"response_type":"ephemeral","text":"Pull Cue \u0026lt;is\u0026gt; running \u0026amp; \u003chttps://example.com/a|here\u003e"}`,
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a command answered with nothing",
+			req:       request("slash_commands", commandPayload("")),
+			wantAck:   "",
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a submission closed",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			wantAck:   "",
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a submission refused",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{reply: SubmissionReply{Errors: map[string]string{"repositories": "Not found"}, View: view}},
+			wantAck:   `{"response_action":"errors","errors":{"repositories":"Not found"}}`,
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a submission replaced",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{reply: SubmissionReply{View: view}},
+			wantAck:   `{"response_action":"update","view":{"type":"modal","title":{"type":"plain_text","text":"Rules","emoji":false},"blocks":null}}`,
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "an action",
+			req:       request("interactive", blockActionInView),
+			wantOrder: "ack handle",
+		},
+		{
+			name:      "home opened",
+			req:       request("events_api", eventPayload("", homeOpened)),
+			wantOrder: "ack handle",
+		},
+		{
+			name:      "a user change",
+			req:       request("events_api", eventPayload("", userChange(true))),
+			wantOrder: "ack handle",
+		},
+		{
+			name:      "an interaction that is not used",
+			req:       request("interactive", `{"type":"view_closed","user":{"id":"U1","team_id":"T1"},"team":{"id":"T1"}}`),
+			wantOrder: "ack",
+		},
+		{
+			name:      "a request that does not decode",
+			req:       request("slash_commands", `not json`),
+			wantOrder: "ack",
+		},
+		{
+			name:      "a command whose handler panics",
+			req:       request("slash_commands", commandPayload("")),
+			handler:   &fakeHandler{panics: true, command: chat.NewMessage(chat.Line{chat.Text("never sent")})},
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "an action whose handler panics",
+			req:       request("interactive", blockActionInView),
+			handler:   &fakeHandler{panics: true},
+			wantOrder: "ack handle",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := tt.handler
+			if h == nil {
+				h = &fakeHandler{}
+			}
+			s, acks, order, _ := testSocket(t, h)
+			s.dispatch(context.Background(), context.Background(), tt.req)
+			if got := strings.Join(*order, " "); got != tt.wantOrder {
+				t.Errorf("order %q, want %q", got, tt.wantOrder)
+			}
+			if len(*acks) != 1 {
+				t.Fatalf("%d acknowledgements, want 1", len(*acks))
+			}
+			if got := (*acks)[0]; got.EnvelopeID != "env-1" || got.Payload != tt.wantAck {
+				t.Errorf("acknowledged %s with %s\nwant %s", got.EnvelopeID, got.Payload, tt.wantAck)
+			}
+		})
+	}
+}
+
+func TestDispatchPassesTheDecodedEvent(t *testing.T) {
+	h := &fakeHandler{}
+	s, _, _, _ := testSocket(t, h)
+	s.dispatch(context.Background(), context.Background(), request("events_api", eventPayload(`"enterprise_id":"E1",`, homeOpened)))
+	want := []any{HomeOpened{User: gridUser, Tab: TabHome}}
+	if len(h.got) != 1 || h.got[0] != want[0] {
+		t.Errorf("handler got %#v, want %#v", h.got, want)
+	}
+}
+
+// TestDispatchLog checks that each request writes one line, and that no
+// trigger, text, value, metadata or response URL reaches the log.
+func TestDispatchLog(t *testing.T) {
+	h := &fakeHandler{command: chat.NewMessage(chat.Line{chat.Text("REPLYMARKER")}),
+		reply: SubmissionReply{Errors: map[string]string{"repositories": "ERRORMARKER"}}}
+	s, _, _, logs := testSocket(t, h)
+	for _, req := range []socketmode.Request{
+		request("slash_commands", commandPayload("")),
+		request("interactive", blockActionInView),
+		request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+		request("events_api", eventPayload("", homeOpened)),
+		request("events_api", eventPayload("", userChange(true))),
+	} {
+		s.dispatch(context.Background(), context.Background(), req)
+	}
+	out := logs.String()
+	if n := strings.Count(out, `msg="Slack request"`); n != 5 {
+		t.Errorf("%d request lines, want 5:\n%s", n, out)
+	}
+	for _, marker := range []string{"TRIGGERMARKER", "RESPONSEMARKER", "METADATAMARKER", "VALUEMARKER", "REPLYMARKER", "ERRORMARKER", "connect now", "verification"} {
+		if strings.Contains(out, marker) {
+			t.Errorf("the log holds %s:\n%s", marker, out)
+		}
+	}
+	for _, want := range []string{"event.kind=command", "event.command=/pullcue", "reply=ephemeral", "event.kind=action", "event.action=edit",
+		"event.kind=submission", "event.callback=rule_form", "reply=errors", "event.kind=home_opened", "event.kind=user_change", "event.deactivated=true"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not hold %s:\n%s", want, out)
+		}
+	}
+}
+
+func TestEvent(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("connected", func(t *testing.T) {
+		s, _, _, logs := testSocket(t, &fakeHandler{})
+		if err := s.event(ctx, ctx, socketmode.Event{Type: socketmode.EventTypeConnected, Data: &socketmode.ConnectedEvent{ConnectionCount: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(logs.String(), `msg="Slack socket connected" connection=2`) {
+			t.Errorf("log: %s", logs)
+		}
+	})
+
+	t.Run("a connection error is logged and tried again", func(t *testing.T) {
+		s, _, _, logs := testSocket(t, &fakeHandler{})
+		err := s.event(ctx, ctx, socketmode.Event{Type: socketmode.EventTypeConnectionError,
+			Data: &slack.ConnectionErrorEvent{Attempt: 1, Backoff: time.Second, ErrorObj: errors.New("dial failed")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(logs.String(), "could not connect the Slack socket") {
+			t.Errorf("log: %s", logs)
+		}
+	})
+
+	t.Run("a refused token stops the socket", func(t *testing.T) {
+		s, _, _, _ := testSocket(t, &fakeHandler{})
+		err := s.event(ctx, ctx, socketmode.Event{Type: socketmode.EventTypeConnectionError,
+			Data: &slack.ConnectionErrorEvent{Attempt: 1, ErrorObj: slack.SlackErrorResponse{Err: "not_allowed_token_type"}}})
+		if !IsRefused(err) {
+			t.Errorf("got %v, want a refusal", err)
+		}
+	})
+
+	t.Run("a message that cannot be read is acknowledged and not logged", func(t *testing.T) {
+		s, acks, _, logs := testSocket(t, &fakeHandler{})
+		msg := json.RawMessage(`{"envelope_id":"env-9","type":"events_api","payload":{"trigger_id":"TRIGGERMARKER"}}`)
+		if err := s.event(ctx, ctx, socketmode.Event{Type: socketmode.EventTypeErrorBadMessage,
+			Data: &socketmode.ErrorBadMessage{Cause: errors.New("bad"), Message: msg}}); err != nil {
+			t.Fatal(err)
+		}
+		if len(*acks) != 1 || (*acks)[0] != (ackRecord{"env-9", ""}) {
+			t.Errorf("acknowledgements %v", *acks)
+		}
+		if strings.Contains(logs.String(), "TRIGGERMARKER") {
+			t.Errorf("log holds the message: %s", logs)
+		}
+	})
+
+	t.Run("a request is handled in its own goroutine", func(t *testing.T) {
+		h := &fakeHandler{}
+		s, acks, _, _ := testSocket(t, h)
+		req := request("slash_commands", commandPayload(""))
+		if err := s.event(ctx, ctx, socketmode.Event{Type: socketmode.EventTypeSlashCommand, Request: &req}); err != nil {
+			t.Fatal(err)
+		}
+		s.handlers.Wait()
+		if len(h.got) != 1 || len(*acks) != 1 {
+			t.Errorf("handled %d, acknowledged %d", len(h.got), len(*acks))
+		}
+	})
+}
+
+// TestRunRefused runs the socket against a Slack that refuses the app-level
+// token, and expects Run to stop with that refusal.
+func TestRunRefused(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answerJSON("apps.connections.open", `{"ok":false,"error":"invalid_auth"}`)
+	s := NewSocket("xapp-test-token", f.srv.URL+"/api/", &fakeHandler{log: &[]string{}}, quietLog())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := s.Run(ctx)
+	if !IsRefused(err) {
+		t.Fatalf("got %v, want a refusal", err)
+	}
+	calls := f.take()
+	if len(calls) == 0 || calls[0].Method != "apps.connections.open" || calls[0].Auth != "Bearer xapp-test-token" {
+		t.Errorf("calls %+v", calls)
+	}
+}
+
+// TestRunStops runs the socket against a Slack that cannot be reached, and
+// expects Run to keep trying and to return nil once it is stopped.
+func TestRunStops(t *testing.T) {
+	f := newFakeSlack(t)
+	called := make(chan struct{}, 10)
+	f.answer("apps.connections.open", func(url.Values) (int, string) {
+		called <- struct{}{}
+		return http.StatusServiceUnavailable, `{"ok":false}`
+	})
+	s := NewSocket("xapp-test-token", f.srv.URL+"/api/", &fakeHandler{log: &[]string{}}, quietLog())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	<-called
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after it was stopped")
+	}
+}
+
+func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
