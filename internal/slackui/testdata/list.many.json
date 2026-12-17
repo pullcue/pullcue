@@ -23,176 +23,170 @@
       }
     },
     {
-      "type": "section",
-      "text": {
-        "type": "plain_text",
-        "text": "Repositories: acme/api, acme/web\nTeam requested: acme/payments\nWhen approved: Reply in thread. When merged: Reply in thread, also in channel. When closed: Add a reaction.",
-        "emoji": false
-      }
+      "type": "divider"
     },
     {
-      "type": "actions",
+      "type": "section",
       "block_id": "rule_1",
-      "elements": [
+      "fields": [
         {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Edit",
-            "emoji": false
-          },
-          "action_id": "rules_edit",
-          "value": "1"
+          "type": "mrkdwn",
+          "text": "*Repositories*\nacme/api, acme/web"
         },
         {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Delete",
-            "emoji": false
-          },
-          "action_id": "rules_delete",
-          "value": "1:11",
-          "confirm": {
-            "title": {
-              "type": "plain_text",
-              "text": "Delete this rule?",
-              "emoji": false
-            },
+          "type": "mrkdwn",
+          "text": "*Team requested*\nacme/payments"
+        }
+      ],
+      "accessory": {
+        "type": "overflow",
+        "action_id": "rules_menu",
+        "options": [
+          {
             "text": {
               "type": "plain_text",
-              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "text": "Edit",
               "emoji": false
             },
-            "confirm": {
+            "value": "edit:1"
+          },
+          {
+            "text": {
               "type": "plain_text",
               "text": "Delete",
               "emoji": false
             },
-            "deny": {
-              "type": "plain_text",
-              "text": "Cancel",
-              "emoji": false
-            },
-            "style": "danger"
-          },
-          "style": "danger"
+            "value": "delete:1:11"
+          }
+        ]
+      }
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*When approved*\nReply in thread"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When merged*\nReply in thread, also in channel"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When closed*\nAdd a reaction"
         }
       ]
     },
     {
-      "type": "section",
-      "text": {
-        "type": "plain_text",
-        "text": "Repository: acme/api\nMust have labels: frontend, needs review\nSkip if labelled: wip\nWhen approved: Post a new message. When merged: Do nothing. When closed: Do nothing.",
-        "emoji": false
-      }
+      "type": "divider"
     },
     {
-      "type": "actions",
+      "type": "section",
       "block_id": "rule_2",
-      "elements": [
+      "fields": [
         {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Edit",
-            "emoji": false
-          },
-          "action_id": "rules_edit",
-          "value": "2"
+          "type": "mrkdwn",
+          "text": "*Repository*\nacme/api"
         },
         {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Delete",
-            "emoji": false
-          },
-          "action_id": "rules_delete",
-          "value": "2:12",
-          "confirm": {
-            "title": {
-              "type": "plain_text",
-              "text": "Delete this rule?",
-              "emoji": false
-            },
+          "type": "mrkdwn",
+          "text": "*Must have labels*\nfrontend, needs review"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Skip if labelled*\nwip"
+        }
+      ],
+      "accessory": {
+        "type": "overflow",
+        "action_id": "rules_menu",
+        "options": [
+          {
             "text": {
               "type": "plain_text",
-              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "text": "Edit",
               "emoji": false
             },
-            "confirm": {
+            "value": "edit:2"
+          },
+          {
+            "text": {
               "type": "plain_text",
               "text": "Delete",
               "emoji": false
             },
-            "deny": {
-              "type": "plain_text",
-              "text": "Cancel",
-              "emoji": false
-            },
-            "style": "danger"
-          },
-          "style": "danger"
+            "value": "delete:2:12"
+          }
+        ]
+      }
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*When approved*\nPost a new message"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When merged*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When closed*\nDo nothing"
         }
       ]
     },
     {
-      "type": "section",
-      "text": {
-        "type": "plain_text",
-        "text": "Repository: acme/web\nWhen approved: Do nothing. When merged: Do nothing. When closed: Do nothing.",
-        "emoji": false
-      }
+      "type": "divider"
     },
     {
-      "type": "actions",
+      "type": "section",
       "block_id": "rule_5",
-      "elements": [
+      "fields": [
         {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Edit",
-            "emoji": false
-          },
-          "action_id": "rules_edit",
-          "value": "5"
-        },
-        {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Delete",
-            "emoji": false
-          },
-          "action_id": "rules_delete",
-          "value": "5:15",
-          "confirm": {
-            "title": {
-              "type": "plain_text",
-              "text": "Delete this rule?",
-              "emoji": false
-            },
+          "type": "mrkdwn",
+          "text": "*Repository*\nacme/web"
+        }
+      ],
+      "accessory": {
+        "type": "overflow",
+        "action_id": "rules_menu",
+        "options": [
+          {
             "text": {
               "type": "plain_text",
-              "text": "Pull Cue will stop posting the pull requests this rule matches in this channel.",
+              "text": "Edit",
               "emoji": false
             },
-            "confirm": {
+            "value": "edit:5"
+          },
+          {
+            "text": {
               "type": "plain_text",
               "text": "Delete",
               "emoji": false
             },
-            "deny": {
-              "type": "plain_text",
-              "text": "Cancel",
-              "emoji": false
-            },
-            "style": "danger"
-          },
-          "style": "danger"
+            "value": "delete:5:15"
+          }
+        ]
+      }
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*When approved*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When merged*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*When closed*\nDo nothing"
         }
       ]
     },

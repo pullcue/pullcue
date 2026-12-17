@@ -176,14 +176,14 @@ func (u *UI) HomeOpened(ctx context.Context, h slackapp.HomeOpened) {
 	}
 }
 
-// Action handles the buttons of the rule list, and the App Home tab's
+// Action handles the rule list's button and menus, and the App Home tab's
 // elements. On the tab, a checkbox or the choice of checks changes the
 // user's subscriptions, and Disconnect removes their links. Each then draws
 // the tab again. Pressing Connect GitHub opens its link in the browser and
 // needs nothing here.
 func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 	switch a.ActionID {
-	case actionAdd, actionEdit, actionDelete:
+	case actionAdd, actionRule:
 		u.ruleAction(ctx, a)
 		return
 	case actionEvents:

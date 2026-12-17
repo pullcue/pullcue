@@ -124,12 +124,16 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 		". Run " + u.command + " connect to link again.")
 }
 
-// Submission handles a submitted rule form. Any other form is closed.
+// Submission handles a submitted rule form or a confirmed delete. Any other
+// form is closed.
 func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
-	if s.CallbackID != callbackForm {
-		return slackapp.SubmissionReply{}
+	switch s.CallbackID {
+	case callbackForm:
+		return u.submitRule(ctx, s)
+	case callbackDelete:
+		return u.submitDelete(ctx, s)
 	}
-	return u.submitRule(ctx, s)
+	return slackapp.SubmissionReply{}
 }
 
 // UserChanged removes the links and subscriptions of a user whose account

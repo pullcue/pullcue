@@ -183,28 +183,29 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 
 | View | Opened by | Holds |
 |---|---|---|
-| The list | `/pullcue list` | One row per rule that posts to the channel, each with an Edit and a Delete button. An Add button |
+| The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. An Add button |
 | The form | `/pullcue add`, or Add or Edit in the list | A text input for the repositories, the team and each label field. A select for each follow-up. For Edit, the rule's current values |
+| The delete view | Delete in the list | The rule, as the list shows it, and a Delete button that confirms |
 
 - **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. Pull Cue therefore opens the view at once. Before it, it reads the store and, for `/pullcue list` and `/pullcue add`, asks Slack whether the bot is in the channel, which is one call given at most a second.
-- **From the list, the form goes on top.** Pull Cue pushes it onto the list. Slack allows three views in a stack, and Pull Cue uses two.
-- **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. Pull Cue puts the channel there. The form also has the list view's ID, and for an edit the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
+- **From the list, the form and the delete view go on top.** Pull Cue pushes them onto the list. Slack allows three views in a stack, and Pull Cue uses two.
+- **A view carries its own state.** Slack returns a view's private metadata with every button press and submission. Pull Cue puts the channel there. The form and the delete view also have the list view's ID, and for an edit or a delete the rule's number and the version that was read. Nothing is held in memory, so any replica can handle any step.
 - **Saving happens in the answer to the submission.** Slack waits 3 seconds for it. In that time Pull Cue checks the rule and saves it, as [Channel rules](#channel-rules) describes. If the rule is refused, the answer names the fields at fault, and Slack shows each message beside its field.
 - **An edit is saved with the version that was read.** If the rule has been changed or deleted since the form was opened, the Put reports a conflict, and the form tells the user to open it again.
 - **A refusal about the rule as a whole**, such as a rule changed since it was read or a channel the bot cannot post in, is shown beside the repositories field, before any message of that field's own.
 - **After a save, the user sees the list.** A form that was pushed closes, and Pull Cue redraws the list beneath it. It calls `views.update` on the list first and answers the submission after, so the form closes onto a list that is already current. If that call fails, or has not finished 2.8 seconds after the submission arrived, the answer replaces the form with the list instead, so the user sees the rule saved and does not save it again. A form opened by `/pullcue add` has no list beneath it, so the answer to the submission replaces the form with the list.
-- **Delete uses Slack's confirmation dialog.** After the user confirms, Pull Cue checks their access, deletes the rule and redraws the list. If the delete is refused, the list says why at the top. The Delete button holds the version of the rule the list showed, so a rule changed since then is not deleted, and the redrawn list says so.
-- **A rule that has gone.** Edit on a rule that has been deleted since the list was drawn redraws the list, saying so.
+- **Delete asks to confirm in a view of its own.** An overflow menu cannot confirm one option and not the other, so Delete pushes a view that shows the rule. Its submission is the confirmation: Pull Cue checks the user's access, deletes the rule and redraws the list beneath, as after a save, and the view closes onto it. If the delete is refused, the list says why at the top. Delete in the menu holds the version of the rule the list showed, so a rule changed since then is not deleted: the menu redraws the list saying so instead of asking, and the delete view, which holds the same version, does the same.
+- **A rule that has gone.** Edit or Delete on a rule that has been deleted since the list was drawn redraws the list, saying so.
 - **Access is checked on Add, Edit and Delete, not on listing.**
-- **A user with no link** can open the list. `/pullcue add` answers that they must run `/pullcue connect` first, and Add and Edit in the list push a view that says the same. Delete, and a form submitted after the link was removed, say it where they show any other refusal.
+- **A user with no link** can open the list. `/pullcue add` answers that they must run `/pullcue connect` first, and Add, Edit and Delete in the list push a view that says the same. A form or delete view submitted after the link was removed says it where it shows any other refusal.
 - **Direct messages.** In a direct message or a group direct message, `list` and `add` open nothing and answer that the command must be run in a channel.
 - **A channel the bot is not in.** Pull Cue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, in three places:
   - `/pullcue list`, before reading the rules. In a channel the bot is not in, the answer is an ephemeral reply that says so and how to invite it, and no list opens.
   - `/pullcue add`, after reading the user's links. The same reply, and no form opens.
   - Saving a rule. The service asks at the same time as it checks the repositories on GitHub, and a channel the bot is not in refuses the rule as a whole. This covers a list or form opened before the bot was removed, and any other caller of the service.
 
-  Nothing else asks: Add and Edit in an open list push the form, the list is redrawn, and a delete goes ahead, all without asking.
-- **The list's length.** Each rule takes two blocks of the 100 a view may hold, so the list shows the first 45 rules and says how many there are. Rule text is cut at Slack's 3,000 characters for a block.
+  Nothing else asks: Add, Edit and Delete in an open list push their views, the list is redrawn, and a delete goes ahead, all without asking.
+- **The list's length.** Each rule takes three blocks of the 100 a view may hold, a divider and two sections, so the list shows the first 30 rules and says how many there are. Each field is cut at Slack's 2,000 characters, and the names in it are escaped, since users wrote them.
 - **The manifest turns on interactivity.** Under Socket Mode that needs no request URL, and the view methods need no extra scope.
 
 ### App Home tab

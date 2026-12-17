@@ -179,14 +179,14 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 
 | Command | What it does |
 |---|---|
-| `/pullcue list` | Opens the list of rules that post to this channel. Each rule has an Edit and a Delete button, and the list has an Add button |
+| `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
 - **The form.** It has the fields from the table above. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** Pull Cue shows the channel's list with the change in it.
-- **Deleting.** Delete asks the user to confirm first. If the rule cannot be deleted, the list says why.
-- **Long lists.** The list shows rules in the order they were added. A channel with more than 45 rules shows the first 45 and says how many there are.
+- **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
+- **Long lists.** The list shows rules in the order they were added. A channel with more than 30 rules shows the first 30 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
 - **A channel Pull Cue is not in.** Pull Cue can only post in a channel it has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "Pull Cue is not in this channel, so it cannot post here. Run /invite @Pull Cue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." Rules left behind after Pull Cue was removed from a channel have no effect, since nothing can post there. Once Pull Cue is invited back, they work again and can be managed. A list or form that was already open when Pull Cue was removed still deletes rules, but refuses to save one. If Pull Cue cannot find out whether it is in the channel, it goes on as if it were.
 - **Direct messages.** In a direct message, both commands tell the user to run them in a channel.

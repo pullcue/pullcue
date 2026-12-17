@@ -17,21 +17,27 @@ import (
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
-// The callback IDs of the rule list, the rule form and the view that says to
-// link first.
+// The callback IDs of the rule list, the rule form, the view that asks to
+// confirm a delete and the view that says to link first.
 const (
 	callbackList    = "rule_list"
 	callbackForm    = "rule_form"
+	callbackDelete  = "rule_delete"
 	callbackConnect = "rule_connect"
 )
 
-// The action IDs of the rule list's buttons. Edit carries the rule's number
-// as its value, and Delete the number and the version the list shows, as
-// <number>:<version>.
+// The action IDs of the rule list's Add button and of each rule's menu.
 const (
-	actionAdd    = "rules_add"
-	actionEdit   = "rules_edit"
-	actionDelete = "rules_delete"
+	actionAdd  = "rules_add"
+	actionRule = "rules_menu"
+)
+
+// The values of a rule's menu options start with what the option does. Edit
+// goes on with the rule's number, edit:<number>, and Delete with the number
+// and the version the list shows, delete:<number>:<version>.
+const (
+	menuEdit   = "edit"
+	menuDelete = "delete"
 )
 
 // answerLimit is how long the answer to a submitted form may take. Slack
@@ -39,9 +45,12 @@ const (
 // that.
 const answerLimit = 2800 * time.Millisecond
 
-// maxListed is how many rules the list shows. Each takes two blocks, and a
-// view may hold 100.
-const maxListed = 45
+// maxListed is how many rules the list shows. Each takes three blocks, a
+// divider and two sections, and a view may hold 100.
+const maxListed = 30
+
+// maxField is the most characters a section's field may hold.
+const maxField = 2000
 
 // modeNames are the follow-up modes as the form and the list name them.
 var modeNames = map[records.Mode]string{
@@ -95,8 +104,8 @@ type RuleList struct {
 	Notice string
 }
 
-// ListView builds the rule list: the channel's rules, each with an Edit and
-// a Delete button, and an Add button.
+// ListView builds the rule list: the channel's rules, each with a menu to
+// edit or delete it, and an Add button.
 func ListView(l RuleList) slack.ModalViewRequest {
 	var blocks []slack.Block
 	if l.Notice != "" {
@@ -115,19 +124,12 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	}
 	for _, r := range shown {
 		n := strconv.Itoa(r.Number)
-		edit := slack.NewButtonBlockElement(actionEdit, n, plain("Edit"))
-		del := slack.NewButtonBlockElement(actionDelete, n+":"+string(r.Version), plain("Delete")).
-			WithStyle(slack.StyleDanger).
-			WithConfirm(slack.NewConfirmationBlockObject(
-				plain("Delete this rule?"),
-				plain("Pull Cue will stop posting the pull requests this rule matches in this channel."),
-				plain("Delete"),
-				plain("Cancel"),
-			).WithStyle(slack.StyleDanger))
-		blocks = append(blocks,
-			section("", limit(describe(r), 3000)),
-			slack.NewActionBlock("rule_"+n, edit, del),
+		menu := slack.NewOverflowBlockElement(actionRule,
+			slack.NewOptionBlockObject(menuEdit+":"+n, plain("Edit"), nil),
+			slack.NewOptionBlockObject(menuDelete+":"+n+":"+string(r.Version), plain("Delete"), nil),
 		)
+		blocks = append(blocks, slack.NewDividerBlock())
+		blocks = append(blocks, ruleBlocks(r, "rule_"+n, menu)...)
 	}
 	if len(shown) < len(l.Rules) {
 		blocks = append(blocks, slack.NewContextBlock("more", plain(fmt.Sprintf(
@@ -148,31 +150,76 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	}
 }
 
-// describe is a rule as the list shows it, by the names it was saved with.
-// The rule's number is not shown: it is only how the rule is stored.
-func describe(r records.Rule) string {
+// DeleteView asks to confirm the delete of a rule the list shows, and shows
+// the rule. list is the view ID of the list it is pushed onto.
+func DeleteView(r records.Rule, list string) slack.ModalViewRequest {
+	blocks := []slack.Block{mrkdwnSection("Pull Cue will stop posting the pull requests this rule matches in <#" + r.Channel.ID + ">.")}
+	blocks = append(blocks, ruleBlocks(r, "", nil)...)
+	return slack.ModalViewRequest{
+		Type:            slack.VTModal,
+		Title:           plain("Delete rule"),
+		Submit:          plain("Delete"),
+		Close:           plain("Cancel"),
+		CallbackID:      callbackDelete,
+		PrivateMetadata: metadata{Channel: r.Channel.ID, List: list, Rule: r.Number, Version: r.Version}.encode(),
+		Blocks:          slack.Blocks{BlockSet: blocks},
+	}
+}
+
+// ruleBlocks shows a rule by the names it was saved with, in two sections of
+// labelled fields: what it matches, with the accessory if there is one, and
+// what follows. The rule's number is not shown: it is only how the rule is
+// stored.
+func ruleBlocks(r records.Rule, blockID string, accessory slack.BlockElement) []slack.Block {
 	repos := make([]string, len(r.Repositories))
 	for i, repo := range r.Repositories {
 		repos[i] = repo.Name
 	}
-	label := "Repositories: "
+	label := "Repositories"
 	if len(repos) == 1 {
-		label = "Repository: "
+		label = "Repository"
 	}
-	lines := []string{label + strings.Join(repos, ", ")}
+	matches := []*slack.TextBlockObject{field(label, strings.Join(repos, ", "))}
 	if r.Team != nil {
-		lines = append(lines, "Team requested: "+r.Team.Name)
+		matches = append(matches, field("Team requested", r.Team.Name))
 	}
 	if len(r.RequireLabels) > 0 {
-		lines = append(lines, "Must have labels: "+strings.Join(r.RequireLabels, ", "))
+		matches = append(matches, field("Must have labels", strings.Join(r.RequireLabels, ", ")))
 	}
 	if len(r.ExcludeLabels) > 0 {
-		lines = append(lines, "Skip if labelled: "+strings.Join(r.ExcludeLabels, ", "))
+		matches = append(matches, field("Skip if labelled", strings.Join(r.ExcludeLabels, ", ")))
 	}
-	lines = append(lines, fmt.Sprintf("When approved: %s. When merged: %s. When closed: %s.",
-		modeName(r.OnApproval), modeName(r.OnMerge), modeName(r.OnClose)))
-	return strings.Join(lines, "\n")
+	var acc *slack.Accessory
+	if accessory != nil {
+		acc = slack.NewAccessory(accessory)
+	}
+	follows := []*slack.TextBlockObject{
+		field("When approved", modeName(r.OnApproval)),
+		field("When merged", modeName(r.OnMerge)),
+		field("When closed", modeName(r.OnClose)),
+	}
+	return []slack.Block{
+		slack.NewSectionBlock(nil, matches, acc, slack.SectionBlockOptionBlockID(blockID)),
+		slack.NewSectionBlock(nil, follows, nil),
+	}
 }
+
+// field is a section's field: a label in bold over a value, which is escaped
+// and cut to fit.
+func field(label, value string) *slack.TextBlockObject {
+	head := "*" + label + "*\n"
+	value = limit(mrkdwnEscaper.Replace(value), maxField-len([]rune(head)))
+	// Escaping can lengthen the value, and cutting may then split an escape
+	// at its end. Drop a split one.
+	if i := strings.LastIndex(value, "&"); i >= 0 && !strings.Contains(value[i:], ";") {
+		value = value[:i] + "…"
+	}
+	return slack.NewTextBlockObject(slack.MarkdownType, head+value, false, false)
+}
+
+// mrkdwnEscaper escapes the three characters Slack's markup gives meaning to
+// in text that is not Pull Cue's own.
+var mrkdwnEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // modeName names a mode as the form does. An empty mode is none.
 func modeName(m records.Mode) string {
@@ -358,9 +405,9 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	return chat.Message{}
 }
 
-// ruleAction handles the rule list's buttons. Add and Edit push the form, or
-// for a user with no link the view that says to link first. Delete has been
-// confirmed in Slack's dialog; it deletes the rule and redraws the list.
+// ruleAction handles the rule list's Add button and each rule's menu. Add
+// and Edit push the form, and Delete the view that asks to confirm, or for a
+// user with no link each pushes the view that says to link first.
 func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	m, err := readMetadata(a.PrivateMetadata)
 	if err != nil {
@@ -368,18 +415,15 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		return
 	}
 	channel := chat.Channel{ID: m.Channel}
-	number := 0
-	value, version, _ := strings.Cut(a.Value, ":")
-	if a.ActionID != actionAdd {
-		if number, err = strconv.Atoi(value); err != nil || number <= 0 {
-			u.log.Warn("a rule list button names no rule", "chat_user", a.User.ID, "action", a.ActionID)
+	op, number, version := "", 0, ""
+	if a.ActionID == actionRule {
+		var value string
+		op, value, _ = strings.Cut(a.Value, ":")
+		value, version, _ = strings.Cut(value, ":")
+		if number, err = strconv.Atoi(value); (op != menuEdit && op != menuDelete) || err != nil || number <= 0 {
+			u.log.Warn("a rule list menu names no rule", "chat_user", a.User.ID)
 			return
 		}
-	}
-
-	if a.ActionID == actionDelete {
-		u.deleteRule(ctx, a, channel, number, records.Version(version))
-		return
 	}
 
 	links, err := u.db.LinksFor(ctx, a.User)
@@ -399,47 +443,71 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			u.log.Error("could not read a rule", "rule", number, "err", err)
 			return
 		}
-		if !found {
+		switch {
+		case !found:
 			u.redrawList(ctx, a, channel, "That rule has been deleted since you opened the list.")
 			return
+		case op == menuEdit:
+			view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID})
+		case r.Version != records.Version(version):
+			// Confirm the delete of only what the user saw.
+			u.redrawList(ctx, a, channel, msgChangedSinceList)
+			return
+		default:
+			view = DeleteView(r, a.ViewID)
 		}
-		view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID})
 	}
 	if err := u.views.PushView(ctx, a.Trigger, view); err != nil {
-		u.log.Error("could not open the rule form", "chat_user", a.User.ID, "err", err)
+		u.log.Error("could not push a rule view", "chat_user", a.User.ID, "err", err)
 	}
 }
 
-// deleteRule deletes a rule the list shows, if it is still the version the
-// list showed, and redraws the list. A refusal is shown at the top of the
-// list.
-func (u *UI) deleteRule(ctx context.Context, a slackapp.Action, channel chat.Channel, number int, version records.Version) {
-	notice := ""
+// msgChangedSinceList says that a rule was not deleted because it changed
+// after the list was drawn.
+const msgChangedSinceList = "That rule was changed since you opened the list, so it was not deleted. " +
+	"The list now shows it as it is."
+
+// submitDelete deletes the rule a confirmed delete view names, if it is
+// still the version the view showed, and shows the list, with a refusal at
+// its top.
+func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
+	answerCtx, cancel := context.WithTimeout(ctx, answerLimit)
+	defer cancel()
+	m, err := readMetadata(s.PrivateMetadata)
+	if err != nil || m.Rule <= 0 {
+		u.log.Warn("could not read a delete view's state", "chat_user", s.User.ID, "err", err)
+		return slackapp.SubmissionReply{}
+	}
+	channel := chat.Channel{ID: m.Channel}
+	notice := u.deleteRule(ctx, s.User, channel, m.Rule, m.Version)
+	return u.showList(ctx, answerCtx, s.User, channel, m.List, notice)
+}
+
+// deleteRule deletes a rule if it is still the given version, and returns
+// what the list should say at its top: why it was not deleted, or nothing.
+func (u *UI) deleteRule(ctx context.Context, user chat.User, channel chat.Channel, number int, version records.Version) string {
 	r, found, err := u.db.Rule(ctx, number)
 	switch {
 	case err != nil:
 		u.log.Error("could not read a rule", "rule", number, "err", err)
-		notice = "Something went wrong. Try again in a minute."
-	case found && r.Version != version:
-		// The rule was changed since the list was drawn: delete only what
-		// the user saw.
-		notice = "That rule was changed since you opened the list, so it was not deleted. " +
-			"The list now shows it as it is."
-	case found:
-		err := u.rules.Delete(ctx, a.User, number)
-		var refusal *rules.Refusal
-		switch {
-		case errors.As(err, &refusal):
-			u.log.Info("rule delete refused", "rule", number, "chat_user", a.User.ID, "reason", refusal.Reason)
-			notice = u.refusalText(refusal)
-		case err != nil:
-			u.log.Error("could not delete a rule", "rule", number, "chat_user", a.User.ID, "err", err)
-			notice = "Something went wrong. Try again in a minute."
-		default:
-			u.log.Info("rule deleted", "rule", number, "channel", channel.ID, "chat_user", a.User.ID)
-		}
+		return "Something went wrong. Try again in a minute."
+	case !found:
+		return ""
+	case r.Version != version:
+		return msgChangedSinceList
 	}
-	u.redrawList(ctx, a, channel, notice)
+	err = u.rules.Delete(ctx, user, number)
+	var refusal *rules.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		u.log.Info("rule delete refused", "rule", number, "chat_user", user.ID, "reason", refusal.Reason)
+		return u.refusalText(refusal)
+	case err != nil:
+		u.log.Error("could not delete a rule", "rule", number, "chat_user", user.ID, "err", err)
+		return "Something went wrong. Try again in a minute."
+	}
+	u.log.Info("rule deleted", "rule", number, "channel", channel.ID, "chat_user", user.ID)
+	return ""
 }
 
 // redrawList draws the channel's list again in the view the action came
@@ -486,22 +554,27 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission) slackapp.Sub
 		return fieldError("Something went wrong. Try again in a minute.")
 	}
 	u.log.Info("rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
+	return u.showList(ctx, answerCtx, s.User, saved.Channel, m.List, "")
+}
 
-	channel := saved.Channel
+// showList is the answer to a submitted view that shows the channel's list
+// afterwards. A view pushed onto the list, whose ID is listView, closes once
+// the list beneath it has been redrawn by answerCtx's deadline; a view with
+// no list beneath, or whose list could not be redrawn in time, is replaced by
+// the list, so that the user still sees the result and does not submit
+// again.
+func (u *UI) showList(ctx, answerCtx context.Context, user chat.User, channel chat.Channel, listView, notice string) slackapp.SubmissionReply {
 	list, err := u.rules.List(ctx, channel)
 	if err != nil {
 		u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
 		return slackapp.SubmissionReply{}
 	}
-	view := ListView(RuleList{Channel: channel, Rules: list})
-	if m.List == "" {
+	view := ListView(RuleList{Channel: channel, Rules: list, Notice: notice})
+	if listView == "" {
 		return slackapp.SubmissionReply{View: &view}
 	}
-	// If the list beneath cannot be redrawn in time, the form is replaced by
-	// the list instead, so that the user still sees the rule saved and does
-	// not save it again.
-	if err := u.views.UpdateView(answerCtx, m.List, view); err != nil {
-		u.log.Error("could not redraw the rule list", "chat_user", s.User.ID, "err", err)
+	if err := u.views.UpdateView(answerCtx, listView, view); err != nil {
+		u.log.Error("could not redraw the rule list", "chat_user", user.ID, "err", err)
 		return slackapp.SubmissionReply{View: &view}
 	}
 	return slackapp.SubmissionReply{}

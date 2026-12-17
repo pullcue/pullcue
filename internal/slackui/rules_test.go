@@ -258,6 +258,24 @@ func TestListView(t *testing.T) {
 	golden(t, "list.one.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules()[:1]}))
 	golden(t, "list.many.json", ListView(RuleList{Channel: devChannel, Rules: sampleRules(),
 		Notice: "You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
+	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST"))
+}
+
+// TestListViewEscapes checks that names Pull Cue did not write cannot add
+// markup to the list, and that a long one is cut without splitting an
+// escape.
+func TestListViewEscapes(t *testing.T) {
+	r := sampleRules()[1]
+	r.RequireLabels = []string{"<!channel>", "a&b"}
+	r.ExcludeLabels = []string{strings.Repeat("x", maxField-len("*Skip if labelled*\n")-3) + "<b"}
+	v := ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}})
+	fields := v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields
+	if got := fields[1].Text; got != "*Must have labels*\n&lt;!channel&gt;, a&amp;b" {
+		t.Errorf("labels shown as %q", got)
+	}
+	if got := fields[2].Text; len([]rune(got)) > maxField || !strings.HasSuffix(got, "x…") {
+		t.Errorf("a long label is %d characters, ending %q", len([]rune(got)), got[len(got)-10:])
+	}
 }
 
 func TestFormView(t *testing.T) {
@@ -309,7 +327,17 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 		for _, b := range v.Blocks.BlockSet {
 			switch b := b.(type) {
 			case *slack.SectionBlock:
-				texts = append(texts, b.Text.Text)
+				if b.Text != nil {
+					texts = append(texts, b.Text.Text)
+				}
+				for _, f := range b.Fields {
+					texts = append(texts, f.Text)
+				}
+				if b.Accessory != nil && b.Accessory.OverflowElement != nil {
+					for _, o := range b.Accessory.OverflowElement.Options {
+						texts = append(texts, o.Text.Text)
+					}
+				}
 			case *slack.ActionBlock:
 				for _, e := range b.Elements.ElementSet {
 					if btn := e.(*slack.ButtonBlockElement); btn.Confirm != nil {
@@ -321,8 +349,9 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 		return texts
 	}
 	for name, v := range map[string]slack.ModalViewRequest{
-		"list": ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}}),
-		"form": FormView(RuleForm{Edit: rules.EditOf(r), ListView: "VLIST"}),
+		"list":   ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}}),
+		"form":   FormView(RuleForm{Edit: rules.EditOf(r), ListView: "VLIST"}),
+		"delete": DeleteView(r, "VLIST"),
 	} {
 		for _, text := range shown(v) {
 			if strings.Contains(text, "4242") {
@@ -341,14 +370,8 @@ func TestListViewMoreThanFit(t *testing.T) {
 		many = append(many, records.Rule{Number: i, Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})
 	}
 	v := ListView(RuleList{Channel: devChannel, Rules: many, Notice: "A notice."})
-	edits := 0
-	for _, b := range v.Blocks.BlockSet {
-		if a, ok := b.(*slack.ActionBlock); ok && a.BlockID != "add" {
-			edits++
-		}
-	}
-	if edits != maxListed {
-		t.Errorf("%d rules listed, want %d", edits, maxListed)
+	if got, _ := listed(t, v); len(got) != maxListed {
+		t.Errorf("%d rules listed, want %d", len(got), maxListed)
 	}
 	var more string
 	for _, b := range v.Blocks.BlockSet {
@@ -356,7 +379,7 @@ func TestListViewMoreThanFit(t *testing.T) {
 			more = c.ContextElements.Elements[0].(*slack.TextBlockObject).Text
 		}
 	}
-	if want := "This channel has 60 rules, and the list shows the first 45. Delete a rule to see more."; more != want {
+	if want := "This channel has 60 rules, and the list shows the first 30. Delete a rule to see more."; more != want {
 		t.Errorf("more = %q, want %q", more, want)
 	}
 	if v := ListView(RuleList{Channel: devChannel, Rules: many[:maxListed]}); strings.Contains(mustJSON(t, v), "list shows the first") {
@@ -407,6 +430,7 @@ func TestRuleViewLimits(t *testing.T) {
 		"empty list": ListView(RuleList{Channel: devChannel}),
 		"new form":   FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
 		"edit form":  FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
+		"delete":     DeleteView(many[0], long("V", 30)),
 		"connect":    ConnectView("/pullcue"),
 	}
 	for name, v := range views {
@@ -439,7 +463,31 @@ func TestRuleViewLimits(t *testing.T) {
 				}
 				switch b := b.(type) {
 				case *slack.SectionBlock:
-					check("section", b.Text.Text, 3000)
+					if b.Text != nil {
+						check("section", b.Text.Text, 3000)
+					} else if len(b.Fields) == 0 {
+						t.Error("a section has neither text nor fields")
+					}
+					if len(b.Fields) > 10 {
+						t.Errorf("%d fields in a section, Slack allows 10", len(b.Fields))
+					}
+					for _, f := range b.Fields {
+						check("field", f.Text, 2000)
+					}
+					if b.Accessory != nil {
+						o := b.Accessory.OverflowElement
+						if o == nil {
+							t.Fatalf("unexpected accessory %+v", b.Accessory)
+						}
+						check("action ID", o.ActionID, 255)
+						if len(o.Options) < 2 || len(o.Options) > 5 {
+							t.Errorf("%d options in an overflow menu, Slack allows 2 to 5", len(o.Options))
+						}
+						for _, opt := range o.Options {
+							check("option", opt.Text.Text, 75)
+							check("option value", opt.Value, 150)
+						}
+					}
 				case *slack.ContextBlock:
 					for _, e := range b.ContextElements.Elements {
 						check("context", e.(*slack.TextBlockObject).Text, 3000)
@@ -564,12 +612,10 @@ func listed(t *testing.T, v slack.ModalViewRequest) (numbers []string, notice st
 		t.Fatalf("view %q, want the list", v.CallbackID)
 	}
 	for _, b := range v.Blocks.BlockSet {
-		switch b := b.(type) {
-		case *slack.ActionBlock:
+		if b, ok := b.(*slack.SectionBlock); ok {
 			if n, ok := strings.CutPrefix(b.BlockID, "rule_"); ok {
 				numbers = append(numbers, n)
 			}
-		case *slack.SectionBlock:
 			if b.BlockID == "notice" {
 				notice = b.Text.Text
 			}
@@ -613,6 +659,23 @@ func inChannel(user chat.User, text string, direct bool) slackapp.Command {
 func listAction(user chat.User, actionID, value string) slackapp.Action {
 	return slackapp.Action{User: user, ViewID: "VLIST", PrivateMetadata: metadata{Channel: "C1"}.encode(),
 		ActionID: actionID, Value: value, Trigger: "T-ACT"}
+}
+
+// editAction chooses Edit in the menu of rule number n.
+func editAction(user chat.User, n string) slackapp.Action {
+	return listAction(user, actionRule, menuEdit+":"+n)
+}
+
+// deleteAction chooses Delete in the menu of a rule as the list showed it.
+func deleteAction(user chat.User, r records.Rule) slackapp.Action {
+	return listAction(user, actionRule, menuDelete+":"+strconv.Itoa(r.Number)+":"+string(r.Version))
+}
+
+// deleteSubmission confirms the delete of a rule as the delete view showed
+// it, pushed onto the list.
+func deleteSubmission(user chat.User, r records.Rule) slackapp.Submission {
+	return slackapp.Submission{User: user, ViewID: "VDEL", CallbackID: callbackDelete,
+		PrivateMetadata: metadata{Channel: "C1", List: "VLIST", Rule: r.Number, Version: r.Version}.encode(), Trigger: "T-SUB"}
 }
 
 func TestListCommand(t *testing.T) {
@@ -693,11 +756,11 @@ func TestAddAndEditButtons(t *testing.T) {
 	stored := f.seed(t, sampleRules()[1], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})
 
 	t.Run("unlinked", func(t *testing.T) {
-		for _, a := range []slackapp.Action{listAction(bob, actionAdd, ""), listAction(bob, actionEdit, "1")} {
+		for _, a := range []slackapp.Action{listAction(bob, actionAdd, ""), editAction(bob, "1"), deleteAction(bob, stored[0])} {
 			f.ui.Action(ctx, a)
 			c := f.slack.expect(t, "views.push")[0]
 			if v := c.view(t); c.Trigger != "T-ACT" || v.CallbackID != callbackConnect {
-				t.Errorf("%s pushed %q with %q, want the view that says to link", a.ActionID, v.CallbackID, c.Trigger)
+				t.Errorf("%s %s pushed %q with %q, want the view that says to link", a.ActionID, a.Value, v.CallbackID, c.Trigger)
 			} else if !strings.Contains(mustJSON(t, v), "Run /pullcue connect, then open the list again.") {
 				t.Errorf("the view does not name the command: %s", c.View)
 			}
@@ -717,7 +780,7 @@ func TestAddAndEditButtons(t *testing.T) {
 		}
 	})
 	t.Run("edit", func(t *testing.T) {
-		f.ui.Action(ctx, listAction(alice, actionEdit, "1"))
+		f.ui.Action(ctx, editAction(alice, "1"))
 		v := f.slack.expect(t, "views.push")[0].view(t)
 		if v.Title.Text != "Edit rule" {
 			t.Errorf("title %q", v.Title.Text)
@@ -736,8 +799,8 @@ func TestAddAndEditButtons(t *testing.T) {
 		if err := f.db.DeleteRule(ctx, 2); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range []string{"2", "9"} {
-			f.ui.Action(ctx, listAction(alice, actionEdit, n))
+		for _, a := range []slackapp.Action{editAction(alice, "2"), editAction(alice, "9"), deleteAction(alice, stored[1])} {
+			f.ui.Action(ctx, a)
 			c := f.slack.expect(t, "views.update")[0]
 			got, notice := listed(t, c.view(t))
 			if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) || notice != "That rule has been deleted since you opened the list." {
@@ -745,8 +808,10 @@ func TestAddAndEditButtons(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a bad button", func(t *testing.T) {
-		f.ui.Action(ctx, listAction(alice, actionEdit, "one"))
+	t.Run("a bad menu", func(t *testing.T) {
+		for _, value := range []string{"edit:one", "edit:0", "rename:1", "1", ""} {
+			f.ui.Action(ctx, listAction(alice, actionRule, value))
+		}
 		a := listAction(alice, actionAdd, "")
 		a.PrivateMetadata = "{}"
 		f.ui.Action(ctx, a)
@@ -762,67 +827,121 @@ func TestAddAndEditButtons(t *testing.T) {
 	})
 }
 
-func TestDeleteButton(t *testing.T) {
+func TestDeleteMenu(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	seeded := f.seed(t,
 		records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel},
 		records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel},
 	)
-	// del presses Delete on a rule as the list showed it.
-	del := func(user chat.User, r records.Rule) {
-		f.ui.Action(ctx, listAction(user, actionDelete, strconv.Itoa(r.Number)+":"+string(r.Version)))
-	}
-
-	del(alice, seeded[0])
-	c := f.slack.expect(t, "views.update")[0]
-	got, notice := listed(t, c.view(t))
-	want := "Link your GitHub account first: run /pullcue connect, then try again. " +
-		"Pull Cue needs it to check that you can read the rule's repositories."
-	if c.ViewID != "VLIST" || !slices.Equal(got, []string{"1", "2"}) || notice != want {
-		t.Errorf("unlinked: list %v with %q", got, notice)
+	// confirm submits the delete view and expects it to close onto the
+	// list, redrawn with these rules and this notice.
+	confirm := func(name string, r records.Rule, rules []string, notice string) {
+		t.Helper()
+		reply := f.ui.Submission(ctx, deleteSubmission(alice, r))
+		c := f.slack.expect(t, "views.update")[0]
+		got, gotNotice := listed(t, c.view(t))
+		if reply.View != nil || reply.Errors != nil || c.ViewID != "VLIST" || !slices.Equal(got, rules) || gotNotice != notice {
+			t.Errorf("%s: answered %+v, updated %q to list %v with %q", name, reply, c.ViewID, got, gotNotice)
+		}
 	}
 
 	f.link(t, alice, 101, "octocat")
-	del(alice, seeded[1])
-	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"1", "2"}) || !strings.HasPrefix(notice, "You cannot delete this rule") {
-		t.Errorf("refused: list %v with %q", got, notice)
-	}
+	t.Run("the menu asks to confirm", func(t *testing.T) {
+		f.ui.Action(ctx, deleteAction(alice, seeded[0]))
+		c := f.slack.expect(t, "views.push")[0]
+		v := c.view(t)
+		want := metadata{Channel: "C1", List: "VLIST", Rule: seeded[0].Number, Version: seeded[0].Version}
+		if m, _ := readMetadata(v.PrivateMetadata); c.Trigger != "T-ACT" || v.CallbackID != callbackDelete || m != want {
+			t.Errorf("pushed %q with %q and metadata %+v", v.CallbackID, c.Trigger, m)
+		}
+		if !strings.Contains(mustJSON(t, v), "acme/api") {
+			t.Errorf("the view does not show the rule: %s", c.View)
+		}
+		if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
+			t.Errorf("rules left %v before the confirm", got)
+		}
+	})
 
-	// A rule changed since the list was drawn is not deleted.
-	stale := seeded[0]
-	changed := stale
-	changed.ExcludeLabels = []string{"wip"}
-	if _, err := f.db.PutRule(ctx, changed); err != nil {
-		t.Fatal(err)
-	}
-	del(alice, stale)
-	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"1", "2"}) || notice != "That rule was changed since you opened the list, so it was not deleted. The list now shows it as it is." {
-		t.Errorf("changed: list %v with %q", got, notice)
-	}
+	t.Run("refused", func(t *testing.T) {
+		confirm("refused", seeded[1], []string{"1", "2"},
+			"You cannot delete this rule, because Pull Cue cannot find acme/secret, which it names, or you cannot read it on GitHub.")
+	})
+
+	// A rule changed since the list was drawn is not deleted: the menu
+	// redraws the list instead of asking, and a delete view already open
+	// does not delete it.
+	t.Run("changed", func(t *testing.T) {
+		changed := seeded[0]
+		changed.ExcludeLabels = []string{"wip"}
+		if _, err := f.db.PutRule(ctx, changed); err != nil {
+			t.Fatal(err)
+		}
+		f.ui.Action(ctx, deleteAction(alice, seeded[0]))
+		got, notice := listed(t, f.slack.expect(t, "views.update")[0].view(t))
+		if !slices.Equal(got, []string{"1", "2"}) || notice != msgChangedSinceList {
+			t.Errorf("menu: list %v with %q", got, notice)
+		}
+		confirm("confirmed", seeded[0], []string{"1", "2"}, msgChangedSinceList)
+	})
 
 	current, _, _ := f.db.Rule(ctx, 1)
-	del(alice, current)
-	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"2"}) || notice != "" {
-		t.Errorf("deleted: list %v with %q", got, notice)
-	}
+	t.Run("deleted", func(t *testing.T) {
+		confirm("deleted", current, []string{"2"}, "")
+		if got := f.ruleNumbers(t); !slices.Equal(got, []int{2}) {
+			t.Errorf("rules left %v", got)
+		}
+	})
 
 	// A rule already deleted redraws the list. A rule added since takes a
-	// new number, so the old button does not delete it either.
-	added := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})[0]
-	if added.Number == current.Number {
-		t.Fatalf("the new rule took the deleted rule's number %d", added.Number)
-	}
-	del(alice, current)
-	got, notice = listed(t, f.slack.expect(t, "views.update")[0].view(t))
-	if !slices.Equal(got, []string{"2", "3"}) || notice != "" {
-		t.Errorf("deleted again: list %v with %q", got, notice)
-	}
-	if got := f.ruleNumbers(t); !slices.Equal(got, []int{2, 3}) {
-		t.Errorf("rules left %v, want 2 and 3", got)
-	}
+	// new number, so the old view does not delete it either.
+	t.Run("deleted again", func(t *testing.T) {
+		added := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: devChannel})[0]
+		if added.Number == current.Number {
+			t.Fatalf("the new rule took the deleted rule's number %d", added.Number)
+		}
+		confirm("deleted again", current, []string{"2", "3"}, "")
+		if got := f.ruleNumbers(t); !slices.Equal(got, []int{2, 3}) {
+			t.Errorf("rules left %v, want 2 and 3", got)
+		}
+	})
+
+	// The link removed while the view was open: the refusal says to link.
+	t.Run("unlinked since", func(t *testing.T) {
+		if err := f.db.DeleteLink(ctx, alice, 101); err != nil {
+			t.Fatal(err)
+		}
+		r, _, _ := f.db.Rule(ctx, 2)
+		confirm("unlinked", r, []string{"2", "3"}, "Link your GitHub account first: run /pullcue connect, then try again. "+
+			"Pull Cue needs it to check that you can read the rule's repositories.")
+	})
+
+	t.Run("the list cannot be redrawn", func(t *testing.T) {
+		f.link(t, alice, 101, "octocat")
+		f.slack.failWith("views.update", "not_found")
+		r, _, _ := f.db.Rule(ctx, 3)
+		reply := f.ui.Submission(ctx, deleteSubmission(alice, r))
+		f.slack.expect(t, "views.update")
+		if reply.View == nil {
+			t.Fatal("the delete view was not replaced by the list")
+		}
+		if got, _ := listed(t, *reply.View); !slices.Equal(got, []string{"2"}) {
+			t.Errorf("replaced by a list of %v", got)
+		}
+	})
+
+	t.Run("bad metadata", func(t *testing.T) {
+		s := deleteSubmission(alice, records.Rule{Number: 2})
+		for _, m := range []string{"garbage", metadata{Channel: "C1", List: "VLIST"}.encode()} {
+			s.PrivateMetadata = m
+			if reply := f.ui.Submission(ctx, s); reply.View != nil || reply.Errors != nil {
+				t.Errorf("%s: answered %+v", m, reply)
+			}
+		}
+		f.slack.expect(t)
+		if got := f.ruleNumbers(t); !slices.Equal(got, []int{2}) {
+			t.Errorf("rules left %v", got)
+		}
+	})
 }
 
 // TestRulesWherePullCueIsNotIn covers a channel Pull Cue is not in: list and
@@ -848,7 +967,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 		})
 	}
 	t.Run("a list already open", func(t *testing.T) {
-		for _, a := range []slackapp.Action{listAction(alice, actionAdd, ""), listAction(alice, actionEdit, "1")} {
+		for _, a := range []slackapp.Action{listAction(alice, actionAdd, ""), editAction(alice, "1")} {
 			f.ui.Action(ctx, a)
 			if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackForm {
 				t.Errorf("%s pushed %q, want the form", a.ActionID, v.CallbackID)
@@ -859,7 +978,11 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 			t.Errorf("the save answered %+v", r)
 		}
 		f.slack.expect(t)
-		f.ui.Action(ctx, listAction(alice, actionDelete, strconv.Itoa(seeded[0].Number)+":"+string(seeded[0].Version)))
+		f.ui.Action(ctx, deleteAction(alice, seeded[0]))
+		if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackDelete {
+			t.Errorf("Delete pushed %q, want the delete view", v.CallbackID)
+		}
+		f.ui.Submission(ctx, deleteSubmission(alice, seeded[0]))
 		v := f.slack.expect(t, "views.update")[0].view(t)
 		if got, notice := listed(t, v); !slices.Equal(got, []string{"2"}) || notice != "" {
 			t.Errorf("after the delete: listed %v with %q", got, notice)
@@ -1057,7 +1180,8 @@ func TestRuleFlowsLogNoValues(t *testing.T) {
 	v["notify_on_approval"] = "secret-mode"
 	f.ui.Submission(ctx, formSubmission(alice, m, v))
 	saved, _, _ := f.db.Rule(ctx, 1)
-	f.ui.Action(ctx, listAction(alice, actionDelete, "1:"+string(saved.Version)))
+	f.ui.Action(ctx, deleteAction(alice, saved))
+	f.ui.Submission(ctx, deleteSubmission(alice, saved))
 	s := f.log.String()
 	for _, secret := range []string{"T-CMD", "T-ACT", "T-SUB", "VSECRETLIST", "secret-label", "secret-mode", `"channel"`} {
 		if strings.Contains(s, secret) {
