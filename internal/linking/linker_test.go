@@ -453,6 +453,41 @@ func TestConfirmRefusals(t *testing.T) {
 	}
 }
 
+// ctxGitHub fails every call whose context has ended, as a real client would.
+type ctxGitHub struct{ *fakeGitHub }
+
+func (g ctxGitHub) Installations(ctx context.Context) ([]githubapp.Installation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return g.fakeGitHub.Installations(ctx)
+}
+
+// TestConfirmFinishesWhenTheBrowserLeaves checks that once the state is
+// claimed, the wrong-account check and the DM still run if the browser's
+// request is cancelled.
+func TestConfirmFinishesWhenTheBrowserLeaves(t *testing.T) {
+	h := newHarness(t)
+	h.linker.github = ctxGitHub{&fakeGitHub{installations: []githubapp.Installation{orgInstall}}}
+	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	form := url.Values{"confirm": {value}}
+	r := httptest.NewRequestWithContext(gone, http.MethodPost, "/github/callback", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	h.linker.Confirm(httptest.NewRecorder(), r)
+	if _, found, _ := h.db.Link(ctx, 101); !found {
+		t.Fatal("no link")
+	}
+	dms := h.chat.CallsOf(chattest.OpDM)
+	if len(dms) != 1 {
+		t.Fatalf("%d DMs, want 1", len(dms))
+	}
+	if !strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organization") {
+		t.Errorf("the wrong-account check did not run: %q", dms[0].Message.PlainText())
+	}
+}
+
 // TestConfirmationForAnotherState checks that confirming one state's value
 // claims that state only, so another state's link still works once.
 func TestConfirmationForAnotherState(t *testing.T) {

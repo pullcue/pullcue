@@ -1,6 +1,7 @@
 package linking
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"html/template"
@@ -26,6 +27,10 @@ type page struct {
 
 // maxFormBody bounds the confirmation form's body.
 const maxFormBody = 16 << 10
+
+// confirmTimeout bounds the work after a confirmation is posted: the claim,
+// the link, the wrong-account check and the DM.
+const confirmTimeout = time.Minute
 
 // The pages for each way linking can fail.
 var (
@@ -125,7 +130,11 @@ func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 		l.result(w, "confirm", outcome, status, *p)
 		return
 	}
-	ctx := r.Context()
+	// Once the state is claimed it cannot be used again, so the rest runs to
+	// the end even if the browser goes away: otherwise the check and the DM
+	// would be cut short and the user left with no word of the link.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), confirmTimeout)
+	defer cancel()
 	claimed, err := l.db.ClaimLinkState(ctx, v.StateID, time.Unix(v.Expires, 0))
 	if err != nil {
 		l.log.Warn("could not claim the linking state", "err", err)
