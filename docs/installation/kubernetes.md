@@ -7,7 +7,7 @@ This page installs PullCue with its Helm chart. At the end PullCue is running in
 - A cluster, with `kubectl` and Helm 3.8 or later.
 - An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
 - DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
-- A default storage class. PullCue keeps its data in [one small file](datastore-file.md) on a persistent volume. With [Firestore](datastore-firestore.md) it needs no volume.
+- A default storage class. PullCue keeps its data in [one small file](datastore-file.md) on a persistent volume. With [Firestore](datastore-firestore.md) it needs no volume, and no storage class: see [If you chose Firestore](#if-you-chose-firestore).
 
 ## 1. Create the namespace and the setup token
 
@@ -44,6 +44,23 @@ ingress:
 
 Every value is listed in [Configuration](configuration.md#helm-values).
 
+### If you chose Firestore
+
+Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add the values from its step 4 to `values.yaml`:
+
+```yaml
+settings:
+  PULLCUE_STORE_URL: firestore://my-project
+persistence:
+  enabled: false
+```
+
+Skip the `helm upgrade` in that step, because step 3 below installs with these values.
+
+PullCue does not open its data store in setup mode. A mistake in the Firestore setup shows only when PullCue leaves setup mode: it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore).
+
+You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode the volume is empty, so there is nothing to move. After that, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+
 ## 3. Install the chart
 
 ```sh
@@ -73,7 +90,7 @@ kubectl -n pullcue get secret pullcue-setup \
 |---|---|
 | Deployment `pullcue` | One copy of PullCue |
 | Service `pullcue` | Port 8080 |
-| PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, PullCue's data |
+| PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, PullCue's data. Not created with `persistence.enabled: false` |
 | Ingress `pullcue` | Routes `/github/` and `/setup` on your address |
 | ServiceAccount `pullcue` | The pod's identity. It has no access to the cluster, since PullCue never calls it |
 

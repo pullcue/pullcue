@@ -8,6 +8,7 @@ on:
     paths:
       - 'docs/installation/**'
       - 'docs/usage/**'
+      - 'docs/nav.json'
       - 'assets/**'
 jobs:
   dispatch:

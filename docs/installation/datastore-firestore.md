@@ -147,6 +147,8 @@ If PullCue already has data in `pullcue.db`, copy it first, as [Moving from the 
 
   With `persistence.enabled: false`, Helm deletes the PersistentVolumeClaim, and `pullcue.db` with it.
 
+  If you have not installed the chart yet, there is nothing to upgrade. Put these values in the `values.yaml` you install with, and no volume is ever created. See [Deploy on Kubernetes](kubernetes.md#if-you-chose-firestore).
+
 When PullCue starts, it writes and deletes one document to check that it can use the database. If that fails, it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore). A start that works has the same lines as with the file. See [Start and verify](verify.md#1-read-the-log).
 
 ## Moving from the built-in file

@@ -76,6 +76,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - After adding, removing or updating a dependency, run `dev/licenses/generate.sh` and commit `THIRD_PARTY_LICENSES` with the change. CI fails if the file is out of date or a dependency's licence is not in the script's allowed list.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
+- [docs/nav.json](docs/nav.json) gives the sidebar of the docs folders that pullcue.dev publishes, `docs/installation` and `docs/usage`: their groups and the order of the pages. A page added to, removed from or renamed in either folder is changed there too. A test in `installpages` fails when the two differ.
 - Naming: write "PullCue", as one word, for the product and for the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
 - Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". The one exception is a required `Co-Authored-By` trailer on commits and PRs.
 
