@@ -47,6 +47,7 @@ func TestManifestHasTheSpec(t *testing.T) {
 		RedirectURL   string            `json:"redirect_url"`
 		CallbackURLs  []string          `json:"callback_urls"`
 		SetupURL      string            `json:"setup_url"`
+		Description   string            `json:"description"`
 		Public        *bool             `json:"public"`
 		Events        []string          `json:"default_events"`
 		Permissions   map[string]string `json:"default_permissions"`
@@ -56,8 +57,8 @@ func TestManifestHasTheSpec(t *testing.T) {
 	if err := json.Unmarshal(spec.Manifest("PullCue acme", testAddresses), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "PullCue acme" || m.URL != "https://github.com/pullcue/pullcue" {
-		t.Errorf("name %q, url %q", m.Name, m.URL)
+	if m.Name != "PullCue acme" || m.URL != "https://pullcue.dev/" || m.Description != "Tells you in Slack when a pull request needs your attention." {
+		t.Errorf("name %q, url %q, description %q", m.Name, m.URL, m.Description)
 	}
 	if m.HookAttributes.URL != testAddresses.Webhook || !m.HookAttributes.Active {
 		t.Errorf("hook %+v", m.HookAttributes)
@@ -115,7 +116,7 @@ func TestRegistrationURL(t *testing.T) {
 			q := u.Query()
 			want := url.Values{
 				"name":                     {"PullCue example-org"},
-				"url":                      {"https://github.com/pullcue/pullcue"},
+				"url":                      {"https://pullcue.dev/"},
 				"callback_urls[]":          {"https://pullcue.example.com/github/callback"},
 				"request_oauth_on_install": {"false"},
 				"webhook_active":           {"true"},

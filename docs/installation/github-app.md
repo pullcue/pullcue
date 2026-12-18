@@ -1,6 +1,6 @@
 # Create the GitHub App
 
-PullCue reads pull requests through a GitHub App that belongs to your organization. This page creates that app from PullCue's setup page. It takes a few minutes and three clicks, and nothing is typed into GitHub.
+PullCue reads pull requests through a GitHub App that belongs to your organization. This page creates that app from PullCue's setup page. It takes a few minutes, and nothing is typed into GitHub.
 
 **Who does this:** an owner of the GitHub organization. For a personal account, the account's owner.
 
@@ -19,11 +19,11 @@ Open the setup page and enter the setup token. The page shows two cards, GitHub 
 
 ## 2. Create the app
 
-Click **Set up the GitHub App**, then **Create the GitHub App**.
+Click **Set up the GitHub App**. The page says what happens next, and has one button: **Create the GitHub App**. Click it.
 
 GitHub opens and asks you to confirm the app's name. The suggested name is PullCue followed by your organization's name, because a GitHub App's name must be unique across all of GitHub. Change it if you like, then confirm.
 
-GitHub creates the app and sends you back to PullCue.
+GitHub creates the app and sends you back to PullCue, to save its secrets.
 
 ## 3. Save the block
 
@@ -37,15 +37,19 @@ PULLCUE_GITHUB_PRIVATE_KEY=<the private key, on one line>
 PULLCUE_GITHUB_WEBHOOK_SECRET=<the webhook secret>
 ```
 
-**Save it now.** Click **Download** to save it as `pullcue-github-secrets.env`, or copy it into your password manager, then click **I have saved it**. PullCue shows the block until then, for an hour at most, and does not keep it. GitHub hands out the private key only this one time.
+**Save it now. You will not see it again.** GitHub hands out the private key only this one time. Click **Download** to save it as `pullcue-github-secrets.env`, or click **Copy** and paste it into your password manager. PullCue shows the block until you click **I have saved it**, for an hour at most, and keeps no copy. If PullCue restarts before then, the block is lost, and the app has to be deleted and created again.
+
+Then tick **I have downloaded the block or copied it somewhere safe**, and click **I have saved it**. The block is not shown again.
 
 ## 4. Install the app
 
-Click **Install the app**.
+PullCue now leads you to install the app. The app sees no repositories until it is installed.
 
-GitHub asks which repositories PullCue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and PullCue follows the change without a restart.
+**Optional: give the app its icon.** A new app has a plain default icon, and GitHub does not let PullCue set one. Click **Download icon.png**, then click **Open the app's settings on GitHub**. Under "Display information", click **Upload a logo**, choose icon.png, then click **Set new avatar**. GitHub's install page then shows the icon. You can do this later, or skip it. Nothing depends on it.
 
-GitHub sends you back to PullCue, which confirms what it can now see, for example "Installed on https://github.com/example-org with 12 repositories available."
+Click **Install the app on GitHub**. GitHub asks which repositories PullCue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and PullCue follows the change without a restart.
+
+GitHub sends you back to PullCue's setup home. Its GitHub App card says what PullCue can now see, for example "Installed on https://github.com/example-org with 12 repositories available.", and what is left: store the block, then restart PullCue.
 
 ## 5. Hand over the block
 

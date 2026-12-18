@@ -1,6 +1,5 @@
 {{/* The GitHub half's first screen: the button that creates the app. Below
-the rule, until the half's later screens are built, the block, the install
-link and the hand-registration form. */}}
+the rule, until its own screen is built, the hand-registration form. */}}
 
 {{define "title"}}Create the GitHub App{{end}}
 
@@ -27,15 +26,7 @@ link and the hand-registration form. */}}
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}<hr>
 <p><a href="#by-hand">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
-{{if .App}}{{$app := .App}}{{with .Block}}<h2>Save the block</h2>
-<p>These are the credentials of {{template "pill" $app}}. Save them now, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
-{{template "block" .}}<form method="post" action="/setup/github/saved">
-<p><button type="submit">I have saved it</button></p>
-</form>
-{{end}}<h2>Install the app</h2>
-<p><a href="{{.InstallURL}}">Install the app</a></p>
-{{range .Installs}}{{template "installed" .}}{{end}}{{with .InstallNote}}<p>{{.}}</p>
-{{end}}{{end}}<h2 id="by-hand">Register by hand</h2>
+<h2 id="by-hand">Register by hand</h2>
 <p class="note">For an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
 <form method="get" action="/setup/github/manual">
 <p><label><input type="radio" name="kind" value="organization" checked> Organization</label>

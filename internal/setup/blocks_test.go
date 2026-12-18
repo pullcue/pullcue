@@ -15,6 +15,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
 func TestGitHubBlock(t *testing.T) {
@@ -119,7 +120,7 @@ func TestAppAddresses(t *testing.T) {
 	spec := githubapp.CurrentSpec()
 	a := appAddresses(testBase, spec)
 	want := githubapp.Addresses{
-		Homepage: "https://github.com/pullcue/pullcue",
+		Homepage: "https://pullcue.dev/",
 		Webhook:  testBase + "/github/webhook",
 		Callback: testBase + "/github/callback",
 		Redirect: testBase + "/setup/github/created",
@@ -131,11 +132,16 @@ func TestAppAddresses(t *testing.T) {
 	var m struct {
 		Name        string `json:"name"`
 		RedirectURL string `json:"redirect_url"`
+		Description string `json:"description"`
 	}
 	if err := json.Unmarshal(spec.Manifest(githubapp.AppName("pullcue"), a), &m); err != nil {
 		t.Fatal(err)
 	}
 	if m.Name != "PullCue pullcue" || m.RedirectURL != testBase+CreatedPath {
 		t.Errorf("manifest %+v", m)
+	}
+	// The GitHub App describes itself as the Slack App does.
+	if m.Description != slackapp.CurrentSpec().Description {
+		t.Errorf("the GitHub App's description %q, the Slack App's %q", m.Description, slackapp.CurrentSpec().Description)
 	}
 }

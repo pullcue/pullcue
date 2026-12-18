@@ -21,3 +21,8 @@
 </div>
 <p><a href="{{.Download}}" download="{{.File}}" class="button secondary">Download</a> Saves it as <code>{{.File}}</code>. Or copy it into your password manager.</p>
 {{end}}
+
+{{/* no-app: what a screen of the GitHub half shows when PullCue holds no app created in this run. */}}
+{{define "no-app"}}<p>PullCue holds no new GitHub App. None has been created here since PullCue last started.</p>
+<p><a href="/setup/github">Create the GitHub App</a></p>
+{{end}}

@@ -113,12 +113,21 @@ func getPage(h http.HandlerFunc, target string, c *http.Cookie) *httptest.Respon
 	return rec
 }
 
-// get draws the setup home, githubGet the GitHub half's first screen, and
-// slackGet the Slack half's.
+// get draws the setup home, githubGet the GitHub half's first screen,
+// secretsGet and installGet its next two, and slackGet the Slack half's
+// first.
 func get(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder { return getPage(w.Page, Path, c) }
 
 func githubGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
 	return getPage(w.GitHubPage, GitHubPath, c)
+}
+
+func secretsGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.SecretsPage, SecretsPath, c)
+}
+
+func installGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.InstallPage, InstallPath, c)
 }
 
 func slackGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
@@ -661,8 +670,9 @@ func TestBrowserFormsPassTheOriginCheck(t *testing.T) {
 	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d", rec.Code)
 	}
-	pages["the block"] = githubGet(w, c)
+	pages["the block"] = secretsGet(w, c)
 	pages["the GitHub App in progress"] = get(w, c)
+	pages["install the app"] = installGet(w, c)
 
 	posts, away := 0, 0
 	for name, rec := range pages {
@@ -702,7 +712,7 @@ func TestBrowserFormsPassTheOriginCheck(t *testing.T) {
 		}
 	}
 	// Sign-in twice, I have saved it, Check the tokens; Create the GitHub
-	// App and Install the app leave PullCue.
+	// App and Install the app on GitHub leave PullCue.
 	if posts < 4 || away < 2 {
 		t.Errorf("%d forms posting to PullCue and %d targets elsewhere: the pages changed", posts, away)
 	}

@@ -22,8 +22,13 @@ const (
 	// CreatedPath is where GitHub sends the owner back after creating the
 	// app from the manifest, with the code to exchange.
 	CreatedPath = Path + "/github/created"
+	// SecretsPath is the screen that shows the new app's block of secrets.
+	SecretsPath = Path + "/github/secrets"
 	// SavedPath is where "I have saved it" posts.
 	SavedPath = Path + "/github/saved"
+	// InstallPath is the screen that leads to the app's install page on
+	// GitHub.
+	InstallPath = Path + "/github/install"
 	// ManualPath answers the hand-registration form with GitHub's
 	// pre-filled registration link.
 	ManualPath = Path + "/github/manual"
@@ -92,17 +97,6 @@ type createScreen struct {
 	FormURL  string
 	Manifest string
 	NoCreate string
-
-	// App names the app created in this run, if any, and links to it on
-	// GitHub.
-	App *link
-	// Block is its block, while it may be shown.
-	Block *secretBlock
-	// InstallURL is the app's install page, Installs what the last install
-	// check found, and InstallNote what stands in for them.
-	InstallURL  string
-	Installs    []installLine
-	InstallNote string
 }
 
 // existingApp is an app that already exists, which the person deletes
@@ -126,20 +120,94 @@ func (w *Wizard) GitHubPage(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	p := &createScreen{Owner: w.d.Owner, AppName: githubapp.AppName(w.d.Owner)}
 	target := w.createForm(r.Context(), now, p)
-	run := w.made(now)
 	w.recheck(r.Context(), true, false)
-	p.Exists = w.existing(run)
-	if run != nil {
-		p.App = &link{URL: run.app.HTMLURL, Text: appName(run.app.Name, run.app.Slug), Away: true}
+	p.Exists = w.existing(w.made(now))
+	w.render(rw, http.StatusOK, screen{file: "github-create", data: p,
+		trail: githubTrail, step: "Step 1 of 4", formTarget: target})
+}
+
+// githubTrail leads from the GitHub half's screens to the setup home.
+var githubTrail = []link{{URL: Path, Text: "Setup home"}, {Text: "GitHub App"}}
+
+// secretsScreen is what the screen that saves the new app's secrets shows:
+// the block while it may be shown, and otherwise why it is not. App is nil
+// when PullCue holds no app created in this run.
+type secretsScreen struct {
+	App   *link
+	Block *secretBlock
+	// Saved says the block was saved, and Expired that the hour to save it
+	// passed first.
+	Saved   bool
+	Expired bool
+	// Store links to the install guide's page on storing secrets.
+	Store link
+}
+
+// SecretsPage serves GET /setup/github/secrets, the screen that shows the
+// block of secrets of the app created in this run, until it is saved or for
+// an hour after the app was created. It is the only answer that holds the
+// block.
+func (w *Wizard) SecretsPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
+	}
+	p := secretsScreen{Store: howToStore}
+	if run := w.made(w.d.Now()); run != nil {
+		p.App = runApp(run)
+		p.Saved, p.Expired = run.saved, run.expired
 		if !run.saved && !run.expired {
 			p.Block = newBlock(githubBlock(run.app), githubBlockFile)
 		}
-		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
-		p.InstallNote = w.installCheck(r.Context(), run)
-		p.Installs = installLines(w.d.GitHubWeb, run.found)
 	}
-	w.render(rw, http.StatusOK, screen{file: "github-create", data: p,
-		trail: []link{{URL: Path, Text: "Setup home"}, {Text: "GitHub App"}}, step: "Step 1 of 4", formTarget: target})
+	w.render(rw, http.StatusOK, screen{file: "github-secrets", data: p, trail: githubTrail, step: "Step 2 of 4"})
+}
+
+// installScreen is what the screen that leads to the app's install page
+// shows. App is nil when PullCue holds no app created in this run.
+type installScreen struct {
+	App *link
+	// Settings is the app's settings page on GitHub, where its icon is
+	// uploaded, or "" when PullCue does not know where it is.
+	Settings string
+	// InstallURL is the app's install page on GitHub, and Check where to
+	// see what the app can see once it is installed.
+	InstallURL string
+	Check      string
+}
+
+// InstallPage serves GET /setup/github/install, the screen that leads to
+// the install page on GitHub of the app created in this run, with an
+// optional step that gives the app its icon. It holds no secret.
+func (w *Wizard) InstallPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
+	}
+	var p installScreen
+	if run := w.made(w.d.Now()); run != nil {
+		p.App = runApp(run)
+		p.Settings = appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)
+		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
+		p.Check = Path
+	}
+	w.render(rw, http.StatusOK, screen{file: "github-install", data: p, trail: githubTrail, step: "Step 3 of 4"})
+}
+
+// runApp is the name of the app created in this run, as a pill that links
+// to the app on GitHub.
+func runApp(run *createdApp) *link {
+	return &link{URL: run.app.HTMLURL, Text: appName(run.app.Name, run.app.Slug), Away: true}
+}
+
+// continuePath is the screen the GitHub card's Continue button leads to for
+// the app created in this run: the block until it is saved, and then
+// installing.
+func continuePath(run *createdApp) string {
+	if run.saved {
+		return InstallPath
+	}
+	return SecretsPath
 }
 
 // existing is the app that already exists: the one created in this run, or
@@ -321,8 +389,8 @@ func sentence(s string) string {
 // the app, with a code and the state. It needs no sign-in: the state, which
 // only the signed-in page gave out, works once, and a lost sign-in must not
 // waste the code, which GitHub takes once. It exchanges the code for the
-// app's credentials, holds them, and sends the owner to the GitHub half's
-// screen, which does need the sign-in to show them.
+// app's credentials, holds them, and sends the owner to the screen that
+// shows them, which does need the sign-in.
 func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
@@ -361,7 +429,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Info("GitHub App creation", "outcome", "created", "app", app)
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(rw, r, GitHubPath, http.StatusSeeOther)
+	http.Redirect(rw, r, SecretsPath, http.StatusSeeOther)
 }
 
 // createdFailed is the page for a return from GitHub that did not give an
@@ -385,7 +453,9 @@ func createdFailed(what, appPage string) screen {
 
 // Saved serves "I have saved it": the block is not shown again, and of the
 // credentials only the app's ID and key remain, in the install check's
-// client.
+// client. It leads on to installing the app. It reads nothing from the
+// form: the screen's tick box guards against a slip in the browser, and is
+// not a check.
 func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -403,7 +473,7 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Unlock()
 	w.d.Log.Info("GitHub block saved")
 	rw.Header().Set("Cache-Control", "no-store")
-	http.Redirect(rw, r, GitHubPath, http.StatusSeeOther)
+	http.Redirect(rw, r, InstallPath, http.StatusSeeOther)
 }
 
 // Manual answers the hand-registration form with the link to GitHub's

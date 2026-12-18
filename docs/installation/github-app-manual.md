@@ -33,7 +33,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Field | Value |
 |---|---|
 | GitHub App name | PullCue followed by your name, such as `PullCue example-org`. It must be unique across GitHub |
-| Homepage URL | `https://github.com/pullcue/pullcue` |
+| Homepage URL | `https://pullcue.dev/` |
 | Callback URL | Your address followed by `/github/callback`, such as `https://pullcue.example.com/github/callback` |
 | Request user authorization (OAuth) during installation | Not selected |
 | Enable Device Flow | Not selected |

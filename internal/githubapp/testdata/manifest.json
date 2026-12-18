@@ -1,6 +1,6 @@
 {
   "name": "PullCue example-org",
-  "url": "https://github.com/pullcue/pullcue",
+  "url": "https://pullcue.dev/",
   "hook_attributes": {
     "url": "https://pullcue.example.com/github/webhook",
     "active": true
@@ -10,6 +10,7 @@
     "https://pullcue.example.com/github/callback"
   ],
   "setup_url": "https://pullcue.example.com/github/installed",
+  "description": "Tells you in Slack when a pull request needs your attention.",
   "public": false,
   "default_events": [
     "check_run",

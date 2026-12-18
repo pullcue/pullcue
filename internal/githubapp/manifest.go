@@ -10,7 +10,11 @@ import (
 )
 
 // Homepage is the homepage every PullCue app's registration names.
-const Homepage = "https://github.com/pullcue/pullcue"
+const Homepage = "https://pullcue.dev/"
+
+// Description is the description of an app created from a manifest, the
+// same sentence as the Slack App's.
+const Description = "Tells you in Slack when a pull request needs your attention."
 
 // AppName is the name suggested for the app of an owner, an organization,
 // enterprise or personal account. A GitHub App's name must be unique across
@@ -41,6 +45,7 @@ type manifest struct {
 	RedirectURL    string            `json:"redirect_url"`
 	CallbackURLs   []string          `json:"callback_urls"`
 	SetupURL       string            `json:"setup_url"`
+	Description    string            `json:"description"`
 	Public         bool              `json:"public"`
 	DefaultEvents  []string          `json:"default_events"`
 	Permissions    map[string]string `json:"default_permissions"`
@@ -52,9 +57,9 @@ type hookAttributes struct {
 }
 
 // Manifest returns the manifest that creates the app named name, as JSON:
-// the spec's permissions and events, an active webhook, the addresses, and
-// private to its owner. A user authorizing on install and a redirect on
-// update are left off, as GitHub has them by default.
+// the spec's permissions and events, an active webhook, the addresses, the
+// description, and private to its owner. A user authorizing on install and
+// a redirect on update are left off, as GitHub has them by default.
 func (s Spec) Manifest(name string, a Addresses) []byte {
 	m := manifest{
 		Name:           name,
@@ -63,6 +68,7 @@ func (s Spec) Manifest(name string, a Addresses) []byte {
 		RedirectURL:    a.Redirect,
 		CallbackURLs:   []string{a.Callback},
 		SetupURL:       a.Setup,
+		Description:    Description,
 		Public:         false,
 		DefaultEvents:  slices.Clone(s.Events),
 		Permissions:    s.Permissions,

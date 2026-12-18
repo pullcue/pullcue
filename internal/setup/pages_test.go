@@ -56,23 +56,30 @@ func draw(t *testing.T, s screen) string {
 // without them, so that a mistake in a template fails here and not in a
 // request.
 func TestScreensDraw(t *testing.T) {
-	// An app whose address GitHub did not give: its name is a pill with no
-	// link.
-	noAddress := &createScreen{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"},
-		Exists: &existingApp{Name: "pullcue-acme"}, Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile),
-		InstallURL: testWeb + "/apps/pullcue-acme/installations/new", InstallNote: "The app is not installed yet."}
 	installs := installLines(testWeb, []githubapp.InstallationCheck{inst("acme", 12), inst("octo", 1)})
 	creates := []*createScreen{
 		{Owner: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`},
 		{NoCreate: "Set PULLCUE_GITHUB_OWNER."},
 		{Owner: "acme", AppName: "PullCue acme", Personal: true, FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
-			Exists: &existingApp{Name: "PullCue acme", Settings: testWeb + "/settings/apps/pullcue-acme"},
-			App:    &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true},
-			Block:  newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
-			InstallNote: "The app is not installed yet."},
-		{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", Exists: &existingApp{},
-			App: &link{Text: "pullcue-acme"}, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Installs: installs},
-		noAddress,
+			Exists: &existingApp{Name: "PullCue acme", Settings: testWeb + "/settings/apps/pullcue-acme"}},
+		{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", Exists: &existingApp{}},
+	}
+	// An app whose address GitHub did not give: its name is a pill with no
+	// link.
+	noAddress := &link{Text: "pullcue-acme"}
+	app := &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true}
+	secretScreens := []secretsScreen{
+		{Store: howToStore},
+		{App: app, Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), Store: howToStore},
+		{App: noAddress, Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), Store: howToStore},
+		{App: app, Saved: true, Store: howToStore},
+		{App: app, Saved: true, Expired: true, Store: howToStore},
+		{App: app, Expired: true, Store: howToStore},
+	}
+	installScreens := []installScreen{
+		{},
+		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: Path},
+		{App: noAddress, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: Path},
 	}
 	pill := &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true}
 	cards := []card{
@@ -100,6 +107,12 @@ func TestScreensDraw(t *testing.T) {
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})
 	}
+	for _, p := range secretScreens {
+		cases = append(cases, screen{file: "github-secrets", data: p})
+	}
+	for _, p := range installScreens {
+		cases = append(cases, screen{file: "github-install", data: p})
+	}
 	drawn := map[string]bool{}
 	for _, s := range cases {
 		drawn[s.file] = true
@@ -120,9 +133,21 @@ func TestScreensDraw(t *testing.T) {
 			t.Errorf("the screen %s is not drawn by this test", name)
 		}
 	}
-	body := draw(t, screen{file: "github-create", data: noAddress})
-	if !strings.Contains(body, `<span class="pill">pullcue-acme</span>`) {
-		t.Errorf("an app with no address is not a pill without a link:\n%s", body)
+	for _, s := range []screen{{file: "github-secrets", data: secretScreens[2]}, {file: "github-install", data: installScreens[2]}} {
+		if body := draw(t, s); !strings.Contains(body, `<span class="pill">pullcue-acme</span>`) {
+			t.Errorf("%s: an app with no address is not a pill without a link:\n%s", s.file, body)
+		}
+	}
+	// With no settings page known, the install screen gives the way there by
+	// hand.
+	body := draw(t, screen{file: "github-install", data: installScreens[2]})
+	if !strings.Contains(body, "<li>Open the app's settings on GitHub. Under \"Display information\", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.<br>"+
+		`<span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>`) {
+		t.Errorf("the install screen without the app's settings:\n%s", body)
+	}
+	// Saved, then the hour passed: still saved.
+	if body := draw(t, screen{file: "github-secrets", data: secretScreens[4]}); !strings.Contains(body, "has been saved") || strings.Contains(body, "has passed") {
+		t.Errorf("a block saved before the hour passed:\n%s", body)
 	}
 }
 
@@ -225,23 +250,44 @@ func TestAssets(t *testing.T) {
 var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
 // Each wizard page links a favicon, shows a logo and loads the script, all
-// of which the assets serve, and its policy lets it use them.
+// of which the assets serve, and its policy lets it use them. The install
+// screen also shows and offers the icon.
 func TestPagesUseServedAssets(t *testing.T) {
-	w, _, _ := newWizard(t, Deps{})
+	f := newFakeGitHub(t)
+	w, _, _ := flowWizard(t, f)
 	c := signIn(t, w)
-	for name, rec := range map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, c),
-		"the GitHub screen": githubGet(w, c), "the Slack screen": slackGet(w, c)} {
+	pages := map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, c),
+		"the Slack screen": slackGet(w, c), "the block's screen, no app": secretsGet(w, c), "the install screen, no app": installGet(w, c)}
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	pages["the block's screen"], pages["the install screen"] = secretsGet(w, c), installGet(w, c)
+	if rec := saved(w, c, testOrigin); rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d", rec.Code)
+	}
+	pages["the block's screen, saved"] = secretsGet(w, c)
+	noOwner, _, _ := newWizard(t, Deps{})
+	pages["the GitHub screen, no owner"] = githubGet(noOwner, signIn(t, noOwner))
+	layout := []string{"/setup/assets/favicon.svg", "/setup/assets/favicon-32x32.png", "/setup/assets/icon.svg", "/setup/assets/setup.js"}
+	for name, rec := range pages {
 		checkHeaders(t, rec)
 		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: Content-Security-Policy %q", name, csp)
 		}
-		refs := assetRefRE.FindAllStringSubmatch(rec.Body.String(), -1)
-		if len(refs) != 4 {
-			t.Errorf("%s refers to %d assets, want the two favicons, the logo and the script", name, len(refs))
+		var refs []string
+		for _, m := range assetRefRE.FindAllStringSubmatch(rec.Body.String(), -1) {
+			refs = append(refs, m[1])
 		}
-		for _, m := range refs {
-			if a := getAsset(m[1]); a.Code != http.StatusOK || a.Body.Len() == 0 {
-				t.Errorf("%s refers to %s, which answers %d", name, m[1], a.Code)
+		want := layout
+		if name == "the install screen" {
+			want = append(slices.Clone(layout), "/setup/assets/icon.png", "/setup/assets/icon.png")
+		}
+		if !slices.Equal(slices.Sorted(slices.Values(refs)), slices.Sorted(slices.Values(want))) {
+			t.Errorf("%s refers to the assets %q, want %q", name, refs, want)
+		}
+		for _, ref := range refs {
+			if a := getAsset(ref); a.Code != http.StatusOK || a.Body.Len() == 0 {
+				t.Errorf("%s refers to %s, which answers %d", name, ref, a.Code)
 			}
 		}
 	}
@@ -347,7 +393,7 @@ func TestToPage(t *testing.T) {
 // With the script's asset made to fail, as when a browser blocks it, every
 // page still answers, needs nothing the script would show, and its forms
 // still work: signing in, saving the GitHub block, and checking the Slack
-// tokens.
+// tokens. The tick box that guards saving the block needs no script.
 func TestPagesWithoutScript(t *testing.T) {
 	gh, sl := newFakeGitHub(t), newFakeSlack(t)
 	w, _, _ := newWizard(t, Deps{
@@ -367,7 +413,9 @@ func TestPagesWithoutScript(t *testing.T) {
 	mux.HandleFunc("GET "+SlackPath, w.SlackPage)
 	mux.HandleFunc("POST "+Path+"/signin", w.SignIn)
 	mux.HandleFunc("GET "+CreatedPath, w.Created)
+	mux.HandleFunc("GET "+SecretsPath, w.SecretsPage)
 	mux.HandleFunc("POST "+SavedPath, w.Saved)
+	mux.HandleFunc("GET "+InstallPath, w.InstallPage)
 	mux.HandleFunc("GET "+ManualPath, w.Manual)
 	mux.HandleFunc("POST "+CheckPath, w.CheckSlack)
 	mux.HandleFunc("GET "+AssetsPath+"{name}", func(rw http.ResponseWriter, r *http.Request) {
@@ -436,13 +484,14 @@ func TestPagesWithoutScript(t *testing.T) {
 	if rec := do(http.MethodGet, CreatedPath+"?"+url.Values{"code": {"code-1"}, "state": {form.Query().Get("state")}}.Encode(), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d\n%s", rec.Code, rec.Body)
 	}
-	page("the GitHub block", do(http.MethodGet, GitHubPath, nil), http.StatusOK, `download="`+githubBlockFile+`"`,
+	page("the GitHub block", do(http.MethodGet, SecretsPath, nil), http.StatusOK, `download="`+githubBlockFile+`"`,
 		`<textarea id="pullcue-github-secrets" readonly`, copyButton("pullcue-github-secrets"),
 		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.")
 	if rec := do(http.MethodPost, SavedPath, url.Values{}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("saved: %d", rec.Code)
 	}
-	page("saved", do(http.MethodGet, GitHubPath, nil), http.StatusOK, "Install the app")
+	page("saved", do(http.MethodGet, SecretsPath, nil), http.StatusOK, "has been saved")
+	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the app on GitHub</a>")
 	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 
 	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token")

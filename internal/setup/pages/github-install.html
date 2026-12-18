@@ -1,0 +1,22 @@
+{{/* The GitHub half's third screen: the link to the app's install page on
+GitHub, after an optional step that gives the app its icon. */}}
+
+{{define "title"}}Install the app{{end}}
+
+{{define "body"}}{{with .Page}}{{if not .App}}{{template "no-app"}}{{else}}<p>{{template "pill" .App}} exists, but it sees no repositories until it is installed.</p>
+<section class="optional">
+<img src="/setup/assets/icon.png" alt="" width="48" height="48">
+<div>
+<h2>Give the app its icon <span class="label">Optional</span></h2>
+<p>A new app has a plain default icon, and GitHub does not let PullCue set one. It takes a minute by hand, and GitHub's install page then shows it.</p>
+<ol>
+<li><a class="button secondary small" href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>{{else}}Open the app's settings on GitHub{{end}}. Under "Display information", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.{{if not .Settings}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span>{{end}}</li>
+</ol>
+<p class="note">You can do this later, or skip it. Nothing depends on it.</p>
+</div>
+</section>
+<p>GitHub asks which repositories PullCue may see: all of them, or the ones you select. You can change the selection later in GitHub, and PullCue follows the change without a restart.</p>
+<p><a class="button" href="{{.InstallURL}}">Install the app on GitHub</a></p>
+<p class="note">GitHub sends you back here when it is done. Already installed it? <a href="{{.Check}}">Check the installation</a></p>
+{{end}}{{end}}{{end}}

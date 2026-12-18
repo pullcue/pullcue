@@ -249,7 +249,7 @@ type card struct {
 func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) card {
 	k := card{Title: "GitHub App"}
 	if run != nil {
-		k.App = &link{URL: run.app.HTMLURL, Text: appName(run.app.Name, run.app.Slug), Away: true}
+		k.App = runApp(run)
 		k.Installs = installLines(web, run.found)
 		if v.State == Wrong {
 			k.Stored = v.Reasons
@@ -279,7 +279,7 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) 
 		default:
 			k.Left = "install it."
 		}
-		k.Button = &link{URL: GitHubPath, Text: "Continue"}
+		k.Button = &link{URL: continuePath(run), Text: "Continue"}
 		return k
 	}
 	switch v.State {
