@@ -35,7 +35,7 @@ PullCue checks the database when it starts, by writing and deleting one document
 | `oauth2:` in the message | PullCue read the key file but could not get a token with it from Google. The key has been deleted or disabled, or PullCue cannot reach `oauth2.googleapis.com` |
 | `403 PERMISSION_DENIED` | The project ID in `PULLCUE_STORE_URL` is wrong, or the service account lacks the role `roles/datastore.user` on that project |
 | `404 NOT_FOUND` and `The database ... does not exist` | There is no database of that name in the project. Create it, or correct the name in `PULLCUE_STORE_URL` |
-| `400 INVALID_ARGUMENT` and `Database mode not set to Firestore Mode` | The database is in Datastore mode. PullCue needs Native mode. Create a database in Native mode, with a name of its own if the default one is in use, and name it in `PULLCUE_STORE_URL` |
+| `400 FAILED_PRECONDITION` and `The Cloud Firestore API is not available for Firestore in Datastore Mode database` | The database is in Datastore mode, and PullCue needs Native mode. Use a new project for PullCue, whose default database `gcloud` creates in Native mode, or a database in Native mode with a name of its own. Google's Firestore emulator gives `400 INVALID_ARGUMENT` and `Database mode not set to Firestore Mode` for the same case |
 | `PULLCUE_FIRESTORE_CREDENTIALS_FILE is set, but PULLCUE_STORE_URL does not name a Firestore database` | Set `PULLCUE_STORE_URL` to `firestore://<project>`, or remove the key file's variable |
 
 ## The setup page
