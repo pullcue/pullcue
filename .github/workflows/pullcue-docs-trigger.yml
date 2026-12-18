@@ -5,8 +5,9 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['docs/installation/**']
-
+    paths:
+      - 'docs/installation/**'
+      - 'docs/usage/**'
 jobs:
   dispatch:
     runs-on: ubuntu-latest
