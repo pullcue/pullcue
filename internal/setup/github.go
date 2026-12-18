@@ -92,10 +92,12 @@ type createScreen struct {
 	// Owner is the account that will own the app, and AppName the name
 	// GitHub is asked to give it, as GitHub writes the account's login once
 	// it has named the account. Personal says the owner is a personal
-	// account, once GitHub has said so.
-	Owner    string
-	AppName  string
-	Personal bool
+	// account, once GitHub has said so, and OwnerPage links to the account
+	// on GitHub.
+	Owner     string
+	AppName   string
+	Personal  bool
+	OwnerPage link
 	// Exists is the notice that an app already exists, if one does.
 	Exists *existingApp
 	// FormURL is the address the manifest is posted to, with the state in
@@ -266,6 +268,7 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 	w.keepState(state, now)
 	st.Owner, st.AppName = owner.Login, githubapp.AppName(owner.Login)
 	st.Personal = owner.Type == "User"
+	st.OwnerPage = accountLink(w.d.GitHubWeb, owner.Login)
 	st.FormURL = form
 	st.Manifest = string(w.d.GitHubSpec.Manifest(githubapp.AppName(owner.Login), appAddresses(w.d.BaseURL, w.d.GitHubSpec)))
 	u.RawQuery = ""

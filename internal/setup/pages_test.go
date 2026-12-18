@@ -58,9 +58,9 @@ func draw(t *testing.T, s screen) string {
 func TestScreensDraw(t *testing.T) {
 	installs := installLines(testWeb, []githubapp.InstallationCheck{inst("acme", 12), inst("octo", 1)})
 	creates := []*createScreen{
-		{Owner: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`},
+		{Owner: "acme", AppName: "PullCue acme", OwnerPage: accountLink(testWeb, "acme"), FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`},
 		{NoCreate: "Set PULLCUE_GITHUB_OWNER."},
-		{Owner: "acme", AppName: "PullCue acme", Personal: true, FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
+		{Owner: "acme", AppName: "PullCue acme", Personal: true, OwnerPage: accountLink(testWeb, "acme"), FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
 			Exists: &existingApp{Name: "PullCue acme", Settings: testWeb + "/settings/apps/pullcue-acme"}},
 		{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", Exists: &existingApp{}},
 	}

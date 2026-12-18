@@ -9,7 +9,7 @@ below the rule the way to register it by hand instead. */}}
 <li>GitHub opens and asks you to confirm the app's name. It suggests <strong>{{.AppName}}</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>
 <li>GitHub creates the app and sends you back here, to save its secrets.</li>
 </ol>
-{{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{.Owner}} on GitHub.{{end}}</p>
+{{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{template "link" .OwnerPage}}{{end}}</p>
 {{end}}{{with .Exists}}<div class="notice warning">
 <h2>An app already exists{{with .Name}}: {{.}}{{end}}</h2>
 <p>Delete it first, or you will have two.</p>

@@ -342,7 +342,7 @@ func TestGitHubFlow(t *testing.T) {
 		"<p><strong>What happens when you click</strong></p>",
 		"It suggests <strong>PullCue acme</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>",
 		"<li>GitHub creates the app and sends you back here, to save its secrets.</li>",
-		`<p class="note">You need to be an owner of acme on GitHub.</p>`,
+		`<p class="note">You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`,
 		`<button type="submit">Create the GitHub App</button>`,
 		`<p><a href="/setup/github/manual">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>`,
 	} {
@@ -905,7 +905,7 @@ func TestCreateScreenOwnerAsGitHubWritesIt(t *testing.T) {
 	w, _, _ := newWizard(t, Deps{Owner: "ACME", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 	body := githubGet(w, signIn(t, w)).Body.String()
 	_, manifest := createForm(t, body)
-	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", "You need to be an owner of acme on GitHub."} {
+	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", `You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}

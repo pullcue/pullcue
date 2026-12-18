@@ -92,6 +92,13 @@ func appName(name, slug string) string {
 	return slug
 }
 
+// accountLink links to an account's page on GitHub, with the address written
+// out, such as "https://github.com/example-org".
+func accountLink(web, login string) link {
+	u := strings.TrimRight(web, "/") + "/" + url.PathEscape(login)
+	return link{URL: u, Text: u, Away: true}
+}
+
 // installLine is what one installation covers: "Installed on", the
 // account's page on GitHub, and the rest of the sentence.
 type installLine struct {
@@ -104,8 +111,7 @@ type installLine struct {
 func installLines(web string, insts []githubapp.InstallationCheck) []installLine {
 	lines := make([]installLine, 0, len(insts))
 	for _, inst := range insts {
-		u := strings.TrimRight(web, "/") + "/" + url.PathEscape(inst.Account.Login)
-		l := installLine{Account: link{URL: u, Text: u, Away: true}}
+		l := installLine{Account: accountLink(web, inst.Account.Login)}
 		switch {
 		case inst.Suspended():
 			l.Rest = ", suspended. Unsuspend it in GitHub, in the organization's settings under GitHub Apps."
