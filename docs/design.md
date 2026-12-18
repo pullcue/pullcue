@@ -131,7 +131,7 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
 - **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
-- **Setup mode runs as one copy.** The setup page keeps a new GitHub App's credentials and the state of GitHub's manifest flow in memory. See [implementation.md](implementation.md#setup-mode).
+- **Setup mode runs as one copy.** The setup page keeps in memory a new GitHub App's credentials, the state of GitHub's manifest flow, and what each half has done since PullCue started. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
 

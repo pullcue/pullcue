@@ -1,6 +1,6 @@
 # PullCue install process: the design behind it
 
-Status: built, 2026-12-18. Setup mode, the setup page, the status page, the container image, the Helm chart, the deb and rpm packages, the tarball and the release workflow are built. No release has been made yet, so the image, the chart and the packages the install pages name have not been published. Registering by hand for an enterprise-owned app, an org-level Slack install, GitHub Enterprise Server and Doppler follow GitHub's, Slack's and Doppler's documentation and have not been tried against the real thing. See [Open questions](#open-questions).
+Status: built, 2026-12-18. Setup mode, the setup page, the status page, the container image, the Helm chart, the deb and rpm packages, the tarball and the release workflow are built. No release has been made yet, so the image, the chart and the packages the install pages name have not been published. The setup screens as they now are, and their script, have not yet been run in a browser. Registering by hand for an enterprise-owned app, an org-level Slack install, GitHub Enterprise Server and Doppler follow GitHub's, Slack's and Doppler's documentation and have not been tried against the real thing. See [Open questions](#open-questions).
 
 The steps of an install are in [installation/](installation/index.md), written for the people who install PullCue. This note gives the reasons behind them and repeats none of them. What setup mode serves, and how the setup page and the status page work, is in [implementation.md](implementation.md#setup-mode). How the image, the chart and the packages behave is in [design.md](design.md#packaging).
 
@@ -12,7 +12,7 @@ PullCue reads its credentials when it starts, from environment variables or file
 - **PullCue needs no write access to anything that holds a secret.** It has no access to the cluster, and the package's service cannot write its own configuration directory.
 - **Nothing is generated at install time.** The chart creates no Secret, so it behaves the same under Argo CD and Flux as under `helm install`.
 
-So the setup page hands each app's credentials to a person, as a block of `KEY=value` lines, and that person stores it. The GitHub values exist only in the answer GitHub gives once, so the page holds them in memory until they are saved, for an hour at most. The Slack tokens come from the person, so the page only checks them and forgets them. These two pages are the only responses that carry a secret. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
+So the setup page hands each app's credentials to a person, as a block of `KEY=value` lines, and that person stores it. The GitHub values exist only in the answer GitHub gives once, so the page holds them in memory until they are saved, for an hour at most. The Slack tokens come from the person, so the page only checks them and forgets them. It remembers only where the bot connects, which is no secret, so that the setup home can show the Slack half as checked until PullCue restarts. The screen that shows the GitHub block and the answer to a Slack check that passes are the only responses that carry a secret. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
 
 ## Two halves
 
@@ -32,7 +32,7 @@ With the setup token set, a configuration that lacks one half, or holds one that
 - **The token is removed afterwards.** Once both halves work, PullCue leaves setup mode and the setup page answers "not found". A log line says the token can be removed. The token must be at least 20 characters, since it is all that protects a page that shows a private key.
 - **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
 
-Setup mode is the one place where PullCue assumes a single copy. It keeps the new GitHub App's values and the manifest flow's state in memory, and opens no store. A deployment runs one copy during setup.
+Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the new GitHub App's values, the manifest flow's state, and what each half has done since PullCue started, and opens no store. A deployment runs one copy during setup.
 
 ## The manifest flow
 
@@ -58,7 +58,7 @@ Once PullCue runs normally, the status page takes over. It reads GitHub, Slack a
 ## Open questions
 
 - **An enterprise-owned app.** The registration link for an enterprise follows GitHub's documentation, and its address, `https://github.com/enterprises/<slug>/settings/apps/new`, comes from GitHub's page on enterprise apps. Neither has been tried against a live enterprise on github.com.
-- **The setup page in a browser.** The setup page has been driven with `curl`, and its whole GitHub flow against a stand-in for GitHub, but nobody has yet created an app with it. To confirm: that the browser posts the manifest under the page's content security policy, that GitHub's answer always holds a webhook secret, that the `data:` Download link saves the block, and that `<web>/apps/<slug>/installations/new` is the app's install page.
+- **The setup pages in a browser.** A GitHub App was created in a browser with an earlier form of the setup page, which confirmed that the browser posts the manifest under the page's content security policy, that GitHub's answer held a webhook secret, that the `data:` Download link saves the block, and that `<web>/apps/<slug>/installations/new` is the app's install page. The screens as they now are, and their script, have been driven with `curl` and against stand-ins for GitHub and Slack, but not yet in a browser.
 - **GitHub Enterprise Server and Enterprise Managed Users.** Both paths need checking there.
 - **Slack Enterprise Grid.** The org-level install follows Slack's documentation and has not been run against a Grid organization. We also do not know whether moving from a workspace install to an org-level one changes the bot token.
 - **One Slack manifest.** If a manifest with `org_deploy_enabled` also installs on a standalone workspace, the install pages need only one link.

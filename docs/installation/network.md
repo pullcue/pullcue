@@ -18,7 +18,7 @@ In practice:
 - **Route `/github/` and `/setup`** on your address to PullCue. The Helm chart's ingress does exactly this.
 - **Keep `/status` and `/healthz` internal.** On Kubernetes, reach the status page with a port-forward. See [Start and verify](verify.md#2-open-the-status-page).
 - **The callback can be internal.** If your users reach PullCue's address only on your network or VPN, linking still works, because GitHub redirects the user's own browser there.
-- **The setup page is protected by the setup token** and by HTTPS. It shows a secret once, to the person who has just created the GitHub App, and stores nothing.
+- **The setup page is protected by the setup token** and by HTTPS. It shows each app's block of secrets to the person setting that app up, and stores neither.
 
 ## Restricting the webhook path
 
