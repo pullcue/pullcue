@@ -458,7 +458,7 @@ func TestSlackHalf(t *testing.T) {
 		notWant []string
 	}{
 		{"not set up", noSlack, nil, NotSetUp, []string{`<div class="mark empty" aria-hidden="true"></div>`, `<p class="state empty">Not set up</p>`,
-			"<p>Create the Slack App, then check its two tokens here.</p>", cardButton("/setup/slack", "Set up the Slack App")}, []string{"Start again"}},
+			"<p>Create the Slack App here, then install it.</p>", cardButton("/setup/slack", "Set up the Slack App")}, []string{"Start again"}},
 		{"one missing", Half{Names: slackNames, Missing: []string{"PULLCUE_SLACK_APP_TOKEN"}}, nil, Wrong,
 			append(wrong, "These variables are not set: PULLCUE_SLACK_APP_TOKEN."), nil},
 		{"both set together with their files", Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}}, nil, Wrong,
@@ -568,6 +568,11 @@ func TestNoSecretInAnswers(t *testing.T) {
 	w, _, logs := newWizard(t, Deps{GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 1)), Slack: allSlack, SlackCheck: slackAccepted()})
 	c := signIn(t, w)
 	reqs := []func() *httptest.ResponseRecorder{
+		func() *httptest.ResponseRecorder { return slackGet(w, c) },
+		func() *httptest.ResponseRecorder { return slackInstallGet(w, c) },
+		func() *httptest.ResponseRecorder { return slackSecretsGet(w, c) },
+		func() *httptest.ResponseRecorder { return slackManualGet(w, c) },
+		func() *httptest.ResponseRecorder { return slackSaved(w, c, testOrigin) },
 		func() *httptest.ResponseRecorder { return get(w, nil) },
 		func() *httptest.ResponseRecorder { return get(w, c) },
 		func() *httptest.ResponseRecorder {

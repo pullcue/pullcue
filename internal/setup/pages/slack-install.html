@@ -4,9 +4,8 @@ sends the browser back. */}}
 
 {{define "title"}}Install the Slack App{{end}}
 
-{{define "body"}}{{with .Page}}{{if not .App}}<p>PullCue holds no new Slack App. None has been created here since PullCue last started.</p>
-<p><a href="/setup/slack">Create the Slack App</a></p>
-{{else if .Installed}}<p>The Slack App is installed.</p>
+{{define "body"}}{{with .Page}}{{if not .App}}{{template "no-slack-app"}}{{else if .Saved}}<p>The Slack App is installed and its secrets have been saved.</p>
+{{template "finish"}}{{else if .Installed}}<p>The Slack App is installed.</p>
 <p><a class="button" href="/setup/slack/secrets">Save its secrets</a></p>
 {{else if .InstallURL}}<p>Slack created {{template "pill" .App}}{{with .Workspace}} in the <strong>{{.}}</strong> workspace{{end}}. PullCue has used the configuration token and forgotten it.</p>
 <p><strong>What happens when you click</strong></p>

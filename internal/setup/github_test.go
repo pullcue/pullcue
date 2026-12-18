@@ -298,9 +298,21 @@ func created(w *Wizard, code, state string, c *http.Cookie) *httptest.ResponseRe
 	return rec
 }
 
-// saved presses "I have saved it".
+// saved presses "I have saved it" for the app the wizard holds.
 func saved(w *Wizard, c *http.Cookie, origin string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodPost, SavedPath, nil)
+	var id string
+	w.mu.Lock()
+	if w.created != nil {
+		id = strconv.FormatInt(w.created.app.ID, 10)
+	}
+	w.mu.Unlock()
+	return savedFor(w, c, origin, id)
+}
+
+// savedFor presses "I have saved it" on the page that shows the app id.
+func savedFor(w *Wizard, c *http.Cookie, origin, id string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, SavedPath, strings.NewReader(url.Values{"app": {id}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if origin != "" {
 		r.Header.Set("Origin", origin)
 	}
@@ -437,7 +449,7 @@ func TestGitHubFlow(t *testing.T) {
 		`<textarea id="pullcue-github-secrets" readonly rows="6" aria-label="The block of secrets">` + html.EscapeString(block) + "</textarea>",
 		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.",
 		`<p>Then add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
-		`<form method="post" action="/setup/github/saved">` + "\n" + `<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
+		`<form method="post" action="/setup/github/saved" data-reload>` + "\n" + `<input type="hidden" name="app" value="101">` + "\n" + `<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
 			`<p><button type="submit">I have saved it</button> <span class="note">Next: install the GitHub App</span></p>` + "\n</form>",
 	} {
 		if !strings.Contains(body, want) {
@@ -505,11 +517,24 @@ func TestGitHubFlow(t *testing.T) {
 		t.Errorf("after installing, no block:\n%s", body)
 	}
 
+	// Pressed on a page that shows another app, or none, it changes nothing,
+	// and leads to the block that is not saved yet.
+	for _, id := range []string{"100", "", "101x"} {
+		if rec = savedFor(w, c, testOrigin, id); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github/secrets" {
+			t.Errorf("saved for app %q: %d to %q", id, rec.Code, rec.Header().Get("Location"))
+		}
+		if body = secretsGet(w, c).Body.String(); !strings.Contains(body, html.EscapeString(block)) {
+			t.Errorf("saved for app %q: no block:\n%s", id, body)
+		}
+	}
+
 	// Saved, without the tick box, which the browser requires and the
 	// handler does not: the block is gone for good, and the owner is led to
-	// installing.
-	if rec = saved(w, c, testOrigin); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github/install" {
-		t.Fatalf("saved: %d to %q", rec.Code, rec.Header().Get("Location"))
+	// installing, also by a second press.
+	for range 2 {
+		if rec = saved(w, c, testOrigin); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github/install" {
+			t.Fatalf("saved: %d to %q", rec.Code, rec.Header().Get("Location"))
+		}
 	}
 	for name, rec := range map[string]*httptest.ResponseRecorder{"the home": get(w, c), "the first screen": githubGet(w, c),
 		"the block's screen": secretsGet(w, c), "the install screen": installGet(w, c), "the installed screen": installedGet(w, c)} {

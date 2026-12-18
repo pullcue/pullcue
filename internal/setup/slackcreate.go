@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,12 +28,15 @@ const (
 	// SlackSecretsPath is the screen that shows the Slack App's block of
 	// secrets.
 	SlackSecretsPath = SlackPath + "/secrets"
+	// SlackSavedPath is where "I have saved it" posts.
+	SlackSavedPath = SlackPath + "/saved"
 )
 
 // slackRun is a Slack App created from the setup pages, held in memory only.
-// Which Slack App it is, whether it is installed and what the check of its
-// tokens found are kept until PullCue restarts. Its secrets are not: they go
-// once heldFor has passed since it was created, or since it was installed.
+// Which Slack App it is, whether it is installed, whether its block was saved
+// and what the check of its tokens found are kept until PullCue restarts. Its
+// secrets are not: they go once the block is saved, or once heldFor has
+// passed since it was created, or since it was installed.
 type slackRun struct {
 	// app is the Slack App. What it needs to be installed goes with the
 	// install, or with the hour, and its ID and workspace remain. Its
@@ -41,17 +45,29 @@ type slackRun struct {
 	// at is when it was created, or when it was installed once it is.
 	at        time.Time
 	installed bool
+	saved     bool
 	// expired is set once heldFor has passed since at, and the secrets with
 	// it.
 	expired bool
 	// tokens gives the bot token and the app-level token once it is
-	// installed, until heldFor has passed. It is a function so that fmt and
-	// slog show only its address.
+	// installed, until the block is saved or heldFor has passed. It is a
+	// function so that fmt and slog show only its address.
 	tokens func() (bot, app string)
-	// connected is where the bot connects, and problems why the check of the
-	// two tokens did not pass, if it did not.
-	connected connection
-	problems  []string
+	// connected is where the bot connects, if the check of the two tokens
+	// passed, and trouble is why it did not.
+	connected *connection
+	trouble   *tokenTrouble
+}
+
+// tokenTrouble is why the check of the two tokens made after an install did
+// not pass.
+type tokenTrouble struct {
+	// Reasons are what is wrong, one sentence each.
+	Reasons []string
+	// Found says the check found something wrong, and Unchecked that Slack
+	// could not be reached for at least one of the tokens.
+	Found     bool
+	Unchecked bool
 }
 
 // installable reports whether PullCue holds what installing the Slack App
@@ -108,12 +124,39 @@ type slackCreateScreen struct {
 	// and that has to be deleted.
 	Reason   string
 	Settings string
+	// Exists is the notice that a Slack App already exists, if one does.
+	Exists *existingSlackApp
+}
+
+// existingSlackApp is a Slack App that already exists, which the person
+// deletes before creating another: its settings page, when PullCue knows
+// which one it is.
+type existingSlackApp struct{ Settings string }
+
+// existingSlack is the Slack App that already exists: one that Slack created
+// and PullCue could not finish, unless told says the screen names it already,
+// or the one created in this run, or else one PullCue cannot name, if a check
+// of two tokens passed in this run or any of the Slack variables is set.
+func (w *Wizard) existingSlack(told bool) *existingSlackApp {
+	w.mu.Lock()
+	unfinished := w.slackUnfinished
+	w.mu.Unlock()
+	if unfinished != nil && !told {
+		return unfinished
+	}
+	if run := w.slackMade(w.d.Now()); run != nil {
+		return &existingSlackApp{Settings: slackSettingsURL(run.app.ID)}
+	}
+	if w.slackChecked() != nil || !w.d.Slack.notSetUp() {
+		return &existingSlackApp{}
+	}
+	return nil
 }
 
 // slackCreatePage is the Slack half's first screen, after the creation c
 // failed if it is not nil.
 func (w *Wizard) slackCreatePage(c *slackCreation) screen {
-	var p slackCreateScreen
+	p := slackCreateScreen{Exists: w.existingSlack(c != nil && c.settings != "")}
 	if !w.secure {
 		p.NotHTTPS = w.d.BaseURL
 	} else if c != nil {
@@ -212,6 +255,12 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 		if errors.Is(err, slackapp.ErrIncomplete) {
 			attrs = append(attrs, "app", app)
 			c.settings = slackSettingsURL(app.ID)
+			w.mu.Lock()
+			w.slackUnfinished = &existingSlackApp{}
+			if app.ID != "" {
+				w.slackUnfinished.Settings = c.settings
+			}
+			w.mu.Unlock()
 		}
 		w.d.Log.Warn("Slack App creation", attrs...)
 		return c
@@ -220,7 +269,8 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 	run := &slackRun{app: app, at: w.d.Now()}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.slackRun = run
+	w.slackRun, w.slackUnfinished = run, nil
+	w.checked = nil
 	// A return to the Slack App this one replaces is of no use.
 	clear(w.slackStates)
 	return c
@@ -235,6 +285,7 @@ type slackInstallScreen struct {
 	// or "" when it is installed or the hour to install it has passed.
 	InstallURL string
 	Installed  bool
+	Saved      bool
 }
 
 // SlackInstallPage serves GET /setup/slack/install, the screen that leads to
@@ -248,7 +299,7 @@ func (w *Wizard) SlackInstallPage(rw http.ResponseWriter, r *http.Request) {
 	var p slackInstallScreen
 	now := w.d.Now()
 	if run := w.slackMade(now); run != nil {
-		p.App, p.Workspace, p.Installed = w.slackPill(run), run.app.Workspace, run.installed
+		p.App, p.Workspace, p.Installed, p.Saved = w.slackPill(run), run.app.Workspace, run.installed, run.saved
 		if run.installable() {
 			state := rand.Text()
 			w.keepState(w.slackStates, state, now)
@@ -320,10 +371,13 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	}
 	app := run.app.AppToken()
 	c := slackapp.CheckTokens(ctx, w.d.SlackAPI, bot, app, w.d.SlackSpec)
-	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true, connected: connectedTo(c),
+	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true,
 		tokens: func() (string, string) { return bot, app }}
-	if !c.Working() {
-		done.problems = slackReasons(c)
+	if c.Working() {
+		conn := connectedTo(c)
+		done.connected = &conn
+	} else {
+		done.trouble = troubleWith(c)
 	}
 	if !w.keepInstalled(done) {
 		w.d.Log.Info("Slack App install", "outcome", "replaced by another Slack App", "app", done.app, "status", http.StatusBadRequest)
@@ -333,6 +387,30 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Info("Slack App install", "outcome", "installed", "app", done.app,
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	w.toSlackSecrets(rw, r)
+}
+
+// troubleWith says why the check of a new Slack App's two tokens did not
+// pass. It differs from slackReasons where Slack could not be reached: the
+// install is done, so there is nothing here to try again.
+func troubleWith(c slackapp.Check) *tokenTrouble {
+	t := &tokenTrouble{}
+	var unchecked []string
+	for _, token := range []struct {
+		name  string
+		check slackapp.TokenCheck
+	}{{"app-level token", c.App}, {"bot token", c.Bot}} {
+		if token.check.Err != nil && !token.check.Refused {
+			unchecked = append(unchecked, fmt.Sprintf("Slack could not be asked about the %s: %v.", token.name, token.check.Err))
+			continue
+		}
+		t.Reasons = append(t.Reasons, resultReasons(token.name, token.check)...)
+	}
+	if len(t.Reasons) == 0 {
+		t.Reasons = c.Problems()
+	}
+	t.Found, t.Unchecked = len(t.Reasons) > 0, len(unchecked) > 0
+	t.Reasons = append(t.Reasons, unchecked...)
+	return t
 }
 
 // keepInstalled holds the Slack App created in this run as installed, and
@@ -347,6 +425,7 @@ func (w *Wizard) keepInstalled(done *slackRun) bool {
 	}
 	if !w.slackRun.installed {
 		w.slackRun = done
+		w.checked = nil
 	}
 	return true
 }
@@ -369,33 +448,81 @@ func slackNotInstalled(what string) screen {
 	}}
 }
 
-// slackSaveScreen is what the screen that shows the Slack App's secrets
+// slackSaveScreen is what the screen that saves the Slack App's secrets
 // shows: where the bot connects, or why the check of the tokens did not
-// pass, and the block. Block is nil once the hour to save it has passed.
+// pass, and the block while it may be shown, and otherwise why it is not.
+// App is nil when PullCue holds no Slack App created in this run.
 type slackSaveScreen struct {
-	App       *link
-	Connected connection
-	Problems  []string
+	App *link
+	// ID is the Slack App's ID, which "I have saved it" posts.
+	ID        string
+	Installed bool
+	Connected *connection
+	Trouble   *tokenTrouble
 	Block     *secretBlock
+	// Saved says the block was saved. With neither it nor a block, the hour
+	// to save it passed first.
+	Saved bool
+	// Store links to the install guide's page on storing secrets.
+	Store link
 }
 
 // SlackSecretsPage serves GET /setup/slack/secrets, the screen that shows
-// the block of secrets of the Slack App created in this run, once it is
-// installed. Until then it leads to the screen that installs it.
+// the block of secrets of the Slack App created in this run, from its
+// install until it is saved or for an hour. It is the only answer that holds
+// the block.
 func (w *Wizard) SlackSecretsPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	run := w.slackMade(w.d.Now())
-	if run == nil || !run.installed {
-		rw.Header().Set("Cache-Control", "no-store")
-		http.Redirect(rw, r, SlackInstallPath, http.StatusSeeOther)
+	p := slackSaveScreen{Store: howToStore}
+	if run := w.slackMade(w.d.Now()); run != nil {
+		p.App, p.ID, p.Installed, p.Saved = w.slackPill(run), run.app.ID, run.installed, run.saved
+		p.Connected, p.Trouble = run.connected, run.trouble
+		if run.tokens != nil {
+			p.Block = newBlock(slackBlock(run.tokens()), slackBlockFile)
+		}
+	}
+	w.render(rw, http.StatusOK, screen{file: "slack-save", data: p, trail: slackTrail, step: "Step 3 of 3",
+		face: p.Trouble == nil && (p.Saved || p.Block != nil)})
+}
+
+// SlackSaved serves "I have saved it" for the Slack App created in this run:
+// both tokens are dropped, and the block is not shown again. It leads back
+// to the same screen, which then says what is left. With none installed, or
+// for a Slack App other than the one held, as in Saved, it changes nothing.
+func (w *Wizard) SlackSaved(rw http.ResponseWriter, r *http.Request) {
+	if !w.sameOrigin(r) {
+		w.refuseOrigin(rw, r)
 		return
 	}
-	p := slackSaveScreen{App: w.slackPill(run), Connected: run.connected, Problems: run.problems}
-	if run.tokens != nil {
-		p.Block = newBlock(slackBlock(run.tokens()), slackBlockFile)
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusUnauthorized, signInPage(false))
+		return
 	}
-	w.render(rw, http.StatusOK, screen{file: "slack-save", data: p, trail: slackTrail, step: "Step 3 of 3"})
+	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
+	id := r.PostFormValue("app")
+	w.mu.Lock()
+	held := w.slackRun != nil && w.slackRun.installed && w.slackRun.app.ID == id
+	if held {
+		w.slackRun.tokens = nil
+		w.slackRun.saved = true
+	}
+	w.mu.Unlock()
+	if held {
+		w.d.Log.Info("Slack block saved")
+	}
+	rw.Header().Set("Cache-Control", "no-store")
+	http.Redirect(rw, r, SlackSecretsPath, http.StatusSeeOther)
+}
+
+// slackContinuePath is the screen the Slack card's Continue button leads to
+// for the Slack App created in this run: installing until it is installed,
+// and then the block.
+func slackContinuePath(run *slackRun) string {
+	if run.installed {
+		return SlackSecretsPath
+	}
+	return SlackInstallPath
 }

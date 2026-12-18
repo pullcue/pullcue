@@ -6,6 +6,8 @@
 // - A button with data-copy="<id>" copies the text of that element.
 // - A button with data-show="<id>" shows or hides what is typed in that box.
 // - A box with data-clear is emptied when the browser leaves the page.
+// - A page with a form with data-reload is emptied when the browser leaves
+//   it, and loaded again when the browser shows it as it was left.
 // - A link with data-generate downloads the GitHub App's block of secrets,
 //   made from the boxes of the page that registers the app by hand.
 //
@@ -80,6 +82,23 @@
     document.querySelectorAll("input[data-clear]").forEach(function (box) {
       box.value = "";
     });
+  });
+
+  // Reload: a block of secrets is part of its page, so a page kept as it was
+  // left would show the block again after "I have saved it". The page is
+  // emptied as it is left, and loaded again when it comes back, and then
+  // shows what PullCue still holds.
+  var emptied = false;
+  window.addEventListener("pagehide", function () {
+    if (document.querySelector("form[data-reload]")) {
+      document.querySelector("main").replaceChildren();
+      emptied = true;
+    }
+  });
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && emptied) {
+      history.go(0);
+    }
   });
 
   // Generate env file: the block of five lines, as the server writes a

@@ -1,5 +1,6 @@
 {{/* The Slack half's first screen: the form that takes a configuration token
-and creates the Slack App with it, and below the rule the way by hand. After a
+and creates the Slack App with it, under a notice to delete the one that
+already exists, if one does, and below the rule the way by hand. After a
 creation that failed, the reason heads it, and the box is empty: the token is
 never written into it, and the script empties it when the page is left. A box
 that holds something else shows a warning, as on the screen for the way by
@@ -14,7 +15,16 @@ hand. */}}
 {{end}}<p class="note">PullCue did not keep the token.</p>
 </div>
 {{end}}<p>PullCue talks to Slack through a Slack App in your workspace. PullCue can create it for you: you paste one token from Slack, click <strong>Allow</strong> once, and come back here for the Slack App's secrets.</p>
-{{if .NotHTTPS}}<p class="wrong">PullCue's address, {{.NotHTTPS}}, is not HTTPS, and Slack sends people back only to an HTTPS address. Create the Slack App by hand instead.</p>
+{{with .Exists}}<div class="notice warning">
+<h2>A Slack App already exists</h2>
+<p>Delete it first, or your workspace will have two with the same /pullcue command.</p>
+<ol>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the Slack App's settings</a>, scroll{{else}}Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong>, then scroll{{end}} to the bottom of <strong>Basic information</strong> and click <strong>Delete App</strong>.</li>
+<li>Come back and create a new one {{if $.Page.NotHTTPS}}by hand{{else}}here{{end}}.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
+</ol>
+</div>
+{{end}}{{if .NotHTTPS}}<p class="wrong">PullCue's address, {{.NotHTTPS}}, is not HTTPS, and Slack sends people back only to an HTTPS address. Create the Slack App by hand instead.</p>
 {{else}}
 <h2 class="step">1. Generate a configuration token</h2>
 <p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. Copy the <strong>access token</strong>, not the refresh token.</p>

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -56,6 +57,28 @@ func slackSecretsGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
 	return getPage(w.SlackSecretsPage, SlackSecretsPath, c)
 }
 
+// slackSaved presses "I have saved it" under the block of the Slack App the
+// stand-in creates.
+func slackSaved(w *Wizard, c *http.Cookie, origin string) *httptest.ResponseRecorder {
+	return slackSavedFor(w, c, origin, "A1")
+}
+
+// slackSavedFor presses "I have saved it" on the page that shows the Slack
+// App id.
+func slackSavedFor(w *Wizard, c *http.Cookie, origin, id string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, SlackSavedPath, strings.NewReader(url.Values{"app": {id}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	if c != nil {
+		r.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	w.SlackSaved(rec, r)
+	return rec
+}
+
 // slackBack is the browser coming back from Slack with q.
 func slackBack(w *Wizard, c *http.Cookie, q url.Values) *httptest.ResponseRecorder {
 	return getPage(w.SlackInstalled, SlackInstalledPath+"?"+q.Encode(), c)
@@ -93,6 +116,26 @@ func createdWizard(t *testing.T, f *fakeSlack) (*Wizard, *clock, *syncBuffer, *h
 	}
 	return w, clk, logs, c
 }
+
+// installedWizard is a wizard, signed in, whose new Slack App is installed
+// and whose block is not saved.
+func installedWizard(t *testing.T, f *fakeSlack) (*Wizard, *clock, *syncBuffer, *http.Cookie) {
+	t.Helper()
+	w, clk, logs, c := createdWizard(t, f)
+	if rec := slackBack(w, c, url.Values{"code": {slackCode}, "state": {slackState(t, w, c)}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("install: %d\n%s", rec.Code, rec.Body)
+	}
+	return w, clk, logs, c
+}
+
+// leftOnSlack is what is left once the Slack App is installed.
+const leftOnSlack = `<p><strong>What is left</strong></p>
+<ol>
+<li>Delete the configuration token. On <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>, under <strong>Your App Configuration Tokens</strong>, click the bin beside it. PullCue kept no copy, but until the token is deleted or 12 hours pass, whoever holds it can change or delete your Slack Apps.</li>
+<li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>
+<li>Restart PullCue.</li>
+</ol>
+`
 
 // inOrder checks that body holds each of wants, in their order.
 func inOrder(t *testing.T, name, body string, wants []string) {
@@ -177,9 +220,7 @@ func TestSlackCreateInstall(t *testing.T) {
 	if other := slackState(t, w, c); other == q.Get("state") {
 		t.Error("two drawings give the same state")
 	}
-	if rec := slackSecretsGet(w, c); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/slack/install" {
-		t.Errorf("the secrets before the install: %d to %q", rec.Code, rec.Header().Get("Location"))
-	}
+	answers["the secrets screen, not installed"] = slackSecretsGet(w, c)
 
 	rec = slackBack(w, c, url.Values{"code": {slackCode}, "state": {q.Get("state")}})
 	answers["the return"] = rec
@@ -209,13 +250,25 @@ func TestSlackCreateInstall(t *testing.T) {
 	rec = slackSecretsGet(w, c)
 	checkHeaders(t, rec)
 	body := rec.Body.String()
+	block := "PULLCUE_SLACK_BOT_TOKEN=" + goodBot + "\nPULLCUE_SLACK_APP_TOKEN=" + goodApp + "\n"
 	inOrder(t, "the secrets screen", body, []string{
 		"<title>Save the Slack App's secrets - PullCue</title>",
+		`<div class="mark done face" aria-hidden="true">`,
 		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 3 of 3</p>`,
 		`<p>Slack installed <a class="pill" href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">PullCue</a>. Connected to the <strong>Example</strong> workspace as <span class="pill">PullCue</span>. The app-level token works too, so PullCue can open its connection to Slack.</p>`,
-		`<textarea id="pullcue-slack-secrets" readonly rows="3" aria-label="The block of secrets">PULLCUE_SLACK_BOT_TOKEN=` + goodBot + "\nPULLCUE_SLACK_APP_TOKEN=" + goodApp + "\n</textarea>",
+		`<div class="notice warning">` + "\n<h2>Save these now. PullCue keeps no copy.</h2>\n<p>PullCue shows this block until you click <strong>I have saved it</strong>, for an hour at most. If you lose it, both tokens can still be copied from " +
+			`<a href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">the Slack App's settings</a> and checked on <a href="/setup/slack/manual">the page for a Slack App made by hand</a>.</p>` + "\n</div>",
+		`<textarea id="pullcue-slack-secrets" readonly rows="3" aria-label="The block of secrets">` + block + "</textarea>",
+		`data-copy="pullcue-slack-secrets"`,
 		`download="pullcue-slack-secrets.env"`,
+		leftOnSlack,
+		`<form method="post" action="/setup/slack/saved" data-reload>` + "\n" + `<input type="hidden" name="app" value="A1">` + "\n" + `<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" + `<p><button type="submit">I have saved it</button></p>`,
 	})
+	if m := downloadLink.FindStringSubmatch(body); m == nil {
+		t.Errorf("no Download link:\n%s", body)
+	} else if got, err := base64.StdEncoding.DecodeString(m[1]); err != nil || string(got) != block {
+		t.Errorf("the download is %q, %v", got, err)
+	}
 	if s := holdsPart(allOf(rec), neverShown); s != "" {
 		t.Errorf("the secrets screen holds %q", s)
 	}
@@ -615,7 +668,7 @@ func TestSlackInstallScreen(t *testing.T) {
 	// The state is still good, and what it was for is gone.
 	checkNotInstalled(t, slackBack(w, c, url.Values{"code": {slackCode}, "state": {state}}), http.StatusBadRequest,
 		"PullCue no longer holds what it needs to finish the install.")
-	if rec := slackSecretsGet(w, c); rec.Header().Get("Location") != SlackInstallPath {
+	if rec := slackSecretsGet(w, c); !strings.Contains(rec.Body.String(), "The Slack App is created but not installed.") {
 		t.Errorf("the secrets after the hour: %d\n%s", rec.Code, rec.Body)
 	}
 
@@ -629,6 +682,9 @@ func TestSlackInstallScreen(t *testing.T) {
 	}
 	check("installed", []string{"<p>The Slack App is installed.</p>\n" + `<p><a class="button" href="/setup/slack/secrets">Save its secrets</a></p>`},
 		[]string{"slack.com/oauth", "PullCue holds no new"})
+	slackSavedFor(w, c, testOrigin, "A2")
+	check("saved", []string{"<p>The Slack App is installed and its secrets have been saved.</p>\n" + `<p><a class="button" href="/setup">Finish</a>`},
+		[]string{"slack.com/oauth", "Save its secrets"})
 }
 
 // checkNotInstalled checks the short page for a return that installed
@@ -829,7 +885,7 @@ func TestSlackCreateReplaces(t *testing.T) {
 	if rec := postConfig(w, c, testOrigin, goodConfig); rec.Code != http.StatusSeeOther {
 		t.Errorf("a second creation: %d", rec.Code)
 	}
-	if rec := slackSecretsGet(w, c); rec.Header().Get("Location") != SlackInstallPath || holdsPart(allOf(rec), []string{goodBot, goodApp}) != "" {
+	if rec := slackSecretsGet(w, c); !strings.Contains(rec.Body.String(), "The Slack App is created but not installed.") || holdsPart(allOf(rec), []string{goodBot, goodApp}) != "" {
 		t.Errorf("the first one's secrets: %d\n%s", rec.Code, rec.Body)
 	}
 	if got := installLink(t, slackInstallGet(w, c)).Query().Get("client_id"); got != "client-of-A2" {
@@ -895,5 +951,416 @@ func TestSlackSettingsURL(t *testing.T) {
 		if got := slackSettingsURL(id); got != want {
 			t.Errorf("%q: %s, want %s", id, got, want)
 		}
+	}
+}
+
+// The last screen with nothing to show: no Slack App created, or one that is
+// not installed.
+func TestSlackSecretsNotYet(t *testing.T) {
+	f := newFakeSlack(t)
+	w, _ := slackWizard(t, f)
+	c := signIn(t, w)
+	check := func(name string, want string) {
+		t.Helper()
+		rec := slackSecretsGet(w, c)
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		inOrder(t, name, body, []string{"<title>Save the Slack App's secrets - PullCue</title>", "Step 3 of 3", "<main>\n" + want + "</main>"})
+		if rec.Code != http.StatusOK || strings.Contains(body, "mark done face") {
+			t.Errorf("%s: %d, or it has a face:\n%s", name, rec.Code, body)
+		}
+	}
+	check("none created", "<p>PullCue holds no new Slack App. None has been created here since PullCue last started.</p>\n"+`<p><a href="/setup/slack">Create the Slack App</a></p>`+"\n")
+	if rec := postConfig(w, c, testOrigin, goodConfig); rec.Code != http.StatusSeeOther {
+		t.Fatalf("create: %d", rec.Code)
+	}
+	check("not installed", "<p>The Slack App is created but not installed.</p>\n"+`<p><a class="button" href="/setup/slack/install">Install the Slack App</a></p>`+"\n")
+}
+
+// "I have saved it" drops both tokens. The screen then says so and what is
+// left, also once the hour has passed, and pressing it again changes
+// nothing. No answer after it, nor the log, holds a token.
+func TestSlackSaved(t *testing.T) {
+	f := newFakeSlack(t)
+	w, clk, logs, c := installedWizard(t, f)
+	rec := slackSaved(w, c, testOrigin)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/slack/secrets" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("saved: %d, %v", rec.Code, rec.Header())
+	}
+	if w.slackRun.tokens != nil {
+		t.Error("the tokens are kept after they were saved")
+	}
+	held := append([]string{goodBot, goodApp}, neverShown...)
+	check := func(name string) {
+		t.Helper()
+		rec := slackSecretsGet(w, c)
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		inOrder(t, name, body, []string{
+			`<div class="mark done face" aria-hidden="true">`,
+			`<p>Slack installed <a class="pill" href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">PullCue</a>. Its secrets have been saved, and are not shown again.</p>` + "\n" + leftOnSlack,
+			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`,
+		})
+		if strings.Contains(body, "<textarea") || strings.Contains(body, "<form") || strings.Contains(body, "has passed") {
+			t.Errorf("%s: the block is shown:\n%s", name, body)
+		}
+		for what, rec := range map[string]*httptest.ResponseRecorder{"the screen": rec, "the home": get(w, c), "the install screen": slackInstallGet(w, c),
+			"the first screen": slackGet(w, c), "the way by hand": slackManualGet(w, c), "saved again": slackSaved(w, c, testOrigin)} {
+			if s := holdsPart(allOf(rec), held); s != "" {
+				t.Errorf("%s: %s holds %q", name, what, s)
+			}
+		}
+	}
+	check("saved")
+	check("saved again")
+	clk.t = clk.t.Add(heldFor)
+	check("the hour passed")
+	if s := holdsPart(logs.String()+printed(t, w), held); s != "" || !strings.Contains(logs.String(), `msg="Slack block saved"`) {
+		t.Errorf("the log or the wizard holds %q, or the log does not say it was saved:\n%s", s, logs)
+	}
+}
+
+// "I have saved it" needs the page's origin and the sign-in, and does
+// nothing when there is no block to save.
+func TestSlackSavedRefused(t *testing.T) {
+	f := newFakeSlack(t)
+	w, _, _, c := installedWizard(t, f)
+	for _, origin := range []string{"", "null", "https://elsewhere.example.com"} {
+		if rec := slackSaved(w, c, origin); rec.Code != http.StatusForbidden {
+			t.Errorf("Origin %q: %d", origin, rec.Code)
+		}
+	}
+	if rec := slackSaved(w, nil, testOrigin); rec.Code != http.StatusUnauthorized || !isSignInForm(rec) {
+		t.Errorf("not signed in: %d", rec.Code)
+	}
+	// A tab left open on a Slack App since replaced names that one.
+	for _, id := range []string{"A0", ""} {
+		if rec := slackSavedFor(w, c, testOrigin, id); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != SlackSecretsPath {
+			t.Errorf("for the Slack App %q: %d, %v", id, rec.Code, rec.Header())
+		}
+	}
+	if body := slackSecretsGet(w, c).Body.String(); !strings.Contains(body, goodBot) {
+		t.Errorf("a refused press hid the block:\n%s", body)
+	}
+
+	none, logs := slackWizard(t, f)
+	c = signIn(t, none)
+	if rec := slackSaved(none, c, testOrigin); rec.Code != http.StatusSeeOther || none.slackRun != nil || strings.Contains(logs.String(), "saved") {
+		t.Errorf("none created: %d, held %+v", rec.Code, none.slackRun)
+	}
+	w, _, _, c = createdWizard(t, f)
+	state := slackState(t, w, c)
+	if rec := slackSaved(w, c, testOrigin); rec.Code != http.StatusSeeOther || w.slackRun.saved {
+		t.Errorf("not installed: %d, saved %v", rec.Code, w.slackRun.saved)
+	}
+	if rec := slackBack(w, c, url.Values{"code": {slackCode}, "state": {state}}); rec.Code != http.StatusSeeOther || !strings.Contains(slackSecretsGet(w, c).Body.String(), goodBot) {
+		t.Errorf("a press before the install lost the block: %d", rec.Code)
+	}
+}
+
+// Saving, drawing and returning at once do not race.
+func TestSlackSavedConcurrently(t *testing.T) {
+	f := newFakeSlack(t)
+	w, _, _, c := createdWizard(t, f)
+	state := slackState(t, w, c)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { slackSecretsGet(w, c) })
+		wg.Go(func() { get(w, c) })
+		wg.Go(func() { slackGet(w, c) })
+		wg.Go(func() { slackSaved(w, c, testOrigin) })
+	}
+	wg.Go(func() { slackBack(w, c, url.Values{"code": {slackCode}, "state": {state}}) })
+	wg.Wait()
+	slackSaved(w, c, testOrigin)
+	if !w.slackRun.saved || w.slackRun.tokens != nil {
+		t.Errorf("the wizard holds %+v", w.slackRun)
+	}
+}
+
+// When the exchange worked and Slack could not be reached for the check, the
+// screen says the tokens were not checked and where they can be. There is
+// nothing on it to try again.
+func TestSlackInstalledUnchecked(t *testing.T) {
+	const (
+		appUnasked = "<p>Slack could not be asked about the app-level token: "
+		botUnasked = "<p>Slack could not be asked about the bot token: "
+		byHand     = `<p>Save the block all the same. <a href="/setup/slack/manual">The page for a Slack App made by hand</a> can check both tokens.</p>` + "\n</div>"
+		unchecked  = `<div class="notice danger">` + "\n<p>Slack installed the Slack App, but its tokens were not checked.</p>\n"
+		found      = `<div class="notice danger">` + "\n<p>Slack installed the Slack App, but PullCue's check of its tokens found a problem.</p>\n"
+	)
+	for _, tt := range []struct {
+		name   string
+		change func(*fakeSlack)
+		want   []string
+	}{
+		{"a scope missing", func(f *fakeSlack) { f.scopes = "commands,chat:write" }, []string{found + "<p>The bot token lacks the scopes ", "</p>\n</div>"}},
+		{"neither reached", func(f *fakeSlack) { f.down = map[string]bool{"auth.test": true, "apps.connections.open": true} },
+			[]string{unchecked + appUnasked, botUnasked, byHand}},
+		{"the app-level token not reached", func(f *fakeSlack) { f.down = map[string]bool{"apps.connections.open": true} },
+			[]string{unchecked + appUnasked, byHand}},
+		{"one not reached and one refused", func(f *fakeSlack) {
+			f.down = map[string]bool{"apps.connections.open": true}
+			f.auth[goodBot] = `{"ok":false,"error":"invalid_auth"}`
+		}, []string{found + "<p>Slack does not recognise this bot token.", appUnasked, byHand}},
+		{"one not reached and a scope missing", func(f *fakeSlack) {
+			f.down = map[string]bool{"apps.connections.open": true}
+			f.scopes = "commands,chat:write"
+		}, []string{found + "<p>The bot token lacks the scopes ", appUnasked, byHand}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			tt.change(f)
+			w, _, logs, c := installedWizard(t, f)
+			rec := slackSecretsGet(w, c)
+			checkHeaders(t, rec)
+			body := rec.Body.String()
+			inOrder(t, "the screen", body, append(tt.want, "Save these now.", "PULLCUE_SLACK_BOT_TOKEN="+goodBot, "I have saved it</button>"))
+			for _, s := range []string{"Try again", "Connected to", "works too", "mark done face"} {
+				if strings.Contains(body, s) {
+					t.Errorf("the screen has %q:\n%s", s, body)
+				}
+			}
+			if s := holdsPart(logs.String(), append([]string{goodBot, goodApp}, neverShown...)); s != "" {
+				t.Errorf("the log holds %q:\n%s", s, logs)
+			}
+
+			// The card never shows it as done: in progress, and then grey.
+			unasked := strings.HasPrefix(tt.want[0], unchecked)
+			note, label := "<p>The check of its tokens did not pass.</p>", "Installed, check not passed"
+			if unasked {
+				note, label = "<p>Slack could not be reached to check its tokens.</p>", "Installed, not checked"
+			}
+			card := slackSection(t, get(w, c).Body.String())
+			inOrder(t, "the card", card, []string{`<p class="state progress">In progress</p>`, "PullCue</a></p>\n" + note + "\n<p><strong>What is left:</strong> save its secrets.</p>",
+				cardButton("/setup/slack/secrets", "Continue")})
+			slackSaved(w, c, testOrigin)
+			saved := []string{`<div class="mark unchecked" aria-hidden="true">&#10003;</div>`, `<p class="state unchecked">` + label + "</p>", "PullCue</a></p>\n"}
+			if unasked {
+				saved = append(saved, `<p>Slack could not be reached to check its tokens. <a href="/setup/slack/manual">Check them on the page for a Slack App made by hand</a></p>`)
+			} else {
+				for _, reason := range w.slackRun.trouble.Reasons {
+					saved = append(saved, `<p class="wrong">`+html.EscapeString(reason)+"</p>")
+				}
+			}
+			saved = append(saved, "<p><strong>What is left:</strong> delete the configuration token on Slack if you have not, then add ", "How to add them</a>", startAgainLink("/setup/slack"))
+			card2 := slackSection(t, get(w, c).Body.String())
+			inOrder(t, "the saved card", card2, saved)
+			if strings.Contains(card+card2, "Connected to") || strings.Contains(card2, "Continue") || strings.Contains(card2, "mark done") {
+				t.Errorf("the cards:\n%s\n%s", card, card2)
+			}
+
+			// The saved screen keeps the reasons, and has no face.
+			body = slackSecretsGet(w, c).Body.String()
+			want := []string{"Its secrets have been saved, and are not shown again.</p>\n"}
+			for _, s := range tt.want {
+				want = append(want, strings.Replace(s, "Save the block all the same. ", "", 1))
+			}
+			inOrder(t, "the saved screen", body, append(want, leftOnSlack, "Finish</a>"))
+			if strings.Contains(body, "mark done face") || strings.Contains(body, "Save the block") {
+				t.Errorf("the saved screen:\n%s", body)
+			}
+		})
+	}
+}
+
+// The Slack half's card for a Slack App created in this run, in each of its
+// states.
+func TestSlackRunCard(t *testing.T) {
+	const (
+		pill      = `<p><a class="pill" href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">PullCue</a></p>`
+		connected = `<p>Connected to the Example workspace as <span class="pill">PullCue</span>.</p>`
+		amber     = `<div class="mark progress" aria-hidden="true"></div>` + "\n<div>\n<h2>Slack App</h2>\n" + `<p class="state progress">In progress</p>` + "\n"
+	)
+	left := func(s string) string { return "<p><strong>What is left:</strong> " + s + "</p>\n" }
+	f := newFakeSlack(t)
+	w, clk, _, c := createdWizard(t, f)
+	check := func(name, want string) {
+		t.Helper()
+		rec := get(w, c)
+		checkHeaders(t, rec)
+		if card := slackSection(t, rec.Body.String()); !strings.Contains(card, want+"</div>\n</section>") {
+			t.Errorf("%s: the card is not\n%s\nbut\n%s", name, want, card)
+		}
+		if s := holdsPart(allOf(rec), append([]string{goodBot, goodApp}, neverShown...)); s != "" {
+			t.Errorf("%s: the home holds %q", name, s)
+		}
+	}
+	install := cardButton("/setup/slack/install", "Continue")
+	save := cardButton("/setup/slack/secrets", "Continue")
+	check("created", amber+pill+"\n"+left("install it.")+"<p>"+install+"</p>\n")
+	start := clk.t
+	clk.t = start.Add(heldFor)
+	check("the hour to install passed", amber+pill+"\n"+left("the hour to install it has passed.")+"<p>"+install+"</p>\n")
+
+	w, clk, _, c = installedWizard(t, f)
+	check("installed", amber+pill+"\n"+connected+"\n"+left("save its secrets.")+"<p>"+save+"</p>\n")
+	unsaved := *w.slackRun
+	clk.t = clk.t.Add(heldFor)
+	check("the hour to save passed", amber+pill+"\n"+connected+"\n"+left("the hour to save its secrets has passed.")+"<p>"+save+"</p>\n")
+
+	finished := `<div class="mark done" aria-hidden="true">&#10003;</div>` + "\n<div>\n<h2>Slack App</h2>\n" + `<p class="state done">Created and installed</p>` + "\n" + pill + "\n" + connected + "\n" +
+		left(`delete the configuration token on Slack if you have not, then add the Slack App&#39;s secrets to PullCue and restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a>`)
+	unsaved.at = clk.t
+	w.slackRun = &unsaved
+	slackSaved(w, c, testOrigin)
+	check("saved", finished+startAgainLink("/setup/slack")+"\n")
+	clk.t = clk.t.Add(heldFor)
+	check("saved, and the hour passed", finished+startAgainLink("/setup/slack")+"\n")
+
+	// One whose tokens were not checked, or did not pass, is never done.
+	grey := func(label string) string {
+		return `<div class="mark unchecked" aria-hidden="true">&#10003;</div>` + "\n<div>\n<h2>Slack App</h2>\n" + `<p class="state unchecked">` + label + "</p>\n" + pill + "\n"
+	}
+	next := left(`delete the configuration token on Slack if you have not, then add the Slack App&#39;s secrets to PullCue and restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a>`) +
+		startAgainLink("/setup/slack") + "\n"
+	stored := w
+	f.down = map[string]bool{"auth.test": true, "apps.connections.open": true}
+	w, _, _, c = installedWizard(t, f)
+	check("not checked", amber+pill+"\n<p>Slack could not be reached to check its tokens.</p>\n"+left("save its secrets.")+"<p>"+save+"</p>\n")
+	slackSaved(w, c, testOrigin)
+	check("not checked, saved", grey("Installed, not checked")+
+		`<p>Slack could not be reached to check its tokens. <a href="/setup/slack/manual">Check them on the page for a Slack App made by hand</a></p>`+"\n"+next)
+	f.down, f.scopes = nil, "commands,chat:write"
+	w, _, _, c = installedWizard(t, f)
+	check("not passed", amber+pill+"\n<p>The check of its tokens did not pass.</p>\n"+left("save its secrets.")+"<p>"+save+"</p>\n")
+	slackSaved(w, c, testOrigin)
+	check("not passed, saved", grey("Installed, check not passed")+
+		`<p class="wrong">The bot token lacks the scopes reactions:write, users:read, channels:read, groups:read. Add them under OAuth &amp; permissions, reinstall the Slack App and copy the bot token again.</p>`+"\n"+next)
+
+	// Over stored variables that are wrong, their reasons follow.
+	w, c = stored, signIn(t, stored)
+	w.d.Slack = Half{Names: slackNames, Missing: slackNames[1:]}
+	reasons := "<p>What PullCue has now is wrong:</p>\n" + `<p class="wrong">These variables are not set: PULLCUE_SLACK_APP_TOKEN. Add them to PullCue, then restart it.</p>` + "\n"
+	check("saved, over wrong variables", finished+reasons+startAgainLink("/setup/slack")+"\n")
+}
+
+// Of a check by hand and a Slack App created here, the later one decides the
+// card.
+func TestSlackLaterDecides(t *testing.T) {
+	f := newFakeSlack(t)
+	w, _ := slackWizard(t, f)
+	c := signIn(t, w)
+	label := func(name, want string) {
+		t.Helper()
+		if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, ">"+want+"</p>") {
+			t.Errorf("%s: the card is not %q:\n%s", name, want, card)
+		}
+	}
+	byHand := func() {
+		t.Helper()
+		if rec := checkTokens(w, c, testOrigin, goodBot, goodApp); !strings.Contains(rec.Body.String(), "Slack accepted both tokens") {
+			t.Fatalf("the check: %d\n%s", rec.Code, rec.Body)
+		}
+	}
+	byHand()
+	label("checked", "Checked")
+	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, "<strong>What is left:</strong> add the Slack App&#39;s secrets to PullCue, then restart it.") {
+		t.Errorf("checked: the card:\n%s", card)
+	}
+	good := f.create
+	f.create = `{"ok":false,"error":"ratelimited"}`
+	postConfig(w, c, testOrigin, goodConfig)
+	label("checked, then not created", "Checked")
+	f.create = good
+	postConfig(w, c, testOrigin, goodConfig)
+	label("checked, then created", "In progress")
+	checkTokens(w, c, testOrigin, "xoxb-cut-short", goodApp)
+	label("created, then a check that failed", "In progress")
+	byHand()
+	label("created, then checked", "Checked")
+	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, "<strong>What is left:</strong> delete the configuration token on Slack if you have not, then add ") {
+		t.Errorf("created, then checked: the card lacks the configuration token:\n%s", card)
+	}
+	state := slackState(t, w, c)
+	slackBack(w, c, url.Values{"code": {slackCode}, "state": {state}})
+	label("checked, then installed", "In progress")
+	slackSaved(w, c, testOrigin)
+	label("saved", "Created and installed")
+	byHand()
+	label("saved, then checked", "Checked")
+}
+
+// The first screen says to delete the Slack App that already exists, when
+// one was created or checked in this run or a Slack variable is set, with
+// the way to its settings as far as PullCue knows it.
+func TestSlackExistsNotice(t *testing.T) {
+	notice := func(first string) string {
+		return "for the Slack App's secrets.</p>\n" + `<div class="notice warning">
+<h2>A Slack App already exists</h2>
+<p>Delete it first, or your workspace will have two with the same /pullcue command.</p>
+<ol>
+<li>` + first + ` to the bottom of <strong>Basic information</strong> and click <strong>Delete App</strong>.</li>
+<li>Come back and create a new one here.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
+</ol>
+</div>
+`
+	}
+	known := notice(`<a href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">Open the Slack App's settings</a>, scroll`)
+	unknown := notice(`Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong>, then scroll`)
+	check := func(name string, rec *httptest.ResponseRecorder, want string) {
+		t.Helper()
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		if want == "" && strings.Contains(body, "already exists") || !strings.Contains(body, want) {
+			t.Errorf("%s: the notice is not\n%s\nin\n%s", name, want, body)
+		}
+		if !strings.Contains(body, `action="/setup/slack/create"`) {
+			t.Errorf("%s: the form is gone", name)
+		}
+	}
+	f := newFakeSlack(t)
+	w, _ := slackWizard(t, f)
+	c := signIn(t, w)
+	check("nothing done", slackGet(w, c), "")
+	checkTokens(w, c, testOrigin, "xoxb-cut-short", goodApp)
+	check("a check that failed", slackGet(w, c), "")
+	checkTokens(w, c, testOrigin, goodBot, goodApp)
+	check("checked by hand", slackGet(w, c), unknown)
+	check("checked by hand, and a creation that failed", postConfig(w, c, testOrigin, ""), unknown)
+
+	// One that Slack created and PullCue could not finish is named by the
+	// answer, and by the notice from then on, until one is created.
+	good := f.create
+	f.create = createAnswer("A7", "")
+	if rec := postConfig(w, c, testOrigin, goodConfig); strings.Count(rec.Body.String(), "/apps/A7\"") != 1 {
+		t.Errorf("not finished: the Slack App is not named once:\n%s", rec.Body)
+	}
+	unfinished := strings.ReplaceAll(known, "/apps/A1", "/apps/A7")
+	check("not finished", slackGet(w, c), unfinished)
+	f.create = `{"ok":false,"error":"ratelimited"}`
+	check("not finished, and a creation that failed", postConfig(w, c, testOrigin, goodConfig), unfinished)
+	f.create = createAnswer("", "")
+	postConfig(w, c, testOrigin, goodConfig)
+	check("not finished, and Slack gave no ID", slackGet(w, c), unknown)
+	f.create = good
+	postConfig(w, c, testOrigin, goodConfig)
+	check("not finished, then created", slackGet(w, c), known)
+
+	w, clk, _, c := createdWizard(t, f)
+	check("created", slackGet(w, c), known)
+	clk.t = clk.t.Add(heldFor)
+	check("created, and the hour passed", slackGet(w, c), known)
+	w, _, _, c = installedWizard(t, f)
+	slackSaved(w, c, testOrigin)
+	check("saved", slackGet(w, c), known)
+
+	// Without HTTPS there is no form here to create a new one with.
+	w, _, _ = newWizard(t, Deps{BaseURL: "http://localhost:8080", Slack: Half{Names: slackNames, Missing: slackNames[1:]}, SlackSpec: slackapp.CurrentSpec()})
+	rec := httptest.NewRecorder()
+	w.SignIn(rec, signInRequest(testToken, "http://localhost:8080"))
+	if body := slackGet(w, rec.Result().Cookies()[0]).Body.String(); !strings.Contains(body, strings.Replace(unknown, "a new one here.", "a new one by hand.", 1)) {
+		t.Errorf("without HTTPS, the notice:\n%s", body)
+	}
+
+	for name, d := range map[string]Deps{
+		"working":            {Slack: allSlack, SlackCheck: slackAccepted()},
+		"a variable missing": {Slack: Half{Names: slackNames, Missing: slackNames[1:]}},
+		"a variable invalid": {Slack: Half{Names: slackNames, Missing: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN_FILE cannot be read"}}},
+	} {
+		d.SlackSpec = slackapp.CurrentSpec()
+		w, _, _ := newWizard(t, d)
+		check(name, slackGet(w, signIn(t, w)), unknown)
 	}
 }

@@ -89,9 +89,10 @@ type Deps struct {
 // restarts, or else that an installation it cannot check was made, and
 // where the Slack bot connects once a check of the two tokens has passed,
 // until PullCue restarts. Of a Slack App created from the pages it keeps the
-// states of its install, its secrets for up to an hour, and which one it is
-// until PullCue restarts. It never keeps a token someone typed in. That is
-// enough because setup mode runs as one copy.
+// states of its install, its secrets for up to an hour, and which one it is,
+// how far its setup got and what the check of its tokens found until PullCue
+// restarts. It never keeps a token someone typed in. That is enough because
+// setup mode runs as one copy.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -109,14 +110,19 @@ type Wizard struct {
 	// app registered by hand. PullCue cannot check it. It is set only while
 	// created is nil, and cleared when an app is created.
 	unchecked bool
-	// checked is where the bot connected in the last Slack check that
-	// passed, in this run.
+	// checked is where the bot connected in the last Slack check of two
+	// tokens that passed, in this run. It is cleared when a Slack App is
+	// created or installed, so that the later of the two decides the card.
 	checked *connection
 	// slackRun is the Slack App created in this run, slackStates the states
 	// of its install links, and slackCreating the creation under way.
 	slackRun      *slackRun
 	slackStates   map[string]time.Time
 	slackCreating *slackCreation
+	// slackUnfinished is the last Slack App that Slack created and PullCue
+	// could not finish, until one is created. It exists and has to be
+	// deleted.
+	slackUnfinished *existingSlackApp
 }
 
 // New returns the wizard.
@@ -229,10 +235,15 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	run := w.installCheck(ctx)
 	w.recheck(ctx, true, true)
 	gc, sc := w.checks()
+	slack := w.slackMade(w.d.Now())
+	var slackName *link
+	if slack != nil {
+		slackName = w.slackPill(slack)
+	}
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Cards: []card{
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
-			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked()),
+			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, slackName),
 		},
 		Guide: installGuide,
 	}})

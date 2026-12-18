@@ -268,6 +268,10 @@ type card struct {
 	Installs  []installLine
 	Reasons   []string
 	Found     []string
+	// Note says in a line what the check of a new Slack App's tokens lacks,
+	// and NoteLink is a link after it.
+	Note     string
+	NoteLink *link
 	// Left is what is left of the half's steps in this run, and LeftLink
 	// a link after it.
 	Left     string
@@ -358,24 +362,76 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 	return k
 }
 
-// slackCard is the Slack half's card: a check that passed in this run, if
-// there was one, and otherwise what the stored variables' check found.
-func slackCard(v halfView, c *slackapp.Check, run *connection) card {
+// Two lines of the Slack card: what is left once a Slack App was created from
+// a configuration token, and why its tokens were not checked.
+const (
+	leftWithToken   = "delete the configuration token on Slack if you have not, then add the Slack App's secrets to PullCue and restart it."
+	slackNotReached = "Slack could not be reached to check its tokens."
+)
+
+// slackCard is the Slack half's card: a check of two tokens that passed in
+// this run, or else the Slack App created in it, and otherwise what the
+// stored variables' check found. A check gives way to a Slack App created or
+// installed after it, so the later of the two decides. pill is the name of
+// the Slack App run holds. One whose tokens did not pass their check, or were
+// not checked, is never shown as done.
+func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun, pill *link) card {
 	k := card{Title: "Slack App"}
-	if run != nil {
+	if v.State == Wrong && (checked != nil || run != nil) {
+		k.Stored = v.Reasons
+	}
+	switch {
+	case checked != nil:
 		k.Look, k.Label = "done", "Checked"
-		k.Connected = run
+		k.Connected = checked
 		k.Left, k.LeftLink = "add the Slack App's secrets to PullCue, then restart it.", &howToStore
-		if v.State == Wrong {
-			k.Stored = v.Reasons
+		if run != nil {
+			k.Left = leftWithToken
 		}
 		k.StartAgain = SlackPath
+		return k
+	case run != nil && run.saved:
+		k.Look, k.Label = "done", "Created and installed"
+		k.App, k.Connected = pill, run.connected
+		switch {
+		case run.trouble == nil:
+		case run.trouble.Found:
+			k.Look, k.Label = "unchecked", "Installed, check not passed"
+			k.Reasons = run.trouble.Reasons
+		default:
+			k.Look, k.Label = "unchecked", "Installed, not checked"
+			k.Note = slackNotReached
+			k.NoteLink = &link{URL: SlackManualPath, Text: "Check them on the page for a Slack App made by hand"}
+		}
+		k.Left, k.LeftLink = leftWithToken, &howToStore
+		k.StartAgain = SlackPath
+		return k
+	case run != nil:
+		k.Look, k.Label = "progress", "In progress"
+		k.App, k.Connected = pill, run.connected
+		if run.trouble != nil {
+			k.Note = slackNotReached
+			if run.trouble.Found {
+				k.Note = "The check of its tokens did not pass."
+			}
+		}
+		switch {
+		case run.installed && run.expired:
+			k.Left = "the hour to save its secrets has passed."
+		case run.installed:
+			k.Left = "save its secrets."
+		case run.expired:
+			k.Left = "the hour to install it has passed."
+		default:
+			k.Left = "install it."
+		}
+		k.Button = &link{URL: slackContinuePath(run), Text: "Continue"}
 		return k
 	}
 	switch v.State {
 	case NotSetUp:
 		k.Look, k.Label = "empty", "Not set up"
-		k.Line = "Create the Slack App, then check its two tokens here."
+		k.Line = "Create the Slack App here, then install it."
 		k.Button = &link{URL: SlackPath, Text: "Set up the Slack App"}
 	case Working:
 		k.Look, k.Label = "done", "Working"

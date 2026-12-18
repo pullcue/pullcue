@@ -151,6 +151,8 @@ var githubTrail = []link{{URL: Path, Text: "Setup home"}, {Text: "GitHub App"}}
 type secretsScreen struct {
 	App   *link
 	Block *secretBlock
+	// ID is the app's ID, which "I have saved it" posts.
+	ID int64
 	// Saved says the block was saved, and Expired that the hour to save it
 	// passed first.
 	Saved   bool
@@ -170,7 +172,7 @@ func (w *Wizard) SecretsPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	p := secretsScreen{Store: howToStore}
 	if run := w.made(w.d.Now()); run != nil {
-		p.App = runApp(run)
+		p.App, p.ID = runApp(run), run.app.ID
 		p.Saved, p.Expired = run.saved, run.expired
 		if !run.saved && !run.expired {
 			p.Block = newBlock(githubBlock(run.app), githubBlockFile)
@@ -656,9 +658,11 @@ func createdFailed(what, appPage string) screen {
 
 // Saved serves "I have saved it": the block is not shown again, and of the
 // credentials only the app's ID and key remain, in the install check's
-// client. It leads on to installing the app. It reads nothing from the
-// form: the screen's tick box guards against a slip in the browser, and is
-// not a check.
+// client. It leads on to installing the app. The form names the app its page
+// showed, and for any other than the one held, as from a tab left open on an
+// app since replaced, nothing is dropped, and it leads to the screen of the
+// one held, whose block may not be saved yet. The screen's tick box guards
+// against a slip in the browser, and is not a check.
 func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -668,15 +672,22 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusUnauthorized, signInPage(false))
 		return
 	}
+	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
+	id := r.PostFormValue("app")
 	w.mu.Lock()
-	if w.created != nil {
+	held := w.created != nil && strconv.FormatInt(w.created.app.ID, 10) == id
+	if held {
 		w.created.app = names(w.created.app)
 		w.created.saved = true
 	}
 	w.mu.Unlock()
-	w.d.Log.Info("GitHub block saved")
+	next := SecretsPath
+	if held {
+		next = InstallPath
+		w.d.Log.Info("GitHub block saved")
+	}
 	rw.Header().Set("Cache-Control", "no-store")
-	http.Redirect(rw, r, InstallPath, http.StatusSeeOther)
+	http.Redirect(rw, r, next, http.StatusSeeOther)
 }
 
 // manualScreen is what the screen that leads through registering the app by

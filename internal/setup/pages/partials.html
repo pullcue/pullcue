@@ -27,6 +27,11 @@
 <p><a href="/setup/github">Create the GitHub App</a></p>
 {{template "help" "/setup/github/help"}}{{end}}
 
+{{/* no-slack-app: what a screen of the Slack half shows when PullCue holds no Slack App created in this run. */}}
+{{define "no-slack-app"}}<p>PullCue holds no new Slack App. None has been created here since PullCue last started.</p>
+<p><a href="/setup/slack">Create the Slack App</a></p>
+{{end}}
+
 {{/* deleted: says the app created in this run, named here, is no longer on GitHub. */}}
 {{define "deleted"}}<p><strong>{{.}}</strong> was deleted on GitHub. Create a new GitHub App here.</p>
 <p>If you have since registered another GitHub App by hand, add its secrets to PullCue, then restart it.</p>

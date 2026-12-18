@@ -1,12 +1,40 @@
 {{/* The Slack half's last screen: the block of secrets of the Slack App
-created in this run, with what the check of its two tokens found. */}}
+created in this run, with what the check of its two tokens found, and "I
+have saved it". Once the block is saved, or its hour has passed, it says so
+instead. */}}
 
 {{define "title"}}Save the Slack App's secrets{{end}}
 
-{{define "body"}}{{with .Page}}<p>Slack installed {{template "pill" .App}}.{{if and .Block (not .Problems)}}{{with .Connected}} Connected to {{if .Workspace}}the <strong>{{.Workspace}}</strong> {{.Kind}}{{else}}Slack{{end}}{{with .Bot}} as {{template "pill" .}}{{end}}.{{end}} The app-level token works too, so PullCue can open its connection to Slack.{{end}}</p>
-{{if .Block}}{{with .Problems}}<div class="notice danger">
-<p>Slack installed the Slack App, but PullCue's check of its tokens found a problem.</p>
-{{range .}}<p>{{.}}</p>
+{{define "left"}}<p><strong>What is left</strong></p>
+<ol>
+<li>Delete the configuration token. On <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>, under <strong>Your App Configuration Tokens</strong>, click the bin beside it. PullCue kept no copy, but until the token is deleted or 12 hours pass, whoever holds it can change or delete your Slack Apps.</li>
+<li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. {{template "link" .}}</li>
+<li>Restart PullCue.</li>
+</ol>
+{{end}}
+
+{{/* trouble: why the check of the two tokens did not pass. */}}
+{{define "trouble"}}{{with .Trouble}}<div class="notice danger">
+<p>{{if .Found}}Slack installed the Slack App, but PullCue's check of its tokens found a problem.{{else}}Slack installed the Slack App, but its tokens were not checked.{{end}}</p>
+{{range .Reasons}}<p>{{.}}</p>
+{{end}}{{if .Unchecked}}<p>{{if $.Block}}Save the block all the same. {{end}}<a href="/setup/slack/manual">The page for a Slack App made by hand</a> can check both tokens.</p>
 {{end}}</div>
-{{end}}{{template "block" .Block}}{{else}}<p>The hour to save its secrets has passed, and they are gone. Both tokens can still be copied from <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a>: paste them into <a href="/setup/slack/manual">the page for a Slack App made by hand</a>.</p>
+{{end}}{{end}}
+
+{{define "body"}}{{with .Page}}{{if not .App}}{{template "no-slack-app"}}{{else if not .Installed}}<p>The Slack App is created but not installed.</p>
+<p><a class="button" href="/setup/slack/install">Install the Slack App</a></p>
+{{else if .Block}}<p>Slack installed {{template "pill" .App}}.{{with .Connected}} Connected to {{if .Workspace}}the <strong>{{.Workspace}}</strong> {{.Kind}}{{else}}Slack{{end}}{{with .Bot}} as {{template "pill" .}}{{end}}. The app-level token works too, so PullCue can open its connection to Slack.{{end}}</p>
+{{template "trouble" .}}<div class="notice warning">
+<h2>Save these now. PullCue keeps no copy.</h2>
+<p>PullCue shows this block until you click <strong>I have saved it</strong>, for an hour at most. If you lose it, both tokens can still be copied from <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a> and checked on <a href="/setup/slack/manual">the page for a Slack App made by hand</a>.</p>
+</div>
+{{template "block" .Block}}<hr>
+{{template "left" .Store}}<form method="post" action="/setup/slack/saved" data-reload>
+<input type="hidden" name="app" value="{{.ID}}">
+<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>
+<p><button type="submit">I have saved it</button></p>
+</form>
+{{else if .Saved}}<p>Slack installed {{template "pill" .App}}. Its secrets have been saved, and are not shown again.</p>
+{{template "trouble" .}}{{template "left" .Store}}{{template "finish"}}{{else}}<p>Slack installed {{template "pill" .App}}.</p>
+<p>The hour to save its secrets has passed, and they are gone. Both tokens can still be copied from <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a>: paste them into <a href="/setup/slack/manual">the page for a Slack App made by hand</a>.</p>
 {{end}}{{end}}{{end}}

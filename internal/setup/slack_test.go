@@ -41,6 +41,8 @@ type fakeSlack struct {
 	// the HTTP status of both.
 	create, exchange string
 	status           int
+	// down holds the methods Slack drops the connection of, unanswered.
+	down map[string]bool
 	// wait, if it is set, is called before either is answered.
 	wait func(method string)
 
@@ -84,6 +86,9 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		f.methods[method]++
 		f.forms[method] = r.PostForm
 		f.mu.Unlock()
+		if f.down[method] {
+			panic(http.ErrAbortHandler)
+		}
 		status, body := http.StatusOK, `{"ok":false,"error":"invalid_auth"}`
 		switch method {
 		case "apps.manifest.create", "oauth.v2.access":
