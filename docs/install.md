@@ -1,0 +1,79 @@
+# PullCue install process: the design behind it
+
+Status: built, 2026-12-18. Setup mode, the setup page, the status page, the container image, the Helm chart, the deb and rpm packages, the tarball and the release workflow are built. No release has been made yet, so the image, the chart and the packages the install pages name have not been published. Registering by hand for an enterprise-owned app, an org-level Slack install, GitHub Enterprise Server and Doppler follow GitHub's, Slack's and Doppler's documentation and have not been tried against the real thing. See [Open questions](#open-questions).
+
+The steps of an install are in [installation/](installation/index.md), written for the people who install PullCue. This note gives the reasons behind them and repeats none of them. What setup mode serves, and how the setup page and the status page work, is in [implementation.md](implementation.md#setup-mode). How the image, the chart and the packages behave is in [design.md](design.md#packaging).
+
+## PullCue never stores credentials
+
+PullCue reads its credentials when it starts, from environment variables or files, and holds them only in memory. It never writes them anywhere: not to a file, not to its store, not to a Kubernetes Secret.
+
+- **The customer already has a place for secrets.** It may be a file on a server, Kubernetes Secrets, Doppler, Vault or something else. Writing to each would take code and permissions for each, and where an operator owns the Secret, such as Doppler's or External Secrets', anything PullCue wrote would be overwritten. Reading environment variables and files works with all of them.
+- **PullCue needs no write access to anything that holds a secret.** It has no access to the cluster, and the package's service cannot write its own configuration directory.
+- **Nothing is generated at install time.** The chart creates no Secret, so it behaves the same under Argo CD and Flux as under `helm install`.
+
+So the setup page hands each app's credentials to a person, as a block of `KEY=value` lines, and that person stores it. The GitHub values exist only in the answer GitHub gives once, so the page holds them in memory until they are saved, for an hour at most. The Slack tokens come from the person, so the page only checks them and forgets them. These two pages are the only responses that carry a secret. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
+
+## Two halves
+
+The GitHub App and the Slack App are set up separately, and each ends in its own block: five lines for GitHub, two for Slack.
+
+- **Different people do them.** An owner of the GitHub organization creates the GitHub App. Someone who can install apps in Slack creates the Slack App. In a larger company they are rarely the same person, and they may do it on different days.
+- **Each half is stored on its own.** With plain Kubernetes Secrets each has its own Secret, so storing the second does not touch the first. The app ID and the client ID are not secret, but they travel in the GitHub block so that the half is one thing to store.
+- **The Slack half needs nothing from PullCue.** The manifest names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed. The setup page can check the two tokens, but that step is optional.
+
+## Setup mode tolerates a half-finished configuration
+
+With the setup token set, a configuration that lacks one half, or holds a half that does not work, is not an error. PullCue starts in setup mode and the setup page says which half is missing or wrong, and why.
+
+- **Half-finished is the normal state during an install.** The halves arrive one at a time, and each is stored and followed by a restart. Exiting until both are present would leave nothing to show the person what is still missing, and a crash loop on Kubernetes in the meantime.
+- **The setup token says that an install is under way.** Without it, a missing or refused credential is more likely a mistake in a working deployment, so PullCue names it and exits, as an operator expects.
+- **A service that cannot be reached is not a refusal.** A deployment that loses its network must not fall back into setup mode, so PullCue starts normally and warns, with or without the token.
+- **The token is removed afterwards.** Once both halves work, PullCue leaves setup mode and the setup page answers "not found". A log line says the token can be removed. The token must be at least 20 characters, since it is all that protects a page that shows a private key.
+- **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
+
+Setup mode is the one place where PullCue assumes a single copy. It keeps the new GitHub App's values and the manifest flow's state in memory, and opens no store. A deployment runs one copy during setup.
+
+## The manifest flow
+
+GitHub can register an app from a manifest: a JSON description of the app that a web page posts to GitHub's registration form. The owner confirms the app's name, and GitHub creates the app and sends the browser back with a one-time code. Exchanging that code, within an hour, gives the app's ID, client ID, client secret, webhook secret and private key. That is the only time GitHub hands out the private key.
+
+- **Nothing is typed into GitHub.** The manifest carries the name, the addresses, the permissions and the events from the same declaration that PullCue checks its registration against, so a registration made this way matches what the release needs.
+- **The name is PullCue followed by the owner,** because a GitHub App's name must be unique across GitHub.
+- **The owner may be an organization or a personal account.** GitHub's form has a different address for each, and `PULLCUE_GITHUB_OWNER` does not say which, so PullCue asks GitHub.
+- **The return from GitHub needs no sign-in.** The one-time code is worth more than the session: if the sign-in cookie were lost on the way, the code would be wasted and the half-made app would have to be deleted. The state value the page gave out is enough, since it works once. Showing the block does need the sign-in.
+- **The app's setup URL is `/github/installed`.** GitHub sends the owner there after installing the app, and keeps that address in the registration for good. It is under `/github/` so that every deployment already routes it, and outside setup mode it answers a short page, so that an owner who changes the installation later does not land on a missing page. It reads no parameter, because the `installation_id` GitHub adds can be forged. The setup page asks GitHub for the installations instead.
+- **The private key passes through PullCue once,** on its way from GitHub to the person's screen. That is unavoidable with this flow. A policy that forbids it can generate a new key after setup, or register by hand.
+
+### Registering by hand
+
+GitHub's manifest flow does not support an app owned by an enterprise, which is what an install across several organizations needs. For that case, and for a key that must never pass through a service, the setup page builds a link to GitHub's registration form with the fields filled in as URL parameters, from the same declaration as the manifest. Two fields stay empty: the webhook secret, which URL parameters cannot carry, so the person generates one and pastes it in; and the setup URL, as the install pages' table of fields has it. The install pages also give the fields as a table, for anyone who would sooner not use the link.
+
+## Checking the result
+
+Each half is checked when PullCue starts, and the checks are the same in setup mode and in normal mode. A half is working when GitHub or Slack accepts its credentials and the registration has what the release needs. The client secret and the webhook secret cannot be tested on their own: they are proven by the first account link and the first webhook, and the setup page says so.
+
+Once PullCue runs normally, the status page takes over. It reads GitHub, Slack and the store each time it is drawn, so it shows the deployment as it is rather than as it was at startup. It has no sign-in, because it is not routed from outside.
+
+## Open questions
+
+- **An enterprise-owned app.** The registration link for an enterprise follows GitHub's documentation, and its address, `https://github.com/enterprises/<slug>/settings/apps/new`, comes from GitHub's page on enterprise apps. Neither has been tried against a live enterprise on github.com.
+- **The setup page in a browser.** The setup page has been driven with `curl`, and its whole GitHub flow against a stand-in for GitHub, but nobody has yet created an app with it. To confirm: that the browser posts the manifest under the page's content security policy, that GitHub's answer always holds a webhook secret, that the `data:` Download link saves the block, and that `<web>/apps/<slug>/installations/new` is the app's install page.
+- **GitHub Enterprise Server and Enterprise Managed Users.** Both paths need checking there.
+- **Slack Enterprise Grid.** The org-level install follows Slack's documentation and has not been run against a Grid organization. We also do not know whether moving from a workspace install to an org-level one changes the bot token.
+- **One Slack manifest.** If a manifest with `org_deploy_enabled` also installs on a standalone workspace, the install pages need only one link.
+- **Growing from one GitHub organization to several.** An org-owned app cannot be installed on a second organization, so the customer would register a new enterprise-owned app by hand and swap the credentials. Identity links are keyed on users and would be kept, but routing data is keyed on the installation ID and would need carrying over. Not designed yet.
+- **Local testing and the base URL.** The base URL is registered with GitHub, and free tunnel addresses change between runs. A tester either needs a stable tunnel address or has to edit the test GitHub App each time.
+- **Helm 3.** The install pages say Helm 3.8 or later. The chart has been tested with Helm 4 only. It uses only template functions that Helm 3 has.
+- **Doppler.** The Doppler page's operator, annotation and Secret follow Doppler's documentation. A Secret of the same shape has been tested, Doppler itself has not.
+- **The packages' metadata.** The packages name the project's address as their maintainer, where Debian expects an email address, and give no section. Both install, but a project address and a section are still to be chosen.
+
+## References
+
+- [Registering a GitHub App from a manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+- [Registering a GitHub App using URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters)
+- [Creating GitHub Apps for your enterprise](https://docs.github.com/en/enterprise-cloud@latest/admin/managing-github-apps-for-your-enterprise/creating-github-apps-for-your-enterprise)
+- [Configuring Slack apps with app manifests](https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests)
+- [Using Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
+- [Developing Slack apps for Enterprise orgs](https://docs.slack.dev/enterprise/developing-for-enterprise-orgs/)
+- [Slack organization-ready apps](https://docs.slack.dev/enterprise/organization-ready-apps)
