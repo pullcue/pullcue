@@ -69,7 +69,7 @@ func TestHelp(t *testing.T) {
 		`<tr><th scope="row">Repository permissions</th><td>Read-only: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests</td></tr>`,
 		`<tr><th scope="row">Organization permissions</th><td>Read-only: Members</td></tr>`,
 		`<tr><th scope="row">Events</th><td>Check run, Organization, Pull request, Pull request review, Status, Workflow run</td></tr>`,
-		"<p><strong>A secret you lost or mistyped</strong> can be replaced on the same page: generate a new client secret or private key, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are shown near the top.</p>",
+		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are near the top of the first settings page.</p>",
 		`<p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>`,
 		"<li>Open the app's settings on GitHub.<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>",
 		"<li>In the left sidebar, click <strong>Advanced</strong>.</li>",

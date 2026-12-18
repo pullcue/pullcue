@@ -19,7 +19,7 @@ opens a closed details element that holds the target of the address. */}}
 {{end}}{{with .Organization}}<tr><th scope="row">Organization permissions</th><td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td></tr>
 {{end}}<tr><th scope="row">Events</th><td>{{.Events}}</td></tr>
 </table>
-<p><strong>A secret you lost or mistyped</strong> can be replaced on the same page: generate a new client secret or private key, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are shown near the top.</p>
+<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are near the top of the first settings page.</p>
 <p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>
 </div>
 </details>
