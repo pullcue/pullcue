@@ -266,3 +266,15 @@ func TestCheckRegistration(t *testing.T) {
 		t.Errorf("check %+v", c)
 	}
 }
+
+// An app that an enterprise owns has an owner with a slug and a name, and no
+// login or type, as GitHub's GET /app gives it.
+func TestCheckEnterpriseOwner(t *testing.T) {
+	reg := strings.Replace(checkRegistration, `"owner":{"login":"acme","type":"Organization"}`,
+		`"owner":{"id":5,"slug":"acme-ent","name":"Acme Enterprise","html_url":"https://github.com/enterprises/acme-ent"}`, 1)
+	f := checkFake(t, reg, `[]`, nil)
+	c := f.app().Check(context.Background(), CurrentSpec())
+	if o := c.Registration.Owner; !c.Accepted() || o.Slug != "acme-ent" || o.Login != "" || o.Type != "" || o.ID != 5 {
+		t.Errorf("err %v, owner %+v", c.Err, c.Registration.Owner)
+	}
+}

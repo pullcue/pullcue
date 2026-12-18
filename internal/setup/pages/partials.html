@@ -10,6 +10,10 @@
 {{/* pill: a name, such as an app's, as a pill, linking to it if it has an address. */}}
 {{define "pill"}}{{if .URL}}<a class="pill" href="{{.URL}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span class="pill">{{.Text}}</span>{{end}}{{end}}
 
+{{/* installed: what one installation covers, with the account's page on GitHub. */}}
+{{define "installed"}}<p>Installed on {{template "link" .Account}}{{.Rest}}</p>
+{{end}}
+
 {{/* block: a block of secrets, read-only, with Copy, which needs the script, and Download, which saves it as a file. */}}
 {{define "block"}}<div class="block">
 <textarea id="{{.ID}}" readonly rows="{{.Rows}}" aria-label="The block of secrets">{{.Lines}}</textarea>

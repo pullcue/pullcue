@@ -102,15 +102,27 @@ func signIn(t *testing.T, w *Wizard) *http.Cookie {
 	return cookies[0]
 }
 
-// get draws the setup page, with the cookie if it is not nil.
-func get(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodGet, "/setup", nil)
+// getPage draws a page with its handler, with the cookie if it is not nil.
+func getPage(h http.HandlerFunc, target string, c *http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, target, nil)
 	if c != nil {
 		r.AddCookie(c)
 	}
 	rec := httptest.NewRecorder()
-	w.Page(rec, r)
+	h(rec, r)
 	return rec
+}
+
+// get draws the setup home, githubGet the GitHub half's first screen, and
+// slackGet the Slack half's.
+func get(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder { return getPage(w.Page, Path, c) }
+
+func githubGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.GitHubPage, GitHubPath, c)
+}
+
+func slackGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.SlackPage, SlackPath, c)
 }
 
 func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -138,7 +150,7 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 
 func isSignInForm(rec *httptest.ResponseRecorder) bool {
 	body := rec.Body.String()
-	return strings.Contains(body, `action="/setup/signin"`) && !strings.Contains(body, "<h2>GitHub</h2>")
+	return strings.Contains(body, `action="/setup/signin"`) && !strings.Contains(body, "<h2>GitHub App</h2>")
 }
 
 func TestSignIn(t *testing.T) {
@@ -158,8 +170,8 @@ func TestSignIn(t *testing.T) {
 		t.Error("the cookie holds the token")
 	}
 	rec = get(w, c)
-	if rec.Code != http.StatusOK || isSignInForm(rec) || !strings.Contains(rec.Body.String(), "<h2>GitHub</h2>") ||
-		!strings.Contains(rec.Body.String(), "<h2>Slack</h2>") {
+	if rec.Code != http.StatusOK || isSignInForm(rec) || !strings.Contains(rec.Body.String(), "<h2>GitHub App</h2>") ||
+		!strings.Contains(rec.Body.String(), "<h2>Slack App</h2>") {
 		t.Fatalf("signed in: %d\n%s", rec.Code, rec.Body)
 	}
 	checkHeaders(t, rec)
@@ -287,9 +299,24 @@ func inst(login string, repos int) githubapp.InstallationCheck {
 
 func accepted(insts ...githubapp.InstallationCheck) *githubapp.AppCheck {
 	return &githubapp.AppCheck{
-		Registration:  githubapp.Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: githubapp.Account{Login: "acme"}},
+		Registration:  githubapp.Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
 		Installations: insts,
 	}
+}
+
+// installedOn is how a card or a screen writes an installation on the
+// account login, with the rest of its sentence.
+func installedOn(login, rest string) string {
+	return `Installed on <a href="` + testWeb + "/" + login + `" target="_blank" rel="noopener">` + testWeb + "/" + login + "</a>" + rest
+}
+
+// The buttons and the small link that lead from a card to a half's screens.
+func cardButton(path, text string) string {
+	return `<a class="button" href="` + path + `">` + text + "</a>"
+}
+
+func startAgainLink(path string) string {
+	return `<p class="small"><a href="` + path + `">Start again</a></p>`
 }
 
 func TestGitHubHalf(t *testing.T) {
@@ -301,6 +328,10 @@ func TestGitHubHalf(t *testing.T) {
 	differs.Differences = []string{"event status: this release needs it, and the app is not subscribed to it"}
 	noList := accepted()
 	noList.InstallationsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
+	pill := `<p><a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a></p>`
+	wrong := []string{`<div class="mark wrong" aria-hidden="true">&#10005;</div>`, `<p class="state wrong">Wrong</p>`, cardButton("/setup/github", "Start again")}
+	working := []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Working</p>`, pill,
+		"proven later", startAgainLink("/setup/github")}
 
 	tests := []struct {
 		name    string
@@ -310,62 +341,68 @@ func TestGitHubHalf(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{"not set up", noGitHub, nil, NotSetUp, []string{"Not set up"}, []string{"not set:"}},
+		{"not set up", noGitHub, nil, NotSetUp, []string{`<div class="mark empty" aria-hidden="true"></div>`, `<p class="state empty">Not set up</p>`,
+			"<p>Create the GitHub App here, then install it.</p>", cardButton("/setup/github", "Set up the GitHub App")},
+			[]string{"not set:", "Start again", "What is left"}},
 		{"some missing", Half{Names: githubNames, Missing: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET"}}, nil, Wrong,
-			[]string{"Wrong", "These variables are not set: PULLCUE_GITHUB_WEBHOOK_SECRET."}, nil},
+			append(wrong, `<p class="wrong">These variables are not set: PULLCUE_GITHUB_WEBHOOK_SECRET.`), nil},
 		{"a key that does not parse", Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}}, nil, Wrong,
-			[]string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}, nil},
-		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, []string{"GitHub refused the app&#39;s credentials"}, nil},
+			append(wrong, "PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"), nil},
+		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, append(wrong, "GitHub refused the app&#39;s credentials"), nil},
 		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, Wrong,
-			[]string{"GitHub knows no app with this app ID", "mistyped, or the app has been deleted"}, []string{"could not be asked", "asks again"}},
-		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, []string{"could not be asked", "502"}, nil},
-		{"a difference", allGitHub, differs, Wrong, []string{"event status: this release needs it"}, []string{"Working"}},
-		{"installations not listed", allGitHub, noList, Wrong, []string{"could not list the app&#39;s installations"}, nil},
+			append(wrong, "GitHub knows no app with this app ID", "mistyped, or the app has been deleted"), []string{"could not be asked", "asks again"}},
+		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, append(wrong, "could not be asked", "502"), nil},
+		{"a difference", allGitHub, differs, Wrong, append(wrong, "event status: this release needs it",
+			"<p>GitHub accepted the credentials of the app PullCue acme, owned by acme.</p>"), []string{"Working", "class=\"pill\""}},
+		{"installations not listed", allGitHub, noList, Wrong, append(wrong, "could not list the app&#39;s installations"), nil},
 		{"working, installed nowhere", allGitHub, accepted(), Working,
-			[]string{"Working", "PullCue acme", "not installed anywhere yet", "proven later"}, []string{"Installed on"}},
+			append(working, "<p>The app is not installed anywhere yet.</p>"), []string{"Installed on", "What is left", "class=\"button\""}},
 		{"working, two installations", allGitHub, accepted(inst("acme", 12), inst("octo", 1)), Working,
-			[]string{"Installed on acme, 12 repositories", "Installed on octo, 1 repository"}, []string{"not installed"}},
-		{"working, suspended", allGitHub, accepted(suspended), Working, []string{"Installed on acme, suspended"}, nil},
-		{"working, not counted", allGitHub, accepted(uncounted), Working, []string{"could not be counted"}, nil},
+			append(working, installedOn("acme", " with 12 repositories available.</p>"), installedOn("octo", " with 1 repository available.</p>")),
+			[]string{"not installed", "accepted the credentials"}},
+		{"working, suspended", allGitHub, accepted(suspended), Working, append(working, installedOn("acme", ", suspended. Unsuspend it")), nil},
+		{"working, not counted", allGitHub, accepted(uncounted), Working,
+			append(working, installedOn("acme", ". Its repositories could not be counted: count failed.")), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w, _, _ := newWizard(t, Deps{GitHub: tt.half, GitHubCheck: tt.check})
+			w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHub: tt.half, GitHubCheck: tt.check})
 			if g, _ := w.States(); g.State != tt.state {
 				t.Errorf("state = %q, want %q (%q)", g.State, tt.state, g.Reasons)
 			}
 			body := gitHubSection(t, get(w, signIn(t, w)).Body.String())
 			for _, s := range tt.want {
 				if !strings.Contains(body, s) {
-					t.Errorf("the section lacks %q:\n%s", s, body)
+					t.Errorf("the card lacks %q:\n%s", s, body)
 				}
 			}
 			for _, s := range tt.notWant {
 				if strings.Contains(body, s) {
-					t.Errorf("the section has %q:\n%s", s, body)
+					t.Errorf("the card has %q:\n%s", s, body)
 				}
 			}
 		})
 	}
 }
 
-// gitHubSection and slackSection cut one half's section out of the page.
+// gitHubSection and slackSection cut one half's card out of the setup
+// home, from its section's start.
 func gitHubSection(t *testing.T, body string) string {
 	t.Helper()
-	i, j := strings.Index(body, "<h2>GitHub</h2>"), strings.Index(body, "<h2>Slack</h2>")
+	i, j := strings.Index(body, "<h2>GitHub App</h2>"), strings.Index(body, "<h2>Slack App</h2>")
 	if i < 0 || j < i {
-		t.Fatalf("no sections:\n%s", body)
+		t.Fatalf("no cards:\n%s", body)
 	}
-	return body[i:j]
+	return body[strings.LastIndex(body[:i], "<section"):strings.LastIndex(body[:j], "<section")]
 }
 
 func slackSection(t *testing.T, body string) string {
 	t.Helper()
-	i := strings.Index(body, "<h2>Slack</h2>")
+	i := strings.Index(body, "<h2>Slack App</h2>")
 	if i < 0 {
-		t.Fatalf("no Slack section:\n%s", body)
+		t.Fatalf("no Slack card:\n%s", body)
 	}
-	return body[i:]
+	return body[strings.LastIndex(body[:i], "<section"):]
 }
 
 func slackAccepted() *slackapp.Check {
@@ -390,6 +427,8 @@ func TestSlackHalf(t *testing.T) {
 	orgLevel := slackAccepted()
 	orgLevel.Install.OrgLevel = true
 	orgLevel.Workspace = "Acme Grid"
+	wrong := []string{`<div class="mark wrong" aria-hidden="true">&#10005;</div>`, `<p class="state wrong">Wrong</p>`, cardButton("/setup/slack", "Start again")}
+	working := []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Working</p>`, startAgainLink("/setup/slack")}
 
 	tests := []struct {
 		name    string
@@ -399,17 +438,20 @@ func TestSlackHalf(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{"not set up", noSlack, nil, NotSetUp, []string{"Not set up"}, nil},
+		{"not set up", noSlack, nil, NotSetUp, []string{`<div class="mark empty" aria-hidden="true"></div>`, `<p class="state empty">Not set up</p>`,
+			"<p>Create the Slack App, then check its two tokens here.</p>", cardButton("/setup/slack", "Set up the Slack App")}, []string{"Start again"}},
 		{"one missing", Half{Names: slackNames, Missing: []string{"PULLCUE_SLACK_APP_TOKEN"}}, nil, Wrong,
-			[]string{"These variables are not set: PULLCUE_SLACK_APP_TOKEN."}, nil},
+			append(wrong, "These variables are not set: PULLCUE_SLACK_APP_TOKEN."), nil},
 		{"both set together with their files", Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}}, nil, Wrong,
-			[]string{"are both set"}, nil},
-		{"bot token refused", allSlack, refusedBot, Wrong, []string{"does not recognise this bot token"}, []string{"Connected"}},
-		{"swapped", allSlack, swapped, Wrong, []string{"may be swapped", "Connected to the Example workspace"}, nil},
-		{"unreachable", allSlack, unreachable, Wrong, []string{"could not be asked about the bot token", "connection refused"}, nil},
-		{"a scope missing", allSlack, scopes, Wrong, []string{"reactions:write"}, nil},
-		{"working", allSlack, slackAccepted(), Working, []string{"Working", "Connected to the Example workspace as PullCue."}, []string{"Wrong"}},
-		{"working, org-level", allSlack, orgLevel, Working, []string{"Connected to the Acme Grid organization as PullCue."}, nil},
+			append(wrong, "are both set"), nil},
+		{"bot token refused", allSlack, refusedBot, Wrong, append(wrong, "does not recognise this bot token"), []string{"Connected"}},
+		{"swapped", allSlack, swapped, Wrong, append(wrong, "may be swapped", "<p>Connected to the Example workspace as PullCue.</p>"), nil},
+		{"unreachable", allSlack, unreachable, Wrong, append(wrong, "could not be asked about the bot token", "connection refused"), nil},
+		{"a scope missing", allSlack, scopes, Wrong, append(wrong, "reactions:write"), nil},
+		{"working", allSlack, slackAccepted(), Working,
+			append(working, `<p>Connected to the Example workspace as <span class="pill">PullCue</span>.</p>`), []string{"Wrong", "class=\"button\""}},
+		{"working, org-level", allSlack, orgLevel, Working,
+			append(working, `<p>Connected to the Acme Grid organization as <span class="pill">PullCue</span>.</p>`), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -420,12 +462,12 @@ func TestSlackHalf(t *testing.T) {
 			body := slackSection(t, get(w, signIn(t, w)).Body.String())
 			for _, s := range tt.want {
 				if !strings.Contains(body, s) {
-					t.Errorf("the section lacks %q:\n%s", s, body)
+					t.Errorf("the card lacks %q:\n%s", s, body)
 				}
 			}
 			for _, s := range tt.notWant {
 				if strings.Contains(body, s) {
-					t.Errorf("the section has %q:\n%s", s, body)
+					t.Errorf("the card has %q:\n%s", s, body)
 				}
 			}
 		})
@@ -437,6 +479,7 @@ func TestSlackHalf(t *testing.T) {
 func TestRecheck(t *testing.T) {
 	var githubCalls, slackCalls int
 	w, _, _ := newWizard(t, Deps{
+		GitHubWeb:   testWeb,
 		GitHub:      allGitHub,
 		Slack:       allSlack,
 		GitHubCheck: &githubapp.AppCheck{Err: githubError(503)},
@@ -458,7 +501,7 @@ func TestRecheck(t *testing.T) {
 		t.Fatalf("the sign-in form checked again: %d calls", githubCalls)
 	}
 	body := get(w, c).Body.String()
-	if githubCalls != 1 || !strings.Contains(gitHubSection(t, body), "Installed on acme, 2 repositories") {
+	if githubCalls != 1 || !strings.Contains(gitHubSection(t, body), installedOn("acme", " with 2 repositories available.")) {
 		t.Errorf("%d calls, page:\n%s", githubCalls, body)
 	}
 	_ = get(w, c)
@@ -613,10 +656,13 @@ func TestBrowserFormsPassTheOriginCheck(t *testing.T) {
 	}
 	c := rec.Result().Cookies()[0]
 	pages["both halves not set up"] = get(w, c)
+	pages["the Slack tokens"] = slackGet(w, c)
+	pages["create the GitHub App"] = githubGet(w, c)
 	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d", rec.Code)
 	}
-	pages["the block"] = get(w, c)
+	pages["the block"] = githubGet(w, c)
+	pages["the GitHub App in progress"] = get(w, c)
 
 	posts, away := 0, 0
 	for name, rec := range pages {

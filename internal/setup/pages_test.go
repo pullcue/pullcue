@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -56,29 +58,33 @@ func draw(t *testing.T, s screen) string {
 func TestScreensDraw(t *testing.T) {
 	// An app whose address GitHub did not give: its name is a pill with no
 	// link.
-	noAddress := &githubSteps{NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"},
-		Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new"}
-	githubSteps := []*githubSteps{
-		{FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`, Owner: "acme"},
+	noAddress := &createScreen{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"},
+		Exists: &existingApp{Name: "pullcue-acme"}, Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile),
+		InstallURL: testWeb + "/apps/pullcue-acme/installations/new", InstallNote: "The app is not installed yet."}
+	installs := installLines(testWeb, []githubapp.InstallationCheck{inst("acme", 12), inst("octo", 1)})
+	creates := []*createScreen{
+		{Owner: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`},
 		{NoCreate: "Set PULLCUE_GITHUB_OWNER."},
-		{FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
-			App:   &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true},
-			Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
-			Installed: []string{"The app is not installed yet."}},
-		{NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"}, InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
-			Installed: []string{"Installed on acme, 12 repositories"}},
+		{Owner: "acme", AppName: "PullCue acme", Personal: true, FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
+			Exists: &existingApp{Name: "PullCue acme", Settings: testWeb + "/settings/apps/pullcue-acme"},
+			App:    &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true},
+			Block:  newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
+			InstallNote: "The app is not installed yet."},
+		{Owner: "acme", AppName: "PullCue acme", NoCreate: "GitHub could not be asked.", Exists: &existingApp{},
+			App: &link{Text: "pullcue-acme"}, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Installs: installs},
 		noAddress,
 	}
-	var homes []home
-	for _, st := range githubSteps {
-		homes = append(homes, home{Halves: []halfView{{Name: "GitHub", GitHub: st}, {Name: "Slack", SlackForm: true}}})
+	pill := &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true}
+	cards := []card{
+		{Title: "GitHub App", Look: "empty", Label: "Not set up", Line: "Create the GitHub App here, then install it.", Button: &link{URL: GitHubPath, Text: "Set up the GitHub App"}},
+		{Title: "GitHub App", Look: "progress", Label: "In progress", App: pill, Left: "install it.", Stored: []string{"A reason."}, Button: &link{URL: GitHubPath, Text: "Continue"}},
+		{Title: "GitHub App", Look: "done", Label: "Created and installed", App: pill, Installs: installs,
+			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, StartAgain: GitHubPath},
+		{Title: "GitHub App", Look: "done", Label: "Working", App: &link{Text: "pullcue-acme"}, Found: []string{"Proven later."}, StartAgain: GitHubPath},
+		{Title: "GitHub App", Look: "wrong", Label: "Wrong", Reasons: []string{"A reason."}, Found: []string{"Found."}, Button: &link{URL: GitHubPath, Text: "Start again"}},
+		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Where: "Connected to the Example workspace", Bot: &link{Text: "PullCue"}}, StartAgain: SlackPath},
+		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Where: "Connected to Slack"}, StartAgain: SlackPath},
 	}
-	homes = append(homes,
-		home{Halves: []halfView{
-			{Name: "GitHub", HalfState: HalfState{State: Working}, Found: []string{"GitHub accepted the credentials."}},
-			{Name: "Slack", HalfState: HalfState{State: Wrong, Reasons: []string{"Slack refused the bot token."}}, SlackForm: true},
-		}},
-		home{})
 
 	cases := []screen{
 		{file: "signin", data: signInForm{}},
@@ -87,9 +93,12 @@ func TestScreensDraw(t *testing.T) {
 		{file: "message", data: message{Title: "A title", Lines: []string{"A line."}, Reasons: []string{"A reason."},
 			BlockIntro: "The block.", Block: newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile),
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}, Note: "A note."}},
+		{file: "home", data: home{Cards: cards, Guide: installGuide}},
+		{file: "home", data: home{}},
+		{file: "slack-tokens"},
 	}
-	for _, h := range homes {
-		cases = append(cases, screen{file: "home", data: h})
+	for _, c := range creates {
+		cases = append(cases, screen{file: "github-create", data: c})
 	}
 	drawn := map[string]bool{}
 	for _, s := range cases {
@@ -111,7 +120,7 @@ func TestScreensDraw(t *testing.T) {
 			t.Errorf("the screen %s is not drawn by this test", name)
 		}
 	}
-	body := draw(t, screen{file: "home", data: home{Halves: []halfView{{Name: "GitHub", GitHub: noAddress}}}})
+	body := draw(t, screen{file: "github-create", data: noAddress})
 	if !strings.Contains(body, `<span class="pill">pullcue-acme</span>`) {
 		t.Errorf("an app with no address is not a pill without a link:\n%s", body)
 	}
@@ -219,7 +228,9 @@ var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 // of which the assets serve, and its policy lets it use them.
 func TestPagesUseServedAssets(t *testing.T) {
 	w, _, _ := newWizard(t, Deps{})
-	for name, rec := range map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, signIn(t, w))} {
+	c := signIn(t, w)
+	for name, rec := range map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, c),
+		"the GitHub screen": githubGet(w, c), "the Slack screen": slackGet(w, c)} {
 		checkHeaders(t, rec)
 		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: Content-Security-Policy %q", name, csp)
@@ -352,6 +363,8 @@ func TestPagesWithoutScript(t *testing.T) {
 	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Path, w.Page)
+	mux.HandleFunc("GET "+GitHubPath, w.GitHubPage)
+	mux.HandleFunc("GET "+SlackPath, w.SlackPage)
 	mux.HandleFunc("POST "+Path+"/signin", w.SignIn)
 	mux.HandleFunc("GET "+CreatedPath, w.Created)
 	mux.HandleFunc("POST "+SavedPath, w.Saved)
@@ -413,24 +426,55 @@ func TestPagesWithoutScript(t *testing.T) {
 	}
 	cookie = rec.Result().Cookies()[0]
 
-	rec = do(http.MethodGet, Path, nil)
-	page("both not set up", rec, http.StatusOK, `<form method="post" action="/setup/slack/check">`)
+	page("both not set up", do(http.MethodGet, Path, nil), http.StatusOK, `<a class="button" href="/setup/github">`, `<a class="button" href="/setup/slack">`)
+	page("the Slack tokens", do(http.MethodGet, SlackPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/check">`)
+	rec = do(http.MethodGet, GitHubPath, nil)
+	page("create the GitHub App", rec, http.StatusOK, "Create the GitHub App</button>")
 	form, _ := createForm(t, rec.Body.String())
 	page("manual", do(http.MethodGet, ManualPath+"?kind=organization&name=acme", nil), http.StatusOK, "Open GitHub&#39;s registration form")
 
 	if rec := do(http.MethodGet, CreatedPath+"?"+url.Values{"code": {"code-1"}, "state": {form.Query().Get("state")}}.Encode(), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d\n%s", rec.Code, rec.Body)
 	}
-	page("the GitHub block", do(http.MethodGet, Path, nil), http.StatusOK, `download="`+githubBlockFile+`"`,
+	page("the GitHub block", do(http.MethodGet, GitHubPath, nil), http.StatusOK, `download="`+githubBlockFile+`"`,
 		`<textarea id="pullcue-github-secrets" readonly`, copyButton("pullcue-github-secrets"),
 		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.")
 	if rec := do(http.MethodPost, SavedPath, url.Values{}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("saved: %d", rec.Code)
 	}
-	page("saved", do(http.MethodGet, Path, nil), http.StatusOK, "Install the app")
+	page("saved", do(http.MethodGet, GitHubPath, nil), http.StatusOK, "Install the app")
+	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 
 	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token")
 	page("the Slack block", do(http.MethodPost, CheckPath, url.Values{"bot": {goodBot}, "app": {goodApp}}), http.StatusOK, `download="`+slackBlockFile+`"`,
 		`<textarea id="pullcue-slack-secrets" readonly`, copyButton("pullcue-slack-secrets"),
 		"Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.")
+}
+
+// Every link to the install guide names a page of it, as docs/installation
+// holds it: the guide's address for index.md, and a page's name followed by
+// a slash for the page's file.
+func TestGuideLinks(t *testing.T) {
+	if len(guideLinks) == 0 {
+		t.Fatal("no links to the guide")
+	}
+	for _, l := range guideLinks {
+		page, ok := strings.CutPrefix(l.URL, guide)
+		if !ok || !l.Away {
+			t.Errorf("%s is not a page of the guide that opens in a new tab", l.URL)
+			continue
+		}
+		file := "index"
+		if page != "" {
+			name, ok := strings.CutSuffix(page, "/")
+			if !ok || name == "" || strings.Contains(name, "/") {
+				t.Errorf("%s does not name one page", l.URL)
+				continue
+			}
+			file = name
+		}
+		if _, err := os.Stat(filepath.Join("..", "..", "docs", "installation", file+".md")); err != nil {
+			t.Errorf("%s names no page of docs/installation: %v", l.URL, err)
+		}
+	}
 }

@@ -40,7 +40,7 @@ Slack has no way to create this token for you.
 
 If PullCue is deployed and in setup mode, it can check the two tokens before you store them.
 
-Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and paste both tokens into the Slack section. PullCue asks Slack about each and tells you what it found, for example "Connected to the Example workspace as PullCue".
+Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, click **Set up the Slack App**, and paste both tokens. PullCue asks Slack about each and tells you what it found, for example "Connected to the Example workspace as PullCue".
 
 **This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered. The page then shows the block below, with a **Download** button, for you to store.
 

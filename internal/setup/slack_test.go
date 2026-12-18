@@ -143,6 +143,9 @@ func TestSlackCheckAccepted(t *testing.T) {
 	if strings.Contains(body, `class="wrong"`) {
 		t.Errorf("the result says something is wrong:\n%s", body)
 	}
+	if !strings.Contains(body, `<a href="/setup">Back to the setup page</a>`) {
+		t.Errorf("the result does not lead to the setup home:\n%s", body)
+	}
 	log := logs.String()
 	if !strings.Contains(log, `msg="Slack token check" outcome=working bot_token=accepted app_token=accepted`) {
 		t.Errorf("the log lacks the outcome:\n%s", log)
@@ -217,6 +220,9 @@ func TestSlackCheckNotWorking(t *testing.T) {
 			if !strings.Contains(body, "PullCue kept neither token") {
 				t.Errorf("the result does not say nothing was kept:\n%s", body)
 			}
+			if !strings.Contains(body, `<a href="/setup/slack">Back to the setup page</a>`) {
+				t.Errorf("the result does not lead back to the form:\n%s", body)
+			}
 			secrets := []string{goodBot, goodApp, "xoxb-cut-short", "xapp-cut-short", "xoxp-user"}
 			if s := holdsAny(allOf(rec), secrets); s != "" {
 				t.Errorf("the result holds %q", s)
@@ -280,8 +286,9 @@ func TestSlackCheckKeepsNothing(t *testing.T) {
 	}
 }
 
-// The setup page shows the form while the Slack half is not working, and
-// not once it is.
+// The Slack half's first screen has the form that takes the two tokens, in
+// every state of the half, since Start again leads there too. It needs the
+// sign-in.
 func TestSlackForm(t *testing.T) {
 	refused := slackAccepted()
 	refused.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true, Reason: "Slack does not recognise this bot token."}
@@ -289,33 +296,48 @@ func TestSlackForm(t *testing.T) {
 		name  string
 		half  Half
 		check *slackapp.Check
-		form  bool
 	}{
-		{"not set up", noSlack, nil, true},
-		{"wrong", allSlack, refused, true},
-		{"working", allSlack, slackAccepted(), false},
+		{"not set up", noSlack, nil},
+		{"wrong", allSlack, refused},
+		{"working", allSlack, slackAccepted()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, _, _ := newWizard(t, Deps{Slack: tt.half, SlackCheck: tt.check})
-			section := slackSection(t, get(w, signIn(t, w)).Body.String())
-			has := strings.Contains(section, `<form method="post" action="/setup/slack/check">`)
-			if has != tt.form {
-				t.Fatalf("form shown: %v, want %v:\n%s", has, tt.form, section)
+			if rec := slackGet(w, nil); !isSignInForm(rec) {
+				t.Errorf("not signed in:\n%s", rec.Body)
 			}
-			if !tt.form {
-				return
-			}
+			rec := slackGet(w, signIn(t, w))
+			checkHeaders(t, rec)
+			body := rec.Body.String()
 			for _, want := range []string{
-				`<input id="bot" name="bot" type="password"`,
-				`<input id="app" name="app" type="password"`,
+				"<title>Connect the Slack App - PullCue</title>",
+				`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 1 of 2</p>`,
+				`<form method="post" action="/setup/slack/check">`,
+				`<input id="bot" name="bot" type="password" autocomplete="off"`,
+				`<input id="app" name="app" type="password" autocomplete="off"`,
 				`<button type="submit">Check the tokens</button>`,
 				"It does not store them",
 			} {
-				if !strings.Contains(section, want) {
-					t.Errorf("the form lacks %q:\n%s", want, section)
+				if !strings.Contains(body, want) {
+					t.Errorf("the screen lacks %q:\n%s", want, body)
 				}
 			}
+			if rec.Code != http.StatusOK || strings.Contains(body, "Connected to") {
+				t.Errorf("%d:\n%s", rec.Code, body)
+			}
 		})
+	}
+}
+
+// A form too large to read is not checked, and leads back to the form.
+func TestSlackCheckUnreadable(t *testing.T) {
+	f := newFakeSlack(t)
+	w, _ := slackWizard(t, f)
+	rec := checkTokens(w, signIn(t, w), testOrigin, strings.Repeat("x", maxFormBody), goodApp)
+	body := rec.Body.String()
+	if rec.Code != http.StatusBadRequest || !strings.Contains(body, "The form could not be read.") ||
+		!strings.Contains(body, `<a href="/setup/slack">Back to the setup page</a>`) || f.callCount() != 0 {
+		t.Errorf("%d, %d calls:\n%s", rec.Code, f.callCount(), body)
 	}
 }

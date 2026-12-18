@@ -20,7 +20,7 @@ var pageFS embed.FS
 
 // screens are the files in pages/ that are drawn as a page of their own.
 // Each defines "title" and "body", which layout.html draws.
-var screens = []string{"signin", "home", "message"}
+var screens = []string{"signin", "home", "message", "github-create", "slack-tokens"}
 
 // stylesheet is setup.css, inlined into every page, so that a page needs no
 // second request to look right and the policy needs no style source beyond
@@ -84,6 +84,17 @@ type link struct {
 	Text string
 	Away bool
 }
+
+// guide is the install guide, which the setup pages link to.
+const guide = "https://pullcue.dev/docs/installation/"
+
+// The links to the install guide's pages. Every one is in guideLinks, which
+// a test compares with docs/installation.
+var (
+	installGuide = link{URL: guide, Text: "Install guide", Away: true}
+	howToStore   = link{URL: guide + "secrets/", Text: "How to store it", Away: true}
+	guideLinks   = []link{installGuide, howToStore}
+)
 
 // secretBlock is a block of secrets as a page shows it: its lines, in the
 // box whose element ID is ID, for its Copy button, and Download, the same as

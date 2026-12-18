@@ -2,41 +2,24 @@ package setup
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
-// halfView is what the page shows of one half: its state, the reasons it is
-// wrong, and what its check found.
+// halfView is what the configuration and its check say of one half: its
+// state, the reasons it is wrong, and what the check found.
 type halfView struct {
-	Name string
 	HalfState
 	Found []string
-	// GitHub is the GitHub half's steps, shown while it is not working.
-	GitHub *githubSteps
-	// SlackForm shows the form that checks the two Slack tokens, while the
-	// Slack half is not working.
-	SlackForm bool
-}
-
-// Label is the state as the page writes it.
-func (v halfView) Label() string {
-	switch v.State {
-	case Working:
-		return "Working"
-	case Wrong:
-		return "Wrong"
-	default:
-		return "Not set up"
-	}
 }
 
 // configured gives the state of a half from its variables alone: not set
 // up, wrong because some are missing or unusable, or ok to be checked.
-func configured(name string, h Half) (halfView, bool) {
-	v := halfView{Name: name}
+func configured(h Half) (halfView, bool) {
+	var v halfView
 	if h.notSetUp() {
 		v.State = NotSetUp
 		return v, false
@@ -66,9 +49,9 @@ func slackUnreached(c slackapp.Check) bool {
 }
 
 // githubView gives the GitHub half's state from its variables and its last
-// check.
+// check. What a working half's check found is drawn from the check itself.
 func githubView(h Half, c *githubapp.AppCheck) halfView {
-	v, ok := configured("GitHub", h)
+	v, ok := configured(h)
 	if !ok {
 		return v
 	}
@@ -93,49 +76,74 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 	if c.InstallationsErr != nil {
 		v.Reasons = append(v.Reasons, fmt.Sprintf("GitHub could not list the app's installations: %v. This page asks again when it is reloaded.", c.InstallationsErr))
 	}
-	v.Found = append(v.Found, fmt.Sprintf("GitHub accepted the credentials of the app %s, owned by %s.", appName(c.Registration), c.Registration.Owner.Login))
 	if len(v.Reasons) > 0 {
+		v.Found = []string{fmt.Sprintf("GitHub accepted the credentials of the app %s, owned by %s.", appName(c.Registration.Name, c.Registration.Slug), c.Registration.Owner.Login)}
 		return v
 	}
 	v.State = Working
-	if len(c.Installations) == 0 {
-		v.Found = append(v.Found, "The app is not installed anywhere yet.")
-	}
-	for _, inst := range c.Installations {
-		v.Found = append(v.Found, installationLine(inst))
-	}
-	v.Found = append(v.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")
 	return v
 }
 
-// appName names a registration by its name, or its slug if it has none.
-func appName(r githubapp.Registration) string {
-	if r.Name != "" {
-		return r.Name
+// appName names an app by its name, or its slug if it has none.
+func appName(name, slug string) string {
+	if name != "" {
+		return name
 	}
-	return r.Slug
+	return slug
 }
 
-// installationLine says what one installation covers, such as "Installed
-// on example-org, 12 repositories".
-func installationLine(inst githubapp.InstallationCheck) string {
-	on := "Installed on " + inst.Account.Login
-	switch {
-	case inst.Suspended():
-		return on + ", suspended. Unsuspend it in GitHub, in the organization's settings under GitHub Apps."
-	case inst.RepositoriesErr != nil:
-		return fmt.Sprintf("%s. Its repositories could not be counted: %v.", on, inst.RepositoriesErr)
-	case inst.Repositories == 1:
-		return on + ", 1 repository"
-	default:
-		return fmt.Sprintf("%s, %d repositories", on, inst.Repositories)
+// installLine is what one installation covers: "Installed on", the
+// account's page on GitHub, and the rest of the sentence.
+type installLine struct {
+	Account link
+	Rest    string
+}
+
+// installLines says what each installation covers, such as "Installed on
+// https://github.com/example-org with 12 repositories available."
+func installLines(web string, insts []githubapp.InstallationCheck) []installLine {
+	lines := make([]installLine, 0, len(insts))
+	for _, inst := range insts {
+		u := strings.TrimRight(web, "/") + "/" + url.PathEscape(inst.Account.Login)
+		l := installLine{Account: link{URL: u, Text: u, Away: true}}
+		switch {
+		case inst.Suspended():
+			l.Rest = ", suspended. Unsuspend it in GitHub, in the organization's settings under GitHub Apps."
+		case inst.RepositoriesErr != nil:
+			l.Rest = fmt.Sprintf(". Its repositories could not be counted: %v.", inst.RepositoriesErr)
+		case inst.Repositories == 1:
+			l.Rest = " with 1 repository available."
+		default:
+			l.Rest = fmt.Sprintf(" with %d repositories available.", inst.Repositories)
+		}
+		lines = append(lines, l)
 	}
+	return lines
+}
+
+// appSettingsURL is the app's settings page on GitHub, from its slug and
+// its owner, or "" when they do not say where it is.
+func appSettingsURL(web string, owner githubapp.Account, slug string) string {
+	if slug == "" {
+		return ""
+	}
+	web = strings.TrimRight(web, "/")
+	page := "/settings/apps/" + url.PathEscape(slug)
+	switch {
+	case owner.Type == "Organization" && owner.Login != "":
+		return web + "/organizations/" + url.PathEscape(owner.Login) + page
+	case owner.Type == "User":
+		return web + page
+	case owner.Type == "" && owner.Login == "" && owner.Slug != "":
+		return web + "/enterprises/" + url.PathEscape(owner.Slug) + page
+	}
+	return ""
 }
 
 // slackView gives the Slack half's state from its variables and its last
-// check.
+// check. What a working half's check found is drawn from the check itself.
 func slackView(h Half, c *slackapp.Check) halfView {
-	v, ok := configured("Slack", h)
+	v, ok := configured(h)
 	if !ok {
 		return v
 	}
@@ -146,17 +154,16 @@ func slackView(h Half, c *slackapp.Check) halfView {
 	}
 	v.Reasons = append(v.Reasons, tokenReasons("bot token", c.Bot)...)
 	v.Reasons = append(v.Reasons, tokenReasons("app-level token", c.App)...)
+	if len(v.Reasons) == 0 {
+		v.Reasons = c.Problems()
+	}
+	if len(v.Reasons) == 0 {
+		v.State = Working
+		return v
+	}
 	if c.Bot.Accepted() {
-		v.Found = append(v.Found, connectedLine(*c))
+		v.Found = []string{connectedLine(*c)}
 	}
-	if len(v.Reasons) > 0 {
-		return v
-	}
-	v.Reasons = c.Problems()
-	if len(v.Reasons) > 0 {
-		return v
-	}
-	v.State = Working
 	return v
 }
 
@@ -174,9 +181,15 @@ func tokenReasons(name string, t slackapp.TokenCheck) []string {
 	}
 }
 
-// connectedLine says where the bot token connects, such as "Connected to
-// the Example workspace as PullCue".
-func connectedLine(c slackapp.Check) string {
+// connection is where the bot token connects, such as "Connected to the
+// Example workspace", and the bot's name, which a page shows as a pill.
+type connection struct {
+	Where string
+	Bot   *link
+}
+
+// connectedTo says where the bot token connects.
+func connectedTo(c slackapp.Check) connection {
 	where := "Slack"
 	if c.Workspace != "" {
 		kind := "workspace"
@@ -185,8 +198,134 @@ func connectedLine(c slackapp.Check) string {
 		}
 		where = "the " + c.Workspace + " " + kind
 	}
-	if c.BotName == "" {
-		return "Connected to " + where + "."
+	conn := connection{Where: "Connected to " + where}
+	if c.BotName != "" {
+		conn.Bot = &link{Text: c.BotName}
 	}
-	return "Connected to " + where + " as " + c.BotName + "."
+	return conn
+}
+
+// connectedLine says where the bot token connects, as one sentence, such
+// as "Connected to the Example workspace as PullCue."
+func connectedLine(c slackapp.Check) string {
+	conn := connectedTo(c)
+	if conn.Bot == nil {
+		return conn.Where + "."
+	}
+	return conn.Where + " as " + conn.Bot.Text + "."
+}
+
+// card is a half as the setup home shows it, in the order the card draws
+// it.
+type card struct {
+	Title string
+	// Look is how the card marks its state: "empty", "progress", "done" or
+	// "wrong". Label names the state.
+	Look  string
+	Label string
+	// Line says what the half is, while it is not set up.
+	Line string
+	// App is the app's name. Connected says where the Slack bot connects.
+	App       *link
+	Connected *connection
+	Installs  []installLine
+	Reasons   []string
+	Found     []string
+	// Left is what is left of the half's steps in this run, and LeftLink
+	// a link after it.
+	Left     string
+	LeftLink *link
+	// Stored are the reasons the stored variables are wrong, for a half
+	// that was also set up in this run.
+	Stored []string
+	// Button leads on: to set the half up, continue it, or start again.
+	// StartAgain is the small link that starts a finished half again.
+	Button     *link
+	StartAgain string
+}
+
+// githubCard is the GitHub half's card: the app created in this run, if
+// there is one, and otherwise what the stored variables' check found.
+func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) card {
+	k := card{Title: "GitHub App"}
+	if run != nil {
+		k.App = &link{URL: run.app.HTMLURL, Text: appName(run.app.Name, run.app.Slug), Away: true}
+		k.Installs = installLines(web, run.found)
+		if v.State == Wrong {
+			k.Stored = v.Reasons
+		}
+		switch {
+		case run.saved && run.installed:
+			k.Look, k.Label = "done", "Created and installed"
+			k.Left, k.LeftLink = "store its block of secrets, then restart PullCue.", &howToStore
+			k.StartAgain = GitHubPath
+			return k
+		case run.saved && run.expired:
+			// The install check went with the key, so an installation made
+			// since cannot be seen.
+			k.Look, k.Label = "done", "Created"
+			k.Left, k.LeftLink = "install it on GitHub if you have not, store its block of secrets, then restart PullCue.", &howToStore
+			k.StartAgain = GitHubPath
+			return k
+		}
+		k.Look, k.Label = "progress", "In progress"
+		switch {
+		case !run.saved && run.expired:
+			k.Left = "the hour to save its block of secrets has passed."
+		case !run.saved && !run.installed:
+			k.Left = "save its block of secrets, then install it."
+		case !run.saved:
+			k.Left = "save its block of secrets."
+		default:
+			k.Left = "install it."
+		}
+		k.Button = &link{URL: GitHubPath, Text: "Continue"}
+		return k
+	}
+	switch v.State {
+	case NotSetUp:
+		k.Look, k.Label = "empty", "Not set up"
+		k.Line = "Create the GitHub App here, then install it."
+		k.Button = &link{URL: GitHubPath, Text: "Set up the GitHub App"}
+	case Working:
+		k.Look, k.Label = "done", "Working"
+		r := c.Registration
+		k.App = &link{Text: appName(r.Name, r.Slug), Away: true}
+		if r.Slug != "" {
+			k.App.URL = strings.TrimRight(web, "/") + "/apps/" + url.PathEscape(r.Slug)
+		}
+		k.Installs = installLines(web, c.Installations)
+		if len(c.Installations) == 0 {
+			k.Found = append(k.Found, "The app is not installed anywhere yet.")
+		}
+		k.Found = append(k.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")
+		k.StartAgain = GitHubPath
+	default:
+		k.Look, k.Label = "wrong", "Wrong"
+		k.Reasons, k.Found = v.Reasons, v.Found
+		k.Button = &link{URL: GitHubPath, Text: "Start again"}
+	}
+	return k
+}
+
+// slackCard is the Slack half's card, from what the stored variables'
+// check found.
+func slackCard(v halfView, c *slackapp.Check) card {
+	k := card{Title: "Slack App"}
+	switch v.State {
+	case NotSetUp:
+		k.Look, k.Label = "empty", "Not set up"
+		k.Line = "Create the Slack App, then check its two tokens here."
+		k.Button = &link{URL: SlackPath, Text: "Set up the Slack App"}
+	case Working:
+		k.Look, k.Label = "done", "Working"
+		conn := connectedTo(*c)
+		k.Connected = &conn
+		k.StartAgain = SlackPath
+	default:
+		k.Look, k.Label = "wrong", "Wrong"
+		k.Reasons, k.Found = v.Reasons, v.Found
+		k.Button = &link{URL: SlackPath, Text: "Start again"}
+	}
+	return k
 }

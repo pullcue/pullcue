@@ -1,0 +1,13 @@
+{{/* The Slack half's first screen: the form that takes the two tokens. */}}
+
+{{define "title"}}Connect the Slack App{{end}}
+
+{{define "body"}}<p>Paste the Slack App's two tokens. PullCue asks Slack about each and tells you what it found. It does not store them: it forgets them as soon as it has answered.</p>
+<form method="post" action="/setup/slack/check">
+<p><label for="bot">Bot User OAuth Token, starting xoxb-</label><br>
+<input id="bot" name="bot" type="password" autocomplete="off" required></p>
+<p><label for="app">App-level token, starting xapp-</label><br>
+<input id="app" name="app" type="password" autocomplete="off" required></p>
+<p><button type="submit">Check the tokens</button></p>
+</form>
+{{end}}

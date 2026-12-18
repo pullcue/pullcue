@@ -1,0 +1,47 @@
+{{/* The GitHub half's first screen: the button that creates the app. Below
+the rule, until the half's later screens are built, the block, the install
+link and the hand-registration form. */}}
+
+{{define "title"}}Create the GitHub App{{end}}
+
+{{define "body"}}{{with .Page}}{{if .Owner}}<p>PullCue reads pull requests through a GitHub App that belongs to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.</p>
+<p><strong>What happens when you click</strong></p>
+<ol>
+<li>GitHub opens and asks you to confirm the app's name. It suggests <strong>{{.AppName}}</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>
+<li>GitHub creates the app and sends you back here, to save its secrets.</li>
+</ol>
+{{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{.Owner}} on GitHub.{{end}}</p>
+{{end}}{{with .Exists}}<div class="notice warning">
+<h2>An app already exists{{with .Name}}: {{.}}{{end}}</h2>
+<p>Delete it first, or you will have two.</p>
+<ol>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the app's settings on GitHub, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span>{{end}}</li>
+<li>Come back and click <strong>Create the GitHub App</strong>.</li>
+<li>Replace the block you stored with the new one, then restart PullCue.</li>
+</ol>
+</div>
+{{end}}{{if .FormURL}}<form method="post" action="{{.FormURL}}">
+<input type="hidden" name="manifest" value="{{.Manifest}}">
+<p><button type="submit">Create the GitHub App</button></p>
+</form>
+{{else}}<p class="wrong">{{.NoCreate}}</p>
+{{end}}<hr>
+<p><a href="#by-hand">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
+{{if .App}}{{$app := .App}}{{with .Block}}<h2>Save the block</h2>
+<p>These are the credentials of {{template "pill" $app}}. Save them now, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
+{{template "block" .}}<form method="post" action="/setup/github/saved">
+<p><button type="submit">I have saved it</button></p>
+</form>
+{{end}}<h2>Install the app</h2>
+<p><a href="{{.InstallURL}}">Install the app</a></p>
+{{range .Installs}}{{template "installed" .}}{{end}}{{with .InstallNote}}<p>{{.}}</p>
+{{end}}{{end}}<h2 id="by-hand">Register by hand</h2>
+<p class="note">For an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
+<form method="get" action="/setup/github/manual">
+<p><label><input type="radio" name="kind" value="organization" checked> Organization</label>
+<label><input type="radio" name="kind" value="enterprise"> Enterprise</label></p>
+<p><label for="name">Its name on GitHub</label><br>
+<input id="name" name="name" value="{{.Owner}}" required></p>
+<p><button type="submit" class="secondary">Register by hand</button></p>
+</form>
+{{end}}{{end}}

@@ -1,43 +1,20 @@
 {{define "title"}}Set up PullCue{{end}}
 
-{{define "body"}}<p>PullCue is in setup mode. Each half below ends with a block of lines to store where you keep secrets. Restart PullCue after storing one.</p>
-<p>Once both halves are working, PullCue leaves setup mode and this page stops answering.</p>
-{{range .Page.Halves}}<section class="card">
-<h2>{{.Name}}</h2>
-<p class="state {{if eq .Label "Working"}}working{{else if eq .Label "Wrong"}}wrong{{end}}">{{.Label}}</p>
-{{template "reasons" .Reasons}}{{range .Found}}<p>{{.}}</p>
-{{end}}{{with .GitHub}}{{$steps := .}}<h3>Create the app</h3>
-{{if .FormURL}}<form method="post" action="{{.FormURL}}">
-<input type="hidden" name="manifest" value="{{.Manifest}}">
-<p><button type="submit">Create the GitHub App</button></p>
-</form>
-<p class="note">GitHub asks you to confirm the app's name, then sends you back here.</p>
-{{else}}<p class="wrong">{{.NoCreate}}</p>
-{{end}}{{if .App}}{{with .Block}}<h3>Save the block</h3>
-<p>These are the credentials of {{template "pill" $steps.App}}. Save them now, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
-{{template "block" .}}<form method="post" action="/setup/github/saved">
-<p><button type="submit">I have saved it</button></p>
-</form>
-{{end}}<h3>Install the app</h3>
-<p><a href="{{.InstallURL}}">Install the app</a></p>
-{{range .Installed}}<p>{{.}}</p>
-{{end}}{{end}}<h3>Register by hand</h3>
-<p class="note">For an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
-<form method="get" action="/setup/github/manual">
-<p><label><input type="radio" name="kind" value="organization" checked> Organization</label>
-<label><input type="radio" name="kind" value="enterprise"> Enterprise</label></p>
-<p><label for="name">Its name on GitHub</label><br>
-<input id="name" name="name" value="{{.Owner}}" required></p>
-<p><button type="submit" class="secondary">Register by hand</button></p>
-</form>
-{{end}}{{if .SlackForm}}<h3>Check the tokens</h3>
-<p>Paste the Slack App's two tokens. PullCue asks Slack about each and tells you what it found. It does not store them: it forgets them as soon as it has answered.</p>
-<form method="post" action="/setup/slack/check">
-<p><label for="bot">Bot User OAuth Token, starting xoxb-</label><br>
-<input id="bot" name="bot" type="password" autocomplete="off" required></p>
-<p><label for="app">App-level token, starting xapp-</label><br>
-<input id="app" name="app" type="password" autocomplete="off" required></p>
-<p><button type="submit">Check the tokens</button></p>
-</form>
-{{end}}</section>
-{{end}}{{end}}
+{{define "body"}}<p>PullCue needs two apps: a GitHub App and a Slack App. Set up each one below, in either order. Each ends with a block of secrets for you to store. When both are stored, restart PullCue and it starts work.</p>
+{{range .Page.Cards}}<section class="card half">
+<div class="mark {{.Look}}" aria-hidden="true">{{if eq .Look "done"}}&#10003;{{else if eq .Look "wrong"}}&#10005;{{end}}</div>
+<div>
+<h2>{{.Title}}</h2>
+<p class="state {{.Look}}">{{.Label}}</p>
+{{with .Line}}<p>{{.}}</p>
+{{end}}{{with .App}}<p>{{template "pill" .}}</p>
+{{end}}{{with .Connected}}<p>{{.Where}}{{with .Bot}} as {{template "pill" .}}{{end}}.</p>
+{{end}}{{range .Installs}}{{template "installed" .}}{{end}}{{template "reasons" .Reasons}}{{range .Found}}<p>{{.}}</p>
+{{end}}{{if .Left}}<p><strong>What is left:</strong> {{.Left}}{{with .LeftLink}} {{template "link" .}}{{end}}</p>
+{{end}}{{with .Stored}}<p>What is stored now is wrong:</p>
+{{template "reasons" .}}{{end}}{{with .Button}}<p><a class="button" href="{{.URL}}">{{.Text}}</a></p>
+{{end}}{{with .StartAgain}}<p class="small"><a href="{{.}}">Start again</a></p>
+{{end}}</div>
+</section>
+{{end}}<p class="note">Once both are working, PullCue leaves setup mode and this page stops answering. {{template "link" .Page.Guide}}</p>
+{{end}}

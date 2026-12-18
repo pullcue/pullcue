@@ -15,8 +15,10 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 )
 
-// The setup page's GitHub paths.
+// The setup pages' GitHub paths.
 const (
+	// GitHubPath is the GitHub half's first screen, which creates the app.
+	GitHubPath = Path + "/github"
 	// CreatedPath is where GitHub sends the owner back after creating the
 	// app from the manifest, with the code to exchange.
 	CreatedPath = Path + "/github/created"
@@ -27,10 +29,11 @@ const (
 	ManualPath = Path + "/github/manual"
 )
 
-// heldFor is how long an app created from the setup page is held: its block
-// is shown until the owner says it is saved or for this long, and its ID and
-// key are kept for the install check for this long. It is also how long a
-// manifest flow's state is good for, and how long GitHub takes the code.
+// heldFor is how long the credentials of an app created from the setup
+// pages are held: its block is shown until the owner says it is saved or for
+// this long, and its ID and key are kept for the install check for this
+// long. It is also how long a manifest flow's state is good for, and how
+// long GitHub takes the code.
 const heldFor = time.Hour
 
 // appAddresses are the addresses the GitHub App's registration points at,
@@ -45,22 +48,44 @@ func appAddresses(baseURL string, spec githubapp.Spec) githubapp.Addresses {
 	}
 }
 
-// createdApp is an app created from the setup page, held in memory only.
+// createdApp is an app created from the setup pages, held in memory only.
+// Its names, whether its block was saved, and what its install check found
+// are kept until PullCue restarts. Its credentials are not: see heldFor.
 type createdApp struct {
 	// app is the app and its credentials. Once the owner has saved the
-	// block, only its names remain.
+	// block, or heldFor has passed, only its names remain.
 	app   githubapp.CreatedApp
 	at    time.Time
 	saved bool
+	// expired is set once heldFor has passed, and the credentials with it.
+	expired bool
 	// client calls GitHub as the app, for the install check. It holds the
-	// app's ID and key. clientErr is why there is none.
+	// app's ID and key until heldFor has passed. clientErr is why there is
+	// none.
 	client    *githubapp.App
 	clientErr error
+	// found is what the last install check that reached GitHub found, and
+	// installed whether any check found the app installed.
+	found     []githubapp.InstallationCheck
+	installed bool
 }
 
-// githubSteps is what the GitHub section shows while the half is not
-// working, in the order of the page that describes it.
-type githubSteps struct {
+// names is the app without its credentials.
+func names(a githubapp.CreatedApp) githubapp.CreatedApp {
+	return githubapp.CreatedApp{ID: a.ID, Slug: a.Slug, Name: a.Name, Owner: a.Owner, HTMLURL: a.HTMLURL}
+}
+
+// createScreen is what the GitHub half's first screen shows, in its order.
+type createScreen struct {
+	// Owner is the account that will own the app, and AppName the name
+	// GitHub is asked to give it, as GitHub writes the account's login once
+	// it has named the account. Personal says the owner is a personal
+	// account, once GitHub has said so.
+	Owner    string
+	AppName  string
+	Personal bool
+	// Exists is the notice that an app already exists, if one does.
+	Exists *existingApp
 	// FormURL is the address the manifest is posted to, with the state in
 	// its query, and Manifest the manifest. NoCreate stands in place of the
 	// button when there is no form.
@@ -68,44 +93,81 @@ type githubSteps struct {
 	Manifest string
 	NoCreate string
 
-	// App names an app created from this page, while it is held, and links
-	// to it on GitHub.
+	// App names the app created in this run, if any, and links to it on
+	// GitHub.
 	App *link
 	// Block is its block, while it may be shown.
 	Block *secretBlock
-	// InstallURL is the app's install page, and Installed what the install
-	// check found.
-	InstallURL string
-	Installed  []string
-
-	// Owner is the name the hand-registration form starts with.
-	Owner string
+	// InstallURL is the app's install page, Installs what the last install
+	// check found, and InstallNote what stands in for them.
+	InstallURL  string
+	Installs    []installLine
+	InstallNote string
 }
 
-// githubSteps returns the GitHub section's steps, and the address the
-// manifest form posts to without its query, for the page's content security
-// policy.
-func (w *Wizard) githubSteps(ctx context.Context) (*githubSteps, string) {
-	now := w.d.Now()
-	st := &githubSteps{Owner: w.d.Owner}
-	target := w.createForm(ctx, now, st)
-	if c := w.held(now); c != nil {
-		st.App = &link{URL: c.app.HTMLURL, Text: c.app.Name, Away: true}
-		if st.App.Text == "" {
-			st.App.Text = c.app.Slug
-		}
-		if !c.saved {
-			st.Block = newBlock(githubBlock(c.app), githubBlockFile)
-		}
-		st.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(c.app.Slug) + "/installations/new"
-		st.Installed = w.installCheck(ctx, c)
+// existingApp is an app that already exists, which the person deletes
+// before creating another: its name and its settings page on GitHub, when
+// PullCue knows them.
+type existingApp struct {
+	Name     string
+	Settings string
+}
+
+// GitHubPage serves GET /setup/github, the GitHub half's first screen: the
+// button that creates the app, with a notice to delete the app that already
+// exists, if one does. Like the home, it checks the stored GitHub variables
+// again if their last check could not reach GitHub, so that the notice can
+// name the app. It leaves the Slack half alone.
+func (w *Wizard) GitHubPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
 	}
-	return st, target
+	now := w.d.Now()
+	p := &createScreen{Owner: w.d.Owner, AppName: githubapp.AppName(w.d.Owner)}
+	target := w.createForm(r.Context(), now, p)
+	run := w.made(now)
+	w.recheck(r.Context(), true, false)
+	p.Exists = w.existing(run)
+	if run != nil {
+		p.App = &link{URL: run.app.HTMLURL, Text: appName(run.app.Name, run.app.Slug), Away: true}
+		if !run.saved && !run.expired {
+			p.Block = newBlock(githubBlock(run.app), githubBlockFile)
+		}
+		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
+		p.InstallNote = w.installCheck(r.Context(), run)
+		p.Installs = installLines(w.d.GitHubWeb, run.found)
+	}
+	w.render(rw, http.StatusOK, screen{file: "github-create", data: p,
+		trail: []link{{URL: Path, Text: "Setup home"}, {Text: "GitHub App"}}, step: "Step 1 of 4", formTarget: target})
+}
+
+// existing is the app that already exists: the one created in this run, or
+// else the one the stored variables name, unless GitHub knows no such app.
+func (w *Wizard) existing(run *createdApp) *existingApp {
+	if run != nil {
+		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)}
+	}
+	if w.d.GitHub.notSetUp() {
+		return nil
+	}
+	c, _ := w.checks()
+	e := &existingApp{}
+	switch {
+	case c == nil:
+	case c.NoSuchApp():
+		return nil
+	case c.Accepted():
+		e.Name = appName(c.Registration.Name, c.Registration.Slug)
+		e.Settings = appSettingsURL(w.d.GitHubWeb, c.Registration.Owner, c.Registration.Slug)
+	}
+	return e
 }
 
 // createForm fills in the Create button's form, or the line that stands in
-// its place, and returns the form's address without its query.
-func (w *Wizard) createForm(ctx context.Context, now time.Time, st *githubSteps) string {
+// its place, and returns the form's address without its query, for the
+// page's content security policy.
+func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen) string {
 	if w.d.Owner == "" {
 		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the app, then restart PullCue. The button to create the app appears here once it is set."
 		return ""
@@ -127,6 +189,8 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *githubSteps)
 		return ""
 	}
 	w.keepState(state, now)
+	st.Owner, st.AppName = owner.Login, githubapp.AppName(owner.Login)
+	st.Personal = owner.Type == "User"
 	st.FormURL = form
 	st.Manifest = string(w.d.GitHubSpec.Manifest(githubapp.AppName(owner.Login), appAddresses(w.d.BaseURL, w.d.GitHubSpec)))
 	u.RawQuery = ""
@@ -185,43 +249,57 @@ func (w *Wizard) takeState(state string, now time.Time) bool {
 	return ok && now.Before(expires)
 }
 
-// held returns a copy of the app created from the page, if it is still
-// held, and forgets it once heldFor has passed since its creation.
-func (w *Wizard) held(now time.Time) *createdApp {
+// made returns a copy of the app created in this run, if there is one. Once
+// heldFor has passed since its creation, it first forgets the app's
+// credentials and the client that holds its ID and key, and keeps the rest.
+func (w *Wizard) made(now time.Time) *createdApp {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.created == nil {
+	c := w.created
+	if c == nil {
 		return nil
 	}
-	if !now.Before(w.created.at.Add(heldFor)) {
-		w.created = nil
-		return nil
+	if !c.expired && !now.Before(c.at.Add(heldFor)) {
+		c.app = names(c.app)
+		c.expired = true
+		c.client, c.clientErr = nil, nil
 	}
-	c := *w.created
-	return &c
+	cp := *c
+	return &cp
 }
 
-// installCheck says where the created app is installed.
-func (w *Wizard) installCheck(ctx context.Context, c *createdApp) []string {
+// installCheck asks GitHub, as the app created in this run, where the app
+// is installed, while PullCue still holds its key. It keeps what it found,
+// in c and for the setup home, and returns a line to show when it found no
+// installation or could not ask.
+func (w *Wizard) installCheck(ctx context.Context, c *createdApp) string {
 	if c.client == nil {
-		return []string{fmt.Sprintf("PullCue cannot check where the app is installed: %v. Check it in GitHub.", c.clientErr)}
+		if c.clientErr != nil {
+			return fmt.Sprintf("PullCue cannot check where the app is installed: %v. Check it in GitHub.", c.clientErr)
+		}
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
 	defer cancel()
 	chk := c.client.Check(ctx, w.d.GitHubSpec)
 	switch {
 	case chk.Err != nil:
-		return []string{fmt.Sprintf("GitHub could not be asked about the new app: %v. This page asks again when it is reloaded.", chk.Err)}
+		return fmt.Sprintf("GitHub could not be asked about the new app: %v. This page asks again when it is reloaded.", chk.Err)
 	case chk.InstallationsErr != nil:
-		return []string{fmt.Sprintf("GitHub could not list the new app's installations: %v. This page asks again when it is reloaded.", chk.InstallationsErr)}
-	case len(chk.Installations) == 0:
-		return []string{"The app is not installed yet."}
+		return fmt.Sprintf("GitHub could not list the new app's installations: %v. This page asks again when it is reloaded.", chk.InstallationsErr)
 	}
-	lines := make([]string, 0, len(chk.Installations))
-	for _, inst := range chk.Installations {
-		lines = append(lines, installationLine(inst))
+	c.found = chk.Installations
+	c.installed = c.installed || len(chk.Installations) > 0
+	w.mu.Lock()
+	if w.created != nil && w.created.app.ID == c.app.ID {
+		w.created.found = c.found
+		w.created.installed = w.created.installed || c.installed
 	}
-	return lines
+	w.mu.Unlock()
+	if len(chk.Installations) == 0 {
+		return "The app is not installed yet."
+	}
+	return ""
 }
 
 // dataURL is a block as a data: address, for the Download link, so that no
@@ -243,8 +321,8 @@ func sentence(s string) string {
 // the app, with a code and the state. It needs no sign-in: the state, which
 // only the signed-in page gave out, works once, and a lost sign-in must not
 // waste the code, which GitHub takes once. It exchanges the code for the
-// app's credentials, holds them, and sends the owner to the setup page,
-// which does need the sign-in to show them.
+// app's credentials, holds them, and sends the owner to the GitHub half's
+// screen, which does need the sign-in to show them.
 func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
@@ -283,7 +361,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Info("GitHub App creation", "outcome", "created", "app", app)
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(rw, r, Path, http.StatusSeeOther)
+	http.Redirect(rw, r, GitHubPath, http.StatusSeeOther)
 }
 
 // createdFailed is the page for a return from GitHub that did not give an
@@ -295,9 +373,9 @@ func createdFailed(what, appPage string) screen {
 		Lines: []string{
 			what,
 			"If GitHub created an app, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open the app, choose Advanced, and delete it.",
-			"Then click Create the GitHub App again on the setup page.",
+			"Then click Create the GitHub App again.",
 		},
-		Links: []link{{URL: Path, Text: "Back to the setup page"}},
+		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}},
 	}
 	if appPage != "" {
 		p.Links = append([]link{{URL: appPage, Text: "The app on GitHub", Away: true}}, p.Links...)
@@ -305,8 +383,9 @@ func createdFailed(what, appPage string) screen {
 	return screen{file: "message", data: p}
 }
 
-// Saved serves "I have saved it": the block is not shown again, and only
-// the app's ID and key remain, for the install check.
+// Saved serves "I have saved it": the block is not shown again, and of the
+// credentials only the app's ID and key remain, in the install check's
+// client.
 func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -318,14 +397,13 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Lock()
 	if w.created != nil {
-		a := w.created.app
-		w.created.app = githubapp.CreatedApp{ID: a.ID, Slug: a.Slug, Name: a.Name, Owner: a.Owner, HTMLURL: a.HTMLURL}
+		w.created.app = names(w.created.app)
 		w.created.saved = true
 	}
 	w.mu.Unlock()
 	w.d.Log.Info("GitHub block saved")
 	rw.Header().Set("Cache-Control", "no-store")
-	http.Redirect(rw, r, Path, http.StatusSeeOther)
+	http.Redirect(rw, r, GitHubPath, http.StatusSeeOther)
 }
 
 // Manual answers the hand-registration form with the link to GitHub's
@@ -342,7 +420,7 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, kind, name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
 		p.Lines = []string{"The link could not be built: " + sentence(err.Error()), "Go back, choose organization or enterprise, and enter its name."}
-		p.Links = []link{{URL: Path, Text: "Back to the setup page"}}
+		p.Links = []link{{URL: GitHubPath, Text: "Back to the setup page"}}
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: p})
 		return
 	}
@@ -350,6 +428,6 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 		fmt.Sprintf("This link opens GitHub's form to register %s for the %s %s, with every field filled in except the webhook secret.", githubapp.AppName(name), kind, name),
 		"Generate a webhook secret first, with openssl rand -hex 32. Paste it into the form, check the values, and create the app. Then collect the credentials and write the block of five lines.",
 	}
-	p.Links = []link{{URL: form, Text: "Open GitHub's registration form", Away: true}, {URL: Path, Text: "Back to the setup page"}}
+	p.Links = []link{{URL: form, Text: "Open GitHub's registration form", Away: true}, {URL: GitHubPath, Text: "Back to the setup page"}}
 	w.render(rw, http.StatusOK, screen{file: "message", data: p})
 }

@@ -15,11 +15,11 @@ If the app is to be owned by a GitHub enterprise and installed on several organi
 
 ## 1. Open the setup page
 
-Open the setup page and enter the setup token. The page shows two sections, GitHub and Slack, and says which are done.
+Open the setup page and enter the setup token. The page shows two cards, GitHub App and Slack App, and says which are done.
 
 ## 2. Create the app
 
-Click **Create the GitHub App**.
+Click **Set up the GitHub App**, then **Create the GitHub App**.
 
 GitHub opens and asks you to confirm the app's name. The suggested name is PullCue followed by your organization's name, because a GitHub App's name must be unique across all of GitHub. Change it if you like, then confirm.
 
@@ -45,7 +45,7 @@ Click **Install the app**.
 
 GitHub asks which repositories PullCue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and PullCue follows the change without a restart.
 
-GitHub sends you back to PullCue, which confirms what it can now see, for example "Installed on example-org, 12 repositories".
+GitHub sends you back to PullCue, which confirms what it can now see, for example "Installed on https://github.com/example-org with 12 repositories available."
 
 ## 5. Hand over the block
 

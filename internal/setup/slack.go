@@ -9,10 +9,27 @@ import (
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
-// CheckPath is where the Slack section's form posts the two tokens.
-const CheckPath = Path + "/slack/check"
+// The setup pages' Slack paths.
+const (
+	// SlackPath is the Slack half's first screen, which takes the two
+	// tokens.
+	SlackPath = Path + "/slack"
+	// CheckPath is where its form posts the two tokens.
+	CheckPath = SlackPath + "/check"
+)
 
-// CheckSlack serves the Slack section's form: it asks Slack about the two
+// SlackPage serves GET /setup/slack, the Slack half's first screen: the
+// form that takes the two tokens. It holds no token.
+func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
+	}
+	w.render(rw, http.StatusOK, screen{file: "slack-tokens",
+		trail: []link{{URL: Path, Text: "Setup home"}, {Text: "Slack App"}}, step: "Step 1 of 2"})
+}
+
+// CheckSlack serves the Slack half's form: it asks Slack about the two
 // tokens and answers with what Slack said and, if both work, the block to
 // store. The tokens are used for the check and this one answer, then
 // dropped: nothing is kept, and the answer is the only one that holds them.
@@ -31,7 +48,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "The Slack tokens were not checked",
 			Lines: []string{"The form could not be read. Go back to the setup page and paste the two tokens again."},
-			Links: []link{{URL: Path, Text: "Back to the setup page"}},
+			Links: []link{{URL: SlackPath, Text: "Back to the setup page"}},
 		}})
 		return
 	}
@@ -66,11 +83,12 @@ func tokenOutcome(t slackapp.TokenCheck) string {
 }
 
 // slackResult is the answer to the Slack check: what Slack said about each
-// token and, if both work, the block that holds them.
+// token and, if both work, the block that holds them. It leads back to the
+// form if the tokens did not pass, and to the setup home if they did.
 func slackResult(c slackapp.Check, bot, app string) message {
 	p := message{
 		Title: "The Slack tokens",
-		Links: []link{{URL: Path, Text: "Back to the setup page"}},
+		Links: []link{{URL: SlackPath, Text: "Back to the setup page"}},
 	}
 	p.Reasons = append(p.Reasons, resultReasons("bot token", c.Bot)...)
 	p.Reasons = append(p.Reasons, resultReasons("app-level token", c.App)...)
@@ -87,6 +105,7 @@ func slackResult(c slackapp.Check, bot, app string) message {
 		p.Note = "PullCue kept neither token. Correct what is wrong above, then go back to the setup page and check the tokens again."
 		return p
 	}
+	p.Links = []link{{URL: Path, Text: "Back to the setup page"}}
 	p.BlockIntro = "Checked. Not saved: store this block now."
 	p.Block = newBlock(slackBlock(bot, app), slackBlockFile)
 	p.Note = "Store the block where you keep secrets, then restart PullCue. Once both halves are stored, PullCue leaves setup mode."

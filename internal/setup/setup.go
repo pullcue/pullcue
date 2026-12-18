@@ -80,11 +80,12 @@ type Deps struct {
 	Log *slog.Logger
 }
 
-// Wizard serves the setup page and the paths that answer differently while
+// Wizard serves the setup pages and the paths that answer differently while
 // PullCue is in setup mode. It keeps in memory the latest check of each
 // half, the manifest flow's states, the owner's account once GitHub has
-// named it, and an app created from the page for up to an hour. That is
-// enough because setup mode runs as one copy.
+// named it, and an app created from the pages: its credentials for up to an
+// hour, and its names and what its install check found until PullCue
+// restarts. That is enough because setup mode runs as one copy.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -141,25 +142,28 @@ type HalfState struct {
 	Reasons []string
 }
 
-// States returns each half's state, as the setup page would show it now.
+// States returns each half's state, as its variables and their latest
+// check give it.
 func (w *Wizard) States() (github, slack HalfState) {
-	g, s := w.views()
-	return g.HalfState, s.HalfState
+	gc, sc := w.checks()
+	return githubView(w.d.GitHub, gc).HalfState, slackView(w.d.Slack, sc).HalfState
 }
 
-// views returns what the page shows of each half.
-func (w *Wizard) views() (github, slack halfView) {
+// checks returns the latest check of each half. A check is replaced, never
+// changed, so the two may be read without the lock.
+func (w *Wizard) checks() (*githubapp.AppCheck, *slackapp.Check) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return githubView(w.d.GitHub, w.github), slackView(w.d.Slack, w.slack)
+	return w.github, w.slack
 }
 
-// recheck checks again each complete half whose last check could not reach
-// the service.
-func (w *Wizard) recheck(ctx context.Context) {
+// recheck checks again each complete half asked for, the GitHub half if
+// github is set and the Slack half if slack is, whose last check could not
+// reach the service.
+func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	w.mu.Lock()
-	gh := w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubUnreached(*w.github))
-	sl := w.d.Slack.Complete() && w.d.RecheckSlack != nil && (w.slack == nil || slackUnreached(*w.slack))
+	gh := github && w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubUnreached(*w.github))
+	sl := slack && w.d.Slack.Complete() && w.d.RecheckSlack != nil && (w.slack == nil || slackUnreached(*w.slack))
 	w.mu.Unlock()
 	if !gh && !sl {
 		return
@@ -180,9 +184,11 @@ func (w *Wizard) recheck(ctx context.Context) {
 	}
 }
 
-// home is what the setup home shows: the two halves.
+// home is what the setup home shows: a card for each half, and the link
+// to the install guide.
 type home struct {
-	Halves []halfView
+	Cards []card
+	Guide link
 }
 
 // message is what a short answer shows, drawn from message.html.
@@ -199,21 +205,27 @@ type message struct {
 	Note  string
 }
 
-// Page serves GET /setup: the sign-in form to a browser that is not signed
-// in, and otherwise the state of each half.
+// Page serves GET /setup, the setup home: the sign-in form to a browser
+// that is not signed in, and otherwise a card for each half, which leads to
+// the half's own screens. The home has no form of its own.
 func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	w.recheck(r.Context())
-	g, s := w.views()
-	var target string
-	if g.State != Working {
-		g.GitHub, target = w.githubSteps(r.Context())
+	w.recheck(r.Context(), true, true)
+	run := w.made(w.d.Now())
+	if run != nil {
+		w.installCheck(r.Context(), run)
 	}
-	s.SlackForm = s.State != Working
-	w.render(rw, http.StatusOK, screen{file: "home", data: home{Halves: []halfView{g, s}}, formTarget: target})
+	gc, sc := w.checks()
+	w.render(rw, http.StatusOK, screen{file: "home", data: home{
+		Cards: []card{
+			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run),
+			slackCard(slackView(w.d.Slack, sc), sc),
+		},
+		Guide: installGuide,
+	}})
 }
 
 // Webhook serves GitHub's webhooks in setup mode. It answers 503, so that
@@ -238,8 +250,8 @@ func (w *Wizard) Callback(rw http.ResponseWriter, _ *http.Request) {
 }
 
 // Installed serves the address GitHub sends the owner to after installing
-// the app. In setup mode it is the setup page, which lists the
-// installations. It reads no parameter, since anyone can forge them.
+// the app. In setup mode it leads to the setup home, whose GitHub card lists
+// the installations. It reads no parameter, since anyone can forge them.
 func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, Path, http.StatusSeeOther)
 }

@@ -30,12 +30,16 @@ const (
 	tokenRenewal = 5 * time.Minute
 )
 
-// Account is a GitHub user, bot or organization.
+// Account is a GitHub user, bot or organization, or the enterprise that
+// owns an app.
 type Account struct {
 	ID    int64  `json:"id"`
 	Login string `json:"login"`
 	// Type is "User", "Bot" or "Organization".
 	Type string `json:"type"`
+	// Slug names an enterprise. GitHub gives an app that an enterprise owns
+	// an owner with a slug, and no login or type.
+	Slug string `json:"slug"`
 }
 
 // Registration is the app as GitHub has it registered.

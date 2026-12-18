@@ -1,12 +1,14 @@
 package setup
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
 const testWeb = "https://github.example"
@@ -75,6 +78,7 @@ type fakeGitHub struct {
 	// accountType is the owner's type, and accountStatus an error status to
 	// answer with instead.
 	accountType   string
+	accountLogin  string
 	accountStatus int
 	accountCalls  int
 	// apps are the apps each code creates, once.
@@ -104,7 +108,11 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			_, _ = io.WriteString(w, `{"message":"no"}`)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"id":9,"login":%q,"type":%q}`, r.PathValue("login"), f.accountType)
+		login := r.PathValue("login")
+		if f.accountLogin != "" {
+			login = f.accountLogin
+		}
+		_, _ = fmt.Fprintf(w, `{"id":9,"login":%q,"type":%q}`, login, f.accountType)
 	})
 	mux.HandleFunc("POST /app-manifests/{code}/conversions", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -237,10 +245,11 @@ func saved(w *Wizard, c *http.Cookie, origin string) *httptest.ResponseRecorder 
 	return rec
 }
 
-// stateOf draws the page and returns the state its Create form carries.
+// stateOf draws the GitHub half's first screen and returns the state its
+// Create form carries.
 func stateOf(t *testing.T, w *Wizard, c *http.Cookie) string {
 	t.Helper()
-	u, _ := createForm(t, get(w, c).Body.String())
+	u, _ := createForm(t, githubGet(w, c).Body.String())
 	return u.Query().Get("state")
 }
 
@@ -262,19 +271,44 @@ func holdsAny(s string, secrets []string) string {
 }
 
 // The whole flow, from the button to the install confirmation, with the
-// block shown until it is saved and never after.
+// block shown until it is saved and never after, and the setup home's card
+// following each step.
 func TestGitHubFlow(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, clk, logs := flowWizard(t, f)
 	secrets := firstApp.secrets(f.pem)
 	c := signIn(t, w)
+	card := func() string { t.Helper(); return gitHubSection(t, get(w, c).Body.String()) }
+	pill := `<a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`
+
+	// The home leads to the GitHub half's first screen.
+	if body := card(); !strings.Contains(body, cardButton("/setup/github", "Set up the GitHub App")) {
+		t.Errorf("card:\n%s", body)
+	}
 
 	// The button: GitHub's form for the organization, with a state, and the
 	// manifest for this deployment.
-	rec := get(w, c)
-	body := gitHubSection(t, rec.Body.String())
-	if !strings.Contains(body, "Create the GitHub App") || !strings.Contains(body, "Register by hand") {
-		t.Fatalf("section:\n%s", body)
+	rec := githubGet(w, c)
+	checkHeaders(t, rec)
+	body := rec.Body.String()
+	for _, want := range []string{
+		"<title>Create the GitHub App - PullCue</title>",
+		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 1 of 4</p>`,
+		"<p>PullCue reads pull requests through a GitHub App that belongs to <strong>acme</strong>. This button creates it. You type nothing into GitHub.</p>",
+		"<p><strong>What happens when you click</strong></p>",
+		"It suggests <strong>PullCue acme</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>",
+		"<li>GitHub creates the app and sends you back here, to save its secrets.</li>",
+		`<p class="note">You need to be an owner of acme on GitHub.</p>`,
+		`<button type="submit">Create the GitHub App</button>`,
+		`<a href="#by-hand">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.`,
+		`<h2 id="by-hand">Register by hand</h2>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "An app already exists") || strings.Contains(body, "Install the app") {
+		t.Errorf("the screen speaks of an app before one exists:\n%s", body)
 	}
 	form, manifest := createForm(t, body)
 	state := form.Query().Get("state")
@@ -308,30 +342,38 @@ func TestGitHubFlow(t *testing.T) {
 	}
 
 	// Back from GitHub, without the sign-in cookie: the code is exchanged,
-	// and the page still needs the cookie to show the block.
+	// and the screen still needs the cookie to show the block.
 	rec = created(w, "code-1", state, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github" {
 		t.Fatalf("created: %d to %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
 	if v := holdsAny(allOf(rec), secrets); v != "" {
 		t.Errorf("the redirect holds %q", v)
 	}
-	if rec = get(w, nil); !isSignInForm(rec) || holdsAny(allOf(rec), secrets) != "" {
-		t.Errorf("the block without the cookie:\n%s", rec.Body)
+	for _, rec := range []*httptest.ResponseRecorder{get(w, nil), githubGet(w, nil)} {
+		if !isSignInForm(rec) || holdsAny(allOf(rec), secrets) != "" {
+			t.Errorf("the block without the cookie:\n%s", rec.Body)
+		}
 	}
 
-	// The block, its Download link, and the install link.
-	rec = get(w, c)
+	// The block, its Download link, and the install link, under the notice
+	// that the app exists.
+	rec = githubGet(w, c)
 	checkHeaders(t, rec)
-	body = gitHubSection(t, rec.Body.String())
+	body = rec.Body.String()
 	app := githubapp.CreatedApp{ID: 101, ClientID: firstApp.clientID, ClientSecret: firstApp.clientSecret, WebhookSecret: firstApp.webhookSecret, PEM: f.pem}
 	block := githubBlock(app)
 	if !strings.Contains(body, html.EscapeString(block)) || !strings.Contains(body, "I have saved it") || !strings.Contains(body, "for an hour at most") {
 		t.Errorf("no block:\n%s", body)
 	}
-	if pill := `<a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`; !strings.Contains(body, pill) {
+	if !strings.Contains(body, pill) {
 		t.Errorf("the app's name is not the pill %s:\n%s", pill, body)
 	}
+	if !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") ||
+		!strings.Contains(body, `<a href="`+testWeb+`/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the app's settings on GitHub</a>`) {
+		t.Errorf("no notice that the app exists:\n%s", body)
+	}
+	createForm(t, body)
 	dl := downloadRE.FindStringSubmatch(body)
 	if dl == nil {
 		t.Fatalf("no Download link:\n%s", body)
@@ -346,46 +388,88 @@ func TestGitHubFlow(t *testing.T) {
 		t.Errorf("no install link:\n%s", body)
 	}
 
+	// The home holds no secret, and shows the app in progress.
+	rec = get(w, c)
+	if v := holdsAny(allOf(rec), secrets); v != "" {
+		t.Errorf("the home holds %q", v)
+	}
+	body = gitHubSection(t, rec.Body.String())
+	for _, want := range []string{`<div class="mark progress" aria-hidden="true"></div>`, `<p class="state progress">In progress</p>`, "<p>" + pill + "</p>",
+		"<p><strong>What is left:</strong> save its block of secrets, then install it.</p>", cardButton("/setup/github", "Continue")} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the card lacks %q:\n%s", want, body)
+		}
+	}
+
 	// Installed: GitHub sends the owner to /github/installed, which leads to
-	// the page, which lists the installation. The block is still shown.
+	// the home, whose card lists the installation. The block is still shown
+	// on the GitHub screen.
 	f.set(func() { f.installations["acme"] = 12 })
 	rec = httptest.NewRecorder()
 	w.Installed(rec, httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=999&setup_action=install", nil))
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
 		t.Errorf("installed: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	body = gitHubSection(t, get(w, c).Body.String())
-	if !strings.Contains(body, "Installed on acme, 12 repositories") || !strings.Contains(body, html.EscapeString(block)) {
+	body = card()
+	if !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
+		!strings.Contains(body, "<p><strong>What is left:</strong> save its block of secrets.</p>") || !strings.Contains(body, "Continue") {
+		t.Errorf("after installing:\n%s", body)
+	}
+	body = githubGet(w, c).Body.String()
+	if !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) || !strings.Contains(body, html.EscapeString(block)) {
 		t.Errorf("after installing:\n%s", body)
 	}
 
 	// Saved: the block is gone for good, and the install check goes on.
-	if rec = saved(w, c, testOrigin); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
-		t.Fatalf("saved: %d", rec.Code)
+	if rec = saved(w, c, testOrigin); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github" {
+		t.Fatalf("saved: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	rec = get(w, c)
+	rec = githubGet(w, c)
 	if v := holdsAny(allOf(rec), secrets); v != "" {
-		t.Errorf("after saving, the page holds %q", v)
+		t.Errorf("after saving, the screen holds %q", v)
 	}
-	body = gitHubSection(t, rec.Body.String())
+	body = rec.Body.String()
 	if strings.Contains(body, "I have saved it") || strings.Contains(body, "Download") ||
-		!strings.Contains(body, "Installed on acme, 12 repositories") || !strings.Contains(body, "Install the app") {
+		!strings.Contains(body, installedOn("acme", " with 12 repositories available.")) || !strings.Contains(body, "Install the app") {
 		t.Errorf("after saving:\n%s", body)
 	}
 
-	// An hour after creation, the install check stops and only the button
-	// is left.
+	// The home shows the half finished here: what is left is to store the
+	// block and restart.
+	finished := []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Created and installed</p>`, "<p>" + pill + "</p>",
+		installedOn("acme", " with 12 repositories available."),
+		`<p><strong>What is left:</strong> store its block of secrets, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		startAgainLink("/setup/github")}
+	body = card()
+	for _, want := range finished {
+		if !strings.Contains(body, want) {
+			t.Errorf("the finished card lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Continue") {
+		t.Errorf("the finished card leads on:\n%s", body)
+	}
+
+	// An hour after creation, the install check stops, and the app's names
+	// and what the check found stay until a restart.
 	calls := f.count(&f.appCalls)
 	clk.t = clk.t.Add(heldFor)
-	body = gitHubSection(t, get(w, c).Body.String())
-	if strings.Contains(body, "Install the app") || strings.Contains(body, "Installed on") || !strings.Contains(body, "Create the GitHub App") {
+	body = card()
+	for _, want := range finished {
+		if !strings.Contains(body, want) {
+			t.Errorf("an hour on, the finished card lacks %q:\n%s", want, body)
+		}
+	}
+	body = githubGet(w, c).Body.String()
+	if !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") || !strings.Contains(body, "Create the GitHub App") ||
+		!strings.Contains(body, installedOn("acme", " with 12 repositories available.")) {
 		t.Errorf("an hour on:\n%s", body)
 	}
 	if f.count(&f.appCalls) != calls {
 		t.Errorf("the install check ran an hour after creation")
 	}
-	if w.created != nil {
-		t.Errorf("the app is still held")
+	if w.created == nil || w.created.client != nil || !w.created.expired || w.created.app.Slug != "pullcue-acme" {
+		t.Errorf("an hour on, the app held is %+v", w.created)
 	}
 
 	// The owner's account was read once, and no value nor the code reached
@@ -401,7 +485,8 @@ func TestGitHubFlow(t *testing.T) {
 	}
 }
 
-// Without "I have saved it", the block is shown for an hour and then gone.
+// Without "I have saved it", the block is shown for an hour and then gone,
+// and the half is still in progress.
 func TestGitHubBlockExpires(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, clk, _ := flowWizard(t, f)
@@ -410,13 +495,58 @@ func TestGitHubBlockExpires(t *testing.T) {
 		t.Fatalf("created: %d", rec.Code)
 	}
 	clk.t = clk.t.Add(heldFor - time.Second)
-	if body := get(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) {
+	if body := githubGet(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) {
 		t.Errorf("the block is gone before the hour:\n%s", body)
 	}
 	clk.t = clk.t.Add(time.Second)
-	rec := get(w, c)
-	if v := holdsAny(allOf(rec), firstApp.secrets(f.pem)); v != "" || strings.Contains(rec.Body.String(), "Install the app") {
-		t.Errorf("an hour on, the page holds %q:\n%s", v, rec.Body)
+	for name, rec := range map[string]*httptest.ResponseRecorder{"the GitHub screen": githubGet(w, c), "the home": get(w, c)} {
+		if v := holdsAny(allOf(rec), firstApp.secrets(f.pem)); v != "" || strings.Contains(rec.Body.String(), "I have saved it") {
+			t.Errorf("an hour on, %s holds %q:\n%s", name, v, rec.Body)
+		}
+	}
+	body := gitHubSection(t, get(w, c).Body.String())
+	for _, want := range []string{`<p class="state progress">In progress</p>`,
+		"<p><strong>What is left:</strong> the hour to save its block of secrets has passed.</p>", cardButton("/setup/github", "Continue")} {
+		if !strings.Contains(body, want) {
+			t.Errorf("an hour on, the card lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "save its block of secrets.") || strings.Contains(body, "then install it") {
+		t.Errorf("an hour on, the card asks to save the block:\n%s", body)
+	}
+	if w.created.app.ClientSecret != "" || w.created.app.PEM != "" || w.created.app.WebhookSecret != "" || w.created.app.ClientID != "" {
+		t.Errorf("an hour on, the credentials are held")
+	}
+}
+
+// An app saved within the hour and installed after it, when PullCue no
+// longer holds its key to check: the card says it was created, and what is
+// left, installing included.
+func TestGitHubInstalledAfterTheHour(t *testing.T) {
+	f := newFakeGitHub(t)
+	w, clk, _ := flowWizard(t, f)
+	c := signIn(t, w)
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	if rec := saved(w, c, testOrigin); rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d", rec.Code)
+	}
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "<p><strong>What is left:</strong> install it.</p>") {
+		t.Errorf("saved, not installed:\n%s", body)
+	}
+	clk.t = clk.t.Add(heldFor)
+	f.set(func() { f.installations["acme"] = 12 })
+	body := gitHubSection(t, get(w, c).Body.String())
+	for _, want := range []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Created</p>`,
+		`<p><strong>What is left:</strong> install it on GitHub if you have not, store its block of secrets, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		startAgainLink("/setup/github")} {
+		if !strings.Contains(body, want) {
+			t.Errorf("an hour on, the card lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Installed on") || strings.Contains(body, "Continue") || strings.Contains(body, "Created and installed") {
+		t.Errorf("an hour on, the card:\n%s", body)
 	}
 }
 
@@ -438,7 +568,7 @@ func TestSecondCreation(t *testing.T) {
 	if rec := created(w, "code-2", second, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("second: %d", rec.Code)
 	}
-	body := gitHubSection(t, get(w, c).Body.String())
+	body := githubGet(w, c).Body.String()
 	if !strings.Contains(body, secondApp.clientSecret) || !strings.Contains(body, "/apps/pullcue-acme-2/installations/new") ||
 		strings.Contains(body, "/apps/pullcue-acme/installations/new") || !strings.Contains(body, "I have saved it") {
 		t.Errorf("after the second creation:\n%s", body)
@@ -455,7 +585,8 @@ func TestCreatedState(t *testing.T) {
 	for _, state := range []string{"", "made-up"} {
 		rec := created(w, "code-1", state, c)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cannot be used") ||
-			!strings.Contains(rec.Body.String(), "Create the GitHub App again") {
+			!strings.Contains(rec.Body.String(), "<p>Then click Create the GitHub App again.</p>") ||
+			!strings.Contains(rec.Body.String(), `<a href="/setup/github">Back to the setup page</a>`) {
 			t.Errorf("state %q: %d\n%s", state, rec.Code, rec.Body)
 		}
 		checkHeaders(t, rec)
@@ -508,7 +639,10 @@ func TestCreatedFails(t *testing.T) {
 	if v := holdsAny(allOf(rec), noSecret.secrets(f.pem)); v != "" {
 		t.Errorf("the page holds %q", v)
 	}
-	if body := gitHubSection(t, get(w, c).Body.String()); strings.Contains(body, "Install the app") {
+	if body := githubGet(w, c).Body.String(); strings.Contains(body, "Install the app") || strings.Contains(body, "An app already exists") {
+		t.Errorf("an app is held:\n%s", body)
+	}
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "Not set up") {
 		t.Errorf("an app is held:\n%s", body)
 	}
 	if v := holdsAny(logs.String(), append(noSecret.secrets(f.pem), "made-up-code", "code-2")); v != "" {
@@ -536,7 +670,7 @@ func TestSavedRefused(t *testing.T) {
 	if rec := saved(w, nil, testOrigin); rec.Code != http.StatusUnauthorized || !isSignInForm(rec) {
 		t.Errorf("not signed in: %d", rec.Code)
 	}
-	if body := get(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) {
+	if body := githubGet(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) {
 		t.Errorf("a refused press hid the block:\n%s", body)
 	}
 }
@@ -547,10 +681,15 @@ func TestCreateButtonOwner(t *testing.T) {
 	t.Run("no owner", func(t *testing.T) {
 		f := newFakeGitHub(t)
 		w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
-		rec := get(w, signIn(t, w))
-		body := gitHubSection(t, rec.Body.String())
-		if !strings.Contains(body, "Set PULLCUE_GITHUB_OWNER") || createFormRE.MatchString(body) || !strings.Contains(body, "Register by hand") {
-			t.Errorf("section:\n%s", body)
+		rec := githubGet(w, signIn(t, w))
+		body := rec.Body.String()
+		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, "Register by hand") {
+			t.Errorf("screen:\n%s", body)
+		}
+		for _, notWant := range []string{"belongs to", "What happens when you click", "You need to"} {
+			if strings.Contains(body, notWant) {
+				t.Errorf("with no owner, the screen has %q:\n%s", notWant, body)
+			}
 		}
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
 			t.Errorf("CSP %q", csp)
@@ -563,9 +702,10 @@ func TestCreateButtonOwner(t *testing.T) {
 		f := newFakeGitHub(t)
 		f.set(func() { f.accountStatus = http.StatusNotFound })
 		w, _, _ := flowWizard(t, f)
-		body := gitHubSection(t, get(w, signIn(t, w)).Body.String())
-		if !strings.Contains(body, "GitHub has no account named acme") || createFormRE.MatchString(body) {
-			t.Errorf("section:\n%s", body)
+		body := githubGet(w, signIn(t, w)).Body.String()
+		if !strings.Contains(body, `<p class="wrong">GitHub has no account named acme`) || createFormRE.MatchString(body) ||
+			strings.Contains(body, "You need to") || !strings.Contains(body, "belongs to <strong>acme</strong>") {
+			t.Errorf("screen:\n%s", body)
 		}
 	})
 	t.Run("GitHub unreachable, then reached", func(t *testing.T) {
@@ -573,17 +713,17 @@ func TestCreateButtonOwner(t *testing.T) {
 		f.set(func() { f.accountStatus = http.StatusBadGateway })
 		w, _, _ := flowWizard(t, f)
 		c := signIn(t, w)
-		rec := get(w, c)
-		body := gitHubSection(t, rec.Body.String())
+		rec := githubGet(w, c)
+		body := rec.Body.String()
 		if !strings.Contains(body, "GitHub could not be asked whether acme is an organization") || createFormRE.MatchString(body) {
-			t.Errorf("section:\n%s", body)
+			t.Errorf("screen:\n%s", body)
 		}
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
 			t.Errorf("CSP %q", csp)
 		}
 		f.set(func() { f.accountStatus = 0 })
-		createForm(t, get(w, c).Body.String())
-		createForm(t, get(w, c).Body.String())
+		createForm(t, githubGet(w, c).Body.String())
+		createForm(t, githubGet(w, c).Body.String())
 		if n := f.count(&f.accountCalls); n != 2 {
 			t.Errorf("the account was read %d times", n)
 		}
@@ -592,7 +732,7 @@ func TestCreateButtonOwner(t *testing.T) {
 		f := newFakeGitHub(t)
 		f.set(func() { f.accountType = "User" })
 		w, _, _ := flowWizard(t, f)
-		rec := get(w, signIn(t, w))
+		rec := githubGet(w, signIn(t, w))
 		u, _ := createForm(t, rec.Body.String())
 		if u.Scheme+"://"+u.Host+u.Path != testWeb+"/settings/apps/new" || u.Query().Get("state") == "" {
 			t.Errorf("form %s", u)
@@ -600,24 +740,235 @@ func TestCreateButtonOwner(t *testing.T) {
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' "+testWeb+"/settings/apps/new;") {
 			t.Errorf("CSP %q", csp)
 		}
+		if body := rec.Body.String(); !strings.Contains(body, `<p class="note">You need to be signed in to GitHub as acme.</p>`) || strings.Contains(body, "an owner of") {
+			t.Errorf("screen:\n%s", body)
+		}
 	})
 }
 
-// A working GitHub half shows no form.
-func TestGitHubWorkingNoForms(t *testing.T) {
+// GitHub's logins ignore case. Once GitHub has named the owner, the screen
+// writes it as GitHub does, and suggests the name the manifest asks for.
+func TestCreateScreenOwnerAsGitHubWritesIt(t *testing.T) {
 	f := newFakeGitHub(t)
-	w, _, _ := newWizard(t, Deps{Owner: "acme", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec(),
-		GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2))})
-	rec := get(w, signIn(t, w))
-	body := gitHubSection(t, rec.Body.String())
-	if strings.Contains(body, "<form") || strings.Contains(body, "Create the GitHub App") {
-		t.Errorf("section:\n%s", body)
+	f.set(func() { f.accountLogin = "acme" })
+	w, _, _ := newWizard(t, Deps{Owner: "ACME", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
+	body := githubGet(w, signIn(t, w)).Body.String()
+	_, manifest := createForm(t, body)
+	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", "You need to be an owner of acme on GitHub.",
+		`<input id="name" name="name" value="acme" required>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, body)
+		}
 	}
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
-		t.Errorf("CSP %q", csp)
+	if strings.Contains(body, "ACME") || !strings.Contains(manifest, `"name":"PullCue acme"`) {
+		t.Errorf("the screen or the manifest keeps the configured case:\n%s", body)
+	}
+}
+
+// A stored app whose check could not reach GitHub is checked again when the
+// GitHub screen is drawn, so that the notice names it and links to it. A
+// Slack half that could not be reached is left for the home.
+func TestCreateScreenRechecks(t *testing.T) {
+	f := newFakeGitHub(t)
+	calls := 0
+	slackUnreachable := slackAccepted()
+	slackUnreachable.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("connection refused")}
+	w, _, _ := newWizard(t, Deps{Owner: "acme", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec(),
+		GitHub: allGitHub, GitHubCheck: &githubapp.AppCheck{Err: githubError(502)},
+		RecheckGitHub: func(context.Context) githubapp.AppCheck { calls++; return *accepted(inst("acme", 1)) },
+		Slack:         allSlack, SlackCheck: slackUnreachable,
+		RecheckSlack: func(context.Context) slackapp.Check {
+			t.Error("the GitHub screen asked Slack")
+			return *slackUnreachable
+		}})
+	body := githubGet(w, signIn(t, w)).Body.String()
+	if calls != 1 || !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") ||
+		!strings.Contains(body, `href="`+testWeb+`/organizations/acme/settings/apps/pullcue-acme"`) {
+		t.Errorf("%d checks:\n%s", calls, body)
+	}
+	githubGet(w, signIn(t, w))
+	if calls != 1 {
+		t.Errorf("a conclusive check was made again: %d", calls)
+	}
+}
+
+// The setup home holds no form of its own, in any state of either half, and
+// asks GitHub nothing about the owner. Its cards lead to the halves'
+// screens.
+func TestHomeHasNoForm(t *testing.T) {
+	f := newFakeGitHub(t)
+	refused := slackAccepted()
+	refused.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true, Reason: "Slack does not recognise this bot token."}
+	for _, d := range []Deps{
+		{},
+		{GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2)), Slack: allSlack, SlackCheck: slackAccepted()},
+		{GitHub: allGitHub, GitHubCheck: &githubapp.AppCheck{Err: githubError(401)}, Slack: allSlack, SlackCheck: refused},
+	} {
+		d.Owner, d.GitHubWeb, d.GitHubAPI, d.GitHubSpec = "acme", testWeb, f.srv.URL, githubapp.CurrentSpec()
+		w, _, _ := newWizard(t, d)
+		rec := get(w, signIn(t, w))
+		body := rec.Body.String()
+		if strings.Contains(body, "<form") || strings.Contains(body, "<input") {
+			t.Errorf("the home has a form:\n%s", body)
+		}
+		if !strings.Contains(body, `href="/setup/github"`) || !strings.Contains(body, `href="/setup/slack"`) {
+			t.Errorf("the home does not lead to both halves:\n%s", body)
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
+			t.Errorf("CSP %q", csp)
+		}
 	}
 	if f.count(&f.accountCalls) != 0 {
 		t.Error("GitHub was asked about the owner")
+	}
+}
+
+// The setup home's introduction and foot.
+func TestHomeWording(t *testing.T) {
+	w, _, _ := newWizard(t, Deps{})
+	body := get(w, signIn(t, w)).Body.String()
+	for _, want := range []string{
+		"<title>Set up PullCue - PullCue</title>",
+		"<p>PullCue needs two apps: a GitHub App and a Slack App. Set up each one below, in either order. Each ends with a block of secrets for you to store. When both are stored, restart PullCue and it starts work.</p>",
+		`<p class="note">Once both are working, PullCue leaves setup mode and this page stops answering. <a href="https://pullcue.dev/docs/installation/" target="_blank" rel="noopener">Install guide</a></p>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the home lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `class="trail"`) {
+		t.Errorf("the home has a trail:\n%s", body)
+	}
+}
+
+// The card of an app created in this run, in each state the run can be in,
+// with and without stored variables that are wrong.
+func TestGitHubRunCard(t *testing.T) {
+	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme", HTMLURL: testWeb + "/apps/pullcue-acme"}
+	found := []githubapp.InstallationCheck{inst("acme", 3)}
+	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the app's credentials."}}}
+	stored := "store its block of secrets, then restart PullCue."
+	tests := []struct {
+		name        string
+		run         createdApp
+		stored      halfView
+		look, label string
+		left        string
+		button      bool
+	}{
+		{"created", createdApp{app: app}, halfView{}, "progress", "In progress", "save its block of secrets, then install it.", true},
+		{"installed, not saved", createdApp{app: app, found: found, installed: true}, halfView{}, "progress", "In progress", "save its block of secrets.", true},
+		{"saved, not installed", createdApp{app: app, saved: true}, halfView{}, "progress", "In progress", "install it.", true},
+		{"saved, installed once and no longer", createdApp{app: app, saved: true, installed: true}, halfView{}, "done", "Created and installed", stored, false},
+		{"saved and installed", createdApp{app: app, saved: true, found: found, installed: true}, halfView{}, "done", "Created and installed", stored, false},
+		{"saved and installed, the hour passed", createdApp{app: app, saved: true, expired: true, found: found, installed: true}, halfView{}, "done", "Created and installed", stored, false},
+		{"saved and installed, the stored variables wrong", createdApp{app: app, saved: true, found: found, installed: true}, wrong, "done", "Created and installed", stored, false},
+		{"saved, the hour passed, never seen installed", createdApp{app: app, saved: true, expired: true}, halfView{}, "done", "Created",
+			"install it on GitHub if you have not, store its block of secrets, then restart PullCue.", false},
+		{"not saved, the hour passed", createdApp{app: app, expired: true}, halfView{}, "progress", "In progress", "the hour to save its block of secrets has passed.", true},
+		{"installed, not saved, the hour passed", createdApp{app: app, expired: true, found: found, installed: true}, halfView{}, "progress", "In progress",
+			"the hour to save its block of secrets has passed.", true},
+		{"created, the stored variables wrong", createdApp{app: app}, wrong, "progress", "In progress", "save its block of secrets, then install it.", true},
+		{"the stored variables working", createdApp{app: app}, halfView{HalfState: HalfState{State: Working}}, "progress", "In progress", "save its block of secrets, then install it.", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := githubCard(testWeb, tt.stored, accepted(), &tt.run)
+			if k.Look != tt.look || k.Label != tt.label || k.Left != tt.left || (k.Button != nil) != tt.button ||
+				(k.LeftLink != nil) == tt.button || (k.StartAgain != "") == tt.button {
+				t.Errorf("card %+v", k)
+			}
+			if tt.button && *k.Button != (link{URL: "/setup/github", Text: "Continue"}) {
+				t.Errorf("button %+v", k.Button)
+			}
+			if !slices.Equal(k.Stored, tt.stored.Reasons) || k.Reasons != nil {
+				t.Errorf("stored %q, reasons %q", k.Stored, k.Reasons)
+			}
+			body := draw(t, screen{file: "home", data: home{Cards: []card{k}}})
+			if !strings.Contains(body, `<a class="pill" href="`+testWeb+`/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`) {
+				t.Errorf("no pill:\n%s", body)
+			}
+			left := "<p><strong>What is left:</strong> " + tt.left
+			if !tt.button {
+				left += ` <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a>`
+			}
+			if !strings.Contains(body, left+"</p>") {
+				t.Errorf("what is left is not %q:\n%s", left, body)
+			}
+			if len(tt.run.found) == 0 && strings.Contains(body, "Installed on") {
+				t.Errorf("an installation that was never seen:\n%s", body)
+			}
+			if len(tt.run.found) > 0 && !strings.Contains(body, installedOn("acme", " with 3 repositories available.")) {
+				t.Errorf("no installation:\n%s", body)
+			}
+			if hasStored := strings.Contains(body, "<p>What is stored now is wrong:</p>\n<p class=\"wrong\">GitHub refused the app&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
+				t.Errorf("what is stored shown %v:\n%s", hasStored, body)
+			}
+		})
+	}
+}
+
+// When an app already exists, the GitHub screen says to delete it first,
+// and links to its settings when it knows where they are.
+func TestStartAgainNotice(t *testing.T) {
+	byHand := "By hand: the organization's Settings, Developer settings, GitHub Apps, then the app."
+	owned := func(owner githubapp.Account) *githubapp.AppCheck {
+		c := accepted()
+		c.Registration.Owner = owner
+		return c
+	}
+	tests := []struct {
+		name     string
+		half     Half
+		check    *githubapp.AppCheck
+		heading  string
+		settings string
+	}{
+		{"not set up", noGitHub, nil, "", ""},
+		{"an organization's app", allGitHub, accepted(inst("acme", 1)), "An app already exists: PullCue acme", "/organizations/acme/settings/apps/pullcue-acme"},
+		{"a personal account's app", allGitHub, owned(githubapp.Account{Login: "someone", Type: "User"}), "An app already exists: PullCue acme", "/settings/apps/pullcue-acme"},
+		{"an enterprise's app", allGitHub, owned(githubapp.Account{Slug: "acme-ent"}), "An app already exists: PullCue acme", "/enterprises/acme-ent/settings/apps/pullcue-acme"},
+		{"an owner of no known kind", allGitHub, owned(githubapp.Account{Login: "acme", Type: "Bot"}), "An app already exists: PullCue acme", ""},
+		{"credentials refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, "An app already exists", ""},
+		{"GitHub unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, "An app already exists", ""},
+		{"a variable missing", Half{Names: githubNames, Missing: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET"}}, nil, "An app already exists", ""},
+		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeGitHub(t)
+			w, _, _ := newWizard(t, Deps{Owner: "acme", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec(),
+				GitHub: tt.half, GitHubCheck: tt.check})
+			body := githubGet(w, signIn(t, w)).Body.String()
+			createForm(t, body)
+			if tt.heading == "" {
+				if strings.Contains(body, "already exists") {
+					t.Errorf("a notice:\n%s", body)
+				}
+				return
+			}
+			for _, want := range []string{
+				`<div class="notice warning">` + "\n<h2>" + tt.heading + "</h2>",
+				"<p>Delete it first, or you will have two.</p>",
+				"<li>Come back and click <strong>Create the GitHub App</strong>.</li>",
+				"<li>Replace the block you stored with the new one, then restart PullCue.</li>",
+				", choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.",
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the notice lacks %q:\n%s", want, body)
+				}
+			}
+			if strings.Index(body, "already exists") > strings.Index(body, "Create the GitHub App</button>") {
+				t.Errorf("the notice is not above the button:\n%s", body)
+			}
+			link := `<a href="` + testWeb + tt.settings + `" target="_blank" rel="noopener">Open the app's settings on GitHub</a>`
+			if tt.settings != "" && (!strings.Contains(body, link) || strings.Contains(body, byHand)) {
+				t.Errorf("no link to %s:\n%s", tt.settings, body)
+			}
+			if tt.settings == "" && (strings.Contains(body, "Open the app's settings on GitHub</a>") || !strings.Contains(body, byHand)) {
+				t.Errorf("not the way by hand:\n%s", body)
+			}
+		})
 	}
 }
 
@@ -667,8 +1018,12 @@ func TestManual(t *testing.T) {
 			}
 		}
 	}
-	if rec := manual("kind=organization&name=", c); rec.Code != http.StatusBadRequest || linkRE.MatchString(rec.Body.String()) {
-		t.Errorf("no name: %d", rec.Code)
+	if rec := manual("kind=organization&name=acme", c); !strings.Contains(rec.Body.String(), `<a href="/setup/github">Back to the setup page</a>`) {
+		t.Errorf("the link does not lead back to the GitHub screen:\n%s", rec.Body)
+	}
+	if rec := manual("kind=organization&name=", c); rec.Code != http.StatusBadRequest || linkRE.MatchString(rec.Body.String()) ||
+		!strings.Contains(rec.Body.String(), `<a href="/setup/github">Back to the setup page</a>`) {
+		t.Errorf("no name: %d\n%s", rec.Code, rec.Body)
 	}
 	if rec := manual("kind=user&name=acme", c); rec.Code != http.StatusBadRequest {
 		t.Errorf("a user: %d", rec.Code)

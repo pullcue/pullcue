@@ -39,3 +39,20 @@ a.pill:hover { background: #ddf4ff; }
 .working { color: #1a7f37; }
 .wrong { color: #d1242f; }
 .note { color: #59636e; font-size: 0.9rem; }
+.small { font-size: 0.9rem; }
+hr { border: 0; border-top: 1px solid #d1d9e0; margin: 1.5rem 0; }
+.notice h2 { font-size: 1rem; margin-bottom: 0.25rem; }
+.notice.warning h2 { color: #9a6700; }
+
+.card.half { display: flex; gap: 1rem; align-items: flex-start; }
+.card.half > div:last-child { flex: 1; min-width: 0; }
+.card.half h2 { margin: 0; }
+.card.half .state { margin-top: 0; }
+.mark { flex: none; box-sizing: border-box; width: 2.75rem; height: 2.75rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 1.5rem; font-weight: 700; line-height: 1; }
+.mark.empty { border: 2px dashed #d1d9e0; }
+.mark.progress::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: #bf8700; }
+.mark.done { background: #1f883d; color: #fff; }
+.mark.wrong { background: #d1242f; color: #fff; }
+.state.empty { color: #59636e; }
+.state.progress { color: #9a6700; }
+.state.done { color: #1a7f37; }
