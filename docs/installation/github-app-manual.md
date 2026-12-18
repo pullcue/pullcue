@@ -19,11 +19,11 @@ openssl rand -hex 32
 
 Keep the output for steps 2 and 5.
 
-## 2. Open the registration form
+## 2. Register the app on GitHub
 
-On PullCue's setup page, click **Set up the GitHub App**, then **Register by hand**. PullCue builds a link to GitHub's registration form with every field filled in except the webhook secret. For an enterprise-owned app, choose **Enterprise** and enter the enterprise's name first.
+On PullCue's setup page, click **Set up the GitHub App**, then **Register the app by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the app?", it starts with the organization named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise-owned app, choose **Organization** or **Enterprise**, enter its name and click **Update**.
 
-Open the link, paste the webhook secret from step 1 into the form, check the values against the table below, and create the app.
+Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
 
 If you would sooner not use the setup page, open the form yourself and fill it in from the table:
 
@@ -33,11 +33,12 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Field | Value |
 |---|---|
 | GitHub App name | PullCue followed by your name, such as `PullCue example-org`. It must be unique across GitHub |
+| Description | `Tells you in Slack when a pull request needs your attention.` |
 | Homepage URL | `https://pullcue.dev/` |
 | Callback URL | Your address followed by `/github/callback`, such as `https://pullcue.example.com/github/callback` |
 | Request user authorization (OAuth) during installation | Not selected |
 | Enable Device Flow | Not selected |
-| Setup URL | Empty |
+| Setup URL | Your address followed by `/github/installed` |
 | Webhook, Active | Selected |
 | Webhook URL | Your address followed by `/github/webhook` |
 | Webhook secret | The value from step 1 |
@@ -50,21 +51,26 @@ Leave every other field as GitHub sets it.
 
 ## 3. Collect the credentials
 
-On the new app's settings page:
+GitHub now shows the new app's settings page. On it:
 
-1. Note the **App ID** and the **Client ID**.
-2. Generate a client secret and copy it. GitHub shows it once.
-3. Generate a private key. GitHub downloads it as a `.pem` file.
+1. Note the **App ID** and the **Client ID**, near the top.
+2. Click **Generate a new client secret** and copy it. GitHub shows it once.
+3. Under "Private keys", click **Generate a private key**. GitHub downloads a `.pem` file.
+4. Optional: under "Display information", upload the app's icon. The setup page offers it as **Download icon.png**.
 
 ## 4. Install the app
 
-From the app's settings page, choose **Install App** and install it on each organization that will use PullCue, choosing all repositories or a selection.
+In the left sidebar click **Install App**, and install it on each organization that will use PullCue, choosing all repositories or a selection.
 
 An owner of each organization has to do this. Being an enterprise owner is not enough to install on an organization.
 
-## 5. Write the block
+GitHub then sends you to a PullCue page. Come back to the tab with the setup page.
 
-Put the five values into a file named `pullcue-github-secrets.env`:
+## 5. Make the block
+
+The easy way is the setup page's **Generate env file** tab. Type the App ID, the Client ID, the client secret and the webhook secret, choose the `.pem` file as the private key, and click **Download**. It saves the block as `pullcue-github-secrets.env`. The file is made in your browser, and nothing you type is sent to PullCue. Each box shows a tick when its value looks right and a warning when it does not, but a warning does not stop the download.
+
+To write it yourself instead, choose **I'll write it myself**, or do without the setup page. Put the five values into a file named `pullcue-github-secrets.env`:
 
 ```
 PULLCUE_GITHUB_APP_ID=<the App ID>
@@ -74,11 +80,11 @@ PULLCUE_GITHUB_PRIVATE_KEY=<the private key, base64-encoded on one line>
 PULLCUE_GITHUB_WEBHOOK_SECRET=<the webhook secret from step 1>
 ```
 
-The private key has many lines and an env file holds one line per value, so encode it:
+The private key has many lines and an env file holds one line per value, so encode it, with `key.pem` standing for the file GitHub downloaded:
 
 ```sh
-base64 -w0 < pullcue.private-key.pem      # Linux
-base64 -i pullcue.private-key.pem         # macOS
+base64 -w0 < key.pem      # Linux
+base64 -i key.pem         # macOS
 ```
 
 On a server where PullCue reads its secrets from files, you can keep the `.pem` file as it is. Leave `PULLCUE_GITHUB_PRIVATE_KEY` out and set `PULLCUE_GITHUB_PRIVATE_KEY_FILE` to the file's path. See [An env file](secrets-env-file.md#keeping-the-private-key-as-a-file).

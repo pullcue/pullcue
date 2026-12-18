@@ -246,7 +246,7 @@ func flowWizard(t *testing.T, f *fakeGitHub) (*Wizard, *clock, *syncBuffer) {
 var (
 	createFormRE = regexp.MustCompile(`<form method="post" action="([^"]+)">\s*<input type="hidden" name="manifest" value="([^"]*)">`)
 	downloadRE   = regexp.MustCompile(`<a href="([^"]+)" download="pullcue-github-secrets.env" class="button secondary">Download</a>`)
-	linkRE       = regexp.MustCompile(`<a href="([^"]+)" target="_blank" rel="noopener">Open GitHub&#39;s registration form</a>`)
+	linkRE       = regexp.MustCompile(`<a class="button" href="([^"]+)" target="_blank" rel="noopener">Open GitHub's registration form</a>`)
 )
 
 // createForm returns the Create button's form address and manifest.
@@ -344,8 +344,7 @@ func TestGitHubFlow(t *testing.T) {
 		"<li>GitHub creates the app and sends you back here, to save its secrets.</li>",
 		`<p class="note">You need to be an owner of acme on GitHub.</p>`,
 		`<button type="submit">Create the GitHub App</button>`,
-		`<a href="#by-hand">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.`,
-		`<h2 id="by-hand">Register by hand</h2>`,
+		`<p><a href="/setup/github/manual">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
@@ -833,7 +832,7 @@ func TestCreateButtonOwner(t *testing.T) {
 		w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 		rec := githubGet(w, signIn(t, w))
 		body := rec.Body.String()
-		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, "Register by hand") {
+		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, `<a href="/setup/github/manual">Register the app by hand instead</a>`) {
 			t.Errorf("screen:\n%s", body)
 		}
 		for _, notWant := range []string{"belongs to", "What happens when you click", "You need to"} {
@@ -904,8 +903,7 @@ func TestCreateScreenOwnerAsGitHubWritesIt(t *testing.T) {
 	w, _, _ := newWizard(t, Deps{Owner: "ACME", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 	body := githubGet(w, signIn(t, w)).Body.String()
 	_, manifest := createForm(t, body)
-	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", "You need to be an owner of acme on GitHub.",
-		`<input id="name" name="name" value="acme" required>`} {
+	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", "You need to be an owner of acme on GitHub."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
@@ -1126,34 +1124,37 @@ func TestStartAgainNotice(t *testing.T) {
 	}
 }
 
-// Register by hand: the link to GitHub's form, filled in for the
-// organization or enterprise named.
+// manualGet draws the screen that registers the app by hand, with the
+// query q.
+func manualGet(w *Wizard, q string, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.Manual, ManualPath+"?"+q, c)
+}
+
+// Register by hand: one screen, with the owner's box, the five steps, and
+// the link to GitHub's form filled in for the owner in the box, which is
+// the organization named by PULLCUE_GITHUB_OWNER until another is chosen.
 func TestManual(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
 	c := signIn(t, w)
-	manual := func(q string, c *http.Cookie) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, ManualPath+"?"+q, nil)
-		if c != nil {
-			r.AddCookie(c)
-		}
-		rec := httptest.NewRecorder()
-		w.Manual(rec, r)
-		return rec
-	}
 	spec := githubapp.CurrentSpec()
+	checked := map[bool]string{true: " checked", false: ""}
 	for _, tt := range []struct {
-		kind, name, path string
-		public           bool
+		query, name, path string
+		enterprise        bool
 	}{
-		{"organization", "acme", "/organizations/acme/settings/apps/new", true},
-		{"enterprise", "acme-ent", "/enterprises/acme-ent/settings/apps/new", false},
+		{"", "acme", "/organizations/acme/settings/apps/new", false},
+		{"kind=organization&name=+other+", "other", "/organizations/other/settings/apps/new", false},
+		{"name=other", "other", "/organizations/other/settings/apps/new", false},
+		{"kind=enterprise&name=acme-ent", "acme-ent", "/enterprises/acme-ent/settings/apps/new", true},
+		{"kind=enterprise", "acme", "/enterprises/acme/settings/apps/new", true},
 	} {
-		rec := manual(url.Values{"kind": {tt.kind}, "name": {" " + tt.name + " "}}.Encode(), c)
+		rec := manualGet(w, tt.query, c)
 		checkHeaders(t, rec)
-		m := linkRE.FindStringSubmatch(rec.Body.String())
+		body := rec.Body.String()
+		m := linkRE.FindStringSubmatch(body)
 		if rec.Code != http.StatusOK || m == nil {
-			t.Fatalf("%s: %d\n%s", tt.kind, rec.Code, rec.Body)
+			t.Fatalf("%q: %d\n%s", tt.query, rec.Code, body)
 		}
 		u, err := url.Parse(html.UnescapeString(m[1]))
 		if err != nil {
@@ -1161,29 +1162,129 @@ func TestManual(t *testing.T) {
 		}
 		q := u.Query()
 		if u.Scheme+"://"+u.Host+u.Path != testWeb+tt.path || q.Get("name") != "PullCue "+tt.name ||
-			q.Get("url") != githubapp.Homepage || q.Get("webhook_url") != testBase+"/github/webhook" ||
+			q.Get("url") != "https://pullcue.dev/" || q.Get("description") != githubapp.Description ||
+			q.Get("setup_url") != testBase+"/github/installed" || q.Get("webhook_url") != testBase+"/github/webhook" ||
 			q.Get("callback_urls[]") != testBase+"/github/callback" || q.Get("webhook_active") != "true" ||
-			!slices.Equal(q["events[]"], spec.Events) || q.Has("public") != tt.public || q.Has("setup_url") || q.Has("webhook_secret") {
-			t.Errorf("%s: link %s", tt.kind, u)
+			!slices.Equal(q["events[]"], spec.Events) || q.Has("public") == tt.enterprise || q.Has("webhook_secret") {
+			t.Errorf("%q: link %s", tt.query, u)
 		}
 		for perm, level := range spec.Permissions {
 			if q.Get(perm) != level {
-				t.Errorf("%s: %s = %q", tt.kind, perm, q.Get(perm))
+				t.Errorf("%q: %s = %q", tt.query, perm, q.Get(perm))
 			}
 		}
+		for _, want := range []string{
+			"<title>Register the GitHub App by hand - PullCue</title>",
+			`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / Register by hand</p>`,
+			"<p>For an app owned by a GitHub enterprise, or when the private key must never pass through a service. <strong>Nothing you type on this page is sent to PullCue.</strong></p>",
+			"<h2>Who will own the app?</h2>",
+			`<input type="radio" name="kind" value="organization"` + checked[!tt.enterprise] + `> Organization</label>`,
+			`<input type="radio" name="kind" value="enterprise"` + checked[tt.enterprise] + `> Enterprise</label>`,
+			`<input id="name" name="name" value="` + tt.name + `" aria-label="Its name on GitHub" required>`,
+			`<button type="submit" class="secondary">Update</button>`,
+			`<pre id="webhook-secret-command">openssl rand -hex 32</pre>`,
+			"<p>Keep the output. You need it in steps 2 and 5.</p>",
+			"<p>Every field is filled in for <strong>PullCue " + tt.name + "</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>",
+			"<p>GitHub now shows the new app's settings page. On it:</p>",
+			"<li>Note the <strong>App ID</strong> and the <strong>Client ID</strong>, near the top.</li>",
+			"<li>Click <strong>Generate a new client secret</strong> and copy it. GitHub shows it once.</li>",
+			"<li>Under \"Private keys\", click <strong>Generate a private key</strong>. GitHub downloads a <code>.pem</code> file.</li>",
+			`<li>Optional: under "Display information", upload the app's icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>`,
+			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
+			`<label for="tab-generate" data-needs-script hidden>Generate env file</label>`,
+			`<label for="tab-write" data-needs-script hidden>I'll write it myself</label>`,
+			`<a class="button secondary" data-generate download="pullcue-github-secrets.env">Download</a> <span class="note">The file is made in your browser.</span>`,
+			"PULLCUE_GITHUB_PRIVATE_KEY=&lt;the private key, base64-encoded on one line&gt;\n",
+			`<pre id="encode-linux">base64 -w0 &lt; key.pem</pre>`,
+			`<pre id="encode-macos">base64 -i key.pem</pre>`,
+			`<p>Then store the block and restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%q: the screen lacks %q:\n%s", tt.query, want, body)
+			}
+		}
+		// The steps are in order, and the steps of the generator's boxes are
+		// those of the block.
+		last := 0
+		for _, step := range []string{"1. Generate a webhook secret", "2. Register the app on GitHub", "3. Collect the credentials", "4. Install the app", "5. Make the block of secrets"} {
+			i := strings.Index(body, `<h2 class="step">`+step+"</h2>")
+			if i < last {
+				t.Errorf("%q: %s is missing or out of order", tt.query, step)
+			}
+			last = i
+		}
 	}
-	if rec := manual("kind=organization&name=acme", c); !strings.Contains(rec.Body.String(), `<a href="/setup/github">Back to the setup page</a>`) {
-		t.Errorf("the link does not lead back to the GitHub screen:\n%s", rec.Body)
+
+	// A name that cannot be used: a red line in place of the button, and
+	// the rest of the screen as it is.
+	noOwner, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubSpec: spec})
+	for _, tt := range []struct {
+		w     *Wizard
+		query string
+		why   string
+	}{
+		{w, "kind=organization&name=+", "the owner&#39;s name is empty"},
+		{w, "kind=user&name=acme", "an app is registered by hand for an organization or an enterprise, not &#34;user&#34;"},
+		{noOwner, "", "the owner&#39;s name is empty"},
+	} {
+		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") ||
+			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organization or Enterprise above, enter its name, and click Update.</p>") ||
+			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
+			t.Errorf("%q: %d\n%s", tt.query, rec.Code, body)
+		}
 	}
-	if rec := manual("kind=organization&name=", c); rec.Code != http.StatusBadRequest || linkRE.MatchString(rec.Body.String()) ||
-		!strings.Contains(rec.Body.String(), `<a href="/setup/github">Back to the setup page</a>`) {
-		t.Errorf("no name: %d\n%s", rec.Code, rec.Body)
-	}
-	if rec := manual("kind=user&name=acme", c); rec.Code != http.StatusBadRequest {
-		t.Errorf("a user: %d", rec.Code)
-	}
-	if rec := manual("kind=organization&name=acme", nil); !isSignInForm(rec) {
+	if rec := manualGet(w, "kind=organization&name=acme", nil); !isSignInForm(rec) {
 		t.Errorf("not signed in:\n%s", rec.Body)
+	}
+}
+
+var (
+	elementNameRE = regexp.MustCompile(`<(?:input|select|textarea|button)\b[^>]*\sname="([^"]*)"`)
+	ownAddressRE  = regexp.MustCompile(`\s(?:href|src|action)="(/[^"]*)"`)
+)
+
+// Nothing the screen that registers the app by hand sends to PullCue carries
+// more than the owner's kind and name. Its one form asks PullCue for the
+// screen again with those two. The generator's boxes are in no form and have
+// no name, so a browser sends none of them, and the screen's addresses on
+// PullCue carry no query.
+func TestManualSendsOnlyTheOwner(t *testing.T) {
+	f := newFakeGitHub(t)
+	w, _, _ := flowWizard(t, f)
+	body := manualGet(w, "kind=enterprise&name=acme-ent", signIn(t, w)).Body.String()
+	forms := formBlockRE.FindAllString(body, -1)
+	if len(forms) != 1 || !strings.HasPrefix(forms[0], `<form method="get" action="/setup/github/manual">`) {
+		t.Fatalf("forms %q", forms)
+	}
+	var sent []string
+	for _, m := range elementNameRE.FindAllStringSubmatch(forms[0], -1) {
+		sent = append(sent, m[1])
+	}
+	if !slices.Equal(slices.Compact(sent), []string{"kind", "name"}) {
+		t.Errorf("the form sends %q", sent)
+	}
+	outside := strings.Replace(body, forms[0], "", 1)
+	for _, m := range elementNameRE.FindAllStringSubmatch(outside, -1) {
+		if m[1] != "block-tab" {
+			t.Errorf("a box outside the form is named %q", m[1])
+		}
+	}
+	for _, name := range githubNames {
+		box := regexp.MustCompile(`<input id="` + name + `"[^>]*>`).FindString(outside)
+		if box == "" || strings.Contains(box, "name=") || strings.Contains(forms[0], name) {
+			t.Errorf("the box for %s is %q", name, box)
+		}
+		if !strings.Contains(body, `<label for="`+name+`">`) || !strings.Contains(body, `id="`+name+`-ok"`) {
+			t.Errorf("the box for %s has no label or no tick", name)
+		}
+	}
+	for _, m := range ownAddressRE.FindAllStringSubmatch(body, -1) {
+		if strings.Contains(m[1], "?") {
+			t.Errorf("the screen links to %s", m[1])
+		}
 	}
 }
 

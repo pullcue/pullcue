@@ -33,8 +33,8 @@ const (
 	// InstallationsPath is the screen that says where the app is installed
 	// and what it can see. GitHub's redirect after installing leads to it.
 	InstallationsPath = Path + "/github/installed"
-	// ManualPath answers the hand-registration form with GitHub's
-	// pre-filled registration link.
+	// ManualPath is the screen that leads through registering the app by
+	// hand.
 	ManualPath = Path + "/github/manual"
 )
 
@@ -608,28 +608,54 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, InstallPath, http.StatusSeeOther)
 }
 
-// Manual answers the hand-registration form with the link to GitHub's
-// registration form, filled in for the organization or enterprise named.
-// The link holds no secret.
+// manualScreen is what the screen that leads through registering the app by
+// hand shows: who will own the app, and GitHub's registration form filled
+// in for it, or why there is no link to the form.
+type manualScreen struct {
+	// Kind and Name are the owner, as the owner's box shows them.
+	Kind githubapp.OwnerKind
+	Name string
+	// AppName is the name the form gives the app, and FormURL the form's
+	// address. NoForm stands in place of the form's button when there is
+	// no address.
+	AppName string
+	FormURL string
+	NoForm  string
+	// File is the name the block made in the browser is downloaded as, and
+	// Store links to the install guide's page on storing secrets.
+	File  string
+	Store link
+}
+
+// manualTrail leads from the screen that registers the app by hand to the
+// GitHub half's first screen and the setup home.
+var manualTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: "GitHub App"}, {Text: "Register by hand"}}
+
+// Manual serves GET /setup/github/manual, the screen that leads through
+// registering the app by hand, with a link to GitHub's registration form
+// filled in for the organization or enterprise in its kind and name
+// parameters. Without them it is filled in for the organization named by
+// PULLCUE_GITHUB_OWNER. They are all that reaches PullCue from the screen:
+// the block of secrets is made in the browser, by the script. The screen
+// holds no secret.
 func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
 	q := r.URL.Query()
-	kind, name := githubapp.OwnerKind(q.Get("kind")), strings.TrimSpace(q.Get("name"))
-	p := message{Title: "Register the GitHub App by hand"}
-	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, kind, name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
+	p := manualScreen{Kind: githubapp.Organization, Name: w.d.Owner, File: githubBlockFile, Store: howToStore}
+	if kind := q.Get("kind"); kind != "" {
+		p.Kind = githubapp.OwnerKind(kind)
+	}
+	if q.Has("name") {
+		p.Name = strings.TrimSpace(q.Get("name"))
+	}
+	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, p.Kind, p.Name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
-		p.Lines = []string{"The link could not be built: " + sentence(err.Error()), "Go back, choose organization or enterprise, and enter its name."}
-		p.Links = []link{{URL: GitHubPath, Text: "Back to the setup page"}}
-		w.render(rw, http.StatusBadRequest, screen{file: "message", data: p})
-		return
+		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organization or Enterprise above, enter its name, and click Update."
+	} else {
+		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
 	}
-	p.Lines = []string{
-		fmt.Sprintf("This link opens GitHub's form to register %s for the %s %s, with every field filled in except the webhook secret.", githubapp.AppName(name), kind, name),
-		"Generate a webhook secret first, with openssl rand -hex 32. Paste it into the form, check the values, and create the app. Then collect the credentials and write the block of five lines.",
-	}
-	p.Links = []link{{URL: form, Text: "Open GitHub's registration form", Away: true}, {URL: GitHubPath, Text: "Back to the setup page"}}
-	w.render(rw, http.StatusOK, screen{file: "message", data: p})
+	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: manualTrail})
 }

@@ -70,3 +70,32 @@ hr { border: 0; border-top: 1px solid #d1d9e0; margin: 1.5rem 0; }
 .repos { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; line-height: 1.6; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; padding: 0.5rem 0.9rem; margin: 0.5rem 0; overflow-wrap: anywhere; }
 .repos summary { font-family: system-ui, sans-serif; color: #0969da; cursor: pointer; }
 .repos .beyond { font-family: system-ui, sans-serif; color: #59636e; }
+
+pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; line-height: 1.5; margin: 0.5rem 0; padding: 0.5rem; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; overflow-x: auto; }
+.block pre { padding-right: 5rem; }
+button.small { padding: 0.2rem 0.7rem; font-size: 0.85rem; }
+.row { display: flex; gap: 0.5rem; align-items: center; }
+.row input { flex: 1; min-width: 0; }
+.owner { background: #f6f8fa; }
+.owner p { margin: 0.5rem 0; }
+
+.tabbed { position: relative; margin: 0.75rem 0; }
+.tabbed > input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.tabbed > label { display: inline-block; position: relative; margin-bottom: -1px; padding: 0.4rem 1rem; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: #0969da; cursor: pointer; }
+.tabbed > input:checked + label { border-color: #d1d9e0; background: #f6f8fa; color: inherit; font-weight: 600; }
+.tabbed > input:focus-visible + label { outline: 2px solid #0969da; outline-offset: -2px; }
+.tabbed > .panel { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.25rem 1rem; background: #f6f8fa; }
+.tabbed > label:not([hidden]) ~ .panel { border-top-left-radius: 0; }
+.panel pre { background: #fff; }
+#tab-write:checked ~ #panel-generate { display: none; }
+#tab-generate:checked ~ #panel-generate:not([hidden]) ~ #panel-write { display: none; }
+
+.field { display: grid; grid-template-columns: 8rem 1fr 12rem; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+.with-show { display: flex; gap: 0.4rem; align-items: center; }
+.with-show input { flex: 1; min-width: 0; }
+.field .ok { color: #1a7f37; font-weight: 700; }
+.field .warn { color: #9a6700; font-size: 0.85rem; }
+a.button:not([href]) { opacity: 0.5; cursor: default; }
+a.button.secondary:not([href]):hover { background: #fff; }
+h2.step { margin-top: 1.75rem; }
+@media (max-width: 36rem) { .field { grid-template-columns: 1fr; gap: 0.25rem; } }

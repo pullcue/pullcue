@@ -145,3 +145,74 @@ func TestAppAddresses(t *testing.T) {
 		t.Errorf("the GitHub App's description %q, the Slack App's %q", m.Description, slackapp.CurrentSpec().Description)
 	}
 }
+
+// scriptBlock writes a GitHub block as setup.js's generator does: the boxes'
+// values without the spaces around them, the key file base64-encoded whole,
+// in the order of the block, each line ending with a line feed.
+func scriptBlock(appID, clientID, clientSecret string, keyFile []byte, webhookSecret string) string {
+	values := []string{strings.TrimSpace(appID), strings.TrimSpace(clientID), strings.TrimSpace(clientSecret),
+		base64.StdEncoding.EncodeToString(keyFile), strings.TrimSpace(webhookSecret)}
+	var b strings.Builder
+	for n, name := range githubNames {
+		b.WriteString(name + "=" + values[n] + "\n")
+	}
+	return b.String()
+}
+
+// The block made in the browser, from a key file as GitHub downloads it,
+// is the block the server writes, and loads back to the values typed.
+func TestScriptBlockLoads(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	app := githubapp.CreatedApp{ID: 1234567, ClientID: "Iv23liAbCdEf0123",
+		ClientSecret: "0123456789abcdef0123456789abcdef01234567", WebhookSecret: "fedcba9876543210", PEM: string(keyFile)}
+	block := scriptBlock(" 1234567 ", app.ClientID+" ", " "+app.ClientSecret, keyFile, "\t"+app.WebhookSecret+" ")
+	if block != githubBlock(app) {
+		t.Errorf("the browser's block =\n%s\nthe server's\n%s", block, githubBlock(app))
+	}
+	cfg := loadBlock(t, block)
+	gh := cfg.GitHub
+	if gh.AppID != app.ID || gh.ClientID != app.ClientID ||
+		gh.ClientSecret.Reveal() != app.ClientSecret || gh.WebhookSecret.Reveal() != app.WebhookSecret {
+		t.Error("a value did not survive the round trip")
+	}
+	if !gh.PrivateKey.IsSet() || !gh.PrivateKey.Reveal().Equal(key) {
+		t.Error("the private key did not survive the round trip")
+	}
+	if len(cfg.Invalid) != 0 {
+		t.Errorf("invalid %v", cfg.Invalid)
+	}
+	for _, name := range githubNames {
+		if slices.Contains(cfg.MissingCredentials(), name) {
+			t.Errorf("%s is missing after loading the block", name)
+		}
+	}
+}
+
+// The generator in setup.js names the variables in the order the server
+// writes them, and the screen that registers the app by hand has a box for
+// each, whose ID is its name.
+func TestScriptBlockNames(t *testing.T) {
+	js := string(mustRead(pageFS, "pages/setup.js"))
+	names := blockNames(githubBlock(githubapp.CreatedApp{}))
+	rest := js
+	for _, name := range names {
+		i := strings.Index(rest, `"`+name+`"`)
+		if i < 0 {
+			t.Fatalf("setup.js does not name %s after %s, in the order the server writes the block %q", name, strings.TrimSuffix(js, rest)[max(0, len(js)-len(rest)-40):], names)
+		}
+		rest = rest[i+len(name)+2:]
+	}
+	if n := strings.Count(js, `"PULLCUE_`); n != len(names) {
+		t.Errorf("setup.js names %d variables, want the block's %d", n, len(names))
+	}
+	page := string(mustRead(pageFS, "pages/github-manual.html"))
+	for _, name := range names {
+		if !strings.Contains(page, `<input id="`+name+`"`) {
+			t.Errorf("github-manual.html has no box for %s", name)
+		}
+	}
+}

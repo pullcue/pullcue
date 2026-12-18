@@ -100,6 +100,21 @@ func TestGitHubAppManualPage(t *testing.T) {
 		}
 	}
 
+	// The rows the registration link fills in from constants give the same
+	// values, and the setup address is PullCue's path for it.
+	for field, want := range map[string]string{
+		"Description":  "`" + Description + "`",
+		"Homepage URL": "`" + Homepage + "`",
+		"Setup URL":    "Your address followed by `" + InstalledPath + "`",
+	} {
+		row, ok := tables[0].Row(field)
+		if !ok {
+			t.Errorf("%s's field table has no row %q", page.Path(), field)
+		} else if row[1] != want {
+			t.Errorf("%s's row %q is %q, want %q", page.Path(), field, row[1], want)
+		}
+	}
+
 	const field = "Subscribe to events"
 	row, ok := tables[0].Row(field)
 	if !ok {

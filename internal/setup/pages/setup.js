@@ -5,6 +5,8 @@
 // - An element with data-needs-script is drawn hidden, and shown here.
 // - A button with data-copy="<id>" copies the text of that element.
 // - A button with data-show="<id>" shows or hides what is typed in that box.
+// - A link with data-generate downloads the GitHub App's block of secrets,
+//   made from the boxes of the page that registers the app by hand.
 //
 // It sends nothing anywhere.
 "use strict";
@@ -69,4 +71,95 @@
       button.textContent = show ? "Hide" : "Show";
     });
   });
+
+  // Generate env file: the block of five lines, as the server writes a
+  // block. The boxes have the variables' names as their IDs, and are listed
+  // here in the block's order, each with what a good value looks like. The
+  // private key's box chooses a file, which goes into the block
+  // base64-encoded. Each box is checked as it changes, and shows a tick when
+  // its value looks right or a warning when it does not. The warnings never
+  // block: the link downloads the block once all five are filled.
+  var download = document.querySelector("a[data-generate]");
+  if (download) {
+    var fields = [
+      { name: "PULLCUE_GITHUB_APP_ID", good: /^[0-9]+$/ },
+      { name: "PULLCUE_GITHUB_CLIENT_ID", good: /^Iv/ },
+      { name: "PULLCUE_GITHUB_CLIENT_SECRET", good: /^.{40}$/ },
+      { name: "PULLCUE_GITHUB_PRIVATE_KEY", good: /^\s*-----BEGIN (RSA )?PRIVATE KEY-----/, file: true },
+      { name: "PULLCUE_GITHUB_WEBHOOK_SECRET", good: /./ }
+    ];
+    // The chosen key file, base64-encoded whole for the block, and its
+    // start as text for the check. reads counts the files chosen, so that
+    // only the last one read is used.
+    var keyBox = null;
+    var keyBase64 = "";
+    var keyStart = "";
+    var reads = 0;
+
+    var update = function () {
+      var block = "";
+      var filled = 0;
+      fields.forEach(function (field) {
+        var value = field.file ? keyBase64 : document.getElementById(field.name).value.trim();
+        var good = field.good.test(field.file ? keyStart : value);
+        var ok = document.getElementById(field.name + "-ok");
+        var warn = document.getElementById(field.name + "-warn");
+        ok.hidden = !(value && good);
+        if (warn) {
+          warn.hidden = !(value && !good);
+        }
+        if (value) {
+          filled++;
+        }
+        block += field.name + "=" + value + "\n";
+      });
+      if (filled === fields.length) {
+        download.href = "data:text/plain;charset=utf-8," + encodeURIComponent(block);
+      } else {
+        download.removeAttribute("href");
+      }
+    };
+
+    // Read the chosen key file as a data: address, whose part after the
+    // comma is the file in base64, as the server encodes a key.
+    var readKey = function () {
+      var file = keyBox.files && keyBox.files[0];
+      var n = ++reads;
+      keyBase64 = "";
+      keyStart = "";
+      update();
+      if (!file) {
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (n !== reads) {
+          return;
+        }
+        var result = String(reader.result);
+        var comma = result.indexOf(",");
+        keyBase64 = comma < 0 ? "" : result.slice(comma + 1);
+        try {
+          keyStart = atob(keyBase64.slice(0, 96));
+        } catch (e) {
+          keyStart = "";
+        }
+        update();
+      };
+      reader.readAsDataURL(file);
+    };
+
+    fields.forEach(function (field) {
+      var box = document.getElementById(field.name);
+      if (field.file) {
+        keyBox = box;
+        box.addEventListener("change", readKey);
+      } else {
+        box.addEventListener("input", update);
+      }
+    });
+    // A browser may keep what was typed or chosen when the page is
+    // reloaded, so start from what the boxes hold.
+    readKey();
+  }
 })();

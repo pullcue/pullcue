@@ -12,7 +12,7 @@ import (
 // Homepage is the homepage every PullCue app's registration names.
 const Homepage = "https://pullcue.dev/"
 
-// Description is the description of an app created from a manifest, the
+// Description is the description of every PullCue app's registration, the
 // same sentence as the Slack App's.
 const Description = "Tells you in Slack when a pull request needs your attention."
 
@@ -91,10 +91,11 @@ const (
 // app owned by the organization or enterprise called name, with every field
 // filled in from the spec and the addresses except the webhook secret, which
 // cannot be passed this way. web is GitHub's site, such as
-// https://github.com. The redirect and setup addresses are not used: the
-// form has no redirect, and an app registered by hand has no setup URL. The
-// app is private to an organization. For an enterprise, GitHub decides which
-// organizations may install it, so nothing is said.
+// https://github.com. The setup address is filled in, so that GitHub sends
+// the owner to PullCue after installing, as for an app created from a
+// manifest. The redirect address is not used, since the form has no
+// redirect. The app is private to an organization. For an enterprise,
+// GitHub decides which organizations may install it, so nothing is said.
 func (s Spec) RegistrationURL(web string, kind OwnerKind, name string, a Addresses) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("the owner's name is empty")
@@ -111,7 +112,9 @@ func (s Spec) RegistrationURL(web string, kind OwnerKind, name string, a Address
 	q := url.Values{
 		"name":                     {AppName(name)},
 		"url":                      {a.Homepage},
+		"description":              {Description},
 		"callback_urls[]":          {a.Callback},
+		"setup_url":                {a.Setup},
 		"request_oauth_on_install": {"false"},
 		"webhook_active":           {"true"},
 		"webhook_url":              {a.Webhook},

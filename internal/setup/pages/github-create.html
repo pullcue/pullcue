@@ -1,5 +1,5 @@
-{{/* The GitHub half's first screen: the button that creates the app. Below
-the rule, until its own screen is built, the hand-registration form. */}}
+{{/* The GitHub half's first screen: the button that creates the app, and
+below the rule the way to register it by hand instead. */}}
 
 {{define "title"}}Create the GitHub App{{end}}
 
@@ -25,14 +25,5 @@ the rule, until its own screen is built, the hand-registration form. */}}
 </form>
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}<hr>
-<p><a href="#by-hand">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
-<h2 id="by-hand">Register by hand</h2>
-<p class="note">For an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
-<form method="get" action="/setup/github/manual">
-<p><label><input type="radio" name="kind" value="organization" checked> Organization</label>
-<label><input type="radio" name="kind" value="enterprise"> Enterprise</label></p>
-<p><label for="name">Its name on GitHub</label><br>
-<input id="name" name="name" value="{{.Owner}}" required></p>
-<p><button type="submit" class="secondary">Register by hand</button></p>
-</form>
+<p><a href="/setup/github/manual">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
 {{end}}{{end}}

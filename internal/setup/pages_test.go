@@ -135,6 +135,13 @@ func TestScreensDraw(t *testing.T) {
 		cases = append(cases, screen{file: "github-install", data: p})
 	}
 	cases = append(cases, installedScreens...)
+	for _, p := range []manualScreen{
+		{Kind: githubapp.Organization, Name: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?name=PullCue+acme", File: githubBlockFile, Store: howToStore},
+		{Kind: githubapp.Enterprise, Name: "acme-ent", AppName: "PullCue acme-ent", FormURL: testWeb + "/enterprises/acme-ent/settings/apps/new", File: githubBlockFile, Store: howToStore},
+		{Kind: "user", Name: "", NoForm: "There is no link to GitHub's form.", File: githubBlockFile, Store: howToStore},
+	} {
+		cases = append(cases, screen{file: "github-manual", data: p, trail: manualTrail})
+	}
 	drawn := map[string]bool{}
 	for _, s := range cases {
 		drawn[s.file] = true
@@ -294,6 +301,7 @@ func TestPagesUseServedAssets(t *testing.T) {
 		t.Fatalf("saved: %d", rec.Code)
 	}
 	pages["the block's screen, saved"] = secretsGet(w, c)
+	pages["register by hand"] = manualGet(w, "", c)
 	noOwner, _, _ := newWizard(t, Deps{})
 	pages["the GitHub screen, no owner"] = githubGet(noOwner, signIn(t, noOwner))
 	layout := []string{"/setup/assets/favicon.svg", "/setup/assets/favicon-32x32.png", "/setup/assets/icon.svg", "/setup/assets/setup.js"}
@@ -307,8 +315,11 @@ func TestPagesUseServedAssets(t *testing.T) {
 			refs = append(refs, m[1])
 		}
 		want := layout
-		if name == "the install screen" {
+		switch name {
+		case "the install screen":
 			want = append(slices.Clone(layout), "/setup/assets/icon.png", "/setup/assets/icon.png")
+		case "register by hand":
+			want = append(slices.Clone(layout), "/setup/assets/icon.png")
 		}
 		if !slices.Equal(slices.Sorted(slices.Values(refs)), slices.Sorted(slices.Values(want))) {
 			t.Errorf("%s refers to the assets %q, want %q", name, refs, want)
@@ -368,7 +379,7 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 // nothing anywhere.
 func TestScriptFile(t *testing.T) {
 	js := string(mustRead(pageFS, "pages/setup.js"))
-	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`} {
+	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`, `"a[data-generate]"`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("setup.js does not use %s", want)
 		}
@@ -507,7 +518,13 @@ func TestPagesWithoutScript(t *testing.T) {
 	rec = do(http.MethodGet, GitHubPath, nil)
 	page("create the GitHub App", rec, http.StatusOK, "Create the GitHub App</button>")
 	form, _ := createForm(t, rec.Body.String())
-	page("manual", do(http.MethodGet, ManualPath+"?kind=organization&name=acme", nil), http.StatusOK, "Open GitHub&#39;s registration form")
+	// Registering by hand: without the script, no tabs and no generator,
+	// and the block to write by hand.
+	page("manual", do(http.MethodGet, ManualPath, nil), http.StatusOK, "Open GitHub's registration form</a>",
+		`<input type="radio" name="block-tab" id="tab-generate" checked data-needs-script hidden>`,
+		`<label for="tab-generate" data-needs-script hidden>Generate env file</label>`,
+		`<div class="panel" id="panel-generate" data-needs-script hidden>`, `<div class="panel" id="panel-write">`,
+		"PULLCUE_GITHUB_APP_ID=&lt;the App ID&gt;\n", copyButton("block-lines"), copyButton("encode-linux"), copyButton("encode-macos"))
 
 	if rec := do(http.MethodGet, CreatedPath+"?"+url.Values{"code": {"code-1"}, "state": {form.Query().Get("state")}}.Encode(), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d\n%s", rec.Code, rec.Body)

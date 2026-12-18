@@ -117,7 +117,9 @@ func TestRegistrationURL(t *testing.T) {
 			want := url.Values{
 				"name":                     {"PullCue example-org"},
 				"url":                      {"https://pullcue.dev/"},
+				"description":              {"Tells you in Slack when a pull request needs your attention."},
 				"callback_urls[]":          {"https://pullcue.example.com/github/callback"},
+				"setup_url":                {"https://pullcue.example.com/github/installed"},
 				"request_oauth_on_install": {"false"},
 				"webhook_active":           {"true"},
 				"webhook_url":              {"https://pullcue.example.com/github/webhook"},
@@ -139,7 +141,7 @@ func TestRegistrationURL(t *testing.T) {
 					t.Errorf("unexpected parameter %s = %q", k, q[k])
 				}
 			}
-			for _, absent := range []string{"setup_url", "redirect_url", "webhook_secret", "created"} {
+			for _, absent := range []string{"redirect_url", "webhook_secret", "created"} {
 				if strings.Contains(link, absent) {
 					t.Errorf("the link names %s: %s", absent, link)
 				}
