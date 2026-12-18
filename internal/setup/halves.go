@@ -77,6 +77,9 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 	case c == nil:
 		v.Reasons = []string{"The GitHub App has not been checked yet."}
 		return v
+	case c.NoSuchApp():
+		v.Reasons = []string{"GitHub knows no app with this app ID. The ID is mistyped, or the app has been deleted in GitHub. Store the App ID shown on the app's settings page in GitHub, then restart PullCue."}
+		return v
 	case c.Refused():
 		v.Reasons = []string{"GitHub refused the app's credentials. The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Store the right pair, or generate a new key, then restart PullCue."}
 		return v

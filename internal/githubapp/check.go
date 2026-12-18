@@ -39,8 +39,13 @@ type InstallationCheck struct {
 func (c AppCheck) Accepted() bool { return c.Err == nil }
 
 // Refused reports whether GitHub refused the app's ID and private key, as
-// opposed to not being reached.
-func (c AppCheck) Refused() bool { return IsUnauthorized(c.Err) }
+// opposed to not being reached or failing. GitHub answers 401 when the key
+// is not the app's, and 404 when the app ID names no app (see NoSuchApp).
+func (c AppCheck) Refused() bool { return IsUnauthorized(c.Err) || c.NoSuchApp() }
+
+// NoSuchApp reports whether GitHub knows no app with this app ID: it was
+// mistyped, or the app has been deleted.
+func (c AppCheck) NoSuchApp() bool { return IsNotFound(c.Err) }
 
 // countsAtOnce is how many installations Check counts at the same time. An
 // app installed on dozens of organizations, as an enterprise's app may be,

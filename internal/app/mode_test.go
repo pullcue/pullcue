@@ -48,6 +48,7 @@ func fullConfig(t *testing.T) config.Config {
 
 func TestNeedsSetup(t *testing.T) {
 	refusedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 401}}
+	noSuchApp := &githubapp.AppCheck{Err: &githubapp.Error{Status: 404, Message: "Integration not found"}}
 	unreachedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 502}}
 	acceptedGitHub := &githubapp.AppCheck{}
 	refusedBot := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true}}
@@ -82,6 +83,7 @@ func TestNeedsSetup(t *testing.T) {
 		{"token, only Slack", withToken(noGitHub), checks{nil, acceptedSlack}, true},
 		{"token, a key that does not parse", withToken(invalidKey), checks{nil, acceptedSlack}, true},
 		{"token, GitHub refused", withToken(full), checks{refusedGitHub, acceptedSlack}, true},
+		{"token, no app with the app ID", withToken(full), checks{noSuchApp, acceptedSlack}, true},
 		{"token, bot token refused", withToken(full), checks{acceptedGitHub, refusedBot}, true},
 		{"token, app-level token refused", withToken(full), checks{acceptedGitHub, refusedApp}, true},
 		{"token, GitHub unreachable", withToken(full), checks{unreachedGitHub, acceptedSlack}, false},
@@ -280,6 +282,52 @@ func TestStartRefusedCredentialWithoutToken(t *testing.T) {
 	err := start(context.Background(), quietLog(), "dev", cfg, gh, slack)
 	if err == nil || !strings.Contains(err.Error(), "GitHub refused") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// An app ID that names no app is answered 404, and is a refusal like any
+// other: setup mode with the setup token, an exit naming the app ID without.
+func TestStartNoSuchApp(t *testing.T) {
+	gh, slack, key := standIns(t, http.StatusNotFound)
+	cfg := fullConfig(t)
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	err := start(context.Background(), quietLog(), "dev", cfg, gh, slack)
+	if err == nil || !strings.Contains(err.Error(), "GitHub knows no app with the ID in PULLCUE_GITHUB_APP_ID") {
+		t.Errorf("without the setup token, err = %v", err)
+	}
+
+	cfg.SetupToken = config.NewSecret(testSetupToken)
+	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return start(ctx, log, "dev", cfg, gh, slack)
+	})
+	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub knows no app with this app ID"} {
+		if !strings.Contains(log, s) {
+			t.Errorf("the log lacks %q:\n%s", s, log)
+		}
+	}
+}
+
+// A GitHub that answers with a server error has refused nothing, so PullCue
+// starts normally and warns, with the setup token as without it.
+func TestStartGitHubFailing(t *testing.T) {
+	gh, slack, key := standIns(t, http.StatusServiceUnavailable)
+	cfg := fullConfig(t)
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	for _, token := range []bool{false, true} {
+		if token {
+			cfg.SetupToken = config.NewSecret(testSetupToken)
+		}
+		log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+			return start(ctx, log, "dev", cfg, gh, slack)
+		})
+		for _, s := range []string{"could not read the GitHub App's registration", "503", "Slack install checked"} {
+			if !strings.Contains(log, s) {
+				t.Errorf("with the token %v, the log lacks %q:\n%s", token, s, log)
+			}
+		}
+		if strings.Contains(log, "in setup mode") {
+			t.Errorf("with the token %v, PullCue started in setup mode:\n%s", token, log)
+		}
 	}
 }
 

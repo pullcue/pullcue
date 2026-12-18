@@ -304,6 +304,8 @@ func TestGitHubHalf(t *testing.T) {
 		{"a key that does not parse", Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}}, nil, Wrong,
 			[]string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}, nil},
 		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, []string{"GitHub refused the app&#39;s credentials"}, nil},
+		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, Wrong,
+			[]string{"GitHub knows no app with this app ID", "mistyped, or the app has been deleted"}, []string{"could not be asked", "asks again"}},
 		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, []string{"could not be asked", "502"}, nil},
 		{"a difference", allGitHub, differs, Wrong, []string{"event status: this release needs it"}, []string{"Working"}},
 		{"installations not listed", allGitHub, noList, Wrong, []string{"could not list the app&#39;s installations"}, nil},

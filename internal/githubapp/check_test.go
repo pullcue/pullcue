@@ -86,6 +86,48 @@ func TestCheckRefused(t *testing.T) {
 	}
 }
 
+// An app ID that names no app is answered 404 "Integration not found", which
+// is a refusal of the credentials, not a failure to reach GitHub.
+func TestCheckNoSuchApp(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"message":"Integration not found"}`)
+	})
+	f.handle("GET /app/installations", func(http.ResponseWriter, *http.Request) {
+		t.Error("installations listed after the app ID was refused")
+	})
+	c := f.app().Check(context.Background(), CurrentSpec())
+	if c.Accepted() || !c.Refused() || !c.NoSuchApp() || c.Installations != nil {
+		t.Errorf("check %+v", c)
+	}
+}
+
+// Only GitHub saying no to the credentials is a refusal. A server error, a
+// rate limit, a timeout or a lost connection is not.
+func TestCheckFailedIsNotRefused(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusForbidden, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			f := newFake(t)
+			f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+			c := f.app().Check(context.Background(), CurrentSpec())
+			if c.Accepted() || c.Refused() || c.NoSuchApp() || c.Err == nil {
+				t.Errorf("check %+v", c)
+			}
+		})
+	}
+	t.Run("timeout", func(t *testing.T) {
+		f := newFake(t)
+		f.handle("GET /app", func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		c := f.app().Check(ctx, CurrentSpec())
+		if c.Accepted() || c.Refused() || c.NoSuchApp() || c.Err == nil {
+			t.Errorf("check %+v", c)
+		}
+	})
+}
+
 func TestCheckUnreachable(t *testing.T) {
 	f := newFake(t)
 	a := f.app()

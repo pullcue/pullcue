@@ -19,6 +19,7 @@ PullCue never writes a secret's value to its log.
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
 | The log says the private key cannot be read | The key was damaged on the way. Store it again from the original block. Do not add quotes or line breaks |
 | PullCue exits saying GitHub refused the app's credentials | The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Store the right pair, or [generate a new key](maintenance.md#rotating-credentials) |
+| PullCue exits saying GitHub knows no app with the ID | The app ID is mistyped, or the app has been deleted in GitHub. Store the **App ID** shown on the app's settings page. A deleted app must be [created again](github-app.md) |
 | A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the built-in data file. When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 
