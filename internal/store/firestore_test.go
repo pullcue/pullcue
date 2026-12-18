@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -214,21 +216,31 @@ const (
 func TestFirestoreAbortedVersionedPut(t *testing.T) {
 	s := &scriptServer{answers: []answer{{409, abortedBody}}}
 	f := s.store(t)
+	var log bytes.Buffer
+	f.log = slog.New(slog.NewTextHandler(&log, nil))
 	f.wait = func(context.Context, time.Duration) error { t.Error("a versioned Put waited to repeat"); return nil }
-	_, err := f.Put(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`), Version: "2026-12-18T04:15:55.165307Z"})
+	_, err := f.Put(context.Background(), Record{Key: "a/b", Value: json.RawMessage(`1`), Version: "2026-12-18T04:15:55.165307Z"})
 	if !errors.Is(err, ErrConflict) || s.calls != 1 {
 		t.Fatalf("got %v after %d calls, want ErrConflict after 1", err, s.calls)
+	}
+	if !strings.Contains(log.String(), "ABORTED") || !strings.Contains(log.String(), "key=a/b") {
+		t.Errorf("log %q", log.String())
 	}
 }
 
 func TestFirestoreAbortedCreate(t *testing.T) {
 	s := &scriptServer{answers: []answer{{409, abortedBody}, {409, abortedBody}, {200, commitBody}}}
 	f := s.store(t)
+	var log bytes.Buffer
+	f.log = slog.New(slog.NewTextHandler(&log, nil))
 	var waits []time.Duration
 	f.wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
-	v, err := f.Create(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`)})
+	v, err := f.Create(context.Background(), Record{Key: "a%b", Value: json.RawMessage(`1`)})
 	if err != nil || v != "2026-12-18T04:15:55.165307Z" || s.calls != 3 {
 		t.Fatalf("got %q, %v after %d calls", v, err, s.calls)
+	}
+	if n := strings.Count(log.String(), "key=a%b repeat="); n != 2 {
+		t.Errorf("%d repeat lines in log %q, want 2", n, log.String())
 	}
 	if !slices.Equal(waits, []time.Duration{20 * time.Millisecond, 40 * time.Millisecond}) {
 		t.Fatalf("waits %v", waits)

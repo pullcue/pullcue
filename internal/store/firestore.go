@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	mrand "math/rand/v2"
 	"net/http"
 	"os"
@@ -196,6 +197,19 @@ type fsWrite struct {
 	Update          *fsDocument     `json:"update,omitempty"`
 	Delete          string          `json:"delete,omitempty"`
 	CurrentDocument *fsPrecondition `json:"currentDocument,omitempty"`
+}
+
+// key gives the store key of the document a write is for, for a log line.
+func (w fsWrite) key() string {
+	name := w.Delete
+	if w.Update != nil {
+		name = w.Update.Name
+	}
+	id := name[strings.LastIndexByte(name, '/')+1:]
+	if k, err := unescapeID(id); err == nil {
+		return k
+	}
+	return id
 }
 
 // fsCommitRequest is the body of documents:commit.
@@ -512,6 +526,8 @@ type Firestore struct {
 	// wait waits before a repeat of a commit that was ABORTED. d doubles on
 	// each repeat.
 	wait func(ctx context.Context, d time.Duration) error
+	// log receives a line for each commit Firestore answers ABORTED.
+	log *slog.Logger
 }
 
 var (
@@ -528,6 +544,7 @@ func newFirestore(c *fsClient, project, database string) *Firestore {
 		pageSize: firestorePageSize,
 		newWrite: randomWrite,
 		wait:     jitterWait,
+		log:      slog.New(slog.DiscardHandler),
 	}
 }
 
@@ -597,6 +614,7 @@ func openFirestore(ctx context.Context, storeURL string, opts Options) (*Firesto
 		return nil, err
 	}
 	f := newFirestore(c, project, database)
+	f.log = opts.log()
 	if err := f.check(ctx); err != nil {
 		f.c.http.CloseIdleConnections()
 		return nil, err
@@ -742,7 +760,10 @@ func (f *Firestore) Put(ctx context.Context, r Record) (Version, error) {
 		// again on ErrConflict, which is right for ABORTED too.
 		v, err := f.commitOnce(ctx, w)
 		switch firestoreKind(err) {
-		case fsFailedPrecondition, fsNotFound, fsAborted:
+		case fsAborted:
+			f.log.Info("Firestore answered ABORTED to a write with a version; it counts as a conflict", "key", r.Key)
+			return "", ErrConflict
+		case fsFailedPrecondition, fsNotFound:
 			return "", ErrConflict
 		}
 		if err != nil {
@@ -796,6 +817,7 @@ func (f *Firestore) commit(ctx context.Context, w fsWrite) (Version, error) {
 		if firestoreKind(err) != fsAborted || i == firestoreRepeats {
 			return v, err
 		}
+		f.log.Info("Firestore answered ABORTED to a write; repeating it", "key", w.key(), "repeat", i+1)
 		if err := f.wait(ctx, d); err != nil {
 			return "", err
 		}
