@@ -114,8 +114,8 @@ func getPage(h http.HandlerFunc, target string, c *http.Cookie) *httptest.Respon
 }
 
 // get draws the setup home, githubGet the GitHub half's first screen,
-// secretsGet and installGet its next two, and slackGet the Slack half's
-// first.
+// secretsGet, installGet and installedGet its next three, and slackGet the
+// Slack half's first.
 func get(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder { return getPage(w.Page, Path, c) }
 
 func githubGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
@@ -128,6 +128,10 @@ func secretsGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
 
 func installGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
 	return getPage(w.InstallPage, InstallPath, c)
+}
+
+func installedGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
+	return getPage(w.InstallationsPage, InstallationsPath, c)
 }
 
 func slackGet(w *Wizard, c *http.Cookie) *httptest.ResponseRecorder {
@@ -548,7 +552,7 @@ func TestOtherPaths(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	w.Installed(rec, httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1&setup_action=install", nil))
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github/installed" {
 		t.Errorf("installed: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 }

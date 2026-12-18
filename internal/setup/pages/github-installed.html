@@ -1,0 +1,30 @@
+{{/* The GitHub half's last screen: where the app is installed and the
+repositories each installation lets it see, or why that cannot be said. */}}
+
+{{define "title"}}{{with .Page}}{{if .NotInstalled}}The app is not installed yet{{else if or .Problem .Unchecked}}Check the installation{{else}}The app is installed{{end}}{{end}}{{end}}
+
+{{define "body"}}{{with .Page}}{{if .NotInstalled}}<p><a class="button" href="{{.Back}}">Back to Install the app</a></p>
+{{else if .Problem}}<p class="wrong">{{.Problem}}</p>
+{{template "reload" .}}{{else if .Unchecked}}{{with .App}}<p>{{template "pill" .}}</p>
+{{end}}<p>GitHub has saved the installation. The setup home will show what the app sees once its block is stored and PullCue has restarted.</p>
+{{template "finish"}}{{else}}<p>{{template "pill" .App}}</p>
+{{range .Installs}}{{template "installed" .Line}}{{if or .Shown .Beyond}}<div class="repos">
+{{range .Shown}}<div>{{.}}</div>
+{{end}}{{if .More}}<details>
+<summary>{{.MoreText}}</summary>
+{{range .More}}<div>{{.}}</div>
+{{end}}{{with .Beyond}}<div class="beyond">{{.}}</div>
+{{end}}</details>
+{{else}}{{with .Beyond}}<div class="beyond">{{.}}</div>
+{{end}}{{end}}</div>
+{{end}}{{if .Selection}}<p class="note">{{if eq .Selection "all"}}You chose all repositories, so ones created later are included.{{else if eq .Selection "selected"}}You chose selected repositories.{{end}} {{if .Change}}<a href="{{.Change}}" target="_blank" rel="noopener">Change the selection on GitHub</a>{{else}}Change the selection on GitHub{{end}} at any time, and PullCue follows it without a restart.</p>
+{{end}}{{end}}{{template "reload" .}}<hr>
+<p><strong>What is left</strong></p>
+<ol>
+<li>Store the block of secrets you saved. {{template "link" .Store}}</li>
+<li>Restart PullCue.</li>
+</ol>
+{{template "finish"}}{{end}}{{end}}{{end}}
+
+{{define "reload"}}{{if .Retry}}<p><a href="{{.Reload}}">Reload this page to ask again</a></p>
+{{end}}{{end}}

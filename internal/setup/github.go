@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ const (
 	// InstallPath is the screen that leads to the app's install page on
 	// GitHub.
 	InstallPath = Path + "/github/install"
+	// InstallationsPath is the screen that says where the app is installed
+	// and what it can see. GitHub's redirect after installing leads to it.
+	InstallationsPath = Path + "/github/installed"
 	// ManualPath answers the hand-registration form with GitHub's
 	// pre-filled registration link.
 	ManualPath = Path + "/github/manual"
@@ -189,7 +193,7 @@ func (w *Wizard) InstallPage(rw http.ResponseWriter, r *http.Request) {
 		p.App = runApp(run)
 		p.Settings = appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)
 		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
-		p.Check = Path
+		p.Check = InstallationsPath
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-install", data: p, trail: githubTrail, step: "Step 3 of 4"})
 }
@@ -337,37 +341,165 @@ func (w *Wizard) made(now time.Time) *createdApp {
 }
 
 // installCheck asks GitHub, as the app created in this run, where the app
-// is installed, while PullCue still holds its key. It keeps what it found,
-// in c and for the setup home, and returns a line to show when it found no
-// installation or could not ask.
-func (w *Wizard) installCheck(ctx context.Context, c *createdApp) string {
+// is installed and how many repositories each installation covers, while
+// PullCue still holds its key, and keeps what it found for the setup home.
+// A check that does not reach GitHub keeps nothing, and the next drawing
+// asks again.
+func (w *Wizard) installCheck(ctx context.Context, c *createdApp) {
 	if c.client == nil {
-		if c.clientErr != nil {
-			return fmt.Sprintf("PullCue cannot check where the app is installed: %v. Check it in GitHub.", c.clientErr)
-		}
-		return ""
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
 	defer cancel()
 	chk := c.client.Check(ctx, w.d.GitHubSpec)
-	switch {
-	case chk.Err != nil:
-		return fmt.Sprintf("GitHub could not be asked about the new app: %v. This page asks again when it is reloaded.", chk.Err)
-	case chk.InstallationsErr != nil:
-		return fmt.Sprintf("GitHub could not list the new app's installations: %v. This page asks again when it is reloaded.", chk.InstallationsErr)
+	if chk.Err != nil || chk.InstallationsErr != nil {
+		return
 	}
-	c.found = chk.Installations
-	c.installed = c.installed || len(chk.Installations) > 0
+	w.keepFound(c, chk.Installations)
+}
+
+// keepFound keeps what an install check of the app created in this run
+// found, in c and for the setup home, unless another app has replaced it
+// since.
+func (w *Wizard) keepFound(c *createdApp, found []githubapp.InstallationCheck) {
+	c.found = found
+	c.installed = c.installed || len(found) > 0
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.created != nil && w.created.app.ID == c.app.ID {
 		w.created.found = c.found
 		w.created.installed = w.created.installed || c.installed
 	}
-	w.mu.Unlock()
-	if len(chk.Installations) == 0 {
-		return "The app is not installed yet."
+}
+
+// shownRepositories is how many of an installation's repositories its list
+// shows before "more...".
+const shownRepositories = 10
+
+// installedScreen is what the screen that says where the app is installed
+// shows. Which case it is decides its title and what it holds.
+type installedScreen struct {
+	// App is the app created in this run, or nil when PullCue holds none.
+	App *link
+	// Installs are the app's installations, when GitHub listed some.
+	Installs []installation
+	// NotInstalled says GitHub listed no installation, and Back leads to
+	// the screen that installs the app.
+	NotInstalled bool
+	Back         string
+	// Problem says why PullCue could not ask GitHub, and Retry that
+	// reloading the page asks again, as Reload does.
+	Problem string
+	Retry   bool
+	Reload  string
+	// Unchecked says PullCue cannot ask GitHub, because it holds no app
+	// created in this run or no longer holds its key.
+	Unchecked bool
+	// Store links to the install guide's page on storing secrets.
+	Store link
+}
+
+// installation is one installation as the screen shows it: what it covers,
+// the repositories PullCue read, and how to change the selection.
+type installation struct {
+	Line installLine
+	// Shown are the first repositories' full names, and More the rest of
+	// those read, behind MoreText. Beyond is how many there are past those
+	// read, as "and 1,140 more", or "".
+	Shown    []string
+	More     []string
+	MoreText string
+	Beyond   string
+	// Selection is "all" or "selected", and Change the installation's page
+	// on GitHub. Both are empty for an installation whose repositories
+	// were not read.
+	Selection string
+	Change    string
+}
+
+// InstallationsPage serves GET /setup/github/installed, the screen GitHub's
+// redirect after installing leads to: where the app created in this run is
+// installed, and the repositories each installation lets it see. It asks
+// GitHub each time it is drawn, while PullCue holds the app's key, and
+// keeps what it found for the setup home. It reads no parameter, since
+// anyone can forge them.
+func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
 	}
-	return ""
+	p := installedScreen{Store: howToStore, Back: InstallPath, Reload: InstallationsPath}
+	if run := w.made(w.d.Now()); run != nil {
+		p.App = runApp(run)
+		w.listInstallations(r.Context(), run, &p)
+	} else {
+		p.Unchecked = true
+	}
+	face := len(p.Installs) > 0
+	w.render(rw, http.StatusOK, screen{file: "github-installed", data: p, trail: githubTrail, step: "Step 4 of 4", face: face})
+}
+
+// listInstallations asks GitHub, as the app created in this run, where it
+// is installed and for the start of each installation's list of
+// repositories, and fills in the screen with what it found or why it could
+// not ask.
+func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *installedScreen) {
+	switch {
+	case run.clientErr != nil:
+		p.Problem = fmt.Sprintf("PullCue cannot check where the app is installed: %v. Check it in GitHub.", run.clientErr)
+		return
+	case run.client == nil:
+		p.Unchecked = true
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
+	defer cancel()
+	found, err := run.client.InstalledRepositories(ctx)
+	if err != nil {
+		w.d.Log.Warn("the new GitHub App's installations could not be listed", "app", run.app, "err", err)
+		p.Problem = fmt.Sprintf("GitHub could not list the new app's installations: %v.", err)
+		p.Retry = true
+		return
+	}
+	checks := make([]githubapp.InstallationCheck, len(found))
+	for n, f := range found {
+		checks[n] = githubapp.InstallationCheck{Installation: f.Installation, Repositories: f.Total, RepositoriesErr: f.Err}
+	}
+	w.keepFound(run, checks)
+	if len(found) == 0 {
+		p.NotInstalled = true
+		return
+	}
+	lines := installLines(w.d.GitHubWeb, checks)
+	for n, f := range found {
+		in := installation{Line: lines[n]}
+		switch {
+		case f.Suspended():
+		case f.Err != nil:
+			p.Retry = true
+		default:
+			in.Shown = f.Names[:min(len(f.Names), shownRepositories)]
+			in.More = f.Names[len(in.Shown):]
+			if len(in.More) > 0 {
+				in.MoreText = thousands(len(in.More)) + " more..."
+			}
+			if beyond := f.Total - len(f.Names); beyond > 0 {
+				in.Beyond = "and " + thousands(beyond) + " more"
+			}
+			in.Selection, in.Change = f.RepositorySelection, f.SettingsURL(w.d.GitHubWeb)
+		}
+		p.Installs = append(p.Installs, in)
+	}
+}
+
+// thousands writes a count with a comma between each group of three
+// digits, such as 1,140.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // dataURL is a block as a data: address, for the Download link, so that no

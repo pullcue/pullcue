@@ -384,6 +384,8 @@ func TestSetupRoutes(t *testing.T) {
 		{"saved by GET", httptest.NewRequest(http.MethodGet, "/setup/github/saved", nil), 405},
 		{"installing, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/install", nil), 200},
 		{"installing by POST", httptest.NewRequest(http.MethodPost, "/setup/github/install", nil), 405},
+		{"installed, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/installed", nil), 200},
+		{"installed by POST", httptest.NewRequest(http.MethodPost, "/setup/github/installed", nil), 405},
 		{"by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/manual?kind=organization&name=acme", nil), 200},
 		{"Slack check from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/check", nil), 403},
 		{"Slack check by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/check", nil), 405},
@@ -415,7 +417,7 @@ func TestRouteTable(t *testing.T) {
 	}
 	a := testApp(t)
 	for _, path := range []string{"/setup", "/setup/", "/setup/assets/favicon.svg", "/setup/assets/icon.svg", "/setup/assets/setup.js",
-		"/setup/github", "/setup/github/created?code=c&state=s", "/setup/github/secrets", "/setup/github/install", "/setup/github/manual", "/setup/slack"} {
+		"/setup/github", "/setup/github/created?code=c&state=s", "/setup/github/secrets", "/setup/github/install", "/setup/github/installed", "/setup/github/manual", "/setup/slack"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound {

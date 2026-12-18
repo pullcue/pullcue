@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -18,6 +19,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -85,16 +87,28 @@ type fakeGitHub struct {
 	apps        map[string]fakeApp
 	conversions int
 	// installations are the created app's installations, by account, with
-	// their repository counts.
+	// their repository counts. Each is an organization's, of all its
+	// repositories, unless types, selections or suspended say otherwise.
 	installations map[string]int
+	types         map[string]string
+	selections    map[string]string
+	suspended     map[string]bool
 	appCalls      int
+	// appStatus, installationsStatus and reposStatus are error statuses to
+	// answer GET /app, the list of installations, and an installation's
+	// repositories with instead.
+	appStatus           int
+	installationsStatus int
+	reposStatus         map[string]int
+	installationsCalls  int
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
 	t.Helper()
 	f := &fakeGitHub{t: t, pem: testPEM(t), accountType: "Organization",
 		apps:          map[string]fakeApp{"code-1": firstApp, "code-2": secondApp},
-		installations: map[string]int{}}
+		installations: map[string]int{}, types: map[string]string{}, selections: map[string]string{},
+		suspended: map[string]bool{}, reposStatus: map[string]int{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /users/{login}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -138,16 +152,31 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 	})
 	mux.HandleFunc("GET /app", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.appCalls++
-		f.mu.Unlock()
+		if f.appStatus != 0 {
+			w.WriteHeader(f.appStatus)
+			return
+		}
 		_, _ = io.WriteString(w, `{"id":101,"slug":"pullcue-acme","name":"PullCue acme","owner":{"login":"acme","type":"Organization"}}`)
 	})
 	mux.HandleFunc("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		var items []map[string]any
+		f.installationsCalls++
+		if f.installationsStatus != 0 {
+			w.WriteHeader(f.installationsStatus)
+			_, _ = io.WriteString(w, `{"message":"Server Error"}`)
+			return
+		}
+		items := []map[string]any{}
 		for i, login := range slices.Sorted(maps.Keys(f.installations)) {
-			items = append(items, map[string]any{"id": i + 1, "account": map[string]any{"login": login, "type": "Organization"}, "repository_selection": "all"})
+			item := map[string]any{"id": i + 1, "account": map[string]any{"login": login, "type": cmp.Or(f.types[login], "Organization")},
+				"repository_selection": cmp.Or(f.selections[login], "all")}
+			if f.suspended[login] {
+				item["suspended_at"] = "2026-12-01T10:00:00Z"
+			}
+			items = append(items, item)
 		}
 		_ = json.NewEncoder(w).Encode(items)
 	})
@@ -161,12 +190,27 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		logins := slices.Sorted(maps.Keys(f.installations))
 		var id int
 		_, _ = fmt.Sscanf(r.Header.Get("Authorization"), "token ghs_%d", &id)
-		_, _ = fmt.Fprintf(w, `{"total_count":%d,"repositories":[]}`, f.installations[logins[id-1]])
+		login := logins[id-1]
+		if status := f.reposStatus[login]; status != 0 {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"message":"Server Error"}`)
+			return
+		}
+		perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		repos := []map[string]any{}
+		for i := range min(f.installations[login], perPage) {
+			repos = append(repos, map[string]any{"id": i + 1, "full_name": repoName(login, i+1)})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": f.installations[login], "repositories": repos})
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
 }
+
+// repoName is the full name of an installation's nth repository, as the
+// stand-in for GitHub names it.
+func repoName(login string, n int) string { return fmt.Sprintf("%s/repo-%04d", login, n) }
 
 func (f *fakeGitHub) count(n *int) int {
 	f.mu.Lock()
@@ -415,13 +459,20 @@ func TestGitHubFlow(t *testing.T) {
 	}
 
 	// Installed before saving: GitHub sends the owner to /github/installed,
-	// which leads to the home, whose card lists the installation. The block
-	// is still shown, and Continue still leads to it.
+	// which leads to the screen that lists the installation, and the home's
+	// card lists it too. The block is still shown, and Continue still leads
+	// to it.
 	f.set(func() { f.installations["acme"] = 12 })
 	rec = httptest.NewRecorder()
 	w.Installed(rec, httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=999&setup_action=install", nil))
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/github/installed" {
 		t.Errorf("installed: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = installedGet(w, c)
+	checkHeaders(t, rec)
+	if body = rec.Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") || !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
+		!strings.Contains(body, "<div>acme/repo-0010</div>") || holdsAny(allOf(rec), secrets) != "" {
+		t.Errorf("the installed screen:\n%s", body)
 	}
 	body = card()
 	if !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
@@ -439,7 +490,7 @@ func TestGitHubFlow(t *testing.T) {
 		t.Fatalf("saved: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	for name, rec := range map[string]*httptest.ResponseRecorder{"the home": get(w, c), "the first screen": githubGet(w, c),
-		"the block's screen": secretsGet(w, c), "the install screen": installGet(w, c)} {
+		"the block's screen": secretsGet(w, c), "the install screen": installGet(w, c), "the installed screen": installedGet(w, c)} {
 		if v := holdsAny(allOf(rec), secrets); v != "" {
 			t.Errorf("after saving, %s holds %q", name, v)
 		}
@@ -470,7 +521,7 @@ func TestGitHubFlow(t *testing.T) {
 		`<p class="note">You can do this later, or skip it. Nothing depends on it.</p>`,
 		"<p>GitHub asks which repositories PullCue may see: all of them, or the ones you select. You can change the selection later in GitHub, and PullCue follows the change without a restart.</p>",
 		`<p><a class="button" href="` + testWeb + `/apps/pullcue-acme/installations/new">Install the app on GitHub</a></p>`,
-		`<p class="note">GitHub sends you back here when it is done. Already installed it? <a href="/setup">Check the installation</a></p>`,
+		`<p class="note">GitHub sends you back here when it is done. Already installed it? <a href="/setup/github/installed">Check the installation</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the install screen lacks %q:\n%s", want, body)
@@ -1152,5 +1203,296 @@ func TestInstalledPage(t *testing.T) {
 			strings.Contains(rec.Header().Get("Content-Security-Policy"), "img-src") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src") {
 			t.Errorf("%s uses the setup pages' assets, which normal mode does not serve:\n%s", target, rec.Body)
 		}
+	}
+}
+
+// madeHere returns a signed-in wizard that holds an app created in this
+// run, against the stand-in, and the sign-in cookie.
+func madeHere(t *testing.T) (*fakeGitHub, *Wizard, *clock, *http.Cookie, *syncBuffer) {
+	t.Helper()
+	f := newFakeGitHub(t)
+	w, clk, logs := flowWizard(t, f)
+	c := signIn(t, w)
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	return f, w, clk, c, logs
+}
+
+// reposBox is the box of repositories the installed screen shows for an
+// installation on login that covers total repositories, of which the
+// stand-in gave read.
+func reposBox(login string, total, read int) string {
+	if total == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`<div class="repos">` + "\n")
+	for n := 1; n <= min(read, shownRepositories); n++ {
+		b.WriteString("<div>" + repoName(login, n) + "</div>\n")
+	}
+	beyond := ""
+	if total > read {
+		beyond = `<div class="beyond">and ` + thousands(total-read) + " more</div>\n"
+	}
+	if read > shownRepositories {
+		b.WriteString("<details>\n<summary>" + strconv.Itoa(read-shownRepositories) + " more...</summary>\n")
+		for n := shownRepositories + 1; n <= read; n++ {
+			b.WriteString("<div>" + repoName(login, n) + "</div>\n")
+		}
+		b.WriteString(beyond + "</details>\n")
+	} else {
+		b.WriteString(beyond)
+	}
+	b.WriteString("</div>\n")
+	return b.String()
+}
+
+// The lines the installed screen ends with when the app is installed.
+const (
+	whatIsLeft = "<hr>\n<p><strong>What is left</strong></p>\n<ol>\n" +
+		`<li>Store the block of secrets you saved. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></li>` +
+		"\n<li>Restart PullCue.</li>\n</ol>\n"
+	finishButton = `<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`
+	happyFace    = `<div class="mark done face" aria-hidden="true">&#9786;&#xFE0E;</div>`
+	reloadLink   = `<p><a href="/setup/github/installed">Reload this page to ask again</a></p>`
+	acmePill     = `<a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`
+)
+
+// selectionLine is the line under an installation's repositories.
+func selectionLine(selection string, installation int, account string) string {
+	chose := "You chose selected repositories."
+	if selection == "all" {
+		chose = "You chose all repositories, so ones created later are included."
+	}
+	page := testWeb + "/organizations/" + account + "/settings/installations/" + strconv.Itoa(installation)
+	if account == "" {
+		page = testWeb + "/settings/installations/" + strconv.Itoa(installation)
+	}
+	return `<p class="note">` + chose + ` <a href="` + page + `" target="_blank" rel="noopener">Change the selection on GitHub</a> at any time, and PullCue follows it without a restart.</p>`
+}
+
+// The installed screen lists, for each installation, the first ten
+// repositories, the rest of the first hundred behind "more...", and how
+// many there are beyond those, for an installation of all repositories and
+// of selected ones.
+func TestInstalledScreenRepositories(t *testing.T) {
+	for _, total := range []int{0, 1, 10, 11, 100, 1240} {
+		for _, selection := range []string{"all", "selected"} {
+			t.Run(fmt.Sprintf("%d %s", total, selection), func(t *testing.T) {
+				f, w, _, c, _ := madeHere(t)
+				f.set(func() { f.installations["acme"], f.selections["acme"] = total, selection })
+				rec := installedGet(w, c)
+				checkHeaders(t, rec)
+				body := rec.Body.String()
+				count := " with " + thousands(total) + " repositories available."
+				if total == 1 {
+					count = " with 1 repository available."
+				}
+				want := "<p>" + acmePill + "</p>\n<p>" + installedOn("acme", count) + "</p>\n" + reposBox("acme", total, min(total, 100)) +
+					selectionLine(selection, 1, "acme") + "\n" + whatIsLeft + finishButton
+				for _, s := range []string{"<title>The app is installed - PullCue</title>", "<h1>The app is installed</h1>", happyFace,
+					`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 4 of 4</p>`, want} {
+					if !strings.Contains(body, s) {
+						t.Errorf("the screen lacks %q:\n%s", s, body)
+					}
+				}
+				if strings.Contains(body, `<img src="/setup/assets/icon.svg"`) || strings.Contains(body, "Reload") || strings.Contains(body, `class="wrong"`) {
+					t.Errorf("the screen:\n%s", body)
+				}
+				if total == 1240 && (!strings.Contains(body, `<div class="beyond">and 1,140 more</div>`) || !strings.Contains(body, "<summary>90 more...</summary>") ||
+					!strings.Contains(body, " with 1,240 repositories available.") || strings.Contains(body, repoName("acme", 101))) {
+					t.Errorf("past 100:\n%s", body)
+				}
+			})
+		}
+	}
+}
+
+// Each installation is listed, in turn: two of them, a suspended one, and
+// one whose repositories GitHub did not give.
+func TestInstalledScreenInstallations(t *testing.T) {
+	t.Run("two", func(t *testing.T) {
+		f, w, _, c, _ := madeHere(t)
+		f.set(func() {
+			f.installations["acme"], f.selections["acme"] = 3, "selected"
+			f.installations["octo"], f.types["octo"] = 12, "User"
+		})
+		body := installedGet(w, c).Body.String()
+		want := "<p>" + installedOn("acme", " with 3 repositories available.") + "</p>\n" + reposBox("acme", 3, 3) + selectionLine("selected", 1, "acme") + "\n" +
+			"<p>" + installedOn("octo", " with 12 repositories available.") + "</p>\n" + reposBox("octo", 12, 12) + selectionLine("all", 2, "") + "\n" + whatIsLeft
+		if !strings.Contains(body, want) || !strings.Contains(body, happyFace) {
+			t.Errorf("the screen lacks\n%s\n%s", want, body)
+		}
+	})
+	t.Run("suspended", func(t *testing.T) {
+		f, w, _, c, _ := madeHere(t)
+		f.set(func() {
+			f.installations["acme"] = 2
+			f.installations["globex"], f.suspended["globex"] = 5, true
+		})
+		body := installedGet(w, c).Body.String()
+		want := "<p>" + installedOn("acme", " with 2 repositories available.") + "</p>\n" + reposBox("acme", 2, 2) + selectionLine("all", 1, "acme") + "\n" +
+			"<p>" + installedOn("globex", ", suspended. Unsuspend it in GitHub, in the organization&#39;s settings under GitHub Apps.") + "</p>\n" + whatIsLeft
+		if !strings.Contains(body, want) {
+			t.Errorf("the screen lacks\n%s\n%s", want, body)
+		}
+		if strings.Contains(body, "globex/repo") || strings.Count(body, "You chose") != 1 {
+			t.Errorf("a suspended installation's repositories:\n%s", body)
+		}
+	})
+	t.Run("one not read", func(t *testing.T) {
+		f, w, _, c, _ := madeHere(t)
+		f.set(func() {
+			f.installations["acme"], f.reposStatus["acme"] = 4, http.StatusInternalServerError
+			f.installations["octo"] = 2
+		})
+		body := installedGet(w, c).Body.String()
+		want := "<p>" + installedOn("acme", ". Its repositories could not be counted: GitHub GET /installation/repositories: 500 Internal Server Error: Server Error.") + "</p>\n" +
+			"<p>" + installedOn("octo", " with 2 repositories available.") + "</p>\n" + reposBox("octo", 2, 2) + selectionLine("all", 2, "octo") + "\n" +
+			reloadLink + "\n" + whatIsLeft + finishButton
+		if !strings.Contains(body, want) || !strings.Contains(body, happyFace) || strings.Contains(body, "acme/repo") {
+			t.Errorf("the screen lacks\n%s\n%s", want, body)
+		}
+	})
+}
+
+// The installed screen's other cases: not installed yet, GitHub not
+// reached, PullCue unable to ask, and no app held.
+func TestInstalledScreenOtherCases(t *testing.T) {
+	t.Run("not installed yet", func(t *testing.T) {
+		_, w, _, c, _ := madeHere(t)
+		rec := installedGet(w, c)
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		for _, want := range []string{"<h1>The app is not installed yet</h1>", `<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 4 of 4</p>`,
+			"<main>\n" + `<p><a class="button" href="/setup/github/install">Back to Install the app</a></p>` + "\n</main>", `<img src="/setup/assets/icon.svg"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the screen lacks %q:\n%s", want, body)
+			}
+		}
+		if strings.Contains(body, happyFace) || strings.Contains(body, "Finish") {
+			t.Errorf("the screen:\n%s", body)
+		}
+	})
+	t.Run("GitHub not reached", func(t *testing.T) {
+		f, w, _, c, logs := madeHere(t)
+		f.set(func() { f.installations["acme"], f.installationsStatus = 3, http.StatusBadGateway })
+		rec := installedGet(w, c)
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		want := "<main>\n" + `<p class="wrong">GitHub could not list the new app&#39;s installations: GitHub GET /app/installations: 502 Bad Gateway: Server Error.</p>` + "\n" + reloadLink + "\n</main>"
+		if !strings.Contains(body, want) || !strings.Contains(body, "<h1>Check the installation</h1>") || strings.Contains(body, happyFace) {
+			t.Errorf("the screen lacks %q:\n%s", want, body)
+		}
+		if !strings.Contains(logs.String(), "the new GitHub App's installations could not be listed") || !strings.Contains(logs.String(), "app.slug=pullcue-acme") {
+			t.Errorf("not logged:\n%s", logs)
+		}
+		// Reloading asks again.
+		f.set(func() { f.installationsStatus = 0 })
+		if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") {
+			t.Errorf("reloaded:\n%s", body)
+		}
+	})
+	t.Run("the key cannot be used", func(t *testing.T) {
+		f := newFakeGitHub(t)
+		w, _, _ := newWizard(t, Deps{Owner: "acme", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec(),
+			NewApp: func(int64, string) (*githubapp.App, error) { return nil, errors.New("the key is not RSA") }})
+		c := signIn(t, w)
+		if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("created: %d", rec.Code)
+		}
+		body := installedGet(w, c).Body.String()
+		want := "<main>\n" + `<p class="wrong">PullCue cannot check where the app is installed: the key is not RSA. Check it in GitHub.</p>` + "\n</main>"
+		if !strings.Contains(body, want) || strings.Contains(body, "Reload") || f.count(&f.installationsCalls) != 0 {
+			t.Errorf("the screen lacks %q:\n%s", want, body)
+		}
+	})
+	unchecked := "<p>GitHub has saved the installation. The setup home will show what the app sees once its block is stored and PullCue has restarted.</p>\n" + finishButton
+	t.Run("no app held", func(t *testing.T) {
+		for _, d := range []Deps{{}, {GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2))}} {
+			d.GitHubWeb = testWeb
+			w, _, _ := newWizard(t, d)
+			rec := installedGet(w, signIn(t, w))
+			checkHeaders(t, rec)
+			body := rec.Body.String()
+			if !strings.Contains(body, "<main>\n"+unchecked+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
+				strings.Contains(body, happyFace) || !strings.Contains(body, `<img src="/setup/assets/icon.svg"`) {
+				t.Errorf("the screen:\n%s", body)
+			}
+		}
+	})
+	t.Run("an hour on", func(t *testing.T) {
+		f, w, clk, c, _ := madeHere(t)
+		f.set(func() { f.installations["acme"] = 3 })
+		clk.t = clk.t.Add(heldFor)
+		body := installedGet(w, c).Body.String()
+		if !strings.Contains(body, "<main>\n<p>"+acmePill+"</p>\n"+unchecked+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
+			strings.Contains(body, happyFace) || f.count(&f.installationsCalls) != 0 {
+			t.Errorf("the screen:\n%s", body)
+		}
+	})
+	t.Run("not signed in", func(t *testing.T) {
+		f, w, _, _, _ := madeHere(t)
+		f.set(func() { f.installations["acme"] = 3 })
+		if rec := installedGet(w, nil); !isSignInForm(rec) || strings.Contains(rec.Body.String(), "acme/repo") || f.count(&f.installationsCalls) != 0 {
+			t.Errorf("not signed in:\n%s", rec.Body)
+		}
+	})
+}
+
+// The installed screen reads no parameter: whatever GitHub, or anyone,
+// adds to the address, the answer is the same, and a forged installation
+// ID appears nowhere in it.
+func TestInstalledScreenIgnoresParameters(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() { f.installations["acme"] = 2 })
+	plain := installedGet(w, c).Body.String()
+	for _, q := range []string{"installation_id=forged-777&setup_action=install", "installation_id=2&setup_action=update&state=forged-777", "code=forged-777"} {
+		rec := getPage(w.InstallationsPage, InstallationsPath+"?"+q, c)
+		if body := rec.Body.String(); body != plain || strings.Contains(allOf(rec), "forged") {
+			t.Errorf("%s:\n%s", q, body)
+		}
+		rec = httptest.NewRecorder()
+		w.Installed(rec, httptest.NewRequest(http.MethodGet, "/github/installed?"+q, nil))
+		if rec.Header().Get("Location") != "/setup/github/installed" || strings.Contains(allOf(rec), "forged") {
+			t.Errorf("redirect for %s: %q\n%s", q, rec.Header().Get("Location"), rec.Body)
+		}
+	}
+}
+
+// What the installed screen finds is kept for the setup home's card, as is
+// what the home's own check finds, and an installation seen once leaves
+// the half finished.
+func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	if rec := saved(w, c, testOrigin); rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d", rec.Code)
+	}
+	card := func() string { t.Helper(); return gitHubSection(t, get(w, c).Body.String()) }
+	if body := card(); !strings.Contains(body, "<p><strong>What is left:</strong> install it.</p>") {
+		t.Fatalf("saved, not installed:\n%s", body)
+	}
+	// The home's own check stops at the registration, so only the screen
+	// sees the installation.
+	f.set(func() { f.installations["acme"], f.appStatus = 12, http.StatusBadGateway })
+	if body := card(); !strings.Contains(body, "<p><strong>What is left:</strong> install it.</p>") {
+		t.Errorf("the home's check failed, and the card:\n%s", body)
+	}
+	installedGet(w, c)
+	body := card()
+	for _, want := range []string{`<p class="state done">Created and installed</p>`, installedOn("acme", " with 12 repositories available.")} {
+		if !strings.Contains(body, want) {
+			t.Errorf("after the screen, the card lacks %q:\n%s", want, body)
+		}
+	}
+	// Uninstalled since: the screen says so, and the half stays finished.
+	f.set(func() { delete(f.installations, "acme") })
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is not installed yet</h1>") {
+		t.Errorf("uninstalled:\n%s", body)
+	}
+	body = card()
+	if !strings.Contains(body, `<p class="state done">Created and installed</p>`) || strings.Contains(body, "Installed on") {
+		t.Errorf("uninstalled, the card:\n%s", body)
 	}
 }

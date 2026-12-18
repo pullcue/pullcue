@@ -78,8 +78,29 @@ func TestScreensDraw(t *testing.T) {
 	}
 	installScreens := []installScreen{
 		{},
-		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: Path},
-		{App: noAddress, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: Path},
+		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
+		{App: noAddress, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
+	}
+	installed := installedScreen{Store: howToStore, Back: InstallPath, Reload: InstallationsPath}
+	withApp := func(p installedScreen) installedScreen { p.App = app; return p }
+	listed := withApp(installed)
+	listed.Installs = []installation{
+		{Line: installs[0], Shown: []string{"acme/one"}, More: []string{"acme/two"}, MoreText: "1 more...", Beyond: "and 10 more", Selection: "all", Change: testWeb + "/organizations/acme/settings/installations/1"},
+		{Line: installs[1], Shown: []string{"octo/one"}, Selection: "selected"},
+		{Line: installLine{Account: link{URL: testWeb + "/globex", Text: testWeb + "/globex"}, Rest: ", suspended."}},
+		{Line: installs[0], Beyond: "and 5 more", Selection: "other"},
+	}
+	listed.Retry = true
+	notInstalled, problem, unchecked := withApp(installed), withApp(installed), installed
+	notInstalled.NotInstalled = true
+	problem.Problem, problem.Retry = "GitHub could not list the new app's installations.", true
+	unchecked.Unchecked = true
+	installedScreens := []screen{
+		{file: "github-installed", data: listed, face: true},
+		{file: "github-installed", data: notInstalled},
+		{file: "github-installed", data: problem},
+		{file: "github-installed", data: unchecked},
+		{file: "github-installed", data: withApp(unchecked)},
 	}
 	pill := &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true}
 	cards := []card{
@@ -113,6 +134,7 @@ func TestScreensDraw(t *testing.T) {
 	for _, p := range installScreens {
 		cases = append(cases, screen{file: "github-install", data: p})
 	}
+	cases = append(cases, installedScreens...)
 	drawn := map[string]bool{}
 	for _, s := range cases {
 		drawn[s.file] = true
@@ -122,8 +144,14 @@ func TestScreensDraw(t *testing.T) {
 			if !strings.HasPrefix(body, "<!DOCTYPE html>") || !strings.Contains(body, "</html>") || !strings.Contains(body, " - PullCue</title>") {
 				t.Errorf("%s is not a whole page:\n%s", s.file, body)
 			}
-			if links := strings.Contains(body, `<link rel="icon" href="/setup/assets/favicon.svg"`) && strings.Contains(body, `<img src="/setup/assets/icon.svg"`); links == bare {
-				t.Errorf("%s, bare %v: favicon and logo shown %v", s.file, bare, links)
+			if favicon := strings.Contains(body, `<link rel="icon" href="/setup/assets/favicon.svg"`); favicon == bare {
+				t.Errorf("%s, bare %v: favicon shown %v", s.file, bare, favicon)
+			}
+			if logo := strings.Contains(body, `<img src="/setup/assets/icon.svg"`); logo != (!bare && !s.face) {
+				t.Errorf("%s, bare %v, face %v: logo shown %v", s.file, bare, s.face, logo)
+			}
+			if face := strings.Contains(body, `<div class="mark done face" aria-hidden="true">&#9786;&#xFE0E;</div>`); face != s.face {
+				t.Errorf("%s, face %v: face shown %v", s.file, s.face, face)
 			}
 			checkScriptUse(t, s.file, body, !bare)
 		}

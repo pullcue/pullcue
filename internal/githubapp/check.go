@@ -3,6 +3,9 @@ package githubapp
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -69,22 +72,67 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 		return c
 	}
 	c.Installations = make([]InstallationCheck, len(insts))
+	for n, inst := range insts {
+		c.Installations[n].Installation = inst
+	}
+	eachActive(insts, func(n int, inst Installation) {
+		ic := &c.Installations[n]
+		ic.Repositories, ic.RepositoriesErr = a.Client(inst.ID).RepositoryCount(ctx)
+	})
+	return c
+}
+
+// eachActive calls do with each installation that is not suspended, and its
+// place in insts, countsAtOnce at a time, and returns once every call has.
+// GitHub gives a suspended installation no token, so nothing can be read as
+// it.
+func eachActive(insts []Installation, do func(n int, inst Installation)) {
 	slots := make(chan struct{}, countsAtOnce)
 	var wg sync.WaitGroup
 	for n, inst := range insts {
-		ic := &c.Installations[n]
-		ic.Installation = inst
 		if inst.Suspended() {
 			continue
 		}
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			ic.Repositories, ic.RepositoriesErr = a.Client(inst.ID).RepositoryCount(ctx)
+			do(n, inst)
 		})
 	}
 	wg.Wait()
-	return c
+}
+
+// InstallationRepositories is one installation of the app with the start of
+// its list of repositories, as InstalledRepositories found it.
+type InstallationRepositories struct {
+	Installation
+	// Names are the full names of the first repositories the installation
+	// covers, at most 100, in GitHub's order, and Total how many it covers
+	// in all. They are not read for a suspended installation. Err is why
+	// they could not be read.
+	Names []string
+	Total int
+	Err   error
+}
+
+// InstalledRepositories lists the app's installations and reads the start
+// of each one's list of repositories, several at a time. A failure to read
+// one installation's list is kept in its value, and the rest are still
+// read.
+func (a *App) InstalledRepositories(ctx context.Context) ([]InstallationRepositories, error) {
+	insts, err := a.Installations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := make([]InstallationRepositories, len(insts))
+	for n, inst := range insts {
+		found[n].Installation = inst
+	}
+	eachActive(insts, func(n int, inst Installation) {
+		ir := &found[n]
+		ir.Names, ir.Total, ir.Err = a.Client(inst.ID).FirstRepositories(ctx)
+	})
+	return found, nil
 }
 
 // CheckRegistration is the first part of Check: it reads the app's
@@ -111,4 +159,41 @@ func (c *Client) RepositoryCount(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return page.TotalCount, nil
+}
+
+// FirstRepositories returns the full names of the first repositories the
+// installation covers, as many as one page holds, which is 100, and how
+// many it covers in all, from one call.
+func (c *Client) FirstRepositories(ctx context.Context) (names []string, total int, err error) {
+	var page struct {
+		TotalCount   int          `json:"total_count"`
+		Repositories []Repository `json:"repositories"`
+	}
+	path := "/installation/repositories?per_page=" + strconv.Itoa(perPage)
+	if _, err := c.call(ctx, http.MethodGet, path, nil, &page); err != nil {
+		return nil, 0, err
+	}
+	names = make([]string, 0, len(page.Repositories))
+	for _, r := range page.Repositories {
+		names = append(names, r.FullName)
+	}
+	return names, page.TotalCount, nil
+}
+
+// SettingsURL is the installation's own page on GitHub, under web, where
+// the account's owner changes which repositories it covers, or "" when the
+// account is of no kind that has one.
+func (i Installation) SettingsURL(web string) string {
+	web = strings.TrimRight(web, "/")
+	page := "/settings/installations/" + strconv.FormatInt(i.ID, 10)
+	switch i.Account.Type {
+	case "Organization":
+		if i.Account.Login == "" {
+			return ""
+		}
+		return web + "/organizations/" + url.PathEscape(i.Account.Login) + page
+	case "User":
+		return web + page
+	}
+	return ""
 }

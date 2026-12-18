@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -276,5 +277,97 @@ func TestCheckEnterpriseOwner(t *testing.T) {
 	c := f.app().Check(context.Background(), CurrentSpec())
 	if o := c.Registration.Owner; !c.Accepted() || o.Slug != "acme-ent" || o.Login != "" || o.Type != "" || o.ID != 5 {
 		t.Errorf("err %v, owner %+v", c.Err, c.Registration.Owner)
+	}
+}
+
+// reposFake serves the installations, and for each installation in names
+// its repositories' full names, and a total of names plus more. An
+// installation not in names fails to list.
+func reposFake(t *testing.T, installations string, names map[string][]string, more map[string]int) *fakeGitHub {
+	f := newFake(t)
+	f.handle("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, installations)
+	})
+	f.handle("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "100" || r.URL.Query().Has("page") {
+			t.Errorf("query %q", r.URL.RawQuery)
+		}
+		// The token is ghs_<installation>_<n>.
+		inst := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "token ghs_"), "_")[0]
+		list, ok := names[inst]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		var repos []string
+		for i, name := range list {
+			repos = append(repos, fmt.Sprintf(`{"id":%d,"full_name":%q}`, i+1, name))
+		}
+		// GitHub links to the next page past 100, which is not followed.
+		w.Header().Set("Link", `<`+f.srv.URL+`/installation/repositories?per_page=100&page=2>; rel="next"`)
+		_, _ = fmt.Fprintf(w, `{"total_count":%d,"repositories":[%s]}`, len(list)+more[inst], strings.Join(repos, ","))
+	})
+	return f
+}
+
+func TestInstalledRepositories(t *testing.T) {
+	f := reposFake(t, `[
+		{"id":1,"account":{"login":"acme","type":"Organization"},"repository_selection":"selected"},
+		{"id":2,"account":{"login":"jane","type":"User"},"repository_selection":"all"},
+		{"id":3,"account":{"login":"globex","type":"Organization"},"repository_selection":"all","suspended_at":"2026-12-01T10:00:00Z"},
+		{"id":4,"account":{"login":"initech","type":"Organization"},"repository_selection":"all"}]`,
+		map[string][]string{"1": {"acme/api", "acme/web"}, "2": {}}, map[string]int{"1": 1140})
+	found, err := f.app().InstalledRepositories(context.Background())
+	if err != nil || len(found) != 4 {
+		t.Fatalf("found %+v, err %v", found, err)
+	}
+	acme, jane, globex, initech := found[0], found[1], found[2], found[3]
+	if acme.ID != 1 || acme.Account.Login != "acme" || acme.RepositorySelection != "selected" ||
+		!slices.Equal(acme.Names, []string{"acme/api", "acme/web"}) || acme.Total != 1142 || acme.Err != nil {
+		t.Errorf("acme %+v", acme)
+	}
+	if jane.Account.Type != "User" || jane.RepositorySelection != "all" || len(jane.Names) != 0 || jane.Total != 0 || jane.Err != nil {
+		t.Errorf("jane %+v", jane)
+	}
+	if !globex.Suspended() || globex.Names != nil || globex.Total != 0 || globex.Err != nil || f.tokenCount("3") != 0 {
+		t.Errorf("suspended %+v, %d tokens", globex, f.tokenCount("3"))
+	}
+	if initech.Err == nil || initech.Names != nil || initech.Total != 0 {
+		t.Errorf("failed list %+v", initech)
+	}
+}
+
+func TestInstalledRepositoriesFail(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {
+		t.Error("repositories read without the installations")
+	})
+	if found, err := f.app().InstalledRepositories(context.Background()); err == nil || found != nil {
+		t.Errorf("found %+v, err %v", found, err)
+	}
+	f = reposFake(t, `[]`, nil, nil)
+	if found, err := f.app().InstalledRepositories(context.Background()); err != nil || found == nil || len(found) != 0 {
+		t.Errorf("none: found %+v, err %v", found, err)
+	}
+}
+
+func TestInstallationSettingsURL(t *testing.T) {
+	for _, tt := range []struct {
+		account Account
+		want    string
+	}{
+		{Account{Login: "acme", Type: "Organization"}, "https://github.example/organizations/acme/settings/installations/42"},
+		{Account{Login: "jane", Type: "User"}, "https://github.example/settings/installations/42"},
+		{Account{Login: "a b", Type: "Organization"}, "https://github.example/organizations/a%20b/settings/installations/42"},
+		{Account{Type: "Organization"}, ""},
+		{Account{Login: "acme", Type: "Bot"}, ""},
+		{Account{Slug: "acme-ent"}, ""},
+	} {
+		if got := (Installation{ID: 42, Account: tt.account}).SettingsURL("https://github.example/"); got != tt.want {
+			t.Errorf("%+v: %q, want %q", tt.account, got, tt.want)
+		}
 	}
 }

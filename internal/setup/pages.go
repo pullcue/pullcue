@@ -20,7 +20,7 @@ var pageFS embed.FS
 
 // screens are the files in pages/ that are drawn as a page of their own.
 // Each defines "title" and "body", which layout.html draws.
-var screens = []string{"signin", "home", "message", "github-create", "github-secrets", "github-install", "slack-tokens"}
+var screens = []string{"signin", "home", "message", "github-create", "github-secrets", "github-install", "github-installed", "slack-tokens"}
 
 // stylesheet is setup.css, inlined into every page, so that a page needs no
 // second request to look right and the policy needs no style source beyond
@@ -64,6 +64,9 @@ type screen struct {
 	// bare leaves out the favicon, the logo and the script, for the one
 	// page of normal mode, which does not serve the setup pages' assets.
 	bare bool
+	// face shows the happy face beside the title, in place of the logo,
+	// for a screen that ends a half.
+	face bool
 }
 
 // frame is what layout.html reads.
@@ -72,9 +75,11 @@ type frame struct {
 	// Assets links the favicon, shows the logo and loads the script, from
 	// AssetsPath.
 	Assets bool
-	Trail  []link
-	Step   string
-	Page   any
+	// Face shows the happy face in place of the logo.
+	Face  bool
+	Trail []link
+	Step  string
+	Page  any
 }
 
 // link is a link on a page. Away marks one that leaves PullCue, which opens
@@ -142,7 +147,7 @@ func writePage(rw http.ResponseWriter, status int, s screen) error {
 	var page bytes.Buffer
 	err := fmt.Errorf("no screen named %q", s.file)
 	if t, ok := templates[s.file]; ok {
-		err = t.Execute(&page, frame{CSS: stylesheet, Assets: !s.bare, Trail: s.trail, Step: s.step, Page: s.data})
+		err = t.Execute(&page, frame{CSS: stylesheet, Assets: !s.bare, Face: s.face, Trail: s.trail, Step: s.step, Page: s.data})
 	}
 	if err != nil {
 		http.Error(rw, "The page could not be drawn.", http.StatusInternalServerError)

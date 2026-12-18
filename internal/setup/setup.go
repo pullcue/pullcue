@@ -250,10 +250,11 @@ func (w *Wizard) Callback(rw http.ResponseWriter, _ *http.Request) {
 }
 
 // Installed serves the address GitHub sends the owner to after installing
-// the app. In setup mode it leads to the setup home, whose GitHub card lists
-// the installations. It reads no parameter, since anyone can forge them.
+// the app. In setup mode it leads to the screen that says where the app is
+// installed. It reads no parameter, since anyone can forge them, and passes
+// none on.
 func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
-	http.Redirect(rw, r, Path, http.StatusSeeOther)
+	http.Redirect(rw, r, InstallationsPath, http.StatusSeeOther)
 }
 
 // InstalledPage serves the address GitHub sends the owner to after

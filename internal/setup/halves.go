@@ -114,7 +114,7 @@ func installLines(web string, insts []githubapp.InstallationCheck) []installLine
 		case inst.Repositories == 1:
 			l.Rest = " with 1 repository available."
 		default:
-			l.Rest = fmt.Sprintf(" with %d repositories available.", inst.Repositories)
+			l.Rest = " with " + thousands(inst.Repositories) + " repositories available."
 		}
 		lines = append(lines, l)
 	}

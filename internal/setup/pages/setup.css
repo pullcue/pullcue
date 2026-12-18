@@ -65,3 +65,8 @@ hr { border: 0; border-top: 1px solid #d1d9e0; margin: 1.5rem 0; }
 .optional li { margin: 0.4rem 0; }
 .optional > div > :last-child { margin-bottom: 0; }
 .label { font-size: 0.75rem; font-weight: 600; color: #59636e; border: 1px solid #d1d9e0; border-radius: 1em; padding: 0 0.5em; margin-left: 0.4rem; vertical-align: middle; }
+
+.mark.face { font-size: 1.9rem; font-weight: 400; }
+.repos { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; line-height: 1.6; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; padding: 0.5rem 0.9rem; margin: 0.5rem 0; overflow-wrap: anywhere; }
+.repos summary { font-family: system-ui, sans-serif; color: #0969da; cursor: pointer; }
+.repos .beyond { font-family: system-ui, sans-serif; color: #59636e; }

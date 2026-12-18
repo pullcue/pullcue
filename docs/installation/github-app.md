@@ -49,7 +49,9 @@ PullCue now leads you to install the app. The app sees no repositories until it 
 
 Click **Install the app on GitHub**. GitHub asks which repositories PullCue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and PullCue follows the change without a restart.
 
-GitHub sends you back to PullCue's setup home. Its GitHub App card says what PullCue can now see, for example "Installed on https://github.com/example-org with 12 repositories available.", and what is left: store the block, then restart PullCue.
+GitHub sends you back to PullCue, which says where the app is installed, for example "Installed on https://github.com/example-org with 12 repositories available.", and lists the repositories it can see. **Change the selection on GitHub** opens the installation's settings on GitHub, if you want to change it now or later.
+
+Click **Finish**. The setup home's GitHub App card now says "Created and installed", and what is left: store the block, then restart PullCue.
 
 ## 5. Hand over the block
 
