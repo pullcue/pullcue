@@ -37,8 +37,9 @@ PullCue is self-hosted. There is no hosted version: each deployment registers it
 
 ## Licence
 
-Copyright © 2026 Nick Clifford, trading as PullCue
-Copyright © their respective authors for accepted third-party contributions.
+- Copyright © 2026 Nick Clifford, trading as PullCue
+- Copyright © their respective authors for accepted third-party contributions.
+- [Dependency third party licenses](THIRD_PARTY_LICENSES)
 
 The PullCue software is licensed under the GNU Affero General Public License,
 version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
