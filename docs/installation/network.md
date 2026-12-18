@@ -32,7 +32,7 @@ PullCue connects out to:
 
 - **GitHub's API,** over HTTPS.
 - **Slack's API,** over HTTPS, and a websocket to Slack that it keeps open. Slack's events and commands arrive over that websocket, which is why Slack needs no route in to you.
-- **Your data store,** if you use one other than the built-in file.
+- **Your data store,** if you use one other than the built-in file. Cloud Firestore is `firestore.googleapis.com`, over HTTPS. With a key file, PullCue also gets its tokens from `oauth2.googleapis.com`.
 
 ## HTTPS
 
