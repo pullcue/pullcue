@@ -29,7 +29,7 @@ func (a *App) statusFacts(ctx context.Context) status.Facts {
 		})
 	}
 	read(func(ctx context.Context) {
-		f.App, f.Installations = githubFacts(a.GitHub.Check(ctx, githubapp.CurrentSpec()))
+		f.App, f.Installations = githubFacts(a.GitHub.Check(ctx, githubapp.CurrentSpec()), a.Config.GitHub.WebURL)
 	})
 	read(func(ctx context.Context) { f.Webhooks = webhookFacts(a.GitHub.Deliveries(ctx, "")) })
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
@@ -39,14 +39,17 @@ func (a *App) statusFacts(ctx context.Context) status.Facts {
 }
 
 // githubFacts turns the GitHub check into the registration and the
-// installations.
-func githubFacts(c githubapp.AppCheck) (status.App, status.Installations) {
+// installations. web is GitHub's web address.
+func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installations) {
 	if c.Err != nil {
 		return status.App{Err: c.Err},
 			status.Installations{Err: errors.New("not listed, since the GitHub App's registration could not be read")}
 	}
 	reg := c.Registration
-	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences}
+	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences, PublicErr: c.PublicErr}
+	if c.Public {
+		app.Danger = reg.PublicWarning(web)
+	}
 	if c.InstallationsErr != nil {
 		return app, status.Installations{Err: c.InstallationsErr}
 	}

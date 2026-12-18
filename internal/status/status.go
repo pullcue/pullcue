@@ -43,6 +43,11 @@ type App struct {
 	// Differences are the ways the registration falls short of what this
 	// release needs, as sentences.
 	Differences []string
+	// Danger is the warning, as sentences, that anyone can install the
+	// app. It is empty when nobody else can. PublicErr is why that could
+	// not be found out.
+	Danger    []string
+	PublicErr error
 }
 
 // Installations are the GitHub App's installations.

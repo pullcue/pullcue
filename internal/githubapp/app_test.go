@@ -91,6 +91,12 @@ func (f *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		if claims["iss"] != float64(testAppID) {
 			f.t.Errorf("iss = %v", claims["iss"])
 		}
+	} else if strings.HasPrefix(r.URL.Path, "/apps/") {
+		// With credentials, GitHub refuses the call that finds out
+		// whether an app is public, or shows a private app too.
+		if auth != "" {
+			f.t.Errorf("%s %s: sent with credentials", r.Method, r.URL.Path)
+		}
 	} else if !strings.HasPrefix(auth, "token ghs_") {
 		f.t.Errorf("%s %s: Authorization %q", r.Method, r.URL.Path, auth)
 	}

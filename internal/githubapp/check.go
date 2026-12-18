@@ -22,6 +22,11 @@ type AppCheck struct {
 	// Differences are the ways the registration falls short of the spec, in
 	// a stable order.
 	Differences []string
+	// Public is whether anyone on GitHub can install the app, which is
+	// never right (see Registration.PublicWarning). PublicErr is why that
+	// could not be found out.
+	Public    bool
+	PublicErr error
 	// Installations are the app's installations that PullCue serves, with
 	// their repositories counted. Ignored are those it does not, since they
 	// are on other accounts than the app's owner (see Registration.Serves):
@@ -149,8 +154,8 @@ func (a *App) InstalledRepositories(ctx context.Context) ([]InstallationReposito
 }
 
 // CheckRegistration is the first part of Check: it reads the app's
-// registration and compares it with spec, with one call. It leaves the
-// installations out.
+// registration, compares it with spec, and finds out whether the app is
+// public, with two calls. It leaves the installations out.
 func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
 	var c AppCheck
 	c.Registration, c.Err = a.Registration(ctx)
@@ -159,6 +164,7 @@ func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
 		return c
 	}
 	c.Differences = spec.Diff(c.Registration)
+	c.Public, c.PublicErr = a.public(ctx, c.Registration)
 	return c
 }
 

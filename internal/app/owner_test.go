@@ -190,3 +190,45 @@ func TestInstallationsServed(t *testing.T) {
 		})
 	}
 }
+
+// A public app is warned about, and a check that could not be made is only
+// noted.
+func TestReportPublic(t *testing.T) {
+	reg := githubapp.Registration{Slug: "pullcue", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+	for _, tt := range []struct {
+		name string
+		c    githubapp.AppCheck
+		want []string
+	}{
+		{"public", githubapp.AppCheck{Registration: reg, Public: true},
+			[]string{"level=WARN", "DANGER", "Make it private now", "https://github.com/organizations/acme/settings/apps/pullcue"}},
+		{"unknown", githubapp.AppCheck{Registration: reg, PublicErr: errors.New("rate limited")},
+			[]string{"level=INFO", "could not check whether the GitHub App is public", "rate limited"}},
+		{"private", githubapp.AppCheck{Registration: reg}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			reportPublic(slog.New(slog.NewTextHandler(&buf, nil)), "https://github.com", tt.c)
+			for _, want := range tt.want {
+				if !strings.Contains(buf.String(), want) {
+					t.Errorf("the log lacks %q: %s", want, buf.String())
+				}
+			}
+			if tt.want == nil && buf.Len() > 0 {
+				t.Errorf("log: %s", buf.String())
+			}
+		})
+	}
+}
+
+// The warning reaches the status page.
+func TestGitHubFactsPublic(t *testing.T) {
+	c := githubapp.AppCheck{Registration: githubapp.Registration{Slug: "pullcue", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}}
+	if app, _ := githubFacts(c, "https://github.com"); app.Danger != nil {
+		t.Errorf("a private app: %q", app.Danger)
+	}
+	c.Public = true
+	if app, _ := githubFacts(c, "https://github.com"); len(app.Danger) == 0 || !strings.Contains(app.Danger[0], "DANGER") {
+		t.Errorf("a public app: %q", app.Danger)
+	}
+}

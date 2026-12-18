@@ -43,6 +43,15 @@ func TestLiveApp(t *testing.T) {
 		t.Errorf("the registration differs from the spec:\n%q", diffs)
 	}
 
+	// The development app is private, and on its owner's account alone.
+	if c := a.Check(ctx, CurrentSpec()); c.Public || c.PublicErr != nil || len(c.Installations) == 0 || len(c.Ignored) != 0 {
+		t.Errorf("public %v (%v), %d installations, %d ignored", c.Public, c.PublicErr, len(c.Installations), len(c.Ignored))
+	}
+	// GitHub shows a public app to anyone.
+	if public, err := a.public(ctx, Registration{ID: 29110, Slug: "dependabot", Owner: Account{Type: "Organization"}}); err != nil || !public {
+		t.Errorf("a public app: %v, %v", public, err)
+	}
+
 	insts, err := a.Installations(ctx)
 	if err != nil {
 		t.Fatalf("installations: %v", err)

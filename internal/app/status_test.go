@@ -203,7 +203,7 @@ func TestGitHubFactsIgnored(t *testing.T) {
 	_, inst := githubFacts(githubapp.AppCheck{
 		Installations: []githubapp.InstallationCheck{{Installation: githubapp.Installation{Account: githubapp.Account{Login: "pullcue"}}, Repositories: 2}},
 		Ignored:       []githubapp.Installation{{Account: githubapp.Account{Login: "stranger"}}},
-	})
+	}, "")
 	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger"}) {
 		t.Errorf("%+v", inst)
 	}
@@ -213,7 +213,7 @@ func TestGitHubFactsIgnored(t *testing.T) {
 // listed and say why.
 func TestGitHubFactsRefused(t *testing.T) {
 	refused := &githubapp.Error{Status: http.StatusUnauthorized}
-	app, inst := githubFacts(githubapp.AppCheck{Err: refused})
+	app, inst := githubFacts(githubapp.AppCheck{Err: refused}, "")
 	if app.Err == nil || inst.Err == nil || !strings.Contains(inst.Err.Error(), "registration could not be read") {
 		t.Errorf("app %+v, installations %+v", app, inst)
 	}

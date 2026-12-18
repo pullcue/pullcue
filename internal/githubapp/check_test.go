@@ -393,3 +393,54 @@ func TestCheckIgnoredInstallations(t *testing.T) {
 		t.Errorf("an enterprise's app: installations %+v, ignored %+v", c.Installations, c.Ignored)
 	}
 }
+
+// GitHub shows a public app to anyone, and a private one to nobody. Any
+// other answer says nothing, and stops nothing else.
+func TestCheckPublic(t *testing.T) {
+	enterprise := strings.Replace(checkRegistration, `"owner":{"login":"acme","type":"Organization"}`, `"owner":{"id":5,"slug":"acme-ent"}`, 1)
+	for _, tt := range []struct {
+		name, registration string
+		status             int
+		body               string
+		asked, public      bool
+		wantErr            bool
+	}{
+		{"private", checkRegistration, 404, `{"message":"Not Found"}`, true, false, false},
+		{"public", checkRegistration, 200, `{"id":7,"slug":"pullcue-acme"}`, true, true, false},
+		{"another app of that name", checkRegistration, 200, `{"id":8,"slug":"pullcue-acme"}`, true, false, false},
+		{"rate limited", checkRegistration, 403, `{"message":"API rate limit exceeded"}`, true, false, true},
+		{"refused", checkRegistration, 401, `{}`, true, false, true},
+		{"an enterprise's app", enterprise, 200, `{"id":7}`, false, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := checkFake(t, tt.registration, `[]`, nil)
+			asked := false
+			f.handle("GET /apps/pullcue-acme", func(w http.ResponseWriter, _ *http.Request) {
+				asked = true
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.body)
+			})
+			c := f.app().CheckRegistration(context.Background(), CurrentSpec())
+			if !c.Accepted() || c.Refused() || asked != tt.asked || c.Public != tt.public || (c.PublicErr != nil) != tt.wantErr {
+				t.Errorf("asked %v, check %+v", asked, c)
+			}
+		})
+	}
+}
+
+func TestPublicWarning(t *testing.T) {
+	for _, tt := range []struct {
+		owner Account
+		url   string
+	}{
+		{Account{Login: "acme", Type: "Organization"}, "https://github.com/organizations/acme/settings/apps/pullcue-acme"},
+		{Account{Login: "jane", Type: "User"}, "https://github.com/settings/apps/pullcue-acme"},
+	} {
+		text := strings.Join(Registration{Slug: "pullcue-acme", Owner: tt.owner}.PublicWarning("https://github.com/"), " ")
+		for _, want := range []string{"DANGER", "anyone on GitHub can install it", "very bad idea", "Make it private now", " " + tt.url + ",", "Make private"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the warning lacks %q: %s", want, text)
+			}
+		}
+	}
+}

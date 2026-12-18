@@ -135,6 +135,26 @@ func TestDifferences(t *testing.T) {
 	}
 }
 
+// The warning that the app is public stands above everything else on the
+// page.
+func TestDanger(t *testing.T) {
+	f := healthy()
+	if body := draw(t, f, true).Body.String(); strings.Contains(body, `class="danger"`) {
+		t.Errorf("a healthy page shows the warning:\n%s", body)
+	}
+	f.App.Danger = []string{"DANGER: public.", "Make it private."}
+	body := draw(t, f, true).Body.String()
+	at := strings.Index(body, "<section class=\"danger\" role=\"alert\">\n<p>DANGER: public.</p>\n<p>Make it private.</p>\n</section>")
+	if at < 0 || at > strings.Index(body, "<h2>") {
+		t.Errorf("the warning is not first:\n%s", body)
+	}
+
+	f = healthy()
+	f.App.PublicErr = errors.New("rate limited")
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "GitHub App")
+	expectIn(t, "not checked", sec, "<p>Whether the app is public, so that anyone can install it, could not be checked: rate limited</p>")
+}
+
 func TestInstallations(t *testing.T) {
 	f := healthy()
 	f.Installations.List = nil

@@ -11,13 +11,18 @@ h1 { font-size: 1.4rem; }
 h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
 section { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.5rem 1rem; margin: 1.5rem 0; }
 .problem { color: #d1242f; }
+.danger { background: #d1242f; border-color: #d1242f; color: #fff; }
+.danger p:first-child { font-size: 1.25rem; font-weight: 700; }
 .note { color: #59636e; font-size: 0.9rem; }
 </style>
 </head>
 <body>
 <h1>PullCue status</h1>
 <p class="note">Read at {{.Drawn}}.</p>
-{{range .Sections}}<section>
+{{with .Danger}}<section class="danger" role="alert">
+{{range .}}<p>{{.}}</p>
+{{end}}</section>
+{{end}}{{range .Sections}}<section>
 <h2>{{.Name}}</h2>
 {{with .Note}}<p class="note">{{.}}</p>
 {{end}}{{range .Lines}}<p{{if .Problem}} class="problem"{{end}}>{{.Text}}</p>

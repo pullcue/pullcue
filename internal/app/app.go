@@ -202,6 +202,17 @@ func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 	return nil
 }
 
+// reportPublic warns if anyone on GitHub can install the app. It is logged
+// in both modes, since the app is as open in either.
+func reportPublic(log *slog.Logger, web string, c githubapp.AppCheck) {
+	switch {
+	case c.Public:
+		log.Warn(strings.Join(c.Registration.PublicWarning(web), " "), "app", c.Registration.Slug)
+	case c.PublicErr != nil:
+		log.Info("could not check whether the GitHub App is public", "err", c.PublicErr)
+	}
+}
+
 // validateSlack checks the two tokens. The bot token's check keeps the
 // install model and the app's ID in the client, and both are logged. It
 // fails if Slack refuses either token, so that a refused app-level token is
@@ -496,6 +507,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	if ghHalf.Complete() {
 		r := checkGitHub(ctx, gh, cfg.SetupToken.IsSet())
 		c.github = &r
+		reportPublic(log, cfg.GitHub.WebURL, r)
 	}
 	if slackHalf.Complete() {
 		r := checkSlack(ctx, slack, appToken)

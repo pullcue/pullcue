@@ -11,7 +11,9 @@ import (
 
 // page is what the template draws.
 type page struct {
-	Drawn    string
+	Drawn string
+	// Danger is drawn above everything else.
+	Danger   []string
 	Sections []section
 }
 
@@ -36,7 +38,8 @@ func (s *section) problem(text string) { s.Lines = append(s.Lines, line{Text: te
 // into the page.
 func view(f Facts, c Copy, now time.Time) page {
 	return page{
-		Drawn: at(now),
+		Drawn:  at(now),
+		Danger: f.App.Danger,
 		Sections: []section{
 			appSection(f.App),
 			webhooksSection(f.Webhooks),
@@ -58,6 +61,9 @@ func appSection(a App) section {
 		return s
 	}
 	s.line(fmt.Sprintf("%s (%s), owned by %s.", a.Name, a.Slug, a.Owner))
+	if a.PublicErr != nil {
+		s.line("Whether the app is public, so that anyone can install it, could not be checked: " + a.PublicErr.Error())
+	}
 	if len(a.Differences) == 0 {
 		s.line("Its permissions and events are what this release needs.")
 		return s

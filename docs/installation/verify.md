@@ -38,7 +38,7 @@ The page shows:
 
 | Item | What you want to see |
 |---|---|
-| GitHub App | Its name and owner, with no permission or event reported missing |
+| GitHub App | Its name and owner, with no permission or event reported missing, and no red warning at the top of the page that the app is public |
 | Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right |
 | Installations | Each organization the app is installed on, and how many repositories PullCue can see. None reported as ignored |
 | Slack | Whether the app is installed to one workspace or to an organization. For an organization, the workspaces it has been added to |
