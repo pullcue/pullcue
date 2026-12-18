@@ -1891,6 +1891,18 @@ const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</
 <p class="small"><a href="/setup/github">Start again</a></p>
 </div>`
 
+// unnamedNotice is what the first screen says of an app that exists, when
+// PullCue does not know its name or where its settings are.
+const unnamedNotice = `<div class="notice warning">
+<h2>An app already exists</h2>
+<p>Delete it first, or you will have two.</p>
+<ol>
+<li>Open the app's settings on GitHub, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>
+<li>Come back and click <strong>Create the GitHub App</strong>.</li>
+<li>Replace the block you stored with the new one, then restart PullCue.</li>
+</ol>
+</div>`
+
 // With no app made here, as for one registered by hand, a signed-in browser
 // that reaches the installed screen leaves a mark for the home. One that is
 // not signed in leaves none, and nor does GitHub's redirect by itself.
@@ -1907,6 +1919,9 @@ func TestInstalledUnchecked(t *testing.T) {
 	if body := card(); !strings.Contains(body, "Not set up") || strings.Contains(body, "not checked") {
 		t.Errorf("with no signed-in visit, the card:\n%s", body)
 	}
+	if body := githubGet(w, c).Body.String(); strings.Contains(body, "already exists") {
+		t.Errorf("with no signed-in visit, a notice:\n%s", body)
+	}
 
 	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "GitHub has saved the installation.") {
 		t.Fatalf("the installed screen:\n%s", body)
@@ -1919,6 +1934,17 @@ func TestInstalledUnchecked(t *testing.T) {
 	}
 	if gh, _ := w.States(); gh.State != NotSetUp {
 		t.Errorf("the half's state is %q", gh.State)
+	}
+
+	// Start again leads to a screen that says an app exists, without its
+	// name or a link, and still has the button.
+	body := githubGet(w, c).Body.String()
+	createForm(t, body)
+	if !strings.Contains(body, unnamedNotice) {
+		t.Errorf("the first screen lacks\n%s\n%s", unnamedNotice, body)
+	}
+	if body := helpGet(w, c).Body.String(); strings.Contains(body, "Open the app's settings on GitHub</a>") {
+		t.Errorf("the help screen links to settings PullCue does not know:\n%s", body)
 	}
 
 	// An app made here takes the mark's place for good.
@@ -1970,6 +1996,11 @@ func TestInstalledUncheckedGivesWay(t *testing.T) {
 	}
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme"}
 	notSetUp := halfView{HalfState: HalfState{State: NotSetUp}}
+	w, _, _ := flowWizard(t, newFakeGitHub(t))
+	w.unchecked, w.created = true, &createdApp{app: app, deleted: true}
+	if body := githubGet(w, signIn(t, w)).Body.String(); strings.Contains(body, "already exists") {
+		t.Errorf("an app made here and deleted, a notice:\n%s", body)
+	}
 	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Not set up": {app: app, deleted: true}} {
 		if k := githubCard(testWeb, notSetUp, nil, run, true); k.Label != label {
 			t.Errorf("an app made here, the card is %q, want %q", k.Label, label)

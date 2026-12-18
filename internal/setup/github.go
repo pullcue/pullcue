@@ -235,8 +235,9 @@ func continuePath(run *createdApp) string {
 
 // existing is the app that already exists, checked first where that may
 // tell more: the one created in this run, or else the one the stored
-// variables name. An app GitHub does not know is passed over. The caller
-// bounds ctx.
+// variables name. An app GitHub does not know is passed over. With neither,
+// it is an app PullCue cannot name, if an installation was made that it
+// cannot check. The caller bounds ctx.
 func (w *Wizard) existing(ctx context.Context) *existingApp {
 	run := w.installCheck(ctx)
 	w.recheck(ctx, true, false)
@@ -244,6 +245,9 @@ func (w *Wizard) existing(ctx context.Context) *existingApp {
 		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)}
 	}
 	if w.d.GitHub.notSetUp() {
+		if run == nil && w.installedUnchecked() {
+			return &existingApp{}
+		}
 		return nil
 	}
 	c, _ := w.checks()
