@@ -1,0 +1,66 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+func TestCopyStoreUsage(t *testing.T) {
+	for _, args := range [][]string{
+		{},
+		{"--from", "file:a.db"},
+		{"--to", "file:a.db"},
+		{"--from", "", "--to", "file:a.db"},
+		{"--from", "file:a.db", "--to", "file:a.db"},
+		{"--from", "file:a.db", "--to", "file:b.db", "extra"},
+		{"--frm", "file:a.db"},
+	} {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		var out, errOut bytes.Buffer
+		if code := copyStore(context.Background(), args, nil, &out, &errOut); code != 2 {
+			t.Errorf("%q: exit %d, want 2", args, code)
+		}
+		if !strings.Contains(errOut.String(), "usage: pullcue copy-store") {
+			t.Errorf("%q: no usage in %q", args, errOut.String())
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%q: a usage error created %d files", args, len(entries))
+		}
+	}
+}
+
+func TestCopyStoreFileToFile(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	src := filepath.Join(dir, "a.db")
+	s, err := store.Open(ctx, "file:"+src, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"a", "b/c"} {
+		if _, err := s.Create(ctx, store.Record{Key: k, Value: json.RawMessage(`1`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--from", "file:" + src, "--to", "file:" + filepath.Join(dir, "b.db"), "--config-dir", dir}
+	for _, want := range []string{"copied 2 records; 0 were already there", "copied 0 records; 2 were already there"} {
+		var out, errOut bytes.Buffer
+		if code := copyStore(ctx, args, nil, &out, &errOut); code != 0 {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+		if got := strings.TrimSpace(out.String()); got != want {
+			t.Errorf("printed %q, want %q", got, want)
+		}
+	}
+}

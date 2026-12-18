@@ -19,7 +19,7 @@ Package, type and method names here are not final.
 ## Directories
 
 ```
-cmd/pullcue/     main: reads flags, prints the version or calls app.Run with it. A release build sets the version
+cmd/pullcue/     main: reads flags, prints the version or calls app.Run with it, or runs copy-store, which calls store.Copy. A release build sets the version
 internal/
   app/           wiring: choosing the mode, building every object, the route table and HTTP server, event routing, timers
   config/        loads the configuration into one structure

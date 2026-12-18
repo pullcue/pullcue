@@ -1,0 +1,73 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+const copyStoreUsage = `usage: pullcue copy-store --from <store URL> --to <store URL> [--config-dir <dir>]
+
+Copies every record from one store to another. Run it while PullCue is
+stopped. A record already in the destination with the same value is left
+as it is; one with another value stops the copy. The default file store
+is written out in full, as file:pullcue.db.`
+
+// copyStore runs "pullcue copy-store" with its arguments and returns the
+// exit code: 0 when the copy is done, 1 when it failed, and 2 for a usage
+// error. The configuration is read only for the Google credentials file.
+func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("copy-store", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	from := fs.String("from", "", "the store to copy from")
+	to := fs.String("to", "", "the store to copy to")
+	configDir := fs.String("config-dir", ".", "directory holding settings.env and secrets.env")
+	usage := func(msg string) int {
+		_, _ = fmt.Fprintf(stderr, "pullcue copy-store: %s\n%s\n", msg, copyStoreUsage)
+		return 2
+	}
+	if err := fs.Parse(args); err != nil {
+		return usage(err.Error())
+	}
+	switch {
+	case fs.NArg() > 0:
+		return usage(fmt.Sprintf("unexpected argument %q", fs.Arg(0)))
+	case *from == "" || *to == "":
+		return usage("--from and --to are both required, each a store URL such as file:pullcue.db or firestore://<project>")
+	case *from == *to:
+		return usage("--from and --to name the same store")
+	}
+
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	fail := func(err error) int {
+		log.Error("copy-store failed", "err", err)
+		return 1
+	}
+	cfg, _, err := config.LoadWith(*configDir, environ, config.Options{KeepInvalidCredentials: true})
+	if err != nil {
+		return fail(fmt.Errorf("loading the configuration: %w", err))
+	}
+	opts := store.Options{GoogleCredentialsFile: cfg.Firestore.CredentialsFile, Log: log}
+	src, err := store.Open(ctx, *from, opts)
+	if err != nil {
+		return fail(fmt.Errorf("opening %s: %w", *from, err))
+	}
+	defer func() { _ = src.Close() }()
+	dst, err := store.Open(ctx, *to, opts)
+	if err != nil {
+		return fail(fmt.Errorf("opening %s: %w", *to, err))
+	}
+	copied, present, err := store.Copy(ctx, src, dst)
+	err = errors.Join(err, dst.Close())
+	_, _ = fmt.Fprintf(stdout, "copied %d records; %d were already there\n", copied, present)
+	if err != nil {
+		return fail(err)
+	}
+	return 0
+}

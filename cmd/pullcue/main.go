@@ -1,5 +1,6 @@
 // Command pullcue watches pull requests on GitHub and tells people in Slack
-// when something needs their attention.
+// when something needs their attention. "pullcue copy-store" copies every
+// record from one store to another.
 package main
 
 import (
@@ -18,6 +19,12 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "copy-store" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := copyStore(ctx, os.Args[2:], os.Environ(), os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
+	}
 	configDir := flag.String("config-dir", ".", "directory holding settings.env and secrets.env")
 	printVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
