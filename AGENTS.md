@@ -77,6 +77,14 @@ Each document's status line says what of it is built. Treat what is not built ye
 - Naming: write "PullCue", as one word, for the product and for the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
 - Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". The one exception is a required `Co-Authored-By` trailer on commits and PRs.
 
+### Releases
+
+- A release is made only when the developer says so, with the version they choose. Never create or push a tag otherwise.
+- To make one, tag the commit on `main` with `v` and the version, such as `v1.0.0`, or `v1.0.0-rc.1` for a release candidate, and push the tag. [.github/workflows/release.yml](.github/workflows/release.yml) does the rest.
+- What appears, with the version being the tag without its `v`: a GitHub release with the tarball, the `.deb` and the `.rpm` for amd64 and arm64 and a checksum file; the image `ghcr.io/pullcue/pullcue:<version>` for both platforms; and the chart `oci://ghcr.io/pullcue/charts/pullcue` at `<version>`, whose image tag defaults to the same version.
+- A tag with a pre-release part, such as `-rc.1`, makes a pre-release, and its image is not tagged `latest`. Any other release also tags the image `latest`.
+- `goreleaser release --snapshot --clean` builds everything a release would, and publishes nothing.
+
 ## Do not commit
 
 - `/local/` and `.devcontainer/*.local.*`: these are personal, machine-specific files (already in `.gitignore`).

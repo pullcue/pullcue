@@ -117,14 +117,25 @@ dockers_v2:
     dockerfile: deploy/Dockerfile
     images:
       - ghcr.io/pullcue/pullcue
+    # The version, and "latest" only for a release that is not a
+    # pre-release. A snapshot gets no "latest".
     tags:
       - "{{ .Version }}"
+      - "{{ if and (not .IsSnapshot) (not .Prerelease) }}latest{{ end }}"
     platforms:
       - linux/amd64
       - linux/arm64
     extra_files:
       - LICENSE
       - THIRD_PARTY_LICENSES
-    # GoReleaser attaches an SBOM to a pushed image unless told not to.
-    # PullCue publishes none.
+    # GoReleaser attaches an SBOM to a pushed image unless told not to, and
+    # buildx a provenance record. PullCue publishes neither.
     sbom: "false"
+    flags:
+      - --provenance=false
+
+# A tag with a pre-release part, such as v1.0.0-rc.1, makes a pre-release on
+# GitHub. The archives, the packages and the checksum file are attached to
+# the release.
+release:
+  prerelease: auto
