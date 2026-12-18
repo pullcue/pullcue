@@ -45,7 +45,8 @@ const (
 // pages are held: its block is shown until the owner says it is saved or for
 // this long, and its ID and key are kept for the install check for this
 // long. It is also how long a manifest flow's state is good for, and how
-// long GitHub takes the code.
+// long GitHub takes the code. What PullCue holds of a Slack App, and the
+// state of its install, last as long.
 const heldFor = time.Hour
 
 // appAddresses are the addresses the GitHub App's registration points at,
@@ -287,7 +288,7 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 		st.NoCreate = "The address of GitHub's form could not be read. Check PULLCUE_GITHUB_HOST."
 		return ""
 	}
-	w.keepState(state, now)
+	w.keepState(w.states, state, now)
 	st.Owner, st.AppName = owner.Login, githubapp.AppName(owner.Login)
 	st.Personal = owner.Type == "User"
 	st.OwnerPage = accountLink(w.d.GitHubWeb, owner.Login)
@@ -324,26 +325,26 @@ func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
 	return acct, ""
 }
 
-// keepState remembers a manifest flow's state for heldFor, and forgets
-// those that have expired.
-func (w *Wizard) keepState(state string, now time.Time) {
+// keepState remembers a state in states, the GitHub flow's or the Slack
+// flow's, for heldFor, and forgets those that have expired.
+func (w *Wizard) keepState(states map[string]time.Time, state string, now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for s, expires := range w.states {
+	for s, expires := range states {
 		if !now.Before(expires) {
-			delete(w.states, s)
+			delete(states, s)
 		}
 	}
-	w.states[state] = now.Add(heldFor)
+	states[state] = now.Add(heldFor)
 }
 
-// takeState reports whether state is one the page gave out and has not
-// expired, and forgets it, so that it works once.
-func (w *Wizard) takeState(state string, now time.Time) bool {
+// takeState reports whether state is one of states, so that a page gave it
+// out, and has not expired. It forgets it, so that it works once.
+func (w *Wizard) takeState(states map[string]time.Time, state string, now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	expires, ok := w.states[state]
-	delete(w.states, state)
+	expires, ok := states[state]
+	delete(states, state)
 	return ok && now.Before(expires)
 }
 
@@ -595,7 +596,7 @@ func sentence(s string) string {
 func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
-	if !w.takeState(q.Get("state"), now) {
+	if !w.takeState(w.states, q.Get("state"), now) {
 		w.d.Log.Info("GitHub App creation", "outcome", "unknown state", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, createdFailed(
 			"This return from GitHub cannot be used. It was used already, it is more than an hour old, or PullCue restarted after the button was clicked.", ""))

@@ -389,6 +389,16 @@ func TestSetupRoutes(t *testing.T) {
 		{"by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/manual?kind=organization&name=acme", nil), 200},
 		{"help, not signed in", httptest.NewRequest(http.MethodGet, "/setup/github/help", nil), 200},
 		{"help by POST", httptest.NewRequest(http.MethodPost, "/setup/github/help", nil), 405},
+		{"creating the Slack App from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/create", nil), 403},
+		{"creating the Slack App by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/create", nil), 405},
+		{"installing the Slack App, not signed in", httptest.NewRequest(http.MethodGet, "/setup/slack/install", nil), 200},
+		{"installing the Slack App by POST", httptest.NewRequest(http.MethodPost, "/setup/slack/install", nil), 405},
+		{"back from Slack, not signed in", httptest.NewRequest(http.MethodGet, "/setup/slack/installed?code=c&state=s", nil), 200},
+		{"back from Slack by POST", httptest.NewRequest(http.MethodPost, "/setup/slack/installed", nil), 405},
+		{"the Slack block, not signed in", httptest.NewRequest(http.MethodGet, "/setup/slack/secrets", nil), 200},
+		{"the Slack block by POST", httptest.NewRequest(http.MethodPost, "/setup/slack/secrets", nil), 405},
+		{"the Slack App by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/slack/manual", nil), 200},
+		{"the Slack App by hand by POST", httptest.NewRequest(http.MethodPost, "/setup/slack/manual", nil), 405},
 		{"Slack check from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/check", nil), 403},
 		{"Slack check by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/check", nil), 405},
 		{"below the setup page", httptest.NewRequest(http.MethodGet, "/setup/other", nil), 404},
@@ -419,14 +429,15 @@ func TestRouteTable(t *testing.T) {
 	}
 	a := testApp(t)
 	for _, path := range []string{"/setup", "/setup/", "/setup/assets/favicon.svg", "/setup/assets/icon.svg", "/setup/assets/setup.js",
-		"/setup/github", "/setup/github/created?code=c&state=s", "/setup/github/secrets", "/setup/github/install", "/setup/github/installed", "/setup/github/manual", "/setup/github/help", "/setup/slack"} {
+		"/setup/github", "/setup/github/created?code=c&state=s", "/setup/github/secrets", "/setup/github/install", "/setup/github/installed", "/setup/github/manual", "/setup/github/help",
+		"/setup/slack", "/setup/slack/install", "/setup/slack/installed?code=c&state=s", "/setup/slack/secrets", "/setup/slack/manual"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("normal mode: %s answers %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/setup/github/saved", "/setup/slack/check"} {
+	for _, path := range []string{"/setup/github/saved", "/setup/slack/create", "/setup/slack/check"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
 		if w.Code != http.StatusNotFound {

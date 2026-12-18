@@ -58,9 +58,9 @@ func (a CreatedApp) AppToken() string { return a.install().appToken }
 //
 // The configuration token is sent once, in a header, and not kept. One that
 // is certain to be of another kind is refused without a call. CreateReason
-// turns an error into a sentence, and no error holds a token or a secret. If
-// Slack's answer lacked something the install needs, the Slack App exists:
-// it is returned with the error, with its ID and workspace alone.
+// turns an error into a sentence, and no error holds a token or a secret. With
+// ErrIncomplete the Slack App exists: it is returned with the error, with its
+// ID and workspace alone.
 func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, redirect string) (CreatedApp, error) {
 	switch {
 	case configToken == "":
@@ -91,7 +91,7 @@ func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, redir
 	authorize, err := url.Parse(answer.AuthorizeURL)
 	if err != nil || authorize.Scheme != "https" || authorize.Host != "slack.com" || authorize.User != nil ||
 		answer.AppID == "" || answer.AppToken == "" || answer.Credentials.ClientID == "" || answer.Credentials.ClientSecret == "" {
-		return app, errIncomplete
+		return app, ErrIncomplete
 	}
 	in := install{
 		appToken: answer.AppToken,
@@ -204,7 +204,7 @@ func post(ctx context.Context, apiURL, method, token string, form url.Values, ou
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return &callError{method: method, problem: "ratelimited"}
-	case readable && !status.OK && isCode(status.Error):
+	case readable && !status.OK && IsCode(status.Error):
 		e := &callError{method: method, problem: status.Error, fault: fault}
 		// Only a refused manifest has a list of this shape.
 		if json.Unmarshal(status.Errors, &e.details) != nil {
@@ -236,9 +236,9 @@ func redact(s, secret string) string {
 	return strings.ReplaceAll(s, secret, "[secret]")
 }
 
-// isCode reports whether s looks like one of Slack's error codes, which are
+// IsCode reports whether s looks like one of Slack's error codes, which are
 // short and made of lower-case letters and underscores.
-func isCode(s string) bool {
+func IsCode(s string) bool {
 	return s != "" && len(s) <= 64 && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz_") == ""
 }
 
@@ -286,13 +286,16 @@ func (d manifestError) String() string {
 	return s
 }
 
+// ErrIncomplete is CreateApp's error when Slack created the Slack App, but its
+// answer lacked something the install needs. The Slack App has to be deleted.
+var ErrIncomplete = errors.New("slack apps.manifest.create: the answer lacks something the install needs")
+
 // What goes wrong other than in a call itself.
 var (
 	errNoConfigToken  = errors.New("no configuration token was given")
 	errRefreshToken   = errors.New("the configuration token is a refresh token")
 	errAppsOwnToken   = errors.New("the configuration token is a Slack App's own token")
 	errMalformedToken = errors.New("the configuration token holds a control character")
-	errIncomplete     = errors.New("slack apps.manifest.create: the answer lacks something the install needs")
 	errNoBotToken     = errors.New("slack oauth.v2.access: the answer holds no bot token")
 )
 
@@ -330,7 +333,7 @@ func CreateReason(err error) string {
 		return appsOwnToken
 	case errors.Is(err, errMalformedToken):
 		return unknownConfigToken
-	case errors.Is(err, errIncomplete):
+	case errors.Is(err, ErrIncomplete):
 		return answerIncomplete
 	}
 	e, ok := errors.AsType[*callError](err)

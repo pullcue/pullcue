@@ -21,6 +21,10 @@ import (
 const (
 	goodBot = "xoxb-1111-2222-goodbottoken"
 	goodApp = "xapp-1-A1-3333-goodapptoken"
+
+	slackClientSecret = "5f0e1d2c3b4a59687766"
+	slackVerification = "7a6b5c4d3e2f10928374"
+	slackSigning      = "9e8d7c6b5a4f3e2d1c0b"
 )
 
 // fakeSlack stands in for Slack's Web API. It answers each method by the
@@ -32,9 +36,21 @@ type fakeSlack struct {
 	open   map[string]string
 	scopes string
 
+	// create answers apps.manifest.create, and exchange oauth.v2.access, the
+	// first for any token that starts as a configuration token does. status is
+	// the HTTP status of both.
+	create, exchange string
+	status           int
+	// wait, if it is set, is called before either is answered.
+	wait func(method string)
+
 	mu    sync.Mutex
 	calls int
 	seen  []string
+	// methods counts the calls by method, and forms holds the last form each
+	// was sent.
+	methods map[string]int
+	forms   map[string]url.Values
 }
 
 func newFakeSlack(t *testing.T) *fakeSlack {
@@ -48,20 +64,36 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			goodApp: `{"ok":true,"url":"wss://wss.example/link/?ticket=t"}`,
 			goodBot: `{"ok":false,"error":"not_allowed_token_type"}`,
 		},
-		scopes: strings.Join(slackapp.CurrentSpec().Scopes, ","),
+		scopes:   strings.Join(slackapp.CurrentSpec().Scopes, ","),
+		create:   createAnswer("A1", goodApp),
+		exchange: `{"ok":true,"access_token":"` + goodBot + `","token_type":"bot"}`,
+		status:   http.StatusOK,
+		methods:  map[string]int{},
+		forms:    map[string]url.Values{},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method := strings.TrimPrefix(r.URL.Path, "/api/")
+		_ = r.ParseForm()
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" {
-			_ = r.ParseForm()
 			token = r.PostForm.Get("token")
 		}
 		f.mu.Lock()
 		f.calls++
 		f.seen = append(f.seen, token)
+		f.methods[method]++
+		f.forms[method] = r.PostForm
 		f.mu.Unlock()
-		body := `{"ok":false,"error":"invalid_auth"}`
-		switch strings.TrimPrefix(r.URL.Path, "/api/") {
+		status, body := http.StatusOK, `{"ok":false,"error":"invalid_auth"}`
+		switch method {
+		case "apps.manifest.create", "oauth.v2.access":
+			if f.wait != nil {
+				f.wait(method)
+			}
+			status, body = f.status, f.exchange
+			if method == "apps.manifest.create" {
+				body = f.create
+			}
 		case "auth.test":
 			if b, ok := f.auth[token]; ok {
 				body = b
@@ -79,16 +111,38 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			t.Errorf("unexpected call to %s", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
 }
 
+// createAnswer is Slack's answer to creating a Slack App.
+func createAnswer(id, appToken string) string {
+	return `{"ok":true,"app_id":"` + id + `","app_token":"` + appToken + `","team_id":"T1","team_domain":"example",
+		"credentials":{"client_id":"client-of-` + id + `","client_secret":"` + slackClientSecret + `","verification_token":"` + slackVerification + `","signing_secret":"` + slackSigning + `"},
+		"oauth_authorize_url":"https://slack.com/oauth/v2/authorize?client_id=client-of-` + id + `&scope=commands,chat:write"}`
+}
+
 func (f *fakeSlack) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls
+}
+
+// called is how often a method was called, and sent the last form it was
+// sent.
+func (f *fakeSlack) called(method string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.methods[method]
+}
+
+func (f *fakeSlack) sent(method string) url.Values {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.forms[method]
 }
 
 // slackWizard is a wizard whose Slack half is not set up, talking to f.
@@ -115,7 +169,7 @@ func checkTokens(w *Wizard, c *http.Cookie, origin, bot, app string) *httptest.R
 
 var downloadLink = regexp.MustCompile(`<a href="data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)" download="pullcue-slack-secrets.env" class="button secondary">Download</a>`)
 
-// A check that passed is answered with the Slack half's last screen: where
+// A check that passed is answered with the last screen of the way by hand: where
 // the bot connects, the notice, the block with Copy and Download, what is
 // left, and Finish, in that order. It is the one answer that holds the
 // tokens, and the log holds neither.
@@ -134,7 +188,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 		"<title>Slack accepted both tokens - PullCue</title>",
 		`<div class="mark done face" aria-hidden="true">&#9786;&#xFE0E;</div>`,
 		"<h1>Slack accepted both tokens</h1>",
-		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 2 of 2</p>`,
+		`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/slack">Slack App</a> / By hand</p>`,
 		`<p>Connected to the <strong>Example</strong> workspace as <span class="pill">PullCue</span>.</p>`,
 		"<p>The app-level token works too, so PullCue can open its connection to Slack.</p>",
 		`<div class="notice warning">` + "\n<h2>Save this block now. PullCue has not kept the tokens.</h2>\n" +
@@ -239,7 +293,8 @@ func TestSlackCheckedCard(t *testing.T) {
 	tokens := []string{goodBot, goodApp}
 	answers := map[string]*httptest.ResponseRecorder{
 		"the setup home":    get(w, c),
-		"the Slack tokens":  slackGet(w, c),
+		"the Slack screen":  slackGet(w, c),
+		"the Slack tokens":  slackManualGet(w, c),
 		"a failed check":    checkTokens(w, c, testOrigin, "xoxb-cut-short", goodApp),
 		"an empty check":    checkTokens(w, c, testOrigin, "", ""),
 		"create the app":    githubGet(w, c),
@@ -425,9 +480,8 @@ func TestSlackCheckRefused(t *testing.T) {
 	}
 }
 
-// The Slack half's first screen has the form that takes the two tokens, in
-// every state of the half, since Start again leads there too. It needs the
-// sign-in.
+// The screen for the way by hand has the form that takes the two tokens, in
+// every state of the half. It needs the sign-in.
 func TestSlackForm(t *testing.T) {
 	refused := slackAccepted()
 	refused.Bot = slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true, Reason: "Slack does not recognise this bot token."}
@@ -443,10 +497,10 @@ func TestSlackForm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, _, _ := newWizard(t, Deps{SlackSpec: slackapp.CurrentSpec(), Slack: tt.half, SlackCheck: tt.check})
-			if rec := slackGet(w, nil); !isSignInForm(rec) {
+			if rec := slackManualGet(w, nil); !isSignInForm(rec) {
 				t.Errorf("not signed in:\n%s", rec.Body)
 			}
-			rec := slackGet(w, signIn(t, w))
+			rec := slackManualGet(w, signIn(t, w))
 			checkHeaders(t, rec)
 			body := rec.Body.String()
 			checkTokensScreen(t, body)
@@ -460,12 +514,13 @@ func TestSlackForm(t *testing.T) {
 	}
 }
 
-// checkTokensScreen checks what the Slack half's first screen always holds,
+// checkTokensScreen checks what the screen for the way by hand always holds,
 // in its order: the link for Enterprise Grid, which comes before the button
 // that creates the Slack App because that makes one for one workspace, the
-// button, the steps to the two tokens, the app-level token's first, with
-// their pictures and two empty boxes, each with its Show button and its
-// warning, then the button that checks them. The form is novalidate, so
+// button, the steps to the two tokens, the app-level token's first, with two
+// empty boxes, each with its Show button and its warning, then the button
+// that checks them. The pictures, and what only some people need, are in
+// disclosures that start closed. The form is novalidate, so
 // that a box's warning never stops it.
 func checkTokensScreen(t *testing.T, body string) {
 	t.Helper()
@@ -473,33 +528,35 @@ func checkTokensScreen(t *testing.T, body string) {
 	rest := body
 	for _, want := range []string{
 		"<title>Connect the Slack App - PullCue</title>",
-		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 1 of 2</p>`,
+		`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/slack">Slack App</a> / By hand</p>`,
 		"<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>",
 		`<h2 class="step">1. Create the Slack App</h2>`,
 		`<p class="note">Setting up for a Slack Enterprise Grid organization? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
 		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App</a>`,
-		"<p>Slack opens with PullCue's settings filled in. Pick your workspace, review the summary and click <strong>Create</strong>.</p>",
-		`<p>Already have one? Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
-		`<div class="notice warning">` + "\n" + `<p>That page also has "Your App Configuration Tokens" with a <strong>Generate Token</strong> button. Leave it alone. PullCue does not use those tokens.</p>`,
+		"<p>Pick your workspace, review the summary and click <strong>Create</strong>.</p>",
+		`<details class="how">` + "\n<summary><span>Already have one?</span></summary>\n" + `<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
+		`<div class="notice warning">` + "\n" + `<p>That page also has "Your App Configuration Tokens" with a <strong>Generate Token</strong> button. This way does not need one. Leave it alone.</p>` + "\n</div>\n</details>",
 		`<form method="post" action="/setup/slack/check" novalidate>`,
 		`<h2 class="step">2. Create the app-level token</h2>`,
-		"<p>Slack shows the new Slack App's <strong>Basic information</strong> page. Scroll down to <strong>App-Level Tokens</strong> and click <strong>Generate Token and Scopes</strong>. Name it pullcue, add the scope connections:write, then click <strong>Generate</strong>. Copy the token and paste it here.</p>",
-		`<p class="note">Leave <strong>Token rotation</strong> off. PullCue needs a token that does not expire, and Slack cannot turn rotation off again.</p>`,
-		"<summary>Already have a token listed there? <span>How to copy it</span></summary>",
-		"<p>Click the token's name, then <strong>Copy</strong>.</p>",
-		`<img class="shot" src="/setup/assets/slack-app-token.png"`,
+		"<ol>\n<li>On the <strong>Basic information</strong> page, under <strong>App-Level Tokens</strong>, click <strong>Generate Token and Scopes</strong>.</li>\n" +
+			"<li>Name it pullcue, add the scope connections:write, and click <strong>Generate</strong>.</li>\n" +
+			"<li>Copy the token and paste it here.</li>\n</ol>",
 		`<label for="app">App-level token</label>`,
-		`<input id="app" name="app" type="password" autocomplete="off" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*">`,
+		`<input id="app" name="app" type="password" autocomplete="off" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="app" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">An app-level token starts with xapp-. This one does not.</span>`,
+		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-app-token.png" width="1200" height="761" loading="lazy" alt="`,
+		"<p>Leave <strong>Token rotation</strong> off. PullCue needs a token that does not expire, and Slack cannot turn rotation off again.</p>",
+		"<p>Already have a token listed there? Click its name, then <strong>Copy</strong>.</p>\n</details>",
 		`<h2 class="step">3. Install the Slack App and copy the bot token</h2>`,
-		"<p>In the left sidebar, under Settings, click <strong>Install App</strong> and install it to your workspace. Then click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</p>",
-		"<p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>",
-		`<img class="shot" src="/setup/assets/slack-bot-token.png"`,
+		"<ol>\n<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace.</li>\n" +
+			"<li>Click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</li>\n</ol>",
 		`<label for="bot">Bot User OAuth Token</label>`,
-		`<input id="bot" name="bot" type="password" autocomplete="off" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*">`,
+		`<input id="bot" name="bot" type="password" autocomplete="off" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A bot token starts with xoxb-. This one does not.</span>`,
+		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" loading="lazy" alt="`,
+		"<p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>\n</details>",
 		"<hr>\n" + `<p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>` + "\n</form>",
 	} {
 		_, after, ok := strings.Cut(rest, want)
@@ -511,6 +568,9 @@ func checkTokensScreen(t *testing.T, body string) {
 	}
 	if strings.Contains(body, " value=") || strings.Contains(body, " required") {
 		t.Errorf("a box is filled in or required:\n%s", body)
+	}
+	if strings.Contains(body, " open") || strings.Count(body, "<details") != 3 {
+		t.Errorf("a disclosure is open, or there are not three:\n%s", body)
 	}
 }
 
@@ -540,7 +600,7 @@ func TestTokenBoxes(t *testing.T) {
 	w, _ := slackWizard(t, f)
 	c := signIn(t, w)
 	patterns := map[string]*regexp.Regexp{}
-	for _, m := range tokenPatternRE.FindAllStringSubmatch(slackGet(w, c).Body.String(), -1) {
+	for _, m := range tokenPatternRE.FindAllStringSubmatch(slackManualGet(w, c).Body.String(), -1) {
 		// A browser matches a pattern against the whole value.
 		patterns[m[1]] = regexp.MustCompile("^(?:" + html.UnescapeString(m[2]) + ")$")
 	}
@@ -572,13 +632,13 @@ func TestSlackCheckUnreadable(t *testing.T) {
 	rec := checkTokens(w, signIn(t, w), testOrigin, strings.Repeat("x", maxFormBody), goodApp)
 	body := rec.Body.String()
 	if rec.Code != http.StatusBadRequest || !strings.Contains(body, "The form could not be read.") ||
-		!strings.Contains(body, `<a href="/setup/slack">Back to the setup page</a>`) || f.callCount() != 0 {
+		!strings.Contains(body, `<a href="/setup/slack/manual">Back to the setup page</a>`) || f.callCount() != 0 {
 		t.Errorf("%d, %d calls:\n%s", rec.Code, f.callCount(), body)
 	}
 }
 
 // When both stored tokens are wrong, the half's reasons come in the order
-// the Slack half's first screen asks for the tokens.
+// the screen for the way by hand asks for the tokens.
 func TestSlackReasonsOrder(t *testing.T) {
 	refused := func(reason string) slackapp.TokenCheck {
 		return slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true, Reason: reason}

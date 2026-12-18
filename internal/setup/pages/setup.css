@@ -122,4 +122,6 @@ table.values { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin
 details.how { margin: 0.5rem 0; }
 details.how summary { color: #59636e; font-size: 0.9rem; cursor: pointer; }
 details.how summary span { color: #0969da; }
-details.how p { margin: 0.4rem 0 0 1rem; }
+details.how > p { margin: 0.4rem 0 0 1rem; }
+details.how > .shot { margin-left: 1rem; max-width: calc(100% - 1rem); }
+details.how .notice { margin: 0.6rem 0 0 1rem; }

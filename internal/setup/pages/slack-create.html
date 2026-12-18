@@ -1,0 +1,33 @@
+{{/* The Slack half's first screen: the form that takes a configuration token
+and creates the Slack App with it, and below the rule the way by hand. After a
+creation that failed, the reason heads it, and the box is empty: the token is
+never written into it, and the script empties it when the page is left. A box
+that holds something else shows a warning, as on the screen for the way by
+hand. */}}
+
+{{define "title"}}Create the Slack App{{end}}
+
+{{define "body"}}{{with .Page}}{{if .Reason}}<div class="notice danger">
+<h2>{{if .Settings}}PullCue could not finish creating the Slack App{{else}}The Slack App was not created{{end}}</h2>
+<p>{{.Reason}}</p>
+{{with .Settings}}<p><a href="{{.}}" target="_blank" rel="noopener">Open the Slack App's settings</a></p>
+{{end}}<p class="note">PullCue did not keep the token.</p>
+</div>
+{{end}}<p>PullCue talks to Slack through a Slack App in your workspace. PullCue can create it for you: you paste one token from Slack, click <strong>Allow</strong> once, and come back here for the Slack App's secrets.</p>
+{{if .NotHTTPS}}<p class="wrong">PullCue's address, {{.NotHTTPS}}, is not HTTPS, and Slack sends people back only to an HTTPS address. Create the Slack App by hand instead.</p>
+{{else}}
+<h2 class="step">1. Generate a configuration token</h2>
+<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. Copy the <strong>access token</strong>, not the refresh token.</p>
+<p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it once, to create the Slack App, and keeps no copy. The last screen says how to delete it.</p>
+
+<h2 class="step">2. Paste it here</h2>
+<form method="post" action="/setup/slack/create" novalidate>
+<p class="token"><label for="config">Configuration access token</label>
+<input id="config" name="config" type="password" autocomplete="off" spellcheck="false" placeholder="xoxe.xoxp-..." pattern="\s*xoxe\.xoxp-.*" data-clear>
+<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>
+<span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span></p>
+<p><button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span></p>
+</form>
+{{end}}<hr>
+<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>, for a Slack Enterprise Grid organization, or to check the tokens of a Slack App you already have.</p>
+{{end}}{{end}}

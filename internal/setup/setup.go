@@ -21,8 +21,8 @@ import (
 const Path = "/setup"
 
 // recheckTimeout bounds the calls to GitHub and Slack made while a page is
-// drawn, all of them together.
-const recheckTimeout = 15 * time.Second
+// drawn, all of them together. Only a test changes it.
+var recheckTimeout = 15 * time.Second
 
 // Half is what PullCue's configuration holds of one half: the GitHub App's
 // variables or the Slack App's.
@@ -88,8 +88,10 @@ type Deps struct {
 // hour, and its names and what its install check found until PullCue
 // restarts, or else that an installation it cannot check was made, and
 // where the Slack bot connects once a check of the two tokens has passed,
-// until PullCue restarts. It never keeps a token. That is enough because
-// setup mode runs as one copy.
+// until PullCue restarts. Of a Slack App created from the pages it keeps the
+// states of its install, its secrets for up to an hour, and which one it is
+// until PullCue restarts. It never keeps a token someone typed in. That is
+// enough because setup mode runs as one copy.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -110,12 +112,17 @@ type Wizard struct {
 	// checked is where the bot connected in the last Slack check that
 	// passed, in this run.
 	checked *connection
+	// slackRun is the Slack App created in this run, slackStates the states
+	// of its install links, and slackCreating the creation under way.
+	slackRun      *slackRun
+	slackStates   map[string]time.Time
+	slackCreating *slackCreation
 }
 
 // New returns the wizard.
 func New(d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck,
-		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}}
+		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
 	if u, err := url.Parse(d.BaseURL); err == nil {
 		w.origin = origin(u)
 		w.secure = u.Scheme == "https"

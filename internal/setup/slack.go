@@ -11,17 +11,20 @@ import (
 
 // The setup pages' Slack paths.
 const (
-	// SlackPath is the Slack half's first screen, which leads to creating
-	// the Slack App and takes its two tokens.
+	// SlackPath is the Slack half's first screen, which creates the Slack
+	// App.
 	SlackPath = Path + "/slack"
+	// SlackManualPath is the screen that leads through creating the Slack App
+	// by hand and takes its two tokens.
+	SlackManualPath = SlackPath + "/manual"
 	// CheckPath is where its form posts the two tokens.
 	CheckPath = SlackPath + "/check"
 )
 
-// SlackPage serves GET /setup/slack, the Slack half's first screen: the
-// link that creates the Slack App, and the form that takes its two tokens.
-// It holds no token.
-func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
+// SlackManual serves GET /setup/slack/manual, the screen for creating the
+// Slack App by hand: the link that creates it on Slack, and the form that
+// takes its two tokens. It holds no token.
+func (w *Wizard) SlackManual(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
@@ -29,7 +32,7 @@ func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, http.StatusOK, w.tokensPage(nil))
 }
 
-// tokensScreen is what the Slack half's first screen shows: CreateApp,
+// tokensScreen is what the screen for the way by hand shows: CreateApp,
 // which opens Slack's page for creating the Slack App, the steps to each
 // token, and the form that takes them. Reasons, if any, say why the tokens
 // just checked did not pass. The screen never holds a token.
@@ -39,18 +42,22 @@ type tokensScreen struct {
 	Reasons   []string
 }
 
-// tokensPage is the Slack half's first screen, with the reasons the tokens
+// tokensPage is the screen for the way by hand, with the reasons the tokens
 // just checked did not pass, if there are any.
 func (w *Wizard) tokensPage(reasons []string) screen {
 	create := link{URL: w.d.SlackSpec.CreateURL(false), Text: "Create the Slack App", Away: true}
 	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: create, Grid: slackGrid, Reasons: reasons},
-		trail: slackTrail, step: "Step 1 of 2"}
+		trail: slackManualTrail}
 }
 
 // slackTrail leads from the Slack half's screens to the setup home.
 var slackTrail = []link{{URL: Path, Text: "Setup home"}, {Text: "Slack App"}}
 
-// CheckSlack serves the Slack half's form: it asks Slack about the two
+// slackManualTrail leads from the screens for the way by hand to the Slack
+// half's first screen and the setup home.
+var slackManualTrail = []link{{URL: Path, Text: "Setup home"}, {URL: SlackPath, Text: "Slack App"}, {Text: "By hand"}}
+
+// CheckSlack serves the form of the way by hand: it asks Slack about the two
 // tokens. If both work, it answers with what Slack said and the block to
 // store, and keeps where the bot connects, for the setup home's card.
 // Otherwise it answers with the form again, empty, under the reasons. The
@@ -72,7 +79,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "The Slack tokens were not checked",
 			Lines: []string{"The form could not be read. Go back to the setup page and paste the two tokens again."},
-			Links: []link{{URL: SlackPath, Text: "Back to the setup page"}},
+			Links: []link{{URL: SlackManualPath, Text: "Back to the setup page"}},
 		}})
 		return
 	}
@@ -99,7 +106,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Unlock()
 	w.render(rw, http.StatusOK, screen{file: "slack-secrets", data: slackSecretsScreen{
 		Connected: conn, Block: newBlock(slackBlock(bot, app), slackBlockFile), Store: howToStore,
-	}, trail: slackTrail, step: "Step 2 of 2", face: true})
+	}, trail: slackManualTrail, face: true})
 }
 
 // slackChecked is where the bot connected in the last Slack check that
@@ -124,9 +131,9 @@ func tokenOutcome(t slackapp.TokenCheck) string {
 	}
 }
 
-// slackSecretsScreen is the Slack half's last screen, the answer to a
+// slackSecretsScreen is the last screen of the way by hand, the answer to a
 // check that passed: where the bot token connects, and the block that holds
-// both tokens. It is the one answer that holds them.
+// both tokens, which PullCue has not kept.
 type slackSecretsScreen struct {
 	Connected connection
 	Block     *secretBlock

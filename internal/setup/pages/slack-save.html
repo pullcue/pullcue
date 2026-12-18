@@ -1,0 +1,12 @@
+{{/* The Slack half's last screen: the block of secrets of the Slack App
+created in this run, with what the check of its two tokens found. */}}
+
+{{define "title"}}Save the Slack App's secrets{{end}}
+
+{{define "body"}}{{with .Page}}<p>Slack installed {{template "pill" .App}}.{{if and .Block (not .Problems)}}{{with .Connected}} Connected to {{if .Workspace}}the <strong>{{.Workspace}}</strong> {{.Kind}}{{else}}Slack{{end}}{{with .Bot}} as {{template "pill" .}}{{end}}.{{end}} The app-level token works too, so PullCue can open its connection to Slack.{{end}}</p>
+{{if .Block}}{{with .Problems}}<div class="notice danger">
+<p>Slack installed the Slack App, but PullCue's check of its tokens found a problem.</p>
+{{range .}}<p>{{.}}</p>
+{{end}}</div>
+{{end}}{{template "block" .Block}}{{else}}<p>The hour to save its secrets has passed, and they are gone. Both tokens can still be copied from <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a>: paste them into <a href="/setup/slack/manual">the page for a Slack App made by hand</a>.</p>
+{{end}}{{end}}{{end}}

@@ -5,6 +5,7 @@
 // - An element with data-needs-script is drawn hidden, and shown here.
 // - A button with data-copy="<id>" copies the text of that element.
 // - A button with data-show="<id>" shows or hides what is typed in that box.
+// - A box with data-clear is emptied when the browser leaves the page.
 // - A link with data-generate downloads the GitHub App's block of secrets,
 //   made from the boxes of the page that registers the app by hand.
 //
@@ -72,6 +73,15 @@
     });
   });
 
+  // Clear: a browser may keep the page as it was left, with what was typed,
+  // and show it again when someone goes back. The event comes after a form
+  // has taken its values, so the form is still sent whole.
+  window.addEventListener("pagehide", function () {
+    document.querySelectorAll("input[data-clear]").forEach(function (box) {
+      box.value = "";
+    });
+  });
+
   // Generate env file: the block of five lines, as the server writes a
   // block. The boxes have the variables' names as their IDs, and are listed
   // here in the block's order, each with what a good value looks like. The
@@ -86,7 +96,7 @@
       { name: "PULLCUE_GITHUB_CLIENT_ID", good: /^Iv/ },
       { name: "PULLCUE_GITHUB_CLIENT_SECRET", good: /^.{40}$/ },
       { name: "PULLCUE_GITHUB_PRIVATE_KEY", good: /^\s*-----BEGIN (RSA )?PRIVATE KEY-----/, file: true },
-      { name: "PULLCUE_GITHUB_WEBHOOK_SECRET", good: /./ }
+      { name: "PULLCUE_GITHUB_WEBHOOK_SECRET", good: /^[0-9a-f]{64}$/ }
     ];
     // The chosen key file, base64-encoded whole for the block, and its
     // start as text for the check. reads counts the files chosen, so that

@@ -119,6 +119,7 @@ func TestScreensDraw(t *testing.T) {
 		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organization"},
 			Left: "add its secrets to PullCue, then restart it.", LeftLink: &howToStore, Stored: []string{"A reason."}, StartAgain: SlackPath},
 	}
+	slackPill := &link{URL: slackSettingsURL("A1"), Text: "PullCue", Away: true}
 	slackBlockShown := newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile)
 
 	createApp := link{URL: "https://api.slack.com/apps?new_app=1", Text: "Create the Slack App", Away: true}
@@ -135,8 +136,21 @@ func TestScreensDraw(t *testing.T) {
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},
 		{file: "slack-secrets", data: slackSecretsScreen{Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}},
-			Block: slackBlockShown, Store: howToStore}, trail: slackTrail, step: "Step 2 of 2", face: true},
+			Block: slackBlockShown, Store: howToStore}, trail: slackManualTrail, face: true},
 		{file: "slack-secrets", data: slackSecretsScreen{Block: slackBlockShown, Store: howToStore}, face: true},
+		{file: "slack-create", data: slackCreateScreen{}, trail: slackTrail, step: "Step 1 of 3"},
+		{file: "slack-create", data: slackCreateScreen{NotHTTPS: "http://localhost:8080"}},
+		{file: "slack-create", data: slackCreateScreen{Reason: "A reason."}},
+		{file: "slack-create", data: slackCreateScreen{Reason: "A reason.", Settings: slackSettingsURL("A1")}},
+		{file: "slack-install", data: slackInstallScreen{}, trail: slackTrail, step: "Step 2 of 3"},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", InstallURL: "https://slack.com/oauth/v2/authorize?state=s"}},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, InstallURL: "https://slack.com/oauth/v2/authorize?state=s"}},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example"}},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", Installed: true}},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill, Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}}, Block: slackBlockShown}, trail: slackTrail, step: "Step 3 of 3"},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill, Block: slackBlockShown}},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill, Problems: []string{"A reason.", "Another."}, Block: slackBlockShown}},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill}},
 	}
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})
@@ -382,14 +396,14 @@ var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
 // Each wizard page links a favicon, shows a logo and loads the script, all
 // of which the assets serve, and its policy lets it use them. The install
-// screen also shows and offers the icon, and the Slack screen shows the two
-// screenshots of Slack's pages.
+// screen also shows and offers the icon, and the screen for creating the
+// Slack App by hand shows the two screenshots of Slack's pages.
 func TestPagesUseServedAssets(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
 	c := signIn(t, w)
 	pages := map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, c),
-		"the Slack screen": slackGet(w, c), "the block's screen, no app": secretsGet(w, c), "the install screen, no app": installGet(w, c)}
+		"the Slack screen": slackGet(w, c), "Slack by hand": slackManualGet(w, c), "the block's screen, no app": secretsGet(w, c), "the install screen, no app": installGet(w, c)}
 	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d", rec.Code)
 	}
@@ -422,7 +436,7 @@ func TestPagesUseServedAssets(t *testing.T) {
 			want = append(slices.Clone(layout), "/setup/assets/icon.png", "/setup/assets/icon.png")
 		case "register by hand":
 			want = append(slices.Clone(layout), "/setup/assets/icon.png")
-		case "the Slack screen":
+		case "Slack by hand":
 			want = append(slices.Clone(layout), "/setup/assets/slack-app-token.png", "/setup/assets/slack-bot-token.png")
 		}
 		if !slices.Equal(slices.Sorted(slices.Values(refs)), slices.Sorted(slices.Values(want))) {
@@ -451,13 +465,14 @@ var ownPathRE = regexp.MustCompile(`\s(href|src|action)="(/[^"?#]*)`)
 func checkLinks(t *testing.T, name, body string) {
 	t.Helper()
 	opened := map[string]bool{}
-	for _, p := range []string{Path, GitHubPath, SecretsPath, InstallPath, InstallationsPath, ManualPath, HelpPath, SlackPath} {
+	for _, p := range []string{Path, GitHubPath, SecretsPath, InstallPath, InstallationsPath, ManualPath, HelpPath,
+		SlackPath, SlackInstallPath, SlackSecretsPath, SlackManualPath} {
 		opened[p] = true
 	}
 	for asset := range assetFiles {
 		opened[AssetsPath+asset] = true
 	}
-	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true}
+	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true, SlackCreatePath: true}
 	for _, m := range ownPathRE.FindAllStringSubmatch(body, -1) {
 		switch attr, path := m[1], m[2]; {
 		case attr == "action" && !forms[path]:
@@ -471,11 +486,11 @@ func checkLinks(t *testing.T, name, body string) {
 			t.Errorf("%s loads %s from outside PullCue", name, m[1])
 		}
 	}
-	// A link that leaves PullCue opens in a new tab, but for the link to
-	// the app's install page, which hands the browser to GitHub, and GitHub
-	// sends it back.
+	// A link that leaves PullCue opens in a new tab, but for the links to the
+	// GitHub App's and the Slack App's install pages, which hand the browser
+	// to GitHub or Slack, and they send it back.
 	for _, a := range awayLinkRE.FindAllString(body, -1) {
-		if !strings.Contains(a, `/installations/new"`) && !strings.Contains(a, ` target="_blank" rel="noopener"`) {
+		if !strings.Contains(a, `/installations/new"`) && !strings.Contains(a, `href="https://slack.com/oauth/`) && !strings.Contains(a, ` target="_blank" rel="noopener"`) {
 			t.Errorf("%s: %s leaves PullCue in the same tab", name, a)
 		}
 	}
@@ -518,6 +533,7 @@ var (
 	needsScriptRE = regexp.MustCompile(`<[a-z]+\b[^>]*\bdata-needs-script\b[^>]*>`)
 	hiddenAttrRE  = regexp.MustCompile(`\shidden[\s>]`)
 	formBlockRE   = regexp.MustCompile(`(?s)<form\b.*?</form>`)
+	showTargetRE  = regexp.MustCompile(`\sdata-show="([^"]*)"`)
 	scriptTargets = regexp.MustCompile(`\sdata-(?:copy|show)="([^"]*)"`)
 )
 
@@ -525,7 +541,8 @@ var (
 // script PullCue serves, or none on a bare page; no script in an attribute;
 // everything that needs the script drawn hidden, so that a browser without
 // it shows none of it, and none of it inside a form but a button that sends
-// nothing, such as Show; and every button the script powers naming an
+// nothing, such as Show; what is typed in a form's hidden box cleared when
+// the page is left; and every button the script powers naming an
 // element of the page.
 func checkScriptUse(t *testing.T, name, body string, assets bool) {
 	t.Helper()
@@ -551,6 +568,15 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 			}
 		}
 	}
+	// A box with a Show button is emptied when the page is left if its form
+	// is posted. One in no form is never sent, and keeps what was typed.
+	sent := strings.Join(formBlockRE.FindAllString(body, -1), "\n")
+	for _, m := range showTargetRE.FindAllStringSubmatch(body, -1) {
+		box := regexp.MustCompile(`<input id="` + m[1] + `"[^>]*>`).FindString(body)
+		if posted := strings.Contains(sent, m[0]); strings.Contains(box, " data-clear") != posted {
+			t.Errorf("%s: in a posted form: %v, and the box is %s", name, posted, box)
+		}
+	}
 	for _, m := range scriptTargets.FindAllStringSubmatch(body, -1) {
 		if !strings.Contains(body, ` id="`+m[1]+`"`) {
 			t.Errorf("%s: %s names no element of the page", name, m[0])
@@ -562,7 +588,12 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 // nothing anywhere.
 func TestScriptFile(t *testing.T) {
 	js := string(mustRead(pageFS, "pages/setup.js"))
-	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`, `"a[data-generate]"`} {
+	// The webhook secret openssl prints, and so the manual screen's warning
+	// for any other.
+	if !strings.Contains(js, `{ name: "PULLCUE_GITHUB_WEBHOOK_SECRET", good: /^[0-9a-f]{64}$/ }`) {
+		t.Error("setup.js does not warn of a webhook secret that is not 64 characters of 0-9 and a-f")
+	}
+	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`, `"pagehide"`, `"input[data-clear]"`, `"a[data-generate]"`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("setup.js does not use %s", want)
 		}
@@ -614,8 +645,8 @@ func TestToPage(t *testing.T) {
 
 // With the script's asset made to fail, as when a browser blocks it, every
 // page still answers, needs nothing the script would show, and its forms
-// still work: signing in, saving the GitHub block, and checking the Slack
-// tokens. The tick box that guards saving the block needs no script.
+// still work: signing in, saving the GitHub block, checking the Slack
+// tokens, and creating the Slack App. The tick box that guards saving the block needs no script.
 func TestPagesWithoutScript(t *testing.T) {
 	gh, sl := newFakeGitHub(t), newFakeSlack(t)
 	w, _, _ := newWizard(t, Deps{
@@ -633,6 +664,11 @@ func TestPagesWithoutScript(t *testing.T) {
 	mux.HandleFunc("GET "+Path, w.Page)
 	mux.HandleFunc("GET "+GitHubPath, w.GitHubPage)
 	mux.HandleFunc("GET "+SlackPath, w.SlackPage)
+	mux.HandleFunc("POST "+SlackCreatePath, w.CreateSlack)
+	mux.HandleFunc("GET "+SlackInstallPath, w.SlackInstallPage)
+	mux.HandleFunc("GET "+SlackInstalledPath, w.SlackInstalled)
+	mux.HandleFunc("GET "+SlackSecretsPath, w.SlackSecretsPage)
+	mux.HandleFunc("GET "+SlackManualPath, w.SlackManual)
 	mux.HandleFunc("POST "+Path+"/signin", w.SignIn)
 	mux.HandleFunc("GET "+CreatedPath, w.Created)
 	mux.HandleFunc("GET "+SecretsPath, w.SecretsPage)
@@ -698,7 +734,7 @@ func TestPagesWithoutScript(t *testing.T) {
 	cookie = rec.Result().Cookies()[0]
 
 	page("both not set up", do(http.MethodGet, Path, nil), http.StatusOK, `<a class="button" href="/setup/github">`, `<a class="button" href="/setup/slack">`)
-	page("the Slack tokens", do(http.MethodGet, SlackPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/check" novalidate>`,
+	page("the Slack tokens", do(http.MethodGet, SlackManualPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/check" novalidate>`,
 		`<button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>`)
 	rec = do(http.MethodGet, GitHubPath, nil)
 	page("create the GitHub App", rec, http.StatusOK, "Create the GitHub App</button>")
@@ -732,6 +768,22 @@ func TestPagesWithoutScript(t *testing.T) {
 	page("the Slack block", do(http.MethodPost, CheckPath, url.Values{"bot": {goodBot}, "app": {goodApp}}), http.StatusOK, `download="`+slackBlockFile+`"`,
 		`<textarea id="pullcue-slack-secrets" readonly`, copyButton("pullcue-slack-secrets"),
 		"Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.")
+
+	// From a configuration token to both tokens.
+	page("create the Slack App", do(http.MethodGet, SlackPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/create" novalidate>`,
+		`<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>`)
+	page("no Slack App created", do(http.MethodPost, SlackCreatePath, url.Values{"config": {""}}), http.StatusOK, "No token was entered.")
+	if rec := do(http.MethodPost, SlackCreatePath, url.Values{"config": {goodConfig}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != SlackInstallPath {
+		t.Fatalf("create the Slack App: %d\n%s", rec.Code, rec.Body)
+	}
+	rec = do(http.MethodGet, SlackInstallPath, nil)
+	page("install the Slack App", rec, http.StatusOK, "Install the Slack App on Slack</a>")
+	back := SlackInstalledPath + "?" + url.Values{"code": {slackCode}, "state": {installLink(t, rec).Query().Get("state")}}.Encode()
+	if rec := do(http.MethodGet, back, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != SlackSecretsPath {
+		t.Fatalf("the return from Slack: %d\n%s", rec.Code, rec.Body)
+	}
+	page("the created Slack App's block", do(http.MethodGet, SlackSecretsPath, nil), http.StatusOK, `download="`+slackBlockFile+`"`,
+		`<textarea id="pullcue-slack-secrets" readonly`, copyButton("pullcue-slack-secrets"))
 }
 
 // Every link to the install guide names a page of it, as docs/installation
