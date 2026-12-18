@@ -648,20 +648,3 @@ func TestPutSentWithAStaleVersion(t *testing.T) {
 		t.Error("wrote a sent record that was neither claimed nor read")
 	}
 }
-
-func TestPullRequestSame(t *testing.T) {
-	a := samplePR(PRRef{Installation: 1, Repository: 2, Number: 3})
-	b := a
-	b.Labels = slices.Clone(a.Labels)
-	if !a.Same(b) {
-		t.Error("a copy is not the same")
-	}
-	b.Labels, a.Labels = nil, []string{}
-	if !a.Same(b) {
-		t.Error("no labels as nil and as empty are not the same")
-	}
-	b.Title += "!"
-	if a.Same(b) {
-		t.Error("a changed title is the same")
-	}
-}

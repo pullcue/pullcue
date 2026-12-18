@@ -519,7 +519,6 @@ Two things about saving the record keep it correct when webhooks for one PR over
 
 - **The record is saved last,** after the notifications have gone. A webhook that failed part-way finds the old record when it is redelivered. It works out the same changes, skips the notifications already sent and sends the rest.
 - **The save is a Put with the version that was read.** If another webhook or another replica changed the record in the meantime, the Put reports a conflict, and PullCue starts again from reading the record. Whatever it already sent is skipped the second time.
-- **A record that would not change is not written.** A repeated webhook, from GitHub, from catch-up or on another replica, finds the record already saved and writes nothing, so repeats arriving together do not conflict with each other.
 
 ### Sending once
 

@@ -1,9 +1,7 @@
 package records
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -120,14 +118,6 @@ func (p PullRequest) LabelsMatch(require, exclude []string) bool {
 
 func (p PullRequest) hasLabel(l string) bool {
 	return slices.ContainsFunc(p.Labels, func(x string) bool { return strings.EqualFold(x, l) })
-}
-
-// Same reports whether two pull requests would be stored as the same
-// document. The version and the expiry are not compared.
-func (p PullRequest) Same(q PullRequest) bool {
-	a, errA := json.Marshal(p.doc())
-	b, errB := json.Marshal(q.doc())
-	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
 func timePtr(t time.Time) *time.Time {

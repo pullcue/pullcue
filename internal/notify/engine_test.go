@@ -297,41 +297,6 @@ func TestEventsAtOnceSendOnce(t *testing.T) {
 	}
 }
 
-// Repeats of a webhook whose change is already saved write nothing, so any
-// number of them at once all succeed.
-func TestRepeatsAtOnceDoNotConflict(t *testing.T) {
-	e := newEnv(t)
-	e.deliver(t, approvedPR())
-	before, err := e.mem.Get(ctx, "prs/7/100/5")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	const n = 8
-	errs := make(chan error, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() { errs <- e.engine.PullRequestChanged(ctx, target, Hint{}) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			t.Errorf("PullRequestChanged: %v", err)
-		}
-	}
-	after, err := e.mem.Get(ctx, "prs/7/100/5")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if before.Version != after.Version {
-		t.Errorf("version %q became %q, want the record not written", before.Version, after.Version)
-	}
-	if got := len(e.dms()); got != 1 {
-		t.Errorf("%d DMs, want 1", got)
-	}
-}
-
 func TestRetryableSendFailure(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
