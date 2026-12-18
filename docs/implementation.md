@@ -826,7 +826,7 @@ What is held, and for how long:
 - **Catch-up:** when the last pass finished, from the catch-up record.
 - **This copy:** its version, when it started, and whether its socket is connected, and since when. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
 
-The page is sent with the same headers as the setup page, and no form may post from it.
+The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 
 `/healthz` answers 200 while PullCue is serving, in both modes, and checks nothing else.
 
