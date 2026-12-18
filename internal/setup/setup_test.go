@@ -159,6 +159,7 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	if csp := h.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") {
 		t.Errorf("Content-Security-Policy = %q", csp)
 	}
+	checkLinks(t, "the page", rec.Body.String())
 }
 
 func isSignInForm(rec *httptest.ResponseRecorder) bool {

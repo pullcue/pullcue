@@ -87,7 +87,7 @@ func TestScreensDraw(t *testing.T) {
 	listed.Installs = []installation{
 		{Line: installs[0], Shown: []string{"acme/one"}, More: []string{"acme/two"}, MoreText: "1 more...", Beyond: "and 10 more", Selection: "all", Change: testWeb + "/organizations/acme/settings/installations/1"},
 		{Line: installs[1], Shown: []string{"octo/one"}, Selection: "selected"},
-		{Line: installLine{Account: link{URL: testWeb + "/globex", Text: testWeb + "/globex"}, Rest: ", suspended."}},
+		{Line: installLine{Account: link{URL: testWeb + "/globex", Text: testWeb + "/globex", Away: true}, Rest: ", suspended."}},
 		{Line: installs[0], Beyond: "and 5 more", Selection: "other"},
 	}
 	listed.Retry = true
@@ -170,6 +170,7 @@ func TestScreensDraw(t *testing.T) {
 				t.Errorf("%s, face %v: face shown %v", s.file, s.face, face)
 			}
 			checkScriptUse(t, s.file, body, !bare)
+			checkLinks(t, s.file, body)
 		}
 	}
 	for _, name := range screens {
@@ -341,6 +342,48 @@ func TestPagesUseServedAssets(t *testing.T) {
 		}
 	}
 }
+
+// ownPathRE finds where a page leads to, or loads from, an address of
+// PullCue's own: a link, an image, a script or a form's action, with the
+// attribute that names it and the address's path alone.
+var ownPathRE = regexp.MustCompile(`\s(href|src|action)="(/[^"?#]*)`)
+
+// checkLinks checks where a page leads: every address of PullCue's own that
+// it links to or loads from is a page or an asset that setup mode serves to
+// a browser opening it, and every form posts, or for the owner's box on the
+// screen for registering by hand sends its GET, to a path that takes it, so
+// that no link or form leads nowhere. A link to another site opens in a new
+// tab.
+func checkLinks(t *testing.T, name, body string) {
+	t.Helper()
+	opened := map[string]bool{}
+	for _, p := range []string{Path, GitHubPath, SecretsPath, InstallPath, InstallationsPath, ManualPath, HelpPath, SlackPath} {
+		opened[p] = true
+	}
+	for asset := range assetFiles {
+		opened[AssetsPath+asset] = true
+	}
+	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true}
+	for _, m := range ownPathRE.FindAllStringSubmatch(body, -1) {
+		switch attr, path := m[1], m[2]; {
+		case attr == "action" && !forms[path]:
+			t.Errorf("%s has a form sent to %s, which takes no form", name, path)
+		case attr != "action" && !opened[path]:
+			t.Errorf("%s leads to %s, which setup mode does not serve to a browser opening it", name, path)
+		}
+	}
+	// A link that leaves PullCue opens in a new tab, but for the link to
+	// the app's install page, which hands the browser to GitHub, and GitHub
+	// sends it back.
+	for _, a := range awayLinkRE.FindAllString(body, -1) {
+		if !strings.Contains(a, `/installations/new"`) && !strings.Contains(a, ` target="_blank" rel="noopener"`) {
+			t.Errorf("%s: %s leaves PullCue in the same tab", name, a)
+		}
+	}
+}
+
+// awayLinkRE finds a page's links to other sites.
+var awayLinkRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^>]*>`)
 
 var (
 	scriptTagRE   = regexp.MustCompile(`<script\b[^>]*>`)
