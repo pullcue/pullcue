@@ -44,7 +44,7 @@ After the first block, PullCue is still in setup mode and the setup page shows t
 
 ## Remove the setup token
 
-Once PullCue is working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`. It takes effect at the next restart, and there is no need to restart for it.
+Once PullCue is working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`. It takes effect at the next restart, and there is no need to restart for it. A container keeps the token until it is next re-created, since restarting it does not read the file again.
 
 ## Keep the file private
 
