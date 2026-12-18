@@ -601,7 +601,7 @@ func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *set
 			log.Warn("a half of the setup is wrong", "half", h.name, "reason", r)
 		}
 	}
-	srv, ln, err := openListener(log, cfg, setupMux(wiz))
+	srv, ln, err := openListener(log, cfg, SetupMux(wiz))
 	if err != nil {
 		return err
 	}

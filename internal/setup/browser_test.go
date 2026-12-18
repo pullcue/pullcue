@@ -1,0 +1,573 @@
+package setup
+
+import (
+	"fmt"
+	"html"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
+)
+
+// SetupMux is app's route table of setup mode.
+var SetupMux func(*Wizard) *http.ServeMux
+
+// browserTests are the tests that need a browser: what the others cannot
+// see, because a browser does it with the pages.
+var browserTests = []struct {
+	name string
+	test func(*testing.T, *site, *page)
+}{
+	{"Back does not bring back a setup token", testBackSetupToken},
+	{"Back does not bring back a configuration token", testBackConfigurationToken},
+	{"Back does not bring back the Slack tokens typed by hand", testBackSlackTokens},
+	{"Back does not bring back a saved GitHub block", testBackGitHubBlock},
+	{"Back does not bring back a saved Slack block", testBackSlackBlock},
+	{"Copy copies the whole block", testCopy},
+	{"Download saves the exact block", testDownload},
+	{"Show shows a token and Hide hides it", testShow},
+	{"A token of the wrong kind gets a warning", testPrefixWarnings},
+	{"The block made in the browser is the one the server writes", testGenerator},
+	{"A value that looks wrong gets a warning", testGeneratorWarnings},
+	{"A disclosure opens and only then loads its picture", testDisclosure},
+	{"A link to a question of the help screen opens it", testHelpLink},
+	{"Every page fits a phone and breaks no policy", testEveryPage},
+	{"Every page works with the script blocked", testEveryPageWithoutScript},
+}
+
+// TestInBrowser draws the setup pages in a real browser: the route table and
+// the handlers of setup mode, against the stand-ins for GitHub and Slack.
+func TestInBrowser(t *testing.T) {
+	command := os.Getenv("PULLCUE_BROWSER")
+	if command == "" {
+		t.Skip("needs a browser, which dev/browser/test.sh runs in a container: run that instead")
+	}
+	s := &site{}
+	srv := httptest.NewUnstartedServer(s)
+	// A browser drops connections as it likes, which the server logs.
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	b := startBrowser(t, command, srv.Listener.Addr().String())
+	for _, tt := range browserTests {
+		t.Run(tt.name, func(t *testing.T) {
+			s.reset(t, Deps{})
+			tt.test(t, s, b.newPage(t))
+		})
+	}
+}
+
+// site is everything the browser can reach: PullCue, and the few pages of
+// GitHub's and Slack's sites that the way through setup passes.
+type site struct {
+	mu     sync.Mutex
+	t      *testing.T
+	github *fakeGitHub
+	slack  *fakeSlack
+	mux    *http.ServeMux
+	// requested are the paths of PullCue the browser asked for.
+	requested []string
+}
+
+// reset puts a new PullCue in place, with nothing set up but what d says of
+// the two halves.
+func (s *site) reset(t *testing.T, d Deps) {
+	t.Helper()
+	gh, sl := newFakeGitHub(t), newFakeSlack(t)
+	gh.installations["acme"] = 12
+	d.Owner, d.GitHubWeb, d.GitHubAPI, d.GitHubSpec = "acme", testWeb, gh.srv.URL, githubapp.CurrentSpec()
+	d.SlackAPI, d.SlackSpec = sl.srv.URL+"/api/", slackapp.CurrentSpec()
+	d.NewApp = func(appID int64, pemText string) (*githubapp.App, error) {
+		key, err := config.ParsePrivateKey(pemText)
+		if err != nil {
+			return nil, err
+		}
+		return githubapp.NewApp(appID, key, gh.srv.URL, gh.srv.URL+"/graphql", time.Now), nil
+	}
+	w, _, _ := newWizard(t, d)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.t, s.github, s.slack, s.mux, s.requested = t, gh, sl, SetupMux(w), nil
+}
+
+func (s *site) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	t, mux := s.t, s.mux
+	if "https://"+r.Host == testOrigin {
+		s.requested = append(s.requested, r.URL.Path)
+	}
+	s.mu.Unlock()
+	// A person clicks on GitHub's or Slack's page to come back, so the way
+	// back starts on another site, which decides what cookies are sent.
+	back := func(path string, q url.Values) {
+		rw.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(rw, `<link rel="icon" href="data:,"><p>%s</p><main><a class="button" href="%s">Allow</a></main>`, onOtherSite, html.EscapeString(testBase+path+"?"+q.Encode()))
+	}
+	state := r.URL.Query().Get("state")
+	switch at := "https://" + r.Host + r.URL.Path; {
+	case strings.HasPrefix(at, testOrigin+"/"):
+		mux.ServeHTTP(rw, r)
+	case at == testWeb+"/organizations/acme/settings/apps/new" && r.Method == http.MethodPost:
+		back(CreatedPath, url.Values{"code": {"code-1"}, "state": {state}})
+	case at == testIcon:
+		rw.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = rw.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>`))
+	case at == testWeb+"/apps/pullcue-acme/installations/new":
+		back(githubapp.InstalledPath, url.Values{"installation_id": {"1"}})
+	case at == "https://slack.com/oauth/v2/authorize":
+		back(SlackInstalledPath, url.Values{"code": {slackCode}, "state": {state}})
+	case strings.HasPrefix(at, testWeb+"/"), strings.HasPrefix(at, "https://slack.com/"):
+		t.Errorf("the browser asked for %s %s", r.Method, at)
+		http.NotFound(rw, r)
+	default:
+		// Chromium calls home now and then. It gets no further than this.
+		http.NotFound(rw, r)
+	}
+}
+
+// asked reports whether the browser asked PullCue for a path.
+func (s *site) asked(path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.requested, path)
+}
+
+// wantGitHubBlock is the block of the GitHub App the stand-in creates.
+func (s *site) wantGitHubBlock() string {
+	return githubBlock(githubapp.CreatedApp{ID: firstApp.id, ClientID: firstApp.clientID, ClientSecret: firstApp.clientSecret,
+		WebhookSecret: firstApp.webhookSecret, PEM: s.github.pem})
+}
+
+// slackAnswersCreate sets what Slack answers to creating a Slack App.
+func (s *site) slackAnswersCreate(body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.slack.create = body
+}
+
+// What the tests click: a screen's own button, the link that leads on, and
+// the tick box under a block of secrets.
+const (
+	submitButton = "main form[method=post] button[type=submit]"
+	nextLink     = "main a.button"
+	savedBox     = "main input[type=checkbox]"
+)
+
+// What only one screen says, for telling which one is open.
+const (
+	onOtherSite     = "This stands in for GitHub or Slack."
+	onSignIn        = "Enter the setup token."
+	onHome          = "PullCue needs a GitHub App and a Slack App."
+	onGitHubInstall = "Give the GitHub App its icon"
+	onGitHubBlock   = "These five lines are its credentials."
+	onSlackCreate   = "1. Generate a configuration token"
+	onSlackInstall  = "PullCue has used the configuration token and forgotten it."
+	onSlackBlock    = "Save these now. PullCue keeps no copy."
+	onSlackManual   = "2. Create the app-level token"
+	onSlackChecked  = "Save this block now. PullCue has not kept the tokens."
+	onManual        = "5. Make the block of secrets"
+	onceSaved       = "Its secrets have been saved, and are not shown again."
+)
+
+func browserSignIn(p *page) {
+	p.t.Helper()
+	p.open(Path, onSignIn)
+	p.fill("#token", testToken)
+	p.click(submitButton)
+	p.sees(onHome)
+}
+
+// browserGitHubBlock goes from the first screen of the GitHub half, by way
+// of GitHub, to the new app's block.
+func browserGitHubBlock(p *page) {
+	p.t.Helper()
+	p.open(GitHubPath, "What happens when you click")
+	p.click(submitButton)
+	p.sees(onOtherSite)
+	p.click(nextLink)
+	p.sees(onGitHubBlock)
+}
+
+// browserSlackBlock goes from the first screen of the Slack half, by way of
+// Slack, to the new Slack App's block.
+func browserSlackBlock(p *page) {
+	p.t.Helper()
+	p.open(SlackPath, onSlackCreate)
+	p.fill("#config", goodConfig)
+	p.click(submitButton)
+	p.sees(onSlackInstall)
+	p.click(nextLink)
+	p.sees(onOtherSite)
+	p.click(nextLink)
+	p.sees(onSlackBlock)
+}
+
+// browserSaved clicks "I have saved it", which leads to the screen with next.
+func browserSaved(p *page, next string) {
+	p.t.Helper()
+	p.click(savedBox)
+	p.click(submitButton)
+	p.sees(next)
+}
+
+// holds reports whether a page, as the browser showed it, held any part of
+// the secrets.
+func (s shownPage) holds(secrets ...string) string {
+	return holdsAny(s.Text+"\n"+strings.Join(s.Values, "\n"), secrets)
+}
+
+func testBackSetupToken(t *testing.T, _ *site, p *page) {
+	const mistyped = "the-setup-token-for-testt"
+	p.open(Path, onSignIn)
+	p.fill("#token", mistyped)
+	p.rest()
+	p.click(submitButton)
+	p.sees("That is not the setup token.")
+	if held := p.back(1).holds(mistyped); held != "" {
+		t.Errorf("the box holds %q again", held)
+	}
+}
+
+func testBackConfigurationToken(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	p.open(SlackPath, onSlackCreate)
+	p.fill("#config", goodConfig)
+	p.rest()
+	p.click(submitButton)
+	p.sees(onSlackInstall)
+	if held := p.back(1).holds(goodConfig); held != "" {
+		t.Errorf("the box holds %q again", held)
+	}
+}
+
+func testBackSlackTokens(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	p.open(SlackManualPath, onSlackManual)
+	p.fill("#app", goodApp)
+	p.fill("#bot", goodBot)
+	p.rest()
+	p.click(submitButton)
+	p.sees(onSlackChecked)
+	if held := p.back(1).holds(goodApp, goodBot); held != "" {
+		t.Errorf("a box holds %q again", held)
+	}
+}
+
+func testBackGitHubBlock(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	browserGitHubBlock(p)
+	p.rest()
+	browserSaved(p, onGitHubInstall)
+	if held := p.back(1).holds(firstApp.secrets(s.github.pem)...); held != "" {
+		t.Errorf("the page the browser kept still holds %q", held)
+	}
+	p.sees(onceSaved)
+}
+
+func testBackSlackBlock(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	browserSlackBlock(p)
+	// Until the block is saved, Back shows it again, from PullCue.
+	p.rest()
+	p.open(Path, onHome)
+	if held := p.back(1).holds(goodBot, goodApp); held != "" {
+		t.Errorf("the page the browser kept still holds %q", held)
+	}
+	p.sees(onSlackBlock)
+
+	// "I have saved it" leads to the address it is on, and Chromium keeps no
+	// page that gives way to one at its own address. So the page left here is
+	// the one to go back to, and the block is saved on another.
+	p.rest()
+	p.open(Path, onHome)
+	p.open(SlackSecretsPath, onSlackBlock)
+	browserSaved(p, onceSaved)
+	if held := p.back(3).holds(goodBot, goodApp); held != "" {
+		t.Errorf("the page the browser kept still holds %q", held)
+	}
+	p.sees(onceSaved)
+}
+
+func testCopy(t *testing.T, s *site, p *page) {
+	check := func(id, want string) {
+		t.Helper()
+		button := "button[data-copy=" + id + "]"
+		p.click(button)
+		p.until(element(button) + `.textContent === "Copied"`)
+		if got := p.clipboard(); got != want {
+			t.Errorf("%s: copied %q, want %q", id, got, want)
+		}
+	}
+	browserSignIn(p)
+	browserGitHubBlock(p)
+	check("pullcue-github-secrets", s.wantGitHubBlock())
+	browserSlackBlock(p)
+	check("pullcue-slack-secrets", slackBlock(goodBot, goodApp))
+	// A command is copied from an element that is not a box.
+	p.open(ManualPath, onManual)
+	check("webhook-secret-command", "openssl rand -hex 32")
+}
+
+func testDownload(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	browserGitHubBlock(p)
+	if got, want := p.download("main a[download]", githubBlockFile), s.wantGitHubBlock(); got != want {
+		t.Errorf("the GitHub block was saved as\n%s\nwant\n%s", got, want)
+	}
+	browserSlackBlock(p)
+	if got, want := p.download("main a[download]", slackBlockFile), slackBlock(goodBot, goodApp); got != want {
+		t.Errorf("the Slack block was saved as\n%s\nwant\n%s", got, want)
+	}
+}
+
+func testShow(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	for _, tt := range []struct{ path, on, box string }{
+		{SlackPath, onSlackCreate, "config"},
+		{SlackManualPath, onSlackManual, "app"},
+		{SlackManualPath, onSlackManual, "bot"},
+		{ManualPath, onManual, "PULLCUE_GITHUB_CLIENT_SECRET"},
+		{ManualPath, onManual, "PULLCUE_GITHUB_WEBHOOK_SECRET"},
+	} {
+		p.open(tt.path, tt.on)
+		p.fill("#"+tt.box, "typed")
+		button := "button[data-show=" + tt.box + "]"
+		for _, want := range []string{"password Show typed", "text Hide typed", "password Show typed"} {
+			var got string
+			p.eval("["+element("#"+tt.box)+".type, "+element(button)+".textContent, "+element("#"+tt.box)+`.value].join(" ")`, &got)
+			if got != want {
+				t.Errorf("%s: the box and its button are %q, want %q", tt.box, got, want)
+			}
+			p.click(button)
+		}
+	}
+}
+
+func testPrefixWarnings(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	for _, tt := range []struct{ path, on, box, right, wrong string }{
+		{SlackPath, onSlackCreate, "config", goodConfig, goodBot},
+		{SlackManualPath, onSlackManual, "app", goodApp, goodBot},
+		{SlackManualPath, onSlackManual, "bot", goodBot, goodApp},
+	} {
+		p.open(tt.path, tt.on)
+		warning := "#" + tt.box + " ~ .prefix"
+		if p.visible(warning) {
+			t.Errorf("%s: an empty box has a warning", tt.box)
+		}
+		p.fill("#"+tt.box, tt.wrong)
+		if !p.visible(warning) {
+			t.Errorf("%s: no warning for %s", tt.box, tt.wrong)
+		}
+		p.fill("#"+tt.box, " "+tt.right)
+		if p.visible(warning) {
+			t.Errorf("%s: a warning for %s", tt.box, tt.right)
+		}
+	}
+	// The browser sends the form in spite of a warning.
+	p.open(SlackPath, onSlackCreate)
+	p.fill("#config", goodBot)
+	p.click(submitButton)
+	p.sees("This token belongs to a Slack App that already exists.")
+}
+
+// The values typed in the generator's boxes, all but the key, which is a
+// file.
+var typedApp = githubapp.CreatedApp{ID: 1234567, ClientID: "Iv23liAbCdEf0123",
+	ClientSecret: "0123456789abcdef0123456789abcdef01234567", WebhookSecret: strings.Repeat("0123456789abcdef", 4)}
+
+// fillGenerator fills the five boxes, the key's with a file that holds key.
+func fillGenerator(p *page, appID, clientID, clientSecret, key, webhookSecret string) {
+	p.t.Helper()
+	p.fill("#PULLCUE_GITHUB_APP_ID", appID)
+	p.fill("#PULLCUE_GITHUB_CLIENT_ID", clientID)
+	p.fill("#PULLCUE_GITHUB_CLIENT_SECRET", clientSecret)
+	file := filepath.Join(p.b.dir, "key.pem")
+	p.must(os.WriteFile(file, []byte(key), 0o600))
+	p.choose("#PULLCUE_GITHUB_PRIVATE_KEY", file)
+	p.fill("#PULLCUE_GITHUB_WEBHOOK_SECRET", webhookSecret)
+	// The browser reads the file in its own time.
+	p.until(element("a[data-generate]") + `.hasAttribute("href")`)
+}
+
+func testGenerator(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	p.open(ManualPath, onManual)
+	if !p.visible("#panel-generate") || p.visible("#panel-write") {
+		t.Error("the screen does not open on the generator alone")
+	}
+	var offered bool
+	if p.eval(element("a[data-generate]")+`.hasAttribute("href")`, &offered); offered {
+		t.Error("Download works with every box empty")
+	}
+	app := typedApp
+	app.PEM = s.github.pem
+	fillGenerator(p, " 1234567 ", app.ClientID+" ", " "+app.ClientSecret, app.PEM, app.WebhookSecret+" ")
+	for _, name := range githubNames {
+		if !p.visible("#"+name+"-ok") || p.visible("#"+name+"-warn") {
+			t.Errorf("%s: no tick, or a warning, for a good value", name)
+		}
+	}
+	if got, want := p.download("a[data-generate]", githubBlockFile), githubBlock(app); got != want {
+		t.Errorf("the browser's block is\n%s\nthe server's\n%s", got, want)
+	}
+
+	p.click("label[for=tab-write]")
+	if p.visible("#panel-generate") || !p.visible("#panel-write") {
+		t.Error("the other tab does not show its own panel alone")
+	}
+}
+
+func testGeneratorWarnings(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	p.open(ManualPath, onManual)
+	for _, name := range githubNames {
+		if p.visible("#" + name + "-warn") {
+			t.Errorf("%s: an empty box has a warning", name)
+		}
+	}
+	// Each is close to a good value. Download is offered all the same.
+	fillGenerator(p, "1234567a", "1234567", typedApp.ClientSecret[1:], "ssh-rsa AAAA", typedApp.WebhookSecret[1:])
+	for _, name := range githubNames {
+		if p.visible("#"+name+"-ok") || !p.visible("#"+name+"-warn") {
+			t.Errorf("%s: a tick, or no warning, for a bad value", name)
+		}
+	}
+}
+
+func testDisclosure(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	p.open(SlackManualPath, onSlackManual)
+	for _, name := range []string{"slack-app-token.png", "slack-bot-token.png"} {
+		picture := `img[src$="` + name + `"]`
+		if p.visible(picture) || s.asked(AssetsPath+name) {
+			t.Errorf("%s is shown or loaded before its disclosure is opened", name)
+		}
+		p.click("details:has(" + picture + ") summary")
+		p.until(element(picture) + ".naturalWidth > 0")
+		if !p.visible(picture) {
+			t.Errorf("%s is not shown in its open disclosure", name)
+		}
+	}
+}
+
+func testHelpLink(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	p.open(HelpPath+"#not-saved", "Nothing here is beyond repair.")
+	if !p.visible("#not-saved") {
+		t.Error("the question the address names is closed")
+	}
+	if p.visible("#start-over") {
+		t.Error("another question is open")
+	}
+}
+
+func testEveryPage(t *testing.T, s *site, p *page) { everyPage(t, s, p, true) }
+
+func testEveryPageWithoutScript(t *testing.T, s *site, p *page) {
+	p.do("Emulation.setScriptExecutionDisabled", map[string]any{"value": true})
+	everyPage(t, s, p, false)
+}
+
+// everyPage goes through setup from signing in to both apps set up, clicking
+// as a person does, on a window as narrow as a small phone's. On each screen
+// nothing may be wider than the window, and what needs the script shows only
+// when there is one. That no screen makes the browser complain, as it does of
+// a breach of the content security policy, is checked of every test.
+func everyPage(t *testing.T, s *site, p *page, script bool) {
+	// Variables that are set and wrong make the cards say the most, and the
+	// first screens warn of the apps that exist.
+	s.reset(t, Deps{
+		GitHub: Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET and PULLCUE_GITHUB_WEBHOOK_SECRET_FILE are both set"}},
+		Slack:  Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}},
+	})
+	p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 320, "height": 640, "deviceScaleFactor": 1, "mobile": false})
+
+	sees := func(text string) {
+		t.Helper()
+		p.sees(text)
+		if wide := p.tooWide(); wide != "" {
+			t.Errorf("the screen with %q is wider than a phone's window:\n%s", text, wide)
+		}
+		var shown, hidden int
+		p.eval(`Array.from(document.querySelectorAll("[data-needs-script]")).filter((el) => !el.hidden).length`, &shown)
+		p.eval(`document.querySelectorAll("[data-needs-script][hidden]").length`, &hidden)
+		if script && hidden > 0 || !script && shown > 0 {
+			t.Errorf("the screen with %q, script %v: of what needs the script, %d shown and %d hidden", text, script, shown, hidden)
+		}
+	}
+	open := func(path, text string) {
+		t.Helper()
+		p.open(path, text)
+		sees(text)
+	}
+	click := func(selector, text string) {
+		t.Helper()
+		p.click(selector)
+		sees(text)
+	}
+
+	open(Path, onSignIn)
+	p.fill("#token", "wrong")
+	click(submitButton, "That is not the setup token.")
+	p.fill("#token", testToken)
+	click(submitButton, onHome)
+
+	open(ManualPath, onManual)
+	if p.visible("#panel-write") == script {
+		t.Errorf("script %v, and the lines to write by hand are the other way round", script)
+	}
+	open(HelpPath, "Nothing here is beyond repair.")
+	p.click("details.question summary")
+	if !p.visible("#wrong-values") {
+		t.Error("a question of the help screen does not open")
+	}
+	open(GitHubPath, "A GitHub App already exists")
+	p.click(submitButton)
+	p.sees(onOtherSite)
+	click(nextLink, onGitHubBlock)
+	p.click(savedBox)
+	click(submitButton, onGitHubInstall)
+	open(SecretsPath, onceSaved)
+	click(nextLink, onGitHubInstall)
+	p.click(`main a[href^="https://github.example/apps/"][href$="/installations/new"]`)
+	p.sees(onOtherSite)
+	click(nextLink, "You chose all repositories")
+	click(nextLink, "What is left: add the GitHub App's secrets")
+
+	open(SlackManualPath, onSlackManual)
+	p.fill("#app", goodApp)
+	p.fill("#bot", "xoxb-cut-short")
+	click(submitButton, "The tokens did not pass")
+	p.fill("#app", goodApp)
+	p.fill("#bot", goodBot)
+	click(submitButton, onSlackChecked)
+
+	open(SlackPath, "A Slack App already exists")
+	s.slackAnswersCreate(`{"ok":false,"error":"this_workspace_lets_nobody_create_a_slack_app"}`)
+	p.fill("#config", goodConfig)
+	click(submitButton, "The Slack App was not created")
+	s.slackAnswersCreate(createAnswer("A1", goodApp))
+	p.fill("#config", goodConfig)
+	click(submitButton, onSlackInstall)
+	open(SlackInstalledPath+"?error=access_denied", "This return from Slack cannot be used")
+	open(SlackInstallPath, onSlackInstall)
+	p.click(nextLink)
+	p.sees(onOtherSite)
+	click(nextLink, onSlackBlock)
+	p.click(savedBox)
+	click(submitButton, onceSaved)
+	click(nextLink, "Created and installed")
+}

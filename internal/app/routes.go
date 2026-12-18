@@ -123,8 +123,9 @@ func normalMux(a *App) *http.ServeMux {
 	return mux
 }
 
-// setupMux serves the paths of setup mode.
-func setupMux(w *setup.Wizard) *http.ServeMux {
+// SetupMux serves the paths of setup mode. It is exported for the browser tests
+// of the setup pages, in setup.
+func SetupMux(w *setup.Wizard) *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, rt := range routes {
 		if rt.setup != nil {

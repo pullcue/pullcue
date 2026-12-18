@@ -344,7 +344,7 @@ func setupWizard(t *testing.T) *setup.Wizard {
 }
 
 func TestSetupRoutes(t *testing.T) {
-	mux := setupMux(setupWizard(t))
+	mux := SetupMux(setupWizard(t))
 	signIn := func(origin string) *http.Request {
 		r := httptest.NewRequest(http.MethodPost, "/setup/signin", strings.NewReader(url.Values{"token": {testSetupToken}}.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
