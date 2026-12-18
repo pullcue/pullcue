@@ -193,8 +193,8 @@ func flowWizard(t *testing.T, f *fakeGitHub) (*Wizard, *clock, *syncBuffer) {
 
 var (
 	createFormRE = regexp.MustCompile(`<form method="post" action="([^"]+)">\s*<input type="hidden" name="manifest" value="([^"]*)">`)
-	downloadRE   = regexp.MustCompile(`<a href="([^"]+)" download="github.env">Download</a>`)
-	linkRE       = regexp.MustCompile(`<a href="([^"]+)">Open GitHub&#39;s registration form</a>`)
+	downloadRE   = regexp.MustCompile(`<a href="([^"]+)" download="github.env" class="button secondary">Download</a>`)
+	linkRE       = regexp.MustCompile(`<a href="([^"]+)" target="_blank" rel="noopener">Open GitHub&#39;s registration form</a>`)
 )
 
 // createForm returns the Create button's form address and manifest.
@@ -328,6 +328,9 @@ func TestGitHubFlow(t *testing.T) {
 	block := githubBlock(app)
 	if !strings.Contains(body, html.EscapeString(block)) || !strings.Contains(body, "I have saved it") || !strings.Contains(body, "for an hour at most") {
 		t.Errorf("no block:\n%s", body)
+	}
+	if pill := `<a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`; !strings.Contains(body, pill) {
+		t.Errorf("the app's name is not the pill %s:\n%s", pill, body)
 	}
 	dl := downloadRE.FindStringSubmatch(body)
 	if dl == nil {
@@ -676,7 +679,8 @@ func TestManual(t *testing.T) {
 }
 
 // In normal mode, the address GitHub sends the owner to after installing
-// says so, and reads no parameter.
+// says so, and reads no parameter. Normal mode serves no path under /setup,
+// so the page needs none.
 func TestInstalledPage(t *testing.T) {
 	for _, target := range []string{"/github/installed", "/github/installed?installation_id=forged-id&setup_action=install"} {
 		rec := httptest.NewRecorder()
@@ -685,6 +689,9 @@ func TestInstalledPage(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "PullCue is installed") ||
 			!strings.Contains(rec.Body.String(), "close this tab") || strings.Contains(rec.Body.String(), "forged") {
 			t.Errorf("%s: %d\n%s", target, rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), "/setup") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "img-src") {
+			t.Errorf("%s uses the setup pages' assets, which normal mode does not serve:\n%s", target, rec.Body)
 		}
 	}
 }

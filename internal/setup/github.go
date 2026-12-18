@@ -68,12 +68,11 @@ type githubSteps struct {
 	Manifest string
 	NoCreate string
 
-	// AppName names an app created from this page, while it is held.
-	AppName string
-	// Block is its block, and Download the same as a data: address, while
-	// they may be shown.
-	Block    string
-	Download template.URL
+	// App names an app created from this page, while it is held, and links
+	// to it on GitHub.
+	App *link
+	// Block is its block, while it may be shown.
+	Block *secretBlock
 	// InstallURL is the app's install page, and Installed what the install
 	// check found.
 	InstallURL string
@@ -91,13 +90,12 @@ func (w *Wizard) githubSteps(ctx context.Context) (*githubSteps, string) {
 	st := &githubSteps{Owner: w.d.Owner}
 	target := w.createForm(ctx, now, st)
 	if c := w.held(now); c != nil {
-		st.AppName = c.app.Name
-		if st.AppName == "" {
-			st.AppName = c.app.Slug
+		st.App = &link{URL: c.app.HTMLURL, Text: c.app.Name, Away: true}
+		if st.App.Text == "" {
+			st.App.Text = c.app.Slug
 		}
 		if !c.saved {
-			st.Block = githubBlock(c.app)
-			st.Download = dataURL(st.Block)
+			st.Block = newBlock(githubBlock(c.app), "github.env")
 		}
 		st.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(c.app.Slug) + "/installations/new"
 		st.Installed = w.installCheck(ctx, c)
@@ -291,8 +289,8 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 // createdFailed is the page for a return from GitHub that did not give an
 // app: what happened, and what to do. appPage is the app's page on GitHub,
 // if GitHub named one.
-func createdFailed(what, appPage string) page {
-	p := page{
+func createdFailed(what, appPage string) screen {
+	p := message{
 		Title: "The GitHub App was not set up",
 		Lines: []string{
 			what,
@@ -302,9 +300,9 @@ func createdFailed(what, appPage string) page {
 		Links: []link{{URL: Path, Text: "Back to the setup page"}},
 	}
 	if appPage != "" {
-		p.Links = append([]link{{URL: appPage, Text: "The app on GitHub"}}, p.Links...)
+		p.Links = append([]link{{URL: appPage, Text: "The app on GitHub", Away: true}}, p.Links...)
 	}
-	return p
+	return screen{file: "message", data: p}
 }
 
 // Saved serves "I have saved it": the block is not shown again, and only
@@ -340,18 +338,18 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	kind, name := githubapp.OwnerKind(q.Get("kind")), strings.TrimSpace(q.Get("name"))
-	p := page{Title: "Register the GitHub App by hand"}
+	p := message{Title: "Register the GitHub App by hand"}
 	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, kind, name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
 		p.Lines = []string{"The link could not be built: " + sentence(err.Error()), "Go back, choose organization or enterprise, and enter its name."}
 		p.Links = []link{{URL: Path, Text: "Back to the setup page"}}
-		w.render(rw, http.StatusBadRequest, p)
+		w.render(rw, http.StatusBadRequest, screen{file: "message", data: p})
 		return
 	}
 	p.Lines = []string{
 		fmt.Sprintf("This link opens GitHub's form to register %s for the %s %s, with every field filled in except the webhook secret.", githubapp.AppName(name), kind, name),
 		"Generate a webhook secret first, with openssl rand -hex 32. Paste it into the form, check the values, and create the app. Then collect the credentials and write the block of five lines.",
 	}
-	p.Links = []link{{URL: form, Text: "Open GitHub's registration form"}, {URL: Path, Text: "Back to the setup page"}}
-	w.render(rw, http.StatusOK, p)
+	p.Links = []link{{URL: form, Text: "Open GitHub's registration form", Away: true}, {URL: Path, Text: "Back to the setup page"}}
+	w.render(rw, http.StatusOK, screen{file: "message", data: p})
 }

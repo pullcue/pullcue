@@ -32,6 +32,8 @@ PullCue serves these paths on its base URL. Who must be able to reach each one i
 | `/github/callback` | POST | The confirmation page's form. In setup mode, as for GET | Your users' browsers |
 | `/github/installed` | GET | GitHub's redirect after the owner installs the app, the app's setup URL. In setup mode, a redirect to `/setup`. Otherwise a page saying PullCue is installed and the tab can be closed | The browsers of the people doing the install |
 | `/setup` | GET | The setup page, or the sign-in form. Setup mode only | The browsers of the people doing the install |
+| `/setup/` | GET | A redirect to `/setup`. Setup mode only | The browsers of the people doing the install |
+| `/setup/assets/{name}` | GET | The setup pages' icon and favicon, from a fixed list of names, without sign-in. Setup mode only | The browsers of the people doing the install |
 | `/setup/signin` | POST | The sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/github/created` | GET | GitHub's redirect after it creates the app from the manifest. Setup mode only | The browsers of the people doing the install |
 | `/setup/github/saved` | POST | "I have saved it", under the GitHub block. Setup mode only | The browsers of the people doing the install |
@@ -708,6 +710,7 @@ Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else.
 - **The linking callback** answers a page saying PullCue is being set up, with 503.
 - **`/github/installed`** redirects to the setup page, which lists the installations.
 - **`/status` is not served.** Its facts need the credentials that setup mode is waiting for.
+- **The pages' assets.** `/setup/assets/` serves the PullCue icon, which every setup page shows beside its title, and the favicon, which every setup page links. They come from the repository's `assets/` folder, built into the binary, and only the names on a fixed list are served: any other answers 404. They need no sign-in, since the sign-in form shows them and none is a secret, and are sent with their content type, `X-Content-Type-Options: nosniff`, a content security policy of `default-src 'none'; frame-ancestors 'none'`, and `Cache-Control: max-age=3600`. Normal mode serves no path under `/setup`, so its `/github/installed` page shows neither.
 - **One copy.** The setup page keeps its state in memory, below, so it assumes it is the only copy.
 
 ### The state of each half
@@ -725,7 +728,7 @@ A working half shows what its check found and no form. The states are worked out
 - **The form** takes the setup token, which is compared with the configured one as SHA-256 hashes, in constant time. A wrong token gets the form again with a line saying so, and 401.
 - **The cookie,** `pullcue_setup`, is an expiry time and an HMAC-SHA256 of it under the setup token. It is `HttpOnly`, `SameSite=Lax`, has the path `/setup`, is `Secure` when the base URL is HTTPS, and lasts 12 hours. Nothing is kept on the server, so a restart signs nobody out, and a new setup token signs everybody out.
 - **Every POST** must carry an `Origin` header equal to the base URL's origin, with the host in lower case and no default port, as browsers send it. Otherwise it is answered 403 and does nothing, and the log line names the `Origin` received.
-- **Every page** is sent with `Cache-Control: no-store`, `Referrer-Policy: same-origin` (the same in a meta element), `X-Content-Type-Options: nosniff` and a content security policy of `default-src 'none'` with only inline style and forms posting to the same origin. The page that carries the button to create the GitHub App also allows that form's address on GitHub. The referrer policy is `same-origin`, not `no-referrer`, because under `no-referrer` a browser sends `Origin: null` with every form's POST, even to its own origin, and the check above would refuse them all; `same-origin` still sends no referrer to GitHub, Slack or anywhere else.
+- **Every page** is sent with `Cache-Control: no-store`, `Referrer-Policy: same-origin` (the same in a meta element), `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`: the stylesheet, inlined into each page, images from PullCue's own address, and forms posting to the same origin. The page that carries the button to create the GitHub App also allows that form's address on GitHub in `form-action`. The `/github/installed` page of normal mode, which shows no image, has the same policy without `img-src`. The referrer policy is `same-origin`, not `no-referrer`, because under `no-referrer` a browser sends `Origin: null` with every form's POST, even to its own origin, and the check above would refuse them all; `same-origin` still sends no referrer to GitHub, Slack or anywhere else.
 
 ### The manifest flow
 

@@ -20,15 +20,16 @@ const sessionLength = 12 * time.Hour
 // maxFormBody bounds a form's body.
 const maxFormBody = 16 << 10
 
+// signInForm is what the sign-in form shows.
+type signInForm struct {
+	// Refused adds the line saying the last token was refused.
+	Refused bool
+}
+
 // signInPage is the sign-in form, with a line saying the last token was
 // refused if refused is set.
-func signInPage(refused bool) page {
-	return page{
-		Title:   "Set up PullCue",
-		Lines:   []string{"Enter the setup token. Whoever deployed PullCue has it."},
-		SignIn:  true,
-		Refused: refused,
-	}
+func signInPage(refused bool) screen {
+	return screen{file: "signin", data: signInForm{Refused: refused}}
 }
 
 // SignIn serves POST /setup/signin. The right token gets a cookie that
@@ -119,8 +120,8 @@ func (w *Wizard) sameOrigin(r *http.Request) bool {
 // can be told apart from a page opened at another address.
 func (w *Wizard) refuseOrigin(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Info("setup form refused", "reason", "origin", "origin", r.Header.Get("Origin"), "status", http.StatusForbidden)
-	w.render(rw, http.StatusForbidden, page{
+	w.render(rw, http.StatusForbidden, screen{file: "message", data: message{
 		Title: "This form was not sent from the setup page",
 		Lines: []string{"Nothing was done. Open the setup page at PullCue's own address and try again."},
-	})
+	}})
 }

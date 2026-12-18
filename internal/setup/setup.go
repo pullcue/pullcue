@@ -6,8 +6,6 @@ package setup
 
 import (
 	"context"
-	"embed"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -18,11 +16,6 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
-
-//go:embed pages/page.html
-var pageFS embed.FS
-
-var pageTemplate = template.Must(template.ParseFS(pageFS, "pages/page.html"))
 
 // Path is the setup page's own path.
 const Path = "/setup"
@@ -187,36 +180,23 @@ func (w *Wizard) recheck(ctx context.Context) {
 	}
 }
 
-// page is what one page shows.
-type page struct {
+// home is what the setup home shows: the two halves.
+type home struct {
+	Halves []halfView
+}
+
+// message is what a short answer shows, drawn from message.html.
+type message struct {
 	Title string
 	Lines []string
-	// SignIn shows the sign-in form, and Refused the line saying the token
-	// was wrong.
-	SignIn  bool
-	Refused bool
 	// Reasons are lines saying what is wrong.
 	Reasons []string
-	// Halves are the two sections of the setup page.
-	Halves []halfView
-	// Block is a block of credentials the page shows, below BlockIntro, with
-	// Download, the same as a data: address, saving it as BlockFile.
+	// Block is a block of secrets the page shows, below BlockIntro.
 	BlockIntro string
-	Block      string
-	BlockFile  string
-	Download   template.URL
+	Block      *secretBlock
 	// Links are links shown below the lines.
 	Links []link
 	Note  string
-	// FormTarget is a form address outside PullCue that the page's forms
-	// may post to, if any.
-	FormTarget string
-}
-
-// link is a link on a page.
-type link struct {
-	URL  string
-	Text string
 }
 
 // Page serves GET /setup: the sign-in form to a browser that is not signed
@@ -233,15 +213,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 		g.GitHub, target = w.githubSteps(r.Context())
 	}
 	s.SlackForm = s.State != Working
-	w.render(rw, http.StatusOK, page{
-		Title: "Set up PullCue",
-		Lines: []string{
-			"PullCue is in setup mode. Each half below ends with a block of lines to store where you keep secrets. Restart PullCue after storing one.",
-			"Once both halves are working, PullCue leaves setup mode and this page stops answering.",
-		},
-		Halves:     []halfView{g, s},
-		FormTarget: target,
-	})
+	w.render(rw, http.StatusOK, screen{file: "home", data: home{Halves: []halfView{g, s}}, formTarget: target})
 }
 
 // Webhook serves GitHub's webhooks in setup mode. It answers 503, so that
@@ -259,10 +231,10 @@ func (w *Wizard) Webhook(rw http.ResponseWriter, r *http.Request) {
 // link anyone.
 func (w *Wizard) Callback(rw http.ResponseWriter, _ *http.Request) {
 	w.d.Log.Info("linking callback", "outcome", "setup mode", "status", http.StatusServiceUnavailable)
-	w.render(rw, http.StatusServiceUnavailable, page{
+	w.render(rw, http.StatusServiceUnavailable, screen{file: "message", data: message{
 		Title: "PullCue is being set up",
 		Lines: []string{"Nothing was linked. Once PullCue is set up, run /pullcue connect again."},
-	})
+	}})
 }
 
 // Installed serves the address GitHub sends the owner to after installing
@@ -274,44 +246,11 @@ func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 
 // InstalledPage serves the address GitHub sends the owner to after
 // installing the app, in normal mode: PullCue is running and follows the
-// installation without a restart. It reads no parameter.
+// installation without a restart. It reads no parameter. Normal mode serves
+// none of the setup pages' assets, so the page uses none.
 func InstalledPage(rw http.ResponseWriter, _ *http.Request) {
-	_ = writePage(rw, http.StatusOK, page{
+	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{
 		Title: "PullCue is installed",
 		Lines: []string{"GitHub has saved the app's installation, and PullCue follows it without a restart. You can close this tab."},
-	})
-}
-
-// render writes a page, and logs a failure to write it.
-func (w *Wizard) render(rw http.ResponseWriter, status int, p page) {
-	if err := writePage(rw, status, p); err != nil {
-		w.d.Log.Warn("could not write a setup page", "err", err)
-	}
-}
-
-// referrerPolicy is the setup pages' referrer policy, in the header and in
-// the template's meta element. With "same-origin" a browser sends no
-// referrer to GitHub, Slack or anywhere else, and sends the page's own
-// origin in the Origin header of a form posting back to PullCue, which the
-// Origin check needs. "no-referrer" would make that Origin "null": the Fetch
-// standard sets it so for any POST that is not a CORS request, a form's
-// included, even to the same origin.
-const referrerPolicy = "same-origin"
-
-// writePage writes a page with headers that keep it out of caches and out
-// of other sites' referrers, and allow nothing but its own style and forms
-// posting to the same origin or to the page's one form target.
-func writePage(rw http.ResponseWriter, status int, p page) error {
-	formAction := "'self'"
-	if p.FormTarget != "" {
-		formAction += " " + p.FormTarget
-	}
-	h := rw.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", referrerPolicy)
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
-	rw.WriteHeader(status)
-	return pageTemplate.Execute(rw, p)
+	}})
 }

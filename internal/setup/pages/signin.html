@@ -1,0 +1,10 @@
+{{define "title"}}Set up PullCue{{end}}
+
+{{define "body"}}<p>Enter the setup token. Whoever deployed PullCue has it.</p>
+{{if .Page.Refused}}<p class="wrong">That is not the setup token.</p>
+{{end}}<form method="post" action="/setup/signin">
+<p><label for="token">Setup token</label><br>
+<input id="token" name="token" type="password" autocomplete="off" required autofocus></p>
+<p><button type="submit">Sign in</button></p>
+</form>
+{{end}}

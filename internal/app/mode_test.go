@@ -365,6 +365,10 @@ func TestSetupRoutes(t *testing.T) {
 		{"installed", httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1", nil), 303},
 		{"setup page", httptest.NewRequest(http.MethodGet, "/setup", nil), 200},
 		{"setup page by POST", httptest.NewRequest(http.MethodPost, "/setup", nil), 405},
+		{"setup page with a slash", httptest.NewRequest(http.MethodGet, "/setup/", nil), 303},
+		{"an asset", httptest.NewRequest(http.MethodGet, "/setup/assets/favicon.svg", nil), 200},
+		{"an unknown asset", httptest.NewRequest(http.MethodGet, "/setup/assets/setup.go", nil), 404},
+		{"below the assets", httptest.NewRequest(http.MethodGet, "/setup/assets/favicons/favicon.svg", nil), 404},
 		{"sign-in", signIn("https://pullcue.example.com"), 303},
 		{"sign-in from elsewhere", signIn("https://elsewhere.example.com"), 403},
 		{"sign-in by GET", httptest.NewRequest(http.MethodGet, "/setup/signin", nil), 405},
@@ -402,7 +406,8 @@ func TestRouteTable(t *testing.T) {
 		}
 	}
 	a := testApp(t)
-	for _, path := range []string{"/setup", "/setup/github/created?code=c&state=s", "/setup/github/manual"} {
+	for _, path := range []string{"/setup", "/setup/", "/setup/assets/favicon.svg", "/setup/assets/icon.svg",
+		"/setup/github/created?code=c&state=s", "/setup/github/manual"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound {
@@ -419,7 +424,9 @@ func TestRouteTable(t *testing.T) {
 }
 
 // In normal mode, the address GitHub sends the owner to after installing
-// says PullCue is installed, whatever parameters it carries.
+// says PullCue is installed, whatever parameters it carries. Normal mode
+// serves no path under /setup, so the page uses none and its policy allows
+// no image.
 func TestInstalledNormalMode(t *testing.T) {
 	a := testApp(t)
 	for _, target := range []string{"/github/installed", "/github/installed?installation_id=1&setup_action=install", "/github/installed?installation_id=forged"} {
@@ -428,6 +435,12 @@ func TestInstalledNormalMode(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "PullCue is installed") ||
 			strings.Contains(w.Body.String(), "forged") || w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: %d\n%s", target, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "/setup") {
+			t.Errorf("%s refers to a path under /setup:\n%s", target, w.Body)
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
+			t.Errorf("%s: Content-Security-Policy %q", target, csp)
 		}
 	}
 }

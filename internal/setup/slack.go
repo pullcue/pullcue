@@ -28,11 +28,11 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
 		w.d.Log.Info("Slack token check", "outcome", "bad form", "status", http.StatusBadRequest)
-		w.render(rw, http.StatusBadRequest, page{
+		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "The Slack tokens were not checked",
 			Lines: []string{"The form could not be read. Go back to the setup page and paste the two tokens again."},
 			Links: []link{{URL: Path, Text: "Back to the setup page"}},
-		})
+		}})
 		return
 	}
 	bot := strings.TrimSpace(r.PostForm.Get("bot"))
@@ -48,7 +48,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.d.Log.Info("Slack token check", "outcome", outcome,
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
-	w.render(rw, http.StatusOK, slackResult(c, bot, app))
+	w.render(rw, http.StatusOK, screen{file: "message", data: slackResult(c, bot, app)})
 }
 
 // tokenOutcome names what Slack said about a token, for the log.
@@ -67,8 +67,8 @@ func tokenOutcome(t slackapp.TokenCheck) string {
 
 // slackResult is the answer to the Slack check: what Slack said about each
 // token and, if both work, the block that holds them.
-func slackResult(c slackapp.Check, bot, app string) page {
-	p := page{
+func slackResult(c slackapp.Check, bot, app string) message {
+	p := message{
 		Title: "The Slack tokens",
 		Links: []link{{URL: Path, Text: "Back to the setup page"}},
 	}
@@ -88,9 +88,7 @@ func slackResult(c slackapp.Check, bot, app string) page {
 		return p
 	}
 	p.BlockIntro = "Checked. Not saved: store this block now."
-	p.Block = slackBlock(bot, app)
-	p.BlockFile = "slack.env"
-	p.Download = dataURL(p.Block)
+	p.Block = newBlock(slackBlock(bot, app), "slack.env")
 	p.Note = "Store the block where you keep secrets, then restart PullCue. Once both halves are stored, PullCue leaves setup mode."
 	return p
 }

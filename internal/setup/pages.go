@@ -1,0 +1,196 @@
+package setup
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"strings"
+
+	"github.com/pullcue/pullcue/assets"
+)
+
+// pageFS holds the setup pages: one HTML file for each screen, the layout
+// and the partials they are drawn with, and the stylesheet.
+//
+//go:embed pages/*.html pages/setup.css
+var pageFS embed.FS
+
+// screens are the files in pages/ that are drawn as a page of their own.
+// Each defines "title" and "body", which layout.html draws.
+var screens = []string{"signin", "home", "message"}
+
+// stylesheet is setup.css, inlined into every page, so that a page needs no
+// second request to look right and the policy needs no style source beyond
+// 'unsafe-inline'.
+var stylesheet = template.CSS(mustRead(pageFS, "pages/setup.css"))
+
+// templates holds each screen, parsed once with the layout and the
+// partials, into a set of its own.
+var templates = parseScreens()
+
+func parseScreens() map[string]*template.Template {
+	t := make(map[string]*template.Template, len(screens))
+	for _, name := range screens {
+		t[name] = template.Must(template.ParseFS(pageFS, "pages/layout.html", "pages/partials.html", "pages/"+name+".html"))
+	}
+	return t
+}
+
+func mustRead(fsys fs.FS, name string) []byte {
+	b, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// screen is one answer: the screen drawn, what it shows, and what its
+// policy allows besides the frame's own.
+type screen struct {
+	// file is the screen, one of screens.
+	file string
+	// data is what the screen's file reads as .Page.
+	data any
+	// trail leads from the setup home to this screen, and step says where
+	// the screen is in its half, such as "Step 2 of 4".
+	trail []link
+	step  string
+	// formTarget is a form address outside PullCue that the page's forms
+	// may post to, if any.
+	formTarget string
+	// bare leaves out the favicon and the logo, for the one page of normal
+	// mode, which does not serve the setup pages' assets.
+	bare bool
+}
+
+// frame is what layout.html reads.
+type frame struct {
+	CSS template.CSS
+	// Assets links the favicon and shows the logo, from AssetsPath.
+	Assets bool
+	Trail  []link
+	Step   string
+	Page   any
+}
+
+// link is a link on a page. Away marks one that leaves PullCue, which opens
+// in a new tab.
+type link struct {
+	URL  string
+	Text string
+	Away bool
+}
+
+// secretBlock is a block of secrets as a page shows it: its lines, and
+// Download, the same as a data: address, saving them as File.
+type secretBlock struct {
+	Lines    string
+	File     string
+	Download template.URL
+}
+
+// newBlock is the block of lines, downloaded as file.
+func newBlock(lines, file string) *secretBlock {
+	return &secretBlock{Lines: lines, File: file, Download: dataURL(lines)}
+}
+
+// Rows is how many rows the block's box needs.
+func (b secretBlock) Rows() int { return strings.Count(b.Lines, "\n") + 1 }
+
+// render writes a page, and logs a failure to draw or write it.
+func (w *Wizard) render(rw http.ResponseWriter, status int, s screen) {
+	if err := writePage(rw, status, s); err != nil {
+		w.d.Log.Warn("could not write a setup page", "page", s.file, "err", err)
+	}
+}
+
+// referrerPolicy is the setup pages' referrer policy, in the header and in
+// the layout's meta element. With "same-origin" a browser sends no referrer
+// to GitHub, Slack or anywhere else, and sends the page's own origin in the
+// Origin header of a form posting back to PullCue, which the Origin check
+// needs. "no-referrer" would make that Origin "null": the Fetch standard
+// sets it so for any POST that is not a CORS request, a form's included,
+// even to the same origin.
+const referrerPolicy = "same-origin"
+
+// writePage draws a page, then writes it with headers that keep it out of
+// caches and out of other sites' referrers. A page that cannot be drawn is
+// answered 500, with the same headers.
+func writePage(rw http.ResponseWriter, status int, s screen) error {
+	h := rw.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", referrerPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", contentPolicy(s.formTarget, !s.bare))
+	var page bytes.Buffer
+	err := fmt.Errorf("no screen named %q", s.file)
+	if t, ok := templates[s.file]; ok {
+		err = t.Execute(&page, frame{CSS: stylesheet, Assets: !s.bare, Trail: s.trail, Step: s.step, Page: s.data})
+	}
+	if err != nil {
+		http.Error(rw, "The page could not be drawn.", http.StatusInternalServerError)
+		return err
+	}
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	rw.WriteHeader(status)
+	_, err = rw.Write(page.Bytes())
+	return err
+}
+
+// contentPolicy is a page's content security policy. It allows the inline
+// stylesheet, forms posting to the same origin or to the one form target,
+// and, when the page uses them, images from PullCue's own address.
+func contentPolicy(formTarget string, assets bool) string {
+	formAction := "'self'"
+	if formTarget != "" {
+		formAction += " " + formTarget
+	}
+	images := ""
+	if assets {
+		images = "img-src 'self'; "
+	}
+	return "default-src 'none'; style-src 'unsafe-inline'; " + images + "form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'"
+}
+
+// AssetsPath is where the setup pages' favicon and icons are served.
+const AssetsPath = Path + "/assets/"
+
+// asset is a file the setup pages use, as it is served.
+type asset struct {
+	body        []byte
+	contentType string
+}
+
+// assetFiles are the assets by the name they are served at. No other name
+// is served.
+var assetFiles = map[string]asset{
+	"favicon.svg":       {mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"},
+	"favicon-32x32.png": {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
+	"icon.svg":          {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
+	"icon.png":          {mustRead(assets.FS, "icon.png"), "image/png"},
+}
+
+// Asset serves GET /setup/assets/{name}: one of the assets, to anyone, since
+// the sign-in form shows them and none is a secret. A browser may keep one
+// for an hour.
+func Asset(rw http.ResponseWriter, r *http.Request) {
+	a, ok := assetFiles[r.PathValue("name")]
+	if !ok {
+		http.NotFound(rw, r)
+		return
+	}
+	h := rw.Header()
+	h.Set("Content-Type", a.contentType)
+	h.Set("Cache-Control", "max-age=3600")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	_, _ = rw.Write(a.body)
+}
+
+// ToPage serves GET /setup/, which leads to the setup page.
+func ToPage(rw http.ResponseWriter, r *http.Request) {
+	http.Redirect(rw, r, Path, http.StatusSeeOther)
+}

@@ -110,7 +110,7 @@ func checkTokens(w *Wizard, c *http.Cookie, origin, bot, app string) *httptest.R
 	return rec
 }
 
-var downloadLink = regexp.MustCompile(`<a href="data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)" download="slack.env">Download</a>`)
+var downloadLink = regexp.MustCompile(`<a href="data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)" download="slack.env" class="button secondary">Download</a>`)
 
 func TestSlackCheckAccepted(t *testing.T) {
 	f := newFakeSlack(t)
