@@ -1,7 +1,9 @@
 #!/bin/sh
 # Checks what the Helm chart renders. It runs helm template with a handful of
 # values, some of them taken from the install pages themselves, and checks
-# the output with grep. It needs helm and a POSIX shell, and no cluster.
+# the output with grep. Then it compares the Helm values table in
+# configuration.md with the chart's values.yaml. It needs helm and a POSIX
+# shell, and no cluster.
 #
 # Run it from anywhere: deploy/helm/test.sh
 # It stops at the first check that fails and says which one. It writes only
@@ -366,5 +368,88 @@ has persistentvolumeclaim.yaml '      storage: 5Gi' '  storageClassName: "fast"'
 has serviceaccount.yaml '    iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com'
 expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.example.com"'
 lacks ingress.yaml ingressClassName tls: annotations:
+
+# The Helm values table in configuration.md and the chart's values.yaml name
+# the same values, both ways. A row may name two, separated by a comma. A
+# value in the table is where the walk into values.yaml stops: what is below
+# it, such as resources' default requests, is its content, not a value of
+# its own.
+case_name="configuration.md's Helm values and values.yaml"
+state=find
+while IFS= read -r line; do
+	case $state in
+	find) if [ "$line" = '## Helm values' ]; then state=in; fi ;;
+	in)
+		case $line in
+		'#'*) break ;;
+		'| `'*)
+			cell=${line#'| '}
+			cell=${cell%%' |'*}
+			while :; do
+				case $cell in
+				*'`'*'`'*)
+					cell=${cell#*'`'}
+					printf '%s\n' "${cell%%'`'*}"
+					cell=${cell#*'`'}
+					;;
+				*) break ;;
+				esac
+			done
+			;;
+		esac
+		;;
+	esac
+done <"$pages/configuration.md" >"$work/table"
+[ -s "$work/table" ] || fail "docs/installation/configuration.md has no Helm values table under \"## Helm values\""
+
+# Every key of values.yaml, as a dotted path, in order.
+k0= k1= k2=
+while IFS= read -r line; do
+	indent=${line%%[! ]*}
+	rest=${line#"$indent"}
+	case $rest in '' | '#'* | '- '*) continue ;; esac
+	key=${rest%%:*}
+	case $key in
+	"$rest" | *[!A-Za-z0-9]*) fail "values.yaml has a line this check cannot read: \"$line\"" ;;
+	esac
+	case ${#indent} in
+	0) k0=$key path=$key ;;
+	2) k1=$key path=$k0.$key ;;
+	4) k2=$key path=$k0.$k1.$key ;;
+	6) path=$k0.$k1.$k2.$key ;;
+	*) fail "values.yaml is nested deeper than this check reads: \"$line\"" ;;
+	esac
+	printf '%s\n' "$path"
+done <"$chart/values.yaml" >"$work/paths"
+
+# Leave out what is below a value of the table, then every path that has
+# another below it.
+while IFS= read -r path; do
+	below=
+	while IFS= read -r value; do
+		case $path in "$value".*) below=yes ;; esac
+	done <"$work/table"
+	[ -n "$below" ] || printf '%s\n' "$path"
+done <"$work/paths" >"$work/kept"
+while IFS= read -r path; do
+	parent=
+	while IFS= read -r other; do
+		case $other in "$path".*) parent=yes ;; esac
+	done <"$work/kept"
+	[ -n "$parent" ] || printf '%s\n' "$path"
+done <"$work/kept" >"$work/chart-values"
+
+differences=
+while IFS= read -r value; do
+	grep -qxF -- "$value" "$work/chart-values" ||
+		differences="$differences
+  docs/installation/configuration.md's Helm values table lists $value, and deploy/helm/pullcue/values.yaml has no such value"
+done <"$work/table"
+while IFS= read -r value; do
+	grep -qxF -- "$value" "$work/table" ||
+		differences="$differences
+  deploy/helm/pullcue/values.yaml has the value $value, and docs/installation/configuration.md's Helm values table does not list it"
+done <"$work/chart-values"
+[ -z "$differences" ] || fail "the page and the chart differ:$differences"
 
 echo "deploy/helm/test.sh: all checks passed"

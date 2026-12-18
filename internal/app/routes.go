@@ -8,13 +8,14 @@ import (
 	"github.com/pullcue/pullcue/internal/status"
 )
 
-// Who reaches a path, in the words of the install pages.
+// Who reaches a path, in the words of the path table in
+// docs/installation/network.md, which a test compares with this table.
 const (
 	byGitHub       = "GitHub"
-	byUsers        = "users' browsers"
-	bySetup        = "the people doing setup"
-	byOrchestrator = "the orchestrator or load balancer"
-	byOperator     = "whoever runs PullCue"
+	byUsers        = "Your users' browsers"
+	bySetup        = "The browsers of the people doing the install"
+	byOrchestrator = "Your orchestrator or load balancer"
+	byOperator     = "Whoever runs PullCue"
 )
 
 // route is one path PullCue serves, with its methods, who reaches it, and

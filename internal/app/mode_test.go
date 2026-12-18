@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -211,8 +213,9 @@ func TestRunInSetupMode(t *testing.T) {
 	}
 }
 
-// standIns serves GitHub's API and Slack's Web API for start. GitHub answers
-// githubStatus to every call as the app.
+// standIns serves GitHub's API and Slack's Web API for start, and a
+// websocket for the Slack socket to connect to. GitHub answers githubStatus
+// to every call as the app.
 func standIns(t *testing.T, githubStatus int) (*githubapp.App, *slackapp.Client, *rsa.PrivateKey) {
 	t.Helper()
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -224,8 +227,11 @@ func standIns(t *testing.T, githubStatus int) (*githubapp.App, *slackapp.Client,
 		_, _ = io.WriteString(w, fullRegistration)
 	}))
 	t.Cleanup(gh.Close)
+	socket := socketStandIn(t)
 	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/api/apps.connections.open":
+			_, _ = io.WriteString(w, `{"ok":true,"url":"`+socket+`"}`)
 		case r.URL.Path == "/api/auth.test" && r.Header.Get("Authorization") == "Bearer xoxb-test":
 			_, _ = io.WriteString(w, `{"ok":true,"team":"Example","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`)
 		case r.URL.Path == "/api/auth.test":
@@ -376,4 +382,30 @@ func TestInstalledNormalMode(t *testing.T) {
 			t.Errorf("%s: %d\n%s", target, w.Code, w.Body)
 		}
 	}
+}
+
+// socketStandIn returns the address of a websocket that accepts a
+// connection and then sends nothing, which is enough for the Slack socket to
+// report that it connected. It reads until the client goes.
+func socketStandIn(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// RFC 6455's handshake: the accept key is a hash of the client's key
+		// and a fixed GUID.
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = buf.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+			"Sec-WebSocket-Accept: " + base64.StdEncoding.EncodeToString(sum[:]) + "\r\n\r\n")
+		if buf.Flush() != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, conn)
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/"
 }

@@ -55,6 +55,9 @@ func NewClient(botToken, apiURL string) *Client {
 	}
 }
 
+// APIURL is the Web API's root the client calls, with a trailing slash.
+func (c *Client) APIURL() string { return c.apiURL }
+
 // Install is the install model, as auth.test describes it.
 type Install struct {
 	// TeamID is the workspace the token belongs to.

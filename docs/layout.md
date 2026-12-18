@@ -37,6 +37,7 @@ internal/
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
   setup/         the setup page
   status/        the status page and the health check
+  installpages/  for tests only: finds the install pages in docs/installation and reads their tables and code blocks
 deploy/          Dockerfile, Helm chart (helm/pullcue, with its render checks in helm/test.sh), the systemd unit pullcue.service and the deb and rpm packages' scripts (scripts/). Not Go code. GoReleaser (.goreleaser.yaml) builds the tarballs, the packages and the image from them
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
@@ -202,6 +203,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore will run it against Google's emulator.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.
+- **The install pages** repeat facts that live in the code, and tests beside that code compare the two, through `installpages`: the Slack manifest, its two links and the scope table with `slackapp.Spec`; the permission and event lists with `githubapp.Spec`; the variable tables and the `_FILE` list with the variables `config` reads; the path table with the route table in `app`; and the log lines of a healthy start with what a start against local stand-ins for GitHub and Slack logs. `deploy/helm/test.sh` compares the Helm values table with the chart's `values.yaml`. A failure names the page, the fact and what the code has.
 
 ## Open questions
 
