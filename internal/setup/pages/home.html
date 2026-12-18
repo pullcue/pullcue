@@ -14,7 +14,7 @@
 <p class="note">GitHub asks you to confirm the app's name, then sends you back here.</p>
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}{{if .App}}{{with .Block}}<h3>Save the block</h3>
-<p>These are the credentials of {{template "pill" $steps.App}}. Save them now: click Download to save them as github.env, or copy them into your password manager, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
+<p>These are the credentials of {{template "pill" $steps.App}}. Save them now, then click I have saved it. PullCue shows them until then, for an hour at most, and does not keep them. GitHub hands out the private key only this one time.</p>
 {{template "block" .}}<form method="post" action="/setup/github/saved">
 <p><button type="submit">I have saved it</button></p>
 </form>

@@ -88,7 +88,7 @@ func slackResult(c slackapp.Check, bot, app string) message {
 		return p
 	}
 	p.BlockIntro = "Checked. Not saved: store this block now."
-	p.Block = newBlock(slackBlock(bot, app), "slack.env")
+	p.Block = newBlock(slackBlock(bot, app), slackBlockFile)
 	p.Note = "Store the block where you keep secrets, then restart PullCue. Once both halves are stored, PullCue leaves setup mode."
 	return p
 }

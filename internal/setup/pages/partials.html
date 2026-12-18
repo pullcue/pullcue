@@ -10,7 +10,10 @@
 {{/* pill: a name, such as an app's, as a pill, linking to it if it has an address. */}}
 {{define "pill"}}{{if .URL}}<a class="pill" href="{{.URL}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span class="pill">{{.Text}}</span>{{end}}{{end}}
 
-{{/* block: a block of secrets, read-only, with Download, which saves it as a file. */}}
-{{define "block"}}<textarea readonly rows="{{.Rows}}" aria-label="The block of secrets">{{.Lines}}</textarea>
-<p><a href="{{.Download}}" download="{{.File}}" class="button secondary">Download</a></p>
+{{/* block: a block of secrets, read-only, with Copy, which needs the script, and Download, which saves it as a file. */}}
+{{define "block"}}<div class="block">
+<textarea id="{{.ID}}" readonly rows="{{.Rows}}" aria-label="The block of secrets">{{.Lines}}</textarea>
+<button type="button" class="secondary copy" data-copy="{{.ID}}" data-needs-script hidden>Copy</button>
+</div>
+<p><a href="{{.Download}}" download="{{.File}}" class="button secondary">Download</a> Saves it as <code>{{.File}}</code>. Or copy it into your password manager.</p>
 {{end}}

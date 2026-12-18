@@ -193,7 +193,7 @@ func flowWizard(t *testing.T, f *fakeGitHub) (*Wizard, *clock, *syncBuffer) {
 
 var (
 	createFormRE = regexp.MustCompile(`<form method="post" action="([^"]+)">\s*<input type="hidden" name="manifest" value="([^"]*)">`)
-	downloadRE   = regexp.MustCompile(`<a href="([^"]+)" download="github.env" class="button secondary">Download</a>`)
+	downloadRE   = regexp.MustCompile(`<a href="([^"]+)" download="pullcue-github-secrets.env" class="button secondary">Download</a>`)
 	linkRE       = regexp.MustCompile(`<a href="([^"]+)" target="_blank" rel="noopener">Open GitHub&#39;s registration form</a>`)
 )
 
@@ -690,7 +690,8 @@ func TestInstalledPage(t *testing.T) {
 			!strings.Contains(rec.Body.String(), "close this tab") || strings.Contains(rec.Body.String(), "forged") {
 			t.Errorf("%s: %d\n%s", target, rec.Code, rec.Body)
 		}
-		if strings.Contains(rec.Body.String(), "/setup") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "img-src") {
+		if strings.Contains(rec.Body.String(), "/setup") || strings.Contains(rec.Body.String(), "<script") ||
+			strings.Contains(rec.Header().Get("Content-Security-Policy"), "img-src") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src") {
 			t.Errorf("%s uses the setup pages' assets, which normal mode does not serve:\n%s", target, rec.Body)
 		}
 	}

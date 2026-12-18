@@ -15,16 +15,16 @@ Append the block to the file, delete the block's own file, and restart PullCue.
 For the package:
 
 ```sh
-sudo tee -a /etc/pullcue/secrets.env < github.env > /dev/null
-rm github.env
+sudo tee -a /etc/pullcue/secrets.env < pullcue-github-secrets.env > /dev/null
+rm pullcue-github-secrets.env
 sudo systemctl restart pullcue
 ```
 
 For the tarball, in the directory holding the files:
 
 ```sh
-cat github.env >> secrets.env
-rm github.env
+cat pullcue-github-secrets.env >> secrets.env
+rm pullcue-github-secrets.env
 ```
 
 Then stop PullCue and start it again.
@@ -32,13 +32,13 @@ Then stop PullCue and start it again.
 For a container, in the directory holding the files:
 
 ```sh
-cat github.env >> secrets.env
-rm github.env
+cat pullcue-github-secrets.env >> secrets.env
+rm pullcue-github-secrets.env
 ```
 
 Then re-create the container, because Docker reads env files only when it creates one. The commands are in [Deploy as a container](container.md#changing-the-configuration-later).
 
-Do the same with `slack.env` when it arrives.
+Do the same with `pullcue-slack-secrets.env` when it arrives.
 
 After the first block, PullCue is still in setup mode and the setup page shows that half as working. After the second, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
 

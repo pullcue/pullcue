@@ -55,7 +55,7 @@ The page shows:
 ## 4. Tidy up
 
 - **Remove the setup token.** It has no further use. Each store's page says how: [kubectl](secrets-kubectl.md#remove-the-setup-token), [Doppler](secrets-doppler.md#remove-the-setup-token), [env file](secrets-env-file.md#remove-the-setup-token), [another secret manager](secrets-other.md#remove-the-setup-token).
-- **Delete the block files,** `github.env` and `slack.env`, wherever copies remain.
+- **Delete the block files,** `pullcue-github-secrets.env` and `pullcue-slack-secrets.env`, wherever copies remain.
 
 ## 5. Tell your team
 

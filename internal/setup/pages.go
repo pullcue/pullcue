@@ -13,9 +13,9 @@ import (
 )
 
 // pageFS holds the setup pages: one HTML file for each screen, the layout
-// and the partials they are drawn with, and the stylesheet.
+// and the partials they are drawn with, the stylesheet and the script.
 //
-//go:embed pages/*.html pages/setup.css
+//go:embed pages/*.html pages/setup.css pages/setup.js
 var pageFS embed.FS
 
 // screens are the files in pages/ that are drawn as a page of their own.
@@ -61,15 +61,16 @@ type screen struct {
 	// formTarget is a form address outside PullCue that the page's forms
 	// may post to, if any.
 	formTarget string
-	// bare leaves out the favicon and the logo, for the one page of normal
-	// mode, which does not serve the setup pages' assets.
+	// bare leaves out the favicon, the logo and the script, for the one
+	// page of normal mode, which does not serve the setup pages' assets.
 	bare bool
 }
 
 // frame is what layout.html reads.
 type frame struct {
 	CSS template.CSS
-	// Assets links the favicon and shows the logo, from AssetsPath.
+	// Assets links the favicon, shows the logo and loads the script, from
+	// AssetsPath.
 	Assets bool
 	Trail  []link
 	Step   string
@@ -84,9 +85,11 @@ type link struct {
 	Away bool
 }
 
-// secretBlock is a block of secrets as a page shows it: its lines, and
-// Download, the same as a data: address, saving them as File.
+// secretBlock is a block of secrets as a page shows it: its lines, in the
+// box whose element ID is ID, for its Copy button, and Download, the same as
+// a data: address, saving them as File.
 type secretBlock struct {
+	ID       string
 	Lines    string
 	File     string
 	Download template.URL
@@ -94,7 +97,7 @@ type secretBlock struct {
 
 // newBlock is the block of lines, downloaded as file.
 func newBlock(lines, file string) *secretBlock {
-	return &secretBlock{Lines: lines, File: file, Download: dataURL(lines)}
+	return &secretBlock{ID: strings.TrimSuffix(file, ".env"), Lines: lines, File: file, Download: dataURL(lines)}
 }
 
 // Rows is how many rows the block's box needs.
@@ -142,20 +145,22 @@ func writePage(rw http.ResponseWriter, status int, s screen) error {
 
 // contentPolicy is a page's content security policy. It allows the inline
 // stylesheet, forms posting to the same origin or to the one form target,
-// and, when the page uses them, images from PullCue's own address.
+// and, when the page uses them, the script and images from PullCue's own
+// address. No inline script is allowed.
 func contentPolicy(formTarget string, assets bool) string {
 	formAction := "'self'"
 	if formTarget != "" {
 		formAction += " " + formTarget
 	}
-	images := ""
+	own := ""
 	if assets {
-		images = "img-src 'self'; "
+		own = "script-src 'self'; img-src 'self'; "
 	}
-	return "default-src 'none'; style-src 'unsafe-inline'; " + images + "form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'"
+	return "default-src 'none'; style-src 'unsafe-inline'; " + own + "form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'"
 }
 
-// AssetsPath is where the setup pages' favicon and icons are served.
+// AssetsPath is where the setup pages' script, favicon and icons are
+// served.
 const AssetsPath = Path + "/assets/"
 
 // asset is a file the setup pages use, as it is served.
@@ -171,10 +176,11 @@ var assetFiles = map[string]asset{
 	"favicon-32x32.png": {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
 	"icon.svg":          {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
 	"icon.png":          {mustRead(assets.FS, "icon.png"), "image/png"},
+	"setup.js":          {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},
 }
 
 // Asset serves GET /setup/assets/{name}: one of the assets, to anyone, since
-// the sign-in form shows them and none is a secret. A browser may keep one
+// the sign-in form uses them and none is a secret. A browser may keep one
 // for an hour.
 func Asset(rw http.ResponseWriter, r *http.Request) {
 	a, ok := assetFiles[r.PathValue("name")]

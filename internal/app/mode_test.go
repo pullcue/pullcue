@@ -406,7 +406,7 @@ func TestRouteTable(t *testing.T) {
 		}
 	}
 	a := testApp(t)
-	for _, path := range []string{"/setup", "/setup/", "/setup/assets/favicon.svg", "/setup/assets/icon.svg",
+	for _, path := range []string{"/setup", "/setup/", "/setup/assets/favicon.svg", "/setup/assets/icon.svg", "/setup/assets/setup.js",
 		"/setup/github/created?code=c&state=s", "/setup/github/manual"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))

@@ -110,7 +110,7 @@ func checkTokens(w *Wizard, c *http.Cookie, origin, bot, app string) *httptest.R
 	return rec
 }
 
-var downloadLink = regexp.MustCompile(`<a href="data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)" download="slack.env" class="button secondary">Download</a>`)
+var downloadLink = regexp.MustCompile(`<a href="data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)" download="pullcue-slack-secrets.env" class="button secondary">Download</a>`)
 
 func TestSlackCheckAccepted(t *testing.T) {
 	f := newFakeSlack(t)
@@ -209,7 +209,7 @@ func TestSlackCheckNotWorking(t *testing.T) {
 					t.Errorf("the result lacks %q:\n%s", want, body)
 				}
 			}
-			for _, notWant := range []string{"Checked. Not saved", "PULLCUE_SLACK_", "slack.env", "data:"} {
+			for _, notWant := range []string{"Checked. Not saved", "PULLCUE_SLACK_", slackBlockFile, "data:"} {
 				if strings.Contains(body, notWant) {
 					t.Errorf("the result has %q:\n%s", notWant, body)
 				}

@@ -64,7 +64,7 @@ An owner of each organization has to do this. Being an enterprise owner is not e
 
 ## 5. Write the block
 
-Put the five values into a file named `github.env`:
+Put the five values into a file named `pullcue-github-secrets.env`:
 
 ```
 PULLCUE_GITHUB_APP_ID=<the App ID>

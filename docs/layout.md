@@ -35,7 +35,7 @@ internal/
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
-  setup/         setup mode's pages: signing in, the state of each half, creating the GitHub App from a manifest, the link for registering it by hand, and the Slack tokens' check. Each page is an HTML file in pages/, drawn inside layout.html with the pieces in partials.html, and setup.css is its stylesheet
+  setup/         setup mode's pages: signing in, the state of each half, creating the GitHub App from a manifest, the link for registering it by hand, and the Slack tokens' check. Each page is an HTML file in pages/, drawn inside layout.html with the pieces in partials.html, setup.css is its stylesheet, and setup.js its one script
   status/        the status page and the health check
   installpages/  for tests only: finds the install pages in docs/installation and reads their tables and code blocks, and checks docs/nav.json against the docs folders
 assets/          the logos and icons, for the website as well as the binary. Package assets embeds the few the setup pages serve: the icon and the favicon

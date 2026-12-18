@@ -15,17 +15,17 @@ Each half has its own Secret, so you can store one when it arrives without touch
 ## Store the GitHub block
 
 ```sh
-kubectl -n pullcue create secret generic pullcue-github --from-env-file=github.env
+kubectl -n pullcue create secret generic pullcue-github --from-env-file=pullcue-github-secrets.env
 kubectl -n pullcue rollout restart deployment/pullcue
-rm github.env
+rm pullcue-github-secrets.env
 ```
 
 ## Store the Slack block
 
 ```sh
-kubectl -n pullcue create secret generic pullcue-slack --from-env-file=slack.env
+kubectl -n pullcue create secret generic pullcue-slack --from-env-file=pullcue-slack-secrets.env
 kubectl -n pullcue rollout restart deployment/pullcue
-rm slack.env
+rm pullcue-slack-secrets.env
 ```
 
 After the first of the two, PullCue is still in setup mode and the setup page shows that half as working. After the second, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
@@ -45,10 +45,10 @@ The running pod keeps the token until it next restarts, and there is no need to 
 To store a new value, for example after rotating a token, write the block to a file and replace the Secret:
 
 ```sh
-kubectl -n pullcue create secret generic pullcue-slack --from-env-file=slack.env \
+kubectl -n pullcue create secret generic pullcue-slack --from-env-file=pullcue-slack-secrets.env \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n pullcue rollout restart deployment/pullcue
-rm slack.env
+rm pullcue-slack-secrets.env
 ```
 
 ## If your Secrets live in Git
@@ -56,7 +56,7 @@ rm slack.env
 With Sealed Secrets, SOPS or a similar tool, produce the same two Secrets, `pullcue-github` and `pullcue-slack`, with the variable names as their keys. For example, with Sealed Secrets:
 
 ```sh
-kubectl -n pullcue create secret generic pullcue-github --from-env-file=github.env \
+kubectl -n pullcue create secret generic pullcue-github --from-env-file=pullcue-github-secrets.env \
   --dry-run=client -o yaml | kubeseal -o yaml > pullcue-github.sealed.yaml
 ```
 

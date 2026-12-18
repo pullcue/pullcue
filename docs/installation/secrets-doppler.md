@@ -14,9 +14,9 @@ Doppler stays the one place the secrets live. The operator copies them into a Ku
 Upload each block when it arrives:
 
 ```sh
-doppler secrets upload github.env --project pullcue --config prd
-doppler secrets upload slack.env --project pullcue --config prd
-rm github.env slack.env
+doppler secrets upload pullcue-github-secrets.env --project pullcue --config prd
+doppler secrets upload pullcue-slack-secrets.env --project pullcue --config prd
+rm pullcue-github-secrets.env pullcue-slack-secrets.env
 ```
 
 Or enter the values in Doppler's dashboard. The names are the ones on the left of each line in the block.

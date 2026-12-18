@@ -12,6 +12,13 @@ import (
 // PullCue reads, each line ending with a line feed. It is what the owner
 // stores, and the only text the setup page shows that holds a secret.
 
+// The names a block is downloaded as. They name no app, so that the
+// install guide's commands work as written.
+const (
+	githubBlockFile = "pullcue-github-secrets.env"
+	slackBlockFile  = "pullcue-slack-secrets.env"
+)
+
 // githubBlock is the GitHub half's five lines, in the order the page shows
 // them. The private key is the PEM, base64-encoded on one line.
 func githubBlock(app githubapp.CreatedApp) string {

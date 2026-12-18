@@ -8,7 +8,7 @@ PullCue never stores credentials itself. It reads them when it starts, from envi
 
 ## What you need
 
-The two blocks. From [Create the GitHub App](github-app.md), `github.env`:
+The two blocks. From [Create the GitHub App](github-app.md), `pullcue-github-secrets.env`:
 
 ```
 PULLCUE_GITHUB_APP_ID=…
@@ -18,7 +18,7 @@ PULLCUE_GITHUB_PRIVATE_KEY=…
 PULLCUE_GITHUB_WEBHOOK_SECRET=…
 ```
 
-From [Create the Slack App](slack-app.md), `slack.env`:
+From [Create the Slack App](slack-app.md), `pullcue-slack-secrets.env`:
 
 ```
 PULLCUE_SLACK_BOT_TOKEN=…

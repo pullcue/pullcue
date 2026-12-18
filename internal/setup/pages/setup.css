@@ -1,3 +1,5 @@
+[hidden] { display: none !important; }
+
 body { font-family: system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; background: #fff; }
 a { color: #0969da; }
 header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem; }
@@ -13,6 +15,11 @@ h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
 input { font: inherit; padding: 0.4rem 0.5rem; width: 100%; box-sizing: border-box; border: 1px solid #d1d9e0; border-radius: 6px; }
 input[type=radio], input[type=checkbox] { width: auto; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; width: 100%; box-sizing: border-box; padding: 0.5rem; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; resize: vertical; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+
+.block { position: relative; }
+.block textarea { padding-right: 5rem; display: block; }
+.block .copy { position: absolute; top: 0.4rem; right: 0.4rem; padding: 0.1rem 0.6rem; font-size: 0.85rem; }
 
 button, .button { display: inline-block; font: inherit; line-height: 1.4; padding: 0.45rem 1.1rem; border: 1px solid #1f883d; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; text-decoration: none; }
 button:hover, .button:hover { background: #1a7f37; }

@@ -1,16 +1,22 @@
 package setup
 
 import (
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pullcue/pullcue/assets"
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
 // Every HTML file in pages/ but the layout and the partials is a screen,
@@ -51,13 +57,13 @@ func TestScreensDraw(t *testing.T) {
 	// An app whose address GitHub did not give: its name is a pill with no
 	// link.
 	noAddress := &githubSteps{NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"},
-		Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", "github.env"), InstallURL: testWeb + "/apps/pullcue-acme/installations/new"}
+		Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new"}
 	githubSteps := []*githubSteps{
 		{FormURL: testWeb + "/organizations/acme/settings/apps/new?state=s", Manifest: `{"name":"PullCue acme"}`, Owner: "acme"},
 		{NoCreate: "Set PULLCUE_GITHUB_OWNER."},
 		{FormURL: testWeb + "/settings/apps/new?state=s", Manifest: "{}",
 			App:   &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true},
-			Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", "github.env"), InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
+			Block: newBlock("PULLCUE_GITHUB_APP_ID=1\n", githubBlockFile), InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
 			Installed: []string{"The app is not installed yet."}},
 		{NoCreate: "GitHub could not be asked.", App: &link{Text: "pullcue-acme"}, InstallURL: testWeb + "/apps/pullcue-acme/installations/new",
 			Installed: []string{"Installed on acme, 12 repositories"}},
@@ -79,7 +85,7 @@ func TestScreensDraw(t *testing.T) {
 		{file: "signin", data: signInForm{Refused: true}},
 		{file: "message", data: message{Title: "A title"}},
 		{file: "message", data: message{Title: "A title", Lines: []string{"A line."}, Reasons: []string{"A reason."},
-			BlockIntro: "The block.", Block: newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", "slack.env"),
+			BlockIntro: "The block.", Block: newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile),
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}, Note: "A note."}},
 	}
 	for _, h := range homes {
@@ -97,6 +103,7 @@ func TestScreensDraw(t *testing.T) {
 			if links := strings.Contains(body, `<link rel="icon" href="/setup/assets/favicon.svg"`) && strings.Contains(body, `<img src="/setup/assets/icon.svg"`); links == bare {
 				t.Errorf("%s, bare %v: favicon and logo shown %v", s.file, bare, links)
 			}
+			checkScriptUse(t, s.file, body, !bare)
 		}
 	}
 	for _, name := range screens {
@@ -170,14 +177,18 @@ func getAsset(target string) *httptest.ResponseRecorder {
 }
 
 func TestAssets(t *testing.T) {
-	for name, want := range map[string]struct{ file, contentType string }{
-		"favicon.svg":       {"favicons/favicon.svg", "image/svg+xml"},
-		"favicon-32x32.png": {"favicons/favicon-32x32.png", "image/png"},
-		"icon.svg":          {"icon.svg", "image/svg+xml"},
-		"icon.png":          {"icon.png", "image/png"},
+	for name, want := range map[string]struct {
+		fsys              fs.FS
+		file, contentType string
+	}{
+		"favicon.svg":       {assets.FS, "favicons/favicon.svg", "image/svg+xml"},
+		"favicon-32x32.png": {assets.FS, "favicons/favicon-32x32.png", "image/png"},
+		"icon.svg":          {assets.FS, "icon.svg", "image/svg+xml"},
+		"icon.png":          {assets.FS, "icon.png", "image/png"},
+		"setup.js":          {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
 	} {
 		rec := getAsset(AssetsPath + name)
-		file, err := fs.ReadFile(assets.FS, want.file)
+		file, err := fs.ReadFile(want.fsys, want.file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,23 +215,112 @@ func TestAssets(t *testing.T) {
 
 var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
-// Each wizard page links a favicon and shows a logo that the assets serve,
-// and its policy lets it show them.
+// Each wizard page links a favicon, shows a logo and loads the script, all
+// of which the assets serve, and its policy lets it use them.
 func TestPagesUseServedAssets(t *testing.T) {
 	w, _, _ := newWizard(t, Deps{})
 	for name, rec := range map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil), "setup home": get(w, signIn(t, w))} {
 		checkHeaders(t, rec)
-		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: Content-Security-Policy %q", name, csp)
 		}
 		refs := assetRefRE.FindAllStringSubmatch(rec.Body.String(), -1)
-		if len(refs) != 3 {
-			t.Errorf("%s refers to %d assets, want the two favicons and the logo", name, len(refs))
+		if len(refs) != 4 {
+			t.Errorf("%s refers to %d assets, want the two favicons, the logo and the script", name, len(refs))
 		}
 		for _, m := range refs {
 			if a := getAsset(m[1]); a.Code != http.StatusOK || a.Body.Len() == 0 {
 				t.Errorf("%s refers to %s, which answers %d", name, m[1], a.Code)
 			}
+		}
+	}
+}
+
+var (
+	scriptTagRE   = regexp.MustCompile(`<script\b[^>]*>`)
+	handlerAttrRE = regexp.MustCompile(`(?i)<[a-z][^>]*\son[a-z]+\s*=`)
+	needsScriptRE = regexp.MustCompile(`<[a-z]+\b[^>]*\bdata-needs-script\b[^>]*>`)
+	hiddenAttrRE  = regexp.MustCompile(`\shidden[\s>]`)
+	formBlockRE   = regexp.MustCompile(`(?s)<form\b.*?</form>`)
+	scriptTargets = regexp.MustCompile(`\sdata-(?:copy|show)="([^"]*)"`)
+)
+
+// checkScriptUse checks how a page uses the script: one script tag, for the
+// script PullCue serves, or none on a bare page; no script in an attribute;
+// everything that needs the script drawn hidden, so that a browser without
+// it shows none of it, and none of it inside a form; and every button the
+// script powers naming an element of the page.
+func checkScriptUse(t *testing.T, name, body string, assets bool) {
+	t.Helper()
+	tags := scriptTagRE.FindAllString(body, -1)
+	switch {
+	case !assets && len(tags) != 0:
+		t.Errorf("%s, bare: has script tags %q", name, tags)
+	case assets && (len(tags) != 1 || !strings.Contains(body, `<script src="/setup/assets/setup.js" defer></script>`)):
+		t.Errorf("%s: script tags %q, want the one for setup.js", name, tags)
+	}
+	if m := handlerAttrRE.FindString(body); m != "" {
+		t.Errorf("%s has an event-handler attribute: %s", name, m)
+	}
+	for _, tag := range needsScriptRE.FindAllString(body, -1) {
+		if !hiddenAttrRE.MatchString(tag) {
+			t.Errorf("%s: %s needs the script and is not hidden without it", name, tag)
+		}
+	}
+	for _, form := range formBlockRE.FindAllString(body, -1) {
+		if strings.Contains(form, "data-needs-script") {
+			t.Errorf("%s: a form needs the script:\n%s", name, form)
+		}
+	}
+	for _, m := range scriptTargets.FindAllStringSubmatch(body, -1) {
+		if !strings.Contains(body, ` id="`+m[1]+`"`) {
+			t.Errorf("%s: %s names no element of the page", name, m[0])
+		}
+	}
+}
+
+// The script finds what to do from the attributes the pages use, and sends
+// nothing anywhere.
+func TestScriptFile(t *testing.T) {
+	js := string(mustRead(pageFS, "pages/setup.js"))
+	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("setup.js does not use %s", want)
+		}
+	}
+	for _, notWant := range []string{"fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "import", "eval", "Function(",
+		"innerHTML", "document.write", "location", "localStorage", "sessionStorage", "cookie", "://"} {
+		if strings.Contains(js, notWant) {
+			t.Errorf("setup.js uses %s", notWant)
+		}
+	}
+}
+
+// directives splits a content security policy into its directives.
+func directives(policy string) map[string]string {
+	d := map[string]string{}
+	for part := range strings.SplitSeq(policy, ";") {
+		name, value, _ := strings.Cut(strings.TrimSpace(part), " ")
+		d[name] = value
+	}
+	return d
+}
+
+// A wizard page's policy allows a script from PullCue's own address and from
+// nowhere else, and no inline script. A bare page allows no script.
+func TestScriptPolicy(t *testing.T) {
+	for _, target := range []string{"", testWeb + "/organizations/acme/settings/apps/new"} {
+		d := directives(contentPolicy(target, true))
+		if d["default-src"] != "'none'" || d["script-src"] != "'self'" {
+			t.Errorf("form target %q: default-src %q, script-src %q", target, d["default-src"], d["script-src"])
+		}
+		for name := range d {
+			if strings.HasPrefix(name, "script-src-") {
+				t.Errorf("form target %q: the policy has %s", target, name)
+			}
+		}
+		if bare := directives(contentPolicy(target, false)); bare["default-src"] != "'none'" || bare["script-src"] != "" {
+			t.Errorf("form target %q, bare: default-src %q, script-src %q", target, bare["default-src"], bare["script-src"])
 		}
 	}
 }
@@ -231,4 +331,106 @@ func TestToPage(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != Path {
 		t.Errorf("%d to %q", rec.Code, rec.Header().Get("Location"))
 	}
+}
+
+// With the script's asset made to fail, as when a browser blocks it, every
+// page still answers, needs nothing the script would show, and its forms
+// still work: signing in, saving the GitHub block, and checking the Slack
+// tokens.
+func TestPagesWithoutScript(t *testing.T) {
+	gh, sl := newFakeGitHub(t), newFakeSlack(t)
+	w, _, _ := newWizard(t, Deps{
+		Owner: "acme", GitHubWeb: testWeb, GitHubAPI: gh.srv.URL, GitHubSpec: githubapp.CurrentSpec(),
+		NewApp: func(appID int64, pemText string) (*githubapp.App, error) {
+			key, err := config.ParsePrivateKey(pemText)
+			if err != nil {
+				return nil, err
+			}
+			return githubapp.NewApp(appID, key, gh.srv.URL, gh.srv.URL+"/graphql", time.Now), nil
+		},
+		SlackAPI: sl.srv.URL + "/api/", SlackSpec: slackapp.CurrentSpec(),
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+Path, w.Page)
+	mux.HandleFunc("POST "+Path+"/signin", w.SignIn)
+	mux.HandleFunc("GET "+CreatedPath, w.Created)
+	mux.HandleFunc("POST "+SavedPath, w.Saved)
+	mux.HandleFunc("GET "+ManualPath, w.Manual)
+	mux.HandleFunc("POST "+CheckPath, w.CheckSlack)
+	mux.HandleFunc("GET "+AssetsPath+"{name}", func(rw http.ResponseWriter, r *http.Request) {
+		if r.PathValue("name") == "setup.js" {
+			http.Error(rw, "blocked", http.StatusInternalServerError)
+			return
+		}
+		Asset(rw, r)
+	})
+
+	var cookie *http.Cookie
+	do := func(method, target string, form url.Values) *httptest.ResponseRecorder {
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		r := httptest.NewRequest(method, target, body)
+		if form != nil {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if method == http.MethodPost {
+			r.Header.Set("Origin", testOrigin)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		return rec
+	}
+	page := func(name string, rec *httptest.ResponseRecorder, status int, want ...string) {
+		t.Helper()
+		body := rec.Body.String()
+		if rec.Code != status {
+			t.Errorf("%s: %d, want %d:\n%s", name, rec.Code, status, body)
+		}
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s lacks %q:\n%s", name, w, body)
+			}
+		}
+		checkScriptUse(t, name, body, true)
+	}
+	copyButton := func(id string) string {
+		return `<button type="button" class="secondary copy" data-copy="` + id + `" data-needs-script hidden>Copy</button>`
+	}
+
+	if rec := do(http.MethodGet, AssetsPath+"setup.js", nil); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("the script answers %d", rec.Code)
+	}
+	page("sign-in", do(http.MethodGet, Path, nil), http.StatusOK, `<form method="post" action="/setup/signin">`)
+	page("refused", do(http.MethodPost, Path+"/signin", url.Values{"token": {"wrong"}}), http.StatusUnauthorized, "That is not the setup token.")
+	rec := do(http.MethodPost, Path+"/signin", url.Values{"token": {testToken}})
+	if rec.Code != http.StatusSeeOther || len(rec.Result().Cookies()) != 1 {
+		t.Fatalf("sign-in: %d", rec.Code)
+	}
+	cookie = rec.Result().Cookies()[0]
+
+	rec = do(http.MethodGet, Path, nil)
+	page("both not set up", rec, http.StatusOK, `<form method="post" action="/setup/slack/check">`)
+	form, _ := createForm(t, rec.Body.String())
+	page("manual", do(http.MethodGet, ManualPath+"?kind=organization&name=acme", nil), http.StatusOK, "Open GitHub&#39;s registration form")
+
+	if rec := do(http.MethodGet, CreatedPath+"?"+url.Values{"code": {"code-1"}, "state": {form.Query().Get("state")}}.Encode(), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d\n%s", rec.Code, rec.Body)
+	}
+	page("the GitHub block", do(http.MethodGet, Path, nil), http.StatusOK, `download="`+githubBlockFile+`"`,
+		`<textarea id="pullcue-github-secrets" readonly`, copyButton("pullcue-github-secrets"),
+		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.")
+	if rec := do(http.MethodPost, SavedPath, url.Values{}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d", rec.Code)
+	}
+	page("saved", do(http.MethodGet, Path, nil), http.StatusOK, "Install the app")
+
+	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token")
+	page("the Slack block", do(http.MethodPost, CheckPath, url.Values{"bot": {goodBot}, "app": {goodApp}}), http.StatusOK, `download="`+slackBlockFile+`"`,
+		`<textarea id="pullcue-slack-secrets" readonly`, copyButton("pullcue-slack-secrets"),
+		"Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.")
 }

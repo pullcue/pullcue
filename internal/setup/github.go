@@ -95,7 +95,7 @@ func (w *Wizard) githubSteps(ctx context.Context) (*githubSteps, string) {
 			st.App.Text = c.app.Slug
 		}
 		if !c.saved {
-			st.Block = newBlock(githubBlock(c.app), "github.env")
+			st.Block = newBlock(githubBlock(c.app), githubBlockFile)
 		}
 		st.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(c.app.Slug) + "/installations/new"
 		st.Installed = w.installCheck(ctx, c)
