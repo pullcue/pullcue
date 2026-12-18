@@ -49,7 +49,18 @@ Each document's status line says what of it is built. Treat what is not built ye
 
 ### Worktrees
 
-Several agents can work at once, so each works in its own git worktree on its own branch. The main checkout is `/workspaces/pullcue`, with `main` checked out. That is the developer's: an agent does not edit or commit there, and only fast-forwards `main` in it when landing.
+Several agents can work at once. Each starts in the main checkout, `/workspaces/pullcue`, with `main` checked out, and works in its own git worktree on its own branch. The local `main` is the source of truth; pushing it to GitHub is only a backup. Nothing is edited or committed in the main checkout itself, except fast-forwarding `main` there when work lands.
+
+- **Make your worktree first.** Before you edit any file, check that GitHub's `main` has nothing the local one lacks, then create a worktree and branch off the local `main`, under `.claude/worktrees/`, which git ignores:
+
+  ```sh
+  cd /workspaces/pullcue
+  git fetch origin main
+  git rev-list --count main..origin/main   # must print 0
+  git worktree add -b <branch> .claude/worktrees/<name> main
+  ```
+
+  If the count is not 0, someone pushed to GitHub from elsewhere: stop and tell the developer, rather than carrying on. Name the branch after the work, or use the one your session was given. From then on, edit, run and commit only in the worktree, by its path, not in `/workspaces/pullcue`.
 
 - **Shared files live only in the main checkout.** `local/`, `settings.env`, `secrets.env` and `pullcue.db` are not in git, so a new worktree does not have them. Before you run PullCue or use a `local/` path, link them into the worktree from its root, so that the paths in this file work there:
 
