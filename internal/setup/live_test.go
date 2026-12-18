@@ -35,9 +35,9 @@ func TestLiveSlackCheckForm(t *testing.T) {
 		t.Errorf("status %d", rec.Code)
 	}
 	for _, want := range []string{
-		"Connected to the PullCue workspace as PullCue.",
-		"Slack accepted the app-level token",
-		"Checked. Not saved: store this block now.",
+		`Connected to the <strong>PullCue</strong> workspace as <span class="pill">PullCue</span>.`,
+		"The app-level token works too",
+		"Save this block now. PullCue has not kept the tokens.",
 		`download="pullcue-slack-secrets.env"`,
 	} {
 		if !strings.Contains(body, want) {

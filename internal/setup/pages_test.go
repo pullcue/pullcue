@@ -110,22 +110,27 @@ func TestScreensDraw(t *testing.T) {
 			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "done", Label: "Working", App: &link{Text: "pullcue-acme"}, Found: []string{"Proven later."}, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "wrong", Label: "Wrong", Reasons: []string{"A reason."}, Found: []string{"Found."}, Button: &link{URL: GitHubPath, Text: "Start again"}},
-		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Where: "Connected to the Example workspace", Bot: &link{Text: "PullCue"}}, StartAgain: SlackPath},
-		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Where: "Connected to Slack"}, StartAgain: SlackPath},
+		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}}, StartAgain: SlackPath},
+		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{}, StartAgain: SlackPath},
+		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organization"},
+			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, Stored: []string{"A reason."}, StartAgain: SlackPath},
 	}
+	slackBlockShown := newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile)
 
 	cases := []screen{
 		{file: "signin", data: signInForm{}},
 		{file: "signin", data: signInForm{Refused: true}},
 		{file: "message", data: message{Title: "A title"}},
 		{file: "message", data: message{Title: "A title", Lines: []string{"A line."},
-			BlockIntro: "The block.", Block: newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile),
-			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}, Note: "A note."}},
+			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}}},
 		{file: "home", data: home{Cards: cards, Guide: installGuide}},
 		{file: "home", data: home{}},
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid}},
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},
+		{file: "slack-secrets", data: slackSecretsScreen{Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}},
+			Block: slackBlockShown, Store: howToStore}, trail: slackTrail, step: "Step 2 of 2", face: true},
+		{file: "slack-secrets", data: slackSecretsScreen{Block: slackBlockShown, Store: howToStore}, face: true},
 	}
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})

@@ -83,9 +83,11 @@ type Deps struct {
 // Wizard serves the setup pages and the paths that answer differently while
 // PullCue is in setup mode. It keeps in memory the latest check of each
 // half, the manifest flow's states, the owner's account once GitHub has
-// named it, and an app created from the pages: its credentials for up to an
+// named it, an app created from the pages: its credentials for up to an
 // hour, and its names and what its install check found until PullCue
-// restarts. That is enough because setup mode runs as one copy.
+// restarts, and where the Slack bot connects once a check of the two
+// tokens has passed, until PullCue restarts. It never keeps a token. That
+// is enough because setup mode runs as one copy.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -98,6 +100,9 @@ type Wizard struct {
 	owner   *githubapp.Account
 	states  map[string]time.Time
 	created *createdApp
+	// checked is where the bot connected in the last Slack check that
+	// passed, in this run.
+	checked *connection
 }
 
 // New returns the wizard.
@@ -195,12 +200,8 @@ type home struct {
 type message struct {
 	Title string
 	Lines []string
-	// Block is a block of secrets the page shows, below BlockIntro.
-	BlockIntro string
-	Block      *secretBlock
 	// Links are links shown below the lines.
 	Links []link
-	Note  string
 }
 
 // Page serves GET /setup, the setup home: the sign-in form to a browser
@@ -220,7 +221,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Cards: []card{
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run),
-			slackCard(slackView(w.d.Slack, sc), sc),
+			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked()),
 		},
 		Guide: installGuide,
 	}})

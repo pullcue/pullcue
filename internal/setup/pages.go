@@ -20,7 +20,7 @@ var pageFS embed.FS
 
 // screens are the files in pages/ that are drawn as a page of their own.
 // Each defines "title" and "body", which layout.html draws.
-var screens = []string{"signin", "home", "message", "github-create", "github-secrets", "github-install", "github-installed", "github-manual", "github-help", "slack-tokens"}
+var screens = []string{"signin", "home", "message", "github-create", "github-secrets", "github-install", "github-installed", "github-manual", "github-help", "slack-tokens", "slack-secrets"}
 
 // stylesheet is setup.css, inlined into every page, so that a page needs no
 // second request to look right and the policy needs no style source beyond

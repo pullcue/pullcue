@@ -1,9 +1,7 @@
-{{/* A short answer: a title, lines, a block of secrets if it has one, and links. */}}
+{{/* A short answer: a title, lines, and links. */}}
 
 {{define "title"}}{{.Page.Title}}{{end}}
 
 {{define "body"}}{{with .Page}}{{range .Lines}}<p>{{.}}</p>
-{{end}}{{with .Block}}<h2>{{$.Page.BlockIntro}}</h2>
-{{template "block" .}}{{end}}{{range .Links}}<p>{{template "link" .}}</p>
-{{end}}{{with .Note}}<p class="note">{{.}}</p>
+{{end}}{{range .Links}}<p>{{template "link" .}}</p>
 {{end}}{{end}}{{end}}

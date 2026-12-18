@@ -734,13 +734,17 @@ The states are worked out from the checks made at startup. The GitHub half also 
 
 An app whose block was never saved says, once the hour has passed, that the hour to save it has passed.
 
-An app created in this run decides the GitHub card, whatever the variables' state. If they are wrong, their reasons follow, under "What is stored now is wrong:". What each card shows:
+The Slack half has one state of its own run:
+
+- **Finished here:** a check of two tokens on `/setup/slack` passed since PullCue started. The card says "Checked", where the bot connects, and that what is left is to store the block and restart PullCue.
+
+An app created in this run decides the GitHub card, and a check that passed in this run the Slack card, whatever the variables' state. If they are wrong, their reasons follow, under "What is stored now is wrong:". What each card shows:
 
 | State | The card |
 |---|---|
 | Not set up | An empty circle, a line, and the button **Set up the GitHub App** or **Set up the Slack App** |
 | In progress | An amber dot, the app's name, its installations, what is left, and **Continue** |
-| Finished here | A tick, the app's name, its installations, what is left, with a link to the install guide's page on storing secrets, and the small link **Start again** |
+| Finished here | A tick, the app's name and its installations, or where the Slack bot connects, then what is left, with a link to the install guide's page on storing secrets, and the small link **Start again** |
 | Working | A tick, and what the check found: the app's name and its installations, and that the client secret and the webhook secret are proven later, by the first account link and the first webhook; or where the Slack bot connects. Then **Start again** |
 | Wrong | A cross, the reasons, and the button **Start again** |
 
@@ -813,8 +817,9 @@ What is held, and for how long:
 - **Swapped tokens are caught before any call.** A bot token starting `xapp-`, or an app-level token starting `xoxb-`, is refused with the sentence about swapped tokens and not sent to Slack. Only the exact swap is caught this way, since a rotated token starts `xoxe.`.
 - **Each token is then checked** as at startup. A bot token whose `auth.test` answer names no bot, such as a user token, is refused too, since PullCue would post as that person.
 - **A check that does not pass** is answered with `/setup/slack`'s screen again, its boxes empty, under a notice that gives the reasons, one to a line. No token, and no part of one, is written back.
-- **A check that passes** is answered with what Slack said about each token, the workspace and bot the bot token connects as, and the two-line block with its Download link.
-- **Nothing is kept.** The tokens are used for the calls and dropped when the response is written. One log line gives each token's outcome and no value.
+- **A check that passes** is answered with the Slack half's last screen: the workspace, or the organization for an org-level install, and the bot the bot token connects as, that the app-level token works too, and the two-line block with its Copy and Download buttons, under a notice that the page is the only place the block is shown. Then what is left, store the block and restart PullCue, and **Finish**, a link to the setup home. The screen has no address of its own, so reloading it sends the form again.
+- **No token is kept.** The tokens are used for the calls and dropped when the response is written. One log line gives each token's outcome and no value.
+- **What is kept** of a check that passes is where the bot connects: the workspace's or organization's name, which of the two it is, and the bot's name, until PullCue restarts, for the setup home's Slack card. A later check that passes replaces it, and one that does not pass leaves it.
 
 ## The status page
 

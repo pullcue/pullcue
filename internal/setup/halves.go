@@ -181,28 +181,37 @@ func tokenReasons(name string, t slackapp.TokenCheck) []string {
 	}
 }
 
-// connection is where the bot token connects, such as "Connected to the
-// Example workspace", and the bot's name, which a page shows as a pill.
+// connection is where the bot token connects and as which bot: the
+// workspace or organization Slack named, and the bot's name, which a page
+// shows as a pill. It holds nothing of either token, so it is what the
+// wizard keeps of a check that passed.
 type connection struct {
-	Where string
-	Bot   *link
+	// Workspace is the workspace's or organization's name, or "" when Slack
+	// did not give one, and Kind says which of the two it is.
+	Workspace string
+	Kind      string
+	Bot       *link
 }
 
 // connectedTo says where the bot token connects.
 func connectedTo(c slackapp.Check) connection {
-	where := "Slack"
-	if c.Workspace != "" {
-		kind := "workspace"
-		if c.Install.OrgLevel {
-			kind = "organization"
-		}
-		where = "the " + c.Workspace + " " + kind
+	conn := connection{Workspace: c.Workspace, Kind: "workspace"}
+	if c.Install.OrgLevel {
+		conn.Kind = "organization"
 	}
-	conn := connection{Where: "Connected to " + where}
 	if c.BotName != "" {
 		conn.Bot = &link{Text: c.BotName}
 	}
 	return conn
+}
+
+// Where says where the bot token connects, such as "Connected to the
+// Example workspace".
+func (c connection) Where() string {
+	if c.Workspace == "" {
+		return "Connected to Slack"
+	}
+	return "Connected to the " + c.Workspace + " " + c.Kind
 }
 
 // connectedLine says where the bot token connects, as one sentence, such
@@ -210,9 +219,9 @@ func connectedTo(c slackapp.Check) connection {
 func connectedLine(c slackapp.Check) string {
 	conn := connectedTo(c)
 	if conn.Bot == nil {
-		return conn.Where + "."
+		return conn.Where() + "."
 	}
-	return conn.Where + " as " + conn.Bot.Text + "."
+	return conn.Where() + " as " + conn.Bot.Text + "."
 }
 
 // card is a half as the setup home shows it, in the order the card draws
@@ -308,10 +317,20 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) 
 	return k
 }
 
-// slackCard is the Slack half's card, from what the stored variables'
-// check found.
-func slackCard(v halfView, c *slackapp.Check) card {
+// slackCard is the Slack half's card: a check that passed in this run, if
+// there was one, and otherwise what the stored variables' check found.
+func slackCard(v halfView, c *slackapp.Check, run *connection) card {
 	k := card{Title: "Slack App"}
+	if run != nil {
+		k.Look, k.Label = "done", "Checked"
+		k.Connected = run
+		k.Left, k.LeftLink = "store its block of secrets, then restart PullCue.", &howToStore
+		if v.State == Wrong {
+			k.Stored = v.Reasons
+		}
+		k.StartAgain = SlackPath
+		return k
+	}
 	switch v.State {
 	case NotSetUp:
 		k.Look, k.Label = "empty", "Not set up"

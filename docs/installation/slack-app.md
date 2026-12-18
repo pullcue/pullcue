@@ -42,17 +42,19 @@ The page that lists your apps, [api.slack.com/apps](https://api.slack.com/apps),
 
 If PullCue is deployed and in setup mode, it can check the two tokens before you store them.
 
-Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**. The page says where to find each token in the app's settings, as steps 3 and 4 do, with a picture of the bot token's place. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found, for example "Connected to the Example workspace as PullCue".
+Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**. The page says where to find each token in the app's settings, as steps 3 and 4 do, with a picture of the bot token's place. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
 
 If a token does not pass, the page comes back with the reasons at the top and both boxes empty, since PullCue kept neither token. Correct what is wrong and paste both again.
 
-**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered. The page then shows the block below, with a **Download** button, for you to store.
+If both pass, the page says "Slack accepted both tokens" and where the bot connects, for example "Connected to the Example workspace as PullCue", and shows the block below, with **Copy** and **Download** buttons.
+
+**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so this page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. **Finish** leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, and what is left: store the block, then restart PullCue. PullCue remembers that much until it restarts, and nothing of the tokens.
 
 The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
 
 ## 6. Save the block
 
-The two tokens make a block of two lines. If you used the check, download it as `pullcue-slack-secrets.env`. Otherwise write it yourself:
+The two tokens make a block of two lines. If you used the check, copy it from the page, or download it as `pullcue-slack-secrets.env`. Otherwise write it yourself:
 
 ```
 PULLCUE_SLACK_BOT_TOKEN=<the token starting xoxb->
