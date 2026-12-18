@@ -1,12 +1,13 @@
 # PullCue design: hosting, apps and configuration
 
-Status: partly built, 2026-12-17. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, and the checks at startup, which go to the log. Not built yet: setup mode and its wizard, the Firestore backend, packaging (the container image, the Helm chart and the OS packages), the option that restricts PullCue to named organizations, and a way to supply account links. Slack org-level installs and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, and the packaging. Not built yet: the Firestore backend, the option that restricts PullCue to named organizations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
 
-This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Four other documents cover the rest:
+This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
 - [features.md](features.md): what PullCue does for its users.
 - [implementation.md](implementation.md): how it works inside.
-- [install.md](install.md): how a customer installs it.
+- [installation/](installation/index.md): how a customer installs it, step by step.
+- [install.md](install.md): the reasons behind the install process.
 - [layout.md](layout.md): how the code is organised.
 
 ## Summary
@@ -51,9 +52,48 @@ PullCue is a single static binary with no runtime dependencies. One deployment s
 |---|---|---|---|
 | Standalone | A tarball, or an OS package that adds a systemd service | `settings.env` and `secrets.env` in the config directory | One server, a laptop, local testing |
 | Container | The image | The same two files passed with `--env-file` | Docker hosts and other orchestrators |
-| Kubernetes | The image and a Helm chart | Environment variables from a ConfigMap and a Secret, or mounted files | Clusters, usually with a secret manager |
+| Kubernetes | The image and a Helm chart | Environment variables, set from the chart's values and from the Secrets it names, or mounted files | Clusters, usually with a secret manager |
 
-The image contains the same binary as the tarball. PullCue has no code that depends on how it is hosted, with one exception: the opt-in step where the wizard writes a Kubernetes Secret, described in [install.md](install.md#saving-the-configuration).
+The image contains the same binary as the tarball. PullCue has no code that depends on how it is hosted. Besides its own data, it writes nothing where it is hosted: not a configuration file, not a Kubernetes Secret, nothing that holds a credential. The reasons are in [install.md](install.md#pullcue-never-stores-credentials).
+
+### Packaging
+
+GoReleaser builds every artifact from one build of the binary, for Linux on amd64 and arm64. The release workflow runs it when a tag starting `v` is pushed, and then packages and pushes the Helm chart.
+
+| Artifact | Name, for version `1.0.0` |
+|---|---|
+| Tarball | `pullcue_1.0.0_linux_amd64.tar.gz`, unpacking to a directory of the same name |
+| Debian package | `pullcue_1.0.0_amd64.deb` |
+| RPM package | `pullcue-1.0.0.x86_64.rpm` |
+| Image | `ghcr.io/pullcue/pullcue:1.0.0`, one tag for both platforms |
+| Helm chart | `oci://ghcr.io/pullcue/charts/pullcue`, version `1.0.0` |
+
+- **One version number.** The version is the tag without its `v`. The binary carries it, `pullcue --version` prints it, and PullCue logs it when it starts and shows it on the status page. A binary built any other way says `dev`. The chart's version and its app version are the release's version too, and the image tag defaults to it.
+- **Pre-releases.** A tag with a pre-release part, such as `v1.0.0-rc.1`, makes a pre-release on GitHub, and its image is not tagged `latest`. Any other release also tags the image `latest`. The tarballs, the packages and a checksum file are attached to the GitHub release.
+- **Nothing is signed.** The image carries no SBOM and no provenance attestation.
+
+The image:
+
+- **Its base is distroless,** `gcr.io/distroless/static-debian12:nonroot`, for its CA certificates and its unprivileged user. It has no shell.
+- **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080.
+
+The Helm chart:
+
+- **Variables.** `baseURL`, `github.owner`, `github.host` and every entry of `settings` become environment variables on the container, so a change of values replaces the pod. Each Secret named in `secretNames` is loaded whole, in list order, and is optional, so the chart installs before the Secrets exist. The chart creates no Secret and no ConfigMap.
+- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store is needed.
+- **A deleted pod is not a rollout.** `Recreate` orders upgrades and `rollout restart`. When a pod is deleted, Kubernetes starts its replacement at once, and the new pod exits saying another PullCue has the file open, and restarts, until the old one has stopped. Nothing is opened twice.
+- **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue checks GitHub and then Slack before it listens, for up to 30 seconds each. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
+- **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. Its service account's token is not mounted, since PullCue never calls the cluster.
+- **The Ingress,** when enabled, takes its host from `baseURL` and routes two path prefixes to PullCue, `/github/` and `/setup`. Nothing else is routed.
+- **`tls.secretName`** mounts a TLS Secret and points the two TLS variables at it, and the probes then use HTTPS.
+
+The deb and rpm packages:
+
+- **What they install.** `/usr/bin/pullcue`, a systemd unit, the configuration directory `/etc/pullcue`, owned by root, and the data directory `/var/lib/pullcue`, owned by a system user `pullcue` that the package creates before it installs anything. No configuration file is shipped, so the administrator's two files are never a package's to replace. They depend on the system's CA certificates.
+- **The service.** Installing neither enables nor starts it, because it has no configuration yet. An upgrade restarts it if it is running. Removing the package stops and disables it, and leaves the user, `/etc/pullcue` and the data.
+- **The unit** runs `/usr/bin/pullcue --config-dir /etc/pullcue` as `pullcue`, in `/var/lib/pullcue`, and restarts it after a failure. It may bind a port below 1024 and has no other capability. Everything is read-only to it but `/var/lib/pullcue`.
+
+The tarball holds `pullcue`, `LICENSE` and `THIRD_PARTY_LICENSES` in one directory. It needs the system's CA certificates, which nearly every system has.
 
 ### Storage
 
@@ -68,8 +108,8 @@ The store is a key-value store. The data has no relations, so PullCue needs noth
 | Embedded file, using bbolt | `file:pullcue.db`, the default | Testing, and standalone installs that want no external service |
 | Cloud Firestore | `firestore://<project>` | The first production backend, on Google Cloud |
 
-- **Embedded file.** One file and no server, so a standalone install needs nothing else. Only one PullCue process can open the file, so this backend means one replica. On Kubernetes it also needs a persistent volume.
-- **Cloud Firestore.** PullCue finds its Google credentials the standard way, through Application Default Credentials. On Google Cloud that needs no secret in PullCue's configuration.
+- **Embedded file.** One file and no server, so a standalone install needs nothing else. Only one PullCue process can open the file, so this backend means one replica. On Kubernetes it also needs a persistent volume, which the Helm chart provides by default. See [Packaging](#packaging).
+- **Cloud Firestore.** Not built yet. PullCue finds its Google credentials the standard way, through Application Default Credentials. On Google Cloud that needs no secret in PullCue's configuration.
 - **Others.** More backends can follow as customers need them.
 
 The store's interface, what is kept in it and how old records are removed are in [implementation.md](implementation.md#storage).
@@ -90,7 +130,7 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
 - **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
-- **Setup mode runs as one copy.** See [install.md](install.md#setup-mode).
+- **Setup mode runs as one copy.** The setup page keeps a new GitHub App's credentials and the state of GitHub's manifest flow in memory. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
 
@@ -108,7 +148,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 
 - **Nothing at runtime is configured by size.** The binary and the variables are the same in every column. PullCue reads what it has been installed on from GitHub and Slack and adapts.
 - **Lists from the start.** GitHub installations and Slack workspaces are both lists. The smallest deployment has one entry in each.
-- **Enterprise steps are opt-in.** The wizard defaults to a GitHub App owned by one account or organization and a workspace Slack install. The enterprise paths are branches that a small customer never sees.
+- **Enterprise steps are opt-in.** The setup page's button registers a GitHub App owned by one account or organization, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
 - **No paid plan is required.** The first version must not depend on a paid Slack or GitHub plan. Features that do are optional additions.
 
 ## Connectivity
@@ -119,9 +159,10 @@ The three rows are independent, so any combination works. Four rules keep this o
 | Slack and GitHub API calls, including reading GitHub's webhook log | Outbound from PullCue | None |
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
 | GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
-| Setup wizard | Browser to PullCue | Internal only |
+| Setup page, and GitHub's return to it after creating or installing the app | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
+| Status page and health check | Browser or orchestrator to PullCue | Internal only |
 
-The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress.
+The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress. Every path, and who must reach it, is in [network.md](installation/network.md).
 
 ### TLS
 
@@ -141,7 +182,7 @@ PullCue does not obtain certificates. It reads two files, and the customer's exi
 | Where | Tool | How it reaches PullCue |
 |---|---|---|
 | Kubernetes, at the ingress | cert-manager, or the cloud's managed certificates | The ingress or load balancer terminates TLS. PullCue serves plain HTTP. This is the usual arrangement |
-| Kubernetes, in PullCue | cert-manager | cert-manager writes the certificate and key to a Secret. The Helm chart mounts the Secret as files and points the two variables at them |
+| Kubernetes, in PullCue | cert-manager | cert-manager writes the certificate and key to a Secret. The Helm chart mounts the Secret named in `tls.secretName` as files and points the two variables at them. The ingress must then reach PullCue over HTTPS |
 | Standalone | certbot or another ACME client | The client writes the files, and restarts PullCue when it renews them |
 | Anywhere | The customer's own certificate authority | The customer places the files |
 
@@ -158,11 +199,11 @@ The customer chooses how the GitHub App is registered. We support three models.
 
 | Model | Visibility | Where it can be installed | Registration |
 |---|---|---|---|
-| Personal account | Private | The owning account only | Setup wizard, using GitHub's manifest flow |
-| Org-owned | Private | The owning organization only | Setup wizard, using GitHub's manifest flow |
-| Enterprise-owned | Internal | Any organization in the owning enterprise | Manual, using a pre-filled registration form |
+| Personal account | Private | The owning account only | The setup page, using GitHub's manifest flow |
+| Org-owned | Private | The owning organization only | The setup page, using GitHub's manifest flow |
+| Enterprise-owned | Internal | Any organization in the owning enterprise | By hand, with a registration form that the setup page's link fills in |
 
-The first two are the same path in the wizard. The customer names the account or organization, and the wizard registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is manual.
+The first two are the same path on the setup page. The customer names the account or organization in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organization, for a customer whose policy says the private key must never pass through a service.
 
 We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment.
 
@@ -216,7 +257,7 @@ See [features.md](features.md#who-can-manage-rules).
 
 ## Slack App
 
-- The customer creates the Slack App from a manifest that the setup wizard generates, and a Slack admin installs it once. Users do not install anything individually.
+- The customer creates the Slack App from PullCue's manifest, with a link on the install pages that opens Slack's app creation page with it filled in, and a Slack admin installs it once. The manifest names no address of the deployment, so the Slack App can be created before PullCue is deployed. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to PullCue.
 - The bot has six scopes, each for one need:
 
@@ -245,8 +286,8 @@ The customer chooses how the Slack App is installed. We support two models.
 | Workspace | Any workspace on any plan, including one inside a Grid organization | A workspace admin | Members of that workspace |
 | Org-level | Enterprise Grid only | An Org Admin or Org Owner | Every workspace the Org Admin adds the app to |
 
-- The wizard defaults to a workspace install. A Grid customer whose engineers all sit in one workspace can use it too.
-- The registrations differ by one manifest setting, `settings.org_deploy_enabled: true`, which the wizard adds when org-level is chosen.
+- The install page leads with a workspace install. A Grid customer whose engineers all sit in one workspace can use it too.
+- The registrations differ by one manifest setting, `settings.org_deploy_enabled: true`, which the install page's second link sets.
 - Both models produce one bot token and one app-level token, and Socket Mode works with both, so the environment variables are identical.
 - There is no configuration setting for the install model. PullCue asks Slack which one it is running under.
 
@@ -317,22 +358,22 @@ Customers use different secret managers. Doppler, External Secrets and plain Kub
 
 - One variable per secret, from the environment or from `secrets.env`.
 - A `_FILE` variant of each, which reads the value from a file instead. On a standalone host this lets the GitHub private key stay as the `.pem` file GitHub issued. One trailing newline is removed from the file's content. Setting both a variable and its `_FILE` variant is an error.
-- A forgiving private key parser. The key is multi-line and newlines often get mangled in secret pipelines, so PullCue accepts a raw PEM, a PEM with literal `\n` escapes, and a base64-encoded PEM, each in PKCS#1 or PKCS#8 form. The wizard emits the base64 form, because an env file holds one line per value.
+- A forgiving private key parser. The key is multi-line and newlines often get mangled in secret pipelines, so PullCue accepts a raw PEM, a PEM with literal `\n` escapes, and a base64-encoded PEM, each in PKCS#1 or PKCS#8 form. The setup page gives the base64 form, because an env file holds one line per value.
 
 ### Variables
 
-The Secret column says which file the wizard puts a variable in. `PULLCUE_GITHUB_OWNER` and `PULLCUE_SETUP_TOKEN` are read but have no use until the wizard is built.
+The Secret column says which file a variable belongs in. The setup page's GitHub block carries the app ID and the client ID with the three GitHub secrets all the same, so that the half is stored as one thing, and PullCue does not mind where a variable comes from.
 
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_BASE_URL` | No | Hostname PullCue is served at; webhook and callback URLs derive from it |
 | `PULLCUE_GITHUB_HOST` | No | Set only for GitHub Enterprise Server |
-| `PULLCUE_GITHUB_OWNER` | No | Organization or personal account that will own the app, for the wizard |
+| `PULLCUE_GITHUB_OWNER` | No | Organization or personal account that will own the app. Used only by the setup page |
 | `PULLCUE_STORE_URL` | No | Storage backend. Unset means an embedded file, `pullcue.db`, in the working directory |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
-| `PULLCUE_SETUP_TOKEN` | Yes | Gates the setup wizard |
+| `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set, missing, unusable or refused credentials put PullCue in setup mode rather than stopping it. At least 20 characters |
 | `PULLCUE_GITHUB_APP_ID` | No | GitHub App ID |
 | `PULLCUE_GITHUB_CLIENT_ID` | No | GitHub App OAuth client ID |
 | `PULLCUE_GITHUB_CLIENT_SECRET` | Yes | GitHub App OAuth client secret |
@@ -351,7 +392,6 @@ The Secret column says which file the wizard puts a variable in. `PULLCUE_GITHUB
 - **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organization. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install.md](install.md#open-questions).
 - **Issues permission.** No feature in [features.md](features.md) reads PR conversation comments yet. If none will, Issues: read can be dropped from the set.
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
-- **Package formats.** Which OS packages to ship besides the tarball. Not decided.
 - **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organization permission registers and installs cleanly on a personal account.
 
 ## References
