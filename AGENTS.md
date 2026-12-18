@@ -15,7 +15,7 @@ What it does for users:
 How it runs:
 
 - GitHub sends webhooks to PullCue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
-- All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. On first install, a setup mode serves a wizard that registers the GitHub App and generates the Slack App manifest.
+- All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. On first install, a setup mode serves a setup page that creates the GitHub App and checks the Slack App's tokens, and the person installing stores the credentials it shows.
 - State lives in a key-value store: account links, user settings, channel rules, and a record of each PR and the notifications sent for it. The backends are an embedded bbolt file, the default, and Cloud Firestore.
 - When it starts, and after a failure, PullCue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
 
@@ -29,10 +29,11 @@ Principles to respect in any change:
 
 The details are in [docs/](docs/). Read the one that covers your change:
 
-- [docs/design.md](docs/design.md): the app from the outside: hosting, GitHub and Slack apps, configuration (partly built)
+- [docs/design.md](docs/design.md): the app from the outside: hosting, packaging, GitHub and Slack apps, configuration (built, with exceptions)
 - [docs/features.md](docs/features.md): what it does for users: account linking and notifications (built, with exceptions)
 - [docs/implementation.md](docs/implementation.md): how it works inside: events, API calls, storage, timers (built, with exceptions)
-- [docs/install.md](docs/install.md): intended install process (proposed, not built)
+- [docs/installation/](docs/installation/index.md): the install pages, for the people who install PullCue: each step, every variable and Helm value, the network paths. Tests compare their tables with the code (built, though no release has been published yet)
+- [docs/install.md](docs/install.md): the reasons behind the install process: credentials, the two halves, setup mode, the manifest flow (built)
 - [docs/layout.md](docs/layout.md): how the Go code is organised: packages and their main objects (built, with exceptions)
 
 Keep each document to its subject. A webhook event, an API call or a storage key belongs in implementation.md, not in design.md or features.md. A package or an object belongs in layout.md.
