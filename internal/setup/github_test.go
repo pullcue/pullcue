@@ -101,8 +101,13 @@ type fakeGitHub struct {
 	installationsStatus int
 	reposStatus         map[string]int
 	installationsCalls  int
-	// appDelay is how long GET /app takes to answer.
-	appDelay time.Duration
+	// appDelay is how long GET /app takes to answer, and publicDelay how
+	// long GET /apps/{slug} does. publicStatus is what the latter answers:
+	// 404, as for a private app, unless set. publicCalls counts its calls.
+	appDelay     time.Duration
+	publicDelay  time.Duration
+	publicStatus int
+	publicCalls  int
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
@@ -162,6 +167,21 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			return
 		}
 		_, _ = io.WriteString(w, `{"id":101,"slug":"pullcue-acme","name":"PullCue acme","owner":{"login":"acme","type":"Organization"}}`)
+	})
+	mux.HandleFunc("GET /apps/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("whether the app is public was asked with credentials")
+		}
+		f.mu.Lock()
+		f.publicCalls++
+		delay, status := f.publicDelay, cmp.Or(f.publicStatus, http.StatusNotFound)
+		f.mu.Unlock()
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"message":"Not Found"}`)
 	})
 	mux.HandleFunc("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -1859,13 +1879,62 @@ func TestAppDeletedConcurrently(t *testing.T) {
 	wg.Wait()
 }
 
+// GitHub shows a private app to nobody without its credentials. Its 404 to
+// that question, or any other failure there, does not mean that the app was
+// deleted, and does not keep a check that finds the app from clearing the
+// mark.
+func TestPrivateAppNotDeleted(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+		f, w, _, c, _ := madeHere(t)
+		f.set(func() { f.publicStatus, f.installations = status, map[string]int{"acme": 2} })
+		for name, body := range map[string]string{
+			"the home": get(w, c).Body.String(), "the first screen": githubGet(w, c).Body.String(), "the installed screen": installedGet(w, c).Body.String(),
+		} {
+			if strings.Contains(body, wasDeleted) || w.created.deleted {
+				t.Errorf("%d, %s: marked as deleted:\n%s", status, name, body)
+			}
+		}
+		if f.count(&f.publicCalls) == 0 {
+			t.Errorf("%d: GitHub was not asked whether the app is public", status)
+		}
+		f.set(func() { f.appStatus = http.StatusNotFound })
+		if body := get(w, c).Body.String(); !strings.Contains(body, wasDeleted) {
+			t.Fatalf("%d: a deleted app is not marked:\n%s", status, body)
+		}
+		f.set(func() { f.appStatus = 0 })
+		if body := get(w, c).Body.String(); strings.Contains(body, wasDeleted) || !strings.Contains(body, installedOn("acme", " with 2 repositories available.")) {
+			t.Errorf("%d: the mark was not cleared:\n%s", status, body)
+		}
+	}
+}
+
+// The question whether the app is public ends with the limit the page's
+// other calls share, and does not outlast it.
+func TestPublicCheckWithinTheLimit(t *testing.T) {
+	const limit = 100 * time.Millisecond
+	f, w, _, _, _ := madeHere(t)
+	f.set(func() { f.publicDelay = time.Minute })
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	defer cancel()
+	start := time.Now()
+	w.installCheck(ctx)
+	// Without the limit, the call would end at its own, 3 seconds.
+	if took := time.Since(start); f.count(&f.publicCalls) != 1 || took > 2*time.Second {
+		t.Errorf("%d calls, and the check took %v with a limit of %v", f.count(&f.publicCalls), took, limit)
+	}
+	if w.created.deleted {
+		t.Error("the app is marked as deleted")
+	}
+}
+
 // The calls made while a page is drawn share one limit: the time the check
-// of the app made here takes is gone from the stored variables' check.
+// of the app made here takes, with its question whether the app is public,
+// is gone from the stored variables' check.
 func TestChecksShareOneLimit(t *testing.T) {
 	const slow = 50 * time.Millisecond
 	for name, draw := range map[string]func(*Wizard, *http.Cookie) *httptest.ResponseRecorder{"the home": get, "the first screen": githubGet, "the help screen": helpGet} {
 		f, w, _, c, _ := madeHere(t)
-		f.set(func() { f.appDelay = slow })
+		f.set(func() { f.appDelay, f.publicDelay = slow, slow })
 		var left time.Duration
 		w.d.GitHub, w.github = allGitHub, &githubapp.AppCheck{Err: githubError(502)}
 		w.d.RecheckGitHub = func(ctx context.Context) githubapp.AppCheck {
@@ -1874,8 +1943,8 @@ func TestChecksShareOneLimit(t *testing.T) {
 			return githubapp.AppCheck{Err: githubError(502)}
 		}
 		draw(w, c)
-		if left <= 0 || left > recheckTimeout-slow {
-			t.Errorf("%s: %v left after a check that took %v", name, left, slow)
+		if left <= 0 || left > recheckTimeout-2*slow {
+			t.Errorf("%s: %v left after a check that took %v", name, left, 2*slow)
 		}
 	}
 }
