@@ -30,7 +30,9 @@ PullCue checks the database when it starts, by writing and deleting one document
 | What you see | Cause and fix |
 |---|---|
 | `finding Google credentials for Firestore: PullCue looked for ...` | PullCue found no Google identity. Off Google Cloud, set `PULLCUE_FIRESTORE_CREDENTIALS_FILE` to a key file. On GKE, check the service account's annotation and the Workload Identity binding |
-| `the Google credentials file ... cannot be used`, or `is not JSON` | The key file is damaged or is not a service account key. Create a new key |
+| `reading the Google credentials file named by PULLCUE_FIRESTORE_CREDENTIALS_FILE` | The path is wrong, or the user PullCue runs as cannot read the file. A relative path is relative to the configuration directory. In a container that user is 65532 |
+| `the Google credentials file ... cannot be used`, `is not JSON`, or `is not of a type PullCue accepts` | The key file is damaged or is not a Google credentials file. Create a new key |
+| `oauth2:` in the message | PullCue read the key file but could not get a token with it from Google. The key has been deleted or disabled, or PullCue cannot reach `oauth2.googleapis.com` |
 | `403 PERMISSION_DENIED` | The project ID in `PULLCUE_STORE_URL` is wrong, or the service account lacks the role `roles/datastore.user` on that project |
 | `404 NOT_FOUND` and `The database ... does not exist` | There is no database of that name in the project. Create it, or correct the name in `PULLCUE_STORE_URL` |
 | `400 INVALID_ARGUMENT` and `Database mode not set to Firestore Mode` | The database is in Datastore mode. PullCue needs Native mode. Create a database in Native mode, with a name of its own if the default one is in use, and name it in `PULLCUE_STORE_URL` |
