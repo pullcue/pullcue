@@ -1,6 +1,6 @@
 # PullCue design: hosting, apps and configuration
 
-Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, and the packaging. Not built yet: the Firestore backend, the option that restricts PullCue to named organizations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organizations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
 
 This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
@@ -80,7 +80,7 @@ The image:
 The Helm chart:
 
 - **Variables.** `baseURL`, `github.owner`, `github.host` and every entry of `settings` become environment variables on the container, so a change of values replaces the pod. Each Secret named in `secretNames` is loaded whole, in list order, and is optional, so the chart installs before the Secrets exist. The chart creates no Secret and no ConfigMap.
-- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store is needed, which is not built yet.
+- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store, such as Firestore, is needed.
 - **A deleted pod is not a rollout.** `Recreate` orders upgrades and `rollout restart`. When a pod is deleted, Kubernetes starts its replacement at once, and the new pod exits saying another PullCue has the file open, and restarts, until the old one has stopped. Nothing is opened twice.
 - **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue checks GitHub and then Slack before it listens, for up to 30 seconds each. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
 - **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. Its service account's token is not mounted, since PullCue never calls the cluster.
@@ -101,16 +101,17 @@ PullCue keeps a small amount of data: account links, users' settings, channel ru
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
-`PULLCUE_STORE_URL` selects the backend. The initial design has two:
+`PULLCUE_STORE_URL` selects the backend. There are two:
 
 | Backend | `PULLCUE_STORE_URL` | Suits |
 |---|---|---|
 | Embedded file, using bbolt | `file:pullcue.db`, the default | Testing, and standalone installs that want no external service |
-| Cloud Firestore | `firestore://<project>` | The first production backend, on Google Cloud |
+| Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` | More than one copy of PullCue, and installs that keep no volume |
 
 - **Embedded file.** One file and no server, so a standalone install needs nothing else. Only one PullCue process can open the file, so this backend means one replica. On Kubernetes it also needs a persistent volume, which the Helm chart provides by default. See [Packaging](#packaging).
-- **Cloud Firestore.** Not built yet. PullCue finds its Google credentials the standard way, through Application Default Credentials. On Google Cloud that needs no secret in PullCue's configuration.
+- **Cloud Firestore.** A database in the customer's own Google Cloud project, in Native mode. PullCue finds its Google credentials the standard way, through Application Default Credentials, so on Google Cloud that needs no secret in PullCue's configuration. Elsewhere `PULLCUE_FIRESTORE_CREDENTIALS_FILE` names a key file.
 - **Others.** More backends can follow as customers need them.
+- **Moving between stores.** `pullcue copy-store --from <url> --to <url>`, run while PullCue is stopped, copies every record from one store to another, in either direction.
 
 The store's interface, what is kept in it and how old records are removed are in [implementation.md](implementation.md#storage).
 
