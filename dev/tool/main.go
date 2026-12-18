@@ -6,6 +6,8 @@
 //	go run ./dev/tool deliveries           lists the newest page of GitHub's delivery log
 //	go run ./dev/tool delivery <id>        prints one delivery's headers and payload
 //	go run ./dev/tool redeliver <id>       asks GitHub to send a delivery again
+//	go run ./dev/tool deliver [-n N] <id> <url>...
+//	                                       signs a delivery and posts it to each URL, N times, all at once
 //	go run ./dev/tool slack-manifest       prints the Slack App manifest
 //	go run ./dev/tool dump [prefix]        prints the store's records under a prefix
 //	go run ./dev/tool link <login> <user>  links a GitHub login to a chat user ID, as a supplied link
@@ -15,7 +17,7 @@
 //	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
 //	go run ./dev/tool setup-run <half>     runs PullCue from local/setup-run with none, one or both halves
 //
-// The delivery commands and slack-manifest do not open the store, so they can
+// The delivery commands, deliver and slack-manifest do not open the store, so they can
 // run beside PullCue. The others open the store, so PullCue must be stopped.
 // setup-run is PullCue itself, so it needs port 8080. With both halves it
 // runs normally with the development apps and opens their store, pullcue.db
@@ -26,12 +28,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -56,6 +62,11 @@ const usage = `usage:
   tool deliveries        list the newest page of GitHub's delivery log
   tool delivery <id>     print one delivery's headers and payload
   tool redeliver <id>    ask GitHub to send a delivery again
+  tool deliver [-n <count>] <id> <url>...
+                         read a delivery from GitHub's log, sign it with this
+                         directory's webhook secret and post it to every URL,
+                         count times each (default 1), all at once; print
+                         each answer's status
   tool slack-manifest    print the Slack App manifest
   tool dump [prefix]     print the store's records under a prefix
   tool link <login> <chat user ID>
@@ -149,6 +160,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		_, err = fmt.Fprintf(out, "asked GitHub to redeliver %d\n", id)
 		return err
+	case "deliver":
+		return deliver(ctx, args, out)
 	case "slack-manifest":
 		if len(args) != 0 {
 			return errors.New(usage)
@@ -792,6 +805,103 @@ func delivery(ctx context.Context, gh *githubapp.App, id int64, out io.Writer) e
 		Headers map[string]string `json:"headers"`
 		Payload json.RawMessage   `json:"payload"`
 	}{headers, d.Payload})
+}
+
+// deliver reads one delivery from GitHub's log and posts it, signed with the
+// development webhook secret, to every URL count times, with every request
+// started at once. It prints one line per answer. The secret and the
+// signature are not printed.
+func deliver(ctx context.Context, args []string, out io.Writer) error {
+	count := 1
+	if len(args) >= 2 && args[0] == "-n" {
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1 {
+			return fmt.Errorf("-n needs a positive count, not %q", args[1])
+		}
+		count, args = n, args[2:]
+	}
+	if len(args) < 2 {
+		return errors.New(usage)
+	}
+	id, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil {
+		return fmt.Errorf("%q is not a delivery ID", args[0])
+	}
+	urls := args[1:]
+	cfg, _, err := config.Load(".", os.Environ())
+	if err != nil {
+		return fmt.Errorf("loading the configuration: %w", err)
+	}
+	if !cfg.GitHub.WebhookSecret.IsSet() {
+		return fmt.Errorf("%s must be set", config.VarGitHubWebhookSec)
+	}
+	gh, err := githubApp()
+	if err != nil {
+		return err
+	}
+	d, err := gh.DeliveryAttempt(ctx, id)
+	if err != nil {
+		return err
+	}
+	mac := hmac.New(sha256.New, []byte(cfg.GitHub.WebhookSecret.Reveal()))
+	mac.Write(d.Payload)
+	signature := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+
+	type answer struct {
+		url    string
+		status string
+	}
+	answers := make(chan answer)
+	client := &http.Client{Timeout: 30 * time.Second}
+	for range count {
+		for _, url := range urls {
+			go func() {
+				status, err := post(ctx, client, url, d.Headers, signature, d.Payload)
+				if err != nil {
+					status = "error: " + err.Error()
+				}
+				answers <- answer{url, status}
+			}()
+		}
+	}
+	failed := 0
+	for range count * len(urls) {
+		a := <-answers
+		if !strings.HasPrefix(a.status, "2") {
+			failed++
+		}
+		if _, err := fmt.Fprintf(out, "%s %s\n", a.url, a.status); err != nil {
+			return err
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d posts were not answered 2xx", failed, count*len(urls))
+	}
+	return nil
+}
+
+// post sends one webhook with the delivery's headers, a new signature and
+// the JSON content type, and returns the answer's status.
+func post(ctx context.Context, client *http.Client, url string, headers map[string]string, signature string, body []byte) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	for k, v := range headers {
+		if strings.HasPrefix(strings.ToLower(k), "x-hub-signature") {
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hub-Signature-256", signature)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	return resp.Status, nil
 }
 
 // setupRunDir is the configuration directory of setup-run: its base URL,
