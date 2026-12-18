@@ -248,6 +248,38 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 		}
 	})
 
+	t.Run("keys with escapes", func(t *testing.T) {
+		s := newStore(t)
+		// Keys hold percent-escaped segments, such as a chat user's ID.
+		keys := []string{"links_by_chat/T1/U%40x/42", "a/%2F/b", "a/%25/c", "a/ b+c~/d"}
+		for _, k := range keys {
+			mustCreate(t, s, k, `1`)
+			if r := mustGet(t, s, k); r.Key != k {
+				t.Fatalf("Get(%q) gave the key %q", k, r.Key)
+			}
+		}
+		var got []string
+		for _, r := range mustList(t, s, "") {
+			got = append(got, r.Key)
+		}
+		want := slices.Clone(keys)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("List gave %q, want %q", got, want)
+		}
+		if recs := mustList(t, s, "links_by_chat/T1/U%40x/"); len(recs) != 1 {
+			t.Fatalf("List of an escaped prefix gave %d records, want 1", len(recs))
+		}
+		for _, k := range keys {
+			if err := s.Delete(ctx, k); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Get(ctx, k); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("Get(%q) after Delete: %v", k, err)
+			}
+		}
+	})
+
 	t.Run("values are copied", func(t *testing.T) {
 		s := newStore(t)
 		in := json.RawMessage(`"abc"`)

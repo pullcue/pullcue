@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -178,6 +179,7 @@ type scriptServer struct {
 	answers []answer
 	calls   int
 	paths   []string
+	bodies  []string
 }
 
 type answer struct {
@@ -191,6 +193,8 @@ func (s *scriptServer) store(t *testing.T) *Firestore {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.paths = append(s.paths, r.Method+" "+r.URL.EscapedPath())
+		body, _ := io.ReadAll(r.Body)
+		s.bodies = append(s.bodies, string(body))
 		a := s.answers[min(s.calls, len(s.answers)-1)]
 		s.calls++
 		w.WriteHeader(a.status)
@@ -285,7 +289,7 @@ func TestFirestoreCannedAnswers(t *testing.T) {
 		op     func(f *Firestore) error
 		want   error
 	}{
-		"get missing": {404, "get_not_found.json", func(f *Firestore) error { _, err := f.Get(ctx, "a"); return err }, ErrNotFound},
+		"get missing": {200, "batch_get_missing.json", func(f *Firestore) error { _, err := f.Get(ctx, "missing"); return err }, ErrNotFound},
 		"create exists": {409, "commit_already_exists.json", func(f *Firestore) error {
 			_, err := f.Create(ctx, Record{Key: "a", Value: json.RawMessage(`1`)})
 			return err
@@ -299,32 +303,48 @@ func TestFirestoreCannedAnswers(t *testing.T) {
 			return err
 		}, ErrConflict},
 	} {
-		s := &scriptServer{answers: []answer{{c.status, string(readTestdata(t, c.file))}}}
+		// The saved bodies name the project "testdata", and the store here
+		// is in project "p".
+		body := strings.ReplaceAll(string(readTestdata(t, c.file)), "projects/testdata/", "projects/p/")
+		s := &scriptServer{answers: []answer{{c.status, body}}}
 		if err := c.op(s.store(t)); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
 
-	// A GET whose answer holds no document is an error, never a record.
-	s := &scriptServer{answers: []answer{{200, "{}"}}}
+	// An answer that holds neither the document nor its absence is an
+	// error, never a record.
+	s := &scriptServer{answers: []answer{{200, "[]"}}}
 	if r, err := s.store(t).Get(ctx, "a"); err == nil {
-		t.Errorf("an empty 200 gave %+v", r)
+		t.Errorf("an empty answer gave %+v", r)
 	}
 
-	// The ID is escaped again in the URL path.
-	s = &scriptServer{answers: []answer{{200, string(readTestdata(t, "get_document.json"))}}}
-	f := s.store(t)
-	f.coll = testCollection
-	if _, err := f.Get(ctx, "pulls/o/r/1"); err != nil {
-		t.Fatal(err)
+	// A 404 is an error, not ErrNotFound: batchGet reports a missing
+	// document in its body, and a 404 means the database is missing.
+	s = &scriptServer{answers: []answer{{404, string(readTestdata(t, "get_not_found.json"))}}}
+	if _, err := s.store(t).Get(ctx, "a"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("a 404 gave %v", err)
 	}
-	if want := "GET /v1/" + testCollection + "/pulls%252Fo%252Fr%252F1"; s.paths[0] != want {
+
+	// The document is named in the body, with the ID escaped once.
+	s = &scriptServer{answers: []answer{{200, string(readTestdata(t, "batch_get_found.json"))}}}
+	f := s.store(t)
+	f.db = "projects/testdata/databases/(default)"
+	f.coll = testCollection
+	r, err := f.Get(ctx, "pulls/o/r/1")
+	if err != nil || string(r.Value) != `{"a":1}` {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+	if want := "POST /v1/projects/testdata/databases/(default)/documents:batchGet"; s.paths[0] != want {
 		t.Errorf("path %q, want %q", s.paths[0], want)
+	}
+	if want := `{"documents":["` + testCollection + `/pulls%2Fo%2Fr%2F1"]}`; s.bodies[0] != want {
+		t.Errorf("body %s, want %s", s.bodies[0], want)
 	}
 
 	// A refused write names the operation and the key.
 	s = &scriptServer{answers: []answer{{400, string(readTestdata(t, "commit_too_large.json"))}}}
-	_, err := s.store(t).Put(ctx, Record{Key: "a/b", Value: json.RawMessage(`1`)})
+	_, err = s.store(t).Put(ctx, Record{Key: "a/b", Value: json.RawMessage(`1`)})
 	if err == nil || !strings.Contains(err.Error(), `writing "a/b"`) || !strings.Contains(err.Error(), "INVALID_ARGUMENT") {
 		t.Errorf("got %v", err)
 	}

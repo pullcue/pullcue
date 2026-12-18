@@ -9,6 +9,8 @@ body of one answer:
 |---|---|---|
 | `get_document.json` | `GET` of a document with `value`, `write` and `expires` | 200 |
 | `get_not_found.json` | `GET` of a missing document | 404 |
+| `batch_get_found.json` | `:batchGet` of one document with `value`, `write` and `expires` | 200 |
+| `batch_get_missing.json` | `:batchGet` of one missing document | 200 |
 | `commit.json` | `:commit` of one `update` write | 200 |
 | `commit_delete.json` | `:commit` of one `delete` write. Its write result has no `updateTime` | 200 |
 | `commit_already_exists.json` | `:commit` with `currentDocument.exists=false` on an existing document | 409 |

@@ -1,0 +1,21 @@
+[
+{
+  "found": {
+    "name": "projects/testdata/databases/(default)/documents/records/pulls%2Fo%2Fr%2F1",
+    "fields": {
+      "value": {
+        "stringValue": "{\"a\":1}"
+      },
+      "write": {
+        "stringValue": "0123456789abcdef"
+      },
+      "expires": {
+        "timestampValue": "2027-01-01T00:00:00.123456Z"
+      }
+    },
+    "createTime": "2026-12-18T04:53:47.304010Z",
+    "updateTime": "2026-12-18T04:53:47.304010Z"
+  },
+  "readTime": "2026-12-18T04:53:47.318341Z"
+}
+]

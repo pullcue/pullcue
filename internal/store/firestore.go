@@ -11,7 +11,6 @@ import (
 	"io"
 	mrand "math/rand/v2"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -211,6 +210,19 @@ type fsCommitResponse struct {
 		UpdateTime string `json:"updateTime,omitempty"`
 	} `json:"writeResults"`
 	CommitTime string `json:"commitTime"`
+}
+
+// fsBatchGetRequest is the body of documents:batchGet.
+type fsBatchGetRequest struct {
+	Documents []string `json:"documents"`
+}
+
+// fsBatchGetResult is one element of the answer of documents:batchGet: the
+// document, or the name of a document that does not exist.
+type fsBatchGetResult struct {
+	Found    *fsDocument `json:"found,omitempty"`
+	Missing  string      `json:"missing,omitempty"`
+	ReadTime string      `json:"readTime,omitempty"`
 }
 
 // fsQueryRequest is the body of documents:runQuery.
@@ -689,25 +701,29 @@ func (f *Firestore) docName(key string) string {
 	return f.coll + "/" + escapeKey(key)
 }
 
-// Get implements Store.
+// Get implements Store. It reads the document with batchGet, which takes
+// the document's name in the request body. A GET of the document's path
+// would need the ID escaped again for the URL, and the emulator and the
+// real service decode such a path differently.
 func (f *Firestore) Get(ctx context.Context, key string) (Record, error) {
 	if err := checkKey(key); err != nil {
 		return Record{}, err
 	}
-	// The ID holds '%', which must be escaped again in a URL path.
-	path := f.coll + "/" + url.PathEscape(escapeKey(key))
-	var doc fsDocument
-	err := f.c.do(ctx, http.MethodGet, path, nil, &doc)
-	if firestoreKind(err) == fsNotFound {
-		return Record{}, ErrNotFound
-	}
+	name := f.docName(key)
+	var res []fsBatchGetResult
+	err := f.c.do(ctx, http.MethodPost, f.db+"/documents:batchGet", fsBatchGetRequest{Documents: []string{name}}, &res)
 	if err != nil {
 		return Record{}, f.wrap(fmt.Sprintf("reading %q", key), err)
 	}
-	if doc.Name == "" {
-		return Record{}, fmt.Errorf("reading %q: Firestore answered with no document", key)
+	for _, e := range res {
+		switch {
+		case e.Found != nil && e.Found.Name == name:
+			return decodeDocument(f.coll, *e.Found)
+		case e.Missing == name:
+			return Record{}, ErrNotFound
+		}
 	}
-	return decodeDocument(f.coll, doc)
+	return Record{}, fmt.Errorf("reading %q: Firestore answered with neither the document nor its absence", key)
 }
 
 // Put implements Store.
