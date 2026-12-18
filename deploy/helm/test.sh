@@ -148,6 +148,26 @@ values() {
 	printf '%s\n' "${list# }"
 }
 
+# block TEMPLATE LINE prints, in order and separated by spaces, the lines of
+# templates/TEMPLATE nested under its first line that is LINE, without their
+# indentation.
+block() {
+	list=
+	found=
+	indent=${2%%[! ]*}
+	while IFS= read -r line; do
+		if [ -z "$found" ]; then
+			[ "$line" != "$2" ] || found=yes
+			continue
+		fi
+		case $line in
+		"$indent "*) list="$list ${line#"${line%%[! ]*}"}" ;;
+		*) break ;;
+		esac
+	done <"$work/out/$1"
+	printf '%s\n' "${list# }"
+}
+
 # env_names prints the names of the container's env entries, in order.
 env_names() {
 	list=
@@ -194,6 +214,7 @@ has deployment.yaml \
 	'        runAsUser: 65532' \
 	'        runAsGroup: 65532' \
 	'        fsGroup: 65532' \
+	'          type: RuntimeDefault' \
 	'            allowPrivilegeEscalation: false' \
 	'            readOnlyRootFilesystem: true' \
 	'                - ALL' \
@@ -206,6 +227,10 @@ lacks deployment.yaml annotations: limits: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_H
 has persistentvolumeclaim.yaml '    - ReadWriteOnce' '      storage: 1Gi'
 lacks persistentvolumeclaim.yaml storageClassName
 has service.yaml '      port: 8080' '      targetPort: http'
+selector="app.kubernetes.io/name: pullcue app.kubernetes.io/instance: pullcue"
+expect "the pod's labels" "$(block deployment.yaml '      labels:')" "$selector"
+expect "the Deployment's selector labels" "$(block deployment.yaml '    matchLabels:')" "$selector"
+expect "the Service's selector labels" "$(block service.yaml '  selector:')" "$selector"
 has serviceaccount.yaml 'automountServiceAccountToken: false'
 lacks serviceaccount.yaml annotations:
 
