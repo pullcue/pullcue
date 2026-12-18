@@ -17,7 +17,8 @@ spec:
   replicas: {{ .Values.replicaCount }}
   strategy:
     {{- if .Values.persistence.enabled }}
-    # Two pods cannot open the data file at once.
+    # Two pods cannot open the data file at once. This orders rollouts
+    # only: a deleted pod's replacement waits for the file by restarting.
     type: Recreate
     {{- else }}
     type: RollingUpdate
@@ -81,7 +82,8 @@ spec:
                 optional: true
             {{- end }}
           {{- end }}
-          # PullCue checks the apps before it listens, which can take a while.
+          # PullCue checks GitHub and then Slack before it listens, for up to
+          # 30 seconds each, which is longer than the liveness probe waits.
           startupProbe:
             httpGet:
               path: /healthz
