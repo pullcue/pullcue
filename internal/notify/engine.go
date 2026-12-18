@@ -36,6 +36,7 @@ type Engine struct {
 	db        *records.DB
 	github    GitHub
 	sender    chat.Sender
+	dir       chat.Directory
 	reactions Reactions
 	githubWeb string
 	now       func() time.Time
@@ -48,10 +49,12 @@ type Deps struct {
 	Records *records.DB
 	GitHub  GitHub
 	Sender  chat.Sender
+	// Directory gives the names channel posts show for authors.
+	Directory chat.Directory
 	// Reactions are what the reaction mode adds to a channel post.
 	Reactions Reactions
 	// GitHubWeb is the GitHub site users visit, with no trailing slash, which
-	// a DM links people's names to. Empty, names are not links.
+	// messages link approvers' names to. Empty, names are not links.
 	GitHubWeb string
 	Now       func() time.Time
 	// Wait pauses for a duration, or until ctx is done. Nil means a real
@@ -66,7 +69,7 @@ func NewEngine(d Deps) *Engine {
 	if wait == nil {
 		wait = sleep
 	}
-	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, reactions: d.Reactions, githubWeb: d.GitHubWeb,
+	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, dir: d.Directory, reactions: d.Reactions, githubWeb: d.GitHubWeb,
 		now: d.Now, wait: wait, log: d.Log}
 }
 
@@ -169,11 +172,11 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 			return err
 		}
 	}
-	var mention *chat.User
+	details := PostDetails{Description: current.Description, AuthorURL: current.AuthorURL, AuthorAvatar: current.AuthorAvatar}
 	if linked {
-		mention = &link.Chat
+		details.Author = &link.Chat
 	}
-	if err := e.channels(ctx, next, changes, mention); err != nil {
+	if err := e.channels(ctx, next, changes, details); err != nil {
 		return err
 	}
 

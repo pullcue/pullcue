@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/slack-go/slack"
 
@@ -172,6 +173,39 @@ func TestDMWithACard(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect("chat.update", map[string]string{"channel": "D0DM", "text": render(cardMessage), "blocks": blocksJSON})
+}
+
+// chat.update takes less text than chat.postMessage, so an edit's text is cut
+// where the same message's was not when it was sent. Its blocks are whole.
+func TestEditingACardCutsItsText(t *testing.T) {
+	f := newFakeSlack(t)
+	f.answerJSON("chat.postMessage", `{"ok":true,"channel":"C1","ts":"1700000000.000100"}`)
+	c := f.client()
+	ctx := context.Background()
+	msg := cardMessage
+	card := *cardMessage.Card
+	card.Body = []chat.Line{{chat.Text(strings.Repeat("a & b ", 900))}}
+	msg.Card = &card
+
+	ref, err := c.Post(ctx, chat.Channel{ID: "C1"}, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.expect("chat.postMessage", map[string]string{"text": render(msg)})
+	if err := c.Edit(ctx, ref, msg); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.take()
+	if len(calls) != 1 || calls[0].Method != "chat.update" {
+		t.Fatalf("calls = %+v, want one edit", calls)
+	}
+	got := calls[0].Form.Get("text")
+	if n := utf8.RuneCountInString(got); n > maxEditText || n < maxEditText-10 {
+		t.Errorf("the edit's text has %d characters, want nearly %d", n, maxEditText)
+	}
+	if got := calls[0].Form.Get("blocks"); got != mustMarshal(t, blocks(msg)) {
+		t.Errorf("the edit's blocks = %s", got)
+	}
 }
 
 // A message with buttons goes with an actions block, and an edit to one
@@ -664,6 +698,33 @@ func TestSettingsLink(t *testing.T) {
 			}
 			if tt.name == "workspace" && c.homeURL() != link {
 				t.Errorf("home %q", c.homeURL())
+			}
+		})
+	}
+}
+
+// A profile is a link to the user's in the install's workspace, never a
+// mention, and text where there is no one workspace.
+func TestProfileLink(t *testing.T) {
+	u := chat.User{Tenant: "T1", ID: "U7"}
+	for _, tt := range []struct{ name, auth, text string }{
+		{"workspace", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, "by <slack://user?team=T1&amp;id=U7|@carol>"},
+		{"org-level", `{"ok":true,"team_id":"E1","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, "by @carol"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("auth.test", tt.auth)
+			f.answerJSON("chat.postMessage", `{"ok":true,"channel":"C1","ts":"1700000000.000100"}`)
+			c := f.client()
+			if _, err := c.CheckInstall(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			f.take()
+			if _, err := c.Post(context.Background(), chat.Channel{ID: "C1"}, chat.NewMessage(chat.Line{chat.Text("by "), chat.Profile(u, "@carol")})); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.take()[0].Form.Get("text"); got != tt.text {
+				t.Errorf("text %q, want %q", got, tt.text)
 			}
 		})
 	}

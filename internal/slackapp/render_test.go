@@ -42,6 +42,10 @@ func TestRender(t *testing.T) {
 				"- <https://github.com/acme/api/runs/1|build>: failed\nby <@U1> in <#C1>",
 		},
 		{"bold", chat.NewMessage(chat.Line{chat.Strong("Add <b>"), chat.Text(" and "), chat.Strong(" ")}), "*Add &lt;b&gt;* and  "},
+		{"code", chat.NewMessage(chat.Line{chat.Code("a<b`c"), chat.Text(" "), chat.Code(" ")}), "`a&lt;b'c` "},
+		{"images", chat.NewMessage(chat.Line{chat.IconImage(chat.IconMerged), chat.Image("https://example.com/a.png", "alt"), chat.Text("Merged")}), "Merged"},
+		{"a summary in place of the title", postMessage, "<https://github.com/acme/api/pull/7|PR 7>  Use &lt;b&gt;\nacme/api\n&lt;!channel&gt; look\n" +
+			"<https://github.com/carol|carol>   ·   `bug`"},
 		{"a card's lines first", cardMessage, "<https://github.com/acme/api/pull/7|PR 7> is fully approved!\nacme/api\n" +
 			"*Use &lt;b&gt; &amp; co*\nApproved by <https://github.com/alice|@alice>"},
 	}
@@ -65,6 +69,52 @@ var cardMessage = chat.Message{
 	Lines: []chat.Line{{chat.Text("Approved by "), chat.Link("https://github.com/alice", "@alice")}},
 }
 
+// postMessage is a channel post, as notify builds one.
+var postMessage = chat.Message{
+	Summary: chat.Line{{Kind: chat.SpanLink, URL: "https://github.com/acme/api/pull/7", Text: "PR 7", Strong: true}, chat.Text("  Use <b>")},
+	Card: &chat.Card{
+		Title:     chat.Line{chat.Strong("Use <b>")},
+		Subtitle:  chat.Line{chat.Text("acme/api")},
+		Body:      []chat.Line{{chat.Text("<!channel> look")}},
+		Icon:      chat.IconReviewRequested,
+		Collapsed: true,
+	},
+	Lines: []chat.Line{{chat.Image("https://example.com/carol.png", "carol"), chat.Link("https://github.com/carol", "carol"),
+		chat.Text("   ·   "), chat.Code("bug")}},
+}
+
+func TestBlocksOfAPost(t *testing.T) {
+	want := `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
+		`{"type":"link","url":"https://github.com/acme/api/pull/7","text":"PR 7","style":{"bold":true}},` +
+		`{"type":"text","text":"  Use \u003cb\u003e"}]}]},` +
+		`{"type":"container","rich_text_title":{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
+		`{"type":"text","text":"Use \u003cb\u003e","style":{"bold":true}}]}]},` +
+		`"subtitle":{"type":"plain_text","text":"acme/api","emoji":true},` +
+		`"icon":{"type":"image","image_url":"https://pullcue.dev/assets/pr-ready-for-review-solid-blue.png","alt_text":"Open for review"},` +
+		`"is_collapsible":true,"default_collapsed":true,` +
+		`"child_blocks":[` +
+		`{"type":"section","text":{"type":"mrkdwn","text":"\u0026lt;!channel\u0026gt; look","verbatim":true}},` +
+		`{"type":"divider"},` +
+		`{"type":"context","elements":[{"type":"image","image_url":"https://example.com/carol.png","alt_text":"carol"},` +
+		`{"type":"mrkdwn","text":"\u003chttps://github.com/carol|carol\u003e   ·   ` + "`bug`" + `","verbatim":true}]}]}]`
+	if got := mustMarshal(t, blocks(postMessage)); got != want {
+		t.Errorf("blocks\n%s\nwant\n%s", got, want)
+	}
+
+	// A small message is a context block, with an image or without.
+	m := chat.Message{Small: true, Lines: []chat.Line{{chat.IconImage(chat.IconMerged), chat.Strong("Merged"), chat.Text(" into "), chat.Code("main")}}}
+	want = `[{"type":"context","elements":[` +
+		`{"type":"image","image_url":"https://pullcue.dev/assets/pr-merged-solid-purple.png","alt_text":"Merged"},` +
+		`{"type":"mrkdwn","text":"*Merged* into ` + "`main`" + `","verbatim":true}]}]`
+	if got := mustMarshal(t, blocks(m)); got != want {
+		t.Errorf("a small message\n%s\nwant\n%s", got, want)
+	}
+	m = chat.Message{Small: true, Lines: []chat.Line{{chat.IconImage("no-such"), chat.Text("Closed")}}}
+	if got, want := mustMarshal(t, blocks(m)), `[{"type":"context","elements":[{"type":"mrkdwn","text":"Closed","verbatim":true}]}]`; got != want {
+		t.Errorf("a small message with no picture\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestBlocks(t *testing.T) {
 	if b := blocks(testMessage); b != nil {
 		t.Errorf("a message without a card has blocks: %v", b)
@@ -80,9 +130,9 @@ func TestBlocks(t *testing.T) {
 		`"subtitle":{"type":"plain_text","text":"acme/api","emoji":true},` +
 		`"icon":{"type":"image","image_url":"https://pullcue.dev/assets/approved-pull-request-solid-green.png","alt_text":"Approved"},` +
 		`"child_blocks":[` +
-		`{"type":"section","text":{"type":"mrkdwn","text":"*Use \u0026lt;b\u0026gt; \u0026amp; co*"}},` +
+		`{"type":"section","text":{"type":"mrkdwn","text":"*Use \u0026lt;b\u0026gt; \u0026amp; co*","verbatim":true}},` +
 		`{"type":"divider"},` +
-		`{"type":"context","elements":[{"type":"mrkdwn","text":"Approved by \u003chttps://github.com/alice|@alice\u003e"}]}]}]`
+		`{"type":"context","elements":[{"type":"mrkdwn","text":"Approved by \u003chttps://github.com/alice|@alice\u003e","verbatim":true}]}]}]`
 	if string(got) != want {
 		t.Errorf("blocks\n%s\nwant\n%s", got, want)
 	}
@@ -93,7 +143,7 @@ func TestBlocks(t *testing.T) {
 	b := mustMarshal(t, blocks(only))
 	want = `[{"type":"container","rich_text_title":{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
 		`{"type":"text","text":"t","style":{"bold":true}},{"type":"user","user_id":"U1"}]}]},` +
-		`"child_blocks":[{"type":"section","text":{"type":"mrkdwn","text":" "}}]}]`
+		`"child_blocks":[{"type":"section","text":{"type":"mrkdwn","text":" ","verbatim":true}}]}]`
 	if b != want {
 		t.Errorf("a card with a title alone:\n%s\nwant\n%s", b, want)
 	}
@@ -120,6 +170,26 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+// Slack reads names such as @channel in a block's markup unless it is
+// verbatim, and a pull request's text may hold any.
+func TestNamesInTextNotifyNobody(t *testing.T) {
+	const names = "@channel @here #general <!channel> <@U1>"
+	line := chat.Line{chat.Text(names)}
+	for name, m := range map[string]chat.Message{
+		"a card":       {Summary: line, Card: &chat.Card{Title: line, Subtitle: line, Body: []chat.Line{line}}, Lines: []chat.Line{line}},
+		"small":        {Small: true, Lines: []chat.Line{line}},
+		"with buttons": {Lines: []chat.Line{line}, Buttons: []chat.Button{{ID: "a", Label: "A"}}},
+	} {
+		b := mustMarshal(t, blocks(m))
+		if n, v := strings.Count(b, `"type":"mrkdwn"`), strings.Count(b, `"verbatim":true`); n == 0 || n != v {
+			t.Errorf("%s: %d texts of markup, %d verbatim: %s", name, n, v, b)
+		}
+		if strings.Contains(b, `"type":"user"`) || strings.Contains(render(m), "<!") || strings.Contains(render(m), "<@") {
+			t.Errorf("%s mentions someone: %s", name, b)
+		}
+	}
+}
+
 func TestBlocksWithButtons(t *testing.T) {
 	buttons := []chat.Button{
 		{ID: "yes", Label: "Subscribe", Value: "100", Primary: true},
@@ -133,7 +203,7 @@ func TestBlocksWithButtons(t *testing.T) {
 	// blocks take the place of the text.
 	m := chat.Message{Lines: testMessage.Lines, Buttons: buttons}
 	want := `[{"type":"section","text":{"type":"mrkdwn","text":"Your PR is fully approved\n` +
-		`\u003chttps://github.com/acme/api/pull/7|acme/api #7\u003e  Use \u0026lt;b\u0026gt; \u0026amp; co"}},` + actions + `]`
+		`\u003chttps://github.com/acme/api/pull/7|acme/api #7\u003e  Use \u0026lt;b\u0026gt; \u0026amp; co","verbatim":true}},` + actions + `]`
 	if got := mustMarshal(t, blocks(m)); got != want {
 		t.Errorf("blocks\n%s\nwant\n%s", got, want)
 	}
@@ -224,6 +294,19 @@ func TestContextItems(t *testing.T) {
 	if got, want := lengths([]chat.Line{line(1000), line(1000), line(1000), line(5000)}), []int{2001, 1000, 3000}; !slices.Equal(got, want) {
 		t.Errorf("packed into texts of %v characters, want %v", got, want)
 	}
+	// An image stands between the texts around it, on its line and before.
+	kinds := ""
+	for _, e := range contextItems([]chat.Line{line(1), {chat.Text("a"), chat.Image("https://example.com/a.png", "a"), chat.Text("b")}, line(1)}) {
+		switch e := e.(type) {
+		case *slack.TextBlockObject:
+			kinds += "[" + e.Text + "]"
+		case *slack.ImageBlockElement:
+			kinds += "(image)"
+		}
+	}
+	if want := "[x\na](image)[b\nx]"; kinds != want {
+		t.Errorf("elements %q, want %q", kinds, want)
+	}
 	var many []chat.Line
 	for range 30 {
 		many = append(many, line(2000))
@@ -234,7 +317,7 @@ func TestContextItems(t *testing.T) {
 }
 
 func TestEveryIconHasAPicture(t *testing.T) {
-	for _, icon := range []chat.Icon{chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested, chat.IconSubscribe} {
+	for _, icon := range []chat.Icon{chat.IconReviewRequested, chat.IconMerged, chat.IconClosed, chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested, chat.IconSubscribe} {
 		if !strings.HasPrefix(iconURLs[icon], "https://pullcue.dev/assets/") || iconAlt[icon] == "" {
 			t.Errorf("icon %q: picture %q, alternative text %q", icon, iconURLs[icon], iconAlt[icon])
 		}

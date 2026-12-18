@@ -239,6 +239,7 @@ func TestAdd(t *testing.T) {
 	e.Repositories = " Acme/API ,acme/web, "
 	e.RequireLabels = "frontend, Frontend, ,urgent"
 	e.ExcludeLabels = "wip"
+	e.Card = records.CardSmall
 	r, err := fx.svc.Add(ctx, dev, e)
 	if err != nil {
 		t.Fatal(err)
@@ -249,6 +250,7 @@ func TestAdd(t *testing.T) {
 		Team:          &records.RuleTeam{ID: 9, Name: "acme/payments"},
 		RequireLabels: []string{"frontend", "urgent"},
 		ExcludeLabels: []string{"wip"},
+		Card:          records.CardSmall,
 		OnApproval:    records.ModeThread,
 		OnMerge:       records.ModeThreadChannel,
 		OnClose:       records.ModeEmoji,
@@ -272,7 +274,7 @@ func TestAddWithNoTeamOrModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Team != nil || r.OnApproval != records.ModeNone || r.OnMerge != records.ModeNone || r.OnClose != records.ModeNone {
+	if r.Card != records.CardMedium || r.Team != nil || r.OnApproval != records.ModeNone || r.OnMerge != records.ModeNone || r.OnClose != records.ModeNone {
 		t.Errorf("added %+v", r)
 	}
 }
@@ -320,6 +322,8 @@ func TestAddRefusals(t *testing.T) {
 			FieldTeam, "PullCue cannot find the team acme/nope."},
 		{"a label in both lists", func(e *Edit) { e.RequireLabels = "frontend, wip"; e.ExcludeLabels = "WIP, Frontend" }, nil,
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
+		{"an unknown card style", func(e *Edit) { e.Card = "Huge" }, nil,
+			FieldCard, "Choose one of large, medium or small."},
 		{"an unknown approval mode", func(e *Edit) { e.OnApproval = "shout" }, nil,
 			FieldOnApproval, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"an unknown merge mode", func(e *Edit) { e.OnMerge = "Thread" }, nil,
@@ -535,6 +539,7 @@ func TestEditOf(t *testing.T) {
 	e.Repositories = "acme/api,acme/web"
 	e.RequireLabels = "frontend,urgent"
 	e.ExcludeLabels = "wip"
+	e.Card = records.CardLarge
 	added, err := fx.svc.Add(ctx, dev, e)
 	if err != nil {
 		t.Fatal(err)
@@ -543,7 +548,7 @@ func TestEditOf(t *testing.T) {
 	want := Edit{
 		Channel: channel, Number: 1, Version: added.Version,
 		Org: "acme", Repositories: "api, web", Team: "payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
-		OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+		Card: records.CardLarge, OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 	}
 	if got != want {
 		t.Errorf("EditOf\n%+v\nwant\n%+v", got, want)

@@ -6,6 +6,7 @@
       "pullRequest": {
         "number": 10,
         "title": "Fail the required and optional checks",
+        "bodyText": "Makes both checks fail.\n\nFor the tests.",
         "url": "https://github.com/pullcue/sandbox/pull/10",
         "state": "OPEN",
         "isDraft": false,
@@ -13,6 +14,8 @@
         "closedAt": null,
         "author": {
           "login": "vibesquirrel",
+          "url": "https://github.com/vibesquirrel",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/365590094?s=64&v=4",
           "__typename": "User",
           "databaseId": 365590094
         },

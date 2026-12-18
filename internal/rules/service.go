@@ -55,6 +55,8 @@ type Edit struct {
 	// RequireLabels and ExcludeLabels are labels separated by commas.
 	RequireLabels string
 	ExcludeLabels string
+	// Card is the style of the rule's posts. Empty means the default.
+	Card records.CardStyle
 	// The follow-up modes. Empty means none.
 	OnApproval records.Mode
 	OnMerge    records.Mode
@@ -81,6 +83,7 @@ func EditOf(r records.Rule) Edit {
 		Repositories:  strings.Join(repos, ", "),
 		RequireLabels: strings.Join(r.RequireLabels, ", "),
 		ExcludeLabels: strings.Join(r.ExcludeLabels, ", "),
+		Card:          r.Card,
 		OnApproval:    r.OnApproval,
 		OnMerge:       r.OnMerge,
 		OnClose:       r.OnClose,
@@ -111,6 +114,7 @@ const (
 	FieldTeam          Field = "team"
 	FieldRequireLabels Field = "require_labels"
 	FieldExcludeLabels Field = "exclude_labels"
+	FieldCard          Field = "card_style"
 	FieldOnApproval    Field = "notify_on_approval"
 	FieldOnMerge       Field = "notify_on_merge"
 	FieldOnClose       Field = "notify_on_close"
@@ -119,7 +123,7 @@ const (
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
 var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
-	FieldOnApproval, FieldOnMerge, FieldOnClose}
+	FieldCard, FieldOnApproval, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
 type Reason string
@@ -415,6 +419,13 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	if len(both) > 0 {
 		bad[FieldExcludeLabels] = "A label cannot be both required and skipped: " + joinAnd(both) + "."
 	}
+	r.Card = e.Card
+	if r.Card == "" {
+		r.Card = records.DefaultCardStyle
+	}
+	if !slices.Contains(records.CardStyles, r.Card) {
+		bad[FieldCard] = "Choose one of " + nameList(records.CardStyles) + "."
+	}
 	for _, m := range []struct {
 		field Field
 		in    records.Mode
@@ -429,7 +440,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 			mode = records.ModeNone
 		}
 		if !slices.Contains(records.Modes, mode) {
-			bad[m.field] = "Choose one of " + modeList() + "."
+			bad[m.field] = "Choose one of " + nameList(records.Modes) + "."
 		}
 		*m.out = mode
 	}
@@ -605,10 +616,11 @@ func parseLabels(s string) []string {
 	return out
 }
 
-func modeList() string {
-	names := make([]string, len(records.Modes))
-	for i, m := range records.Modes {
-		names[i] = string(m)
+// nameList lists the values a field may have.
+func nameList[T ~string](values []T) string {
+	names := make([]string, len(values))
+	for i, v := range values {
+		names[i] = string(v)
 	}
 	return joinWith(names, "or")
 }

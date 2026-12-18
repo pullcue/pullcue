@@ -124,9 +124,10 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 	}
 	e := &env{db: records.New(s), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}}
 	e.engine = NewEngine(Deps{
-		Records: e.db,
-		GitHub:  e.gh,
-		Sender:  e.chat,
+		Records:   e.db,
+		GitHub:    e.gh,
+		Sender:    e.chat,
+		Directory: e.chat,
 		Reactions: Reactions{
 			Approved: []string{"white_check_mark"},
 			Merged:   []string{"tada", "merged"},

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/slack-go/slack"
 
@@ -266,24 +267,41 @@ func (c *Client) homeURL() string {
 	return "slack://app?team=" + url.QueryEscape(c.install.TeamID) + "&id=" + url.QueryEscape(c.appID) + "&tab=home"
 }
 
-// withHome gives msg with each link to the user's settings page made a link
-// to the app's Home tab, or text when there is no link to make. msg itself
-// is not changed.
-func (c *Client) withHome(msg chat.Message) chat.Message {
+// profileURL is Slack's deep link to a user's profile in the install's
+// workspace, or empty if the workspace is not known, as for an org-level
+// install.
+func (c *Client) profileURL(u chat.User) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.install.TeamID == "" || c.install.OrgLevel || u.ID == "" {
+		return ""
+	}
+	return "slack://user?team=" + url.QueryEscape(c.install.TeamID) + "&id=" + url.QueryEscape(u.ID)
+}
+
+// withDeepLinks gives msg with each link to the user's settings page made a
+// link to the app's Home tab, and each profile a link to the user's, or text
+// when there is no link to make. msg itself is not changed.
+func (c *Client) withDeepLinks(msg chat.Message) chat.Message {
 	home := c.homeURL()
+	deep := func(s chat.Span) bool { return s.Kind == chat.SpanSettings || s.Kind == chat.SpanProfile }
 	resolve := func(line chat.Line) chat.Line {
-		if !slices.ContainsFunc(line, func(s chat.Span) bool { return s.Kind == chat.SpanSettings }) {
+		if !slices.ContainsFunc(line, deep) {
 			return line
 		}
 		out := slices.Clone(line)
 		for i, s := range out {
-			if s.Kind != chat.SpanSettings {
+			if !deep(s) {
 				continue
 			}
-			if home == "" {
+			u := home
+			if s.Kind == chat.SpanProfile {
+				u = c.profileURL(s.User)
+			}
+			if u == "" {
 				out[i] = chat.Span{Kind: chat.SpanText, Text: s.Text, Strong: s.Strong}
 			} else {
-				out[i] = chat.Span{Kind: chat.SpanLink, Text: s.Text, Strong: s.Strong, URL: home}
+				out[i] = chat.Span{Kind: chat.SpanLink, Text: s.Text, Strong: s.Strong, URL: u}
 			}
 		}
 		return out
@@ -303,7 +321,7 @@ func (c *Client) withHome(msg chat.Message) chat.Message {
 		card.Title, card.Subtitle, card.Body = resolve(card.Title), resolve(card.Subtitle), lines(card.Body)
 		msg.Card = &card
 	}
-	msg.Lines = lines(msg.Lines)
+	msg.Summary, msg.Lines = resolve(msg.Summary), lines(msg.Lines)
 	return msg
 }
 
@@ -326,7 +344,7 @@ func parseRef(ref chat.MessageRef) (channel, ts string, err error) {
 }
 
 // messageOptions are the options for sending msg: its markup, its blocks if
-// it has a card, and no unfurling of links.
+// it has any, and no unfurling of links.
 func messageOptions(msg chat.Message) []slack.MsgOption {
 	opts := []slack.MsgOption{
 		slack.MsgOptionText(render(msg), false),
@@ -352,12 +370,12 @@ func (c *Client) post(ctx context.Context, channel string, opts ...slack.MsgOpti
 // DM sends a direct message to the user's ID. The reference holds the DM
 // conversation Slack answers with, so that Edit can find the message.
 func (c *Client) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
-	return c.post(ctx, to.ID, messageOptions(c.withHome(msg))...)
+	return c.post(ctx, to.ID, messageOptions(c.withDeepLinks(msg))...)
 }
 
 // Post posts a message in a channel.
 func (c *Client) Post(ctx context.Context, to chat.Channel, msg chat.Message) (chat.MessageRef, error) {
-	return c.post(ctx, to.ID, messageOptions(c.withHome(msg))...)
+	return c.post(ctx, to.ID, messageOptions(c.withDeepLinks(msg))...)
 }
 
 // Reply replies in the message's thread, and with alsoInChannel sends the
@@ -367,23 +385,31 @@ func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message
 	if err != nil {
 		return "", err
 	}
-	opts := append(messageOptions(c.withHome(msg)), slack.MsgOptionTS(ts))
+	opts := append(messageOptions(c.withDeepLinks(msg)), slack.MsgOptionTS(ts))
 	if alsoInChannel {
 		opts = append(opts, slack.MsgOptionBroadcast())
 	}
 	return c.post(ctx, channel, opts...)
 }
 
+// maxEditText is how many characters of text Slack's chat.update takes.
+const maxEditText = 4000
+
 // Edit replaces a message's text, and its blocks: an edit with no card
-// removes any the message had.
+// removes any the message had. The text of a message with a card, which
+// stands in for its blocks, is cut to what an edit takes.
 func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message) error {
 	channel, ts, err := parseRef(ref)
 	if err != nil {
 		return err
 	}
-	msg = c.withHome(msg)
+	msg = c.withDeepLinks(msg)
+	text := render(msg)
+	if msg.Card != nil && utf8.RuneCountInString(text) > maxEditText {
+		text = fitLines(msg.AllLines(), maxEditText)
+	}
 	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts,
-		slack.MsgOptionText(render(msg), false), slack.MsgOptionBlocks(blocks(msg)...))
+		slack.MsgOptionText(text, false), slack.MsgOptionBlocks(blocks(msg)...))
 	return wrap("chat.update", err)
 }
 

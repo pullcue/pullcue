@@ -14,6 +14,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
     pullRequest(number: $number) {
       number
       title
+      bodyText
       url
       state
       isDraft
@@ -21,6 +22,8 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       closedAt
       author {
         login
+        url
+        avatarUrl(size: 64)
         __typename
         ... on User { databaseId }
         ... on Bot { databaseId }

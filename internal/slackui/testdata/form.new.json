@@ -151,6 +151,63 @@
     },
     {
       "type": "input",
+      "block_id": "card_style",
+      "label": {
+        "type": "plain_text",
+        "text": "Card",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "card_style",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Large: the whole description",
+              "emoji": false
+            },
+            "value": "large"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Medium: the first two lines of the description",
+              "emoji": false
+            },
+            "value": "medium"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Small: only the title, until it is opened",
+              "emoji": false
+            },
+            "value": "small"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Medium: the first two lines of the description",
+            "emoji": false
+          },
+          "value": "medium"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "How much of a pull request's description each post shows.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
       "block_id": "notify_on_approval",
       "label": {
         "type": "plain_text",

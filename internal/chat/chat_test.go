@@ -37,6 +37,21 @@ func TestPlainText(t *testing.T) {
 			},
 			"PR 1423 is fully approved\nAdd rate limiting\nApproved by alice",
 		},
+		{
+			"a summary in place of the card's title",
+			Message{
+				Summary: Line{Link("https://github.com/acme/api/pull/1423", "PR 1423"), Text("  Add rate limiting")},
+				Card:    &Card{Title: Line{Strong("Add rate limiting")}, Subtitle: Line{Text("acme/api")}},
+				Lines:   []Line{{Text("carol")}},
+			},
+			"PR 1423  Add rate limiting\nacme/api\ncarol",
+		},
+		{
+			"a profile and code, and no images",
+			NewMessage(Line{IconImage(IconMerged), Image("https://example.com/a.png", "carol"), Text("by "),
+				Profile(User{ID: "U1"}, "@carol"), Text(" into "), Code("main")}),
+			"by @carol into main",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

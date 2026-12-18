@@ -58,11 +58,19 @@ type Directory interface {
 // Message is a message with no platform's markup in it: lines made of spans.
 // The platform renders it.
 type Message struct {
+	// Summary, if not empty, is one line of text above the card that names
+	// what the message is about, so that a reply to it can be shown as one to
+	// that. Where the card is shown as lines, it takes the place of the
+	// card's title, which says the same.
+	Summary Line
 	// Card, if there is one, is what the message is about, shown first. A
 	// platform with cards shows it as one, and Lines below it as details. One
 	// without shows its lines first, as more lines.
 	Card  *Card
 	Lines []Line
+	// Small marks a message with no card that a platform should show in small
+	// print, such as a note on an earlier message.
+	Small bool
 	// Buttons, if there are any, are shown after the rest. A message edited
 	// to one with no buttons loses those it had.
 	Buttons []Button
@@ -92,6 +100,9 @@ type Card struct {
 	// Icon, if not empty, is shown beside the title, where the platform has
 	// a picture for it.
 	Icon Icon
+	// Collapsed shows the card closed, with only its title, subtitle and icon
+	// to see until the reader opens it, where the platform can.
+	Collapsed bool
 }
 
 // Icon names a picture a card can show.
@@ -99,6 +110,12 @@ type Icon string
 
 // The icons.
 const (
+	// IconReviewRequested is a pull request that is open for review.
+	IconReviewRequested Icon = "review-requested"
+	// IconMerged is a pull request that has merged.
+	IconMerged Icon = "merged"
+	// IconClosed is a pull request that was closed without merging.
+	IconClosed Icon = "closed"
 	// IconApproved is a pull request that is fully approved.
 	IconApproved Icon = "approved"
 	// IconChecksFailed is a pull request whose checks failed.
@@ -127,10 +144,21 @@ func (c *Card) lines() []Line {
 	return out
 }
 
-// AllLines gives the message as lines alone: the card's, then the rest. It
-// is how a platform with no cards shows the message.
+// AllLines gives the message as lines alone: the summary, the card's, then
+// the rest. It is how a platform with no cards shows the message.
 func (m Message) AllLines() []Line {
-	return append(m.Card.lines(), m.Lines...)
+	var out []Line
+	card := m.Card
+	if len(m.Summary) > 0 {
+		out = append(out, m.Summary)
+		if card != nil {
+			untitled := *card
+			untitled.Title = nil
+			card = &untitled
+		}
+	}
+	out = append(out, card.lines()...)
+	return append(out, m.Lines...)
 }
 
 // Line is one line of a message.
@@ -152,19 +180,35 @@ const (
 	// SpanSettings is a link to the user's own settings page in the chat
 	// app, showing text. A platform that cannot link to one shows the text.
 	SpanSettings
+	// SpanProfile names a user without notifying them, linking to their
+	// profile in the chat app. A platform that cannot link to one shows the
+	// text.
+	SpanProfile
+	// SpanCode is text shown as code, such as a branch or a label.
+	SpanCode
+	// SpanImage is a small picture. Only the Lines of a small message,
+	// or below a card, show one, where the platform can. Elsewhere it is left
+	// out.
+	SpanImage
+	// SpanIcon is one of the icons, shown as SpanImage is.
+	SpanIcon
 )
 
 // Span is one piece of a line. Build one with Text, Strong, Link,
-// MentionUser, MentionChannel or SettingsLink.
+// MentionUser, MentionChannel, SettingsLink, Profile, Code, Image or
+// IconImage.
 type Span struct {
 	Kind SpanKind
-	// Text is the text, or a link's text.
+	// Text is the text, a link's text, or the words that stand in for an
+	// image.
 	Text string
 	// Strong text is shown in bold, where the platform can.
 	Strong bool
-	// URL is a link's target.
+	// URL is a link's target, or where an image is.
 	URL string
-	// User is the user a mention names.
+	// Icon is the icon a SpanIcon shows.
+	Icon Icon
+	// User is the user a mention or a profile link names.
 	User User
 	// Channel is the channel a mention names.
 	Channel Channel
@@ -189,13 +233,26 @@ func MentionChannel(c Channel) Span { return Span{Kind: SpanChannel, Channel: c}
 // where they manage what PullCue sends them, showing text.
 func SettingsLink(text string) Span { return Span{Kind: SpanSettings, Text: text} }
 
+// Profile names a user with text, linked to their profile in the chat app.
+// Unlike a mention, it does not notify them.
+func Profile(u User, text string) Span { return Span{Kind: SpanProfile, User: u, Text: text} }
+
+// Code is a span of text shown as code.
+func Code(s string) Span { return Span{Kind: SpanCode, Text: s} }
+
+// Image is the small picture at url. alt says what it shows.
+func Image(url, alt string) Span { return Span{Kind: SpanImage, URL: url, Text: alt} }
+
+// IconImage is an icon shown in a line.
+func IconImage(i Icon) Span { return Span{Kind: SpanIcon, Icon: i} }
+
 // NewMessage returns a message with the given lines.
 func NewMessage(lines ...Line) Message { return Message{Lines: lines} }
 
 // PlainText gives the message's text with no markup, one line per line, the
 // card's first. A link gives its text, or its URL if it has none, and a link
 // to the settings page its text. A mention gives @ or # and the ID, since the
-// message holds no name for it.
+// message holds no name for it. An image is left out.
 func (m Message) PlainText() string {
 	var b strings.Builder
 	for i, line := range m.AllLines() {
@@ -214,6 +271,7 @@ func (m Message) PlainText() string {
 				b.WriteString("@" + s.User.ID)
 			case SpanChannel:
 				b.WriteString("#" + s.Channel.ID)
+			case SpanImage, SpanIcon:
 			default:
 				b.WriteString(s.Text)
 			}

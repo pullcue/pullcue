@@ -254,6 +254,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `team` | Team | A GitHub team in the organization, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
+| `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
 | `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
 | `notify_on_close` | When closed | What to do when the PR is closed without merging. |
@@ -285,7 +286,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organization, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. Each follow-up is chosen from a list. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** PullCue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
@@ -304,7 +305,7 @@ There is no admin role. Any user can add, change or delete a rule, on one condit
 
 That is the only condition. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub.
 
-The condition exists because of private repositories. A channel post shows a PR's title, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. The person who decides where a repository's PRs are posted must therefore be someone entitled to see them. This is the concern described in [design.md](design.md#visibility-of-repository-data-in-slack).
+The condition exists because of private repositories. A channel post shows a PR's title, description, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. The person who decides where a repository's PRs are posted must therefore be someone entitled to see them. This is the concern described in [design.md](design.md#visibility-of-repository-data-in-slack).
 
 - A user who has not linked their GitHub account cannot manage rules, because PullCue cannot tell what they can read. They can open a channel's list. Add, Edit and Delete tell them to link first.
 - Anyone who can run the command in a channel can see that channel's list. The channel already sees the PRs those rules post.
@@ -334,20 +335,45 @@ If a check fails, the form says which, beside each field at fault, and says the 
 - **Rules added later.** A new rule posts the PRs that match it from then on. An open PR that already matched is posted at its next change of the kinds above, such as a label added.
 - **No longer matching.** Once a PR has been posted, the post stays even if the PR stops matching, for example because a label was removed. Follow-up notifications still go to it.
 
-Matching does not depend on identity links. Posts name the GitHub author, and mention their Slack user as well when they have linked.
+Matching does not depend on identity links. Posts name the GitHub author, and their Slack user as well when they have linked.
 
 ### The original message
 
-When a rule first matches a PR, PullCue posts one message in the rule's channel. It names the repository, PR number, title and author, shows the PR's labels and the team that matched, and links to the PR. For example:
+When a rule first matches a PR, PullCue posts one message in the rule's channel. It is a line with the PR's number, linked to it, and its title, above a card. Slack names a thread by that line, so a reply also sent to the channel says which PR it is about. The card has the PR's title, the repository and the team that matched, the PR's description, and below a line the author, with their GitHub picture, and the labels. In plain text, a post looks like this:
 
 ```
-Review requested from acme/payments
-acme/api #1423  Add rate limiting to /search
-By alice (@Alice)
-Labels: backend
+PR 1423  Add rate limiting to /search
+acme/api  ·  for acme/payments
+Limits each client to 100 searches a minute.
+Clients over the limit get a 429 answer.…  Read more
+alice (@Alice)   ·   🏷️ backend
 ```
 
-A rule with no team starts the message with "New PR". The author is mentioned only if they have linked their account, and the labels line is left out when there are none. A follow-up reply says what happened, such as "Approved by alice, bob", "Merged" or "Closed without merging". A follow-up posted as a new message adds the PR's line below it.
+- **The card's style** is the rule's. It decides how much of the description the card shows:
+
+  | Style | What the card shows |
+  |---|---|
+  | Large | The whole description. Slack folds a long one behind "Show more" |
+  | Medium | Its first two lines that are not empty, or less if they are longer than about 240 characters together |
+  | Small | Nothing until the reader opens the card, which is closed to its title, repository and team. Opened, it is the large card |
+
+- **The description is plain text,** as GitHub gives it, without its formatting, images or the comments a PR template leaves. Slack still formats any `*`, `_`, `~` or backtick pairs left in it. One longer than about 2,000 characters is cut. Where a card leaves some out, "Read more" links to the PR. A PR with no description has none.
+- **The author's Slack user** is named only if they have linked their account. The name links to their Slack profile and is not a mention, so a post does not notify them.
+- **A rule with no team** shows the repository alone, and a PR with no labels leaves them out.
+- **The card's icon shows where the PR is,** and PullCue changes it as the PR moves on, whatever the rule's follow-ups are:
+
+  | The PR | Icon |
+  |---|---|
+  | Waits for review | A blue pull request |
+  | Has all the reviews it needs | A green pull request with a tick |
+  | Was merged | A purple merge |
+  | Was closed without merging | A grey pull request with a cross |
+
+  A PR that loses its approval, or is reopened, goes back to the icon it had. Slack notifies nobody of the change.
+- **The rest of the card** is brought up to date only when the icon changes. It then shows the PR's title, description and labels as they are, in the style and with the team the rule has by then. An edit to the PR alone does not change the post.
+- **A post whose rule was deleted** stays as it was.
+
+A follow-up reply says what happened in one line, such as "Approved by @alice, @bob", with the approvers linked to GitHub, "Merged into main" or "Closed without merging". It is in small print, and starts with the event's icon. A follow-up posted as a new message goes on with the PR's repository, number and title.
 
 PullCue remembers that message, so later notifications can reply in its thread or react to it.
 
@@ -444,7 +470,7 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 - **Merge conflict** with the base branch.
 - **Post-merge success**, such as a deploy workflow finishing.
 - **Reminders** for PRs that have waited a long time for review, in DMs or in rule channels.
-- **Live original message.** Edit the channel post in place to show current review and check state.
+- **Checks on the original message.** Show the state of the PR's checks on the channel post, as its icon shows the state of its reviews.
 - **Pickers in the rule form.** Choosing repositories, the team and labels from lists instead of typing them.
 - **Editing rules by conversation.** A small chatbot in Slack that turns a plain request, such as "send payments PRs labelled frontend to this channel", into the same operations as the form. It would use Claude through the Messages API, with a Haiku model and a fixed set of tools, and an API key that the customer supplies. With no key the feature is off, so nothing else depends on it.
 - **Suggested links.** For organizations with SAML single sign-on, PullCue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
@@ -459,4 +485,4 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 - **More than one mode.** Should a setting accept a list, such as `[thread, emoji]`?
 - **A list of every rule.** `/pullcue list` shows one channel's rules. Nothing shows every rule in the deployment, for example to find all the channels a repository's PRs are posted to. If that is added, should it leave out rules for repositories the user cannot read?
 - **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organization, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.
-- **Mentions across workspaces.** On Grid, a channel post may mention a linked author who is not in the channel's workspace. Whether that mention reaches them is not checked.
+- **Profiles across workspaces.** On Grid, a channel post may name a linked author who is not in the channel's workspace. With an org-level install the name is not a link, since there is no one workspace to link to.

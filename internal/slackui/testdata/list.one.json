@@ -61,6 +61,10 @@
       "fields": [
         {
           "type": "mrkdwn",
+          "text": "*Card*\nSmall"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":white_check_mark: *When approved*\nReply in thread"
         },
         {

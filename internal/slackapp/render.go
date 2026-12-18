@@ -15,9 +15,13 @@ var escaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 // urlEscaper also encodes |, which would end a link's URL early.
 var urlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "|", "%7C")
 
+// codeEscaper escapes text shown as code, which a backtick would end early.
+var codeEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "'")
+
 // render turns a message into Slack's markup: text escaped, bold text in
-// asterisks, links as <url|text>, mentions as <@U…> and <#C…>, one line per
-// line, a card's lines first. It is the whole of a message without a card,
+// asterisks, code in backticks, links as <url|text>, mentions as <@U…> and
+// <#C…>, one line per line, the summary and a card's lines first. Images are
+// left out. It is the whole of a message without a card,
 // and the text Slack shows in notifications for one with a card.
 func render(m chat.Message) string {
 	lines := m.AllLines()
@@ -43,6 +47,11 @@ func renderLine(line chat.Line) string {
 			b.WriteString("<@" + escaper.Replace(s.User.ID) + ">")
 		case chat.SpanChannel:
 			b.WriteString("<#" + escaper.Replace(s.Channel.ID) + ">")
+		case chat.SpanCode:
+			if strings.TrimSpace(s.Text) != "" {
+				b.WriteString("`" + codeEscaper.Replace(s.Text) + "`")
+			}
+		case chat.SpanImage, chat.SpanIcon:
 		default:
 			if s.Strong && strings.TrimSpace(s.Text) != "" {
 				b.WriteString("*" + escaper.Replace(s.Text) + "*")
@@ -68,6 +77,9 @@ const (
 
 // iconURLs are the pictures for a card's icons.
 var iconURLs = map[chat.Icon]string{
+	chat.IconReviewRequested:  "https://pullcue.dev/assets/pr-ready-for-review-solid-blue.png",
+	chat.IconMerged:           "https://pullcue.dev/assets/pr-merged-solid-purple.png",
+	chat.IconClosed:           "https://pullcue.dev/assets/pr-closed-without-merging-solid-grey.png",
 	chat.IconApproved:         "https://pullcue.dev/assets/approved-pull-request-solid-green.png",
 	chat.IconChecksFailed:     "https://pullcue.dev/assets/pr-checks-failed-solid-red.png",
 	chat.IconWorkflowFailed:   "https://pullcue.dev/assets/merged-workflow-failed-solid-slate.png",
@@ -77,6 +89,9 @@ var iconURLs = map[chat.Icon]string{
 
 // iconAlt is the alternative text for each icon's picture.
 var iconAlt = map[chat.Icon]string{
+	chat.IconReviewRequested:  "Open for review",
+	chat.IconMerged:           "Merged",
+	chat.IconClosed:           "Closed without merging",
 	chat.IconApproved:         "Approved",
 	chat.IconChecksFailed:     "Checks failed",
 	chat.IconWorkflowFailed:   "Workflow failed",
@@ -85,25 +100,39 @@ var iconAlt = map[chat.Icon]string{
 }
 
 // blocks lays out a message as blocks. A card is one container block, as
-// cardBlock lays it out. Buttons are an actions block after the rest. Blocks
-// take the place of the text, so a message with buttons and no card has its
-// lines in a section first. A message with neither has no blocks, and is its
-// text.
+// cardBlock lays it out, with the message's summary, if it has one, in a rich
+// text block above it: Slack names a thread by the text of its first message
+// outside a container. Buttons are an actions block after the rest. Blocks
+// take the place of the text, so a message with no card has its lines in a
+// context block if it is small, and otherwise in a section if it has buttons.
+// Any other message has no blocks, and is its text.
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
 	case m.Card != nil:
+		if len(m.Summary) > 0 {
+			out = append(out, richText(m.Summary))
+		}
 		out = append(out, cardBlock(m))
+	case m.Small:
+		out = append(out, slack.NewContextBlock("", contextItems(m.Lines)...))
 	case len(m.Buttons) > 0:
 		if text := fitLines(m.Lines, maxCardBody); text != "" {
 			out = append(out, slack.NewSectionBlock(
-				slack.NewTextBlockObject(slack.MarkdownType, text, false, false), nil, nil))
+				markup(text), nil, nil))
 		}
 	}
 	if len(m.Buttons) > 0 {
 		out = append(out, actionsBlock(m.Buttons))
 	}
 	return out
+}
+
+// markup is a block's text in Slack's markup, as render writes it. It is
+// verbatim: Slack would otherwise read a block's text for names too, so that
+// "@channel" in a pull request's description or title notified everyone.
+func markup(text string) *slack.TextBlockObject {
+	return slack.NewTextBlockObject(slack.MarkdownType, text, false, true)
 }
 
 // actionsBlock holds a message's buttons, the primary one styled so.
@@ -128,7 +157,7 @@ func cardBlock(m chat.Message) *slack.ContainerBlock {
 	var children []slack.Block
 	if body := fitLines(m.Card.Body, maxCardBody); body != "" {
 		children = append(children, slack.NewSectionBlock(
-			slack.NewTextBlockObject(slack.MarkdownType, body, false, false), nil, nil))
+			markup(body), nil, nil))
 	}
 	if items := contextItems(m.Lines); len(items) > 0 {
 		if len(children) > 0 {
@@ -140,9 +169,10 @@ func cardBlock(m chat.Message) *slack.ContainerBlock {
 		// A container needs a child block, so a card of a title alone is
 		// sent as that.
 		children = append(children, slack.NewSectionBlock(
-			slack.NewTextBlockObject(slack.MarkdownType, " ", false, false), nil, nil))
+			markup(" "), nil, nil))
 	}
 	c := slack.NewContainerBlock(children...)
+	c.IsCollapsible, c.DefaultCollapsed = m.Card.Collapsed, m.Card.Collapsed
 	if t := richTitle(m.Card.Title); t != nil {
 		c.RichTextTitle = t
 	} else {
@@ -168,11 +198,16 @@ func richTitle(line chat.Line) *slack.RichTextBlock {
 	if n := utf8.RuneCountInString(chat.NewMessage(line).PlainText()); n == 0 || n > maxCardTitle {
 		return nil
 	}
+	return richText(line)
+}
+
+// richText is a line as rich text. Images are left out.
+func richText(line chat.Line) *slack.RichTextBlock {
 	elements := make([]slack.RichTextSectionElement, 0, len(line))
 	for _, s := range line {
 		var style *slack.RichTextSectionTextStyle
-		if s.Strong {
-			style = &slack.RichTextSectionTextStyle{Bold: true}
+		if code := s.Kind == chat.SpanCode; s.Strong || code {
+			style = &slack.RichTextSectionTextStyle{Bold: s.Strong, Code: code}
 		}
 		switch s.Kind {
 		case chat.SpanLink:
@@ -181,6 +216,7 @@ func richTitle(line chat.Line) *slack.RichTextBlock {
 			elements = append(elements, slack.NewRichTextSectionUserElement(s.User.ID, style))
 		case chat.SpanChannel:
 			elements = append(elements, slack.NewRichTextSectionChannelElement(s.Channel.ID, style))
+		case chat.SpanImage, chat.SpanIcon:
 		default:
 			if s.Text != "" {
 				elements = append(elements, slack.NewRichTextSectionTextElement(s.Text, style))
@@ -250,33 +286,60 @@ func fit(line chat.Line, max int) string {
 	return "…"
 }
 
-// contextItems packs lines into the texts of a context block, joining lines
-// while a text stays within Slack's limit. A line too long for one text is
-// cut, and lines past the last text Slack allows are left out.
+// image is the picture a span shows. ok is false for a span that is not one,
+// or an icon there is no picture for.
+func image(s chat.Span) (el *slack.ImageBlockElement, ok bool) {
+	switch s.Kind {
+	case chat.SpanImage:
+		return slack.NewImageBlockElement(s.URL, s.Text), s.URL != ""
+	case chat.SpanIcon:
+		u, ok := iconURLs[s.Icon]
+		return slack.NewImageBlockElement(u, iconAlt[s.Icon]), ok
+	}
+	return nil, false
+}
+
+// contextItems packs lines into the elements of a context block: an image for
+// each picture, and the text between them, joining lines while a text stays
+// within Slack's limit. A line too long for one text is cut, and what is past
+// the last element Slack allows is left out.
 func contextItems(lines []chat.Line) []slack.MixedElement {
-	var texts []string
+	var items []slack.MixedElement
 	cur := ""
-	for _, line := range lines {
+	flush := func() {
+		if cur != "" {
+			items = append(items, markup(cur))
+			cur = ""
+		}
+	}
+	add := func(line chat.Line) {
 		s := fit(line, maxContextText)
 		switch {
+		case s == "":
 		case cur == "":
 			cur = s
 		case utf8.RuneCountInString(cur)+1+utf8.RuneCountInString(s) <= maxContextText:
 			cur += "\n" + s
 		default:
-			texts = append(texts, cur)
+			flush()
 			cur = s
 		}
 	}
-	if cur != "" {
-		texts = append(texts, cur)
+	for _, line := range lines {
+		start := 0
+		for i, s := range line {
+			if el, ok := image(s); ok {
+				add(line[start:i])
+				flush()
+				items = append(items, el)
+				start = i + 1
+			}
+		}
+		add(line[start:])
 	}
-	if len(texts) > maxContextItems {
-		texts = texts[:maxContextItems]
-	}
-	items := make([]slack.MixedElement, len(texts))
-	for i, t := range texts {
-		items[i] = slack.NewTextBlockObject(slack.MarkdownType, t, false, false)
+	flush()
+	if len(items) > maxContextItems {
+		items = items[:maxContextItems]
 	}
 	return items
 }

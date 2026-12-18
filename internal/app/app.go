@@ -94,9 +94,10 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Platform:  "Slack",
 	})
 	engine := notify.NewEngine(notify.Deps{
-		Records: db,
-		GitHub:  installations{gh},
-		Sender:  slack,
+		Records:   db,
+		GitHub:    installations{gh},
+		Sender:    slack,
+		Directory: slack,
 		Reactions: notify.Reactions{
 			Approved: cfg.Reactions.Approved,
 			Merged:   cfg.Reactions.Merged,

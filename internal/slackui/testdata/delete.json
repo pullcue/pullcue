@@ -39,6 +39,10 @@
       "fields": [
         {
           "type": "mrkdwn",
+          "text": "*Card*\nMedium"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":white_check_mark: *When approved*\nPost a new message"
         },
         {

@@ -73,6 +73,21 @@ var modeNames = map[records.Mode]string{
 	records.ModeEmoji:         "Add a reaction",
 }
 
+// cardNames are the card styles as the list names them, and cardOptions as
+// the form does, with what each shows.
+var (
+	cardNames = map[records.CardStyle]string{
+		records.CardLarge:  "Large",
+		records.CardMedium: "Medium",
+		records.CardSmall:  "Small",
+	}
+	cardOptions = map[records.CardStyle]string{
+		records.CardLarge:  "Large: the whole description",
+		records.CardMedium: "Medium: the first two lines of the description",
+		records.CardSmall:  "Small: only the title, until it is opened",
+	}
+)
+
 // metadata is what a list or a form carries in its private metadata, so
 // that nothing about it is kept in memory between requests.
 type metadata struct {
@@ -184,7 +199,7 @@ func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 
 // ruleBlocks shows a rule by the names it was saved with, in two sections of
 // labelled fields: what it matches, with the accessory if there is one, and
-// what follows. The organization, repositories and team link to their pages
+// how it posts and what follows. The organization, repositories and team link to their pages
 // on web, the GitHub site, unless it is empty. The rule's number is not
 // shown: it is only how the rule is stored.
 func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
@@ -218,6 +233,7 @@ func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElemen
 		acc = slack.NewAccessory(accessory)
 	}
 	follows := []*slack.TextBlockObject{
+		field(bold("Card"), cardName(r.Card)),
 		field(":white_check_mark: "+bold("When approved"), modeName(r.OnApproval)),
 		field(":tada: "+bold("When merged"), modeName(r.OnMerge)),
 		field(":x: "+bold("When closed"), modeName(r.OnClose)),
@@ -289,6 +305,14 @@ func modeName(m records.Mode) string {
 	return modeNames[records.ModeNone]
 }
 
+// cardName names a card style. An empty style is the default.
+func cardName(c records.CardStyle) string {
+	if n, ok := cardNames[c]; ok {
+		return n
+	}
+	return cardNames[records.DefaultCardStyle]
+}
+
 // RuleForm is what the rule form is drawn from.
 type RuleForm struct {
 	// Edit holds the channel, and for a change the rule's number, version
@@ -302,7 +326,7 @@ type RuleForm struct {
 }
 
 // FormView builds the rule form: a text input for the repositories, the team
-// and each label field, and a select for each follow-up. Each input's block
+// and each label field, and a select for the card and each follow-up. Each input's block
 // ID is the rules.Field it holds, so a refusal's fields name the inputs.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
@@ -325,6 +349,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, true),
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
 			"If any of these labels is on the pull request, the rule does not match it.", e.ExcludeLabels, true),
+		cardSelect(e.Card),
 		modeSelect(rules.FieldOnApproval, "When approved", e.OnApproval),
 		modeSelect(rules.FieldOnMerge, "When merged", e.OnMerge),
 		modeSelect(rules.FieldOnClose, "When closed", e.OnClose),
@@ -430,6 +455,20 @@ func modeSelect(f rules.Field, label string, chosen records.Mode) *slack.InputBl
 	return slack.NewInputBlock(string(f), plain(label), nil, el)
 }
 
+// cardSelect is a select of the card styles, with the given one chosen.
+func cardSelect(chosen records.CardStyle) *slack.InputBlock {
+	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(rules.FieldCard))
+	for _, c := range records.CardStyles {
+		opt := slack.NewOptionBlockObject(string(c), plain(cardOptions[c]), nil)
+		if c == chosen || (chosen == "" && c == records.DefaultCardStyle) {
+			el.InitialOption = opt
+		}
+		el.Options = append(el.Options, opt)
+	}
+	return slack.NewInputBlock(string(rules.FieldCard), plain("Card"),
+		plain("How much of a pull request's description each post shows."), el)
+}
+
 // ConnectView is pushed in place of the form for a user with no link.
 func ConnectView(command string) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
@@ -456,6 +495,7 @@ func ReadForm(values map[string]string) rules.Edit {
 		Team:          v(rules.FieldTeam),
 		RequireLabels: v(rules.FieldRequireLabels),
 		ExcludeLabels: v(rules.FieldExcludeLabels),
+		Card:          records.CardStyle(v(rules.FieldCard)),
 		OnApproval:    records.Mode(v(rules.FieldOnApproval)),
 		OnMerge:       records.Mode(v(rules.FieldOnMerge)),
 		OnClose:       records.Mode(v(rules.FieldOnClose)),

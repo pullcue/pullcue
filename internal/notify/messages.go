@@ -3,7 +3,6 @@ package notify
 import (
 	"net/url"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -49,20 +48,27 @@ func prCard(pr records.PullRequest, before, after string, icon chat.Icon, body .
 func ReviewsCompleteMessage(pr records.PullRequest, githubWeb string) chat.Message {
 	m := chat.Message{Card: prCard(pr, "", " is fully approved!", chat.IconApproved)}
 	if len(pr.Approvers) > 0 {
-		line := chat.Line{chat.Text("Approved by ")}
-		for i, login := range pr.Approvers {
-			if i > 0 {
-				line = append(line, chat.Text(", "))
-			}
-			if githubWeb == "" {
-				line = append(line, chat.Text("@"+login))
-			} else {
-				line = append(line, chat.Link(githubWeb+"/"+url.PathEscape(login), "@"+login))
-			}
-		}
+		line := append(chat.Line{chat.Text("Approved by ")}, approverNames(pr.Approvers, githubWeb)...)
 		m.Lines = append(m.Lines, line)
 	}
 	return m
+}
+
+// approverNames lists logins, separated by commas, each linked to its profile
+// on githubWeb, unless that is empty.
+func approverNames(logins []string, githubWeb string) chat.Line {
+	var line chat.Line
+	for i, login := range logins {
+		if i > 0 {
+			line = append(line, chat.Text(", "))
+		}
+		if githubWeb == "" {
+			line = append(line, chat.Text("@"+login))
+		} else {
+			line = append(line, chat.Link(githubWeb+"/"+url.PathEscape(login), "@"+login))
+		}
+	}
+	return line
 }
 
 // ChecksFailedMessage is the DM telling an author that checks failed on
@@ -119,28 +125,110 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 	return chat.Message{Card: prCard(pr, "A workflow failed after ", " merged", chat.IconWorkflowFailed, failed)}
 }
 
-// PostMessage is a pull request's original message in a rule's channel. It
-// names the team the rule matched on, if it names one, and the author by
-// GitHub login, with a mention of their chat user if they have linked, and
-// shows the labels. An author GitHub no longer names, a deleted account, is
-// left out.
-func PostMessage(pr records.PullRequest, team string, author *chat.User) chat.Message {
-	heading := "New PR"
-	if team != "" {
-		heading = "Review requested from " + team
+// postIcons are the icons of a post's card.
+var postIcons = map[records.PostState]chat.Icon{
+	records.PostOpen:     chat.IconReviewRequested,
+	records.PostApproved: chat.IconApproved,
+	records.PostMerged:   chat.IconMerged,
+	records.PostClosed:   chat.IconClosed,
+}
+
+// postState is the state a pull request's posts show.
+func postState(pr records.PullRequest) records.PostState {
+	switch {
+	case pr.State == records.PRMerged:
+		return records.PostMerged
+	case pr.State == records.PRClosed:
+		return records.PostClosed
+	case pr.Approved:
+		return records.PostApproved
 	}
-	m := chat.NewMessage(chat.Line{chat.Text(heading)}, prLine(pr))
-	if pr.AuthorLogin != "" {
-		by := chat.Line{chat.Text("By " + pr.AuthorLogin)}
-		if author != nil {
-			by = append(by, chat.Text(" ("), chat.MentionUser(*author), chat.Text(")"))
-		}
-		m.Lines = append(m.Lines, by)
+	return records.PostOpen
+}
+
+// PostDetails is what a channel post shows beside the pull request's record.
+type PostDetails struct {
+	// Card is the style of the rule that posts. Empty means the default.
+	Card records.CardStyle
+	// Team is the team the rule matched on, or empty if it names none.
+	Team string
+	// Description is the pull request's description, as plain text.
+	Description string
+	// AuthorURL and AuthorAvatar are the author's page and picture on GitHub.
+	// Either may be empty.
+	AuthorURL    string
+	AuthorAvatar string
+	// Author is the author's chat user and AuthorName their name there. Author
+	// is nil if they have not linked, and AuthorName empty if it is not known.
+	Author     *chat.User
+	AuthorName string
+}
+
+// PostMessage is a pull request's original message in a rule's channel: a
+// line with its number and title, which replies to the post are shown with,
+// and a card with its title, its repository, the team the rule matched on, as
+// much of its description as the rule's card style shows, and its author and
+// labels. The card's icon says whether the pull request is open, approved,
+// merged or closed. The author's chat user is named without a mention, so
+// that a post does not notify them. An author GitHub no longer names, a
+// deleted account, is left out.
+func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
+	number := chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number))
+	number.Strong = true
+	subtitle := pr.Repository
+	if d.Team != "" {
+		subtitle += "  ·  for " + d.Team
 	}
-	if len(pr.Labels) > 0 {
-		m.Lines = append(m.Lines, chat.Line{chat.Text("Labels: " + strings.Join(pr.Labels, ", "))})
+	card := &chat.Card{
+		Title:    chat.Line{chat.Strong(pr.Title)},
+		Subtitle: chat.Line{chat.Text(subtitle)},
+		Icon:     postIcons[postState(pr)],
+	}
+	switch d.Card {
+	case records.CardLarge:
+		card.Body = fullDescription(d.Description, pr.URL)
+	case records.CardSmall:
+		card.Body = fullDescription(d.Description, pr.URL)
+		card.Collapsed = true
+	default:
+		card.Body = descriptionStart(d.Description, pr.URL)
+	}
+	m := chat.Message{Summary: chat.Line{number, chat.Text("  " + pr.Title)}, Card: card}
+	if line := postFooter(pr, d); len(line) > 0 {
+		m.Lines = append(m.Lines, line)
 	}
 	return m
+}
+
+// postFooter is the last line of a post's card: the author, then the labels.
+// It is empty if there are neither.
+func postFooter(pr records.PullRequest, d PostDetails) chat.Line {
+	var line chat.Line
+	if pr.AuthorLogin != "" {
+		if d.AuthorAvatar != "" {
+			line = append(line, chat.Image(d.AuthorAvatar, pr.AuthorLogin))
+		}
+		if d.AuthorURL != "" {
+			line = append(line, chat.Link(d.AuthorURL, pr.AuthorLogin))
+		} else {
+			line = append(line, chat.Text(pr.AuthorLogin))
+		}
+		if d.Author != nil && d.AuthorName != "" {
+			line = append(line, chat.Text(" ("), chat.Profile(*d.Author, "@"+d.AuthorName), chat.Text(")"))
+		}
+	}
+	for i, l := range pr.Labels {
+		switch {
+		case i > 0:
+			line = append(line, chat.Text("  "))
+		case len(line) > 0:
+			line = append(line, chat.Text("   ·   🏷️ "))
+		default:
+			line = append(line, chat.Text("🏷️ "))
+		}
+		line = append(line, chat.Code(l))
+	}
+	return line
 }
 
 // FollowUp is an event a channel post is followed up on.
@@ -153,28 +241,33 @@ const (
 	FollowClosed   FollowUp = "closed"
 )
 
-// FollowUpMessage says what happened to a posted pull request. A reply in
-// the post's thread says only that. A new message in the channel, withPR,
-// names and links the pull request too, since it is not attached to the
-// post.
-func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool) chat.Message {
-	var what string
+// FollowUpMessage says in one small line what happened to a posted pull
+// request, after the icon for it. The approvers link to their GitHub profiles
+// on githubWeb, unless it is empty. A reply in the post's thread says only
+// that. A new message in the channel, withPR, names and links the pull request
+// too, since it is not attached to the post.
+func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool, githubWeb string) chat.Message {
+	var line chat.Line
 	switch event {
 	case FollowApproved:
-		what = "Approved"
+		line = chat.Line{chat.IconImage(chat.IconApproved), chat.Strong("Approved")}
 		if len(pr.Approvers) > 0 {
-			what += " by " + strings.Join(pr.Approvers, ", ")
+			line = append(line, chat.Text(" by "))
+			line = append(line, approverNames(pr.Approvers, githubWeb)...)
 		}
 	case FollowMerged:
-		what = "Merged"
+		line = chat.Line{chat.IconImage(chat.IconMerged), chat.Strong("Merged")}
+		if pr.BaseBranch != "" {
+			line = append(line, chat.Text(" into "), chat.Code(pr.BaseBranch))
+		}
 	case FollowClosed:
-		what = "Closed without merging"
+		line = chat.Line{chat.IconImage(chat.IconClosed), chat.Strong("Closed"), chat.Text(" without merging")}
 	}
-	m := chat.NewMessage(chat.Line{chat.Text(what)})
 	if withPR {
-		m.Lines = append(m.Lines, prLine(pr))
+		line = append(line, chat.Text("  ·  "))
+		line = append(line, prLine(pr)...)
 	}
-	return m
+	return chat.Message{Lines: []chat.Line{line}, Small: true}
 }
 
 // shortSHA gives a commit's first seven characters, as GitHub shows it.

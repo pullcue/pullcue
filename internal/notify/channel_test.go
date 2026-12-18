@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ var (
 	chan2 = chat.Channel{ID: "C2"}
 )
 
-const postText = "Review requested from acme/testers\n" + prLineText + "\nBy octocat (@U42)"
+const postText = "PR 5  Add rate limiting\nacme/api  ·  for acme/testers\noctocat (@U42)"
 
 // rule is a rule for the pull request's repository that posts in c and, if
 // team is set, names the testers team. Its follow-ups are none.
@@ -135,8 +136,60 @@ func TestPostNamesAnUnlinkedAuthorByLogin(t *testing.T) {
 	if len(posts) != 1 {
 		t.Fatalf("%d posts, want 1", len(posts))
 	}
-	want := "New PR\n" + prLineText + "\nBy hubot\nLabels: bug, frontend"
+	want := "PR 5  Add rate limiting\nacme/api\nhubot   ·   🏷️ bug  frontend"
 	if got := posts[0].Message.PlainText(); got != want {
+		t.Errorf("post =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAPostFollowsItsRulesCardAndNamesTheAuthor(t *testing.T) {
+	e := newEnv(t)
+	e.chat.Names = map[chat.User]string{author: "Octo"}
+	large, small := rule(chan1, true), rule(chan2, false)
+	large.Card, small.Card = records.CardLarge, records.CardSmall
+	e.addRule(t, large)
+	e.addRule(t, small)
+	pr := teamed(open())
+	pr.Description, pr.AuthorURL, pr.AuthorAvatar = "One.\nTwo.\nThree.", "https://github.com/octocat", "https://example.com/octocat.png"
+	e.deliver(t, pr)
+	posts := e.posts()
+	if len(posts) != 2 {
+		t.Fatalf("%d posts, want 2", len(posts))
+	}
+	for i, want := range []string{
+		"PR 5  Add rate limiting\nacme/api  ·  for acme/testers\nOne.\nTwo.\nThree.\noctocat (@Octo)",
+		// The second post keeps nothing of the first's rule.
+		"PR 5  Add rate limiting\nacme/api\nOne.\nTwo.\nThree.\noctocat (@Octo)",
+	} {
+		if got := posts[i].Message.PlainText(); got != want {
+			t.Errorf("post %d =\n%s\nwant\n%s", i, got, want)
+		}
+		if got := posts[i].Message.Card.Collapsed; got != (i == 1) {
+			t.Errorf("post %d collapsed = %v", i, got)
+		}
+		if got := posts[i].Message.Lines[0][0]; got != chat.Image(pr.AuthorAvatar, "octocat") {
+			t.Errorf("post %d starts its footer with %+v, want the avatar", i, got)
+		}
+	}
+}
+
+// namelessDirectory cannot give a name.
+type namelessDirectory struct{ chat.Directory }
+
+func (namelessDirectory) DisplayName(context.Context, chat.User) (string, error) {
+	return "", errors.New("users.info: ratelimited")
+}
+
+func TestAPostGoesWithoutANameThatCannotBeRead(t *testing.T) {
+	e := newEnv(t)
+	e.engine.dir = namelessDirectory{e.chat}
+	e.addRule(t, rule(chan1, true))
+	e.deliver(t, teamed(open()))
+	posts := e.posts()
+	if len(posts) != 1 {
+		t.Fatalf("%d posts, want 1", len(posts))
+	}
+	if got, want := posts[0].Message.PlainText(), strings.TrimSuffix(postText, " (@U42)"); got != want {
 		t.Errorf("post =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -151,7 +204,7 @@ func TestTwoRulesInOneChannelPostOnceWithTheLowestRule(t *testing.T) {
 	if len(posts) != 1 {
 		t.Fatalf("%d posts, want 1", len(posts))
 	}
-	if got := posts[0].Message.PlainText(); !strings.HasPrefix(got, "New PR\n") {
+	if got := posts[0].Message.PlainText(); strings.Contains(got, "acme/testers") {
 		t.Errorf("post = %q, want rule 1's, which names no team", got)
 	}
 	if p, _ := e.post(t, chan1); p.Rule != 1 {
@@ -208,7 +261,7 @@ func TestALabelRemovedKeepsThePostAndItsFollowUps(t *testing.T) {
 	if len(replies) != 1 || replies[0].Ref != e.posts()[0].Ref {
 		t.Fatalf("replies = %+v, want one to the post", replies)
 	}
-	if got := replies[0].Message.PlainText(); got != "Approved by alice, github-actions" {
+	if got := replies[0].Message.PlainText(); got != "Approved by @alice, @github-actions" {
 		t.Errorf("reply = %q", got)
 	}
 }
@@ -272,8 +325,8 @@ func TestFollowUpModes(t *testing.T) {
 		text  string
 		react []string
 	}{
-		{"approved", teamed(approvedPR()), "Approved by alice, github-actions", []string{"white_check_mark"}},
-		{"merged", mergedTeamed(), "Merged", []string{"tada", "merged"}},
+		{"approved", teamed(approvedPR()), "Approved by @alice, @github-actions", []string{"white_check_mark"}},
+		{"merged", mergedTeamed(), "Merged into main", []string{"tada", "merged"}},
 		{"closed", closedPR(teamed(open()), closedAt), "Closed without merging", []string{"x"}},
 	}
 	for _, ev := range events {
@@ -287,9 +340,11 @@ func TestFollowUpModes(t *testing.T) {
 				e.deliver(t, ev.to)
 				e.deliver(t, ev.to)
 
+				// The post itself is edited in every mode, as
+				// TestThePostShowsTheState checks.
 				var calls []chattest.Call
 				for _, c := range e.chat.Calls()[before:] {
-					if c.Op != chattest.OpDM {
+					if c.Op != chattest.OpDM && c.Op != chattest.OpEdit {
 						calls = append(calls, c)
 					}
 				}
@@ -302,7 +357,7 @@ func TestFollowUpModes(t *testing.T) {
 					if len(calls) != 1 || calls[0].Op != chattest.OpPost || calls[0].Channel != chan1 {
 						t.Fatalf("calls = %+v, want one new post in C1", calls)
 					}
-					if got, want := calls[0].Message.PlainText(), ev.text+"\n"+prLineText; got != want {
+					if got, want := calls[0].Message.PlainText(), ev.text+"  ·  "+prLineText; got != want {
 						t.Errorf("message = %q, want %q", got, want)
 					}
 				case records.ModeThread, records.ModeThreadChannel:

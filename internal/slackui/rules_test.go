@@ -228,6 +228,7 @@ func sampleRules() []records.Rule {
 			Number:       1,
 			Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 101, Name: "acme/web"}},
 			Team:         &records.RuleTeam{ID: 9, Name: "acme/payments"},
+			Card:         records.CardSmall,
 			OnApproval:   records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 			Channel: devChannel,
 			Version: "11",
@@ -333,7 +334,7 @@ func TestFormViewFromRule(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "",
+		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small",
 		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 	}
 	if !maps.Equal(got, want) {
@@ -341,7 +342,7 @@ func TestFormViewFromRule(t *testing.T) {
 	}
 	// What the form shows, submitted unchanged, is the rule again.
 	e := ReadForm(got)
-	if w := rules.EditOf(sampleRules()[0]); e.Org != w.Org || e.Repositories != w.Repositories || e.Team != w.Team ||
+	if w := rules.EditOf(sampleRules()[0]); e.Org != w.Org || e.Repositories != w.Repositories || e.Team != w.Team || e.Card != w.Card ||
 		e.OnApproval != w.OnApproval || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
 		t.Errorf("read back as %+v", e)
 	}
@@ -584,10 +585,10 @@ func TestReadForm(t *testing.T) {
 		{"full", map[string]string{
 			"repositories": "acme/api, acme/web", "team": "acme/payments",
 			"require_labels": "frontend", "exclude_labels": "wip, draft",
-			"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
+			"card_style": "large", "notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 		}, rules.Edit{
 			Repositories: "acme/api, acme/web", Team: "acme/payments", RequireLabels: "frontend", ExcludeLabels: "wip, draft",
-			OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+			Card: records.CardLarge, OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 		}},
 		{"minimal", map[string]string{
 			"repositories": "acme/api", "team": "", "require_labels": "", "exclude_labels": "",
@@ -1142,7 +1143,7 @@ func formSubmission(user chat.User, m metadata, values map[string]string) slacka
 
 func goodValues() map[string]string {
 	return map[string]string{
-		"org": "acme", "repositories": "api", "team": "payments", "require_labels": "frontend", "exclude_labels": "",
+		"org": "acme", "repositories": "api", "team": "payments", "require_labels": "frontend", "exclude_labels": "", "card_style": "small",
 		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "none",
 	}
 }
@@ -1160,7 +1161,7 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("updated %q to list %v", c.ViewID, got)
 	}
 	saved, found, _ := f.db.Rule(ctx, 1)
-	if !found || saved.Channel != devChannel || saved.Team == nil || saved.OnMerge != records.ModeThreadChannel ||
+	if !found || saved.Channel != devChannel || saved.Team == nil || saved.Card != records.CardSmall || saved.OnMerge != records.ModeThreadChannel ||
 		!slices.Equal(saved.RequireLabels, []string{"frontend"}) {
 		t.Errorf("saved %+v", saved)
 	}

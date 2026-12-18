@@ -33,6 +33,27 @@ const (
 // Modes are the follow-up modes, in the order a form lists them.
 var Modes = []Mode{ModeNone, ModeMessage, ModeThread, ModeThreadChannel, ModeEmoji}
 
+// CardStyle is how much of a pull request the card in a channel post shows.
+type CardStyle string
+
+// The card styles.
+const (
+	// CardLarge shows the whole description.
+	CardLarge CardStyle = "large"
+	// CardMedium shows the start of the description.
+	CardMedium CardStyle = "medium"
+	// CardSmall is closed to its title, and shows the whole description when
+	// it is opened.
+	CardSmall CardStyle = "small"
+)
+
+// CardStyles are the card styles, in the order a form lists them.
+var CardStyles = []CardStyle{CardLarge, CardMedium, CardSmall}
+
+// DefaultCardStyle is the style of a rule that names none, as one saved
+// before there were styles does.
+const DefaultCardStyle = CardMedium
+
 // RuleRepository is a repository a rule names: its ID, which is what matches,
 // and its name as it was when the rule was saved, which is what is shown.
 type RuleRepository struct {
@@ -63,9 +84,11 @@ type Rule struct {
 	Team          *RuleTeam
 	RequireLabels []string
 	ExcludeLabels []string
-	OnApproval    Mode
-	OnMerge       Mode
-	OnClose       Mode
+	// Card is the style of the rule's posts.
+	Card       CardStyle
+	OnApproval Mode
+	OnMerge    Mode
+	OnClose    Mode
 	// Channel is where the rule posts.
 	Channel chat.Channel
 	// SavedBy and SavedAt say who saved the rule last, and when.
@@ -81,6 +104,7 @@ type ruleDoc struct {
 	Team          *RuleTeam        `json:"team,omitempty"`
 	RequireLabels []string         `json:"require_labels"`
 	ExcludeLabels []string         `json:"exclude_labels"`
+	Card          CardStyle        `json:"card_style,omitempty"`
 	OnApproval    Mode             `json:"notify_on_approval"`
 	OnMerge       Mode             `json:"notify_on_merge"`
 	OnClose       Mode             `json:"notify_on_close"`
@@ -98,6 +122,14 @@ func modeOrNone(m Mode) Mode {
 	return m
 }
 
+// cardOrDefault reads an absent card style as DefaultCardStyle.
+func cardOrDefault(c CardStyle) CardStyle {
+	if c == "" {
+		return DefaultCardStyle
+	}
+	return c
+}
+
 func (r Rule) doc() ruleDoc {
 	return ruleDoc{
 		Number:        r.Number,
@@ -105,6 +137,7 @@ func (r Rule) doc() ruleDoc {
 		Team:          r.Team,
 		RequireLabels: nonNil(r.RequireLabels),
 		ExcludeLabels: nonNil(r.ExcludeLabels),
+		Card:          cardOrDefault(r.Card),
 		OnApproval:    modeOrNone(r.OnApproval),
 		OnMerge:       modeOrNone(r.OnMerge),
 		OnClose:       modeOrNone(r.OnClose),
@@ -122,6 +155,7 @@ func (d ruleDoc) rule(v Version) Rule {
 		Team:          d.Team,
 		RequireLabels: nonNil(d.RequireLabels),
 		ExcludeLabels: nonNil(d.ExcludeLabels),
+		Card:          cardOrDefault(d.Card),
 		OnApproval:    modeOrNone(d.OnApproval),
 		OnMerge:       modeOrNone(d.OnMerge),
 		OnClose:       modeOrNone(d.OnClose),
@@ -324,6 +358,24 @@ func (db *DB) DeleteRule(ctx context.Context, n int) error {
 	return db.s.Delete(ctx, ruleKey(n))
 }
 
+// PostState is the state of a pull request that a channel post shows.
+type PostState string
+
+// The states a post shows.
+const (
+	// PostOpen is a pull request that waits for review.
+	PostOpen PostState = "open"
+	// PostApproved is an open pull request with every review it needs.
+	PostApproved PostState = "approved"
+	// PostMerged is a merged pull request.
+	PostMerged PostState = "merged"
+	// PostClosed is a pull request closed without merging.
+	PostClosed PostState = "closed"
+	// PostUnknown is a post whose last edit may or may not be what it shows.
+	// It is no pull request's state, so the post is edited again.
+	PostUnknown PostState = "unknown"
+)
+
 // Post is the record of a pull request's original message in a channel: the
 // rule that posted it and, once it has gone, the message.
 //
@@ -339,6 +391,9 @@ type Post struct {
 	ClaimedAt time.Time
 	// Ref is the message posted. It is empty until the message has gone.
 	Ref chat.MessageRef
+	// Shown is the state the message shows. A post that names none, as one
+	// made before posts showed a state does, shows PostOpen.
+	Shown PostState
 
 	version store.Version
 	expires time.Time
@@ -349,6 +404,7 @@ type postDoc struct {
 	Rule      int             `json:"rule"`
 	ClaimedAt time.Time       `json:"claimed_at"`
 	Ref       chat.MessageRef `json:"message_ref,omitempty"`
+	Shown     PostState       `json:"shown,omitempty"`
 }
 
 // postsOf is the prefix of a pull request's channel posts.
@@ -431,24 +487,30 @@ func readPost(pr PRRef, rec store.Record) (Post, error) {
 	if err != nil {
 		return Post{}, fmt.Errorf("the channel post %q names no channel: %w", rec.Key, err)
 	}
+	shown := d.Shown
+	if shown == "" {
+		shown = PostOpen
+	}
 	return Post{
 		PR:        pr,
 		Channel:   chat.Channel{ID: id},
 		Rule:      d.Rule,
 		ClaimedAt: d.ClaimedAt,
 		Ref:       d.Ref,
+		Shown:     shown,
 		version:   rec.Version,
 		expires:   rec.Expires,
 	}, nil
 }
 
-// PutPost writes a claimed post's record back, with the message posted. It
-// returns ErrConflict if the record changed or went since it was read.
+// PutPost writes a claimed post's record back, with the message posted and
+// the state it shows. It returns ErrConflict if the record changed or went
+// since it was read.
 func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
 	if p.version == "" {
 		return Post{}, errors.New("a channel post must be claimed or read before it is written")
 	}
-	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref})
+	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown})
 	if err != nil {
 		return Post{}, err
 	}

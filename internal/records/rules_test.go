@@ -26,6 +26,7 @@ func sampleRule() Rule {
 		Team:          &RuleTeam{ID: 9, Name: "acme/payments"},
 		RequireLabels: []string{"frontend"},
 		ExcludeLabels: []string{},
+		Card:          CardLarge,
 		OnApproval:    ModeThread,
 		OnMerge:       ModeThreadChannel,
 		OnClose:       ModeEmoji,
@@ -69,11 +70,14 @@ func TestRuleRoundTrip(t *testing.T) {
 	noTeam := sampleRule()
 	noTeam.Team = nil
 	noTeam.RequireLabels = nil
-	noTeam.OnApproval, noTeam.OnMerge, noTeam.OnClose = "", "", ""
+	noTeam.Card, noTeam.OnApproval, noTeam.OnMerge, noTeam.OnClose = "", "", "", ""
 	added = mustAddRule(t, db, noTeam)
 	got, _, _ = db.Rule(testCtx, added.Number)
 	if got.Team != nil || got.RequireLabels == nil || len(got.RequireLabels) != 0 {
 		t.Errorf("team %v, labels %#v", got.Team, got.RequireLabels)
+	}
+	if got.Card != CardMedium {
+		t.Errorf("card %q, want the default", got.Card)
 	}
 	if got.OnApproval != ModeNone || got.OnMerge != ModeNone || got.OnClose != ModeNone {
 		t.Errorf("modes %q %q %q, want none", got.OnApproval, got.OnMerge, got.OnClose)
@@ -92,10 +96,31 @@ func TestRuleKeyAndDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"repositories":[{"id":100,"name":"acme/api"}`, `"team":{"id":9,"name":"acme/payments"}`,
-		`"notify_on_merge":"thread_channel"`, `"chat_channel_id":"C1"`, `"saved_by_chat_user_id":"U1"`} {
+		`"card_style":"large"`, `"notify_on_merge":"thread_channel"`, `"chat_channel_id":"C1"`, `"saved_by_chat_user_id":"U1"`} {
 		if !strings.Contains(string(r.Value), want) {
 			t.Errorf("document %s lacks %s", r.Value, want)
 		}
+	}
+}
+
+// A rule saved before there were card styles has none in its document.
+func TestRuleSavedWithoutACardStyle(t *testing.T) {
+	db, m := newDB(t)
+	mustAddRule(t, db, sampleRule())
+	rec, err := m.Get(testCtx, "rules/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(rec.Value), `"card_style":"large",`, "", 1)
+	if old == string(rec.Value) {
+		t.Fatalf("document %s has no card style to remove", rec.Value)
+	}
+	rec.Value = []byte(old)
+	if _, err := m.Put(testCtx, rec); err != nil {
+		t.Fatal(err)
+	}
+	if r, found, err := db.Rule(testCtx, 1); err != nil || !found || r.Card != CardMedium {
+		t.Errorf("card %q, found %v, err %v; want the default", r.Card, found, err)
 	}
 }
 
@@ -363,7 +388,7 @@ func TestPosts(t *testing.T) {
 		t.Errorf("key: %v", err)
 	}
 
-	p.Ref = "C1/1.0001"
+	p.Ref, p.Shown = "C1/1.0001", PostApproved
 	if p, err = db.PutPost(testCtx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +403,7 @@ func TestPosts(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("found %v, err %v", found, err)
 	}
-	if got.Rule != 3 || got.Ref != "C1/1.0001" || !got.ClaimedAt.Equal(at) || got.Channel != devChannel || got.PR != pr5 {
+	if got.Rule != 3 || got.Ref != "C1/1.0001" || !got.ClaimedAt.Equal(at) || got.Channel != devChannel || got.PR != pr5 || got.Shown != PostApproved {
 		t.Errorf("read %+v", got)
 	}
 
@@ -405,6 +430,19 @@ func TestPosts(t *testing.T) {
 	}
 	if _, err := db.PutPost(testCtx, Post{PR: pr5, Channel: devChannel}); err == nil {
 		t.Error("an unclaimed post was written")
+	}
+}
+
+// A post recorded before posts showed a state has an open card.
+func TestAPostThatNamesNoStateShowsOpen(t *testing.T) {
+	db, m := newDB(t)
+	old := `{"rule":3,"claimed_at":"2026-12-17T10:00:00Z","message_ref":"C1/1.0001"}`
+	if _, err := m.Put(testCtx, store.Record{Key: "posts/7/100/5/C1", Value: []byte(old)}); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := db.Post(testCtx, pr5, devChannel)
+	if err != nil || !found || got.Shown != PostOpen || got.Ref != "C1/1.0001" {
+		t.Errorf("read %+v, found %v, err %v", got, found, err)
 	}
 }
 

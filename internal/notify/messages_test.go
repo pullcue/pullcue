@@ -187,36 +187,145 @@ func checkList(t *testing.T, m chat.Message) []chat.Line {
 // lineText gives one line's plain text.
 func lineText(l chat.Line) string { return chat.NewMessage(l).PlainText() }
 
-func TestChannelMessages(t *testing.T) {
+func TestPostMessage(t *testing.T) {
 	pr := examplePR
 	pr.AuthorLogin = "carol"
-	pr.Labels = []string{"backend", "frontend"}
+	pr.Labels = []string{"backend", "needs docs"}
 	carol := chat.User{Tenant: "T1", ID: "U7"}
+	full := PostDetails{
+		Team: "acme/payments", Description: "Limits each client.\n\nWhy\nOne client took it down.",
+		AuthorURL: "https://github.com/carol", AuthorAvatar: "https://example.com/carol.png", Author: &carol, AuthorName: "Carol C",
+	}
+	with := func(f func(*PostDetails)) PostDetails { d := full; f(&d); return d }
+	const (
+		top    = "PR 1423  Add rate limiting to /search\nacme/api  ·  for acme/payments\n"
+		footer = "\ncarol (@Carol C)   ·   🏷️ backend  needs docs"
+		whole  = "Limits each client.\n\nWhy\nOne client took it down."
+		start  = "Limits each client.\nWhy…  Read more"
+	)
+	bare := examplePR
+	for _, tc := range []struct {
+		name      string
+		pr        records.PullRequest
+		d         PostDetails
+		want      string
+		collapsed bool
+	}{
+		{"large", pr, with(func(d *PostDetails) { d.Card = records.CardLarge }), top + whole + footer, false},
+		{"medium", pr, with(func(d *PostDetails) { d.Card = records.CardMedium }), top + start + footer, false},
+		{"small", pr, with(func(d *PostDetails) { d.Card = records.CardSmall }), top + whole + footer, true},
+		{"no style", pr, full, top + start + footer, false},
+		{"an author who has not linked", pr, with(func(d *PostDetails) { d.Author, d.AuthorName = nil, "" }),
+			top + start + "\ncarol   ·   🏷️ backend  needs docs", false},
+		{"an author whose name is not known", pr, with(func(d *PostDetails) { d.AuthorName = "" }),
+			top + start + "\ncarol   ·   🏷️ backend  needs docs", false},
+		{"nothing but the pull request", bare, PostDetails{}, "PR 1423  Add rate limiting to /search\nacme/api", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := PostMessage(tc.pr, tc.d)
+			if got := m.PlainText(); got != tc.want {
+				t.Errorf("post =\n%s\nwant\n%s", got, tc.want)
+			}
+			if got := lineText(m.Card.Title); got != pr.Title {
+				t.Errorf("title = %q", got)
+			}
+			if m.Card.Collapsed != tc.collapsed || m.Card.Icon != chat.IconReviewRequested {
+				t.Errorf("collapsed %v, icon %q", m.Card.Collapsed, m.Card.Icon)
+			}
+			for _, l := range m.AllLines() {
+				for _, s := range l {
+					if s.Kind == chat.SpanUser {
+						t.Errorf("the post mentions %v, which notifies them", s.User)
+					}
+				}
+			}
+		})
+	}
+	m := PostMessage(pr, full)
+	if got := m.Summary[0]; got.Kind != chat.SpanLink || got.URL != pr.URL {
+		t.Errorf("PR = %+v, want a link to it", got)
+	}
+	f := m.Lines[0]
+	if f[0] != chat.Image(full.AuthorAvatar, "carol") || f[1] != chat.Link(full.AuthorURL, "carol") || f[3] != chat.Profile(carol, "@Carol C") {
+		t.Errorf("footer = %+v, want the author's picture, page and profile", f)
+	}
+	// Labels alone.
+	bare.Labels = []string{"bug"}
+	if got := lineText(PostMessage(bare, PostDetails{}).Lines[0]); got != "🏷️ bug" {
+		t.Errorf("footer = %q", got)
+	}
+}
+
+func TestDescriptions(t *testing.T) {
+	const url = "https://github.com/acme/api/pull/1"
+	long := strings.Repeat("word ", 1000)
+	for _, tc := range []struct {
+		name        string
+		text        string
+		full, start string
+	}{
+		{"none", "", "", ""},
+		{"blank", " \n\n\t\n", "", ""},
+		{"one line", "One.", "One.", "One."},
+		{"two lines", "One.\r\n\r\nTwo.\n", "One.\n\nTwo.", "One.\nTwo."},
+		{"three lines", "One.\nTwo.\nThree.", "One.\nTwo.\nThree.", "One.\nTwo.…  Read more"},
+		{"runs of empty lines", "\n\nOne.\n\n\n\nTwo.\n\n", "One.\n\nTwo.", "One.\nTwo."},
+		{"indented code", "Run:\n  go test", "Run:\n  go test", "Run:\ngo test"},
+		{"a long line", long, strings.TrimSpace(strings.Repeat("word ", 400)) + "…  Read more",
+			strings.TrimSpace(strings.Repeat("word ", 48)) + "…  Read more"},
+		{"a long word", strings.Repeat("é", 3000), strings.Repeat("é", 2000) + "…  Read more", strings.Repeat("é", 240) + "…  Read more"},
+		{"a first line that fills it", strings.Repeat("x", 240) + "\nmore", strings.Repeat("x", 240) + "\nmore", strings.Repeat("x", 240) + "…  Read more"},
+		{"characters that are escaped", strings.Repeat("a && b ", 400), strings.TrimSpace(strings.Repeat("a && b ", 133)) + " a…  Read more",
+			strings.TrimSpace(strings.Repeat("a && b ", 16)) + "…  Read more"},
+		{"many short lines", strings.Repeat("ab\n", 1500), strings.Repeat("ab\n", 666) + "ab…  Read more", "ab\nab…  Read more"},
+		{"a deeply indented line", strings.Repeat(" ", 300) + "x", strings.Repeat(" ", 300) + "x", "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := chat.NewMessage(fullDescription(tc.text, url)...).PlainText(); got != tc.full {
+				t.Errorf("full =\n%q\nwant\n%q", got, tc.full)
+			}
+			start := descriptionStart(tc.text, url)
+			if got := chat.NewMessage(start...).PlainText(); got != tc.start {
+				t.Errorf("start =\n%q\nwant\n%q", got, tc.start)
+			}
+			if strings.HasSuffix(tc.start, "Read more") {
+				if last := start[len(start)-1]; last[len(last)-1] != chat.Link(url, "Read more") {
+					t.Errorf("the last line %+v does not link to the pull request", last)
+				}
+			}
+		})
+	}
+}
+
+func TestFollowUpMessages(t *testing.T) {
+	pr := examplePR
+	pr.BaseBranch = "main"
+	const web = "https://github.com"
 	for _, tc := range []struct {
 		name string
 		msg  chat.Message
 		want string
+		icon chat.Icon
 	}{
-		{"post with a team and a linked author", PostMessage(pr, "acme/payments", &carol),
-			"Review requested from acme/payments\nacme/api #1423  Add rate limiting to /search\nBy carol (@U7)\nLabels: backend, frontend"},
-		{"post with no team, no labels and no author", PostMessage(examplePR, "", nil),
-			"New PR\nacme/api #1423  Add rate limiting to /search"},
-		{"approved in the thread", FollowUpMessage(pr, FollowApproved, false), "Approved by alice, bob"},
-		{"approved with no approvers named", FollowUpMessage(records.PullRequest{}, FollowApproved, false), "Approved"},
-		{"merged as a new message", FollowUpMessage(pr, FollowMerged, true), "Merged\nacme/api #1423  Add rate limiting to /search"},
-		{"closed in the thread", FollowUpMessage(pr, FollowClosed, false), "Closed without merging"},
+		{"approved in the thread", FollowUpMessage(pr, FollowApproved, false, web), "Approved by @alice, @bob", chat.IconApproved},
+		{"approved with no approvers named", FollowUpMessage(records.PullRequest{}, FollowApproved, false, web), "Approved", chat.IconApproved},
+		{"merged in the thread", FollowUpMessage(pr, FollowMerged, false, web), "Merged into main", chat.IconMerged},
+		{"merged as a new message", FollowUpMessage(pr, FollowMerged, true, web), "Merged into main  ·  acme/api #1423  Add rate limiting to /search", chat.IconMerged},
+		{"closed in the thread", FollowUpMessage(pr, FollowClosed, false, web), "Closed without merging", chat.IconClosed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.msg.PlainText(); got != tc.want {
 				t.Errorf("message =\n%s\nwant\n%s", got, tc.want)
 			}
+			if !tc.msg.Small {
+				t.Error("the message is not small")
+			}
+			if got := tc.msg.Lines[0][0]; got.Kind != chat.SpanIcon || got.Icon != tc.icon {
+				t.Errorf("starts with %+v, want the icon %q", got, tc.icon)
+			}
 		})
 	}
-	m := PostMessage(pr, "", &carol)
-	if got := m.Lines[1][0]; got.Kind != chat.SpanLink || got.URL != pr.URL {
-		t.Errorf("PR = %+v, want a link to it", got)
-	}
-	if got := m.Lines[2][2]; got.Kind != chat.SpanUser || got.User != carol {
-		t.Errorf("author = %+v, want a mention of their chat user", got)
+	if got := FollowUpMessage(pr, FollowApproved, false, web).Lines[0][3]; got != chat.Link("https://github.com/alice", "@alice") {
+		t.Errorf("approver = %+v, want a link to their profile", got)
 	}
 }

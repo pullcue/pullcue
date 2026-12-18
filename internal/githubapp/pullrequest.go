@@ -45,13 +45,19 @@ type PullRequest struct {
 	Repository string
 	Number     int
 	Title      string
-	URL        string
-	State      PRState
-	Draft      bool
+	// Description is the pull request's description as plain text, with no
+	// markup.
+	Description string
+	URL         string
+	State       PRState
+	Draft       bool
 	// Author is empty if the author's account has been deleted.
-	Author     Account
-	BaseBranch string
-	HeadSHA    string
+	Author Account
+	// AuthorURL and AuthorAvatar are the author's page and picture.
+	AuthorURL    string
+	AuthorAvatar string
+	BaseBranch   string
+	HeadSHA      string
 	// MergeSHA and MergedAt are set once the pull request has merged, and
 	// ClosedAt once it has closed or merged.
 	MergeSHA string
@@ -249,6 +255,7 @@ func (c *Client) query(ctx context.Context, operation string, vars map[string]an
 type gqlPullData struct {
 	Number   int        `json:"number"`
 	Title    string     `json:"title"`
+	BodyText string     `json:"bodyText"`
 	URL      string     `json:"url"`
 	State    PRState    `json:"state"`
 	IsDraft  bool       `json:"isDraft"`
@@ -256,6 +263,8 @@ type gqlPullData struct {
 	ClosedAt *time.Time `json:"closedAt"`
 	Author   *struct {
 		Login      string `json:"login"`
+		URL        string `json:"url"`
+		AvatarURL  string `json:"avatarUrl"`
 		Typename   string `json:"__typename"`
 		DatabaseID int64  `json:"databaseId"`
 	} `json:"author"`
@@ -295,6 +304,7 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	pr := PullRequest{
 		Number:         p.Number,
 		Title:          p.Title,
+		Description:    p.BodyText,
 		URL:            p.URL,
 		State:          p.State,
 		Draft:          p.IsDraft,
@@ -313,6 +323,7 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	}
 	if a := p.Author; a != nil {
 		pr.Author = Account{ID: a.DatabaseID, Login: a.Login, Type: a.Typename}
+		pr.AuthorURL, pr.AuthorAvatar = a.URL, a.AvatarURL
 	}
 	if p.ReviewDecision != nil {
 		pr.ReviewDecision = *p.ReviewDecision

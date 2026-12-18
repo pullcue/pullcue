@@ -26,11 +26,12 @@ type Reactions struct {
 var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequested, LabelsChanged}
 
 // channels posts a pull request in the channels of the rules it now
-// matches, and follows up its posts on approval, merge and close. author is
-// the author's chat user, or nil if they have not linked. It goes on past a
-// failure, so that one channel does not hold up another, and returns every
-// error that trying again could fix.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, author *chat.User) error {
+// matches, shows its state on the posts it has, and follows them up on
+// approval, merge and close. d is what a post shows beside the record; its
+// card style, team and author's name are each post's own, and are filled in
+// here. It goes on past a failure, so that one channel does not hold up
+// another, and returns every error that trying again could fix.
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && slices.ContainsFunc(evaluateOn, changes.Has)
 	var events []FollowUp
 	for _, ev := range []struct {
@@ -41,22 +42,17 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 			events = append(events, ev.event)
 		}
 	}
-	if !evaluate && len(events) == 0 {
-		return nil
-	}
-	all, err := e.db.Rules(ctx)
-	if err != nil {
-		return err
-	}
 	var errs []error
 	if evaluate {
+		all, err := e.db.Rules(ctx)
+		if err != nil {
+			return err
+		}
 		for _, r := range firstPerChannel(all, pr) {
-			errs = append(errs, e.post(ctx, pr, r, author))
+			errs = append(errs, e.post(ctx, pr, r, d))
 		}
 	}
-	if len(events) > 0 {
-		errs = append(errs, e.followUps(ctx, pr, events, all))
-	}
+	errs = append(errs, e.followUps(ctx, pr, events, d))
 	return errors.Join(errs...)
 }
 
@@ -80,7 +76,7 @@ func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
 // that fails is given up, so that a later change can post it. If trying
 // again could help, the error is returned; otherwise, as when the bot has
 // left the channel, it is logged and the change counts as handled.
-func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, author *chat.User) error {
+func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, d PostDetails) error {
 	p, claimed, err := e.db.ClaimPost(ctx, pr.Ref, r.Channel, r.Number, e.now(), time.Time{})
 	if err != nil {
 		return err
@@ -96,11 +92,7 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		e.logPost(pr.Ref, r.Channel, "skipped: already posted")
 		return nil
 	}
-	team := ""
-	if r.Team != nil {
-		team = r.Team.Name
-	}
-	ref, err := e.sender.Post(ctx, r.Channel, PostMessage(pr, team, author))
+	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, d))
 	if err != nil {
 		outcome := "failed"
 		if chat.IsPermanent(err) {
@@ -116,9 +108,85 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		return err
 	}
 	e.log.Info("notification", "key", "post", "pr", refAttr(pr.Ref), "to", r.Channel.ID, "rule", r.Number, "outcome", "sent")
-	p.Ref = ref
+	p.Ref, p.Shown = ref, postState(pr)
 	_, err = e.db.PutPost(ctx, p)
+	if errors.Is(err, records.ErrConflict) {
+		// The pull request closed meanwhile, which set the record's expiry.
+		// Without the message in it, the post could never be edited or
+		// followed up.
+		return e.updatePost(ctx, p, func(now *records.Post) { now.Ref, now.Shown = p.Ref, p.Shown })
+	}
 	return err
+}
+
+// updateTimeout is how long updatePost has.
+const updateTimeout = 10 * time.Second
+
+// updatePost changes a post's record as it is now, whatever was written since
+// p was read. It does nothing if the record has gone. It has its own time, as
+// the webhook's may have run out waiting for the chat platform.
+func (e *Engine) updatePost(ctx context.Context, p records.Post, change func(*records.Post)) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
+	var err error
+	for range savePasses {
+		now, found, rerr := e.db.Post(ctx, p.PR, p.Channel)
+		if rerr != nil || !found {
+			return rerr
+		}
+		change(&now)
+		if _, err = e.db.PutPost(ctx, now); !errors.Is(err, records.ErrConflict) {
+			return err
+		}
+	}
+	return err
+}
+
+// postMessage builds a rule's post, filling in the details that are the
+// post's own.
+func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, d PostDetails) chat.Message {
+	d.Card = r.Card
+	if r.Team != nil {
+		d.Team = r.Team.Name
+	}
+	if d.Author != nil {
+		// A post without the name is better than none.
+		name, err := e.dir.DisplayName(ctx, *d.Author)
+		if err != nil {
+			e.log.Warn("could not read the author's name in the chat app, so the post leaves it out", "pr", refAttr(pr.Ref), "chat_user", d.Author.ID, "err", err)
+		}
+		d.AuthorName = name
+	}
+	return PostMessage(pr, d)
+}
+
+// redraw edits a post to show the pull request as it is now, if the state it
+// shows is another. If the edit may or may not have been made, or another
+// webhook wrote the record while it was, what the post shows is not known. The
+// record then says so, and the next webhook or pass edits the post again. An
+// edit that cannot be made, such as of a deleted message, is logged and not
+// tried again for the same state.
+func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, d PostDetails) error {
+	state := postState(pr)
+	if p.Shown == state {
+		return nil
+	}
+	unknown := func(now *records.Post) { now.Shown = records.PostUnknown }
+	err := e.sender.Edit(ctx, p.Ref, e.postMessage(ctx, pr, r, d))
+	switch {
+	case err == nil:
+		e.logPost(pr.Ref, p.Channel, "edited to show "+string(state))
+	case chat.IsPermanent(err):
+		e.log.Warn("notification", "key", "post", "pr", refAttr(pr.Ref), "to", p.Channel.ID, "outcome", "edit dropped", "err", err)
+	default:
+		e.log.Warn("notification", "key", "post", "pr", refAttr(pr.Ref), "to", p.Channel.ID, "outcome", "edit failed", "err", err)
+		return errors.Join(err, e.updatePost(ctx, p, unknown))
+	}
+	p.Shown = state
+	if _, err := e.db.PutPost(ctx, p); err != nil {
+		return errors.Join(err, e.updatePost(ctx, p, unknown))
+	}
+	return nil
 }
 
 // settledPost reads a post that is claimed already, waiting for it as
@@ -142,12 +210,27 @@ func (e *Engine) settledPost(ctx context.Context, pr records.PRRef, c chat.Chann
 	return p, found, nil
 }
 
-// followUps follows up each of a pull request's channel posts on the
-// events, as the rule that posted it says. A post whose rule has been
-// deleted gets nothing. A rule's number is never given to another rule, and
-// a rule keeps its channel, so the rule found is the one that posted.
-func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, all []records.Rule) error {
+// followUps makes each of a pull request's channel posts show its state, and
+// follows it up on the events, as the rule that posted it says. What the posts
+// show is checked whether or not anything changed, since a webhook that failed
+// may have edited a post and not saved the pull request. A post whose rule
+// has been deleted gets nothing. A rule's number is never given to another
+// rule, and a rule keeps its channel, so the rule found is the one that
+// posted.
+func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, d PostDetails) error {
 	posts, err := e.db.Posts(ctx, pr.Ref)
+	if err != nil {
+		return err
+	}
+	if len(events) == 0 {
+		// A post still being posted is left to its own webhook, which checks
+		// it if the pull request changes meanwhile.
+		posts = slices.DeleteFunc(posts, func(p records.Post) bool { return p.Ref == "" || p.Shown == postState(pr) })
+	}
+	if len(posts) == 0 {
+		return nil
+	}
+	all, err := e.db.Rules(ctx)
 	if err != nil {
 		return err
 	}
@@ -172,9 +255,10 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 		}
 		i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
 		if i < 0 {
-			e.logPost(pr.Ref, p.Channel, "skipped follow-up: rule deleted")
+			e.logPost(pr.Ref, p.Channel, "skipped: rule deleted")
 			continue
 		}
+		errs = append(errs, e.redraw(ctx, pr, p, all[i], d))
 		for _, ev := range events {
 			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev))
 		}
@@ -200,9 +284,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	n := Notification{Key: key, Channel: p.Channel}
 	switch mode {
 	case records.ModeMessage:
-		n.Message = FollowUpMessage(pr, ev, true)
+		n.Message = FollowUpMessage(pr, ev, true, e.githubWeb)
 	case records.ModeThread, records.ModeThreadChannel:
-		n.Message = FollowUpMessage(pr, ev, false)
+		n.Message = FollowUpMessage(pr, ev, false, e.githubWeb)
 		n.ReplyTo, n.AlsoInChannel = p.Ref, mode == records.ModeThreadChannel
 	case records.ModeEmoji:
 		return e.react(ctx, key, p, reactions)

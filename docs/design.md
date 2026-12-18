@@ -251,7 +251,7 @@ Two consequences of this set:
 PullCue can see every pull request in the repositories it is installed on, whoever ends up reading the Slack message.
 
 - **DMs are safe.** They go to a PR's author, who already has access.
-- **Channel posts need care.** A post shows a PR's title, author and labels to everyone in the channel, including people who cannot see the repository on GitHub.
+- **Channel posts need care.** A post shows a PR's title, description, author and labels to everyone in the channel, including people who cannot see the repository on GitHub.
 - **The guard.** A channel rule names the repositories it applies to, and a user can only create or change a rule if their linked GitHub account can read those repositories. The person who chooses a channel for a repository's PRs is therefore always someone entitled to see them.
 
 See [features.md](features.md#who-can-manage-rules).
@@ -265,9 +265,9 @@ See [features.md](features.md#who-can-manage-rules).
   | Scope | Why |
   |---|---|
   | `commands` | The `/pullcue` command |
-  | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM |
+  | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM or a channel post |
   | `reactions:write` | Follow-ups that add a reaction |
-  | `users:read` | A user's name on the linking confirmation page, the event that says a user was deactivated, and the app's own ID at startup, which links to its App Home tab need |
+  | `users:read` | A user's name on the linking confirmation page and in a channel post about their PR, the event that says a user was deactivated, and the app's own ID at startup, which links to its App Home tab need |
   | `channels:read` | Whether the bot is a member of a public channel, so that rules are not listed, added or saved in a channel where it cannot post |
   | `groups:read` | The same for a private channel |
 
