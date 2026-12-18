@@ -99,7 +99,9 @@ var (
 	installGuide    = link{URL: guide, Text: "Install guide", Away: true}
 	howToStore      = link{URL: guide + "secrets/", Text: "How to store it", Away: true}
 	troubleshooting = link{URL: guide + "troubleshooting/", Text: "Troubleshooting", Away: true}
-	guideLinks      = []link{installGuide, howToStore, troubleshooting}
+	createSlackApp  = link{URL: guide + "slack-app/", Text: "Create the Slack App", Away: true}
+	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "Read this first", Away: true}
+	guideLinks      = []link{installGuide, howToStore, troubleshooting, createSlackApp, slackGrid}
 )
 
 // secretBlock is a block of secrets as a page shows it: its lines, in the
@@ -176,8 +178,8 @@ func contentPolicy(formTarget string, assets bool) string {
 	return "default-src 'none'; style-src 'unsafe-inline'; " + own + "form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'"
 }
 
-// AssetsPath is where the setup pages' script, favicon and icons are
-// served.
+// AssetsPath is where the setup pages' script, favicon, icons and
+// screenshot are served.
 const AssetsPath = Path + "/assets/"
 
 // asset is a file the setup pages use, as it is served.
@@ -189,11 +191,12 @@ type asset struct {
 // assetFiles are the assets by the name they are served at. No other name
 // is served.
 var assetFiles = map[string]asset{
-	"favicon.svg":       {mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"},
-	"favicon-32x32.png": {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
-	"icon.svg":          {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
-	"icon.png":          {mustRead(assets.FS, "icon.png"), "image/png"},
-	"setup.js":          {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},
+	"favicon.svg":         {mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"},
+	"favicon-32x32.png":   {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
+	"icon.svg":            {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
+	"icon.png":            {mustRead(assets.FS, "icon.png"), "image/png"},
+	"slack-bot-token.png": {mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"},
+	"setup.js":            {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},
 }
 
 // Asset serves GET /setup/assets/{name}: one of the assets, to anyone, since

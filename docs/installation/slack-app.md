@@ -24,7 +24,7 @@ If your workspace requires approval, the button asks for approval instead. Come 
 
 ## 3. Copy the bot token
 
-In the app's settings, open **OAuth & Permissions** and copy the **Bot User OAuth Token**. It starts with `xoxb-`.
+In the app's settings, open **Install App** and click **Copy** next to **Bot User OAuth Token**. It starts with `xoxb-`.
 
 ## 4. Create the app-level token
 
@@ -36,11 +36,15 @@ Slack has no way to create this token for you.
 4. Add the scope `connections:write`.
 5. Generate the token and copy it. It starts with `xapp-`.
 
+The page that lists your apps, [api.slack.com/apps](https://api.slack.com/apps), also has "Your App Configuration Tokens", with a **Generate Token** button. Leave it alone. PullCue does not use those tokens.
+
 ## 5. Check the tokens (optional)
 
 If PullCue is deployed and in setup mode, it can check the two tokens before you store them.
 
-Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, click **Set up the Slack App**, and paste both tokens. PullCue asks Slack about each and tells you what it found, for example "Connected to the Example workspace as PullCue".
+Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**. The page says where to find each token in the app's settings, as steps 3 and 4 do, with a picture of the bot token's place. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found, for example "Connected to the Example workspace as PullCue".
+
+If a token does not pass, the page comes back with the reasons at the top and both boxes empty, since PullCue kept neither token. Correct what is wrong and paste both again.
 
 **This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered. The page then shows the block below, with a **Download** button, for you to store.
 

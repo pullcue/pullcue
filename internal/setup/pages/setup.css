@@ -110,3 +110,15 @@ table.values { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin
 .values th { font-weight: 400; white-space: nowrap; }
 .values td { overflow-wrap: anywhere; }
 .values td code { font-size: 0.85em; }
+
+.shot { display: block; max-width: 100%; height: auto; box-sizing: border-box; border: 1px solid #d1d9e0; border-radius: 6px; margin: 0.75rem 0; }
+.token { display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: center; }
+.token label { flex-basis: 100%; font-weight: 600; }
+.token input { flex: 1; width: auto; min-width: 0; }
+.token .prefix { display: none; flex-basis: 100%; color: #9a6700; font-size: 0.9rem; }
+.token input:not(:placeholder-shown):invalid { border-color: #bf8700; }
+.token input:not(:placeholder-shown):invalid ~ .prefix { display: block; }
+details.how { margin: 0.5rem 0; }
+details.how summary { color: #59636e; font-size: 0.9rem; cursor: pointer; }
+details.how summary span { color: #0969da; }
+details.how p { margin: 0.4rem 0 0 1rem; }

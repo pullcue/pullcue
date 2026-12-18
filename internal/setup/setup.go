@@ -195,8 +195,6 @@ type home struct {
 type message struct {
 	Title string
 	Lines []string
-	// Reasons are lines saying what is wrong.
-	Reasons []string
 	// Block is a block of secrets the page shows, below BlockIntro.
 	BlockIntro string
 	Block      *secretBlock

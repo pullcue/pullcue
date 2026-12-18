@@ -33,7 +33,7 @@ PullCue serves these paths on its base URL. Who must be able to reach each one i
 | `/github/installed` | GET | GitHub's redirect after the owner installs the app, the app's setup URL. In setup mode, a redirect to `/setup/github/installed`. Otherwise a page saying PullCue is installed and the tab can be closed | The browsers of the people doing the install |
 | `/setup` | GET | The setup home, or the sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/` | GET | A redirect to `/setup`. Setup mode only | The browsers of the people doing the install |
-| `/setup/assets/{name}` | GET | The setup pages' script, icon and favicon, from a fixed list of names, without sign-in. Setup mode only | The browsers of the people doing the install |
+| `/setup/assets/{name}` | GET | The setup pages' script, icon, favicon and screenshot, from a fixed list of names, without sign-in. Setup mode only | The browsers of the people doing the install |
 | `/setup/signin` | POST | The sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/github` | GET | The GitHub App's first screen, which creates it, or the sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/github/created` | GET | GitHub's redirect after it creates the app from the manifest. Setup mode only | The browsers of the people doing the install |
@@ -716,7 +716,7 @@ Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else.
 - **The linking callback** answers a page saying PullCue is being set up, with 503.
 - **`/github/installed`** redirects to `/setup/github/installed`, which says where the app created in this run is installed. The redirect carries no parameter on.
 - **`/status` is not served.** Its facts need the credentials that setup mode is waiting for.
-- **The pages' assets.** `/setup/assets/` serves the PullCue icon, which every setup page shows beside its title, except a screen that ends a half, which shows a happy face there instead, the favicon, which every setup page links, and `setup.js`, the one script, which every setup page loads. The icons come from the repository's `assets/` folder and the script from the setup package, both built into the binary, and only the names on a fixed list are served: any other answers 404. They need no sign-in, since the sign-in form uses them and none is a secret, and are sent with their content type, `X-Content-Type-Options: nosniff`, a content security policy of `default-src 'none'; frame-ancestors 'none'`, and `Cache-Control: max-age=3600`. Normal mode serves no path under `/setup`, so its `/github/installed` page uses none of them.
+- **The pages' assets.** `/setup/assets/` serves the PullCue icon, which every setup page shows beside its title, except a screen that ends a half, which shows a happy face there instead, the favicon, which every setup page links, `setup.js`, the one script, which every setup page loads, and a screenshot of the Slack App's Install App page, which `/setup/slack` shows. The icons and the screenshot come from the repository's `assets/` folder and the script from the setup package, both built into the binary, and only the names on a fixed list are served: any other answers 404. They need no sign-in, since the sign-in form uses them and none is a secret, and are sent with their content type, `X-Content-Type-Options: nosniff`, a content security policy of `default-src 'none'; frame-ancestors 'none'`, and `Cache-Control: max-age=3600`. Normal mode serves no path under `/setup`, so its `/github/installed` page uses none of them.
 - **One copy.** The setup pages keep their state in memory, below, so they assume they are the only copy.
 
 ### The state of each half
@@ -783,7 +783,7 @@ What is held, and for how long:
 - **Each line** is `KEY=value` and ends with a line feed, so a block can be appended to `secrets.env` as it is.
 - **Download** is a link to a `data:` address with a `download` attribute naming `pullcue-github-secrets.env` or `pullcue-slack-secrets.env`, styled as a button. No path of PullCue's serves a secret, and it needs no script. The names hold no app's name, so that the install guide's commands work as written.
 - **Copy** copies the block to the clipboard. It is the one part of a block that needs the script, so without the script, or where the browser offers no clipboard, which needs HTTPS or `localhost`, it is not shown.
-- **Only two responses carry a secret:** `/setup/github/secrets` while it shows the GitHub block, and the Slack check's result. No credential reaches a log line, an error message, a URL or a cookie, and neither the code nor a state is logged.
+- **Only two responses carry a secret:** `/setup/github/secrets` while it shows the GitHub block, and the answer to a Slack check that passes. No credential reaches a log line, an error message, a URL or a cookie, and neither the code nor a state is logged.
 - **The script.** The setup pages load one script, `setup.js`, from `/setup/assets/`, and hold no script of their own, in an element or an attribute. It finds what to do from attributes. An element marked `data-needs-script` is drawn `hidden`, and the script shows it. A button with `data-copy` copies the text of the element it names, and reads "Copied" for two seconds. A button with `data-show` switches the box it names between hidden and shown text. A link with `data-generate` downloads the GitHub block made in the browser, on the screen for registering the app by hand. The script sends nothing anywhere. A page does its job without it, and then lacks only what it would show.
 
 ### Registering by hand
@@ -807,11 +807,13 @@ What is held, and for how long:
 
 ### The Slack check
 
-`/setup/slack` has a form with two password fields, for the bot token and the app-level token. It posts to `/setup/slack/check`.
+`/setup/slack` says where each token is in the Slack App's settings, with the screenshot, and has a form with two password fields, for the bot token and the app-level token, each with a **Show** button that needs the script. It posts to `/setup/slack/check`.
 
+- **A box warns of a wrong prefix,** with CSS alone. Each box has a placeholder and a `pattern`: `xoxb-` or `xoxe.` for the bot token, since a rotated token starts `xoxe.`, and `xapp-` for the app-level token, either after spaces, which the server trims. Its warning shows under `:not(:placeholder-shown):invalid`. The form is `novalidate`, so a warning never stops it, and the server's check answers as for any other token. An empty box is caught by the server.
 - **Swapped tokens are caught before any call.** A bot token starting `xapp-`, or an app-level token starting `xoxb-`, is refused with the sentence about swapped tokens and not sent to Slack. Only the exact swap is caught this way, since a rotated token starts `xoxe.`.
 - **Each token is then checked** as at startup. A bot token whose `auth.test` answer names no bot, such as a user token, is refused too, since PullCue would post as that person.
-- **The result page** says what Slack said about each token, and the workspace and bot the bot token connects as. Only when both are working does it show the two-line block and its Download link. Otherwise it shows neither token.
+- **A check that does not pass** is answered with `/setup/slack`'s screen again, its boxes empty, under a notice that gives the reasons, one to a line. No token, and no part of one, is written back.
+- **A check that passes** is answered with what Slack said about each token, the workspace and bot the bot token connects as, and the two-line block with its Download link.
 - **Nothing is kept.** The tokens are used for the calls and dropped when the response is written. One log line gives each token's outcome and no value.
 
 ## The status page

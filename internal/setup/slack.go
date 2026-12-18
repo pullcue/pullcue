@@ -25,14 +25,31 @@ func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	w.render(rw, http.StatusOK, screen{file: "slack-tokens",
-		trail: []link{{URL: Path, Text: "Setup home"}, {Text: "Slack App"}}, step: "Step 1 of 2"})
+	w.render(rw, http.StatusOK, tokensPage(nil))
+}
+
+// tokensScreen is what the Slack half's first screen shows: the steps to
+// each token and the form that takes them. Reasons, if any, say why the
+// tokens just checked did not pass. The screen never holds a token.
+type tokensScreen struct {
+	CreateApp link
+	Grid      link
+	Reasons   []string
+}
+
+// tokensPage is the Slack half's first screen, with the reasons the tokens
+// just checked did not pass, if there are any.
+func tokensPage(reasons []string) screen {
+	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid, Reasons: reasons},
+		trail: []link{{URL: Path, Text: "Setup home"}, {Text: "Slack App"}}, step: "Step 1 of 2"}
 }
 
 // CheckSlack serves the Slack half's form: it asks Slack about the two
-// tokens and answers with what Slack said and, if both work, the block to
-// store. The tokens are used for the check and this one answer, then
-// dropped: nothing is kept, and the answer is the only one that holds them.
+// tokens. If both work, it answers with what Slack said and the block to
+// store. Otherwise it answers with the form again, empty, under the reasons.
+// The tokens are used for the check and this one answer, then dropped:
+// nothing is kept, and the answer to a check that passed is the only one
+// that holds them.
 func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -65,6 +82,10 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.d.Log.Info("Slack token check", "outcome", outcome,
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
+	if !c.Working() {
+		w.render(rw, http.StatusOK, tokensPage(slackReasons(c)))
+		return
+	}
 	w.render(rw, http.StatusOK, screen{file: "message", data: slackResult(c, bot, app)})
 }
 
@@ -82,34 +103,31 @@ func tokenOutcome(t slackapp.TokenCheck) string {
 	}
 }
 
-// slackResult is the answer to the Slack check: what Slack said about each
-// token and, if both work, the block that holds them. It leads back to the
-// form if the tokens did not pass, and to the setup home if they did.
+// slackResult is the answer to a Slack check that passed: what Slack said
+// about each token, and the block that holds them. It leads to the setup
+// home.
 func slackResult(c slackapp.Check, bot, app string) message {
-	p := message{
+	return message{
 		Title: "The Slack tokens",
-		Links: []link{{URL: SlackPath, Text: "Back to the setup page"}},
+		Lines: []string{connectedLine(c),
+			"Slack accepted the app-level token, so PullCue can open its connection to Slack."},
+		Links:      []link{{URL: Path, Text: "Back to the setup page"}},
+		BlockIntro: "Checked. Not saved: store this block now.",
+		Block:      newBlock(slackBlock(bot, app), slackBlockFile),
+		Note:       "Store the block where you keep secrets, then restart PullCue. Once both halves are stored, PullCue leaves setup mode.",
 	}
-	p.Reasons = append(p.Reasons, resultReasons("bot token", c.Bot)...)
-	p.Reasons = append(p.Reasons, resultReasons("app-level token", c.App)...)
-	if c.Bot.Accepted() {
-		p.Lines = append(p.Lines, connectedLine(c))
+}
+
+// slackReasons says why a Slack check did not pass: what is wrong with each
+// token, or, if neither is wrong, the check's problems.
+func slackReasons(c slackapp.Check) []string {
+	var reasons []string
+	reasons = append(reasons, resultReasons("bot token", c.Bot)...)
+	reasons = append(reasons, resultReasons("app-level token", c.App)...)
+	if len(reasons) == 0 {
+		reasons = c.Problems()
 	}
-	if c.App.Accepted() {
-		p.Lines = append(p.Lines, "Slack accepted the app-level token, so PullCue can open its connection to Slack.")
-	}
-	if len(p.Reasons) == 0 {
-		p.Reasons = c.Problems()
-	}
-	if !c.Working() {
-		p.Note = "PullCue kept neither token. Correct what is wrong above, then go back to the setup page and check the tokens again."
-		return p
-	}
-	p.Links = []link{{URL: Path, Text: "Back to the setup page"}}
-	p.BlockIntro = "Checked. Not saved: store this block now."
-	p.Block = newBlock(slackBlock(bot, app), slackBlockFile)
-	p.Note = "Store the block where you keep secrets, then restart PullCue. Once both halves are stored, PullCue leaves setup mode."
-	return p
+	return reasons
 }
 
 // resultReasons says why a token did not pass the check, if it did not.

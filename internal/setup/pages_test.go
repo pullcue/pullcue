@@ -118,12 +118,14 @@ func TestScreensDraw(t *testing.T) {
 		{file: "signin", data: signInForm{}},
 		{file: "signin", data: signInForm{Refused: true}},
 		{file: "message", data: message{Title: "A title"}},
-		{file: "message", data: message{Title: "A title", Lines: []string{"A line."}, Reasons: []string{"A reason."},
+		{file: "message", data: message{Title: "A title", Lines: []string{"A line."},
 			BlockIntro: "The block.", Block: newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile),
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}, Note: "A note."}},
 		{file: "home", data: home{Cards: cards, Guide: installGuide}},
 		{file: "home", data: home{}},
-		{file: "slack-tokens"},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid}},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
+		{file: "slack-tokens", data: tokensScreen{}},
 	}
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})
@@ -260,11 +262,12 @@ func TestAssets(t *testing.T) {
 		fsys              fs.FS
 		file, contentType string
 	}{
-		"favicon.svg":       {assets.FS, "favicons/favicon.svg", "image/svg+xml"},
-		"favicon-32x32.png": {assets.FS, "favicons/favicon-32x32.png", "image/png"},
-		"icon.svg":          {assets.FS, "icon.svg", "image/svg+xml"},
-		"icon.png":          {assets.FS, "icon.png", "image/png"},
-		"setup.js":          {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
+		"favicon.svg":         {assets.FS, "favicons/favicon.svg", "image/svg+xml"},
+		"favicon-32x32.png":   {assets.FS, "favicons/favicon-32x32.png", "image/png"},
+		"icon.svg":            {assets.FS, "icon.svg", "image/svg+xml"},
+		"icon.png":            {assets.FS, "icon.png", "image/png"},
+		"slack-bot-token.png": {assets.FS, "screenshots/slack-bot-token.png", "image/png"},
+		"setup.js":            {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
 	} {
 		rec := getAsset(AssetsPath + name)
 		file, err := fs.ReadFile(want.fsys, want.file)
@@ -285,7 +288,7 @@ func TestAssets(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"", "setup.css", "layout.html", "favicon.ico", "logo-dark.svg", "assets.go", "..%2Fsetup.go", "favicons%2Ffavicon.svg"} {
+	for _, name := range []string{"", "setup.css", "layout.html", "favicon.ico", "logo-dark.svg", "assets.go", "messages.png", "screenshots%2Fslack-bot-token.png", "..%2Fsetup.go", "favicons%2Ffavicon.svg"} {
 		if rec := getAsset(AssetsPath + name); rec.Code != http.StatusNotFound {
 			t.Errorf("%q: %d", name, rec.Code)
 		}
@@ -296,7 +299,8 @@ var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
 // Each wizard page links a favicon, shows a logo and loads the script, all
 // of which the assets serve, and its policy lets it use them. The install
-// screen also shows and offers the icon.
+// screen also shows and offers the icon, and the Slack screen shows the
+// screenshot of Slack's page.
 func TestPagesUseServedAssets(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
@@ -331,6 +335,8 @@ func TestPagesUseServedAssets(t *testing.T) {
 			want = append(slices.Clone(layout), "/setup/assets/icon.png", "/setup/assets/icon.png")
 		case "register by hand":
 			want = append(slices.Clone(layout), "/setup/assets/icon.png")
+		case "the Slack screen":
+			want = append(slices.Clone(layout), "/setup/assets/slack-bot-token.png")
 		}
 		if !slices.Equal(slices.Sorted(slices.Values(refs)), slices.Sorted(slices.Values(want))) {
 			t.Errorf("%s refers to the assets %q, want %q", name, refs, want)
@@ -397,8 +403,9 @@ var (
 // checkScriptUse checks how a page uses the script: one script tag, for the
 // script PullCue serves, or none on a bare page; no script in an attribute;
 // everything that needs the script drawn hidden, so that a browser without
-// it shows none of it, and none of it inside a form; and every button the
-// script powers naming an element of the page.
+// it shows none of it, and none of it inside a form but a button that sends
+// nothing, such as Show; and every button the script powers naming an
+// element of the page.
 func checkScriptUse(t *testing.T, name, body string, assets bool) {
 	t.Helper()
 	tags := scriptTagRE.FindAllString(body, -1)
@@ -417,8 +424,10 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 		}
 	}
 	for _, form := range formBlockRE.FindAllString(body, -1) {
-		if strings.Contains(form, "data-needs-script") {
-			t.Errorf("%s: a form needs the script:\n%s", name, form)
+		for _, tag := range needsScriptRE.FindAllString(form, -1) {
+			if !strings.HasPrefix(tag, `<button type="button" `) {
+				t.Errorf("%s: a form needs the script for %s:\n%s", name, tag, form)
+			}
 		}
 	}
 	for _, m := range scriptTargets.FindAllStringSubmatch(body, -1) {
@@ -568,7 +577,8 @@ func TestPagesWithoutScript(t *testing.T) {
 	cookie = rec.Result().Cookies()[0]
 
 	page("both not set up", do(http.MethodGet, Path, nil), http.StatusOK, `<a class="button" href="/setup/github">`, `<a class="button" href="/setup/slack">`)
-	page("the Slack tokens", do(http.MethodGet, SlackPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/check">`)
+	page("the Slack tokens", do(http.MethodGet, SlackPath, nil), http.StatusOK, `<form method="post" action="/setup/slack/check" novalidate>`,
+		`<button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>`)
 	rec = do(http.MethodGet, GitHubPath, nil)
 	page("create the GitHub App", rec, http.StatusOK, "Create the GitHub App</button>")
 	form, _ := createForm(t, rec.Body.String())
@@ -596,7 +606,8 @@ func TestPagesWithoutScript(t *testing.T) {
 	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the app on GitHub</a>")
 	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 
-	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token")
+	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token",
+		`<form method="post" action="/setup/slack/check" novalidate>`)
 	page("the Slack block", do(http.MethodPost, CheckPath, url.Values{"bot": {goodBot}, "app": {goodApp}}), http.StatusOK, `download="`+slackBlockFile+`"`,
 		`<textarea id="pullcue-slack-secrets" readonly`, copyButton("pullcue-slack-secrets"),
 		"Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.")
@@ -604,7 +615,8 @@ func TestPagesWithoutScript(t *testing.T) {
 
 // Every link to the install guide names a page of it, as docs/installation
 // holds it: the guide's address for index.md, and a page's name followed by
-// a slash for the page's file.
+// a slash for the page's file. A link to a section ends with its heading's
+// anchor, as the guide's own links write it.
 func TestGuideLinks(t *testing.T) {
 	if len(guideLinks) == 0 {
 		t.Fatal("no links to the guide")
@@ -615,6 +627,7 @@ func TestGuideLinks(t *testing.T) {
 			t.Errorf("%s is not a page of the guide that opens in a new tab", l.URL)
 			continue
 		}
+		page, section, _ := strings.Cut(page, "#")
 		file := "index"
 		if page != "" {
 			name, ok := strings.CutSuffix(page, "/")
@@ -624,8 +637,37 @@ func TestGuideLinks(t *testing.T) {
 			}
 			file = name
 		}
-		if _, err := os.Stat(filepath.Join("..", "..", "docs", "installation", file+".md")); err != nil {
+		md, err := os.ReadFile(filepath.Join("..", "..", "docs", "installation", file+".md"))
+		if err != nil {
 			t.Errorf("%s names no page of docs/installation: %v", l.URL, err)
+			continue
+		}
+		if section != "" && !slices.Contains(headingAnchors(string(md)), section) {
+			t.Errorf("%s names no heading of %s.md", l.URL, file)
 		}
 	}
+}
+
+// headingAnchors are the anchors of a page's headings, as the guide's links
+// write them: in lower case, with spaces as hyphens and other punctuation
+// left out.
+func headingAnchors(md string) []string {
+	var anchors []string
+	for line := range strings.Lines(md) {
+		heading, ok := strings.CutPrefix(strings.TrimLeft(line, "#"), " ")
+		if !ok || !strings.HasPrefix(line, "#") {
+			continue
+		}
+		var b strings.Builder
+		for _, r := range strings.ToLower(strings.TrimSpace(heading)) {
+			switch {
+			case r == ' ' || r == '-':
+				b.WriteRune('-')
+			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+				b.WriteRune(r)
+			}
+		}
+		anchors = append(anchors, b.String())
+	}
+	return anchors
 }

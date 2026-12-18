@@ -602,7 +602,7 @@ func TestNoSecretInAnswers(t *testing.T) {
 
 var (
 	metaReferrerRE = regexp.MustCompile(`<meta name="referrer" content="([^"]*)">`)
-	formRE         = regexp.MustCompile(`<form method="(get|post)" action="([^"]*)">`)
+	formRE         = regexp.MustCompile(`<form method="(get|post)" action="([^"]*)"[^>]*>`)
 	anchorRE       = regexp.MustCompile(`<a href="([^"]*)"`)
 )
 
