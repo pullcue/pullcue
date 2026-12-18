@@ -1,0 +1,66 @@
+# Troubleshooting
+
+## I got no message about my pull request
+
+Check these in order.
+
+1. **Have you connected?** Open PullCue's App Home tab. It names your GitHub account if you have. If it shows **Connect GitHub**, see [Connect your GitHub account](connect.md).
+2. **Is it the right GitHub account?** The App Home tab names the account. If your pull requests are by another account, connect that one too.
+3. **Are you subscribed to the repository?** It must be listed on the App Home tab. If it is not, press **Subscribe to a repository**.
+4. **Is that notification switched on?** Under the repository, "Notify PRs when" lists what is on. Press **Edit** to change it.
+5. **Do your labels rule it out?** If the repository has "Must have labels" or "Skip if labelled", the pull request has to pass them.
+6. **For a failed check:** by default you hear only about checks the branch requires. Choose **All checks** in the repository's settings to hear about the rest. Check also that you are not ignoring it.
+7. **Did it happen before you subscribed?** You hear about what happens afterwards.
+8. **Is the pull request a draft?** "Ready to merge" waits until it is marked ready for review.
+9. **Are you the author?** Direct messages go to the pull request's author only.
+
+If all of that is right, ask whoever looks after PullCue in your organization. They can see whether it is running and whether it watches the repository.
+
+## I never got an offer for a repository
+
+- PullCue offers a repository once, the first time it sees one of your pull requests there that is open and not a draft.
+- It does not offer a repository you have already subscribed to, ignored or unsubscribed from.
+- You can always subscribe yourself, with **Subscribe to a repository** on the App Home tab.
+
+## "PullCue can't find acme/api, or your GitHub account can't read it"
+
+One of these is true, and PullCue does not say which, so that it never reveals that a private repository exists:
+
+- the name is misspelt. Write it as `owner/name`;
+- PullCue is not installed on that repository. Ask whoever looks after PullCue;
+- the GitHub account you connected cannot read it. You may have connected a personal account. See [If you linked the wrong account](connect.md#if-you-linked-the-wrong-account).
+
+## My link has expired, or "was already used"
+
+A link from `/pullcue connect` works once and lasts 10 minutes. Run `/pullcue connect` again for a new one.
+
+## "GitHub @octocat is now linked to another Slack user"
+
+Someone signed in to GitHub as that account and linked it to their own Slack user. If that was you, on another Slack account, nothing needs doing. If it was not, run `/pullcue connect` and approve as that account to take it back, and consider changing your GitHub password.
+
+## The channel is not getting posts
+
+1. **Is PullCue in the channel?** Run `/pullcue list` there. If it is not, it says so. Run `/invite @PullCue`.
+2. **Does a rule match?** In the list, check the repositories, the team and the labels. A rule with a team matches only once that team's review has been requested.
+3. **Was the pull request already open when the rule was added?** It is posted at its next change, such as a label being added.
+4. **Is it a draft?** Drafts are posted when they are marked ready for review.
+5. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
+
+## I cannot save or delete a rule
+
+- **"Link your GitHub account first."** Run `/pullcue connect`.
+- **"PullCue cannot find …"** beside Repositories: the same three causes as above. You must be able to read every repository the rule names.
+- **"PullCue cannot find the team …"**: use the team's slug, the last part of its address on GitHub, such as `payments`.
+- **"This rule was changed or deleted since you opened it."** Someone else edited it. Open the list again.
+
+## "You have 50 subscriptions, the most PullCue allows"
+
+Unsubscribe from a repository on the App Home tab, then subscribe again.
+
+## "Something went wrong. Try again in a minute."
+
+PullCue could not reach GitHub or finish what you asked. Try again. If it keeps happening, tell whoever looks after PullCue.
+
+## A command did nothing
+
+If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back.

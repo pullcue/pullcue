@@ -1,0 +1,26 @@
+# Screenshots for the usage guide
+
+The pages in this directory's parent mark where each picture goes with a comment that starts `<!-- SCREENSHOT`. This is the full list. To add one, save it under the name given here, and replace the comment in the page with `![what it shows](images/<name>.png)`.
+
+Use made-up names in every picture: an organization such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
+
+| File | Page | Shows |
+|---|---|---|
+| `overview.png` | index.md | A "fully approved" direct message from PullCue, whole, with the app's name and icon |
+| `sidebar.png` | index.md | Slack's sidebar with PullCue under Apps, and the Home and Messages tabs |
+| `connect-reply.png` | connect.md | The answer to `/pullcue connect`, with the Connect GitHub link |
+| `connect-github-authorize.png` | connect.md | GitHub's Authorize PullCue page, with the signed-in account visible |
+| `connect-confirm.png` | connect.md | PullCue's page asking to link the GitHub account to the Slack user |
+| `connect-linked-dm.png` | connect.md | The direct message that confirms the link |
+| `offer.png` | personal-notifications.md | The subscription offer, with Subscribe and Ignore repository |
+| `dm-approved.png` | personal-notifications.md | The "fully approved" message, with two approvers |
+| `dm-checks-failed.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
+| `dm-workflow-failed.png` | personal-notifications.md | The "A workflow failed after … merged" message |
+| `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with changed settings |
+| `home-empty.png` | subscriptions.md | The App Home tab of a linked user with no repositories |
+| `subscription-form.png` | subscriptions.md | The Edit subscription form with every field showing |
+| `channel-post.png` | channels.md | A channel post with a thread reply and a reaction |
+| `rule-form.png` | channels.md | The Add a rule form, filled in |
+| `rule-list.png` | channels.md | The Channel rules window with two rules and a rule's menu open |
+| `channel-followups.png` | channels.md | Three posts, one for each follow-up style |
+| `help.png` | commands.md | The answer to `/pullcue` on its own |

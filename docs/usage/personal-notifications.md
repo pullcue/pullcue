@@ -1,0 +1,75 @@
+# Get notified about your pull requests
+
+PullCue sends you a direct message when one of your own pull requests needs you. There are three kinds. You get them for the repositories you have subscribed to, and only once you have [connected your GitHub account](connect.md).
+
+| Notification | You get it when |
+|---|---|
+| [Ready to merge](#ready-to-merge) | Your pull request has every approval it needs |
+| [Checks failed](#checks-failed) | A check fails on your pull request's latest commit |
+| [A workflow failed after merge](#a-workflow-failed-after-merge) | A GitHub Actions workflow fails on your pull request's commit after it merges |
+
+Every message names the pull request, linked to GitHub, with its repository and title.
+
+## The first message: an offer
+
+You do not have to set anything up before your first notification. The first time PullCue sees one of your pull requests in a repository, it asks whether you want to hear about that repository.
+
+<!-- SCREENSHOT images/offer.png
+Shows: the offer in the direct message: the title "Subscribe to repository <org>/<repo>?", the text "You recently created a PR in <org>/<repo>. Would you like to receive notifications when your PRs in this repository need attention?", and the two buttons, Subscribe and Ignore repository.
+-->
+
+- **Subscribe** turns on all three notifications for that repository. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
+- **Ignore repository** means PullCue never asks about it again. You can still subscribe later from the App Home tab.
+- **The offer is sent once.** If you leave it unanswered, its buttons keep working.
+- **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "ready to merge" when you subscribe. Its next change does.
+- **Drafts do not prompt an offer.** It comes when the draft is marked ready for review.
+
+## Ready to merge
+
+<!-- SCREENSHOT images/dm-approved.png
+Shows: the direct message titled "PR <number> is fully approved!", with the repository, the pull request's title in bold, and "Approved by @<login>, @<login>" below.
+-->
+
+- **It follows your repository's own rules.** If the branch requires reviews, including reviews from code owners, the message comes when GitHub counts the pull request as approved.
+- **If the branch requires no reviews,** the message comes with the first approval.
+- **It says who approved,** each linked to their GitHub profile.
+- **You hear again after a new approval.** If a push dismisses the approvals and the pull request is approved again, you get another message.
+- **Drafts wait.** A draft with every approval sends the message when it is marked ready for review.
+- **It is about reviews only.** It does not wait for checks to pass.
+
+## Checks failed
+
+<!-- SCREENSHOT images/dm-checks-failed.png
+Shows: the direct message titled "Required checks failed on PR <number>", with the repository, the title, "The following checks failed:" and two checks listed, one "failed" and one "timed out".
+-->
+
+- **One message per commit.** If more checks fail on the same commit, PullCue adds them to the message it already sent. A new push starts a new message.
+- **Each failed check links to its page on GitHub.**
+- **Required checks only, unless you say otherwise.** By default you hear about the checks your branch requires. You can ask for all of them.
+- **Cancelled and skipped checks are not failures.** A re-run that passes sends nothing.
+- **Drafts are included.**
+- **You can ignore a check you know is flaky.** See [Ignoring checks and workflows](subscriptions.md#ignoring-checks-and-workflows).
+
+## A workflow failed after merge
+
+<!-- SCREENSHOT images/dm-workflow-failed.png
+Shows: the direct message titled "A workflow failed after PR <number> merged", with the repository, the title and the line "The <name> workflow failed on <branch> at <short commit>."
+-->
+
+- **It covers the 24 hours after your pull request merges.** PullCue watches the workflows that run on your merge commit, such as a deploy.
+- **One message per failed run.** Re-running a failed run does not send another.
+- **GitHub Actions only.**
+
+## What you will not get
+
+- **Anything about other people's pull requests.** Direct messages are for the author. To see pull requests that are waiting for your team, use [a channel](channels.md).
+- **Anything from a repository you have not subscribed to.**
+- **The same message twice.**
+
+## If PullCue was stopped for a while
+
+Notifications that fell due while PullCue was not running arrive when it starts again, late but not lost, for up to 3 days. A message that no longer applies is dropped: you are not told that a pull request is ready to merge after it has merged.
+
+## Next
+
+[Choose what you hear about](subscriptions.md).

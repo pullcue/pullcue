@@ -1,0 +1,36 @@
+# Using PullCue
+
+PullCue tells you in Slack when a pull request on GitHub needs your attention. This guide is for the people who use it. If you are installing PullCue for your organization, see the [installation guide](../installation/index.md).
+
+## What PullCue does
+
+- **It messages you about your own pull requests.** You get a direct message when your pull request has every approval it needs, when its checks fail, and when a workflow fails after it merges. You choose which repositories you hear about, and which of the three.
+- **It posts pull requests in channels.** A channel can have rules such as "post every pull request in `api` that asks for the payments team's review". PullCue posts each one once, then marks it when it is approved, merged or closed.
+- **It sends one message per change.** A re-run check or a repeated event never sends a second message.
+
+<!-- SCREENSHOT images/overview.png
+Shows: Slack, with a PullCue direct message open. The newest message is a "PR 1423 is fully approved!" notification, with the repository, the pull request's title and "Approved by" under it.
+Purpose: the first picture a new user sees. Show the whole message, with PullCue's name and icon above it.
+-->
+
+## Start here
+
+1. [Connect your GitHub account](connect.md). This takes a minute, and you do it once.
+2. [Get notified about your pull requests](personal-notifications.md), and [choose what you hear about](subscriptions.md).
+3. [Post pull requests in a channel](channels.md), for your team.
+
+## Reference
+
+- [Commands](commands.md): everything `/pullcue` can do
+- [Troubleshooting](troubleshooting.md): when a message you expected did not arrive
+
+## Where to find PullCue in Slack
+
+- **The command.** Type `/pullcue` in any channel or conversation. On its own, it lists what it can do. Only you see the answer.
+- **The App Home tab.** In Slack's sidebar, under **Apps**, choose **PullCue**, then the **Home** tab. Your linked account and your repositories are there. If PullCue is not in your sidebar, choose **Add apps** and search for it.
+- **Your messages from PullCue.** The **Messages** tab, beside Home, is where your notifications arrive.
+
+<!-- SCREENSHOT images/sidebar.png
+Shows: Slack's sidebar with PullCue under Apps, selected, and the Home and Messages tabs at the top of the main pane.
+Purpose: how to find the app. Mark the PullCue entry and the two tabs.
+-->
