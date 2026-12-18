@@ -12,7 +12,16 @@ PullCue reads its credentials when it starts, from environment variables or file
 - **PullCue needs no write access to anything that holds a secret.** It has no access to the cluster, and the package's service cannot write its own configuration directory.
 - **Nothing is generated at install time.** The chart creates no Secret, so it behaves the same under Argo CD and Flux as under `helm install`.
 
-So the setup page hands each app's credentials to a person, as a block of `KEY=value` lines, and that person stores it. The GitHub values exist only in the answer GitHub gives once, so the page holds them in memory until they are saved, for an hour at most. The Slack tokens come from the person, so the page only checks them and forgets them. It remembers only where the bot connects, which is no secret, so that the setup home can show the Slack half as checked until PullCue restarts. The screen that shows the GitHub block and the answer to a Slack check that passes are the only responses that carry a secret. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
+So the setup page hands each app's credentials to a person, as a block of `KEY=value` lines, and that person stores it. The credentials of a GitHub App or a Slack App that the setup page creates come to PullCue first, so the page holds them in memory until they are saved, for an hour at most:
+
+- **GitHub's values** exist only in the answer GitHub gives once. After they are saved, the App ID and the private key stay for the rest of that hour, to check the installation.
+- **The new Slack App's** client secret and app-level token are held from its creation, for an hour. The client secret goes as soon as the bot token arrives. The two tokens are then held for an hour from the install, so that a slow install does not shorten the time to save them. PullCue never reads the signing secret and the verification token out of Slack's answer, since Socket Mode needs neither.
+- **The configuration token** that creates the Slack App is never held. See [The configuration token](#the-configuration-token).
+- **The tokens of a Slack App made by hand** come from the person, so the page only checks them and forgets them.
+
+Until PullCue restarts, the page also remembers what is no secret, such as which Slack App it created and where the bot connects, so that the setup home can show how far each half has got.
+
+Only three responses carry a secret: the screen that shows the GitHub block, the screen that shows the new Slack App's block, and the answer to a check of two Slack tokens that passes. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
 
 ## Two halves
 
@@ -20,8 +29,9 @@ The GitHub App and the Slack App are set up separately, and each ends in its own
 
 - **Different people do them.** An owner of the GitHub organization creates the GitHub App. Someone who can install apps in Slack creates the Slack App. In a larger company they are rarely the same person, and they may do it on different days.
 - **Each half is stored on its own.** With plain Kubernetes Secrets each has its own Secret, so storing the second does not touch the first. The app ID and the client ID are not secret, but they travel in the GitHub block so that the half is one thing to store.
-- **The Slack half needs nothing from PullCue.** The manifest names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed. The setup page has a button that creates it, the same link as on the install page, and can check the two tokens, but using it is optional.
-- **The app-level token comes first.** After creating the Slack App, Slack shows the page where its app-level token is made, and the bot token exists only once the Slack App is installed. So the setup page and the install page ask for them in that order.
+- **The Slack half has two ways.** From the setup page, the person pastes one token, clicks **Allow** on Slack and saves the block. By hand, the person creates the Slack App from a link and collects its two tokens.
+- **By hand, the Slack half needs nothing from PullCue.** The manifest in the link names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed, and without HTTPS. The setup page has the same link and can check the two tokens, but using it is optional.
+- **By hand, the app-level token comes first.** After creating the Slack App, Slack shows the page where its app-level token is made, and the bot token exists only once the Slack App is installed. So the setup page and the install page ask for them in that order.
 
 ## Setup mode tolerates a half-finished configuration
 
@@ -33,7 +43,7 @@ With the setup token set, a configuration that lacks one half, or holds one that
 - **The token is removed afterwards.** Once both halves work, PullCue leaves setup mode and the setup page answers "not found". A log line says the token can be removed. The token must be at least 20 characters, since it is all that protects a page that shows a private key.
 - **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
 
-Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the new GitHub App's values, the manifest flow's state, and what each half has done since PullCue started, and opens no store. A deployment runs one copy during setup.
+Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started, and opens no store. A deployment runs one copy during setup.
 
 ## The manifest flow
 
@@ -50,6 +60,27 @@ GitHub can register an app from a manifest: a JSON description of the app that a
 
 GitHub's manifest flow does not support an app owned by an enterprise, which is what an install across several organizations needs. For that case, and for a key that must never pass through a service, the setup page builds a link to GitHub's registration form with the fields filled in as URL parameters, from the same declaration as the manifest. One field stays empty: the webhook secret, which URL parameters cannot carry, so the person generates one and pastes it in. The setup URL is filled in, so that GitHub sends the person to PullCue after installing, as for an app created from the manifest. The same page makes the block of secrets in the browser from the values the person collects, so the key still never passes through PullCue. The install pages also give the fields as a table, for anyone who would sooner not use the link.
 
+## The configuration token
+
+Slack has no flow like GitHub's, where a page posts a manifest and gets the credentials back. What it has is an API that creates a Slack App from a manifest, for whoever holds an app configuration token. A person generates one on Slack's page, for one workspace. PullCue asks for that token because it makes the Slack half much shorter: one paste in place of two, with no scope to choose and nothing to look for in Slack's settings. Slack's answer holds the app-level token, and the install gives the bot token.
+
+The cost is what the token can do. For 12 hours it can create, change and delete any Slack App the person has in that workspace. So:
+
+- **It is used once and never held.** PullCue reads it from the form, sends it in the header of one call, and drops it. It is in no page, address or log line, and a failed creation asks for it again.
+- **The refresh token is refused.** Slack shows it beside the access token, and it could be exchanged for new configuration tokens after the 12 hours. PullCue needs the access token only.
+- **The person deletes it.** The last screen puts that first in what is left to do. Deleting it on Slack ends it at once, and the Slack App's own two tokens keep working.
+- **The way by hand stays.** It needs no configuration token, for anyone whose policy forbids handing one over.
+
+The rest follows from how Slack works:
+
+- **PullCue shows a screen of its own between creating and installing.** Going straight on to Slack would save a click, but a browser applies a page's `form-action` policy to the redirects that follow a form, so the policy would have to name Slack's hosts. The screen is also where a cancelled install, or one waiting for an admin's approval, is picked up again.
+- **The manifest names one address,** your base URL followed by `/setup/slack/installed`, where Slack sends the browser after the install. It is under `/setup`, so it opens no new path. It stays in the Slack App afterwards, and is of no use without the client secret.
+- **It needs HTTPS,** because Slack sends a browser back only to an HTTPS address. Without it, the setup page offers the way by hand.
+- **The return from Slack needs the sign-in,** unlike the return from GitHub. A lost code costs one more click on the install button, not a half-made GitHub App to delete.
+- **Both tokens are checked after the install,** as for a Slack App made by hand, so that a fault shows before the block is saved and not after a restart.
+- **Enterprise Grid goes by hand.** An install for the whole organization needs an Org Admin and a different manifest, which is another path.
+- **PullCue never deletes a Slack App.** It keeps no token that could. Two Slack Apps in a workspace would share the `/pullcue` command, so when PullCue knows of one already, the page says to delete it first, and how.
+
 ## Checking the result
 
 Each half is checked when PullCue starts, and the checks are the same in setup mode and in normal mode, except that while the setup token is set the GitHub check also lists the installations, for the setup page. A half is working when GitHub or Slack accepts its credentials and the registration has what the release needs. The client secret and the webhook secret cannot be tested on their own: they are proven by the first account link and the first webhook, and the setup page says so.
@@ -61,6 +92,7 @@ Once PullCue runs normally, the status page takes over. It reads GitHub, Slack a
 - **An enterprise-owned app.** The registration link for an enterprise follows GitHub's documentation, and its address, `https://github.com/enterprises/<slug>/settings/apps/new`, comes from GitHub's page on enterprise apps. Neither has been tried against a live enterprise on github.com.
 - **The setup pages in a browser.** A GitHub App was created in a browser with an earlier form of the setup page, which confirmed that the browser posts the manifest under the page's content security policy, that GitHub's answer held a webhook secret, that the `data:` Download link saves the block, and that `<web>/apps/<slug>/installations/new` is the app's install page. The screens as they now are, and their script, have been driven with `curl` and against stand-ins for GitHub and Slack, but not yet in a browser.
 - **GitHub Enterprise Server and Enterprise Managed Users.** Both paths need checking there.
+- **Creating the Slack App from the setup page.** The route was tried once against the real Slack, with a test program and not with the setup page itself. A configuration token created a Slack App with a working app-level token, the install came back with the sign-in cookie and gave a working bot token, and both tokens kept working after the configuration token was deleted. Not seen yet: what Slack sends back when the person clicks **Cancel**, what a workspace that requires approval offers and whether the same link installs the Slack App once it is approved, and whether a second install leaves the first bot token working.
 - **Slack Enterprise Grid.** The org-level install follows Slack's documentation and has not been run against a Grid organization. We also do not know whether moving from a workspace install to an org-level one changes the bot token.
 - **One Slack manifest.** If a manifest with `org_deploy_enabled` also installs on a standalone workspace, the install pages need only one link.
 - **Growing from one GitHub organization to several.** An org-owned app cannot be installed on a second organization, so the customer would register a new enterprise-owned app by hand and swap the credentials. Identity links are keyed on users and would be kept, but routing data is keyed on the installation ID and would need carrying over. Not designed yet.
@@ -75,6 +107,8 @@ Once PullCue runs normally, the status page takes over. It reads GitHub, Slack a
 - [Registering a GitHub App using URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters)
 - [Creating GitHub Apps for your enterprise](https://docs.github.com/en/enterprise-cloud@latest/admin/managing-github-apps-for-your-enterprise/creating-github-apps-for-your-enterprise)
 - [Configuring Slack apps with app manifests](https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests)
+- [Slack's `apps.manifest.create` method](https://docs.slack.dev/reference/methods/apps.manifest.create)
+- [Installing a Slack App with OAuth](https://docs.slack.dev/authentication/installing-with-oauth)
 - [Using Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
 - [Developing Slack apps for Enterprise orgs](https://docs.slack.dev/enterprise/developing-for-enterprise-orgs/)
 - [Slack organization-ready apps](https://docs.slack.dev/enterprise/organization-ready-apps)

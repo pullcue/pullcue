@@ -6,17 +6,44 @@ PullCue talks to Slack through a Slack App that belongs to your workspace. This 
 
 **It ends with:** a block of two lines to [add to PullCue](secrets.md).
 
-This page needs nothing from PullCue, so it can be done before PullCue is deployed. PullCue connects out to Slack, and Slack never connects in to you.
+There are two ways to do it:
 
-For a Slack Enterprise Grid organization, where the Slack App should work across several workspaces, read [Enterprise Grid](#enterprise-grid) first.
+- **[From the setup page](#from-the-setup-page).** This is the shorter way. PullCue creates the Slack App for you. PullCue must be deployed and in setup mode, and its address must be HTTPS.
+- **[By hand](#by-hand).** This way needs nothing from PullCue, so it can be done before PullCue is deployed, and it works without HTTPS.
 
-## 1. Create the Slack App
+For a Slack Enterprise Grid organization, where the Slack App should work across several workspaces, create it by hand, and read [Enterprise Grid](#enterprise-grid) first.
+
+Either way, PullCue connects out to Slack, and Slack never connects in to you.
+
+## From the setup page
+
+You need the address of PullCue's setup page, such as `https://pullcue.example.com/setup`, and the setup token. Whoever deployed PullCue has both.
+
+1. Open the setup page, enter the setup token, and click **Set up the Slack App**. If your workspace already has a Slack App for PullCue, [delete it first](troubleshooting.md#creating-the-slack-app), or there will be two with the same `/pullcue` command.
+2. Open [api.slack.com/apps](https://api.slack.com/apps) in another tab. Below the list of your Slack Apps, under **Your App Configuration Tokens**, click **Generate Token** and pick your workspace. Copy the **access token**, which starts with `xoxe.xoxp-`, not the refresh token.
+3. Paste the token into the setup page and click **Create the Slack App**.
+4. Click **Install the Slack App on Slack**. Slack lists what the Slack App may do. Click **Allow**, and Slack sends you back to PullCue.
+5. PullCue checks the Slack App's two tokens and shows them as a block of two lines. Click **Download** to save it as `pullcue-slack-secrets.env`, or click **Copy** and paste it into your password manager. Then tick **I have downloaded the block or copied it somewhere safe** and click **I have saved it**.
+6. Delete the configuration token. On [api.slack.com/apps](https://api.slack.com/apps), under **Your App Configuration Tokens**, click the bin beside it.
+7. [Add the secrets to PullCue](secrets.md), or pass them to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send them by email or chat.
+
+Good to know:
+
+- **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it once, to create the Slack App, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
+- **There is a time limit.** You have an hour to install the Slack App after creating it, and an hour to save the block after installing it. PullCue keeps no copy of the block after that.
+- **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again.
+
+If the hour passes, or PullCue restarts in the meantime, you can still finish by hand with the same Slack App. [Troubleshooting](troubleshooting.md#creating-the-slack-app) says how, and covers what else can go wrong.
+
+## By hand
+
+### 1. Create the Slack App
 
 Open **[Create the Slack App][create]**. Slack opens its creation page with PullCue's settings filled in. Pick your workspace, review the summary and click **Create**.
 
 To do the same by hand: go to [api.slack.com/apps](https://api.slack.com/apps), click **Create New App**, choose to create it from a manifest, pick your workspace, and paste [the manifest below](#the-manifest).
 
-## 2. Create the app-level token
+### 2. Create the app-level token
 
 Slack now shows the new Slack App's **Basic information** page. The manifest cannot create this token for you.
 
@@ -29,33 +56,33 @@ Leave **Token rotation** off. PullCue needs a token that does not expire, and Sl
 
 To copy a token that is already listed, click its name under **App-Level Tokens**, then **Copy**.
 
-The page that lists your Slack Apps, [api.slack.com/apps](https://api.slack.com/apps), also has "Your App Configuration Tokens", with a **Generate Token** button. Leave it alone. PullCue does not use those tokens.
+The page that lists your Slack Apps, [api.slack.com/apps](https://api.slack.com/apps), also has "Your App Configuration Tokens", with a **Generate Token** button. This way does not need one. Leave it alone.
 
-## 3. Install the Slack App to your workspace
+### 3. Install the Slack App to your workspace
 
 In the left sidebar, under Settings, open **Install App** and install it. Slack lists what it may do and asks you to allow it.
 
 If your workspace requires approval, the button asks for approval instead. Come back to this page once an admin has approved the request, and install then.
 
-## 4. Copy the bot token
+### 4. Copy the bot token
 
 Still under **Install App**, click **Copy** next to **Bot User OAuth Token**. It starts with `xoxb-`.
 
-## 5. Check the tokens (optional)
+### 5. Check the tokens (optional)
 
 If PullCue is deployed and in setup mode, it can check the two tokens before you add them to it.
 
-Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**. The page has the same steps as this one, in the same order: a **Create the Slack App** button, which opens the same link as step 1, then where to find each token, with a picture of its place and a box to paste it into. If you have created the Slack App already, go straight to the two boxes. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
+Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**, then **Create the Slack App by hand instead**. That page is at `/setup/slack/manual`. It has the same steps as these, in the same order: a **Create the Slack App** button, which opens the same link as step 1, then where to find each token, with a box to paste it into and a picture of its place under **Show me where**. If you have created the Slack App already, go straight to the two boxes. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
 
 If a token does not pass, the page comes back with the reasons at the top and both boxes empty, since PullCue kept neither token. Correct what is wrong and paste both again.
 
 If both pass, the page says "Slack accepted both tokens" and where the bot connects, for example "Connected to the Example workspace as PullCue", and shows the block below, with **Copy** and **Download** buttons.
 
-**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so this page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. **Finish** leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, and what is left: add the Slack App's secrets to PullCue, then restart it. PullCue remembers that much until it restarts, and nothing of the tokens.
+**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so that page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. **Finish** leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, and what is left: add the Slack App's secrets to PullCue, then restart it. PullCue remembers that much until it restarts, and nothing of the tokens.
 
 The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
 
-## 6. Save the block
+### 6. Save the block
 
 The two tokens make a block of two lines. If you used the check, copy it from the page, or download it as `pullcue-slack-secrets.env`. Otherwise write it yourself:
 
@@ -91,14 +118,14 @@ The Slack App reads no messages. Its bot has six permissions:
 
 On Enterprise Grid you can install the Slack App once for the whole organization, then choose which workspaces have it. This takes an Org Admin or Org Owner.
 
-A Grid organization whose engineers are all in one workspace can ignore this section and follow the steps above for that workspace.
+A Grid organization whose engineers are all in one workspace can ignore this section and follow the steps [by hand](#by-hand) for that workspace.
 
 1. **Create the Slack App** with **[Create the Slack App for an organization][create-org]**, and pick any workspace in the organization to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organization-wide install.
-2. **Create the app-level token,** as in step 2 above.
+2. **Create the app-level token,** as in step 2 of [By hand](#by-hand).
 3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on it, or request the install and wait for an Org Admin to approve it.
 4. **Install to the organization.** This gives one bot token, starting `xoxb-`, for the whole organization.
 5. **Add the Slack App to workspaces.** The install starts in no workspaces. In the organization's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the Slack App to the workspaces that should have it. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
-6. **Check the tokens and save the block,** as in steps 5 and 6 above.
+6. **Check the tokens and save the block,** as in steps 5 and 6 of [By hand](#by-hand).
 
 The two lines of the block are the same for both kinds of install. PullCue asks Slack which kind it has.
 
@@ -157,6 +184,8 @@ The two lines of the block are the same for both kinds of install. PullCue asks 
 ```
 
 For an Enterprise Grid organization, set `org_deploy_enabled` to `true`.
+
+A Slack App created from the setup page has one more setting, a redirect address: your address followed by `/setup/slack/installed`. Slack sends you back there after the install, and nothing uses it after setup.
 
 ## Next
 

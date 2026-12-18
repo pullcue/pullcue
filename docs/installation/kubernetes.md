@@ -117,5 +117,7 @@ Leave `/status` and `/healthz` unrouted. [Network access](network.md) explains w
 
 ## Next
 
-- [Create the GitHub App](github-app.md). Send the GitHub organization owner the setup page's address and the setup token.
+- [Create the GitHub App](github-app.md).
 - [Create the Slack App](slack-app.md).
+
+Send the setup page's address and the setup token to the GitHub organization owner, and to the person who sets up the Slack App.

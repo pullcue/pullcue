@@ -56,6 +56,22 @@ For the GitHub App, the setup page has the same answers as below, with your inst
 | GitHub did not send you back after creating the GitHub App | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
 | GitHub does not offer to create the GitHub App for your organization | Only an owner of the organization can create its GitHub App. Ask an owner to do it |
 
+### Creating the Slack App
+
+These are about creating the Slack App [from the setup page](slack-app.md#from-the-setup-page). "By hand" means the page behind the link **Create the Slack App by hand instead**. The Slack App's settings are at [api.slack.com/apps](https://api.slack.com/apps): click its name in the list.
+
+| What you see | Cause and fix |
+|---|---|
+| The setup page has no box for a token, and says PullCue's address is not HTTPS | Slack sends people back only to an HTTPS address. Create the Slack App [by hand](slack-app.md#by-hand), which works without HTTPS |
+| "The Slack App was not created" | The page gives the reason. The usual ones are the refresh token pasted in place of the access token, which starts with `xoxe.xoxp-`, a token cut short, or one more than 12 hours old. Slack also lets a token create a Slack App only about once a minute. If the page says that a Slack App may have been created all the same, look for a new one named PullCue at [api.slack.com/apps](https://api.slack.com/apps) and delete it before you try again |
+| "PullCue could not finish creating the Slack App" | The Slack App exists, but PullCue cannot install it. Delete it, as below, then try again or create it by hand |
+| Slack asks you to request approval | Your workspace requires an admin to approve each Slack App. Send the request. If it is approved within an hour of creating the Slack App, go back to the setup page, click **Continue** and install it. After that, finish by hand, as for a Slack App left half made, below |
+| "The Slack App was not installed", or "This return from Slack cannot be used" | You clicked **Cancel** on Slack, the link was used already, or Slack did not hand over the bot token. The Slack App still exists. Open the setup home, click **Continue** and install it again. If there is no **Continue**, PullCue has restarted: see the next row |
+| A Slack App is left half made: it was created but not installed, and the hour has passed or PullCue has restarted | Finish by hand with the same Slack App. In its settings, open **Install App** and install it, then copy the **Bot User OAuth Token**. Its app-level token is already listed on **Basic information**, under **App-Level Tokens**: click its name, then **Copy**. Paste both into the page for creating the Slack App by hand, which checks them and gives you the block. Or delete the Slack App, as below, and start again |
+| You closed the page before you saved the Slack block | Within an hour of the install, open the setup home and click **Continue**. After that, or if PullCue has restarted, the block is gone, but both tokens can still be copied from the Slack App's settings, as in the row above |
+| You did not delete the configuration token | Open [api.slack.com/apps](https://api.slack.com/apps) and, under **Your App Configuration Tokens**, click the bin beside it. Until then, or until it is 12 hours old, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue does not need it, and the Slack App keeps working without it |
+| You want to delete the Slack App and start again, or your workspace has two Slack Apps named PullCue | In the settings of the one to delete, scroll to the bottom of **Basic information** and click **Delete App**. If you had added its secrets to PullCue, replace them with those of the other one, then restart PullCue |
+
 ## GitHub
 
 GitHub keeps a record of every webhook it sent and the answer it got. Open the GitHub App's settings, choose **Advanced**, and look at **Recent Deliveries**.

@@ -56,6 +56,7 @@ The page shows:
 
 - **Remove the setup token.** It has no further use. Each store's page says how: [kubectl](secrets-kubectl.md#remove-the-setup-token), [Doppler](secrets-doppler.md#remove-the-setup-token), [env file](secrets-env-file.md#remove-the-setup-token), [another secret manager](secrets-other.md#remove-the-setup-token).
 - **Delete the block files,** `pullcue-github-secrets.env` and `pullcue-slack-secrets.env`, wherever copies remain.
+- **Delete the configuration token,** if you created the Slack App from the setup page and have not deleted the token yet. On [api.slack.com/apps](https://api.slack.com/apps), under **Your App Configuration Tokens**, click the bin beside it.
 
 ## 5. Tell your team
 

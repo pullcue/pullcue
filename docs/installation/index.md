@@ -73,13 +73,13 @@ The built-in file needs no setting up. If you chose Firestore, [Keep the data in
 The two are independent. They can be created in either order, by different people, on different days.
 
 - [Create the GitHub App](github-app.md) uses the setup page, so PullCue must be deployed first.
-- [Create the Slack App](slack-app.md) needs nothing from PullCue. It can be started before step 1.
+- [Create the Slack App](slack-app.md) is quickest from the setup page as well. By hand, it needs nothing from PullCue, so it can be started before step 1.
 
 Each ends with a short block of `KEY=value` lines. Step 4 adds those lines to PullCue.
 
 ### Step 4: add the secrets to PullCue
 
-The setup page shows the GitHub values once and can check the Slack tokens. [Add the secrets to PullCue](secrets.md) then puts both where PullCue reads them, on the page for the option you chose.
+The setup page shows the secrets of a GitHub App or a Slack App that it created until you save them, for an hour at most. It can also check the tokens of a Slack App made by hand. [Add the secrets to PullCue](secrets.md) then puts both where PullCue reads them, on the page for the option you chose.
 
 If the person who created the GitHub App or the Slack App is not the person who adds the secrets, they pass them on by whatever secure means your organization already uses, such as a shared vault in a password manager.
 

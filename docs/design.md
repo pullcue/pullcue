@@ -131,7 +131,7 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
 - **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
-- **Setup mode runs as one copy.** The setup page keeps in memory a new GitHub App's credentials, the state of GitHub's manifest flow, and what each half has done since PullCue started. See [implementation.md](implementation.md#setup-mode).
+- **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
 
@@ -160,7 +160,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | Slack and GitHub API calls, including reading GitHub's webhook log | Outbound from PullCue | None |
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
 | GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
-| Setup page, and GitHub's return to it after creating or installing the app | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
+| Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
 | Status page and health check | Browser or orchestrator to PullCue | Internal only |
 
 The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress. Every path, and who must reach it, is in [network.md](installation/network.md).
@@ -258,7 +258,7 @@ See [features.md](features.md#who-can-manage-rules).
 
 ## Slack App
 
-- The customer creates the Slack App from PullCue's manifest, with a link on the install pages, and a button on the setup page, that opens Slack's app creation page with it filled in, and a Slack admin installs it once. The manifest names no address of the deployment, so the Slack App can be created before PullCue is deployed. Users do not install anything individually.
+- The customer creates the Slack App from PullCue's manifest, in one of two ways, and a Slack admin installs it once. The setup page creates it through Slack's API, with a configuration token the customer pastes, and leads on to the install. Or the customer creates it by hand, with a link on the install pages and the setup page that opens Slack's app creation page with the manifest filled in, and the setup page can check its two tokens. The manifest in that link names no address of the deployment, so by hand the Slack App can be created before PullCue is deployed. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to PullCue.
 - The bot has six scopes, each for one need:
 

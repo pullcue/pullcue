@@ -117,7 +117,7 @@ replicaCount: 2
 
 Two limits apply:
 
-- **Run one copy during setup.** Setup mode keeps the GitHub App's new credentials in memory until you save them, so the setup page must reach the same copy each time.
+- **Run one copy during setup.** Setup mode keeps the new credentials of the GitHub App and the Slack App in memory until you save them, so the setup page must reach the same copy each time.
 - **At most 10 copies.** Each copy opens its own connection to Slack, and Slack allows one Slack App 10 connections at a time.
 
 ## Helm values
