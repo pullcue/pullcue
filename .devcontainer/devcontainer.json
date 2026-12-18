@@ -42,6 +42,10 @@
   // kind and GoReleaser have no official feature, and both are Go programs,
   // so they are installed with go install, at fixed versions.
   "postCreateCommand": "if [ -f go.mod ]; then go mod download; fi && go install sigs.k8s.io/kind@v0.33.0 && go install github.com/goreleaser/goreleaser/v2@v2.20.6",
+  // The latest Claude Code CLI, on every start. Its sign-in is in the
+  // claude-config volume above, so it survives a rebuild. A failed install
+  // must not stop the attach command that follows.
+  "postStartCommand": "curl -fsSL https://claude.ai/install.sh | bash || echo 'Claude Code install failed; carrying on.' >&2",
   "postAttachCommand": "if [ -x .devcontainer/post-attach.local.sh ]; then .devcontainer/post-attach.local.sh; fi",
 
   // Fixed hostname instead of Docker's random container ID. It is also the
