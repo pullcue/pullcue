@@ -444,14 +444,11 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("Open(mem:) gave %T, want *Memory", s)
 	}
 
-	for _, url := range []string{"firestore://project", "file:", "postgres://x", "mem:x"} {
+	for _, url := range []string{"file:", "postgres://x", "mem:x"} {
 		if s, err := Open(context.Background(), url, Options{}); err == nil {
 			_ = s.Close()
 			t.Errorf("Open(%q) succeeded", url)
 		}
-	}
-	if _, err := Open(context.Background(), "firestore://project", Options{}); err == nil || !strings.Contains(err.Error(), "not built yet") {
-		t.Errorf("Open(firestore://) gave %v, want not built yet", err)
 	}
 }
 

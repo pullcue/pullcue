@@ -1,45 +1,383 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // emulatorHost returns the Firestore emulator's address, or skips the test
 // when none is set.
 func emulatorHost(t *testing.T) string {
 	t.Helper()
-	host := os.Getenv("FIRESTORE_EMULATOR_HOST")
+	host := os.Getenv(EmulatorVariable)
 	if host == "" {
-		t.Skip("FIRESTORE_EMULATOR_HOST is not set")
+		t.Skip(EmulatorVariable + " is not set")
 	}
 	return host
 }
 
-// TestFirestoreEmulatorAnswers checks that the emulator answers a read of a
-// missing document with 404.
-func TestFirestoreEmulatorAnswers(t *testing.T) {
-	host := emulatorHost(t)
+// newProject gives a project name no test has used, so that its store is
+// empty.
+func newProject(t *testing.T) string {
+	t.Helper()
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
 		t.Fatal(err)
 	}
-	url := "http://" + host + "/v1/projects/test-" + hex.EncodeToString(b) +
-		"/databases/(default)/documents/records/x"
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	return "test-" + hex.EncodeToString(b)
+}
+
+// openEmulator opens a Firestore store on the emulator, in project.
+func openEmulator(t *testing.T, project string) *Firestore {
+	t.Helper()
+	emulatorHost(t)
+	f, err := openFirestore(context.Background(), "firestore://"+project, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer owner")
-	resp, err := http.DefaultClient.Do(req)
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func TestFirestore(t *testing.T) {
+	emulatorHost(t)
+	testStore(t, func(t *testing.T) Store { return openEmulator(t, newProject(t)) })
+}
+
+func TestFirestoreSweep(t *testing.T) {
+	testSweep(t, openEmulator(t, newProject(t)))
+}
+
+func TestFirestoreListPages(t *testing.T) {
+	f := openEmulator(t, newProject(t))
+	ctx := context.Background()
+	const n = 1203
+	want := make([]string, n)
+	for i := range want {
+		want[i] = fmt.Sprintf("big/%d", i)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	sem := make(chan struct{}, 32)
+	for _, k := range want {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if _, err := f.Create(ctx, Record{Key: k, Value: json.RawMessage(`1`)}); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	mustPut(t, f, Record{Key: "bigger", Value: json.RawMessage(`1`)})
+	slices.Sort(want)
+	var got []string
+	for _, r := range mustList(t, f, "big/") {
+		got = append(got, r.Key)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("List gave %d keys, want %d in key order", len(got), len(want))
+	}
+}
+
+func TestFirestoreListOrder(t *testing.T) {
+	f := openEmulator(t, newProject(t))
+	keys := []string{"a.b", "a/b", "a-b", "a", "a/a/c", "b"}
+	for _, k := range keys {
+		mustPut(t, f, Record{Key: k, Value: json.RawMessage(`1`)})
+	}
+	var got []string
+	for _, r := range mustList(t, f, "a") {
+		got = append(got, r.Key)
+	}
+	if want := []string{"a", "a-b", "a.b", "a/a/c", "a/b"}; !slices.Equal(got, want) {
+		t.Fatalf("List gave %v, want %v", got, want)
+	}
+}
+
+func TestFirestoreExpired(t *testing.T) {
+	f := openEmulator(t, newProject(t))
+	f.pageSize = 3
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	var want []string
+	for i := range 8 {
+		k := fmt.Sprintf("old/%d", i)
+		// Two records share each expiry, so that a page ends between two
+		// records with the same expiry.
+		mustPut(t, f, Record{Key: k, Value: json.RawMessage(`1`), Expires: now.Add(-time.Duration(i/2+1) * time.Hour)})
+		want = append(want, k)
+	}
+	mustPut(t, f, Record{Key: "new/1", Value: json.RawMessage(`1`), Expires: now.Add(time.Hour)})
+	mustPut(t, f, Record{Key: "new/2", Value: json.RawMessage(`1`), Expires: now})
+	mustPut(t, f, Record{Key: "never", Value: json.RawMessage(`1`)})
+	got, err := f.Expired(context.Background(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status %d, want 404", resp.StatusCode)
+	if !slices.Equal(got, want) {
+		t.Fatalf("Expired gave %v, want %v", got, want)
+	}
+}
+
+func TestFirestoreTwoCopies(t *testing.T) {
+	p := newProject(t)
+	a, b := openEmulator(t, p), openEmulator(t, p)
+	ctx := context.Background()
+	v, err := a.Create(ctx, Record{Key: "k", Value: json.RawMessage(`1`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := mustGet(t, b, "k"); r.Version != v || string(r.Value) != "1" {
+		t.Fatalf("the second copy read %+v", r)
+	}
+	if _, err := b.Create(ctx, Record{Key: "k", Value: json.RawMessage(`2`)}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Create on the second copy: %v, want ErrExists", err)
+	}
+	// The startup check's document is not a record.
+	if recs := mustList(t, a, ""); len(recs) != 1 {
+		t.Fatalf("List of everything gave %d records, want 1", len(recs))
+	}
+}
+
+func TestFirestoreKeysRefused(t *testing.T) {
+	f := openEmulator(t, newProject(t))
+	ctx := context.Background()
+	for _, k := range []string{"", "..", "__x__"} {
+		if _, err := f.Create(ctx, Record{Key: k, Value: json.RawMessage(`1`)}); err == nil {
+			t.Errorf("Create(%q) succeeded", k)
+		}
+		if _, err := f.Get(ctx, k); err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(%q): %v", k, err)
+		}
+	}
+}
+
+// scriptServer answers each request with the next of its answers, the last
+// one again once they run out, and records the requests.
+type scriptServer struct {
+	mu      sync.Mutex
+	answers []answer
+	calls   int
+	paths   []string
+}
+
+type answer struct {
+	status int
+	body   string
+}
+
+func (s *scriptServer) store(t *testing.T) *Firestore {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.paths = append(s.paths, r.Method+" "+r.URL.EscapedPath())
+		a := s.answers[min(s.calls, len(s.answers)-1)]
+		s.calls++
+		w.WriteHeader(a.status)
+		_, _ = w.Write([]byte(a.body))
+	}))
+	t.Cleanup(srv.Close)
+	f := newFirestore(&fsClient{http: srv.Client(), base: srv.URL + "/v1/"}, "p", "(default)")
+	f.newWrite = func() string { return "0000000000000000" }
+	return f
+}
+
+const (
+	abortedBody = `{"error":{"code":409,"message":"Transaction lock timeout.","status":"ABORTED"}}`
+	commitBody  = `{"writeResults":[{"updateTime":"2026-12-18T04:15:55.165307Z"}],"commitTime":"2026-12-18T04:15:55.165307Z"}`
+)
+
+func TestFirestoreAbortedVersionedPut(t *testing.T) {
+	s := &scriptServer{answers: []answer{{409, abortedBody}}}
+	f := s.store(t)
+	f.wait = func(context.Context, time.Duration) error { t.Error("a versioned Put waited to repeat"); return nil }
+	_, err := f.Put(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`), Version: "2026-12-18T04:15:55.165307Z"})
+	if !errors.Is(err, ErrConflict) || s.calls != 1 {
+		t.Fatalf("got %v after %d calls, want ErrConflict after 1", err, s.calls)
+	}
+}
+
+func TestFirestoreAbortedCreate(t *testing.T) {
+	s := &scriptServer{answers: []answer{{409, abortedBody}, {409, abortedBody}, {200, commitBody}}}
+	f := s.store(t)
+	var waits []time.Duration
+	f.wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+	v, err := f.Create(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`)})
+	if err != nil || v != "2026-12-18T04:15:55.165307Z" || s.calls != 3 {
+		t.Fatalf("got %q, %v after %d calls", v, err, s.calls)
+	}
+	if !slices.Equal(waits, []time.Duration{20 * time.Millisecond, 40 * time.Millisecond}) {
+		t.Fatalf("waits %v", waits)
+	}
+
+	s = &scriptServer{answers: []answer{{409, abortedBody}}}
+	f = s.store(t)
+	waits = nil
+	f.wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+	_, err = f.Create(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`)})
+	if err == nil || errors.Is(err, ErrExists) || errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+		t.Fatalf("after six ABORTED answers: %v", err)
+	}
+	want := []time.Duration{20, 40, 80, 160, 320}
+	for i := range want {
+		want[i] *= time.Millisecond
+	}
+	if s.calls != 6 || !slices.Equal(waits, want) {
+		t.Fatalf("%d calls, waits %v; want 6 calls, waits %v", s.calls, waits, want)
+	}
+}
+
+func TestFirestoreAbortedPutAndDelete(t *testing.T) {
+	s := &scriptServer{answers: []answer{{409, abortedBody}, {200, commitBody}}}
+	f := s.store(t)
+	f.wait = func(context.Context, time.Duration) error { return nil }
+	if _, err := f.Put(context.Background(), Record{Key: "a", Value: json.RawMessage(`1`)}); err != nil || s.calls != 2 {
+		t.Fatalf("Put: %v after %d calls", err, s.calls)
+	}
+	s = &scriptServer{answers: []answer{{409, abortedBody}, {200, `{"writeResults":[{}],"commitTime":"2026-12-18T04:16:01.536114Z"}`}}}
+	f = s.store(t)
+	f.wait = func(context.Context, time.Duration) error { return nil }
+	if err := f.Delete(context.Background(), "a"); err != nil || s.calls != 2 {
+		t.Fatalf("Delete: %v after %d calls", err, s.calls)
+	}
+}
+
+func TestFirestoreJitterWait(t *testing.T) {
+	start := time.Now()
+	if err := jitterWait(context.Background(), 10*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 10*time.Millisecond {
+		t.Fatalf("waited %v", d)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := jitterWait(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFirestoreCannedAnswers(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		status int
+		file   string
+		op     func(f *Firestore) error
+		want   error
+	}{
+		"get missing": {404, "get_not_found.json", func(f *Firestore) error { _, err := f.Get(ctx, "a"); return err }, ErrNotFound},
+		"create exists": {409, "commit_already_exists.json", func(f *Firestore) error {
+			_, err := f.Create(ctx, Record{Key: "a", Value: json.RawMessage(`1`)})
+			return err
+		}, ErrExists},
+		"put stale": {400, "commit_failed_precondition.json", func(f *Firestore) error {
+			_, err := f.Put(ctx, Record{Key: "a", Value: json.RawMessage(`1`), Version: "x"})
+			return err
+		}, ErrConflict},
+		"put missing": {404, "get_not_found.json", func(f *Firestore) error {
+			_, err := f.Put(ctx, Record{Key: "a", Value: json.RawMessage(`1`), Version: "x"})
+			return err
+		}, ErrConflict},
+	} {
+		s := &scriptServer{answers: []answer{{c.status, string(readTestdata(t, c.file))}}}
+		if err := c.op(s.store(t)); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+
+	// A GET whose answer holds no document is an error, never a record.
+	s := &scriptServer{answers: []answer{{200, "{}"}}}
+	if r, err := s.store(t).Get(ctx, "a"); err == nil {
+		t.Errorf("an empty 200 gave %+v", r)
+	}
+
+	// The ID is escaped again in the URL path.
+	s = &scriptServer{answers: []answer{{200, string(readTestdata(t, "get_document.json"))}}}
+	f := s.store(t)
+	f.coll = testCollection
+	if _, err := f.Get(ctx, "pulls/o/r/1"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "GET /v1/" + testCollection + "/pulls%252Fo%252Fr%252F1"; s.paths[0] != want {
+		t.Errorf("path %q, want %q", s.paths[0], want)
+	}
+
+	// A refused write names the operation and the key.
+	s = &scriptServer{answers: []answer{{400, string(readTestdata(t, "commit_too_large.json"))}}}
+	_, err := s.store(t).Put(ctx, Record{Key: "a/b", Value: json.RawMessage(`1`)})
+	if err == nil || !strings.Contains(err.Error(), `writing "a/b"`) || !strings.Contains(err.Error(), "INVALID_ARGUMENT") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestFirestoreQueryPages(t *testing.T) {
+	// A full page of two documents, then an empty page.
+	s := &scriptServer{answers: []answer{
+		{200, strings.ReplaceAll(string(readTestdata(t, "query_two.json")), "projects/testdata/", "projects/p/")},
+		{200, string(readTestdata(t, "query_empty.json"))},
+	}}
+	f := s.store(t)
+	f.pageSize = 2
+	recs, err := f.List(context.Background(), "pulls/")
+	if err != nil || len(recs) != 2 || s.calls != 2 {
+		t.Fatalf("got %d records, %v, after %d calls", len(recs), err, s.calls)
+	}
+}
+
+func TestOpenFirestoreStartupCheck(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":403,"message":"Missing or insufficient permissions.","status":"PERMISSION_DENIED"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(EmulatorVariable, strings.TrimPrefix(srv.URL, "http://"))
+	_, err := Open(context.Background(), "firestore://p", Options{})
+	if err == nil || !strings.Contains(err.Error(), firestoreRole) || !strings.Contains(err.Error(), "projects/p/databases/(default)") {
+		t.Fatalf("got %v, want the role and the database named", err)
+	}
+}
+
+func TestOpenFirestoreURLs(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv(EmulatorVariable, "")
+	if _, err := Open(ctx, "firestore://p", Options{}); err == nil || !strings.Contains(err.Error(), "not built yet") {
+		t.Errorf("with no emulator: %v", err)
+	}
+	for _, u := range []string{"firestore://", "firestore://p/db/x", "firestore://p/"} {
+		if s, err := Open(ctx, u, Options{}); err == nil {
+			_ = s.Close()
+			t.Errorf("Open(%q) succeeded", u)
+		}
+	}
+}
+
+func TestOpenFirestoreEmulator(t *testing.T) {
+	emulatorHost(t)
+	s, err := Open(context.Background(), "firestore://"+newProject(t)+"/second", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, ok := s.(*Firestore); !ok {
+		t.Fatalf("Open gave %T", s)
 	}
 }

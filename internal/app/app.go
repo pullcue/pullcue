@@ -76,7 +76,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
 	}
-	st, err := store.Open(ctx, cfg.StoreURL, store.Options{})
+	st, err := store.Open(ctx, cfg.StoreURL, store.Options{Log: log})
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}

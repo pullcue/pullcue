@@ -3,11 +3,17 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net/http"
+	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -119,13 +125,13 @@ func idRange(prefix string) (start, end string) {
 // parseFirestoreURL reads a store URL of the form firestore://<project> or
 // firestore://<project>/<database>. The database is "(default)" when the URL
 // names none.
-func parseFirestoreURL(url string) (project, database string, err error) {
-	rest, ok := strings.CutPrefix(url, schemeFirestore)
+func parseFirestoreURL(storeURL string) (project, database string, err error) {
+	rest, ok := strings.CutPrefix(storeURL, schemeFirestore)
 	if !ok {
-		return "", "", fmt.Errorf("the store URL %q is not a Firestore URL", url)
+		return "", "", fmt.Errorf("the store URL %q is not a Firestore URL", storeURL)
 	}
 	bad := func() (string, string, error) {
-		return "", "", fmt.Errorf("the store URL %q is not of the form firestore://<project> or firestore://<project>/<database>", url)
+		return "", "", fmt.Errorf("the store URL %q is not of the form firestore://<project> or firestore://<project>/<database>", storeURL)
 	}
 	project, database, hasDB := strings.Cut(rest, "/")
 	if !validResourceName(project) {
@@ -456,4 +462,371 @@ func decodeError(method, path string, httpStatus int, data []byte) *firestoreErr
 		e.Message = text
 	}
 	return e
+}
+
+// firestorePageSize is how many documents one query call reads.
+const firestorePageSize = 500
+
+// The repeats of a commit that Firestore answers with ABORTED.
+const (
+	firestoreRepeats   = 5
+	firestoreFirstWait = 20 * time.Millisecond
+)
+
+// The emulator's own convention for a request with full access.
+const emulatorAuthorization = "Bearer owner"
+
+// firestoreRole is the role an account needs to read and write documents.
+const firestoreRole = "roles/datastore.user"
+
+// Firestore is a Store in a Cloud Firestore database in Native mode, reached
+// over its REST API.
+//
+// A record's version is its document's update time, as Google gave it.
+// Firestore keeps the update time of a write that changes nothing, so every
+// write also sets the field "write" to a new random value.
+type Firestore struct {
+	c *fsClient
+	// db is projects/<project>/databases/<database>.
+	db string
+	// coll is the name of the records collection, from collectionName.
+	coll     string
+	pageSize int
+	// newWrite gives the value of the field "write" for one write.
+	newWrite func() string
+	// wait waits before a repeat of a commit that was ABORTED. d doubles on
+	// each repeat.
+	wait func(ctx context.Context, d time.Duration) error
+}
+
+var (
+	_ Store   = (*Firestore)(nil)
+	_ Expirer = (*Firestore)(nil)
+)
+
+// newFirestore gives the store over a client, for a project and database.
+func newFirestore(c *fsClient, project, database string) *Firestore {
+	return &Firestore{
+		c:        c,
+		db:       "projects/" + project + "/databases/" + database,
+		coll:     collectionName(project, database),
+		pageSize: firestorePageSize,
+		newWrite: randomWrite,
+		wait:     jitterWait,
+	}
+}
+
+// randomWrite gives 16 random hex digits.
+func randomWrite() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails.
+	return hex.EncodeToString(b[:])
+}
+
+// jitterWait waits for d and up to half as much again, at random, or until
+// ctx ends.
+func jitterWait(ctx context.Context, d time.Duration) error {
+	d += mrand.N(d/2 + 1)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// emulatorTransport adds the emulator's authorization to every request.
+type emulatorTransport struct{ next http.RoundTripper }
+
+func (e emulatorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", emulatorAuthorization)
+	return e.next.RoundTrip(r)
+}
+
+// EmulatorVariable is Google's variable that points Firestore clients at an
+// emulator, as host:port. When it is set, PullCue uses no credentials.
+const EmulatorVariable = "FIRESTORE_EMULATOR_HOST"
+
+// openFirestore opens the Firestore database a firestore:// URL names, and
+// checks that it can write and delete a document there.
+func openFirestore(ctx context.Context, storeURL string, opts Options) (*Firestore, error) {
+	project, database, err := parseFirestoreURL(storeURL)
+	if err != nil {
+		return nil, err
+	}
+	host := os.Getenv(EmulatorVariable)
+	if host == "" {
+		return nil, errors.New("Firestore credentials are not built yet")
+	}
+	opts.log().Warn("the Firestore store is using an emulator, with no credentials", "variable", EmulatorVariable, "host", host)
+	c := &fsClient{
+		http: &http.Client{Transport: emulatorTransport{next: http.DefaultTransport}},
+		base: "http://" + host + "/v1/",
+	}
+	f := newFirestore(c, project, database)
+	if err := f.check(ctx); err != nil {
+		f.c.http.CloseIdleConnections()
+		return nil, err
+	}
+	return f, nil
+}
+
+// checkDocument is the document the startup check writes and deletes. It is
+// in its own collection, so it is never a record.
+const checkDocument = "checks/startup"
+
+// check writes one document and deletes it, so that a wrong project, a
+// missing database, a database in Datastore mode or a missing role is
+// reported when PullCue starts.
+func (f *Firestore) check(ctx context.Context) error {
+	name := f.db + "/documents/" + checkDocument
+	doc := &fsDocument{Name: name, Fields: map[string]fsValue{
+		"time": fsTimestamp(time.Now().UTC().Format(time.RFC3339Nano)),
+	}}
+	for _, w := range []fsWrite{{Update: doc}, {Delete: name}} {
+		var resp fsCommitResponse
+		err := f.c.do(ctx, http.MethodPost, f.db+"/documents:commit", fsCommitRequest{Writes: []fsWrite{w}}, &resp)
+		if err != nil {
+			return f.wrap(fmt.Sprintf("checking access to the Firestore database %s", f.db), err)
+		}
+	}
+	return nil
+}
+
+// wrap names the operation that failed, and for PERMISSION_DENIED the role
+// the account needs.
+func (f *Firestore) wrap(op string, err error) error {
+	if firestoreKind(err) == fsPermissionDenied {
+		return fmt.Errorf("%s: %w (the account needs the role %s on the project)", op, err, firestoreRole)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+// docName is the full name of a key's document.
+func (f *Firestore) docName(key string) string {
+	return f.coll + "/" + escapeKey(key)
+}
+
+// Get implements Store.
+func (f *Firestore) Get(ctx context.Context, key string) (Record, error) {
+	if err := checkKey(key); err != nil {
+		return Record{}, err
+	}
+	// The ID holds '%', which must be escaped again in a URL path.
+	path := f.coll + "/" + url.PathEscape(escapeKey(key))
+	var doc fsDocument
+	err := f.c.do(ctx, http.MethodGet, path, nil, &doc)
+	if firestoreKind(err) == fsNotFound {
+		return Record{}, ErrNotFound
+	}
+	if err != nil {
+		return Record{}, f.wrap(fmt.Sprintf("reading %q", key), err)
+	}
+	if doc.Name == "" {
+		return Record{}, fmt.Errorf("reading %q: Firestore answered with no document", key)
+	}
+	return decodeDocument(f.coll, doc)
+}
+
+// Put implements Store.
+func (f *Firestore) Put(ctx context.Context, r Record) (Version, error) {
+	if err := checkKey(r.Key); err != nil {
+		return "", err
+	}
+	w := fsWrite{}
+	if r.Version != "" {
+		w.CurrentDocument = &fsPrecondition{UpdateTime: string(r.Version)}
+	}
+	doc := encodeDocument(f.docName(r.Key), r, f.newWrite())
+	w.Update = &doc
+	if r.Version != "" {
+		// A versioned Put is not repeated: its caller reads the record
+		// again on ErrConflict, which is right for ABORTED too.
+		v, err := f.commitOnce(ctx, w)
+		switch firestoreKind(err) {
+		case fsFailedPrecondition, fsNotFound, fsAborted:
+			return "", ErrConflict
+		}
+		if err != nil {
+			return "", f.wrap(fmt.Sprintf("writing %q", r.Key), err)
+		}
+		return v, nil
+	}
+	v, err := f.commit(ctx, w)
+	if err != nil {
+		return "", f.wrap(fmt.Sprintf("writing %q", r.Key), err)
+	}
+	return v, nil
+}
+
+// Create implements Store.
+func (f *Firestore) Create(ctx context.Context, r Record) (Version, error) {
+	if err := checkKey(r.Key); err != nil {
+		return "", err
+	}
+	no := false
+	doc := encodeDocument(f.docName(r.Key), r, f.newWrite())
+	v, err := f.commit(ctx, fsWrite{Update: &doc, CurrentDocument: &fsPrecondition{Exists: &no}})
+	if firestoreKind(err) == fsAlreadyExists {
+		return "", ErrExists
+	}
+	if err != nil {
+		return "", f.wrap(fmt.Sprintf("creating %q", r.Key), err)
+	}
+	return v, nil
+}
+
+// Delete implements Store.
+func (f *Firestore) Delete(ctx context.Context, key string) error {
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	if _, err := f.commit(ctx, fsWrite{Delete: f.docName(key)}); err != nil {
+		return f.wrap(fmt.Sprintf("deleting %q", key), err)
+	}
+	return nil
+}
+
+// commit sends a commit of one write, and sends it again, up to
+// firestoreRepeats times, while Firestore answers ABORTED. ABORTED means
+// that several writers reached the document at once and this write was not
+// made. It returns the write's update time, which is empty for a delete.
+func (f *Firestore) commit(ctx context.Context, w fsWrite) (Version, error) {
+	d := firestoreFirstWait
+	for i := 0; ; i++ {
+		v, err := f.commitOnce(ctx, w)
+		if firestoreKind(err) != fsAborted || i == firestoreRepeats {
+			return v, err
+		}
+		if err := f.wait(ctx, d); err != nil {
+			return "", err
+		}
+		d *= 2
+	}
+}
+
+// commitOnce sends a commit of one write.
+func (f *Firestore) commitOnce(ctx context.Context, w fsWrite) (Version, error) {
+	var resp fsCommitResponse
+	if err := f.c.do(ctx, http.MethodPost, f.db+"/documents:commit", fsCommitRequest{Writes: []fsWrite{w}}, &resp); err != nil {
+		return "", err
+	}
+	if len(resp.WriteResults) != 1 {
+		return "", fmt.Errorf("Firestore answered a commit of one write with %d results", len(resp.WriteResults))
+	}
+	if w.Update != nil && resp.WriteResults[0].UpdateTime == "" {
+		return "", errors.New("Firestore answered a commit with no update time")
+	}
+	return Version(resp.WriteResults[0].UpdateTime), nil
+}
+
+// List implements Store. It reads the documents whose IDs are in the
+// prefix's range, a page at a time, and sorts them by key, since escaping
+// changes the order.
+func (f *Firestore) List(ctx context.Context, prefix string) ([]Record, error) {
+	start, end := idRange(prefix)
+	filters := []fsFilter{{FieldFilter: &fsFieldFilter{
+		Field: fsFieldRef{FieldPath: "__name__"}, Op: "LESS_THAN", Value: fsReference(f.coll + "/" + end),
+	}}}
+	if start != "" {
+		filters = append(filters, fsFilter{FieldFilter: &fsFieldFilter{
+			Field: fsFieldRef{FieldPath: "__name__"}, Op: "GREATER_THAN_OR_EQUAL", Value: fsReference(f.coll + "/" + start),
+		}})
+	}
+	q := fsQuery{
+		From:    []fsCollection{{CollectionID: firestoreCollection}},
+		Where:   &fsFilter{CompositeFilter: &fsCompositeFilter{Op: "AND", Filters: filters}},
+		OrderBy: []fsOrder{{Field: fsFieldRef{FieldPath: "__name__"}}},
+		Limit:   f.pageSize,
+	}
+	var out []Record
+	for {
+		docs, err := f.query(ctx, q)
+		if err != nil {
+			return nil, f.wrap(fmt.Sprintf("listing %q", prefix), err)
+		}
+		for _, doc := range docs {
+			r, err := decodeDocument(f.coll, doc)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		if len(docs) < f.pageSize {
+			break
+		}
+		q.StartAt = &fsCursor{Values: []fsValue{fsReference(docs[len(docs)-1].Name)}}
+	}
+	slices.SortFunc(out, func(a, b Record) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// Expired implements Expirer, with one query on the expiry. Firestore
+// orders such a query by the expiry first, so each page starts after the
+// last document's expiry and name. The keys are in key order.
+func (f *Firestore) Expired(ctx context.Context, before time.Time) ([]string, error) {
+	q := fsQuery{
+		Select: &fsProjection{Fields: []fsFieldRef{{FieldPath: fieldExpires}}},
+		From:   []fsCollection{{CollectionID: firestoreCollection}},
+		Where: &fsFilter{FieldFilter: &fsFieldFilter{
+			Field: fsFieldRef{FieldPath: fieldExpires}, Op: "LESS_THAN",
+			Value: fsTimestamp(before.UTC().Format(time.RFC3339Nano)),
+		}},
+		OrderBy: []fsOrder{{Field: fsFieldRef{FieldPath: fieldExpires}}, {Field: fsFieldRef{FieldPath: "__name__"}}},
+		Limit:   f.pageSize,
+	}
+	var keys []string
+	for {
+		docs, err := f.query(ctx, q)
+		if err != nil {
+			return nil, f.wrap("finding expired records", err)
+		}
+		for _, doc := range docs {
+			id, ok := strings.CutPrefix(doc.Name, f.coll+"/")
+			if !ok {
+				return nil, fmt.Errorf("the stored document %q is damaged: it is not in the collection %s", doc.Name, f.coll)
+			}
+			key, err := unescapeID(id)
+			if err != nil {
+				return nil, fmt.Errorf("the stored document %q is damaged: %w", doc.Name, err)
+			}
+			keys = append(keys, key)
+		}
+		if len(docs) < f.pageSize {
+			break
+		}
+		last := docs[len(docs)-1]
+		exp, ok := last.Fields[fieldExpires]
+		if !ok || exp.TimestampValue == nil {
+			return nil, fmt.Errorf("the stored document %q is damaged: its expiry is not a timestamp", last.Name)
+		}
+		q.StartAt = &fsCursor{Values: []fsValue{fsTimestamp(*exp.TimestampValue), fsReference(last.Name)}}
+	}
+	slices.Sort(keys)
+	return keys, nil
+}
+
+// query runs one query and gives the documents of its answer, skipping the
+// elements that hold none.
+func (f *Firestore) query(ctx context.Context, q fsQuery) ([]fsDocument, error) {
+	var res []fsQueryResult
+	if err := f.c.do(ctx, http.MethodPost, f.db+"/documents:runQuery", fsQueryRequest{StructuredQuery: q}, &res); err != nil {
+		return nil, err
+	}
+	var docs []fsDocument
+	for _, e := range res {
+		if e.Document != nil {
+			docs = append(docs, *e.Document)
+		}
+	}
+	return docs, nil
+}
+
+// Close implements Store. It closes the idle connections.
+func (f *Firestore) Close() error {
+	f.c.http.CloseIdleConnections()
+	return nil
 }

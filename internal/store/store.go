@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -93,11 +94,23 @@ type Options struct {
 	// GoogleCredentialsFile is the path of a Google credentials file, for
 	// the Firestore backend. Empty means Google's standard discovery.
 	GoogleCredentialsFile string
+	// Log receives the backend's warnings. Nil discards them.
+	Log *slog.Logger
+}
+
+func (o Options) log() *slog.Logger {
+	if o.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return o.Log
 }
 
 // Open opens the store a URL names. An empty URL means the bbolt file
 // DefaultFile. "file:<path>" is a bbolt file at the path, relative to the
 // working directory. "mem:" is an empty in-memory store, for tests.
+// "firestore://<project>" or "firestore://<project>/<database>" is a Cloud
+// Firestore database in Native mode; Open writes and deletes one document
+// there, so that a database PullCue cannot use is reported now.
 func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	switch {
 	case url == "":
@@ -111,7 +124,7 @@ func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	case url == schemeMem:
 		return NewMemory(), nil
 	case strings.HasPrefix(url, schemeFirestore):
-		return nil, errors.New("the Firestore store is not built yet")
+		return openFirestore(ctx, url, opts)
 	default:
 		return nil, fmt.Errorf("the store URL %q names no known backend", url)
 	}
