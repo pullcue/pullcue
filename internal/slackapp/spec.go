@@ -1,6 +1,10 @@
 package slackapp
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+)
 
 // Spec is what this release of PullCue expects of its Slack App: its
 // names, the bot's scopes and events, the slash command, and the settings
@@ -98,6 +102,20 @@ type manifestCommand struct {
 // the app can be installed on a whole Enterprise Grid organization. That
 // is the only difference between the two.
 func (s Spec) Manifest(orgLevel bool) ([]byte, error) {
+	return json.MarshalIndent(s.manifest(orgLevel), "", "  ")
+}
+
+// CreateURL is the address of Slack's page for creating an app, filled in
+// with the spec's manifest, so that whoever opens it has only to pick a
+// workspace and confirm. orgLevel is as for Manifest.
+func (s Spec) CreateURL(orgLevel bool) string {
+	// A manifest is strings, lists of strings and booleans, which always
+	// encode.
+	m, _ := json.Marshal(s.manifest(orgLevel))
+	return "https://api.slack.com/apps?new_app=1&manifest_json=" + strings.ReplaceAll(url.QueryEscape(string(m)), "+", "%20")
+}
+
+func (s Spec) manifest(orgLevel bool) manifest {
 	var m manifest
 	m.DisplayInformation.Name = s.Name
 	m.DisplayInformation.Description = s.Description
@@ -115,5 +133,5 @@ func (s Spec) Manifest(orgLevel bool) ([]byte, error) {
 	m.Settings.Interactivity.IsEnabled = s.Interactivity
 	m.Settings.OrgDeployEnabled = orgLevel
 	m.Settings.SocketModeEnabled = s.SocketMode
-	return json.MarshalIndent(m, "", "  ")
+	return m
 }

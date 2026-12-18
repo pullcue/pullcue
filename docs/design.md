@@ -258,7 +258,7 @@ See [features.md](features.md#who-can-manage-rules).
 
 ## Slack App
 
-- The customer creates the Slack App from PullCue's manifest, with a link on the install pages that opens Slack's app creation page with it filled in, and a Slack admin installs it once. The manifest names no address of the deployment, so the Slack App can be created before PullCue is deployed. Users do not install anything individually.
+- The customer creates the Slack App from PullCue's manifest, with a link on the install pages, and a button on the setup page, that opens Slack's app creation page with it filled in, and a Slack admin installs it once. The manifest names no address of the deployment, so the Slack App can be created before PullCue is deployed. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to PullCue.
 - The bot has six scopes, each for one need:
 

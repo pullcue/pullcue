@@ -5,8 +5,8 @@ package assets
 
 import "embed"
 
-// FS holds the icons and the screenshot the setup pages serve, at their paths
+// FS holds the icons and the screenshots the setup pages serve, at their paths
 // in this folder.
 //
-//go:embed icon.png icon.svg favicons/favicon.svg favicons/favicon-32x32.png screenshots/slack-bot-token.png
+//go:embed icon.png icon.svg favicons/favicon.svg favicons/favicon-32x32.png screenshots/slack-app-token.png screenshots/slack-bot-token.png
 var FS embed.FS

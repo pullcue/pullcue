@@ -177,8 +177,8 @@ func slackView(h Half, c *slackapp.Check) halfView {
 		v.Reasons = []string{"The Slack tokens have not been checked yet."}
 		return v
 	}
-	v.Reasons = append(v.Reasons, tokenReasons("bot token", c.Bot)...)
 	v.Reasons = append(v.Reasons, tokenReasons("app-level token", c.App)...)
+	v.Reasons = append(v.Reasons, tokenReasons("bot token", c.Bot)...)
 	if len(v.Reasons) == 0 {
 		v.Reasons = c.Problems()
 	}

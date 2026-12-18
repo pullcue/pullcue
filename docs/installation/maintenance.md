@@ -32,7 +32,7 @@ After an upgrade, look at the [status page](verify.md#2-open-the-status-page). I
 A release may need a permission the apps did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
 
 - **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For an app [registered by hand](github-app-manual.md), an owner first adds the permission to the app's registration.
-- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & Permissions** page and installs the app again. If Slack shows a different bot token afterwards, store the new one.
+- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the app again. If Slack shows a different bot token afterwards, store the new one.
 
 ## Rotating credentials
 
@@ -43,8 +43,8 @@ Each rotation follows the same pattern: make the new value, store it as you stor
 | GitHub private key | The GitHub App's settings, on the **Credentials** page under **Key pairs**. GitHub downloads a `.pem` file | `PULLCUE_GITHUB_PRIVATE_KEY` |
 | GitHub client secret | The GitHub App's settings, on the **Credentials** page under **Client secrets** | `PULLCUE_GITHUB_CLIENT_SECRET` |
 | GitHub webhook secret | Generate one with `openssl rand -hex 32` and set it in the GitHub App's settings | `PULLCUE_GITHUB_WEBHOOK_SECRET` |
-| Slack app-level token | The Slack App's **Basic Information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
-| Slack bot token | The Slack App's **OAuth & Permissions** page. Revoke the app's tokens there, then install the app again | `PULLCUE_SLACK_BOT_TOKEN` |
+| Slack app-level token | The Slack App's **Basic information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
+| Slack bot token | The Slack App's **OAuth & permissions** page. Revoke the app's tokens there, then install the app again | `PULLCUE_SLACK_BOT_TOKEN` |
 
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one.
 - **Encode a new private key** before storing it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
@@ -96,6 +96,6 @@ If the data is lost, PullCue still starts. People link their accounts again and 
    - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`. The package also leaves the `pullcue` user, which `sudo userdel pullcue` deletes.
    - Tarball: stop PullCue, then delete its directory, and the directory named by `--config-dir` if you used one.
 2. **Delete the GitHub App.** In the app's settings in GitHub, choose **Advanced** and delete it. This also removes it from every repository.
-3. **Delete the Slack App.** At the bottom of its **Basic Information** page in Slack's app settings.
+3. **Delete the Slack App.** At the bottom of its **Basic information** page in Slack's app settings.
 4. **Remove the secrets** from your secret store.
 5. **Delete the Firestore data**, if you used Firestore. The database is in your Google Cloud project, and uninstalling PullCue leaves it there. Delete the database, or the project, and the service account `pullcue`.

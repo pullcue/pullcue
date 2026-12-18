@@ -11,26 +11,28 @@ import (
 
 // The setup pages' Slack paths.
 const (
-	// SlackPath is the Slack half's first screen, which takes the two
-	// tokens.
+	// SlackPath is the Slack half's first screen, which leads to creating
+	// the Slack App and takes its two tokens.
 	SlackPath = Path + "/slack"
 	// CheckPath is where its form posts the two tokens.
 	CheckPath = SlackPath + "/check"
 )
 
 // SlackPage serves GET /setup/slack, the Slack half's first screen: the
-// form that takes the two tokens. It holds no token.
+// link that creates the Slack App, and the form that takes its two tokens.
+// It holds no token.
 func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	w.render(rw, http.StatusOK, tokensPage(nil))
+	w.render(rw, http.StatusOK, w.tokensPage(nil))
 }
 
-// tokensScreen is what the Slack half's first screen shows: the steps to
-// each token and the form that takes them. Reasons, if any, say why the
-// tokens just checked did not pass. The screen never holds a token.
+// tokensScreen is what the Slack half's first screen shows: CreateApp,
+// which opens Slack's page for creating the Slack App, the steps to each
+// token, and the form that takes them. Reasons, if any, say why the tokens
+// just checked did not pass. The screen never holds a token.
 type tokensScreen struct {
 	CreateApp link
 	Grid      link
@@ -39,8 +41,9 @@ type tokensScreen struct {
 
 // tokensPage is the Slack half's first screen, with the reasons the tokens
 // just checked did not pass, if there are any.
-func tokensPage(reasons []string) screen {
-	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid, Reasons: reasons},
+func (w *Wizard) tokensPage(reasons []string) screen {
+	create := link{URL: w.d.SlackSpec.CreateURL(false), Text: "Create the Slack App", Away: true}
+	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: create, Grid: slackGrid, Reasons: reasons},
 		trail: slackTrail, step: "Step 1 of 2"}
 }
 
@@ -87,7 +90,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Info("Slack token check", "outcome", outcome,
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	if !c.Working() {
-		w.render(rw, http.StatusOK, tokensPage(slackReasons(c)))
+		w.render(rw, http.StatusOK, w.tokensPage(slackReasons(c)))
 		return
 	}
 	conn := connectedTo(c)
@@ -132,11 +135,11 @@ type slackSecretsScreen struct {
 }
 
 // slackReasons says why a Slack check did not pass: what is wrong with each
-// token, or, if neither is wrong, the check's problems.
+// token, in the order the screen asks for them, or, if neither is wrong, the check's problems.
 func slackReasons(c slackapp.Check) []string {
 	var reasons []string
-	reasons = append(reasons, resultReasons("bot token", c.Bot)...)
 	reasons = append(reasons, resultReasons("app-level token", c.App)...)
+	reasons = append(reasons, resultReasons("bot token", c.Bot)...)
 	if len(reasons) == 0 {
 		reasons = c.Problems()
 	}

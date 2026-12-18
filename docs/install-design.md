@@ -20,7 +20,8 @@ The GitHub App and the Slack App are set up separately, and each ends in its own
 
 - **Different people do them.** An owner of the GitHub organization creates the GitHub App. Someone who can install apps in Slack creates the Slack App. In a larger company they are rarely the same person, and they may do it on different days.
 - **Each half is stored on its own.** With plain Kubernetes Secrets each has its own Secret, so storing the second does not touch the first. The app ID and the client ID are not secret, but they travel in the GitHub block so that the half is one thing to store.
-- **The Slack half needs nothing from PullCue.** The manifest names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed. The setup page can check the two tokens, but that step is optional.
+- **The Slack half needs nothing from PullCue.** The manifest names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed. The setup page has a button that creates it, the same link as on the install page, and can check the two tokens, but using it is optional.
+- **The app-level token comes first.** After creating the Slack App, Slack shows the page where its app-level token is made, and the bot token exists only once the Slack App is installed. So the setup page and the install page ask for them in that order.
 
 ## Setup mode tolerates a half-finished configuration
 

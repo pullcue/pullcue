@@ -1,5 +1,5 @@
-{{/* The Slack half's first screen: where to find the two tokens, and the
-form that takes them. After a check that did not pass, the reasons head it,
+{{/* The Slack half's first screen: the link that creates the Slack App, where
+to find its two tokens, and the form that takes them. After a check that did not pass, the reasons head it,
 and the boxes are empty: no token is ever written into it. A box that holds
 something without the token's prefix shows a warning, by CSS alone, and the
 form is novalidate, so that a warning never stops it being sent. */}}
@@ -11,36 +11,38 @@ form is novalidate, so that a warning never stops it being sent. */}}
 {{range .}}<p>{{.}}</p>
 {{end}}<p class="note">PullCue kept neither token. Correct what is wrong, then paste both again.</p>
 </div>
-{{end}}<p>PullCue talks to Slack through a Slack App in your workspace. Paste the app's two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>
+{{end}}<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>
 
-<h2 class="step">1. Create the Slack App, if you have not yet</h2>
-<p>Follow {{template "link" .CreateApp}}. Come back here once the app is installed to your workspace.</p>
-
-<h2 class="step">2. Open the app's settings on Slack</h2>
-<p><a class="button secondary" href="https://api.slack.com/apps" target="_blank" rel="noopener">Open api.slack.com/apps</a> then click <strong>PullCue</strong> in the list of apps.</p>
+<h2 class="step">1. Create the Slack App</h2>
+<p><a class="button" href="{{.CreateApp.URL}}" target="_blank" rel="noopener">{{.CreateApp.Text}}</a></p>
+<p>Slack opens with PullCue's settings filled in. Pick your workspace, review the summary and click <strong>Create</strong>.</p>
+<p>Already have one? Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>
 <div class="notice warning">
 <p>That page also has "Your App Configuration Tokens" with a <strong>Generate Token</strong> button. Leave it alone. PullCue does not use those tokens.</p>
 </div>
 
 <form method="post" action="/setup/slack/check" novalidate>
-<h2 class="step">3. Copy the bot token</h2>
-<p>In the left sidebar, under Settings, click <strong>Install App</strong>. Click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</p>
+<h2 class="step">2. Create the app-level token</h2>
+<p>Slack shows the new Slack App's <strong>Basic information</strong> page. Scroll down to <strong>App-Level Tokens</strong> and click <strong>Generate Token and Scopes</strong>. Name it pullcue, add the scope connections:write, then click <strong>Generate</strong>. Copy the token and paste it here.</p>
+<p class="note">Leave <strong>Token rotation</strong> off. PullCue needs a token that does not expire, and Slack cannot turn rotation off again.</p>
+<details class="how">
+<summary>Already have a token listed there? <span>How to copy it</span></summary>
+<p>Click the token's name, then <strong>Copy</strong>.</p>
+</details>
+<img class="shot" src="/setup/assets/slack-app-token.png" width="1200" height="761" alt="The App-Level Tokens section of Slack's Basic information page: no token listed, Token rotation switched off, and the Generate Token and Scopes button.">
+<p class="token"><label for="app">App-level token</label>
+<input id="app" name="app" type="password" autocomplete="off" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*">
+<button type="button" class="secondary small" data-show="app" data-needs-script hidden>Show</button>
+<span class="prefix">An app-level token starts with xapp-. This one does not.</span></p>
+
+<h2 class="step">3. Install the Slack App and copy the bot token</h2>
+<p>In the left sidebar, under Settings, click <strong>Install App</strong> and install it to your workspace. Then click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</p>
+<p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>
 <img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" alt="Slack's Install App page: Install App picked out in the sidebar, and the Bot User OAuth Token with its Copy button.">
 <p class="token"><label for="bot">Bot User OAuth Token</label>
 <input id="bot" name="bot" type="password" autocomplete="off" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*">
 <button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>
 <span class="prefix">A bot token starts with xoxb-. This one does not.</span></p>
-
-<h2 class="step">4. Copy the app-level token</h2>
-<p>In the left sidebar click <strong>Basic Information</strong> and scroll down to <strong>App-Level Tokens</strong>. Click the token's name, then <strong>Copy</strong>, and paste it here.</p>
-<details class="how">
-<summary>No token listed there yet? <span>How to make one</span></summary>
-<p>Click <strong>Generate Token and Scopes</strong>, name it pullcue, add the scope connections:write, then click <strong>Generate</strong>.</p>
-</details>
-<p class="token"><label for="app">App-level token</label>
-<input id="app" name="app" type="password" autocomplete="off" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*">
-<button type="button" class="secondary small" data-show="app" data-needs-script hidden>Show</button>
-<span class="prefix">An app-level token starts with xapp-. This one does not.</span></p>
 <hr>
 <p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>
 </form>

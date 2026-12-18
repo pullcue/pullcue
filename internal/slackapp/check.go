@@ -64,7 +64,7 @@ func (c Check) OtherApps() bool {
 func (c Check) Problems() []string {
 	var p []string
 	if len(c.MissingScopes) > 0 {
-		p = append(p, fmt.Sprintf("The bot token lacks the scopes %s. Add them under OAuth & Permissions, reinstall the app and copy the bot token again.",
+		p = append(p, fmt.Sprintf("The bot token lacks the scopes %s. Add them under OAuth & permissions, reinstall the app and copy the bot token again.",
 			strings.Join(c.MissingScopes, ", ")))
 	}
 	if c.OtherApps() {
@@ -220,15 +220,15 @@ const (
 	swappedBot = "This is the app-level token, not the bot token. The two tokens look swapped: the bot token starts with xoxb- and the app-level token with xapp-."
 	swappedApp = "This is not an app-level token. The two tokens may be swapped: the app-level token starts with xapp- and the bot token with xoxb-."
 
-	unknownBot = "Slack does not recognise this bot token. It may be cut short, or have quotes or spaces around it. Copy the Bot User OAuth Token again from OAuth & Permissions."
-	unknownApp = "Slack does not recognise this app-level token. It may be cut short, or have quotes or spaces around it. Copy it again from Basic Information, under App-Level Tokens."
+	unknownBot = "Slack does not recognise this bot token. It may be cut short, or have quotes or spaces around it. Copy the Bot User OAuth Token again from OAuth & permissions."
+	unknownApp = "Slack does not recognise this app-level token. It may be cut short, or have quotes or spaces around it. Copy it again from Basic information, under App-Level Tokens."
 
 	revokedBot = "This bot token no longer works: it was revoked, or the app was uninstalled. Install the app again and copy the new Bot User OAuth Token."
-	revokedApp = "This app-level token no longer works: it was revoked. Generate a new one under Basic Information, App-Level Tokens, with the connections:write scope."
+	revokedApp = "This app-level token no longer works: it was revoked. Generate a new one under Basic information, App-Level Tokens, with the connections:write scope."
 
-	notBot = "Slack does not accept this kind of token as the bot token. Copy the Bot User OAuth Token, which starts with xoxb-, from OAuth & Permissions."
+	notBot = "Slack does not accept this kind of token as the bot token. Copy the Bot User OAuth Token, which starts with xoxb-, from OAuth & permissions."
 
-	noScopeApp = "This app-level token lacks the connections:write scope. Generate a new one under Basic Information, App-Level Tokens, with that scope."
+	noScopeApp = "This app-level token lacks the connections:write scope. Generate a new one under Basic information, App-Level Tokens, with that scope."
 )
 
 // botReason turns Slack's error code for the bot token into a sentence. ok

@@ -120,6 +120,8 @@ func TestScreensDraw(t *testing.T) {
 	}
 	slackBlockShown := newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile)
 
+	createApp := link{URL: "https://api.slack.com/apps?new_app=1", Text: "Create the Slack App", Away: true}
+
 	cases := []screen{
 		{file: "signin", data: signInForm{}},
 		{file: "signin", data: signInForm{Refused: true}},
@@ -128,8 +130,8 @@ func TestScreensDraw(t *testing.T) {
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}}},
 		{file: "home", data: home{Cards: cards, Guide: installGuide}},
 		{file: "home", data: home{}},
-		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid}},
-		{file: "slack-tokens", data: tokensScreen{CreateApp: createSlackApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid}},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},
 		{file: "slack-secrets", data: slackSecretsScreen{Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}},
 			Block: slackBlockShown, Store: howToStore}, trail: slackTrail, step: "Step 2 of 2", face: true},
@@ -274,6 +276,7 @@ func TestAssets(t *testing.T) {
 		"favicon-32x32.png":   {assets.FS, "favicons/favicon-32x32.png", "image/png"},
 		"icon.svg":            {assets.FS, "icon.svg", "image/svg+xml"},
 		"icon.png":            {assets.FS, "icon.png", "image/png"},
+		"slack-app-token.png": {assets.FS, "screenshots/slack-app-token.png", "image/png"},
 		"slack-bot-token.png": {assets.FS, "screenshots/slack-bot-token.png", "image/png"},
 		"setup.js":            {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
 	} {
@@ -377,8 +380,8 @@ var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
 // Each wizard page links a favicon, shows a logo and loads the script, all
 // of which the assets serve, and its policy lets it use them. The install
-// screen also shows and offers the icon, and the Slack screen shows the
-// screenshot of Slack's page.
+// screen also shows and offers the icon, and the Slack screen shows the two
+// screenshots of Slack's pages.
 func TestPagesUseServedAssets(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
@@ -418,7 +421,7 @@ func TestPagesUseServedAssets(t *testing.T) {
 		case "register by hand":
 			want = append(slices.Clone(layout), "/setup/assets/icon.png")
 		case "the Slack screen":
-			want = append(slices.Clone(layout), "/setup/assets/slack-bot-token.png")
+			want = append(slices.Clone(layout), "/setup/assets/slack-app-token.png", "/setup/assets/slack-bot-token.png")
 		}
 		if !slices.Equal(slices.Sorted(slices.Values(refs)), slices.Sorted(slices.Values(want))) {
 			t.Errorf("%s refers to the assets %q, want %q", name, refs, want)

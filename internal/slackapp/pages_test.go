@@ -23,8 +23,9 @@ func TestSlackAppPageManifest(t *testing.T) {
 	compareManifest(t, page.Path()+"'s manifest under \"The manifest\"", blocks[0], false)
 }
 
-// The page's two Create links carry the manifests PullCue renders, for a
-// workspace and for an organization.
+// The page's two Create links are the addresses PullCue makes, for a
+// workspace and for an organization. When one is not, the differences
+// between the two manifests are named.
 func TestSlackAppPageCreateLinks(t *testing.T) {
 	page := installpages.Read(t, "slack-app.md")
 	for _, link := range []struct {
@@ -32,7 +33,12 @@ func TestSlackAppPageCreateLinks(t *testing.T) {
 		orgLevel bool
 	}{{"create", false}, {"create-org", true}} {
 		where := fmt.Sprintf("%s's link [%s]", page.Path(), link.label)
-		u, err := url.Parse(page.Reference(t, link.label))
+		onPage, want := page.Reference(t, link.label), CurrentSpec().CreateURL(link.orgLevel)
+		if onPage == want {
+			continue
+		}
+		t.Errorf("%s is\n%s\nwant\n%s", where, onPage, want)
+		u, err := url.Parse(onPage)
 		if err != nil {
 			t.Errorf("%s is not an address: %v", where, err)
 			continue
@@ -43,6 +49,24 @@ func TestSlackAppPageCreateLinks(t *testing.T) {
 			continue
 		}
 		compareManifest(t, where+", decoded,", manifest, link.orgLevel)
+	}
+}
+
+// The address for creating the Slack App holds the manifest itself, with
+// nothing in it that a browser or Slack could read another way.
+func TestCreateURL(t *testing.T) {
+	for _, orgLevel := range []bool{false, true} {
+		raw := CurrentSpec().CreateURL(orgLevel)
+		query, ok := strings.CutPrefix(raw, "https://api.slack.com/apps?new_app=1&manifest_json=")
+		if !ok || strings.ContainsAny(query, "+&=#\"' ") {
+			t.Errorf("the address is %s", raw)
+			continue
+		}
+		manifest, err := url.PathUnescape(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compareManifest(t, "the address's manifest", manifest, orgLevel)
 	}
 }
 

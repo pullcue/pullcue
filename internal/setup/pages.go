@@ -102,9 +102,8 @@ var (
 	installGuide    = link{URL: guide, Text: "Install guide", Away: true}
 	howToStore      = link{URL: guide + "secrets/", Text: "How to store it", Away: true}
 	troubleshooting = link{URL: guide + "troubleshooting/", Text: "Troubleshooting", Away: true}
-	createSlackApp  = link{URL: guide + "slack-app/", Text: "Create the Slack App", Away: true}
 	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "Read this first", Away: true}
-	guideLinks      = []link{installGuide, howToStore, troubleshooting, createSlackApp, slackGrid}
+	guideLinks      = []link{installGuide, howToStore, troubleshooting, slackGrid}
 )
 
 // secretBlock is a block of secrets as a page shows it: its lines, in the
@@ -188,7 +187,7 @@ func contentPolicy(formTarget, imageOrigin string, assets bool) string {
 }
 
 // AssetsPath is where the setup pages' script, favicon, icons and
-// screenshot are served.
+// screenshots are served.
 const AssetsPath = Path + "/assets/"
 
 // asset is a file the setup pages use, as it is served.
@@ -204,6 +203,7 @@ var assetFiles = map[string]asset{
 	"favicon-32x32.png":   {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
 	"icon.svg":            {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
 	"icon.png":            {mustRead(assets.FS, "icon.png"), "image/png"},
+	"slack-app-token.png": {mustRead(assets.FS, "screenshots/slack-app-token.png"), "image/png"},
 	"slack-bot-token.png": {mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"},
 	"setup.js":            {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},
 }
