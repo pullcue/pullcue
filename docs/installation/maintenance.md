@@ -21,7 +21,9 @@ helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
 
 For a container, remove it and run the new version, as in [Deploy as a container](container.md#changing-the-configuration-later). The data volume is kept.
 
-For the package, install the new package. The service restarts.
+For the package, install the new package. The service restarts if it is running.
+
+For the tarball, stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
 
 After an upgrade, look at the [status page](verify.md#2-open-the-status-page). It says if the new release needs something the apps do not yet allow.
 
@@ -83,7 +85,8 @@ If the data is lost, PullCue still starts. People link their accounts again and 
 1. **Remove PullCue.**
    - Kubernetes: `helm uninstall pullcue --namespace pullcue`, then `kubectl delete namespace pullcue`. This deletes the data volume and the Secrets.
    - Container: `docker rm -f pullcue`, then `docker volume rm pullcue-data`.
-   - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`.
+   - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`. The package also leaves the `pullcue` user, which `sudo userdel pullcue` deletes.
+   - Tarball: stop PullCue, then delete its directory, and the directory named by `--config-dir` if you used one.
 2. **Delete the GitHub App.** In the app's settings in GitHub, choose **Advanced** and delete it. This also removes it from every repository.
 3. **Delete the Slack App.** At the bottom of its **Basic Information** page in Slack's app settings.
 4. **Remove the secrets** from your secret store.
