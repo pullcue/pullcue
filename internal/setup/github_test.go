@@ -1622,7 +1622,8 @@ func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
 
 // wasDeleted is what the home's card and the installed screen say of an app
 // made here and deleted on GitHub since.
-const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new app here.</p>\n"
+const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new app here.</p>\n" +
+	"<p>If you have since registered another app by hand, store its block of secrets, then restart PullCue.</p>\n"
 
 // An app made here and deleted on GitHub since: the home's card is as if
 // none had been made, the first screen has no notice to delete it, the
