@@ -46,6 +46,7 @@ If credentials are missing and no setup token is set, PullCue names the missing 
 |---|---|---|
 | `PULLCUE_GITHUB_HOST` | github.com | Your server's hostname, for GitHub Enterprise Server |
 | `PULLCUE_STORE_URL` | `file:pullcue.db` | Where PullCue keeps its data. See [Data](#data) |
+| `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | None | The path of a Google credentials file, for a Firestore store off Google Cloud. Unset, Google's standard discovery is used. See [Data](#data) |
 | `PULLCUE_LISTEN_ADDR` | `:8080` | The address and port to listen on |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -359,8 +360,11 @@ func TestOpenFirestoreStartupCheck(t *testing.T) {
 func TestOpenFirestoreURLs(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv(EmulatorVariable, "")
-	if _, err := Open(ctx, "firestore://p", Options{}); err == nil || !strings.Contains(err.Error(), "not built yet") {
-		t.Errorf("with no emulator: %v", err)
+	// No credentials anywhere: Google's variable names a missing file, so
+	// that the machine's own credentials are not found either.
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(t.TempDir(), "missing.json"))
+	if _, err := Open(ctx, "firestore://p", Options{}); err == nil || !strings.Contains(err.Error(), credentialsVariable) {
+		t.Errorf("with no credentials: %v, want an error that names %s", err, credentialsVariable)
 	}
 	for _, u := range []string{"firestore://", "firestore://p/db/x", "firestore://p/"} {
 		if s, err := Open(ctx, u, Options{}); err == nil {

@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-18, apart from what is marked as not built yet: the Firestore backend.
+Status: built, 2026-12-18.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -86,7 +86,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 |---|---|---|
 | `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions. Beside them, the credentials that are set but cannot be used, each with its reason | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `LoadWith` can keep a credential that cannot be used as a reason rather than failing, which `app` asks for. A setup token under 20 characters fails either way. `Missing` names the base URL and the credentials that are not set, and without the setup token PullCue will not start while any is. `HasCredentials` is one part of choosing setup mode. `WebhookURL` and `CallbackURL` derive from the base URL |
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
-| Store backends | A bbolt file, or a map. Firestore is not built yet | Implement `Store`. `store.Open` picks one from the store URL, and refuses a Firestore URL. The map is for tests |
+| Store backends | A bbolt file, a Cloud Firestore database, or a map | Implement `Store`. `store.Open` picks one from the store URL. Firestore and the map are also `store.Expirer`s. The map is for tests |
 | `store.Sweep` | Nothing. It is a function | Deletes the records past their time under the prefixes `records` gives. Asks a backend that is a `store.Expirer` for its expired keys, and lists the prefixes of any other |
 | `records.DB` | A `Store` | Typed reads and writes for every record: links and their pointers, subscriptions by user and repository, rules, pull requests with their head and merge pointers, channel posts, sent notifications, the catch-up time. Claims and releases. Deleting everything under an installation or a repository |
 | `records.PRRef`, ID types | An installation, repository and PR number | Name what a `records.DB` method reads or writes, and `records` builds the key or prefix from them. Each kind of ID is its own type, so a repository ID cannot be passed where a team ID is wanted. A chat user is a `chat.User`, and `records` builds its keys from that |
@@ -191,7 +191,7 @@ Other GitHub events take the same first step and are routed elsewhere: a member 
 | Library | Used by | Why |
 |---|---|---|
 | bbolt | `store` | The embedded file backend |
-| The Cloud Firestore client | `store` | The Firestore backend. Not added yet |
+| `golang.org/x/oauth2`, with `cloud.google.com/go/compute/metadata` | `store` | Google tokens for the Firestore backend, from a credentials file or from the machine's identity on Google Cloud. The backend calls Firestore's REST API with `net/http`, so Google's Firestore client, with gRPC and protobuf, is not used |
 | `slack-go/slack` | `slackapp`, and `slackui` for its Block Kit types | Socket Mode needs a websocket client, which the standard library lacks, and has its own protocol for acknowledging and reconnecting. Its Block Kit types spare writing the views' JSON by hand |
 
 GitHub needs no library. `githubapp` makes about a dozen REST calls and two GraphQL queries with `net/http`, and signs the app's token with the standard library.
@@ -200,7 +200,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 
 - **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders and the private key parser.
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
-- **Store backends** share one test function. Firestore will run it against Google's emulator.
+- **Store backends** share one test function. Firestore runs it against Google's emulator, through `dev/firestore/test.sh`, and against a real database in a live test.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.
 - **`setup` and `status`** are tested through `httptest`, against local stand-ins for GitHub and Slack: each page's status, headers and text, including what must be absent. For each flow that handles a secret, the log is searched for it. `app` starts PullCue against the same stand-ins to test the choice of mode and what each mode serves.
 - **The `deploy/` files** are tested by `deploy/helm/test.sh`, which renders the chart with several sets of values and checks the output, and by `helm lint`. The test workflow, `.github/workflows/ci.yml`, runs both and builds the image and the packages with `goreleaser release --snapshot --clean`, which publishes nothing.

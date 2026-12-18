@@ -209,7 +209,10 @@ func openStore(ctx context.Context) (store.Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the configuration: %w", err)
 	}
-	return store.Open(ctx, cfg.StoreURL, store.Options{Log: slog.New(slog.NewTextHandler(os.Stderr, nil))})
+	return store.Open(ctx, cfg.StoreURL, store.Options{
+		GoogleCredentialsFile: cfg.Firestore.CredentialsFile,
+		Log:                   slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	})
 }
 
 // dump prints one line per record under prefix, in key order: the key, the

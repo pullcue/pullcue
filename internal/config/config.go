@@ -23,6 +23,7 @@ const (
 	VarGitHubHost         = "PULLCUE_GITHUB_HOST"
 	VarGitHubOwner        = "PULLCUE_GITHUB_OWNER"
 	VarStoreURL           = "PULLCUE_STORE_URL"
+	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
 	VarTLSKeyFile         = "PULLCUE_TLS_KEY_FILE"
@@ -82,6 +83,8 @@ type Config struct {
 	TLS Secret[*tls.Certificate]
 	// StoreURL names the storage backend. Empty means the default file.
 	StoreURL string
+	// Firestore holds the settings of the Firestore store.
+	Firestore Firestore
 	// SetupToken gates the setup wizard.
 	SetupToken Secret[string]
 	GitHub     GitHub
@@ -110,6 +113,14 @@ type GitHub struct {
 	ClientSecret  Secret[string]
 	PrivateKey    Secret[*rsa.PrivateKey]
 	WebhookSecret Secret[string]
+}
+
+// Firestore holds the settings of the Firestore store.
+type Firestore struct {
+	// CredentialsFile is the path of a Google credentials file, relative
+	// to the config directory unless it is absolute. Empty means Google's
+	// standard discovery.
+	CredentialsFile string
 }
 
 // Slack holds the Slack App's tokens.
@@ -315,6 +326,7 @@ func (l *loader) load() Config {
 		ListenAddr: l.get(VarListenAddr),
 		TLS:        l.tls(),
 		StoreURL:   l.get(VarStoreURL),
+		Firestore:  l.firestore(),
 		SetupToken: l.setupToken(),
 		Slack: Slack{
 			BotToken: l.secretString(VarSlackBotToken),
@@ -355,6 +367,21 @@ func (l *loader) load() Config {
 	}
 	cfg.GitHub = gh
 	return cfg
+}
+
+// firestore reads the Firestore store's settings. A credentials file with a
+// store URL that is not Firestore's means the URL was forgotten.
+func (l *loader) firestore() Firestore {
+	file := l.get(VarFirestoreCredFile)
+	if file == "" {
+		return Firestore{}
+	}
+	if !strings.HasPrefix(l.get(VarStoreURL), "firestore://") {
+		l.fail("%s is set, but %s does not name a Firestore database: set %s to firestore://<project>, or unset %s",
+			VarFirestoreCredFile, VarStoreURL, VarStoreURL, VarFirestoreCredFile)
+		return Firestore{}
+	}
+	return Firestore{CredentialsFile: l.path(file)}
 }
 
 // setupToken reads the setup token, which must be long enough not to be

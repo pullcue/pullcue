@@ -660,6 +660,31 @@ func TestSetupToken(t *testing.T) {
 	}
 }
 
+func TestFirestoreCredentialsFile(t *testing.T) {
+	dir := t.TempDir()
+	cfg, _, err := Load(dir, []string{"PULLCUE_STORE_URL=firestore://p", "PULLCUE_FIRESTORE_CREDENTIALS_FILE=key.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "key.json"); cfg.Firestore.CredentialsFile != want {
+		t.Errorf("CredentialsFile = %q, want %q", cfg.Firestore.CredentialsFile, want)
+	}
+	cfg, _, err = Load(dir, []string{"PULLCUE_STORE_URL=firestore://p", "PULLCUE_FIRESTORE_CREDENTIALS_FILE=/etc/pullcue/key.json"})
+	if err != nil || cfg.Firestore.CredentialsFile != "/etc/pullcue/key.json" {
+		t.Errorf("an absolute path: %q, %v", cfg.Firestore.CredentialsFile, err)
+	}
+	for _, store := range []string{"", "PULLCUE_STORE_URL=file:pullcue.db"} {
+		env := []string{"PULLCUE_FIRESTORE_CREDENTIALS_FILE=key.json"}
+		if store != "" {
+			env = append(env, store)
+		}
+		_, _, err := Load(dir, env)
+		if err == nil || !strings.Contains(err.Error(), "PULLCUE_FIRESTORE_CREDENTIALS_FILE") || !strings.Contains(err.Error(), "PULLCUE_STORE_URL") {
+			t.Errorf("with %q: error = %v, want one that names both variables", store, err)
+		}
+	}
+}
+
 func TestAppID(t *testing.T) {
 	for _, v := range []string{"abc", "0", "-3", "1.5"} {
 		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_GITHUB_APP_ID=" + v}); err == nil {
