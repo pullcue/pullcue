@@ -21,6 +21,95 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
+# pullcue_<version>_linux_<arch>.tar.gz, unpacking to a directory of the
+# same name. The modes are set here so that they do not depend on the
+# machine that builds the release.
+archives:
+  - id: pullcue
+    ids:
+      - pullcue
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+    files:
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+          mode: 0644
+      - src: THIRD_PARTY_LICENSES
+        info:
+          owner: root
+          group: root
+          mode: 0644
+
+# pullcue_<version>_<arch>.deb and pullcue-<version>.<arch>.rpm. The scripts
+# create the pullcue user, leave the service neither enabled nor started on
+# install, restart it on upgrade if it was running, and stop and disable it
+# on removal.
+nfpms:
+  - id: pullcue
+    ids:
+      - pullcue
+    package_name: pullcue
+    formats:
+      - deb
+      - rpm
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    overrides:
+      rpm:
+        file_name_template: >-
+          {{ .PackageName }}-{{ .Version }}.{{ if eq .Arch "amd64" }}x86_64{{ else if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}
+    homepage: https://github.com/pullcue/pullcue
+    maintainer: PullCue <https://github.com/pullcue/pullcue>
+    description: PullCue watches pull requests on GitHub and tells people in Slack when something needs their attention.
+    license: AGPL-3.0-only
+    # PullCue reaches GitHub and Slack over HTTPS, so it needs the system's
+    # CA certificates. A minimal system, such as a container, lacks them.
+    dependencies:
+      - ca-certificates
+    bindir: /usr/bin
+    contents:
+      - src: deploy/pullcue.service
+        dst: /usr/lib/systemd/system/pullcue.service
+        file_info:
+          mode: 0644
+      - dst: /etc/pullcue
+        type: dir
+        file_info:
+          owner: root
+          group: root
+          mode: 0755
+      - dst: /var/lib/pullcue
+        type: dir
+        file_info:
+          owner: pullcue
+          group: pullcue
+          mode: 0750
+      # Listed so that the rpm package owns it and removes it.
+      - dst: /usr/share/doc/pullcue
+        type: dir
+        file_info:
+          mode: 0755
+      - src: LICENSE
+        dst: /usr/share/doc/pullcue/LICENSE
+        file_info:
+          mode: 0644
+      - src: THIRD_PARTY_LICENSES
+        dst: /usr/share/doc/pullcue/THIRD_PARTY_LICENSES
+        file_info:
+          mode: 0644
+    scripts:
+      preinstall: deploy/scripts/preinstall.sh
+      postinstall: deploy/scripts/postinstall.sh
+      preremove: deploy/scripts/preremove.sh
+      postremove: deploy/scripts/postremove.sh
+
 dockers_v2:
   - id: pullcue
     ids:

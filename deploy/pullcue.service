@@ -1,0 +1,49 @@
+# PullCue as a systemd service, installed by the deb and rpm packages.
+# The configuration is /etc/pullcue/settings.env and secrets.env, read by
+# PullCue itself when it starts. The data file, pullcue.db, is created in
+# the working directory.
+[Unit]
+Description=PullCue
+Documentation=https://github.com/pullcue/pullcue
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pullcue
+Group=pullcue
+WorkingDirectory=/var/lib/pullcue
+ExecStart=/usr/bin/pullcue --config-dir /etc/pullcue
+Restart=on-failure
+
+# Lets PullCue listen on a port below 1024, such as 443, without root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+# Hardening. Everything is read-only but /var/lib/pullcue.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pullcue
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
