@@ -2,7 +2,7 @@
 
 Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack.
 
-This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [install.md](install.md).
+This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [installation/](installation/index.md).
 
 ## Summary
 
@@ -20,7 +20,7 @@ Goals:
 - Tell a PR author when they need to act, so they don't have to watch GitHub.
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
 - One notification per change of state. A repeated webhook or a re-run check must not send a second message.
-- Nothing lost across a restart. A notification that fell due while PullCue was stopped is sent when it starts again. See [After PullCue has been stopped](#after-pull-cue-has-been-stopped).
+- Nothing lost across a restart. A notification that fell due while PullCue was stopped is sent when it starts again. See [After PullCue has been stopped](#after-pullcue-has-been-stopped).
 - The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organizations and a Slack Enterprise Grid organization. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
