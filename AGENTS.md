@@ -33,7 +33,7 @@ The details are in [docs/](docs/). Read the one that covers your change:
 - [docs/features.md](docs/features.md): what it does for users: account linking and notifications (built, with exceptions)
 - [docs/implementation.md](docs/implementation.md): how it works inside: events, API calls, storage, timers (built, with exceptions)
 - [docs/installation/](docs/installation/index.md): the install pages, for the people who install PullCue: each step, every variable and Helm value, the network paths. Tests compare their tables with the code (built, though no release has been published yet)
-- [docs/install.md](docs/install.md): the reasons behind the install process: credentials, the two halves, setup mode, the manifest flow (built)
+- [docs/install-design.md](docs/install-design.md): the reasons behind the install process: credentials, the two halves, setup mode, the manifest flow (built)
 - [docs/layout.md](docs/layout.md): how the Go code is organised: packages and their main objects (built, with exceptions)
 
 Keep each document to its subject. A webhook event, an API call or a storage key belongs in implementation.md, not in design.md or features.md. A package or an object belongs in layout.md.

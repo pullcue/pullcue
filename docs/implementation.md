@@ -678,7 +678,7 @@ PullCue checks both apps before it opens the store or listens, each check limite
 
 ## Setup mode
 
-Setup mode serves the setup page, where the GitHub App is created and the Slack tokens are checked, until both halves of the configuration work. What the person installing sees is in [installation/](installation/index.md), and the reasons behind it are in [install.md](install.md).
+Setup mode serves the setup page, where the GitHub App is created and the Slack tokens are checked, until both halves of the configuration work. What the person installing sees is in [installation/](installation/index.md), and the reasons behind it are in [install-design.md](install-design.md).
 
 ### Which mode
 

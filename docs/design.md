@@ -7,7 +7,7 @@ This document describes PullCue from the outside: how it is hosted, how it conne
 - [features.md](features.md): what PullCue does for its users.
 - [implementation.md](implementation.md): how it works inside.
 - [installation/](installation/index.md): how a customer installs it, step by step.
-- [install.md](install.md): the reasons behind the install process.
+- [install-design.md](install-design.md): the reasons behind the install process.
 - [layout.md](layout.md): how the code is organised.
 
 ## Summary
@@ -54,7 +54,7 @@ PullCue is a single static binary with no runtime dependencies but the system's 
 | Container | The image | The same two files passed with `--env-file` | Docker hosts and other orchestrators |
 | Kubernetes | The image and a Helm chart | Environment variables, set from the chart's values and from the Secrets it names, or mounted files | Clusters, usually with a secret manager |
 
-The image contains the same binary as the tarball. PullCue has no code that depends on how it is hosted. Besides its own data, it writes nothing where it is hosted: not a configuration file, not a Kubernetes Secret, nothing that holds a credential. The reasons are in [install.md](install.md#pullcue-never-stores-credentials).
+The image contains the same binary as the tarball. PullCue has no code that depends on how it is hosted. Besides its own data, it writes nothing where it is hosted: not a configuration file, not a Kubernetes Secret, nothing that holds a credential. The reasons are in [install-design.md](install-design.md#pullcue-never-stores-credentials).
 
 ### Packaging
 
@@ -389,7 +389,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 
 - **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability.
 - **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
-- **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organization. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install.md](install.md#open-questions).
+- **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organization. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
 - **Issues permission.** No feature in [features.md](features.md) reads PR conversation comments yet. If none will, Issues: read can be dropped from the set.
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
 - **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organization permission registers and installs cleanly on a personal account.

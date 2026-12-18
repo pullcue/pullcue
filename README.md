@@ -29,7 +29,7 @@ PullCue is self-hosted. There is no hosted version: each deployment registers it
 - [docs/features.md](docs/features.md): what PullCue does for users
 - [docs/design.md](docs/design.md): hosting, the GitHub and Slack apps, configuration
 - [docs/installation/](docs/installation/index.md): installing PullCue, step by step
-- [docs/install.md](docs/install.md): the reasons behind the install process
+- [docs/install-design.md](docs/install-design.md): the reasons behind the install process
 - [docs/implementation.md](docs/implementation.md): how it works inside
 - [docs/layout.md](docs/layout.md): how the Go code is organised
 
