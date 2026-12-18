@@ -1,0 +1,1 @@
+{"error":{"code":400,"message":"Database mode not set to Firestore Mode. If using the gCloud CLI, please specify the --database-mode flag.","status":"INVALID_ARGUMENT"}}
