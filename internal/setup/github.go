@@ -80,6 +80,11 @@ type createdApp struct {
 	// installed whether any check found the app installed.
 	found     []githubapp.InstallationCheck
 	installed bool
+	// deleted says GitHub knew no such app when it was last asked and
+	// answered. It is a mark and no more: GitHub may not know an app it has
+	// only just created, so the app and its credentials are kept, and a
+	// later check that succeeds clears it.
+	deleted bool
 }
 
 // names is the app without its credentials.
@@ -120,17 +125,18 @@ type existingApp struct {
 // button that creates the app, with a notice to delete the app that already
 // exists, if one does. Like the home, it checks the stored GitHub variables
 // again if their last check could not reach GitHub, so that the notice can
-// name the app. It leaves the Slack half alone.
+// name the app, and it checks the app created in this run, so that there is
+// no notice for one deleted since. It leaves the Slack half alone.
 func (w *Wizard) GitHubPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	now := w.d.Now()
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
 	p := &createScreen{Owner: w.d.Owner, AppName: githubapp.AppName(w.d.Owner)}
-	target := w.createForm(r.Context(), now, p)
-	w.recheck(r.Context(), true, false)
-	p.Exists = w.existing(w.made(now))
+	target := w.createForm(ctx, w.d.Now(), p)
+	p.Exists = w.existing(ctx)
 	w.render(rw, http.StatusOK, screen{file: "github-create", data: p,
 		trail: githubTrail, step: "Step 1 of 4", formTarget: target})
 }
@@ -227,10 +233,14 @@ func continuePath(run *createdApp) string {
 	return SecretsPath
 }
 
-// existing is the app that already exists: the one created in this run, or
-// else the one the stored variables name, unless GitHub knows no such app.
-func (w *Wizard) existing(run *createdApp) *existingApp {
-	if run != nil {
+// existing is the app that already exists, checked first where that may
+// tell more: the one created in this run, or else the one the stored
+// variables name. An app GitHub does not know is passed over. The caller
+// bounds ctx.
+func (w *Wizard) existing(ctx context.Context) *existingApp {
+	run := w.installCheck(ctx)
+	w.recheck(ctx, true, false)
+	if run != nil && !run.deleted {
 		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)}
 	}
 	if w.d.GitHub.notSetUp() {
@@ -287,7 +297,7 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 // organization from a personal account, or says why it could not. The
 // lookup is unauthenticated, and GitHub allows few of those, so the answer
 // is kept once GitHub has given it: the owner does not change until a
-// restart, and an account does not change type.
+// restart, and an account does not change type. The caller bounds ctx.
 func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
 	w.mu.Lock()
 	known := w.owner
@@ -295,8 +305,6 @@ func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
 	if known != nil {
 		return *known, ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
-	defer cancel()
 	acct, ok, err := w.registrar.Account(ctx, w.d.Owner)
 	switch {
 	case err != nil:
@@ -354,35 +362,51 @@ func (w *Wizard) made(now time.Time) *createdApp {
 	return &cp
 }
 
-// installCheck asks GitHub, as the app created in this run, where the app
-// is installed and how many repositories each installation covers, while
-// PullCue still holds its key, and keeps what it found for the setup home.
-// A check that does not reach GitHub keeps nothing, and the next drawing
-// asks again.
-func (w *Wizard) installCheck(ctx context.Context, c *createdApp) {
-	if c.client == nil {
-		return
+// installCheck returns a copy of the app created in this run, if there is
+// one, having asked GitHub as that app where it is installed and how many
+// repositories each installation covers, while PullCue still holds its key.
+// It keeps what it found, or that GitHub knows no such app. Any other
+// failure keeps nothing, and the next drawing asks again. The caller bounds
+// ctx.
+func (w *Wizard) installCheck(ctx context.Context) *createdApp {
+	c := w.made(w.d.Now())
+	if c == nil || c.client == nil {
+		return c
 	}
-	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
-	defer cancel()
 	chk := c.client.Check(ctx, w.d.GitHubSpec)
-	if chk.Err != nil || chk.InstallationsErr != nil {
-		return
+	switch {
+	case chk.NoSuchApp() || githubapp.IsNotFound(chk.InstallationsErr):
+		w.keepDeleted(c)
+	case chk.Err == nil && chk.InstallationsErr == nil:
+		w.keepFound(c, chk.Installations)
 	}
-	w.keepFound(c, chk.Installations)
+	return c
 }
 
-// keepFound keeps what an install check of the app created in this run
-// found, in c and for the setup home, unless another app has replaced it
-// since.
+// keepFound keeps the installations a check of the app created in this run
+// found, and that the app exists.
 func (w *Wizard) keepFound(c *createdApp, found []githubapp.InstallationCheck) {
-	c.found = found
-	c.installed = c.installed || len(found) > 0
+	w.keep(c, func(a *createdApp) {
+		a.found = found
+		a.installed = a.installed || len(found) > 0
+		a.deleted = false
+	})
+}
+
+// keepDeleted keeps that GitHub knows no such app as the one created in
+// this run, and leaves the rest of what is held of it.
+func (w *Wizard) keepDeleted(c *createdApp) {
+	w.keep(c, func(a *createdApp) { a.deleted = true })
+}
+
+// keep makes a change to c, a copy of the app created in this run, and to
+// the app held, unless another app has replaced it since.
+func (w *Wizard) keep(c *createdApp, change func(*createdApp)) {
+	change(c)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.created != nil && w.created.app.ID == c.app.ID {
-		w.created.found = c.found
-		w.created.installed = w.created.installed || c.installed
+		change(w.created)
 	}
 }
 
@@ -401,6 +425,8 @@ type installedScreen struct {
 	// the screen that installs the app.
 	NotInstalled bool
 	Back         string
+	// Deleted is the app's name, when GitHub knows no such app.
+	Deleted string
 	// Problem says why PullCue could not ask GitHub, and Retry that
 	// reloading the page asks again, as Reload does.
 	Problem string
@@ -435,8 +461,9 @@ type installation struct {
 // redirect after installing leads to: where the app created in this run is
 // installed, and the repositories each installation lets it see. It asks
 // GitHub each time it is drawn, while PullCue holds the app's key, and
-// keeps what it found for the setup home. It reads no parameter, since
-// anyone can forge them.
+// keeps what it found for the setup home. For an app GitHub last said it does
+// not know, it says the app was deleted. It reads no parameter, since anyone
+// can forge them.
 func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
@@ -446,6 +473,9 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 	if run := w.made(w.d.Now()); run != nil {
 		p.App = runApp(run)
 		w.listInstallations(r.Context(), run, &p)
+		if run.deleted {
+			p = installedScreen{Deleted: appName(run.app.Name, run.app.Slug)}
+		}
 	} else {
 		p.Unchecked = true
 	}
@@ -470,6 +500,9 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	defer cancel()
 	found, err := run.client.InstalledRepositories(ctx)
 	if err != nil {
+		if githubapp.IsNotFound(err) {
+			w.keepDeleted(run)
+		}
 		w.d.Log.Warn("the new GitHub App's installations could not be listed", "app", run.app, "err", err)
 		p.Problem = fmt.Sprintf("GitHub could not list the new app's installations: %v.", err)
 		p.Retry = true
@@ -707,8 +740,9 @@ var helpTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: 
 // Help serves GET /setup/github/help, the screen that answers what can go
 // wrong with the GitHub App, with this install's own values. Like the
 // GitHub half's first screen, it checks the stored GitHub variables again
-// if their last check could not reach GitHub, so that it can link to the
-// app's settings. It holds no secret.
+// if their last check could not reach GitHub, and the app created in this
+// run, so that it can link to the settings of an app that exists. It holds
+// no secret.
 func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
@@ -719,8 +753,9 @@ func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {
 	p := helpScreen{Homepage: a.Homepage, Callback: a.Callback, Setup: a.Setup, Webhook: a.Webhook, BaseURL: w.d.BaseURL,
 		Events: strings.Join(spec.EventNames(), ", "), Guide: troubleshooting}
 	p.Repository, p.Organization = permissionLines(spec.Named())
-	w.recheck(r.Context(), true, false)
-	if e := w.existing(w.made(w.d.Now())); e != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	if e := w.existing(ctx); e != nil {
 		p.Settings = e.Settings
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-help", data: p, trail: helpTrail})

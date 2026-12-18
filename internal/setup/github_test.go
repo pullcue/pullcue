@@ -101,6 +101,8 @@ type fakeGitHub struct {
 	installationsStatus int
 	reposStatus         map[string]int
 	installationsCalls  int
+	// appDelay is how long GET /app takes to answer.
+	appDelay time.Duration
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
@@ -154,6 +156,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.appCalls++
+		time.Sleep(f.appDelay)
 		if f.appStatus != 0 {
 			w.WriteHeader(f.appStatus)
 			return
@@ -1602,5 +1605,264 @@ func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
 	body = card()
 	if !strings.Contains(body, `<p class="state done">Created and installed</p>`) || strings.Contains(body, "Installed on") {
 		t.Errorf("uninstalled, the card:\n%s", body)
+	}
+}
+
+// wasDeleted is what the home's card and the installed screen say of an app
+// made here and deleted on GitHub since.
+const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new app here.</p>\n"
+
+// An app made here and deleted on GitHub since: the home's card is as if
+// none had been made, the first screen has no notice to delete it, the
+// installed screen says so in place of GitHub's error, and the help screen
+// does not link to its settings. Each screen finds it out by itself,
+// whichever of the two calls GitHub answers 404.
+func TestAppDeletedOnGitHub(t *testing.T) {
+	const settingsLink = "/organizations/acme/settings/apps/pullcue-acme"
+	for name, gone := range map[string]func(*fakeGitHub){
+		"the registration":  func(f *fakeGitHub) { f.appStatus, f.installationsStatus = http.StatusNotFound, http.StatusNotFound },
+		"the installations": func(f *fakeGitHub) { f.installationsStatus = http.StatusNotFound },
+	} {
+		start := func(t *testing.T) (*Wizard, *http.Cookie) {
+			t.Helper()
+			f, w, _, c, _ := madeHere(t)
+			f.set(func() { f.installations["acme"] = 2 })
+			saved(w, c, testOrigin)
+			if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "Created and installed") {
+				t.Fatalf("before it is deleted:\n%s", body)
+			}
+			f.set(func() { gone(f) })
+			return w, c
+		}
+		t.Run(name+", the home", func(t *testing.T) {
+			w, c := start(t)
+			body := gitHubSection(t, get(w, c).Body.String())
+			for _, want := range []string{`<div class="mark empty" aria-hidden="true"></div>`, `<p class="state empty">Not set up</p>` + "\n" + wasDeleted + "<p>" + cardButton("/setup/github", "Set up the GitHub App") + "</p>"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the card lacks %q:\n%s", want, body)
+				}
+			}
+			for _, notWant := range []string{"then install it", "Installed on", "What is left", "Start again", `class="pill"`} {
+				if strings.Contains(body, notWant) {
+					t.Errorf("the card has %q:\n%s", notWant, body)
+				}
+			}
+		})
+		t.Run(name+", the first screen", func(t *testing.T) {
+			w, c := start(t)
+			body := githubGet(w, c).Body.String()
+			createForm(t, body)
+			if strings.Contains(body, "already exists") {
+				t.Errorf("a notice:\n%s", body)
+			}
+		})
+		t.Run(name+", the help screen", func(t *testing.T) {
+			w, c := start(t)
+			if body := helpGet(w, c).Body.String(); strings.Contains(body, settingsLink) {
+				t.Errorf("a link to the settings:\n%s", body)
+			}
+		})
+		t.Run(name+", the installed screen", func(t *testing.T) {
+			w, c := start(t)
+			rec := installedGet(w, c)
+			checkHeaders(t, rec)
+			body := rec.Body.String()
+			want := "<main>\n" + wasDeleted + `<p><a href="/setup/github">Create the GitHub App</a></p>` + "\n</main>"
+			if !strings.Contains(body, want) || !strings.Contains(body, "<h1>Check the installation</h1>") || strings.Contains(body, happyFace) {
+				t.Errorf("the screen lacks %q:\n%s", want, body)
+			}
+			// What it found is kept for the home.
+			if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, wasDeleted) {
+				t.Errorf("the card after the installed screen:\n%s", body)
+			}
+		})
+	}
+}
+
+// With variables stored, they decide what is shown once the app made here
+// is deleted: the card their state gives, and the notice for the app they
+// name.
+func TestAppDeletedWithStoredVariables(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		check  *githubapp.AppCheck
+		label  string
+		exists bool
+	}{
+		{"working", accepted(inst("stored", 4)), "Working", true},
+		{"refused", &githubapp.AppCheck{Err: githubError(401)}, "Wrong", true},
+		{"deleted too", &githubapp.AppCheck{Err: githubError(404)}, "Wrong", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, w, _, c, _ := madeHere(t)
+			w.d.GitHub, w.github = allGitHub, tt.check
+			f.set(func() { f.appStatus = http.StatusNotFound })
+			body := gitHubSection(t, get(w, c).Body.String())
+			if !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "was deleted on GitHub") || strings.Contains(body, "What is stored now is wrong") {
+				t.Errorf("the card:\n%s", body)
+			}
+			if body := githubGet(w, c).Body.String(); strings.Contains(body, "already exists") != tt.exists {
+				t.Errorf("a notice, want %v:\n%s", tt.exists, body)
+			}
+		})
+	}
+}
+
+// GitHub may not know an app it has only just created. A 404 costs nothing:
+// the block is still shown, and can be saved, and the next check that
+// succeeds puts everything back.
+func TestAppNotFoundThenFound(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() { f.appStatus, f.installationsStatus = http.StatusNotFound, http.StatusNotFound })
+	for _, draw := range []func(*Wizard, *http.Cookie) *httptest.ResponseRecorder{get, githubGet, installedGet, helpGet} {
+		draw(w, c)
+	}
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, wasDeleted) {
+		t.Fatalf("after a 404, the card:\n%s", body)
+	}
+	body := secretsGet(w, c).Body.String()
+	for _, want := range []string{firstApp.clientID, firstApp.clientSecret, firstApp.webhookSecret, base64.StdEncoding.EncodeToString([]byte(f.pem)), "I have saved it</button>"} {
+		if !strings.Contains(html.UnescapeString(body), want) {
+			t.Errorf("after a 404, the block's screen lacks part of the block")
+		}
+	}
+
+	f.set(func() { f.appStatus, f.installationsStatus, f.installations["acme"] = 0, 0, 2 })
+	if body := gitHubSection(t, get(w, c).Body.String()); strings.Contains(body, "was deleted") ||
+		!strings.Contains(body, "save its block of secrets.") || !strings.Contains(body, installedOn("acme", " with 2 repositories available.")) {
+		t.Errorf("found again, the card:\n%s", body)
+	}
+	if body := githubGet(w, c).Body.String(); !strings.Contains(body, "An app already exists: PullCue acme") {
+		t.Errorf("found again, no notice:\n%s", body)
+	}
+
+	// The installed screen's own answer clears the mark too.
+	f.set(func() { f.installationsStatus = http.StatusNotFound })
+	installedGet(w, c)
+	if !w.created.deleted {
+		t.Error("a 404 for the installed screen left no mark")
+	}
+	f.set(func() { f.installationsStatus = 0 })
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") || w.created.deleted {
+		t.Errorf("found again, marked %v:\n%s", w.created.deleted, body)
+	}
+}
+
+// A failure that says nothing of the app neither marks it deleted nor
+// clears the mark, on any screen that checks it.
+func TestAppDeletedMarkSurvivesFailures(t *testing.T) {
+	for _, marked := range []bool{false, true} {
+		f, w, _, c, _ := madeHere(t)
+		if marked {
+			f.set(func() { f.appStatus = http.StatusNotFound })
+			get(w, c)
+		}
+		check := func(when string) {
+			t.Helper()
+			for name, draw := range map[string]func(*Wizard, *http.Cookie) *httptest.ResponseRecorder{
+				"the home": get, "the first screen": githubGet, "the installed screen": installedGet, "the help screen": helpGet} {
+				body := draw(w, c).Body.String()
+				if w.created.deleted != marked {
+					t.Fatalf("%s, %s: marked %v, want %v", when, name, w.created.deleted, marked)
+				}
+				if name == "the home" || name == "the installed screen" {
+					if strings.Contains(body, wasDeleted) != marked {
+						t.Errorf("%s, %s, marked %v:\n%s", when, name, marked, body)
+					}
+				}
+			}
+		}
+		for _, status := range []int{http.StatusUnauthorized, http.StatusInternalServerError, http.StatusBadGateway} {
+			f.set(func() { f.appStatus, f.installationsStatus = status, status })
+			check(strconv.Itoa(status))
+			f.set(func() { f.appStatus = 0 })
+			check(strconv.Itoa(status) + " for the installations alone")
+		}
+		f.srv.Close()
+		check("no connection")
+	}
+}
+
+// After the hour there is no key to ask with, and the last mark stays.
+func TestAppDeletedAfterTheHour(t *testing.T) {
+	f, w, clk, c, _ := madeHere(t)
+	saved(w, c, testOrigin)
+	f.set(func() { f.appStatus = http.StatusNotFound })
+	get(w, c)
+	f.set(func() { f.appStatus = 0 })
+	clk.t = clk.t.Add(heldFor)
+	calls := f.count(&f.appCalls)
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, wasDeleted) {
+		t.Errorf("an hour on, the card:\n%s", body)
+	}
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, wasDeleted) || strings.Contains(body, "GitHub has saved the installation") {
+		t.Errorf("an hour on, the installed screen:\n%s", body)
+	}
+	if body := githubGet(w, c).Body.String(); strings.Contains(body, "already exists") {
+		t.Errorf("an hour on, a notice:\n%s", body)
+	}
+	if f.count(&f.appCalls) != calls || f.count(&f.installationsCalls) != 0 {
+		t.Error("GitHub was asked an hour after creation")
+	}
+}
+
+// What a check of the first app finds is not put on a second that replaced
+// it while the check ran, and a new app starts with no mark.
+func TestAppDeletedThenReplaced(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	old := w.made(w.d.Now())
+	f.set(func() { f.appStatus = http.StatusNotFound })
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, wasDeleted) {
+		t.Fatalf("the card:\n%s", body)
+	}
+	if rec := created(w, "code-2", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("second: %d", rec.Code)
+	}
+	if w.created.deleted {
+		t.Error("the new app starts marked")
+	}
+	w.keepDeleted(old)
+	if !old.deleted || w.created.deleted {
+		t.Errorf("the old app marked %v, the new one %v", old.deleted, w.created.deleted)
+	}
+	f.set(func() { f.appStatus = 0 })
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "In progress") || !strings.Contains(body, "/apps/pullcue-acme-2") {
+		t.Errorf("the new app's card:\n%s", body)
+	}
+}
+
+// Pages drawn at once, while GitHub's answer changes, do not race.
+func TestAppDeletedConcurrently(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	var wg sync.WaitGroup
+	for n := range 4 {
+		for _, draw := range []func(*Wizard, *http.Cookie) *httptest.ResponseRecorder{get, githubGet, secretsGet, installGet, installedGet, helpGet} {
+			wg.Go(func() {
+				f.set(func() { f.appStatus = []int{0, http.StatusNotFound}[n%2] })
+				draw(w, c)
+			})
+		}
+	}
+	wg.Wait()
+}
+
+// The calls made while a page is drawn share one limit: the time the check
+// of the app made here takes is gone from the stored variables' check.
+func TestChecksShareOneLimit(t *testing.T) {
+	const slow = 50 * time.Millisecond
+	for name, draw := range map[string]func(*Wizard, *http.Cookie) *httptest.ResponseRecorder{"the home": get, "the first screen": githubGet, "the help screen": helpGet} {
+		f, w, _, c, _ := madeHere(t)
+		f.set(func() { f.appDelay = slow })
+		var left time.Duration
+		w.d.GitHub, w.github = allGitHub, &githubapp.AppCheck{Err: githubError(502)}
+		w.d.RecheckGitHub = func(ctx context.Context) githubapp.AppCheck {
+			deadline, _ := ctx.Deadline()
+			left = time.Until(deadline)
+			return githubapp.AppCheck{Err: githubError(502)}
+		}
+		draw(w, c)
+		if left <= 0 || left > recheckTimeout-slow {
+			t.Errorf("%s: %v left after a check that took %v", name, left, slow)
+		}
 	}
 }

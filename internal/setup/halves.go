@@ -257,8 +257,11 @@ type card struct {
 	// "wrong". Label names the state.
 	Look  string
 	Label string
-	// Line says what the half is, while it is not set up.
-	Line string
+	// Line says what the half is, while it is not set up. Deleted takes its
+	// place when the app created in this run was deleted on GitHub: it is
+	// that app's name.
+	Line    string
+	Deleted string
 	// App is the app's name. Connected says where the Slack bot connects.
 	App       *link
 	Connected *connection
@@ -279,10 +282,11 @@ type card struct {
 }
 
 // githubCard is the GitHub half's card: the app created in this run, if
-// there is one, and otherwise what the stored variables' check found.
+// there is one that has not been deleted on GitHub, and otherwise what the
+// stored variables' check found.
 func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) card {
 	k := card{Title: "GitHub App"}
-	if run != nil {
+	if run != nil && !run.deleted {
 		k.App = runApp(run)
 		k.Installs = installLines(web, run.found)
 		if v.State == Wrong {
@@ -319,7 +323,11 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) 
 	switch v.State {
 	case NotSetUp:
 		k.Look, k.Label = "empty", "Not set up"
-		k.Line = "Create the GitHub App here, then install it."
+		if run != nil {
+			k.Deleted = appName(run.app.Name, run.app.Slug)
+		} else {
+			k.Line = "Create the GitHub App here, then install it."
+		}
 		k.Button = &link{URL: GitHubPath, Text: "Set up the GitHub App"}
 	case Working:
 		k.Look, k.Label = "done", "Working"

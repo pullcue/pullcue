@@ -20,7 +20,8 @@ import (
 // Path is the setup page's own path.
 const Path = "/setup"
 
-// recheckTimeout bounds a check made again when the page is drawn.
+// recheckTimeout bounds the calls to GitHub and Slack made while a page is
+// drawn, all of them together.
 const recheckTimeout = 15 * time.Second
 
 // Half is what PullCue's configuration holds of one half: the GitHub App's
@@ -164,7 +165,7 @@ func (w *Wizard) checks() (*githubapp.AppCheck, *slackapp.Check) {
 
 // recheck checks again each complete half asked for, the GitHub half if
 // github is set and the Slack half if slack is, whose last check could not
-// reach the service.
+// reach the service. The caller bounds ctx.
 func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	w.mu.Lock()
 	gh := github && w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubUnreached(*w.github))
@@ -173,8 +174,6 @@ func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	if !gh && !sl {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
-	defer cancel()
 	if gh {
 		c := w.d.RecheckGitHub(ctx)
 		w.mu.Lock()
@@ -212,11 +211,10 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	w.recheck(r.Context(), true, true)
-	run := w.made(w.d.Now())
-	if run != nil {
-		w.installCheck(r.Context(), run)
-	}
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	run := w.installCheck(ctx)
+	w.recheck(ctx, true, true)
 	gc, sc := w.checks()
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Cards: []card{

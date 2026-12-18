@@ -27,6 +27,10 @@
 <p><a href="/setup/github">Create the GitHub App</a></p>
 {{template "help" "/setup/github/help"}}{{end}}
 
+{{/* deleted: says the app created in this run, named here, is no longer on GitHub. */}}
+{{define "deleted"}}<p><strong>{{.}}</strong> was deleted on GitHub. Create a new app here.</p>
+{{end}}
+
 {{/* help: the link to the GitHub half's help screen, at the address given, which may name one of its questions. */}}
 {{define "help"}}<p><a href="{{.}}">Help, something went wrong</a></p>
 {{end}}

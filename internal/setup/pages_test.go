@@ -99,12 +99,14 @@ func TestScreensDraw(t *testing.T) {
 		{file: "github-installed", data: listed, face: true},
 		{file: "github-installed", data: notInstalled},
 		{file: "github-installed", data: problem},
+		{file: "github-installed", data: installedScreen{Deleted: "PullCue acme"}},
 		{file: "github-installed", data: unchecked},
 		{file: "github-installed", data: withApp(unchecked)},
 	}
 	pill := &link{URL: testWeb + "/apps/pullcue-acme", Text: "PullCue acme", Away: true}
 	cards := []card{
 		{Title: "GitHub App", Look: "empty", Label: "Not set up", Line: "Create the GitHub App here, then install it.", Button: &link{URL: GitHubPath, Text: "Set up the GitHub App"}},
+		{Title: "GitHub App", Look: "empty", Label: "Not set up", Deleted: "PullCue acme", Button: &link{URL: GitHubPath, Text: "Set up the GitHub App"}},
 		{Title: "GitHub App", Look: "progress", Label: "In progress", App: pill, Left: "install it.", Stored: []string{"A reason."}, Button: &link{URL: GitHubPath, Text: "Continue"}},
 		{Title: "GitHub App", Look: "done", Label: "Created and installed", App: pill, Installs: installs,
 			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, StartAgain: GitHubPath},

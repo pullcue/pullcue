@@ -7,7 +7,7 @@
 <h2>{{.Title}}</h2>
 <p class="state {{.Look}}">{{.Label}}</p>
 {{with .Line}}<p>{{.}}</p>
-{{end}}{{with .App}}<p>{{template "pill" .}}</p>
+{{end}}{{with .Deleted}}{{template "deleted" .}}{{end}}{{with .App}}<p>{{template "pill" .}}</p>
 {{end}}{{with .Connected}}<p>{{.Where}}{{with .Bot}} as {{template "pill" .}}{{end}}.</p>
 {{end}}{{range .Installs}}{{template "installed" .}}{{end}}{{template "reasons" .Reasons}}{{range .Found}}<p>{{.}}</p>
 {{end}}{{if .Left}}<p><strong>What is left:</strong> {{.Left}}{{with .LeftLink}} {{template "link" .}}{{end}}</p>
