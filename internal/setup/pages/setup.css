@@ -99,3 +99,16 @@ a.button:not([href]) { opacity: 0.5; cursor: default; }
 a.button.secondary:not([href]):hover { background: #fff; }
 h2.step { margin-top: 1.75rem; }
 @media (max-width: 36rem) { .field { grid-template-columns: 1fr; gap: 0.25rem; } }
+
+.card.question { padding: 0; margin: 0.6rem 0; background: #f6f8fa; }
+.question > summary { padding: 0.6rem 1.25rem; font-weight: 600; cursor: pointer; }
+.question > div { padding: 0 1.25rem 0.75rem; scroll-margin-top: 3rem; }
+.question > div > :first-child { margin-top: 0; }
+.question > div > :last-child { margin-bottom: 0; }
+.question ol { padding-left: 1.25rem; }
+table.values { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin: 0.5rem 0; }
+.values th, .values td { text-align: left; vertical-align: top; padding: 0.3rem 0.75rem 0.3rem 0; border-bottom: 1px solid #d1d9e0; }
+.values tr:last-child th, .values tr:last-child td { border-bottom: 0; }
+.values th { font-weight: 400; white-space: nowrap; }
+.values td { overflow-wrap: anywhere; }
+.values td code { font-size: 0.85em; }

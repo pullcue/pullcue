@@ -72,3 +72,35 @@ func TestSpecPaths(t *testing.T) {
 		t.Errorf("%d events and %d permissions", len(s.Events), len(s.Permissions))
 	}
 }
+
+// Every permission of the current spec has GitHub's name, and Named lists
+// them by that name, with GitHub's name for the level. A permission or level
+// it does not know keeps the spec's.
+func TestSpecNamed(t *testing.T) {
+	for perm := range CurrentSpec().Permissions {
+		if _, ok := permissionNames[perm]; !ok {
+			t.Errorf("permissionNames has no name for %s", perm)
+		}
+	}
+	got := CurrentSpec().Named()
+	want := []Permission{
+		{"Actions", "Read-only", false}, {"Checks", "Read-only", false}, {"Commit statuses", "Read-only", false},
+		{"Issues", "Read-only", false}, {"Members", "Read-only", true}, {"Metadata", "Read-only", false},
+		{"Pull requests", "Read-only", false},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Named =\n%v\nwant\n%v", got, want)
+	}
+	s := Spec{Permissions: map[string]string{"contents": "write", "new_thing": "read", "issues": "maintain"}}
+	want = []Permission{{"Issues", "maintain", false}, {"contents", "Read and write", false}, {"new_thing", "Read-only", false}}
+	if got := s.Named(); !slices.Equal(got, want) {
+		t.Errorf("Named =\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestSpecEventNames(t *testing.T) {
+	want := []string{"Check run", "Organization", "Pull request", "Pull request review", "Status", "Workflow run"}
+	if got := CurrentSpec().EventNames(); !slices.Equal(got, want) {
+		t.Errorf("EventNames = %q, want %q", got, want)
+	}
+}

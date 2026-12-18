@@ -77,9 +77,13 @@ The app is private to your organization. Nobody outside it can install the app.
 
 ## If something goes wrong
 
-- **You lost the block before saving it.** Delete the app and start again from step 2. In GitHub, open your organization's settings, then Developer settings, then GitHub Apps. Open the app, choose Advanced, and delete it.
+The setup page's GitHub screens have a link, **Help, something went wrong**, which gives these answers with your install's own addresses.
+
+- **You got some values wrong on the app.** You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github). A secret you lost or mistyped can be replaced there too: generate a new client secret or private key, or type a new webhook secret, and put the new value in your block.
+- **You closed the page, or PullCue restarted, before you saved the block.** The quickest fix is to delete the app, as below, and start again from step 2. Or keep the app, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block). The App ID and Client ID are shown on the same page.
+- **You want to delete the app and start over.** In GitHub, open your organization's settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Start again from step 2, and if you had stored the old block, replace it with the new one, then restart PullCue.
 - **GitHub says the name is taken.** Choose another name on GitHub's confirmation page. The name is only a label.
-- **GitHub did not send you back to PullCue.** Your browser must be able to open PullCue's address. Check with whoever deployed it.
+- **GitHub did not send you back to PullCue.** Your browser must be able to open PullCue's address, which comes from `PULLCUE_BASE_URL`. Check it with whoever deployed it.
 - **You are not an owner.** GitHub will not offer to create the app for the organization. Ask an owner to do this page.
 
 More in [Troubleshooting](troubleshooting.md).

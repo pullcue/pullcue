@@ -36,6 +36,9 @@ const (
 	// ManualPath is the screen that leads through registering the app by
 	// hand.
 	ManualPath = Path + "/github/manual"
+	// HelpPath is the screen that answers what can go wrong with the GitHub
+	// App.
+	HelpPath = Path + "/github/help"
 )
 
 // heldFor is how long the credentials of an app created from the setup
@@ -575,7 +578,7 @@ func createdFailed(what, appPage string) screen {
 			"If GitHub created an app, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open the app, choose Advanced, and delete it.",
 			"Then click Create the GitHub App again.",
 		},
-		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}},
+		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},
 	}
 	if appPage != "" {
 		p.Links = append([]link{{URL: appPage, Text: "The app on GitHub", Away: true}}, p.Links...)
@@ -658,4 +661,81 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: manualTrail})
+}
+
+// helpLink is the link to the GitHub half's help screen.
+var helpLink = link{URL: HelpPath, Text: "Help, something went wrong"}
+
+// helpScreen is what the GitHub half's help screen shows: the app's
+// settings on GitHub, when PullCue knows the app, and the values the app's
+// registration must have, from this install's addresses and the spec.
+type helpScreen struct {
+	// Settings is the app's settings page on GitHub, or "" when PullCue
+	// does not know it.
+	Settings string
+	// Homepage, Callback, Setup and Webhook are the app's addresses, and
+	// BaseURL is PullCue's own.
+	Homepage string
+	Callback string
+	Setup    string
+	Webhook  string
+	BaseURL  string
+	// Repository and Organization are the permissions of each kind, as
+	// GitHub names them, grouped by level. Events are the events.
+	Repository   []string
+	Organization []string
+	Events       string
+	// Guide links to the install guide's troubleshooting page.
+	Guide link
+}
+
+// helpTrail leads from the help screen to the GitHub half's first screen
+// and the setup home.
+var helpTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: "GitHub App"}, {Text: "Help"}}
+
+// Help serves GET /setup/github/help, the screen that answers what can go
+// wrong with the GitHub App, with this install's own values. Like the
+// GitHub half's first screen, it checks the stored GitHub variables again
+// if their last check could not reach GitHub, so that it can link to the
+// app's settings. It holds no secret.
+func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusOK, signInPage(false))
+		return
+	}
+	spec := w.d.GitHubSpec
+	a := appAddresses(w.d.BaseURL, spec)
+	p := helpScreen{Homepage: a.Homepage, Callback: a.Callback, Setup: a.Setup, Webhook: a.Webhook, BaseURL: w.d.BaseURL,
+		Events: strings.Join(spec.EventNames(), ", "), Guide: troubleshooting}
+	p.Repository, p.Organization = permissionLines(spec.Named())
+	w.recheck(r.Context(), true, false)
+	if e := w.existing(w.made(w.d.Now())); e != nil {
+		p.Settings = e.Settings
+	}
+	w.render(rw, http.StatusOK, screen{file: "github-help", data: p, trail: helpTrail})
+}
+
+// permissionLines writes the repository and the organization permissions
+// each as one line for each level, such as "Read-only: Actions, Checks",
+// with the levels in the order their permissions first come.
+func permissionLines(perms []githubapp.Permission) (repository, organization []string) {
+	group := func(org bool) []string {
+		var levels []string
+		byLevel := map[string][]string{}
+		for _, p := range perms {
+			if p.Organization != org {
+				continue
+			}
+			if _, ok := byLevel[p.Level]; !ok {
+				levels = append(levels, p.Level)
+			}
+			byLevel[p.Level] = append(byLevel[p.Level], p.Name)
+		}
+		lines := make([]string, len(levels))
+		for n, level := range levels {
+			lines[n] = level + ": " + strings.Join(byLevel[level], ", ")
+		}
+		return lines
+	}
+	return group(false), group(true)
 }

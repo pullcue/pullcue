@@ -142,6 +142,15 @@ func TestScreensDraw(t *testing.T) {
 	} {
 		cases = append(cases, screen{file: "github-manual", data: p, trail: manualTrail})
 	}
+	for _, p := range []helpScreen{
+		{Homepage: githubapp.Homepage, Callback: testBase + "/github/callback", Setup: testBase + "/github/installed", Webhook: testBase + "/github/webhook",
+			BaseURL: testBase, Repository: []string{"Read-only: Checks"}, Organization: []string{"Read-only: Members"}, Events: "Check run", Guide: troubleshooting},
+		{Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", BaseURL: testBase,
+			Repository: []string{"Read-only: Checks", "Read and write: Issues"}, Guide: troubleshooting},
+		{},
+	} {
+		cases = append(cases, screen{file: "github-help", data: p, trail: helpTrail})
+	}
 	drawn := map[string]bool{}
 	for _, s := range cases {
 		drawn[s.file] = true
@@ -302,6 +311,7 @@ func TestPagesUseServedAssets(t *testing.T) {
 	}
 	pages["the block's screen, saved"] = secretsGet(w, c)
 	pages["register by hand"] = manualGet(w, "", c)
+	pages["help"] = helpGet(w, c)
 	noOwner, _, _ := newWizard(t, Deps{})
 	pages["the GitHub screen, no owner"] = githubGet(noOwner, signIn(t, noOwner))
 	layout := []string{"/setup/assets/favicon.svg", "/setup/assets/favicon-32x32.png", "/setup/assets/icon.svg", "/setup/assets/setup.js"}
@@ -456,6 +466,7 @@ func TestPagesWithoutScript(t *testing.T) {
 	mux.HandleFunc("POST "+SavedPath, w.Saved)
 	mux.HandleFunc("GET "+InstallPath, w.InstallPage)
 	mux.HandleFunc("GET "+ManualPath, w.Manual)
+	mux.HandleFunc("GET "+HelpPath, w.Help)
 	mux.HandleFunc("POST "+CheckPath, w.CheckSlack)
 	mux.HandleFunc("GET "+AssetsPath+"{name}", func(rw http.ResponseWriter, r *http.Request) {
 		if r.PathValue("name") == "setup.js" {
@@ -525,6 +536,9 @@ func TestPagesWithoutScript(t *testing.T) {
 		`<label for="tab-generate" data-needs-script hidden>Generate env file</label>`,
 		`<div class="panel" id="panel-generate" data-needs-script hidden>`, `<div class="panel" id="panel-write">`,
 		"PULLCUE_GITHUB_APP_ID=&lt;the App ID&gt;\n", copyButton("block-lines"), copyButton("encode-linux"), copyButton("encode-macos"))
+
+	// The help screen's questions open in place, with no script.
+	page("help", do(http.MethodGet, HelpPath, nil), http.StatusOK, `<details class="card question">`+"\n<summary>I got some values wrong on the GitHub App</summary>")
 
 	if rec := do(http.MethodGet, CreatedPath+"?"+url.Values{"code": {"code-1"}, "state": {form.Query().Get("state")}}.Encode(), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d\n%s", rec.Code, rec.Body)

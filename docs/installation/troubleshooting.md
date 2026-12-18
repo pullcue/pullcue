@@ -40,14 +40,21 @@ PullCue checks the database when it starts, by writing and deleting one document
 
 ## The setup page
 
+For the GitHub App, the setup page has the same answers as below, with your install's own addresses, behind its link **Help, something went wrong**.
+
 | What you see | Cause and fix |
 |---|---|
 | `/setup` answers "not found" | PullCue is not in setup mode. Either both halves are stored and it is working, which the [status page](verify.md#2-open-the-status-page) confirms, or your ingress does not route `/setup` |
 | The setup token is refused | Read it back from where you stored it. If you changed it, restart PullCue |
 | A half still shows as not set up after you stored it | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
 | A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
-| GitHub did not send you back after creating the app | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at |
-| You closed the page before saving the GitHub block | Delete the app in GitHub and create it again. See [Create the GitHub App](github-app.md#if-something-goes-wrong) |
+| Some values on the GitHub App are wrong, such as an address, a permission or an event | You do not need to delete the app. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github), with your own address. After a restart, PullCue names any permission or event that is still missing |
+| You lost or mistyped one of the GitHub App's secrets | Replace it in the app's settings in GitHub: generate a new client secret or private key, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are shown near the top of the same page |
+| You closed the page, or PullCue restarted, before you saved the GitHub block | The quickest fix is to delete the app in GitHub and create it again. Or keep the app, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block) |
+| You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Then create it again, and if you had stored the old block, replace it with the new one and restart PullCue |
+| GitHub says the app's name is taken | Choose another name on GitHub's page. The name is only a label |
+| GitHub did not send you back after creating the app | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
+| GitHub does not offer to create the app for your organization | Only an owner of the organization can create its app. Ask an owner to set up the GitHub App |
 
 ## GitHub
 

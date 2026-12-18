@@ -606,13 +606,14 @@ func TestGitHubBlockExpires(t *testing.T) {
 	body := secretsGet(w, c).Body.String()
 	for _, want := range []string{
 		`<p>GitHub created <a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>. The hour to save its block of secrets has passed, and the block is gone.</p>`,
-		`<p><a href="/setup/github">Create the GitHub App</a></p>`,
+		`<p><a href="/setup/github/help#not-saved">Help, something went wrong</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("an hour on, the block's screen lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "<textarea") || strings.Contains(body, "has been saved") || strings.Contains(body, "Install the app") {
+	if strings.Contains(body, "<textarea") || strings.Contains(body, "has been saved") || strings.Contains(body, "Install the app") ||
+		strings.Contains(body, `href="/setup/github/help"`) {
 		t.Errorf("an hour on, the block's screen:\n%s", body)
 	}
 	body = gitHubSection(t, get(w, c).Body.String())
@@ -694,11 +695,12 @@ func TestSecondCreation(t *testing.T) {
 // noApp is what the block's screen and the install screen say when PullCue
 // holds no app created in this run.
 const noApp = "<p>PullCue holds no new GitHub App. None has been created here since PullCue last started.</p>\n" +
-	`<p><a href="/setup/github">Create the GitHub App</a></p>`
+	`<p><a href="/setup/github">Create the GitHub App</a></p>` + "\n" +
+	`<p><a href="/setup/github/help">Help, something went wrong</a></p>`
 
 // With no app created in this run, as after a restart, the block's screen
-// and the install screen say so and lead to the first screen, whatever the
-// stored variables hold.
+// and the install screen say so and lead to the first screen and the help
+// screen, whatever the stored variables hold.
 func TestScreensWithNoApp(t *testing.T) {
 	for _, d := range []Deps{{}, {GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2))}} {
 		d.GitHubWeb = testWeb
@@ -1198,7 +1200,8 @@ func TestManual(t *testing.T) {
 			`<pre id="encode-linux">base64 -w0 &lt; key.pem</pre>`,
 			`<pre id="encode-macos">base64 -i key.pem</pre>`,
 			`<p>Then store the block and restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
-			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`,
+			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>` + "\n" +
+				`<p><a href="/setup/github/help">Help, something went wrong</a></p>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%q: the screen lacks %q:\n%s", tt.query, want, body)
@@ -1209,6 +1212,10 @@ func TestManual(t *testing.T) {
 		last := 0
 		for _, step := range []string{"1. Generate a webhook secret", "2. Register the app on GitHub", "3. Collect the credentials", "4. Install the app", "5. Make the block of secrets"} {
 			i := strings.Index(body, `<h2 class="step">`+step+"</h2>")
+			if strings.HasPrefix(step, "5.") {
+				// The step the help screen links to.
+				i = strings.Index(body, `<h2 class="step" id="make-the-block">`+step+"</h2>")
+			}
 			if i < last {
 				t.Errorf("%q: %s is missing or out of order", tt.query, step)
 			}

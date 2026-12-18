@@ -9,38 +9,21 @@ import (
 	"github.com/pullcue/pullcue/internal/installpages"
 )
 
-// githubNames are GitHub's own names, on its registration form, for the
-// permissions the spec uses, and whether each is a repository or an
-// organization permission. A permission added to the spec needs a line here.
-var githubNames = map[string]struct{ name, kind string }{
-	"actions":       {"Actions", "repository"},
-	"checks":        {"Checks", "repository"},
-	"statuses":      {"Commit statuses", "repository"},
-	"issues":        {"Issues", "repository"},
-	"metadata":      {"Metadata", "repository"},
-	"pull_requests": {"Pull requests", "repository"},
-	"members":       {"Members", "organization"},
-}
-
 // githubLevels are GitHub's names for the levels the pages use.
 var githubLevels = map[string]string{"Read-only": "read", "Read and write": "write"}
 
 // specPermission returns GitHub's name and kind for one of the spec's
-// permissions, and fails t if this test does not know it.
+// permissions, and fails t if permissionNames does not know it.
 func specPermission(t *testing.T, perm string) (name, kind string) {
 	t.Helper()
-	n, ok := githubNames[perm]
+	n, ok := permissionNames[perm]
 	if !ok {
-		t.Fatalf("githubapp.CurrentSpec has the permission %s, which this test cannot name as GitHub does: add it to githubNames", perm)
+		t.Fatalf("githubapp.CurrentSpec has the permission %s, which permissionNames cannot name as GitHub does: add it there", perm)
 	}
-	return n.name, n.kind
-}
-
-// eventName is GitHub's name for a webhook event on its registration form:
-// check_run is "Check run".
-func eventName(event string) string {
-	s := strings.ReplaceAll(event, "_", " ")
-	return strings.ToUpper(s[:1]) + s[1:]
+	if n.organization {
+		return n.name, "organization"
+	}
+	return n.name, "repository"
 }
 
 // The permission table on github-app.md lists the spec's permissions, no
@@ -120,10 +103,7 @@ func TestGitHubAppManualPage(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s's field table has no row %q", page.Path(), field)
 	}
-	var want []string
-	for _, e := range spec.Events {
-		want = append(want, eventName(e))
-	}
+	want := spec.EventNames()
 	onlyPage, onlyCode := installpages.Differences(strings.Split(row[1], ", "), want)
 	for _, e := range onlyPage {
 		t.Errorf("%s's row %q lists %q, and githubapp.CurrentSpec has no such event", page.Path(), field, e)

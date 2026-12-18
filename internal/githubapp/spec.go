@@ -3,6 +3,7 @@ package githubapp
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // The paths under the base URL that the app's registration points at.
@@ -54,6 +55,70 @@ func CurrentSpec() Spec {
 // levels orders permission levels. A level that is not listed meets no
 // requirement.
 var levels = map[string]int{"read": 1, "write": 2, "admin": 3}
+
+// permissionNames are GitHub's own names, on an app's settings page and
+// registration form, for the permissions a Spec asks for, and whether each
+// is an organization permission rather than a repository one. A permission
+// added to CurrentSpec needs a line here, which a test checks.
+var permissionNames = map[string]struct {
+	name         string
+	organization bool
+}{
+	"actions":       {"Actions", false},
+	"checks":        {"Checks", false},
+	"statuses":      {"Commit statuses", false},
+	"issues":        {"Issues", false},
+	"metadata":      {"Metadata", false},
+	"pull_requests": {"Pull requests", false},
+	"members":       {"Members", true},
+}
+
+// levelNames are GitHub's names for the permission levels.
+var levelNames = map[string]string{"read": "Read-only", "write": "Read and write", "admin": "Admin"}
+
+// Permission is one of a Spec's permissions as GitHub's pages name it.
+type Permission struct {
+	// Name is GitHub's name for the permission, such as "Commit statuses",
+	// and Level its name for the level, such as "Read-only".
+	Name  string
+	Level string
+	// Organization says it is an organization permission, not a
+	// repository one.
+	Organization bool
+}
+
+// Named returns the spec's permissions as GitHub's pages name them, in the
+// order of their names. A permission or level whose name GitHub's pages use
+// is not known here keeps the spec's.
+func (s Spec) Named() []Permission {
+	perms := make([]Permission, 0, len(s.Permissions))
+	for perm, level := range s.Permissions {
+		p := Permission{Name: perm, Level: level}
+		if n, ok := permissionNames[perm]; ok {
+			p.Name, p.Organization = n.name, n.organization
+		}
+		if n, ok := levelNames[level]; ok {
+			p.Level = n
+		}
+		perms = append(perms, p)
+	}
+	slices.SortFunc(perms, func(a, b Permission) int { return strings.Compare(a.Name, b.Name) })
+	return perms
+}
+
+// EventNames returns GitHub's names for the spec's events, as its pages
+// show them, in the spec's order: check_run is "Check run".
+func (s Spec) EventNames() []string {
+	names := make([]string, len(s.Events))
+	for n, e := range s.Events {
+		name := strings.ReplaceAll(e, "_", " ")
+		if name != "" {
+			name = strings.ToUpper(name[:1]) + name[1:]
+		}
+		names[n] = name
+	}
+	return names
+}
 
 // Diff lists, in a stable order, each way the registration falls short of
 // the spec: a permission missing or at a lower level, or an event not

@@ -40,7 +40,7 @@ myself" shows, with no tabs. */}}
 <h2 class="step">4. Install the app</h2>
 <p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>
 
-<h2 class="step">5. Make the block of secrets</h2>
+<h2 class="step" id="make-the-block">5. Make the block of secrets</h2>
 <div class="tabbed">
 <input type="radio" name="block-tab" id="tab-generate" checked data-needs-script hidden>
 <label for="tab-generate" data-needs-script hidden>Generate env file</label>
@@ -88,4 +88,4 @@ PULLCUE_GITHUB_WEBHOOK_SECRET=&lt;the webhook secret from step 1&gt;
 </div>
 <hr>
 <p>Then store the block and restart PullCue. {{template "link" .Store}}</p>
-{{template "finish"}}{{end}}{{end}}
+{{template "finish"}}{{template "help" "/setup/github/help"}}{{end}}{{end}}

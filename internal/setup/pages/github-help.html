@@ -1,0 +1,64 @@
+{{/* The GitHub half's help: six questions, each a details element that
+opens in place with no script. Each answer's first element has an ID, so
+that a link naming it, such as #not-saved, opens that question: a browser
+opens a closed details element that holds the target of the address. */}}
+
+{{define "title"}}Help, something went wrong{{end}}
+
+{{define "body"}}{{with .Page}}<p>Nothing here is beyond repair. Pick what happened.</p>
+<details class="card question">
+<summary>I got some values wrong on the GitHub App</summary>
+<div id="wrong-values">
+<p><strong>You do not need to delete the app.</strong> {{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>{{else}}Open the app's settings on GitHub{{end}} and make sure these are set:</p>
+<table class="values">
+<tr><th scope="row">Homepage URL</th><td><code>{{.Homepage}}</code></td></tr>
+<tr><th scope="row">Callback URL</th><td><code>{{.Callback}}</code></td></tr>
+<tr><th scope="row">Setup URL</th><td><code>{{.Setup}}</code></td></tr>
+<tr><th scope="row">Webhook</th><td>Active, URL <code>{{.Webhook}}</code></td></tr>
+{{with .Repository}}<tr><th scope="row">Repository permissions</th><td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td></tr>
+{{end}}{{with .Organization}}<tr><th scope="row">Organization permissions</th><td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td></tr>
+{{end}}<tr><th scope="row">Events</th><td>{{.Events}}</td></tr>
+</table>
+<p><strong>A secret you lost or mistyped</strong> can be replaced on the same page: generate a new client secret or private key, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are shown near the top.</p>
+<p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>
+</div>
+</details>
+<details class="card question">
+<summary>I want to delete the GitHub App and start over</summary>
+<div id="start-over">
+<ol>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>.{{else}}Open the app's settings on GitHub.{{end}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>
+<li>In the left sidebar, click <strong>Advanced</strong>.</li>
+<li>Click <strong>Delete GitHub App</strong>, type the app's name, and confirm. This also uninstalls it everywhere.</li>
+<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>
+<li>If you had stored the old block, replace it with the new one, then restart PullCue.</li>
+</ol>
+</div>
+</details>
+<details class="card question">
+<summary>I closed the page, or PullCue restarted, before I saved the secrets</summary>
+<div id="not-saved">
+<p>The quickest fix is to delete the app and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>
+<p>Then write the block with the new values, as the last step of registering by hand shows: <a href="/setup/github/manual#make-the-block">Make the block of secrets</a>.</p>
+</div>
+</details>
+<details class="card question">
+<summary>GitHub says the app's name is taken</summary>
+<div id="name-taken">
+<p>Choose another name on GitHub's page. The name is only a label.</p>
+</div>
+</details>
+<details class="card question">
+<summary>GitHub did not send me back to PullCue</summary>
+<div id="not-sent-back">
+<p>Your browser must be able to open PullCue's address, which is <code>{{.BaseURL}}</code>. It comes from <code>PULLCUE_BASE_URL</code>. Check it with whoever deployed PullCue.</p>
+</div>
+</details>
+<details class="card question">
+<summary>GitHub does not offer to create the app for my organization</summary>
+<div id="not-offered">
+<p>Only an owner of the organization can create its app. Ask an owner to do this half.</p>
+</div>
+</details>
+<p class="note">More in the install guide: {{template "link" .Guide}}</p>
+{{end}}{{end}}
