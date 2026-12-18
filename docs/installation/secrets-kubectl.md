@@ -38,6 +38,8 @@ Once PullCue is working, the setup token has no further use:
 kubectl -n pullcue delete secret pullcue-setup
 ```
 
+The running pod keeps the token until it next restarts, and there is no need to restart for it.
+
 ## Replacing a block later
 
 To store a new value, for example after rotating a token, write the block to a file and replace the Secret:
