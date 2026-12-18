@@ -26,7 +26,8 @@ myself" shows, with no tabs. */}}
 <h2 class="step">2. Register the app on GitHub</h2>
 {{if .FormURL}}<p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
 <p>Every field is filled in for <strong>{{.AppName}}</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>
-{{else}}<p class="wrong">{{.NoForm}}</p>
+{{if eq .Kind "organization"}}<p>The answer to <strong>Where can this GitHub App be installed?</strong> should be <strong>Only on this account</strong>.</p>
+{{end}}{{else}}<p class="wrong">{{.NoForm}}</p>
 {{end}}
 <h2 class="step">3. Collect the credentials</h2>
 <p>GitHub now shows the new app's settings page. On it:</p>

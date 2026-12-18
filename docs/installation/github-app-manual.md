@@ -45,7 +45,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Repository permissions | Read-only for each of: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests |
 | Organization permissions | Read-only for Members |
 | Subscribe to events | Check run, Organization, Pull request, Pull request review, Status, Workflow run |
-| Where can this GitHub App be installed? | Only the account that owns it. For an enterprise-owned app, the enterprise's organizations |
+| Where can this GitHub App be installed? | **Only on this account**. For an enterprise-owned app, the enterprise's organizations |
 
 Leave every other field as GitHub sets it.
 

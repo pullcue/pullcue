@@ -1135,6 +1135,10 @@ func manualGet(w *Wizard, q string, c *http.Cookie) *httptest.ResponseRecorder {
 	return getPage(w.Manual, ManualPath+"?"+q, c)
 }
 
+// onlyThisAccount is what the screen says of the form's last question, for
+// an organization's app.
+const onlyThisAccount = "<p>The answer to <strong>Where can this GitHub App be installed?</strong> should be <strong>Only on this account</strong>.</p>\n"
+
 // Register by hand: one screen, with the owner's box, the five steps, and
 // the link to GitHub's form filled in for the owner in the box, which is
 // the organization named by PULLCUE_GITHUB_OWNER until another is chosen.
@@ -1210,6 +1214,12 @@ func TestManual(t *testing.T) {
 				t.Errorf("%q: the screen lacks %q:\n%s", tt.query, want, body)
 			}
 		}
+		// Where the app can be installed is said for an organization's app,
+		// straight after the form's other fields, and not for an
+		// enterprise's.
+		if said := strings.Contains(body, "</strong> at the bottom.</p>\n"+onlyThisAccount); said == tt.enterprise || strings.Contains(body, "Where can this") == tt.enterprise {
+			t.Errorf("%q: where the app can be installed is said %v:\n%s", tt.query, said, body)
+		}
 		// The steps are in order, and the steps of the generator's boxes are
 		// those of the block.
 		last := 0
@@ -1240,7 +1250,7 @@ func TestManual(t *testing.T) {
 	} {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
 		body := rec.Body.String()
-		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") ||
+		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") || strings.Contains(body, "Where can this") ||
 			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organization or Enterprise above, enter its name, and click Update.</p>") ||
 			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
 			t.Errorf("%q: %d\n%s", tt.query, rec.Code, body)
