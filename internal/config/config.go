@@ -189,6 +189,10 @@ type Options struct {
 	// cannot be used a reason in Config.Invalid, not a failure. Any other
 	// invalid value still fails.
 	KeepInvalidCredentials bool
+	// StoreURLsElsewhere is for a command that is given its store URLs as
+	// arguments, as copy-store is. A Firestore credentials file is then
+	// accepted whatever PULLCUE_STORE_URL names.
+	StoreURLsElsewhere bool
 }
 
 // Load reads the configuration, as LoadWith does with no options.
@@ -228,7 +232,7 @@ func LoadWith(dir string, environ []string, opts Options) (Config, []string, err
 		}
 	}
 
-	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}, keepInvalid: opts.KeepInvalidCredentials}
+	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}, keepInvalid: opts.KeepInvalidCredentials, anyStoreURL: opts.StoreURLsElsewhere}
 	cfg := l.load()
 	if len(l.errs) > 0 {
 		return Config{}, nil, errors.Join(l.errs...)
@@ -246,6 +250,8 @@ type loader struct {
 	// keepInvalid puts a credential's problem in invalid, not in errs.
 	keepInvalid bool
 	invalid     map[string]error
+	// anyStoreURL accepts a Firestore credentials file with any store URL.
+	anyStoreURL bool
 }
 
 func (l *loader) fail(format string, args ...any) {
@@ -370,13 +376,14 @@ func (l *loader) load() Config {
 }
 
 // firestore reads the Firestore store's settings. A credentials file with a
-// store URL that is not Firestore's means the URL was forgotten.
+// store URL that is not Firestore's means the URL was forgotten, unless the
+// command names its stores itself.
 func (l *loader) firestore() Firestore {
 	file := l.get(VarFirestoreCredFile)
 	if file == "" {
 		return Firestore{}
 	}
-	if !strings.HasPrefix(l.get(VarStoreURL), "firestore://") {
+	if !l.anyStoreURL && !strings.HasPrefix(l.get(VarStoreURL), "firestore://") {
 		l.fail("%s is set, but %s does not name a Firestore database: set %s to firestore://<project>, or unset %s",
 			VarFirestoreCredFile, VarStoreURL, VarStoreURL, VarFirestoreCredFile)
 		return Firestore{}

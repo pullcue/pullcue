@@ -682,6 +682,10 @@ func TestFirestoreCredentialsFile(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "PULLCUE_FIRESTORE_CREDENTIALS_FILE") || !strings.Contains(err.Error(), "PULLCUE_STORE_URL") {
 			t.Errorf("with %q: error = %v, want one that names both variables", store, err)
 		}
+		cfg, _, err = LoadWith(dir, env, Options{StoreURLsElsewhere: true})
+		if want := filepath.Join(dir, "key.json"); err != nil || cfg.Firestore.CredentialsFile != want {
+			t.Errorf("with %q and StoreURLsElsewhere: %q, %v, want %q", store, cfg.Firestore.CredentialsFile, err, want)
+		}
 	}
 }
 

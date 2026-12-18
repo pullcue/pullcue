@@ -64,3 +64,19 @@ func TestCopyStoreFileToFile(t *testing.T) {
 		}
 	}
 }
+
+// The credentials file is used for the copy even though PULLCUE_STORE_URL
+// still names the file, as it does before a move to Firestore.
+func TestCopyStoreCredentialsWithFileURL(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	env := []string{"PULLCUE_STORE_URL=file:pullcue.db", "PULLCUE_FIRESTORE_CREDENTIALS_FILE=key.json"}
+	args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", "file:" + filepath.Join(dir, "b.db"), "--config-dir", dir}
+	var out, errOut bytes.Buffer
+	if code := copyStore(ctx, args, env, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "copied 0 records; 0 were already there" {
+		t.Errorf("printed %q", got)
+	}
+}
