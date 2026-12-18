@@ -44,6 +44,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 
 - Development happens in the dev container defined in [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) (Go 1.27, GitHub CLI, Tailscale).
 - The container also has what the packaging needs: Docker, for building and running the image and for throwaway containers; Helm and kubectl; kind, for a local Kubernetes cluster; and GoReleaser. Delete any container or cluster you create when you are done with it.
+- **The Firestore emulator.** `dev/firestore/emulator.sh start` runs Google's Firestore emulator in a Docker container named `pullcue-firestore`, on `127.0.0.1:8089`, and `stop` removes it. It keeps everything in memory. Tests that need it skip unless `FIRESTORE_EMULATOR_HOST=127.0.0.1:8089` is set. `dev/firestore/test.sh` starts the emulator if needed, runs those tests, and fails if any of them skipped; CI runs it. Do not leave the emulator running when you finish.
 - **Read `local/AGENTS.md` too, if it exists.** It describes this machine: the tunnel address, ports, accounts and tools. It is not committed, and it takes precedence over this section where they differ.
 
 ### Configuration and secrets

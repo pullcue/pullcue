@@ -43,6 +43,9 @@ jobs:
         run: golangci-lint run
       - name: go test
         run: go test -race ./...
+      # The tests that need the Firestore emulator, which runs in Docker.
+      - name: Firestore emulator tests
+        run: dev/firestore/test.sh
       # A builder for the image of each platform. The Dockerfile only copies
       # files, so the other platform's image needs no emulation.
       - uses: docker/setup-buildx-action@v4
