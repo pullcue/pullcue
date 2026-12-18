@@ -1,8 +1,8 @@
 # Keep the data in Firestore
 
-By default PullCue keeps its data in one file, `pullcue.db`, which only one copy of PullCue can open at a time. Cloud Firestore keeps the same data in a database in your own Google Cloud project instead. PullCue then needs no volume, and you can run more than one copy of it. See [More than one copy](configuration.md#more-than-one-copy).
+By default PullCue keeps its data in [one file](datastore-file.md), `pullcue.db`, which only one copy of PullCue can open at a time. Cloud Firestore keeps the same data in a database in your own Google Cloud project instead. PullCue then needs no volume, and you can run more than one copy of it. See [More than one copy](configuration.md#more-than-one-copy).
 
-This step is optional, and you can take it at any time, before setup or long after. If PullCue already has data in the file, copy it across as [Moving from the built-in file](#moving-from-the-built-in-file) describes.
+This step is optional, and you can take it at any time, before setup or long after. [Choose a data store](datastore.md) compares the two stores. If PullCue already has data in the file, copy it across as [Moving from the built-in file](#moving-from-the-built-in-file) describes.
 
 ## Before you start
 

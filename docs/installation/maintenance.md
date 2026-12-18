@@ -51,7 +51,7 @@ Each rotation follows the same pattern: make the new value, store it as you stor
 - **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
 - **Revoking the bot token stops PullCue** until the new one is stored. Do it at a quiet time.
 
-How to store a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md).
+How to store a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).
 
 ## Changing the address
 
@@ -75,8 +75,8 @@ None of these needs a restart.
 
 PullCue's data is account links, each person's notification settings, channel rules and a record of notifications sent. It holds no credentials.
 
-- **The built-in file** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
-- **Firestore** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:
+- **[The built-in file](datastore-file.md)** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
+- **[Firestore](datastore-firestore.md)** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:
 
   ```sh
   gcloud firestore backups schedules create --database='(default)' \

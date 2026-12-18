@@ -24,19 +24,51 @@ In a small team one person does all five.
 
 No paid GitHub or Slack plan is needed.
 
-## Step 1: deploy
+## Decisions to make
 
-Pick the page for where you run it:
+Three choices shape an install: where PullCue runs, where it keeps its data, and where its secrets are kept. Each decides which pages you follow.
 
-- [Kubernetes, with Helm](kubernetes.md)
-- [A container, with Docker](container.md)
-- [A Linux server, or your own machine](standalone.md)
+### Where to run it
 
-All three end the same way: PullCue is running in setup mode and serves a setup page at `/setup` on its address.
+| Option | Suits | Page |
+|---|---|---|
+| Kubernetes, with Helm | A cluster you already run | [Deploy on Kubernetes](kubernetes.md) |
+| A container, with Docker | One Docker host. The same image works with Podman and with other orchestrators | [Deploy as a container](container.md) |
+| A Linux server | A server or a virtual machine, from a package or a tarball. Also trying PullCue out on your own machine | [Deploy on a Linux server](standalone.md) |
 
-PullCue keeps its data in a file on the same machine. To keep it in Cloud Firestore instead, which also lets you run more than one copy, see [Keep the data in Firestore](firestore.md). This is optional, and can be done at any time.
+### Where to keep the data
 
-## Steps 2 and 3: the two apps
+PullCue keeps a small amount of data, such as account links and channel rules.
+
+| Option | Suits | Page |
+|---|---|---|
+| The built-in file | Most installs. It is the default and needs nothing else. One copy of PullCue only | [Keep the data in the built-in file](datastore-file.md) |
+| Cloud Firestore | Running more than one copy of PullCue, or running it with no volume. Needs a Google Cloud project | [Keep the data in Firestore](datastore-firestore.md) |
+
+If you are unsure, start with the built-in file. The data can be moved to the other store later. [Choose a data store](datastore.md) compares the two.
+
+### Where to keep the secrets
+
+PullCue never stores credentials itself. It reads them when it starts, from wherever you keep secrets.
+
+| Option | Suits | Page |
+|---|---|---|
+| Kubernetes Secrets, with kubectl | Kubernetes, with no secret manager | [Store the secrets in Kubernetes Secrets](secrets-kubectl.md) |
+| Doppler | Teams that keep their secrets in Doppler | [Store the secrets in Doppler](secrets-doppler.md) |
+| An env file | A container or a Linux server | [Store the secrets in an env file](secrets-env-file.md) |
+| Another secret manager | Vault, External Secrets, or any other manager that can set environment variables or mount files | [Store the secrets in another secret manager](secrets-other.md) |
+
+[Store the secrets](secrets.md) says what is stored, and what the four have in common.
+
+## The steps
+
+### Step 1: deploy
+
+Follow the page for where you run it: [Kubernetes](kubernetes.md), [a container](container.md) or [a Linux server](standalone.md). All three end the same way: PullCue is running in setup mode and serves a setup page at `/setup` on its address.
+
+The built-in file needs no setting up. If you chose Firestore, [Keep the data in Firestore](datastore-firestore.md) sets it up. That can be done now or at any time later.
+
+### Steps 2 and 3: the two apps
 
 The two apps are independent. They can be created in either order, by different people, on different days.
 
@@ -45,18 +77,13 @@ The two apps are independent. They can be created in either order, by different 
 
 Each ends with a short block of `KEY=value` lines. That block is what step 4 stores.
 
-## Step 4: store the secrets
+### Step 4: store the secrets
 
-PullCue never stores credentials itself. The setup page shows the GitHub values once and can check the Slack tokens, and then you put them where you keep secrets:
-
-- [Kubernetes Secrets, with kubectl](secrets-kubectl.md)
-- [Doppler](secrets-doppler.md)
-- [An env file](secrets-env-file.md)
-- [Another secret manager](secrets.md#another-secret-manager)
+The setup page shows the GitHub values once and can check the Slack tokens. [Store the secrets](secrets.md) then puts both blocks where you keep secrets, on the page for the option you chose.
 
 If the person who created an app is not the person who stores secrets, they pass the block on by whatever secure means your organization already uses, such as a shared vault in a password manager.
 
-## Step 5: start and verify
+### Step 5: start and verify
 
 PullCue reads its configuration when it starts. Once both blocks are stored and it has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
 
@@ -64,7 +91,6 @@ PullCue reads its configuration when it starts. Once both blocks are stored and 
 
 - [Network access](network.md): which paths must be reachable, and by whom
 - [Configuration](configuration.md): every variable and every Helm value
-- [Keep the data in Firestore](firestore.md)
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
 - [Registering the GitHub App by hand](github-app-manual.md), for an app owned by a GitHub enterprise

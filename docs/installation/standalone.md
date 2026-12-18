@@ -25,7 +25,7 @@ The package adds:
 |---|---|
 | The binary | `/usr/bin/pullcue` |
 | The configuration directory | `/etc/pullcue` |
-| The data directory, holding `pullcue.db` | `/var/lib/pullcue` |
+| The data directory, holding [`pullcue.db`](datastore-file.md) | `/var/lib/pullcue` |
 | A systemd service, not yet started | `pullcue` |
 | A user that the service runs as | `pullcue` |
 

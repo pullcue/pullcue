@@ -1,0 +1,47 @@
+# Keep the data in the built-in file
+
+The built-in file is PullCue's default data store. PullCue keeps all its data in one file, `pullcue.db`, which it creates the first time it starts. There is no database to run and nothing to set up, because each way of deploying PullCue already gives the file a place. This page says where the file is and how to look after it.
+
+The other store is [Cloud Firestore](datastore-firestore.md). [Choose a data store](datastore.md) compares the two.
+
+## Where the file is
+
+| Way of running | Where `pullcue.db` is |
+|---|---|
+| Kubernetes | On the PersistentVolumeClaim `pullcue`, mounted at `/data` |
+| Container | In the volume mounted at `/data`, which the `docker run` command names `pullcue-data` |
+| Package | `/var/lib/pullcue` |
+| Tarball | The directory PullCue is started in |
+
+- **Only the user that runs PullCue can read the file.** It holds no credentials.
+- **The place comes from `PULLCUE_STORE_URL`.** Its default is `file:pullcue.db`, a file of that name in the directory PullCue is started in. The chart, the image and the package each start PullCue in the directory the table gives, so leave the variable unset with them.
+- **With the tarball you can name another path,** such as `file:/srv/pullcue/pullcue.db`. A path that does not start with `/` is relative to the directory PullCue is started in.
+- **The file stays small.** The records of a pull request are removed 30 days after it closes.
+
+## One copy only
+
+Only one PullCue process can have the file open. A second one started on the same file exits, and its log says that another PullCue process has the file open.
+
+One copy is enough for any size of organization. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Stopping and restarting](maintenance.md#stopping-and-restarting).
+
+To run more than one copy, [keep the data in Firestore](datastore-firestore.md).
+
+## On Kubernetes
+
+The chart creates the volume and runs one pod.
+
+- **`persistence.size` and `persistence.storageClass`** set the volume's size and storage class. The defaults are 1 GiB and the cluster's default class. See [Helm values](configuration.md#helm-values).
+- **An upgrade stops the old pod before it starts the new one,** since the two cannot share the file. PullCue catches up on what it missed in between.
+- **A `replicaCount` above 1 is refused** while `persistence.enabled` is true.
+- **A deleted pod's replacement may restart a few times.** Kubernetes starts it before the old pod has stopped, so it finds the file open and exits, until the file is free. This takes a minute or two.
+- **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up, or move the data, first.
+
+## Backing up
+
+Stop PullCue, copy `pullcue.db`, and start PullCue again. On Kubernetes, snapshot the volume.
+
+If the file is lost, PullCue still starts with an empty one. People link their accounts again and channel rules are added again. See [Backing up](maintenance.md#backing-up).
+
+## Moving to Firestore
+
+`pullcue copy-store` copies every record from the file to a Firestore database, and back again if you change your mind. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).

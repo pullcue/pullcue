@@ -4,18 +4,11 @@ Creating the two apps left you with two blocks of `KEY=value` lines. This step p
 
 **Who does this:** whoever runs your infrastructure.
 
-PullCue never stores credentials itself. It reads them when it starts, from environment variables or from files, and holds them only in memory.
+PullCue never stores credentials itself. It reads them when it starts, from environment variables or from files, and holds them only in memory. So the secrets live in a store of your own, and each store has its own page. This page says what you need and what the stores have in common, then [links to each](#pick-your-store).
 
-## Pick your store
+## What you need
 
-- [Kubernetes Secrets, with kubectl](secrets-kubectl.md)
-- [Doppler](secrets-doppler.md)
-- [An env file](secrets-env-file.md), for a container or a server
-- [Another secret manager](#another-secret-manager)
-
-## The two blocks
-
-From [Create the GitHub App](github-app.md), `github.env`:
+The two blocks. From [Create the GitHub App](github-app.md), `github.env`:
 
 ```
 PULLCUE_GITHUB_APP_ID=…
@@ -34,7 +27,11 @@ PULLCUE_SLACK_APP_TOKEN=…
 
 The app ID and the client ID are not secret. They are in the block so that the whole GitHub half travels and is stored as one thing. PullCue does not mind where a variable comes from.
 
+You also need to be able to restart PullCue, since it reads the blocks only when it starts.
+
 ## How it works
+
+Whichever store you use:
 
 - **Store each block as it arrives.** The two halves need not come on the same day. With one half stored, PullCue stays in setup mode, and the setup page shows that half as working.
 - **Restart PullCue after storing a block.** It reads its configuration only when it starts. Each store's page gives the command.
@@ -42,32 +39,13 @@ The app ID and the client ID are not secret. They are in the block so that the w
 - **With both halves stored, PullCue leaves setup mode** and starts work. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md).
 - **Delete the block files** once they are stored, and ask the people who created the apps to delete their copies.
 
-## Another secret manager
+## Pick your store
 
-PullCue has no code for any particular secret manager. It accepts a secret in two forms, and every manager can deliver one of them.
+| Store | Where PullCue runs | How the secrets reach PullCue |
+|---|---|---|
+| [Kubernetes Secrets, with kubectl](secrets-kubectl.md) | Kubernetes | Two Secrets that you create, one for each block |
+| [Doppler](secrets-doppler.md) | Kubernetes, or a server | Doppler's operator keeps a Secret in step with Doppler, and restarts PullCue when a value changes. On a server, Doppler's command line starts PullCue |
+| [An env file](secrets-env-file.md) | A container or a server | `secrets.env`, a file beside `settings.env` |
+| [Another secret manager](secrets-other.md) | Anywhere | Environment variables that your manager sets, or files that it mounts |
 
-**As environment variables.** The seven names above, set in PullCue's environment.
-
-- On Kubernetes, have your manager produce a Secret whose keys are the variable names, and name that Secret in the chart's `secretNames`. This is how External Secrets, Sealed Secrets and the Doppler operator are used. The [Doppler](secrets-doppler.md) page is a worked example.
-- On a server, start PullCue through your manager's own wrapper, or have the manager write `secrets.env`.
-
-**As files.** Each secret has a second variable, ending `_FILE`, that names a file to read the value from. This suits managers that mount secrets as files, such as Vault's agent.
-
-```yaml
-settings:
-  PULLCUE_GITHUB_CLIENT_SECRET_FILE: /vault/secrets/github-client-secret
-  PULLCUE_GITHUB_PRIVATE_KEY_FILE: /vault/secrets/github-private-key
-  PULLCUE_GITHUB_WEBHOOK_SECRET_FILE: /vault/secrets/github-webhook-secret
-  PULLCUE_SLACK_BOT_TOKEN_FILE: /vault/secrets/slack-bot-token
-  PULLCUE_SLACK_APP_TOKEN_FILE: /vault/secrets/slack-app-token
-```
-
-- A file holds the value alone. One newline at the end is ignored.
-- The private key file may be the `.pem` file exactly as GitHub issued it.
-- Set a variable or its `_FILE` form, not both.
-
-The private key is the value most often damaged by a secret pipeline, because it has many lines. PullCue accepts it in any of three forms: the original `.pem` text, the same text with each line break written as `\n`, or base64-encoded on one line. The setup page gives the base64 form, which survives everywhere.
-
-## Next
-
-[Start and verify](verify.md).
+Each of these pages ends at [Start and verify](verify.md).

@@ -7,7 +7,7 @@ This page installs PullCue with its Helm chart. At the end PullCue is running in
 - A cluster, with `kubectl` and Helm 3.8 or later.
 - An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
 - DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
-- A default storage class. PullCue keeps its data in one small file on a persistent volume. With [Firestore](firestore.md) it needs no volume.
+- A default storage class. PullCue keeps its data in [one small file](datastore-file.md) on a persistent volume. With [Firestore](datastore-firestore.md) it needs no volume.
 
 ## 1. Create the namespace and the setup token
 
@@ -85,7 +85,7 @@ The chart creates no Secrets. PullCue loads its secrets from three Secrets that 
 | `pullcue-github` | The GitHub App's credentials | [Store the secrets](secrets-kubectl.md) |
 | `pullcue-slack` | The Slack App's tokens | [Store the secrets](secrets-kubectl.md) |
 
-If your secrets come from Doppler or another secret manager, you name its Secret instead. See [Doppler](secrets-doppler.md) and [Another secret manager](secrets.md#another-secret-manager).
+If your secrets come from Doppler or another secret manager, you name its Secret instead. See [Doppler](secrets-doppler.md) and [Another secret manager](secrets-other.md).
 
 Because nothing is generated at install time, the chart behaves the same under Argo CD and Flux as it does with `helm install`.
 
