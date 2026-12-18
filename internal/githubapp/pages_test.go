@@ -30,9 +30,9 @@ func specPermission(t *testing.T, perm string) (name, kind string) {
 // more and no fewer.
 func TestGitHubAppPagePermissions(t *testing.T) {
 	page := installpages.Read(t, "github-app.md")
-	tables := page.Section(t, "What the app can see").TablesHeaded("Permission")
+	tables := page.Section(t, "What the GitHub App can see").TablesHeaded("Permission")
 	if len(tables) != 1 {
-		t.Fatalf("%s has %d tables headed Permission under \"What the app can see\", want 1", page.Path(), len(tables))
+		t.Fatalf("%s has %d tables headed Permission under \"What the GitHub App can see\", want 1", page.Path(), len(tables))
 	}
 	var listed, want []string
 	for _, row := range tables[0].Rows {

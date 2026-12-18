@@ -2,17 +2,17 @@
 
 PullCue talks to Slack through a Slack App that belongs to your workspace. This page creates it and collects its two tokens.
 
-**Who does this:** anyone who can create and install an app in your Slack workspace. If your workspace requires approval for apps, an admin approves the request along the way.
+**Who does this:** anyone who can create and install a Slack App in your workspace. If your workspace requires approval, an admin approves the request along the way.
 
 **It ends with:** a block of two lines to [add to PullCue](secrets.md).
 
-This page needs nothing from PullCue, so it can be done before PullCue is deployed. The app connects out to Slack, and Slack never connects in to you.
+This page needs nothing from PullCue, so it can be done before PullCue is deployed. PullCue connects out to Slack, and Slack never connects in to you.
 
-For a Slack Enterprise Grid organization, where the app should work across several workspaces, read [Enterprise Grid](#enterprise-grid) first.
+For a Slack Enterprise Grid organization, where the Slack App should work across several workspaces, read [Enterprise Grid](#enterprise-grid) first.
 
-## 1. Create the app
+## 1. Create the Slack App
 
-Open **[Create the Slack App][create]**. Slack opens its app creation page with PullCue's settings filled in. Pick your workspace, review the summary and click **Create**.
+Open **[Create the Slack App][create]**. Slack opens its creation page with PullCue's settings filled in. Pick your workspace, review the summary and click **Create**.
 
 To do the same by hand: go to [api.slack.com/apps](https://api.slack.com/apps), click **Create New App**, choose to create it from a manifest, pick your workspace, and paste [the manifest below](#the-manifest).
 
@@ -31,9 +31,9 @@ To copy a token that is already listed, click its name under **App-Level Tokens*
 
 The page that lists your Slack Apps, [api.slack.com/apps](https://api.slack.com/apps), also has "Your App Configuration Tokens", with a **Generate Token** button. Leave it alone. PullCue does not use those tokens.
 
-## 3. Install it to your workspace
+## 3. Install the Slack App to your workspace
 
-In the left sidebar, under Settings, open **Install App** and install the Slack App to your workspace. Slack lists what it may do and asks you to allow it.
+In the left sidebar, under Settings, open **Install App** and install it. Slack lists what it may do and asks you to allow it.
 
 If your workspace requires approval, the button asks for approval instead. Come back to this page once an admin has approved the request, and install then.
 
@@ -68,9 +68,9 @@ PULLCUE_SLACK_APP_TOKEN=<the token starting xapp->
 
 If you can reach your organization's secret manager yourself, you can type the two tokens straight into it and skip the handover. See [Doppler](secrets-doppler.md).
 
-## What the app can do
+## What the Slack App can do
 
-The app reads no messages. Its bot has six permissions:
+The Slack App reads no messages. Its bot has six permissions:
 
 | Scope | Why |
 |---|---|
@@ -83,21 +83,21 @@ The app reads no messages. Its bot has six permissions:
 
 ## Things to know
 
-- **Free workspaces** can install 10 apps. PullCue counts as one.
-- **One Slack App per deployment.** Slack shares events between every PullCue connected to one app. A test deployment needs a Slack App of its own.
-- **People do not install anything themselves.** Once the app is in the workspace, everyone can use `/pullcue`.
+- **Free workspaces** can install 10 Slack Apps. PullCue counts as one.
+- **One Slack App per deployment.** Slack shares events between every PullCue connected to one Slack App. A test deployment needs a Slack App of its own.
+- **People do not install anything themselves.** Once the Slack App is in the workspace, everyone can use `/pullcue`.
 
 ## Enterprise Grid
 
-On Enterprise Grid you can install the app once for the whole organization, then choose which workspaces have it. This takes an Org Admin or Org Owner.
+On Enterprise Grid you can install the Slack App once for the whole organization, then choose which workspaces have it. This takes an Org Admin or Org Owner.
 
 A Grid organization whose engineers are all in one workspace can ignore this section and follow the steps above for that workspace.
 
-1. **Create the app** with **[Create the Slack App for an organization][create-org]**, and pick any workspace in the organization to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organization-wide install.
+1. **Create the Slack App** with **[Create the Slack App for an organization][create-org]**, and pick any workspace in the organization to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organization-wide install.
 2. **Create the app-level token,** as in step 2 above.
-3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on the app, or request the install and wait for an Org Admin to approve it.
+3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on it, or request the install and wait for an Org Admin to approve it.
 4. **Install to the organization.** This gives one bot token, starting `xoxb-`, for the whole organization.
-5. **Add the app to workspaces.** The install starts in no workspaces. In the organization's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the app to the workspaces that should have it. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
+5. **Add the Slack App to workspaces.** The install starts in no workspaces. In the organization's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the Slack App to the workspaces that should have it. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
 6. **Check the tokens and save the block,** as in steps 5 and 6 above.
 
 The two lines of the block are the same for both kinds of install. PullCue asks Slack which kind it has.

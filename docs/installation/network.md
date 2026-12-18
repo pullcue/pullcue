@@ -8,7 +8,7 @@ PullCue serves everything on one address, its base URL. Only one path has to be 
 |---|---|---|
 | `/github/webhook` | GitHub | Always. For github.com this means the internet |
 | `/github/callback` | Your users' browsers | When a person links their GitHub account with `/pullcue connect` |
-| `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the app. Outside setup mode it says PullCue is installed |
+| `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the GitHub App. Outside setup mode it says PullCue is installed |
 | `/setup` | The browsers of the people doing the install | During setup only. Outside setup mode it answers "not found" |
 | `/status` | Whoever runs PullCue | When checking on it. Keep it internal |
 | `/healthz` | Your orchestrator or load balancer | For health checks |

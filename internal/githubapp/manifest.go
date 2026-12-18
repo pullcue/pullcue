@@ -107,7 +107,7 @@ func (s Spec) RegistrationURL(web string, kind OwnerKind, name string, a Address
 	case Enterprise:
 		form = "/enterprises/"
 	default:
-		return "", fmt.Errorf("an app is registered by hand for an organization or an enterprise, not %q", kind)
+		return "", fmt.Errorf("a GitHub App is registered by hand for an organization or an enterprise, not %q", kind)
 	}
 	q := url.Values{
 		"name":                     {AppName(name)},

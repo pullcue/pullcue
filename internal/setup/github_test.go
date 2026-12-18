@@ -343,17 +343,17 @@ func TestGitHubFlow(t *testing.T) {
 		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 1 of 4</p>`,
 		"<p>PullCue reads pull requests through a GitHub App that belongs to <strong>acme</strong>. This button creates it. You type nothing into GitHub.</p>",
 		"<p><strong>What happens when you click</strong></p>",
-		"It suggests <strong>PullCue acme</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>",
-		"<li>GitHub creates the app and sends you back here, to save its secrets.</li>",
+		"It suggests <strong>PullCue acme</strong>, because the name must be unique across GitHub. Change it if you like.</li>",
+		"<li>GitHub creates it and sends you back here, to save its secrets.</li>",
 		`<p class="note">You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`,
 		`<button type="submit">Create the GitHub App</button>`,
-		`<p><a href="/setup/github/manual">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>`,
+		`<p><a href="/setup/github/manual">Register the GitHub App by hand instead</a>, for one owned by a GitHub enterprise, or when the private key must never pass through a service.</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "An app already exists") || strings.Contains(body, "Install the app") {
+	if strings.Contains(body, "A GitHub App already exists") || strings.Contains(body, "Install the GitHub App") {
 		t.Errorf("the screen speaks of an app before one exists:\n%s", body)
 	}
 	form, manifest := createForm(t, body)
@@ -409,16 +409,16 @@ func TestGitHubFlow(t *testing.T) {
 	app := githubapp.CreatedApp{ID: 101, ClientID: firstApp.clientID, ClientSecret: firstApp.clientSecret, WebhookSecret: firstApp.webhookSecret, PEM: f.pem}
 	block := githubBlock(app)
 	for _, want := range []string{
-		"<title>Save the app's secrets - PullCue</title>",
+		"<title>Save the GitHub App's secrets - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 2 of 4</p>`,
 		"<p>GitHub created " + pill + ". These five lines are its credentials.</p>",
 		`<div class="notice danger">` + "\n<h2>Save these now. You will not see them again.</h2>",
-		"<p>GitHub hands out the private key only this one time. PullCue shows this block until you click <strong>I have saved it</strong>, for an hour at most, and keeps no copy. If PullCue restarts before then, the block is lost and the app has to be deleted and created again.</p>",
+		"<p>GitHub hands out the private key only this one time. PullCue shows this block until you click <strong>I have saved it</strong>, for an hour at most, and keeps no copy. If PullCue restarts before then, the block is lost and the GitHub App has to be deleted and created again.</p>",
 		`<textarea id="pullcue-github-secrets" readonly rows="6" aria-label="The block of secrets">` + html.EscapeString(block) + "</textarea>",
 		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.",
 		`<p>Then add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 		`<form method="post" action="/setup/github/saved">` + "\n" + `<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
-			`<p><button type="submit">I have saved it</button> <span class="note">Next: install the app</span></p>` + "\n</form>",
+			`<p><button type="submit">I have saved it</button> <span class="note">Next: install the GitHub App</span></p>` + "\n</form>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the block's screen lacks %q:\n%s", want, body)
@@ -445,8 +445,8 @@ func TestGitHubFlow(t *testing.T) {
 		}
 	}
 	body = githubGet(w, c).Body.String()
-	if !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") ||
-		!strings.Contains(body, `<a href="`+testWeb+`/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the app's settings on GitHub</a>`) {
+	if !strings.Contains(body, "<h2>A GitHub App already exists: PullCue acme</h2>") ||
+		!strings.Contains(body, `<a href="`+testWeb+`/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the GitHub App's settings</a>`) {
 		t.Errorf("no notice that the app exists:\n%s", body)
 	}
 	createForm(t, body)
@@ -472,7 +472,7 @@ func TestGitHubFlow(t *testing.T) {
 	}
 	rec = installedGet(w, c)
 	checkHeaders(t, rec)
-	if body = rec.Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") || !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
+	if body = rec.Body.String(); !strings.Contains(body, "<h1>The GitHub App is installed</h1>") || !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
 		!strings.Contains(body, "<div>acme/repo-0010</div>") || holdsAny(allOf(rec), secrets) != "" {
 		t.Errorf("the installed screen:\n%s", body)
 	}
@@ -499,7 +499,7 @@ func TestGitHubFlow(t *testing.T) {
 	}
 	body = secretsGet(w, c).Body.String()
 	for _, want := range []string{"<p>GitHub created " + pill + ". Its secrets have been saved, and are not shown again.</p>",
-		`<p><a class="button" href="/setup/github/install">Install the app</a></p>`} {
+		`<p><a class="button" href="/setup/github/install">Install the GitHub App</a></p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("after saving, the block's screen lacks %q:\n%s", want, body)
 		}
@@ -514,27 +514,27 @@ func TestGitHubFlow(t *testing.T) {
 	checkHeaders(t, rec)
 	body = rec.Body.String()
 	for _, want := range []string{
-		"<title>Install the app - PullCue</title>",
+		"<title>Install the GitHub App - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 3 of 4</p>`,
 		"<p>" + pill + " exists, but it sees no repositories until it is installed.</p>",
-		`<h2>Give the app its icon <span class="label">Optional</span></h2>`,
+		`<h2>Give the GitHub App its icon <span class="label">Optional</span></h2>`,
 		`<li><a class="button secondary small" href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>`,
-		`<li><a href="` + testWeb + `/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the app's settings on GitHub</a>. Under "Display information", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.</li>`,
+		`<li><a href="` + testWeb + `/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the GitHub App's settings</a>. Under "Display information", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.</li>`,
 		`<p class="note">You can do this later, or skip it. Nothing depends on it.</p>`,
 		"<p>GitHub asks which repositories PullCue may see: all of them, or the ones you select. You can change the selection later in GitHub, and PullCue follows the change without a restart.</p>",
-		`<p><a class="button" href="` + testWeb + `/apps/pullcue-acme/installations/new">Install the app on GitHub</a></p>`,
+		`<p><a class="button" href="` + testWeb + `/apps/pullcue-acme/installations/new">Install the GitHub App</a></p>`,
 		`<p class="note">GitHub sends you back here when it is done. Already installed it? <a href="/setup/github/installed">Check the installation</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the install screen lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Index(body, "Give the app its icon") > strings.Index(body, "Install the app on GitHub") || strings.Contains(body, "By hand:") {
+	if strings.Index(body, "Give the GitHub App its icon") > strings.Index(body, ">Install the GitHub App</a>") || strings.Contains(body, "By hand:") {
 		t.Errorf("the icon's box is not before the button, or has the way by hand:\n%s", body)
 	}
 
-	// The home shows the half finished here: what is left is to store the
-	// block and restart.
+	// The home shows the half finished here: what is left is to add the
+	// secrets to PullCue and restart it.
 	finished := []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Created and installed</p>`, "<p>" + pill + "</p>",
 		installedOn("acme", " with 12 repositories available."),
 		`<p><strong>What is left:</strong> add the GitHub App&#39;s secrets to PullCue, then restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
@@ -560,7 +560,7 @@ func TestGitHubFlow(t *testing.T) {
 		}
 	}
 	body = githubGet(w, c).Body.String()
-	if !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") || !strings.Contains(body, "Create the GitHub App") {
+	if !strings.Contains(body, "<h2>A GitHub App already exists: PullCue acme</h2>") || !strings.Contains(body, "Create the GitHub App") {
 		t.Errorf("an hour on:\n%s", body)
 	}
 	if body = installGet(w, c).Body.String(); !strings.Contains(body, "/apps/pullcue-acme/installations/new") {
@@ -615,7 +615,7 @@ func TestGitHubBlockExpires(t *testing.T) {
 			t.Errorf("an hour on, the block's screen lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "<textarea") || strings.Contains(body, "have been saved") || strings.Contains(body, "Install the app") ||
+	if strings.Contains(body, "<textarea") || strings.Contains(body, "have been saved") || strings.Contains(body, "Install the GitHub App") ||
 		strings.Contains(body, `href="/setup/github/help"`) {
 		t.Errorf("an hour on, the block's screen:\n%s", body)
 	}
@@ -715,7 +715,7 @@ func TestScreensWithNoApp(t *testing.T) {
 			if rec.Code != http.StatusOK || !strings.Contains(body, noApp) {
 				t.Errorf("%s: %d\n%s", name, rec.Code, body)
 			}
-			for _, notWant := range []string{"<form", "<textarea", "class=\"pill\"", "installations/new", "Give the app its icon", "class=\"button\""} {
+			for _, notWant := range []string{"<form", "<textarea", "class=\"pill\"", "installations/new", "Give the GitHub App its icon", "class=\"button\""} {
 				if strings.Contains(body, notWant) {
 					t.Errorf("%s has %q:\n%s", name, notWant, body)
 				}
@@ -788,7 +788,7 @@ func TestCreatedFails(t *testing.T) {
 	if v := holdsAny(allOf(rec), noSecret.secrets(f.pem)); v != "" {
 		t.Errorf("the page holds %q", v)
 	}
-	if body := githubGet(w, c).Body.String(); strings.Contains(body, "An app already exists") {
+	if body := githubGet(w, c).Body.String(); strings.Contains(body, "A GitHub App already exists") {
 		t.Errorf("an app is held:\n%s", body)
 	}
 	for _, rec := range []*httptest.ResponseRecorder{secretsGet(w, c), installGet(w, c)} {
@@ -837,7 +837,7 @@ func TestCreateButtonOwner(t *testing.T) {
 		w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 		rec := githubGet(w, signIn(t, w))
 		body := rec.Body.String()
-		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, `<a href="/setup/github/manual">Register the app by hand instead</a>`) {
+		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, `<a href="/setup/github/manual">Register the GitHub App by hand instead</a>`) {
 			t.Errorf("screen:\n%s", body)
 		}
 		for _, notWant := range []string{"belongs to", "What happens when you click", "You need to"} {
@@ -935,7 +935,7 @@ func TestCreateScreenRechecks(t *testing.T) {
 			return *slackUnreachable
 		}})
 	body := githubGet(w, signIn(t, w)).Body.String()
-	if calls != 1 || !strings.Contains(body, "<h2>An app already exists: PullCue acme</h2>") ||
+	if calls != 1 || !strings.Contains(body, "<h2>A GitHub App already exists: PullCue acme</h2>") ||
 		!strings.Contains(body, `href="`+testWeb+`/organizations/acme/settings/apps/pullcue-acme"`) {
 		t.Errorf("%d checks:\n%s", calls, body)
 	}
@@ -999,7 +999,7 @@ func TestHomeWording(t *testing.T) {
 func TestGitHubRunCard(t *testing.T) {
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme", HTMLURL: testWeb + "/apps/pullcue-acme"}
 	found := []githubapp.InstallationCheck{inst("acme", 3)}
-	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the app's credentials."}}}
+	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the GitHub App's credentials."}}}
 	stored := "add the GitHub App's secrets to PullCue, then restart it."
 	tests := []struct {
 		name        string
@@ -1058,7 +1058,7 @@ func TestGitHubRunCard(t *testing.T) {
 			if len(tt.run.found) > 0 && !strings.Contains(body, installedOn("acme", " with 3 repositories available.")) {
 				t.Errorf("no installation:\n%s", body)
 			}
-			if hasStored := strings.Contains(body, "<p>What PullCue has now is wrong:</p>\n<p class=\"wrong\">GitHub refused the app&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
+			if hasStored := strings.Contains(body, "<p>What PullCue has now is wrong:</p>\n<p class=\"wrong\">GitHub refused the GitHub App&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
 				t.Errorf("what is stored shown %v:\n%s", hasStored, body)
 			}
 		})
@@ -1068,7 +1068,7 @@ func TestGitHubRunCard(t *testing.T) {
 // When an app already exists, the GitHub screen says to delete it first,
 // and links to its settings when it knows where they are.
 func TestStartAgainNotice(t *testing.T) {
-	byHand := "By hand: the organization's Settings, Developer settings, GitHub Apps, then the app."
+	byHand := "By hand: the organization's Settings, Developer settings, GitHub Apps, then its name."
 	owned := func(owner githubapp.Account) *githubapp.AppCheck {
 		c := accepted()
 		c.Registration.Owner = owner
@@ -1082,13 +1082,13 @@ func TestStartAgainNotice(t *testing.T) {
 		settings string
 	}{
 		{"not set up", noGitHub, nil, "", ""},
-		{"an organization's app", allGitHub, accepted(inst("acme", 1)), "An app already exists: PullCue acme", "/organizations/acme/settings/apps/pullcue-acme"},
-		{"a personal account's app", allGitHub, owned(githubapp.Account{Login: "someone", Type: "User"}), "An app already exists: PullCue acme", "/settings/apps/pullcue-acme"},
-		{"an enterprise's app", allGitHub, owned(githubapp.Account{Slug: "acme-ent"}), "An app already exists: PullCue acme", "/enterprises/acme-ent/settings/apps/pullcue-acme"},
-		{"an owner of no known kind", allGitHub, owned(githubapp.Account{Login: "acme", Type: "Bot"}), "An app already exists: PullCue acme", ""},
-		{"credentials refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, "An app already exists", ""},
-		{"GitHub unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, "An app already exists", ""},
-		{"a variable missing", Half{Names: githubNames, Missing: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET"}}, nil, "An app already exists", ""},
+		{"an organization's app", allGitHub, accepted(inst("acme", 1)), "A GitHub App already exists: PullCue acme", "/organizations/acme/settings/apps/pullcue-acme"},
+		{"a personal account's app", allGitHub, owned(githubapp.Account{Login: "someone", Type: "User"}), "A GitHub App already exists: PullCue acme", "/settings/apps/pullcue-acme"},
+		{"an enterprise's app", allGitHub, owned(githubapp.Account{Slug: "acme-ent"}), "A GitHub App already exists: PullCue acme", "/enterprises/acme-ent/settings/apps/pullcue-acme"},
+		{"an owner of no known kind", allGitHub, owned(githubapp.Account{Login: "acme", Type: "Bot"}), "A GitHub App already exists: PullCue acme", ""},
+		{"credentials refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, "A GitHub App already exists", ""},
+		{"GitHub unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, "A GitHub App already exists", ""},
+		{"a variable missing", Half{Names: githubNames, Missing: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET"}}, nil, "A GitHub App already exists", ""},
 		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, "", ""},
 	}
 	for _, tt := range tests {
@@ -1118,11 +1118,11 @@ func TestStartAgainNotice(t *testing.T) {
 			if strings.Index(body, "already exists") > strings.Index(body, "Create the GitHub App</button>") {
 				t.Errorf("the notice is not above the button:\n%s", body)
 			}
-			link := `<a href="` + testWeb + tt.settings + `" target="_blank" rel="noopener">Open the app's settings on GitHub</a>`
+			link := `<a href="` + testWeb + tt.settings + `" target="_blank" rel="noopener">Open the GitHub App's settings</a>`
 			if tt.settings != "" && (!strings.Contains(body, link) || strings.Contains(body, byHand)) {
 				t.Errorf("no link to %s:\n%s", tt.settings, body)
 			}
-			if tt.settings == "" && (strings.Contains(body, "Open the app's settings on GitHub</a>") || !strings.Contains(body, byHand)) {
+			if tt.settings == "" && (strings.Contains(body, "Open the GitHub App's settings</a>") || !strings.Contains(body, byHand)) {
 				t.Errorf("not the way by hand:\n%s", body)
 			}
 		})
@@ -1185,8 +1185,8 @@ func TestManual(t *testing.T) {
 		for _, want := range []string{
 			"<title>Register the GitHub App by hand - PullCue</title>",
 			`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / Register by hand</p>`,
-			"<p>For an app owned by a GitHub enterprise, or when the private key must never pass through a service. <strong>Nothing you type on this page is sent to PullCue.</strong></p>",
-			"<h2>Who will own the app?</h2>",
+			"<p>For a GitHub App owned by a GitHub enterprise, or when the private key must never pass through a service. <strong>Nothing you type on this page is sent to PullCue.</strong></p>",
+			"<h2>Who will own the GitHub App?</h2>",
 			`<input type="radio" name="kind" value="organization"` + checked[!tt.enterprise] + `> Organization</label>`,
 			`<input type="radio" name="kind" value="enterprise"` + checked[tt.enterprise] + `> Enterprise</label>`,
 			`<input id="name" name="name" value="` + tt.name + `" aria-label="Its name on GitHub" required>`,
@@ -1194,11 +1194,11 @@ func TestManual(t *testing.T) {
 			`<pre id="webhook-secret-command">openssl rand -hex 32</pre>`,
 			"<p>Keep the output. You need it in steps 2 and 5.</p>",
 			"<p>Every field is filled in for <strong>PullCue " + tt.name + "</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>",
-			"<p>GitHub now shows the new app's settings page. On it:</p>",
+			"<p>GitHub now shows the new GitHub App's settings page. On it:</p>",
 			// In the order GitHub's pages are gone through: the first settings
 			// page, then Credentials.
 			"<li>Note the <strong>App ID</strong> and the <strong>Client ID</strong>, near the top.</li>\n" +
-				`<li>Optional: under "Display information", upload the app's icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>` + "\n" +
+				`<li>Optional: under "Display information", upload its icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>` + "\n" +
 				"<li>In the left sidebar click <strong>Credentials</strong>. Under <strong>Client secrets</strong>, generate a new client secret and copy it. GitHub shows it once.</li>\n" +
 				"<li>Under <strong>Key pairs</strong>, click <strong>New key</strong>. GitHub downloads a <code>.pem</code> file.</li>\n",
 			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
@@ -1225,7 +1225,7 @@ func TestManual(t *testing.T) {
 		// The steps are in order, and the steps of the generator's boxes are
 		// those of the block.
 		last := 0
-		for _, step := range []string{"1. Generate a webhook secret", "2. Register the app on GitHub", "3. Collect the credentials", "4. Install the app", "5. Make the block of secrets"} {
+		for _, step := range []string{"1. Generate a webhook secret", "2. Register the GitHub App", "3. Collect the credentials", "4. Install the GitHub App", "5. Make the block of secrets"} {
 			i := strings.Index(body, `<h2 class="step">`+step+"</h2>")
 			if strings.HasPrefix(step, "5.") {
 				// The step the help screen links to.
@@ -1247,7 +1247,7 @@ func TestManual(t *testing.T) {
 		why   string
 	}{
 		{w, "kind=organization&name=+", "the owner&#39;s name is empty"},
-		{w, "kind=user&name=acme", "an app is registered by hand for an organization or an enterprise, not &#34;user&#34;"},
+		{w, "kind=user&name=acme", "a GitHub App is registered by hand for an organization or an enterprise, not &#34;user&#34;"},
 		{noOwner, "", "the owner&#39;s name is empty"},
 	} {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
@@ -1414,7 +1414,7 @@ func TestInstalledScreenRepositories(t *testing.T) {
 				}
 				want := "<p>" + acmePill + "</p>\n<p>" + installedOn("acme", count) + "</p>\n" + reposBox("acme", total, min(total, 100)) +
 					selectionLine(selection, 1, "acme") + "\n" + whatIsLeft + finishButton
-				for _, s := range []string{"<title>The app is installed - PullCue</title>", "<h1>The app is installed</h1>", happyFace,
+				for _, s := range []string{"<title>The GitHub App is installed - PullCue</title>", "<h1>The GitHub App is installed</h1>", happyFace,
 					`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 4 of 4</p>`, want} {
 					if !strings.Contains(body, s) {
 						t.Errorf("the screen lacks %q:\n%s", s, body)
@@ -1488,8 +1488,8 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 		rec := installedGet(w, c)
 		checkHeaders(t, rec)
 		body := rec.Body.String()
-		for _, want := range []string{"<h1>The app is not installed yet</h1>", `<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 4 of 4</p>`,
-			"<main>\n" + `<p><a class="button" href="/setup/github/install">Back to Install the app</a></p>` + "\n</main>", `<img src="/setup/assets/icon.svg"`} {
+		for _, want := range []string{"<h1>The GitHub App is not installed yet</h1>", `<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 4 of 4</p>`,
+			"<main>\n" + `<p><a class="button" href="/setup/github/install">Back to Install the GitHub App</a></p>` + "\n</main>", `<img src="/setup/assets/icon.svg"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the screen lacks %q:\n%s", want, body)
 			}
@@ -1504,7 +1504,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 		rec := installedGet(w, c)
 		checkHeaders(t, rec)
 		body := rec.Body.String()
-		want := "<main>\n" + `<p class="wrong">GitHub could not list the new app&#39;s installations: GitHub GET /app/installations: 502 Bad Gateway: Server Error.</p>` + "\n" + reloadLink + "\n</main>"
+		want := "<main>\n" + `<p class="wrong">GitHub could not list the new GitHub App&#39;s installations: GitHub GET /app/installations: 502 Bad Gateway: Server Error.</p>` + "\n" + reloadLink + "\n</main>"
 		if !strings.Contains(body, want) || !strings.Contains(body, "<h1>Check the installation</h1>") || strings.Contains(body, happyFace) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
@@ -1513,7 +1513,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 		}
 		// Reloading asks again.
 		f.set(func() { f.installationsStatus = 0 })
-		if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") {
+		if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The GitHub App is installed</h1>") {
 			t.Errorf("reloaded:\n%s", body)
 		}
 	})
@@ -1526,7 +1526,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 			t.Fatalf("created: %d", rec.Code)
 		}
 		body := installedGet(w, c).Body.String()
-		want := "<main>\n" + `<p class="wrong">PullCue cannot check where the app is installed: the key is not RSA. Check it in GitHub.</p>` + "\n</main>"
+		want := "<main>\n" + `<p class="wrong">PullCue cannot check where the GitHub App is installed: the key is not RSA. Check it in GitHub.</p>` + "\n</main>"
 		if !strings.Contains(body, want) || strings.Contains(body, "Reload") || f.count(&f.installationsCalls) != 0 {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
@@ -1611,7 +1611,7 @@ func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
 	}
 	// Uninstalled since: the screen says so, and the half stays finished.
 	f.set(func() { delete(f.installations, "acme") })
-	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is not installed yet</h1>") {
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The GitHub App is not installed yet</h1>") {
 		t.Errorf("uninstalled:\n%s", body)
 	}
 	body = card()
@@ -1622,8 +1622,8 @@ func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
 
 // wasDeleted is what the home's card and the installed screen say of an app
 // made here and deleted on GitHub since.
-const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new app here.</p>\n" +
-	"<p>If you have since registered another app by hand, add its secrets to PullCue, then restart it.</p>\n"
+const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new GitHub App here.</p>\n" +
+	"<p>If you have since registered another GitHub App by hand, add its secrets to PullCue, then restart it.</p>\n"
 
 // An app made here and deleted on GitHub since: the home's card is as if
 // none had been made, the first screen has no notice to delete it, the
@@ -1745,7 +1745,7 @@ func TestAppNotFoundThenFound(t *testing.T) {
 		!strings.Contains(body, "save its secrets.") || !strings.Contains(body, installedOn("acme", " with 2 repositories available.")) {
 		t.Errorf("found again, the card:\n%s", body)
 	}
-	if body := githubGet(w, c).Body.String(); !strings.Contains(body, "An app already exists: PullCue acme") {
+	if body := githubGet(w, c).Body.String(); !strings.Contains(body, "A GitHub App already exists: PullCue acme") {
 		t.Errorf("found again, no notice:\n%s", body)
 	}
 
@@ -1756,7 +1756,7 @@ func TestAppNotFoundThenFound(t *testing.T) {
 		t.Error("a 404 for the installed screen left no mark")
 	}
 	f.set(func() { f.installationsStatus = 0 })
-	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The app is installed</h1>") || w.created.deleted {
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "<h1>The GitHub App is installed</h1>") || w.created.deleted {
 		t.Errorf("found again, marked %v:\n%s", w.created.deleted, body)
 	}
 }
@@ -1894,10 +1894,10 @@ const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</
 // unnamedNotice is what the first screen says of an app that exists, when
 // PullCue does not know its name or where its settings are.
 const unnamedNotice = `<div class="notice warning">
-<h2>An app already exists</h2>
+<h2>A GitHub App already exists</h2>
 <p>Delete it first, or you will have two.</p>
 <ol>
-<li>Open the app's settings on GitHub, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>
+<li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>
 <li>Come back and click <strong>Create the GitHub App</strong>.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
 </ol>
@@ -1943,7 +1943,7 @@ func TestInstalledUnchecked(t *testing.T) {
 	if !strings.Contains(body, unnamedNotice) {
 		t.Errorf("the first screen lacks\n%s\n%s", unnamedNotice, body)
 	}
-	if body := helpGet(w, c).Body.String(); strings.Contains(body, "Open the app's settings on GitHub</a>") {
+	if body := helpGet(w, c).Body.String(); strings.Contains(body, "Open the GitHub App's settings</a>") {
 		t.Errorf("the help screen links to settings PullCue does not know:\n%s", body)
 	}
 

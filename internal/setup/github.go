@@ -268,7 +268,7 @@ func (w *Wizard) existing(ctx context.Context) *existingApp {
 // page's content security policy.
 func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen) string {
 	if w.d.Owner == "" {
-		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the app, then restart PullCue. The button to create the app appears here once it is set."
+		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the GitHub App, then restart PullCue. The button to create it appears here once that is set."
 		return ""
 	}
 	owner, problem := w.ownerAccount(ctx)
@@ -316,7 +316,7 @@ func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
 		return acct, fmt.Sprintf("GitHub could not be asked whether %s is an organization or a personal account: %v. This page asks again when it is reloaded.", w.d.Owner, err)
 	case !ok:
 		w.d.Log.Warn("the GitHub App's owner does not exist", "owner", w.d.Owner)
-		return acct, fmt.Sprintf("GitHub has no account named %s. Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the app, then restart PullCue.", w.d.Owner)
+		return acct, fmt.Sprintf("GitHub has no account named %s. Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the GitHub App, then restart PullCue.", w.d.Owner)
 	}
 	w.mu.Lock()
 	w.owner = &acct
@@ -512,7 +512,7 @@ func (w *Wizard) installedUnchecked() bool {
 func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *installedScreen) {
 	switch {
 	case run.clientErr != nil:
-		p.Problem = fmt.Sprintf("PullCue cannot check where the app is installed: %v. Check it in GitHub.", run.clientErr)
+		p.Problem = fmt.Sprintf("PullCue cannot check where the GitHub App is installed: %v. Check it in GitHub.", run.clientErr)
 		return
 	case run.client == nil:
 		p.Unchecked = true
@@ -526,7 +526,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 			w.keepDeleted(run)
 		}
 		w.d.Log.Warn("the new GitHub App's installations could not be listed", "app", run.app, "err", err)
-		p.Problem = fmt.Sprintf("GitHub could not list the new app's installations: %v.", err)
+		p.Problem = fmt.Sprintf("GitHub could not list the new GitHub App's installations: %v.", err)
 		p.Retry = true
 		return
 	}
@@ -612,11 +612,11 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 		w.d.Log.Warn("GitHub App creation", attrs...)
 		if errors.Is(err, githubapp.ErrNoWebhookSecret) {
 			w.render(rw, http.StatusBadGateway, createdFailed(
-				fmt.Sprintf("GitHub created the app %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))
+				fmt.Sprintf("GitHub created the GitHub App %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))
 			return
 		}
 		w.render(rw, http.StatusBadGateway, createdFailed(
-			fmt.Sprintf("GitHub did not hand over the new app's credentials: %v.", err), ""))
+			fmt.Sprintf("GitHub did not hand over the new GitHub App's credentials: %v.", err), ""))
 		return
 	}
 	c := &createdApp{app: app, at: now}
@@ -642,13 +642,13 @@ func createdFailed(what, appPage string) screen {
 		Title: "The GitHub App was not set up",
 		Lines: []string{
 			what,
-			"If GitHub created an app, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open the app, choose Advanced, and delete it.",
+			"If GitHub created one, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open it, choose Advanced, and delete it.",
 			"Then click Create the GitHub App again.",
 		},
 		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},
 	}
 	if appPage != "" {
-		p.Links = append([]link{{URL: appPage, Text: "The app on GitHub", Away: true}}, p.Links...)
+		p.Links = append([]link{{URL: appPage, Text: "The GitHub App's page", Away: true}}, p.Links...)
 	}
 	return screen{file: "message", data: p}
 }

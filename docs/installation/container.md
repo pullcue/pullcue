@@ -1,6 +1,6 @@
 # Deploy as a container
 
-This page runs PullCue with Docker on one host. At the end PullCue is running in setup mode, ready for the two apps to be created.
+This page runs PullCue with Docker on one host. At the end PullCue is running in setup mode, ready for the GitHub App and the Slack App to be created.
 
 The same image works with Podman and with other orchestrators. For Kubernetes, use the [Helm chart](kubernetes.md).
 

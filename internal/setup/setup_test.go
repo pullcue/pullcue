@@ -160,6 +160,7 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 		t.Errorf("Content-Security-Policy = %q", csp)
 	}
 	checkLinks(t, "the page", rec.Body.String())
+	checkAppNames(t, "the page", rec.Body.String())
 }
 
 func isSignInForm(rec *httptest.ResponseRecorder) bool {
@@ -339,7 +340,7 @@ func TestGitHubHalf(t *testing.T) {
 	uncounted := inst("acme", 0)
 	uncounted.RepositoriesErr = errors.New("count failed")
 	differs := accepted(inst("acme", 2))
-	differs.Differences = []string{"event status: this release needs it, and the app is not subscribed to it"}
+	differs.Differences = []string{"event status: this release needs it, and the GitHub App is not subscribed to it"}
 	noList := accepted()
 	noList.InstallationsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
 	pill := `<p><a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a></p>`
@@ -362,15 +363,15 @@ func TestGitHubHalf(t *testing.T) {
 			append(wrong, `<p class="wrong">These variables are not set: PULLCUE_GITHUB_WEBHOOK_SECRET.`), nil},
 		{"a key that does not parse", Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"}}, nil, Wrong,
 			append(wrong, "PULLCUE_GITHUB_PRIVATE_KEY: the key is not PEM"), nil},
-		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, append(wrong, "GitHub refused the app&#39;s credentials"), nil},
+		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, Wrong, append(wrong, "GitHub refused the GitHub App&#39;s credentials"), nil},
 		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, Wrong,
-			append(wrong, "GitHub knows no app with this app ID", "mistyped, or the app has been deleted"), []string{"could not be asked", "asks again"}},
+			append(wrong, "GitHub knows no GitHub App with this App ID", "mistyped, or the GitHub App has been deleted"), []string{"could not be asked", "asks again"}},
 		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, append(wrong, "could not be asked", "502"), nil},
 		{"a difference", allGitHub, differs, Wrong, append(wrong, "event status: this release needs it",
-			"<p>GitHub accepted the credentials of the app PullCue acme, owned by acme.</p>"), []string{"Working", "class=\"pill\""}},
-		{"installations not listed", allGitHub, noList, Wrong, append(wrong, "could not list the app&#39;s installations"), nil},
+			"<p>GitHub accepted the credentials of the GitHub App PullCue acme, owned by acme.</p>"), []string{"Working", "class=\"pill\""}},
+		{"installations not listed", allGitHub, noList, Wrong, append(wrong, "could not list the GitHub App&#39;s installations"), nil},
 		{"working, installed nowhere", allGitHub, accepted(), Working,
-			append(working, "<p>The app is not installed anywhere yet.</p>"), []string{"Installed on", "What is left", "class=\"button\""}},
+			append(working, "<p>The GitHub App is not installed anywhere yet.</p>"), []string{"Installed on", "What is left", "class=\"button\""}},
 		{"working, two installations", allGitHub, accepted(inst("acme", 12), inst("octo", 1)), Working,
 			append(working, installedOn("acme", " with 12 repositories available.</p>"), installedOn("octo", " with 1 repository available.</p>")),
 			[]string{"not installed", "accepted the credentials"}},
@@ -717,7 +718,7 @@ func TestBrowserFormsPassTheOriginCheck(t *testing.T) {
 		}
 	}
 	// Sign-in twice, I have saved it, Check the tokens; Create the GitHub
-	// App and Install the app on GitHub leave PullCue.
+	// App and Install the GitHub App leave PullCue.
 	if posts < 4 || away < 2 {
 		t.Errorf("%d forms posting to PullCue and %d targets elsewhere: the pages changed", posts, away)
 	}

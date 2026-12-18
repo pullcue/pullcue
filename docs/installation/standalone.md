@@ -1,6 +1,6 @@
 # Deploy on a Linux server
 
-PullCue is one binary with no dependencies. This page installs it from a package, which adds a systemd service, or from a tarball. At the end PullCue is running in setup mode, ready for the two apps to be created.
+PullCue is one binary with no dependencies. This page installs it from a package, which adds a systemd service, or from a tarball. At the end PullCue is running in setup mode, ready for the GitHub App and the Slack App to be created.
 
 ## Before you start
 
@@ -91,7 +91,7 @@ Create `settings.env` and `secrets.env` in that directory, with the same three v
 Three things differ from a server:
 
 - **GitHub must still reach PullCue.** Use a tunnel, and set `PULLCUE_BASE_URL` to the tunnel's address. The address must stay the same between runs, because the GitHub App is registered with it.
-- **Use apps of your own.** Create a separate GitHub App and Slack App for the trial. Slack shares events between every PullCue connected to one Slack App, so a trial on your production Slack App would take some of production's events.
+- **Use a GitHub App and a Slack App of your own.** Create separate ones for the trial. Slack shares events between every PullCue connected to one Slack App, so a trial on your production Slack App would take some of production's events.
 - **The data is one file.** Deleting `pullcue.db` resets account links, channel rules and notification history.
 
 ## Next

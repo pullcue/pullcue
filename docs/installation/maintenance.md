@@ -25,14 +25,14 @@ For the package, install the new package. The service restarts if it is running.
 
 For the tarball, stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
 
-After an upgrade, look at the [status page](verify.md#2-open-the-status-page). It says if the new release needs something the apps do not yet allow.
+After an upgrade, look at the [status page](verify.md#2-open-the-status-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow.
 
 ## New permissions after an upgrade
 
-A release may need a permission the apps did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
+A release may need a permission the GitHub App or the Slack App did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
 
-- **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For an app [registered by hand](github-app-manual.md), an owner first adds the permission to the app's registration.
-- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the app again. If Slack shows a different bot token afterwards, add the new one to PullCue.
+- **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For a GitHub App [registered by hand](github-app-manual.md), an owner first adds the permission to its registration.
+- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the Slack App again. If Slack shows a different bot token afterwards, add the new one to PullCue.
 
 ## Rotating credentials
 
@@ -44,7 +44,7 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 | GitHub client secret | The GitHub App's settings, on the **Credentials** page under **Client secrets** | `PULLCUE_GITHUB_CLIENT_SECRET` |
 | GitHub webhook secret | Generate one with `openssl rand -hex 32` and set it in the GitHub App's settings | `PULLCUE_GITHUB_WEBHOOK_SECRET` |
 | Slack app-level token | The Slack App's **Basic information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
-| Slack bot token | The Slack App's **OAuth & permissions** page. Revoke the app's tokens there, then install the app again | `PULLCUE_SLACK_BOT_TOKEN` |
+| Slack bot token | The Slack App's **OAuth & permissions** page. Revoke its tokens there, then install the Slack App again | `PULLCUE_SLACK_BOT_TOKEN` |
 
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one.
 - **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
@@ -67,9 +67,9 @@ The Slack App needs no change.
 
 None of these needs a restart.
 
-- **Repositories.** An owner changes the app's repository selection in GitHub.
-- **Organizations.** An app owned by an enterprise can be installed on more of its organizations. An app owned by one organization cannot be installed on another.
-- **Slack workspaces.** On Enterprise Grid, an Org Admin adds the app to more workspaces.
+- **Repositories.** An owner changes the GitHub App's repository selection in GitHub.
+- **Organizations.** A GitHub App owned by an enterprise can be installed on more of its organizations. One owned by one organization cannot be installed on another.
+- **Slack workspaces.** On Enterprise Grid, an Org Admin adds the Slack App to more workspaces.
 
 ## Backing up
 
@@ -95,7 +95,7 @@ If the data is lost, PullCue still starts. People link their accounts again and 
    - Container: `docker rm -f pullcue`, then `docker volume rm pullcue-data`.
    - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`. The package also leaves the `pullcue` user, which `sudo userdel pullcue` deletes.
    - Tarball: stop PullCue, then delete its directory, and the directory named by `--config-dir` if you used one.
-2. **Delete the GitHub App.** In the app's settings in GitHub, choose **Advanced** and delete it. This also removes it from every repository.
-3. **Delete the Slack App.** At the bottom of its **Basic information** page in Slack's app settings.
+2. **Delete the GitHub App.** In its settings on GitHub, choose **Advanced** and delete it. This also removes it from every repository.
+3. **Delete the Slack App.** At the bottom of its **Basic information** page in its settings on Slack.
 4. **Remove the secrets** from your secret store.
 5. **Delete the Firestore data**, if you used Firestore. The database is in your Google Cloud project, and uninstalling PullCue leaves it there. Delete the database, or the project, and the service account `pullcue`.

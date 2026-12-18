@@ -182,10 +182,10 @@ func checkGitHub(ctx context.Context, gh *githubapp.App, installations bool) git
 // reportGitHub logs what checkGitHub found, as validateGitHub describes.
 func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 	if c.NoSuchApp() {
-		return fmt.Errorf("GitHub knows no app with the ID in %s, so check it: %w", config.VarGitHubAppID, c.Err)
+		return fmt.Errorf("GitHub knows no GitHub App with the ID in %s, so check it: %w", config.VarGitHubAppID, c.Err)
 	}
 	if c.Refused() {
-		return fmt.Errorf("GitHub refused the app's credentials, so check %s and %s: %w",
+		return fmt.Errorf("GitHub refused the GitHub App's credentials, so check %s and %s: %w",
 			config.VarGitHubAppID, config.VarGitHubPrivateKey, c.Err)
 	}
 	if c.Err != nil {

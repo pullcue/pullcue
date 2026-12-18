@@ -64,11 +64,11 @@ func (c Check) OtherApps() bool {
 func (c Check) Problems() []string {
 	var p []string
 	if len(c.MissingScopes) > 0 {
-		p = append(p, fmt.Sprintf("The bot token lacks the scopes %s. Add them under OAuth & permissions, reinstall the app and copy the bot token again.",
+		p = append(p, fmt.Sprintf("The bot token lacks the scopes %s. Add them under OAuth & permissions, reinstall the Slack App and copy the bot token again.",
 			strings.Join(c.MissingScopes, ", ")))
 	}
 	if c.OtherApps() {
-		p = append(p, "The two tokens belong to different Slack Apps. Take both from the same app's settings.")
+		p = append(p, "The two tokens belong to different Slack Apps. Take both from the same Slack App's settings.")
 	}
 	return p
 }
@@ -223,7 +223,7 @@ const (
 	unknownBot = "Slack does not recognise this bot token. It may be cut short, or have quotes or spaces around it. Copy the Bot User OAuth Token again from OAuth & permissions."
 	unknownApp = "Slack does not recognise this app-level token. It may be cut short, or have quotes or spaces around it. Copy it again from Basic information, under App-Level Tokens."
 
-	revokedBot = "This bot token no longer works: it was revoked, or the app was uninstalled. Install the app again and copy the new Bot User OAuth Token."
+	revokedBot = "This bot token no longer works: it was revoked, or the Slack App was uninstalled. Install it again and copy the new Bot User OAuth Token."
 	revokedApp = "This app-level token no longer works: it was revoked. Generate a new one under Basic information, App-Level Tokens, with the connections:write scope."
 
 	notBot = "Slack does not accept this kind of token as the bot token. Copy the Bot User OAuth Token, which starts with xoxb-, from OAuth & permissions."

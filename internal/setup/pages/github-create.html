@@ -6,15 +6,15 @@ below the rule the way to register it by hand instead. */}}
 {{define "body"}}{{with .Page}}{{if .Owner}}<p>PullCue reads pull requests through a GitHub App that belongs to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.</p>
 <p><strong>What happens when you click</strong></p>
 <ol>
-<li>GitHub opens and asks you to confirm the app's name. It suggests <strong>{{.AppName}}</strong>, because a GitHub App's name must be unique across GitHub. Change it if you like.</li>
-<li>GitHub creates the app and sends you back here, to save its secrets.</li>
+<li>GitHub opens and asks you to confirm the GitHub App's name. It suggests <strong>{{.AppName}}</strong>, because the name must be unique across GitHub. Change it if you like.</li>
+<li>GitHub creates it and sends you back here, to save its secrets.</li>
 </ol>
 {{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{template "link" .OwnerPage}}{{end}}</p>
 {{end}}{{with .Exists}}<div class="notice warning">
-<h2>An app already exists{{with .Name}}: {{.}}{{end}}</h2>
+<h2>A GitHub App already exists{{with .Name}}: {{.}}{{end}}</h2>
 <p>Delete it first, or you will have two.</p>
 <ol>
-<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the app's settings on GitHub, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span>{{end}}</li>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
 <li>Come back and click <strong>Create the GitHub App</strong>.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
 </ol>
@@ -25,5 +25,5 @@ below the rule the way to register it by hand instead. */}}
 </form>
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}<hr>
-<p><a href="/setup/github/manual">Register the app by hand instead</a>, for an app owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
+<p><a href="/setup/github/manual">Register the GitHub App by hand instead</a>, for one owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
 {{template "help" "/setup/github/help"}}{{end}}{{end}}

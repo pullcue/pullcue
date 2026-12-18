@@ -2,10 +2,10 @@
 
 Most installs create the GitHub App with [one button on the setup page](github-app.md). Register it by hand in two cases:
 
-- **The app is owned by a GitHub enterprise,** so that it can be installed on several of the enterprise's organizations. GitHub does not offer the one-button path for enterprise-owned apps.
+- **A GitHub enterprise owns it,** so that it can be installed on several of the enterprise's organizations. GitHub does not offer the one-button path for that.
 - **Your policy says the private key must never pass through a service.** By hand, the key goes from GitHub straight to you.
 
-**Who does this:** an enterprise owner for an enterprise-owned app, or an organization owner for an organization-owned one.
+**Who does this:** an enterprise owner if the enterprise will own the GitHub App, or an organization owner if the organization will.
 
 **It ends with:** a block of five lines to [add to PullCue](secrets.md).
 
@@ -19,9 +19,9 @@ openssl rand -hex 32
 
 Keep the output for steps 2 and 5.
 
-## 2. Register the app on GitHub
+## 2. Register the GitHub App
 
-On PullCue's setup page, click **Set up the GitHub App**, then **Register the app by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the app?", it starts with the organization named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise-owned app, choose **Organization** or **Enterprise**, enter its name and click **Update**.
+On PullCue's setup page, click **Set up the GitHub App**, then **Register the GitHub App by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the GitHub App?", it starts with the organization named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise, choose **Organization** or **Enterprise**, enter its name and click **Update**.
 
 Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
 
@@ -45,22 +45,22 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Repository permissions | Read-only for each of: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests |
 | Organization permissions | Read-only for Members |
 | Subscribe to events | Check run, Organization, Pull request, Pull request review, Status, Workflow run |
-| Where can this GitHub App be installed? | **Only on this account**. Never **Any account**: anyone on GitHub could then install your app and send you their webhooks. For an enterprise-owned app, the enterprise's organizations |
+| Where can this GitHub App be installed? | **Only on this account**. Never **Any account**: anyone on GitHub could then install your GitHub App and send you their webhooks. For a GitHub App owned by an enterprise, the enterprise's organizations |
 
 Leave every other field as GitHub sets it.
 
 ## 3. Collect the credentials
 
-GitHub now shows the new app's settings page. On it:
+GitHub now shows the new GitHub App's settings page. On it:
 
 1. Note the **App ID** and the **Client ID**, near the top.
-2. Optional: under "Display information", upload the app's icon. The setup page offers it as **Download icon.png**.
+2. Optional: under "Display information", upload its icon. The setup page offers it as **Download icon.png**.
 3. In the left sidebar click **Credentials**. Under **Client secrets**, generate a new client secret and copy it. GitHub shows it once.
 4. Under **Key pairs**, click **New key**. GitHub downloads a `.pem` file.
 
-If your GitHub Enterprise Server has no **Credentials** page, both are on the app's first settings page: generate the client secret there, and under "Private keys" click **Generate a private key**.
+If your GitHub Enterprise Server has no **Credentials** page, both are on the GitHub App's first settings page: generate the client secret there, and under "Private keys" click **Generate a private key**.
 
-## 4. Install the app
+## 4. Install the GitHub App
 
 In the left sidebar click **Install App**, and install it on each organization that will use PullCue, choosing all repositories or a selection.
 
@@ -93,4 +93,4 @@ On a server where PullCue reads its secrets from files, you can keep the `.pem` 
 
 ## Next
 
-[Add the secrets to PullCue](secrets.md). After PullCue restarts, it compares the app's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.
+[Add the secrets to PullCue](secrets.md). After PullCue restarts, it compares the GitHub App's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.

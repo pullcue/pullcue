@@ -9,7 +9,7 @@ opens a closed details element that holds the target of the address. */}}
 <details class="card question">
 <summary>I got some values wrong on the GitHub App</summary>
 <div id="wrong-values">
-<p><strong>You do not need to delete the app.</strong> {{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>{{else}}Open the app's settings on GitHub{{end}} and make sure these are set:</p>
+<p><strong>You do not need to delete it.</strong> {{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>{{else}}Open the GitHub App's settings{{end}} and make sure these are set:</p>
 <table class="values">
 <tr><th scope="row">Homepage URL</th><td><code>{{.Homepage}}</code></td></tr>
 <tr><th scope="row">Callback URL</th><td><code>{{.Callback}}</code></td></tr>
@@ -19,17 +19,17 @@ opens a closed details element that holds the target of the address. */}}
 {{end}}{{with .Organization}}<tr><th scope="row">Organization permissions</th><td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td></tr>
 {{end}}<tr><th scope="row">Events</th><td>{{.Events}}</td></tr>
 </table>
-<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>
-<p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>
+<p><strong>A secret you lost or mistyped</strong> can be replaced in the GitHub App's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>
+<p class="note">After a restart, PullCue compares the GitHub App with this list and names any difference on the setup home page.</p>
 </div>
 </details>
 <details class="card question">
 <summary>I want to delete the GitHub App and start over</summary>
 <div id="start-over">
 <ol>
-<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the app's settings on GitHub</a>.{{else}}Open the app's settings on GitHub.{{end}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>.{{else}}Open the GitHub App's settings.{{end}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>
 <li>In the left sidebar, click <strong>Advanced</strong>.</li>
-<li>Click <strong>Delete GitHub App</strong>, type the app's name, and confirm. This also uninstalls it everywhere.</li>
+<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>
 <li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
 </ol>
@@ -38,12 +38,12 @@ opens a closed details element that holds the target of the address. */}}
 <details class="card question">
 <summary>I closed the page, or PullCue restarted, before I saved the secrets</summary>
 <div id="not-saved">
-<p>The quickest fix is to delete the app and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>
+<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>
 <p>Then write the block with the new values, as the last step of registering by hand shows: <a href="/setup/github/manual#make-the-block">Make the block of secrets</a>.</p>
 </div>
 </details>
 <details class="card question">
-<summary>GitHub says the app's name is taken</summary>
+<summary>GitHub says the GitHub App's name is taken</summary>
 <div id="name-taken">
 <p>Choose another name on GitHub's page. The name is only a label.</p>
 </div>
@@ -55,9 +55,9 @@ opens a closed details element that holds the target of the address. */}}
 </div>
 </details>
 <details class="card question">
-<summary>GitHub does not offer to create the app for my organization</summary>
+<summary>GitHub does not offer to create the GitHub App for my organization</summary>
 <div id="not-offered">
-<p>Only an owner of the organization can create its app. Ask an owner to do this half.</p>
+<p>Only an owner of the organization can create its GitHub App. Ask an owner to do this half.</p>
 </div>
 </details>
 <p class="note">More in the install guide: {{template "link" .Guide}}</p>

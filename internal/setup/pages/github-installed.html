@@ -1,9 +1,9 @@
 {{/* The GitHub half's last screen: where the app is installed and the
 repositories each installation lets it see, or why that cannot be said. */}}
 
-{{define "title"}}{{with .Page}}{{if .NotInstalled}}The app is not installed yet{{else if or .Deleted .Problem .Unchecked}}Check the installation{{else}}The app is installed{{end}}{{end}}{{end}}
+{{define "title"}}{{with .Page}}{{if .NotInstalled}}The GitHub App is not installed yet{{else if or .Deleted .Problem .Unchecked}}Check the installation{{else}}The GitHub App is installed{{end}}{{end}}{{end}}
 
-{{define "body"}}{{with .Page}}{{if .NotInstalled}}<p><a class="button" href="{{.Back}}">Back to Install the app</a></p>
+{{define "body"}}{{with .Page}}{{if .NotInstalled}}<p><a class="button" href="{{.Back}}">Back to Install the GitHub App</a></p>
 {{else if .Deleted}}{{template "deleted" .Deleted}}<p><a href="/setup/github">Create the GitHub App</a></p>
 {{else if .Problem}}<p class="wrong">{{.Problem}}</p>
 {{template "reload" .}}{{else if .Unchecked}}{{with .App}}<p>{{template "pill" .}}</p>

@@ -24,26 +24,26 @@ func TestSpecDiff(t *testing.T) {
 	}{
 		{"matching", func(*Registration) {}, nil},
 		{"missing permission", func(r *Registration) { delete(r.Permissions, "checks") },
-			[]string{"permission checks: this release needs read, and the app does not have it"}},
+			[]string{"permission checks: this release needs read, and the GitHub App does not have it"}},
 		{"lower level", func(r *Registration) { r.Permissions["members"] = "none" },
-			[]string{"permission members: this release needs read, and the app has none"}},
+			[]string{"permission members: this release needs read, and the GitHub App has none"}},
 		{"missing event", func(r *Registration) {
 			r.Events = slices.DeleteFunc(r.Events, func(e string) bool { return e == "status" })
 		},
-			[]string{"event status: this release needs it, and the app is not subscribed to it"}},
+			[]string{"event status: this release needs it, and the GitHub App is not subscribed to it"}},
 		{"several, in a stable order", func(r *Registration) {
 			delete(r.Permissions, "statuses")
 			delete(r.Permissions, "actions")
 			r.Events = r.Events[:0]
 		}, []string{
-			"permission actions: this release needs read, and the app does not have it",
-			"permission statuses: this release needs read, and the app does not have it",
-			"event check_run: this release needs it, and the app is not subscribed to it",
-			"event organization: this release needs it, and the app is not subscribed to it",
-			"event pull_request: this release needs it, and the app is not subscribed to it",
-			"event pull_request_review: this release needs it, and the app is not subscribed to it",
-			"event status: this release needs it, and the app is not subscribed to it",
-			"event workflow_run: this release needs it, and the app is not subscribed to it",
+			"permission actions: this release needs read, and the GitHub App does not have it",
+			"permission statuses: this release needs read, and the GitHub App does not have it",
+			"event check_run: this release needs it, and the GitHub App is not subscribed to it",
+			"event organization: this release needs it, and the GitHub App is not subscribed to it",
+			"event pull_request: this release needs it, and the GitHub App is not subscribed to it",
+			"event pull_request_review: this release needs it, and the GitHub App is not subscribed to it",
+			"event status: this release needs it, and the GitHub App is not subscribed to it",
+			"event workflow_run: this release needs it, and the GitHub App is not subscribed to it",
 		}},
 		{"extras and higher levels are not reported", func(r *Registration) {
 			r.Permissions["contents"] = "read"

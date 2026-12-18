@@ -267,6 +267,6 @@ func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 func InstalledPage(rw http.ResponseWriter, _ *http.Request) {
 	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{
 		Title: "PullCue is installed",
-		Lines: []string{"GitHub has saved the app's installation, and PullCue follows it without a restart. You can close this tab."},
+		Lines: []string{"GitHub has saved the GitHub App's installation, and PullCue follows it without a restart. You can close this tab."},
 	}})
 }

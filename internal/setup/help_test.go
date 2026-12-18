@@ -26,9 +26,9 @@ var helpQuestions = []struct{ id, summary string }{
 	{"wrong-values", "I got some values wrong on the GitHub App"},
 	{"start-over", "I want to delete the GitHub App and start over"},
 	{"not-saved", "I closed the page, or PullCue restarted, before I saved the secrets"},
-	{"name-taken", "GitHub says the app's name is taken"},
+	{"name-taken", "GitHub says the GitHub App's name is taken"},
 	{"not-sent-back", "GitHub did not send me back to PullCue"},
-	{"not-offered", "GitHub does not offer to create the app for my organization"},
+	{"not-offered", "GitHub does not offer to create the GitHub App for my organization"},
 }
 
 // The help screen: six questions that open in place, the values the app
@@ -61,7 +61,7 @@ func TestHelp(t *testing.T) {
 		"<title>Help, something went wrong - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / Help</p>`,
 		"<p>Nothing here is beyond repair. Pick what happened.</p>",
-		"<p><strong>You do not need to delete the app.</strong> Open the app's settings on GitHub and make sure these are set:</p>",
+		"<p><strong>You do not need to delete it.</strong> Open the GitHub App's settings and make sure these are set:</p>",
 		`<tr><th scope="row">Homepage URL</th><td><code>https://pullcue.dev/</code></td></tr>`,
 		`<tr><th scope="row">Callback URL</th><td><code>https://pullcue.example.com/github/callback</code></td></tr>`,
 		`<tr><th scope="row">Setup URL</th><td><code>https://pullcue.example.com/github/installed</code></td></tr>`,
@@ -69,25 +69,25 @@ func TestHelp(t *testing.T) {
 		`<tr><th scope="row">Repository permissions</th><td>Read-only: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests</td></tr>`,
 		`<tr><th scope="row">Organization permissions</th><td>Read-only: Members</td></tr>`,
 		`<tr><th scope="row">Events</th><td>Check run, Organization, Pull request, Pull request review, Status, Workflow run</td></tr>`,
-		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>",
-		`<p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>`,
-		"<li>Open the app's settings on GitHub.<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>",
+		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the GitHub App's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>",
+		`<p class="note">After a restart, PullCue compares the GitHub App with this list and names any difference on the setup home page.</p>`,
+		"<li>Open the GitHub App's settings.<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
 		"<li>In the left sidebar, click <strong>Advanced</strong>.</li>",
-		"<li>Click <strong>Delete GitHub App</strong>, type the app's name, and confirm. This also uninstalls it everywhere.</li>",
+		"<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>",
 		`<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>`,
 		"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>",
-		"<p>The quickest fix is to delete the app and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>",
+		"<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>",
 		`<a href="/setup/github/manual#make-the-block">Make the block of secrets</a>`,
 		"<p>Choose another name on GitHub's page. The name is only a label.</p>",
 		"<p>Your browser must be able to open PullCue's address, which is <code>https://pullcue.example.com</code>. It comes from <code>PULLCUE_BASE_URL</code>. Check it with whoever deployed PullCue.</p>",
-		"<p>Only an owner of the organization can create its app. Ask an owner to do this half.</p>",
+		"<p>Only an owner of the organization can create its GitHub App. Ask an owner to do this half.</p>",
 		`<p class="note">More in the install guide: <a href="https://pullcue.dev/docs/installation/troubleshooting/" target="_blank" rel="noopener">Troubleshooting</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the help screen lacks %q:\n%s", want, body)
 		}
 	}
-	for _, notWant := range []string{"<form", "<input", "Open the app's settings on GitHub</a>", " open>", " open="} {
+	for _, notWant := range []string{"<form", "<input", "Open the GitHub App's settings</a>", " open>", " open="} {
 		if strings.Contains(body, notWant) {
 			t.Errorf("the help screen has %q:\n%s", notWant, body)
 		}
@@ -126,10 +126,10 @@ func TestHelpValues(t *testing.T) {
 // name. Otherwise the way there is in words.
 func TestHelpSettings(t *testing.T) {
 	settings := func(path string) []string {
-		link := `<a href="` + testWeb + path + `" target="_blank" rel="noopener">Open the app's settings on GitHub</a>`
+		link := `<a href="` + testWeb + path + `" target="_blank" rel="noopener">Open the GitHub App's settings</a>`
 		return []string{
-			"<p><strong>You do not need to delete the app.</strong> " + link + " and make sure these are set:</p>",
-			"<li>" + link + ".<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>",
+			"<p><strong>You do not need to delete it.</strong> " + link + " and make sure these are set:</p>",
+			"<li>" + link + ".<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
 		}
 	}
 	for _, tt := range []struct {
@@ -146,7 +146,7 @@ func TestHelpSettings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubSpec: githubapp.CurrentSpec(), GitHub: tt.half, GitHubCheck: tt.chk})
 			body := helpGet(w, signIn(t, w)).Body.String()
-			if tt.want == nil && strings.Contains(body, "Open the app's settings on GitHub</a>") {
+			if tt.want == nil && strings.Contains(body, "Open the GitHub App's settings</a>") {
 				t.Errorf("a link to the app's settings:\n%s", body)
 			}
 			for _, want := range tt.want {

@@ -18,8 +18,8 @@ PullCue never writes a secret's value to its log.
 | The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
 | The log says the private key cannot be read | The key was damaged on the way. Add it again from the original block. Do not add quotes or line breaks |
-| PullCue exits saying GitHub refused the app's credentials | The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials) |
-| PullCue exits saying GitHub knows no app with the ID | The app ID is mistyped, or the app has been deleted in GitHub. Replace it with the **App ID** shown on the app's settings page. A deleted app must be [created again](github-app.md) |
+| PullCue exits saying GitHub refused the GitHub App's credentials | The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials) |
+| PullCue exits saying GitHub knows no GitHub App with the ID | The App ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the **App ID** shown on the GitHub App's settings page. One that was deleted must be [created again](github-app.md) |
 | A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the [built-in data file](datastore-file.md#one-copy-only). When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 
@@ -48,40 +48,40 @@ For the GitHub App, the setup page has the same answers as below, with your inst
 | The setup token is refused | Read it back from where you put it. If you changed it, restart PullCue |
 | A half still shows as not set up after you added its secrets | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
 | A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
-| Some values on the GitHub App are wrong, such as an address, a permission or an event | You do not need to delete the app. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github), with your own address. After a restart, PullCue names any permission or event that is still missing |
-| You lost or mistyped one of the GitHub App's secrets | Replace it in the app's settings in GitHub: generate a new client secret or private key under **Credentials**, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page |
-| You closed the page, or PullCue restarted, before you saved the GitHub block | The quickest fix is to delete the app in GitHub and create it again. Or keep the app, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block) |
-| You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Then create it again, and if you had added the old secrets to PullCue, replace them with the new ones and restart it |
-| GitHub says the app's name is taken | Choose another name on GitHub's page. The name is only a label |
-| GitHub did not send you back after creating the app | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
-| GitHub does not offer to create the app for your organization | Only an owner of the organization can create its app. Ask an owner to set up the GitHub App |
+| Some values on the GitHub App are wrong, such as an address, a permission or an event | You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-github-app), with your own address. After a restart, PullCue names any permission or event that is still missing |
+| You lost or mistyped one of the GitHub App's secrets | Replace it in the GitHub App's settings: generate a new client secret or private key under **Credentials**, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page |
+| You closed the page, or PullCue restarted, before you saved the GitHub block | The quickest fix is to delete the GitHub App and create it again. Or keep it, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block) |
+| You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then its name. Choose **Advanced**, click **Delete GitHub App**, type its name and confirm. This also uninstalls it everywhere. Then create it again, and if you had added the old secrets to PullCue, replace them with the new ones and restart it |
+| GitHub says the GitHub App's name is taken | Choose another name on GitHub's page. The name is only a label |
+| GitHub did not send you back after creating the GitHub App | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
+| GitHub does not offer to create the GitHub App for your organization | Only an owner of the organization can create its GitHub App. Ask an owner to do it |
 
 ## GitHub
 
-GitHub keeps a record of every webhook it sent and the answer it got. Open the app's settings in GitHub, choose **Advanced**, and look at **Recent Deliveries**.
+GitHub keeps a record of every webhook it sent and the answer it got. Open the GitHub App's settings, choose **Advanced**, and look at **Recent Deliveries**.
 
 | What you see | Cause and fix |
 |---|---|
 | The status page says no webhook has arrived, and Recent Deliveries shows failures to connect | GitHub cannot reach your address. Check DNS, the certificate, and that `/github/webhook` is routed to PullCue. See [Network access](network.md) |
 | Recent Deliveries shows answers of 404 | Your ingress or proxy does not route `/github/webhook` to PullCue |
-| Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the app's. Set a new one in the app's settings and add the same value to PullCue. See [Rotating credentials](maintenance.md#rotating-credentials) |
+| Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the GitHub App's. Set a new one in the GitHub App's settings and add the same value to PullCue. See [Rotating credentials](maintenance.md#rotating-credentials) |
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
-| The status page shows no installations, or no repositories | The app was created but not installed, or was installed on a selection that is empty. Open the app in GitHub and choose **Install App** |
-| The status page says an installation is ignored | The app is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the app private, as in the next row. To use PullCue in several organizations of an enterprise, the enterprise has to own the app. See [Registering the GitHub App by hand](github-app-manual.md) |
-| A warning that begins with `DANGER` says the app is public | Anyone on GitHub, or on your GitHub Enterprise Server, can install your app and send you their webhooks, and your private key gives access to their data. Never leave it so. Open the app's settings in GitHub, choose **Advanced**, and under "Danger zone" click **Make private**. GitHub refuses while another account has the app installed. Ask that account's owner to uninstall it, or [delete the app and create it again](#the-setup-page), which uninstalls it everywhere |
-| Linking an account ends with GitHub complaining about the redirect address | The callback address in the app's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
+| The status page shows no installations, or no repositories | The GitHub App was created but not installed, or was installed on a selection that is empty. Open its settings on GitHub and choose **Install App** |
+| The status page says an installation is ignored | The GitHub App is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the GitHub App private, as in the next row. To use PullCue in several organizations of an enterprise, the enterprise has to own the GitHub App. See [Registering the GitHub App by hand](github-app-manual.md) |
+| A warning that begins with `DANGER` says the GitHub App is public | Anyone on GitHub, or on your GitHub Enterprise Server, can install your GitHub App and send you their webhooks, and your private key gives access to their data. Never leave it so. Open its settings on GitHub, choose **Advanced**, and under "Danger zone" click **Make private**. GitHub refuses while another account has it installed. Ask that account's owner to uninstall it, or [delete the GitHub App and create it again](#the-setup-page), which uninstalls it everywhere |
+| Linking an account ends with GitHub complaining about the redirect address | The callback address in the GitHub App's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
 
 ## Slack
 
 | What you see | Cause and fix |
 |---|---|
-| `/pullcue` fails with `dispatch_failed`, or Slack says the app did not respond | PullCue is not connected to Slack. It is stopped, still in setup mode, or its app-level token is wrong. Check the log for `Slack socket connected` |
-| The log shows the socket failing to connect | The app-level token lacks the `connections:write` scope, or Socket Mode has been turned off in the app's settings |
-| Slack does not know the `/pullcue` command | The app is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
+| `/pullcue` fails with `dispatch_failed`, or Slack says the Slack App did not respond | PullCue is not connected to Slack. It is stopped, still in setup mode, or its app-level token is wrong. Check the log for `Slack socket connected` |
+| The log shows the socket failing to connect | The app-level token lacks the `connections:write` scope, or Socket Mode has been turned off in the Slack App's settings |
+| Slack does not know the `/pullcue` command | The Slack App is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
 | Commands work only some of the time | Another PullCue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
 | `/pullcue add` says PullCue is not in the channel | Type `/invite @PullCue` in the channel first |
 | A pull request was not posted to a channel | Check the channel's rules with `/pullcue list`. The pull request has to match one: its repository, and the team or labels if the rule names any |
-| A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on the app's Home tab |
+| A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on PullCue's Home tab |
 
 ## Still stuck
 

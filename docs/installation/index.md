@@ -19,7 +19,7 @@ In a small team one person does all five.
 - **Somewhere to run it.** A Kubernetes cluster, a Docker host or a Linux server.
 - **An address.** For example `https://pullcue.example.com`. GitHub sends webhooks there, so GitHub must be able to reach it. Choose it before you start, because the GitHub App is registered with it.
 - **A GitHub organization owner.** For a personal account, the account's owner.
-- **Someone who can install a Slack App.** In many workspaces any member can create an app and an admin approves it.
+- **Someone who can install a Slack App.** In many workspaces any member can create one and an admin approves it.
 - **Somewhere to keep secrets.** Kubernetes Secrets, a secret manager such as Doppler, or a file on the server.
 
 No paid GitHub or Slack plan is needed.
@@ -68,9 +68,9 @@ Follow the page for where you run it: [Kubernetes](kubernetes.md), [a container]
 
 The built-in file needs no setting up. If you chose Firestore, [Keep the data in Firestore](datastore-firestore.md) sets it up. That can be done now or at any time later.
 
-### Steps 2 and 3: the two apps
+### Steps 2 and 3: the GitHub App and the Slack App
 
-The two apps are independent. They can be created in either order, by different people, on different days.
+The two are independent. They can be created in either order, by different people, on different days.
 
 - [Create the GitHub App](github-app.md) uses the setup page, so PullCue must be deployed first.
 - [Create the Slack App](slack-app.md) needs nothing from PullCue. It can be started before step 1.
@@ -93,4 +93,4 @@ PullCue reads its configuration when it starts. Once it has both sets of secrets
 - [Configuration](configuration.md): every variable and every Helm value
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
-- [Registering the GitHub App by hand](github-app-manual.md), for an app owned by a GitHub enterprise
+- [Registering the GitHub App by hand](github-app-manual.md), for one owned by a GitHub enterprise

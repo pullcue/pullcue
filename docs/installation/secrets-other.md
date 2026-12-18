@@ -44,7 +44,7 @@ settings:
 - A file holds the value alone. One newline at the end is ignored.
 - The private key file may be the `.pem` file exactly as GitHub issued it.
 - Set a variable or its `_FILE` form, not both.
-- The app ID and the client ID are not secret and have no `_FILE` form, so they are set as they are. Put the app ID in quotes, or Helm rewrites a long number.
+- The App ID and the Client ID are not secret and have no `_FILE` form, so they are set as they are. Put the App ID in quotes, or Helm rewrites a long number.
 - The files reach the pod by your manager's own means. The chart takes pod annotations, as Vault's agent uses, in `podAnnotations`, and volumes in `extraVolumes` and `extraVolumeMounts`. See [Helm values](configuration.md#helm-values).
 
 On a server, set the same variables in `settings.env`.

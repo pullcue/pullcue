@@ -1,6 +1,6 @@
 # Deploy on Kubernetes
 
-This page installs PullCue with its Helm chart. At the end PullCue is running in setup mode, ready for the two apps to be created.
+This page installs PullCue with its Helm chart. At the end PullCue is running in setup mode, ready for the GitHub App and the Slack App to be created.
 
 ## Before you start
 

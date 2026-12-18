@@ -62,23 +62,23 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 		v.Reasons = []string{"The GitHub App has not been checked yet."}
 		return v
 	case c.NoSuchApp():
-		v.Reasons = []string{"GitHub knows no app with this app ID. The ID is mistyped, or the app has been deleted in GitHub. Replace it in PullCue's secrets with the App ID shown on the app's settings page in GitHub, then restart PullCue."}
+		v.Reasons = []string{"GitHub knows no GitHub App with this App ID. The ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the App ID shown on the GitHub App's settings page, then restart PullCue."}
 		return v
 	case c.Refused():
-		v.Reasons = []string{"GitHub refused the app's credentials. The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Add the right pair to PullCue, or generate a new key and add that, then restart it."}
+		v.Reasons = []string{"GitHub refused the GitHub App's credentials. The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or generate a new key and add that, then restart it."}
 		return v
 	case c.Err != nil:
-		v.Reasons = []string{fmt.Sprintf("GitHub could not be asked about the app: %v. This page asks again when it is reloaded.", c.Err)}
+		v.Reasons = []string{fmt.Sprintf("GitHub could not be asked about the GitHub App: %v. This page asks again when it is reloaded.", c.Err)}
 		return v
 	}
 	for _, d := range c.Differences {
-		v.Reasons = append(v.Reasons, "The app's registration lacks what this release needs: "+d+".")
+		v.Reasons = append(v.Reasons, "The GitHub App's registration lacks what this release needs: "+d+".")
 	}
 	if c.InstallationsErr != nil {
-		v.Reasons = append(v.Reasons, fmt.Sprintf("GitHub could not list the app's installations: %v. This page asks again when it is reloaded.", c.InstallationsErr))
+		v.Reasons = append(v.Reasons, fmt.Sprintf("GitHub could not list the GitHub App's installations: %v. This page asks again when it is reloaded.", c.InstallationsErr))
 	}
 	if len(v.Reasons) > 0 {
-		v.Found = []string{fmt.Sprintf("GitHub accepted the credentials of the app %s, owned by %s.", appName(c.Registration.Name, c.Registration.Slug), c.Registration.Owner.Login)}
+		v.Found = []string{fmt.Sprintf("GitHub accepted the credentials of the GitHub App %s, owned by %s.", appName(c.Registration.Name, c.Registration.Slug), c.Registration.Owner.Login)}
 		return v
 	}
 	v.State = Working
@@ -346,7 +346,7 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 		}
 		k.Installs = installLines(web, c.Installations)
 		if len(c.Installations) == 0 {
-			k.Found = append(k.Found, "The app is not installed anywhere yet.")
+			k.Found = append(k.Found, "The GitHub App is not installed anywhere yet.")
 		}
 		k.Found = append(k.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")
 		k.StartAgain = GitHubPath

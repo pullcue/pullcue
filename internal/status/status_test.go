@@ -118,14 +118,14 @@ func TestHealthyPage(t *testing.T) {
 func TestDifferences(t *testing.T) {
 	f := healthy()
 	f.App.Differences = []string{
-		"permission checks: this release needs read, and the app does not have it",
-		"event workflow_run: this release needs it, and the app is not subscribed to it",
+		"permission checks: this release needs read, and the GitHub App does not have it",
+		"event workflow_run: this release needs it, and the GitHub App is not subscribed to it",
 	}
 	sec := sectionOf(t, draw(t, f, true).Body.String(), "GitHub App")
 	got := problems(sec)
 	want := []string{
-		"Permission checks: this release needs read, and the app does not have it.",
-		"Event workflow_run: this release needs it, and the app is not subscribed to it.",
+		"Permission checks: this release needs read, and the GitHub App does not have it.",
+		"Event workflow_run: this release needs it, and the GitHub App is not subscribed to it.",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("problems %q, want %q", got, want)

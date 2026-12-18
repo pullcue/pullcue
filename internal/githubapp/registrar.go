@@ -113,7 +113,7 @@ func (r *Registrar) Convert(ctx context.Context, code string) (CreatedApp, error
 		return created, ErrNoWebhookSecret
 	}
 	if body.ID == 0 || body.ClientID == "" || body.ClientSecret == "" || body.PEM == "" {
-		return created, fmt.Errorf("GitHub POST %s: the answer lacks some of the app's credentials", conversionPath)
+		return created, fmt.Errorf("GitHub POST %s: the answer lacks some of the GitHub App's credentials", conversionPath)
 	}
 	created.ClientID = body.ClientID
 	created.ClientSecret = body.ClientSecret

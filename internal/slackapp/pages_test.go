@@ -74,9 +74,9 @@ func TestCreateURL(t *testing.T) {
 // fewer.
 func TestSlackAppPageScopes(t *testing.T) {
 	page := installpages.Read(t, "slack-app.md")
-	tables := page.Section(t, "What the app can do").TablesHeaded("Scope")
+	tables := page.Section(t, "What the Slack App can do").TablesHeaded("Scope")
 	if len(tables) != 1 {
-		t.Fatalf("%s has %d tables headed Scope under \"What the app can do\", want 1", page.Path(), len(tables))
+		t.Fatalf("%s has %d tables headed Scope under \"What the Slack App can do\", want 1", page.Path(), len(tables))
 	}
 	var listed []string
 	for _, row := range tables[0].Rows {

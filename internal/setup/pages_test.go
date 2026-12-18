@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"html"
 	"io"
 	"io/fs"
 	"net/http"
@@ -93,7 +94,7 @@ func TestScreensDraw(t *testing.T) {
 	listed.Retry = true
 	notInstalled, problem, unchecked := withApp(installed), withApp(installed), installed
 	notInstalled.NotInstalled = true
-	problem.Problem, problem.Retry = "GitHub could not list the new app's installations.", true
+	problem.Problem, problem.Retry = "GitHub could not list the new GitHub App's installations.", true
 	unchecked.Unchecked = true
 	installedScreens := []screen{
 		{file: "github-installed", data: listed, face: true},
@@ -183,6 +184,7 @@ func TestScreensDraw(t *testing.T) {
 			}
 			checkScriptUse(t, s.file, body, !bare)
 			checkLinks(t, s.file, body)
+			checkAppNames(t, s.file, body)
 		}
 	}
 	for _, name := range screens {
@@ -198,8 +200,8 @@ func TestScreensDraw(t *testing.T) {
 	// With no settings page known, the install screen gives the way there by
 	// hand.
 	body := draw(t, screen{file: "github-install", data: installScreens[2]})
-	if !strings.Contains(body, "<li>Open the app's settings on GitHub. Under \"Display information\", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.<br>"+
-		`<span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>`) {
+	if !strings.Contains(body, "<li>Open the GitHub App's settings. Under \"Display information\", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.<br>"+
+		`<span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>`) {
 		t.Errorf("the install screen without the app's settings:\n%s", body)
 	}
 	// Saved, then the hour passed: still saved.
@@ -319,7 +321,7 @@ func TestInstallScreenIcons(t *testing.T) {
 		return "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src " + images + "; form-action " + forms + "; base-uri 'none'; frame-ancestors 'none'"
 	}
 	const (
-		heading = `<h2>Give the app its icon <span class="label">Optional</span></h2>` + "\n"
+		heading = `<h2>Give the GitHub App its icon <span class="label">Optional</span></h2>` + "\n"
 		now     = `<img src="` + testIcon + `" alt="GitHub's default icon" width="64" height="64"> <span aria-hidden="true">&rarr;</span> `
 		after   = `<img src="/setup/assets/icon.png" alt="The PullCue icon" width="64" height="64">`
 	)
@@ -476,6 +478,30 @@ func checkLinks(t *testing.T, name, body string) {
 		if !strings.Contains(a, `/installations/new"`) && !strings.Contains(a, ` target="_blank" rel="noopener"`) {
 			t.Errorf("%s: %s leaves PullCue in the same tab", name, a)
 		}
+	}
+}
+
+// tagRE finds a page's head and each tag in its body, and spokenRE the
+// attributes whose words a person reads or hears. knownAppRE finds the names
+// and addresses in which the word "app" says which one is meant, and appRE
+// the word anywhere else.
+var (
+	tagRE      = regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]*>`)
+	spokenRE   = regexp.MustCompile(`\s(?:alt|aria-label)="([^"]*)"`)
+	knownAppRE = regexp.MustCompile(`https?://\S+|GitHub GET /\S+|apps\.connections\.open|api\.slack\.com/apps|(?:GitHub|Slack) Apps?|Install App|App ID|[Aa]pp-[Ll]evel|Your App Configuration Tokens`)
+	appRE      = regexp.MustCompile(`.{0,40}\b[Aa]pps?\b.{0,40}`)
+)
+
+// checkAppNames checks that a page never says only "app", which could mean
+// the GitHub App, the Slack App or PullCue.
+func checkAppNames(t *testing.T, name, body string) {
+	t.Helper()
+	text := tagRE.ReplaceAllString(body, "")
+	for _, m := range spokenRE.FindAllStringSubmatch(body, -1) {
+		text += "\n" + m[1]
+	}
+	for _, m := range appRE.FindAllString(knownAppRE.ReplaceAllString(html.UnescapeString(text), "..."), -1) {
+		t.Errorf("%s does not say which app it means: %q", name, m)
 	}
 }
 
@@ -698,7 +724,7 @@ func TestPagesWithoutScript(t *testing.T) {
 		t.Fatalf("saved: %d", rec.Code)
 	}
 	page("saved", do(http.MethodGet, SecretsPath, nil), http.StatusOK, "have been saved")
-	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the app on GitHub</a>")
+	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the GitHub App</a>")
 	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 
 	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token",

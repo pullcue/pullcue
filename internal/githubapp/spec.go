@@ -136,14 +136,14 @@ func (s Spec) Diff(reg Registration) []string {
 		has, ok := reg.Permissions[name]
 		switch {
 		case !ok:
-			diffs = append(diffs, fmt.Sprintf("permission %s: this release needs %s, and the app does not have it", name, want))
+			diffs = append(diffs, fmt.Sprintf("permission %s: this release needs %s, and the GitHub App does not have it", name, want))
 		case levels[has] < levels[want]:
-			diffs = append(diffs, fmt.Sprintf("permission %s: this release needs %s, and the app has %s", name, want, has))
+			diffs = append(diffs, fmt.Sprintf("permission %s: this release needs %s, and the GitHub App has %s", name, want, has))
 		}
 	}
 	for _, event := range s.Events {
 		if !slices.Contains(reg.Events, event) {
-			diffs = append(diffs, fmt.Sprintf("event %s: this release needs it, and the app is not subscribed to it", event))
+			diffs = append(diffs, fmt.Sprintf("event %s: this release needs it, and the GitHub App is not subscribed to it", event))
 		}
 	}
 	return diffs

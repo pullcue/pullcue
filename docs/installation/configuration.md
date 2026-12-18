@@ -16,10 +16,10 @@ These five are the block from [Create the GitHub App](github-app.md).
 
 | Variable | Secret | Purpose |
 |---|---|---|
-| `PULLCUE_GITHUB_APP_ID` | No | The app's ID |
-| `PULLCUE_GITHUB_CLIENT_ID` | No | The app's client ID, used when a person links their account |
-| `PULLCUE_GITHUB_CLIENT_SECRET` | Yes | The app's client secret |
-| `PULLCUE_GITHUB_PRIVATE_KEY` | Yes | The app's private key |
+| `PULLCUE_GITHUB_APP_ID` | No | The GitHub App's App ID |
+| `PULLCUE_GITHUB_CLIENT_ID` | No | The GitHub App's client ID, used when a person links their account |
+| `PULLCUE_GITHUB_CLIENT_SECRET` | Yes | The GitHub App's client secret |
+| `PULLCUE_GITHUB_PRIVATE_KEY` | Yes | The GitHub App's private key |
 | `PULLCUE_GITHUB_WEBHOOK_SECRET` | Yes | Checks that a webhook came from GitHub |
 
 ### The Slack App
