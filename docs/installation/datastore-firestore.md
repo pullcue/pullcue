@@ -80,6 +80,8 @@ gcloud iam service-accounts keys create pullcue-key.json \
   --iam-account=pullcue@my-project.iam.gserviceaccount.com
 ```
 
+If your project is in a Google Cloud organization, an organization policy may refuse to create the key. Organizations created since May 2024 enforce the constraint `iam.managed.disableServiceAccountKeyCreation`, or the older `iam.disableServiceAccountKeyCreation`, unless it has been turned off. An organization policy administrator can turn it off for PullCue's project alone. See Google's [Troubleshoot organization policy errors for service accounts](https://docs.cloud.google.com/iam/docs/troubleshoot-org-policies).
+
 The key is a secret. Put it where PullCue can read it, set `PULLCUE_FIRESTORE_CREDENTIALS_FILE` to its path, and delete the downloaded copy.
 
 - **Package.** Put it in the configuration directory, readable only by PullCue, and name it in `settings.env`. A relative path is relative to `/etc/pullcue`.
