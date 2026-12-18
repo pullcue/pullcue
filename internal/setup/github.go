@@ -311,7 +311,7 @@ func createdFailed(what, appPage string) page {
 // the app's ID and key remain, for the install check.
 func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
-		w.refuseOrigin(rw)
+		w.refuseOrigin(rw, r)
 		return
 	}
 	if !w.signedIn(r) {

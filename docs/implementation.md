@@ -724,8 +724,8 @@ A working half shows what its check found and no form. The states are worked out
 
 - **The form** takes the setup token, which is compared with the configured one as SHA-256 hashes, in constant time. A wrong token gets the form again with a line saying so, and 401.
 - **The cookie,** `pullcue_setup`, is an expiry time and an HMAC-SHA256 of it under the setup token. It is `HttpOnly`, `SameSite=Lax`, has the path `/setup`, is `Secure` when the base URL is HTTPS, and lasts 12 hours. Nothing is kept on the server, so a restart signs nobody out, and a new setup token signs everybody out.
-- **Every POST** must carry an `Origin` header equal to the base URL's origin, with the host in lower case and no default port, as browsers send it. Otherwise it is answered 403 and does nothing.
-- **Every page** is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a content security policy of `default-src 'none'` with only inline style and forms posting to the same origin. The page that carries the button to create the GitHub App also allows that form's address on GitHub.
+- **Every POST** must carry an `Origin` header equal to the base URL's origin, with the host in lower case and no default port, as browsers send it. Otherwise it is answered 403 and does nothing, and the log line names the `Origin` received.
+- **Every page** is sent with `Cache-Control: no-store`, `Referrer-Policy: same-origin` (the same in a meta element), `X-Content-Type-Options: nosniff` and a content security policy of `default-src 'none'` with only inline style and forms posting to the same origin. The page that carries the button to create the GitHub App also allows that form's address on GitHub. The referrer policy is `same-origin`, not `no-referrer`, because under `no-referrer` a browser sends `Origin: null` with every form's POST, even to its own origin, and the check above would refuse them all; `same-origin` still sends no referrer to GitHub, Slack or anywhere else.
 
 ### The manifest flow
 

@@ -37,7 +37,7 @@ func signInPage(refused bool) page {
 // a restart signs nobody out.
 func (w *Wizard) SignIn(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
-		w.refuseOrigin(rw)
+		w.refuseOrigin(rw, r)
 		return
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
@@ -114,9 +114,11 @@ func (w *Wizard) sameOrigin(r *http.Request) bool {
 	return w.origin != "" && r.Header.Get("Origin") == w.origin
 }
 
-// refuseOrigin answers a POST from anywhere but PullCue's own pages.
-func (w *Wizard) refuseOrigin(rw http.ResponseWriter) {
-	w.d.Log.Info("setup form refused", "reason", "origin", "status", http.StatusForbidden)
+// refuseOrigin answers a POST from anywhere but PullCue's own pages. The log
+// line names the Origin received, which is not a secret, so that a refusal
+// can be told apart from a page opened at another address.
+func (w *Wizard) refuseOrigin(rw http.ResponseWriter, r *http.Request) {
+	w.d.Log.Info("setup form refused", "reason", "origin", "origin", r.Header.Get("Origin"), "status", http.StatusForbidden)
 	w.render(rw, http.StatusForbidden, page{
 		Title: "This form was not sent from the setup page",
 		Lines: []string{"Nothing was done. Open the setup page at PullCue's own address and try again."},

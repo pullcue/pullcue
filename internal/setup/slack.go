@@ -18,7 +18,7 @@ const CheckPath = Path + "/slack/check"
 // dropped: nothing is kept, and the answer is the only one that holds them.
 func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
-		w.refuseOrigin(rw)
+		w.refuseOrigin(rw, r)
 		return
 	}
 	if !w.signedIn(r) {

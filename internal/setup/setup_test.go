@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -116,13 +118,18 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	h := rec.Header()
 	for name, want := range map[string]string{
 		"Cache-Control":          "no-store",
-		"Referrer-Policy":        "no-referrer",
+		"Referrer-Policy":        "same-origin",
 		"X-Content-Type-Options": "nosniff",
 		"Content-Type":           "text/html; charset=utf-8",
 	} {
 		if got := h.Get(name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
+	}
+	// A browser takes the meta element's policy over the header's, so the
+	// two must agree.
+	if m := metaReferrerRE.FindStringSubmatch(rec.Body.String()); m != nil && m[1] != h.Get("Referrer-Policy") {
+		t.Errorf("meta referrer %q, header %q", m[1], h.Get("Referrer-Policy"))
 	}
 	if csp := h.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") {
 		t.Errorf("Content-Security-Policy = %q", csp)
@@ -193,6 +200,7 @@ func TestSignInRefused(t *testing.T) {
 		{"foreign origin", signInRequest(testToken, "https://evil.example.com"), http.StatusForbidden},
 		{"origin of plain HTTP", signInRequest(testToken, "http://pullcue.example.com"), http.StatusForbidden},
 		{"no origin", signInRequest(testToken, ""), http.StatusForbidden},
+		{"null origin", signInRequest(testToken, "null"), http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,6 +221,10 @@ func TestSignInRefused(t *testing.T) {
 				t.Error("the page shows the token")
 			}
 		})
+	}
+
+	if !strings.Contains(logs.String(), `msg="setup form refused" reason=origin origin=null status=403`) {
+		t.Errorf("the log does not name the Origin refused:\n%s", logs)
 	}
 
 	// A cookie signed with another token, and cookies that are not cookies.
@@ -529,4 +541,132 @@ func TestNoSecretInAnswers(t *testing.T) {
 	if strings.Contains(logs.String(), testToken) {
 		t.Errorf("the log holds the setup token:\n%s", logs)
 	}
+}
+
+var (
+	metaReferrerRE = regexp.MustCompile(`<meta name="referrer" content="([^"]*)">`)
+	formRE         = regexp.MustCompile(`<form method="(get|post)" action="([^"]*)">`)
+	anchorRE       = regexp.MustCompile(`<a href="([^"]*)"`)
+)
+
+// originOnPost is the Origin header a browser sends with a form's POST from
+// a page at from to a page at to, both origins, when the page's referrer
+// policy is policy. It follows the Fetch standard's "append a request
+// `Origin` header": a form's POST is a navigation, not a CORS request, so
+// the referrer policy decides, and "no-referrer" makes the header "null"
+// even for a POST to the page's own origin.
+func originOnPost(policy, from, to string) string {
+	switch policy {
+	case "no-referrer":
+		return "null"
+	case "same-origin":
+		if from != to {
+			return "null"
+		}
+	case "", "no-referrer-when-downgrade", "strict-origin", "strict-origin-when-cross-origin":
+		if strings.HasPrefix(from, "https:") && !strings.HasPrefix(to, "https:") {
+			return "null"
+		}
+	case "origin", "origin-when-cross-origin", "unsafe-url":
+	default:
+		return "null"
+	}
+	return from
+}
+
+// sendsReferrer reports whether a browser sends a Referer header from a page
+// at from to a page at to, both origins, under the referrer policy.
+func sendsReferrer(policy, from, to string) bool {
+	switch policy {
+	case "no-referrer":
+		return false
+	case "same-origin":
+		return from == to
+	}
+	return true
+}
+
+// Every form on the setup pages that posts back to PullCue must reach the
+// Origin check with PullCue's own origin, as a real browser sends it, and
+// nothing that leaves PullCue may carry a referrer. A browser takes the
+// page's referrer policy from its meta element, or else from its header,
+// and under "no-referrer" it sends "Origin: null" with every form's POST,
+// which the check refuses: requests made by hand with an Origin header
+// cannot show that.
+func TestBrowserFormsPassTheOriginCheck(t *testing.T) {
+	f := newFakeGitHub(t)
+	w, _, _ := flowWizard(t, f)
+	pages := map[string]*httptest.ResponseRecorder{"sign-in": get(w, nil)}
+	wrong := httptest.NewRecorder()
+	w.SignIn(wrong, signInRequest("not-the-setup-token-at-all", testOrigin))
+	pages["wrong token"] = wrong
+	refused := httptest.NewRecorder()
+	w.SignIn(refused, signInRequest(testToken, "null"))
+	pages["refused"] = refused
+
+	// Signing in as a browser would from the sign-in page.
+	policy := pagePolicy(pages["sign-in"])
+	rec := httptest.NewRecorder()
+	w.SignIn(rec, signInRequest(testToken, originOnPost(policy, testOrigin, testOrigin)))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("sign-in from the page under %q: %d", policy, rec.Code)
+	}
+	c := rec.Result().Cookies()[0]
+	pages["both halves not set up"] = get(w, c)
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	pages["the block"] = get(w, c)
+
+	posts, away := 0, 0
+	for name, rec := range pages {
+		checkHeaders(t, rec)
+		policy := pagePolicy(rec)
+		body := rec.Body.String()
+		page, _ := url.Parse(testBase + Path)
+		targets := map[string]string{}
+		for _, m := range formRE.FindAllStringSubmatch(body, -1) {
+			targets[html.UnescapeString(m[2])] = m[1]
+		}
+		for _, m := range anchorRE.FindAllStringSubmatch(body, -1) {
+			targets[html.UnescapeString(m[1])] = "link"
+		}
+		for target, method := range targets {
+			u, err := page.Parse(target)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+				continue
+			}
+			to := u.Scheme + "://" + u.Host
+			if to != testOrigin {
+				away++
+				if sendsReferrer(policy, testOrigin, to) {
+					t.Errorf("%s: %s to %s sends a referrer under %q", name, method, target, policy)
+				}
+				continue
+			}
+			if method != "post" {
+				continue
+			}
+			posts++
+			r := httptest.NewRequest(http.MethodPost, u.Path, nil)
+			r.Header.Set("Origin", originOnPost(policy, testOrigin, to))
+			if !w.sameOrigin(r) {
+				t.Errorf("%s: a browser's POST to %s carries Origin %q under %q, which the check refuses", name, target, r.Header.Get("Origin"), policy)
+			}
+		}
+	}
+	// Sign-in twice, I have saved it, Check the tokens; Create the GitHub
+	// App and Install the app leave PullCue.
+	if posts < 4 || away < 2 {
+		t.Errorf("%d forms posting to PullCue and %d targets elsewhere: the pages changed", posts, away)
+	}
+}
+
+// pagePolicy is the referrer policy a browser applies to a page: its meta
+// element's, or else its header's.
+func pagePolicy(rec *httptest.ResponseRecorder) string {
+	if m := metaReferrerRE.FindStringSubmatch(rec.Body.String()); m != nil {
+		return m[1]
+	}
+	return rec.Header().Get("Referrer-Policy")
 }

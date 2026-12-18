@@ -527,6 +527,9 @@ func TestSavedRefused(t *testing.T) {
 	if rec := saved(w, c, ""); rec.Code != http.StatusForbidden {
 		t.Errorf("no origin: %d", rec.Code)
 	}
+	if rec := saved(w, c, "null"); rec.Code != http.StatusForbidden {
+		t.Errorf("null origin: %d", rec.Code)
+	}
 	if rec := saved(w, nil, testOrigin); rec.Code != http.StatusUnauthorized || !isSignInForm(rec) {
 		t.Errorf("not signed in: %d", rec.Code)
 	}

@@ -246,6 +246,9 @@ func TestSlackCheckRefused(t *testing.T) {
 	if rec := checkTokens(w, c, "https://elsewhere.example.com", goodBot, goodApp); rec.Code != http.StatusForbidden {
 		t.Errorf("foreign Origin: %d", rec.Code)
 	}
+	if rec := checkTokens(w, c, "null", goodBot, goodApp); rec.Code != http.StatusForbidden {
+		t.Errorf("null Origin: %d", rec.Code)
+	}
 	if rec := checkTokens(w, nil, testOrigin, goodBot, goodApp); rec.Code != http.StatusUnauthorized || !isSignInForm(rec) {
 		t.Errorf("no cookie: %d", rec.Code)
 	}

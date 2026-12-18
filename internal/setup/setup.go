@@ -289,9 +289,18 @@ func (w *Wizard) render(rw http.ResponseWriter, status int, p page) {
 	}
 }
 
-// writePage writes a page with headers that keep it out of caches and
-// referrers, and allow nothing but its own style and forms posting to the
-// same origin or to the page's one form target.
+// referrerPolicy is the setup pages' referrer policy, in the header and in
+// the template's meta element. With "same-origin" a browser sends no
+// referrer to GitHub, Slack or anywhere else, and sends the page's own
+// origin in the Origin header of a form posting back to PullCue, which the
+// Origin check needs. "no-referrer" would make that Origin "null": the Fetch
+// standard sets it so for any POST that is not a CORS request, a form's
+// included, even to the same origin.
+const referrerPolicy = "same-origin"
+
+// writePage writes a page with headers that keep it out of caches and out
+// of other sites' referrers, and allow nothing but its own style and forms
+// posting to the same origin or to the page's one form target.
 func writePage(rw http.ResponseWriter, status int, p page) error {
 	formAction := "'self'"
 	if p.FormTarget != "" {
@@ -300,7 +309,7 @@ func writePage(rw http.ResponseWriter, status int, p page) error {
 	h := rw.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", referrerPolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
 	rw.WriteHeader(status)
