@@ -66,7 +66,7 @@ In the left sidebar click **Install App**, and install it on each organization t
 
 An owner of each organization has to do this. Being an enterprise owner is not enough to install on an organization.
 
-GitHub then sends you to a PullCue page. Come back to the tab with the setup page.
+GitHub then sends you to a PullCue page. Come back to the tab with the setup page. The setup home's GitHub App card now says "Installed, not checked": PullCue cannot check the app until its block is stored and PullCue has restarted.
 
 ## 5. Make the block
 

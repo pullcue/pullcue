@@ -50,8 +50,9 @@ hr { border: 0; border-top: 1px solid #d1d9e0; margin: 1.5rem 0; }
 .mark.empty { border: 2px dashed #d1d9e0; }
 .mark.progress::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: #bf8700; }
 .mark.done { background: #1f883d; color: #fff; }
+.mark.unchecked { background: #59636e; color: #fff; }
 .mark.wrong { background: #d1242f; color: #fff; }
-.state.empty { color: #59636e; }
+.state.empty, .state.unchecked { color: #59636e; }
 .state.progress { color: #9a6700; }
 .state.done { color: #1a7f37; }
 

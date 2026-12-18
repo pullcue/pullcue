@@ -253,13 +253,13 @@ func connectedLine(c slackapp.Check) string {
 // it.
 type card struct {
 	Title string
-	// Look is how the card marks its state: "empty", "progress", "done" or
-	// "wrong". Label names the state.
+	// Look is how the card marks its state: "empty", "progress",
+	// "unchecked", "done" or "wrong". Label names the state.
 	Look  string
 	Label string
-	// Line says what the half is, while it is not set up. Deleted takes its
-	// place when the app created in this run was deleted on GitHub: it is
-	// that app's name.
+	// Line says what the half is, while none of its variables is set.
+	// Deleted takes its place when the app created in this run was deleted
+	// on GitHub: it is that app's name.
 	Line    string
 	Deleted string
 	// App is the app's name. Connected says where the Slack bot connects.
@@ -283,8 +283,9 @@ type card struct {
 
 // githubCard is the GitHub half's card: the app created in this run, if
 // there is one that has not been deleted on GitHub, and otherwise what the
-// stored variables' check found.
-func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) card {
+// stored variables' check found. unchecked says an installation was made
+// that PullCue cannot check, which counts only while there is neither.
+func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, unchecked bool) card {
 	k := card{Title: "GitHub App"}
 	if run != nil && !run.deleted {
 		k.App = runApp(run)
@@ -322,6 +323,13 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp) 
 	}
 	switch v.State {
 	case NotSetUp:
+		if run == nil && unchecked {
+			k.Look, k.Label = "unchecked", "Installed, not checked"
+			k.Line = "GitHub saved an installation, but PullCue cannot check it until the app's block of secrets is stored."
+			k.Left, k.LeftLink = "make its block of secrets if you have not, store it, then restart PullCue.", &howToStore
+			k.StartAgain = GitHubPath
+			return k
+		}
 		k.Look, k.Label = "empty", "Not set up"
 		if run != nil {
 			k.Deleted = appName(run.app.Name, run.app.Slug)

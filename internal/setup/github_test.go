@@ -1026,7 +1026,7 @@ func TestGitHubRunCard(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			k := githubCard(testWeb, tt.stored, accepted(), &tt.run)
+			k := githubCard(testWeb, tt.stored, accepted(), &tt.run, false)
 			if k.Look != tt.look || k.Label != tt.label || k.Left != tt.left || (k.Button != nil) != tt.button ||
 				(k.LeftLink != nil) == tt.button || (k.StartAgain != "") == tt.button {
 				t.Errorf("card %+v", k)
@@ -1876,5 +1876,119 @@ func TestChecksShareOneLimit(t *testing.T) {
 		if left <= 0 || left > recheckTimeout-slow {
 			t.Errorf("%s: %v left after a check that took %v", name, left, slow)
 		}
+	}
+}
+
+// uncheckedCard is what the home's GitHub card says once an installation was
+// made that PullCue cannot check.
+const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</div>
+<div>
+<h2>GitHub App</h2>
+<p class="state unchecked">Installed, not checked</p>
+<p>GitHub saved an installation, but PullCue cannot check it until the app&#39;s block of secrets is stored.</p>
+<p><strong>What is left:</strong> make its block of secrets if you have not, store it, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>
+<p class="small"><a href="/setup/github">Start again</a></p>
+</div>`
+
+// With no app made here, as for one registered by hand, a signed-in browser
+// that reaches the installed screen leaves a mark for the home. One that is
+// not signed in leaves none, and nor does GitHub's redirect by itself.
+func TestInstalledUnchecked(t *testing.T) {
+	w, _, _ := flowWizard(t, newFakeGitHub(t))
+	c := signIn(t, w)
+	card := func() string { t.Helper(); return gitHubSection(t, get(w, c).Body.String()) }
+	slack := slackSection(t, get(w, c).Body.String())
+
+	w.Installed(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1", nil))
+	if rec := installedGet(w, nil); !isSignInForm(rec) {
+		t.Fatalf("not signed in:\n%s", rec.Body)
+	}
+	if body := card(); !strings.Contains(body, "Not set up") || strings.Contains(body, "not checked") {
+		t.Errorf("with no signed-in visit, the card:\n%s", body)
+	}
+
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "GitHub has saved the installation.") {
+		t.Fatalf("the installed screen:\n%s", body)
+	}
+	if body := card(); !strings.Contains(body, uncheckedCard) || strings.Contains(body, "Set up the GitHub App") {
+		t.Errorf("after a signed-in visit, the card is not\n%s\n%s", uncheckedCard, body)
+	}
+	if body := slackSection(t, get(w, c).Body.String()); body != slack {
+		t.Errorf("the Slack card changed:\n%s", body)
+	}
+	if gh, _ := w.States(); gh.State != NotSetUp {
+		t.Errorf("the half's state is %q", gh.State)
+	}
+
+	// An app made here takes the mark's place for good.
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	if body := card(); w.unchecked || !strings.Contains(body, "In progress") || strings.Contains(body, "not checked") {
+		t.Errorf("an app created, marked %v, the card:\n%s", w.unchecked, body)
+	}
+}
+
+// An app made here leaves no mark, its key gone or not, and nor does a visit
+// that was under way when it was created.
+func TestInstalledUncheckedNotForARun(t *testing.T) {
+	_, w, clk, c, _ := madeHere(t)
+	saved(w, c, testOrigin)
+	installedGet(w, c)
+	clk.t = clk.t.Add(heldFor)
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "GitHub has saved the installation.") {
+		t.Fatalf("an hour on, the installed screen:\n%s", body)
+	}
+	w.keepUnchecked()
+	if body := gitHubSection(t, get(w, c).Body.String()); w.unchecked || !strings.Contains(body, `<p class="state done">Created</p>`) {
+		t.Errorf("an hour on, marked %v, the card:\n%s", w.unchecked, body)
+	}
+}
+
+// Stored variables decide the card, whatever the mark says, and so does an
+// app made here, deleted on GitHub or not.
+func TestInstalledUncheckedGivesWay(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		half  Half
+		check *githubapp.AppCheck
+		label string
+	}{
+		{"working", allGitHub, accepted(inst("acme", 2)), "Working"},
+		{"refused", allGitHub, &githubapp.AppCheck{Err: githubError(401)}, "Wrong"},
+		{"a variable missing", Half{Names: githubNames, Missing: githubNames[:1]}, nil, "Wrong"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHub: tt.half, GitHubCheck: tt.check})
+			c := signIn(t, w)
+			installedGet(w, c)
+			if body := gitHubSection(t, get(w, c).Body.String()); !w.unchecked || !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "not checked") {
+				t.Errorf("marked %v, the card:\n%s", w.unchecked, body)
+			}
+		})
+	}
+	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme"}
+	notSetUp := halfView{HalfState: HalfState{State: NotSetUp}}
+	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Not set up": {app: app, deleted: true}} {
+		if k := githubCard(testWeb, notSetUp, nil, run, true); k.Label != label {
+			t.Errorf("an app made here, the card is %q, want %q", k.Label, label)
+		}
+	}
+}
+
+// The mark, the home and an app being created do not race, and the app wins.
+func TestInstalledUncheckedConcurrently(t *testing.T) {
+	w, _, _ := flowWizard(t, newFakeGitHub(t))
+	c := signIn(t, w)
+	state := stateOf(t, w, c)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { installedGet(w, c) })
+		wg.Go(func() { get(w, c) })
+	}
+	wg.Go(func() { created(w, "code-1", state, nil) })
+	wg.Wait()
+	if w.created == nil || w.unchecked {
+		t.Errorf("app held %v, marked %v", w.created != nil, w.unchecked)
 	}
 }

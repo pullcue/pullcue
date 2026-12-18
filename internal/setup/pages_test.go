@@ -112,6 +112,7 @@ func TestScreensDraw(t *testing.T) {
 			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "done", Label: "Working", App: &link{Text: "pullcue-acme"}, Found: []string{"Proven later."}, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "wrong", Label: "Wrong", Reasons: []string{"A reason."}, Found: []string{"Found."}, Button: &link{URL: GitHubPath, Text: "Start again"}},
+		{Title: "GitHub App", Look: "unchecked", Label: "Installed, not checked", Line: "A line.", Left: "store it.", LeftLink: &howToStore, StartAgain: GitHubPath},
 		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}}, StartAgain: SlackPath},
 		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{}, StartAgain: SlackPath},
 		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organization"},

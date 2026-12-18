@@ -462,8 +462,9 @@ type installation struct {
 // installed, and the repositories each installation lets it see. It asks
 // GitHub each time it is drawn, while PullCue holds the app's key, and
 // keeps what it found for the setup home. For an app GitHub last said it does
-// not know, it says the app was deleted. It reads no parameter, since anyone
-// can forge them.
+// not know, it says the app was deleted. With no app created in this run, it
+// keeps for the setup home that the screen was reached. It reads no
+// parameter, since anyone can forge them.
 func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
@@ -478,9 +479,26 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		p.Unchecked = true
+		w.keepUnchecked()
 	}
 	face := len(p.Installs) > 0
 	w.render(rw, http.StatusOK, screen{file: "github-installed", data: p, trail: githubTrail, step: "Step 4 of 4", face: face})
+}
+
+// keepUnchecked keeps that an installation was made that PullCue cannot
+// check, unless an app has been created in this run.
+func (w *Wizard) keepUnchecked() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.unchecked = w.created == nil
+}
+
+// installedUnchecked reports whether an installation was made that PullCue
+// cannot check.
+func (w *Wizard) installedUnchecked() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.unchecked
 }
 
 // listInstallations asks GitHub, as the app created in this run, where it
@@ -604,6 +622,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Lock()
 	w.created = c
+	w.unchecked = false
 	w.mu.Unlock()
 	w.d.Log.Info("GitHub App creation", "outcome", "created", "app", app)
 	rw.Header().Set("Cache-Control", "no-store")

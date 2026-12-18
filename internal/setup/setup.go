@@ -86,9 +86,10 @@ type Deps struct {
 // half, the manifest flow's states, the owner's account once GitHub has
 // named it, an app created from the pages: its credentials for up to an
 // hour, and its names and what its install check found until PullCue
-// restarts, and where the Slack bot connects once a check of the two
-// tokens has passed, until PullCue restarts. It never keeps a token. That
-// is enough because setup mode runs as one copy.
+// restarts, or else that an installation it cannot check was made, and
+// where the Slack bot connects once a check of the two tokens has passed,
+// until PullCue restarts. It never keeps a token. That is enough because
+// setup mode runs as one copy.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -101,6 +102,11 @@ type Wizard struct {
 	owner   *githubapp.Account
 	states  map[string]time.Time
 	created *createdApp
+	// unchecked says GitHub sent a signed-in browser back after an
+	// installation while PullCue held no app created in this run, as for an
+	// app registered by hand. PullCue cannot check it. It is set only while
+	// created is nil, and cleared when an app is created.
+	unchecked bool
 	// checked is where the bot connected in the last Slack check that
 	// passed, in this run.
 	checked *connection
@@ -218,7 +224,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	gc, sc := w.checks()
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Cards: []card{
-			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run),
+			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
 			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked()),
 		},
 		Guide: installGuide,
