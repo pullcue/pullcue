@@ -62,13 +62,13 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 		v.Reasons = []string{"The GitHub App has not been checked yet."}
 		return v
 	case c.NoSuchApp():
-		v.Reasons = []string{"GitHub knows no GitHub App with this App ID. The ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the App ID shown on the GitHub App's settings page, then restart PullCue."}
+		v.Reasons = []string{"No GitHub App has this App ID. The ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the App ID shown on the GitHub App's settings page, then restart PullCue."}
 		return v
 	case c.Refused():
-		v.Reasons = []string{"GitHub refused the GitHub App's credentials. The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or generate a new key and add that, then restart it."}
+		v.Reasons = []string{"GitHub refused the App ID and private key. They do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or generate a new key and add that, then restart PullCue."}
 		return v
 	case c.Err != nil:
-		v.Reasons = []string{fmt.Sprintf("GitHub could not be asked about the GitHub App: %v. This page asks again when it is reloaded.", c.Err)}
+		v.Reasons = []string{fmt.Sprintf("PullCue could not check the GitHub App with GitHub: %v. This page asks again when it is reloaded.", c.Err)}
 		return v
 	}
 	for _, d := range c.Differences {

@@ -26,7 +26,7 @@ var helpQuestions = []struct{ id, summary string }{
 	{"wrong-values", "I got some values wrong on the GitHub App"},
 	{"start-over", "I want to delete the GitHub App and start over"},
 	{"not-saved", "I closed the page, or PullCue restarted, before I saved the secrets"},
-	{"name-taken", "GitHub says the GitHub App's name is taken"},
+	{"name-taken", "GitHub says the name is taken"},
 	{"not-sent-back", "GitHub did not send me back to PullCue"},
 	{"not-offered", "GitHub does not offer to create the GitHub App for my organization"},
 }
@@ -75,7 +75,7 @@ func TestHelp(t *testing.T) {
 		"<li>In the left sidebar, click <strong>Advanced</strong>.</li>",
 		"<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>",
 		`<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>`,
-		"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>",
+		"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>",
 		"<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>",
 		`<a href="/setup/github/manual#make-the-block">Make the block of secrets</a>`,
 		"<p>Choose another name on GitHub's page. The name is only a label.</p>",

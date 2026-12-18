@@ -15,6 +15,7 @@ stops it being sent. */}}
 {{end}}<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>
 
 <h2 class="step">1. Create the Slack App</h2>
+<p class="note">Setting up for a Slack Enterprise Grid organization? {{template "link" .Grid}}</p>
 <p><a class="button" href="{{.CreateApp.URL}}" target="_blank" rel="noopener">{{.CreateApp.Text}}</a></p>
 <p>Slack opens with PullCue's settings filled in. Pick your workspace, review the summary and click <strong>Create</strong>.</p>
 <p>Already have one? Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>
@@ -47,5 +48,4 @@ stops it being sent. */}}
 <hr>
 <p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>
 </form>
-<p class="note">Setting up for a Slack Enterprise Grid organization? {{template "link" .Grid}}</p>
 {{end}}{{end}}

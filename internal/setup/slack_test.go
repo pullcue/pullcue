@@ -461,11 +461,12 @@ func TestSlackForm(t *testing.T) {
 }
 
 // checkTokensScreen checks what the Slack half's first screen always holds,
-// in its order: the link that creates the Slack App, the steps to the two
-// tokens, the app-level token's first, with their pictures and two empty
-// boxes, each with its Show button and its warning, then the
-// button and the link for Enterprise Grid. The form is novalidate, so that
-// a box's warning never stops it.
+// in its order: the link for Enterprise Grid, which comes before the button
+// that creates the Slack App because that makes one for one workspace, the
+// button, the steps to the two tokens, the app-level token's first, with
+// their pictures and two empty boxes, each with its Show button and its
+// warning, then the button that checks them. The form is novalidate, so
+// that a box's warning never stops it.
 func checkTokensScreen(t *testing.T, body string) {
 	t.Helper()
 	createURL := slackapp.CurrentSpec().CreateURL(false)
@@ -475,6 +476,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 1 of 2</p>`,
 		"<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>",
 		`<h2 class="step">1. Create the Slack App</h2>`,
+		`<p class="note">Setting up for a Slack Enterprise Grid organization? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
 		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App</a>`,
 		"<p>Slack opens with PullCue's settings filled in. Pick your workspace, review the summary and click <strong>Create</strong>.</p>",
 		`<p>Already have one? Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
@@ -499,7 +501,6 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A bot token starts with xoxb-. This one does not.</span>`,
 		"<hr>\n" + `<p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>` + "\n</form>",
-		`<p class="note">Setting up for a Slack Enterprise Grid organization? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
 	} {
 		_, after, ok := strings.Cut(rest, want)
 		if !ok {

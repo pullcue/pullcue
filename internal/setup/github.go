@@ -612,7 +612,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 		w.d.Log.Warn("GitHub App creation", attrs...)
 		if errors.Is(err, githubapp.ErrNoWebhookSecret) {
 			w.render(rw, http.StatusBadGateway, createdFailed(
-				fmt.Sprintf("GitHub created the GitHub App %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))
+				fmt.Sprintf("GitHub created %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))
 			return
 		}
 		w.render(rw, http.StatusBadGateway, createdFailed(
@@ -642,7 +642,7 @@ func createdFailed(what, appPage string) screen {
 		Title: "The GitHub App was not set up",
 		Lines: []string{
 			what,
-			"If GitHub created one, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open it, choose Advanced, and delete it.",
+			"If a GitHub App was created, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open it, choose Advanced, and delete it.",
 			"Then click Create the GitHub App again.",
 		},
 		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},

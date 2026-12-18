@@ -262,7 +262,7 @@ func TestStartRefusedCredentialWithToken(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub refused the GitHub App's credentials"} {
+	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub refused the App ID and private key"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
 		}
@@ -300,7 +300,7 @@ func TestStartNoSuchApp(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub knows no GitHub App with this App ID"} {
+	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "No GitHub App has this App ID"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
 		}

@@ -1019,7 +1019,7 @@ func TestHomeWording(t *testing.T) {
 func TestGitHubRunCard(t *testing.T) {
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme", HTMLURL: testWeb + "/apps/pullcue-acme"}
 	found := []githubapp.InstallationCheck{inst("acme", 3)}
-	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the GitHub App's credentials."}}}
+	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the App ID and private key."}}}
 	stored := "add the GitHub App's secrets to PullCue, then restart it."
 	tests := []struct {
 		name        string
@@ -1078,7 +1078,7 @@ func TestGitHubRunCard(t *testing.T) {
 			if len(tt.run.found) > 0 && !strings.Contains(body, installedOn("acme", " with 3 repositories available.")) {
 				t.Errorf("no installation:\n%s", body)
 			}
-			if hasStored := strings.Contains(body, "<p>What PullCue has now is wrong:</p>\n<p class=\"wrong\">GitHub refused the GitHub App&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
+			if hasStored := strings.Contains(body, "<p>What PullCue has now is wrong:</p>\n<p class=\"wrong\">GitHub refused the App ID and private key.</p>"); hasStored != (tt.stored.State == Wrong) {
 				t.Errorf("what is stored shown %v:\n%s", hasStored, body)
 			}
 		})
@@ -1128,7 +1128,7 @@ func TestStartAgainNotice(t *testing.T) {
 				`<div class="notice warning">` + "\n<h2>" + tt.heading + "</h2>",
 				"<p>Delete it first, or you will have two.</p>",
 				"<li>Come back and click <strong>Create the GitHub App</strong>.</li>",
-				"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>",
+				"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>",
 				", choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.",
 			} {
 				if !strings.Contains(body, want) {
@@ -1968,7 +1968,7 @@ const unnamedNotice = `<div class="notice warning">
 <ol>
 <li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>
 <li>Come back and click <strong>Create the GitHub App</strong>.</li>
-<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
 </ol>
 </div>`
 
