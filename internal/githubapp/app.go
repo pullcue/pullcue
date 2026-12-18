@@ -104,8 +104,8 @@ type AttemptDetail struct {
 }
 
 // App makes calls to GitHub as the app, and hands out clients that call as
-// one of its installations. It keeps one installation token per
-// installation, in memory. It is safe for concurrent use.
+// one of its installations. It keeps, in memory, one installation token per
+// installation and the app's registration. It is safe for concurrent use.
 type App struct {
 	id      int64
 	key     *rsa.PrivateKey
@@ -116,6 +116,8 @@ type App struct {
 
 	mu     sync.Mutex
 	tokens map[int64]*cachedToken
+	// registration is the app's registration as last read, or nil.
+	registration *Registration
 }
 
 // NewApp returns an App for the app with the given ID and private key, on
@@ -133,11 +135,16 @@ func NewApp(appID int64, key *rsa.PrivateKey, apiURL, graphQLURL string, now fun
 	}
 }
 
-// Registration reads the app's registration.
+// Registration reads the app's registration, and keeps it for Serves.
 func (a *App) Registration(ctx context.Context) (Registration, error) {
 	var reg Registration
-	_, err := a.asApp(ctx, http.MethodGet, "/app", nil, &reg)
-	return reg, err
+	if _, err := a.asApp(ctx, http.MethodGet, "/app", nil, &reg); err != nil {
+		return Registration{}, err
+	}
+	a.mu.Lock()
+	a.registration = &reg
+	a.mu.Unlock()
+	return reg, nil
 }
 
 // Installations lists every installation of the app.

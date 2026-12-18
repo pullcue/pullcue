@@ -371,3 +371,25 @@ func TestInstallationSettingsURL(t *testing.T) {
 		}
 	}
 }
+
+// An installation on an account other than the app's owner is named apart,
+// and nothing is read as it. An enterprise's app is for every account it is
+// installed on.
+func TestCheckIgnoredInstallations(t *testing.T) {
+	const insts = `[
+		{"id":1,"account":{"id":66,"login":"stranger","type":"User"},"repository_selection":"all"},
+		{"id":2,"account":{"id":10,"login":"acme","type":"Organization"},"repository_selection":"all"}]`
+	owned := strings.Replace(checkRegistration, `"owner":{`, `"owner":{"id":10,`, 1)
+	f := checkFake(t, owned, insts, map[string]int{"2": 3})
+	c := f.app().Check(context.Background(), CurrentSpec())
+	if len(c.Installations) != 1 || c.Installations[0].Account.Login != "acme" || c.Installations[0].Repositories != 3 ||
+		len(c.Ignored) != 1 || c.Ignored[0].Account.Login != "stranger" {
+		t.Errorf("installations %+v, ignored %+v", c.Installations, c.Ignored)
+	}
+
+	enterprise := strings.Replace(checkRegistration, `"owner":{"login":"acme","type":"Organization"}`, `"owner":{"id":5,"slug":"acme-ent"}`, 1)
+	f = checkFake(t, enterprise, insts, map[string]int{"1": 1, "2": 3})
+	if c := f.app().Check(context.Background(), CurrentSpec()); len(c.Installations) != 2 || len(c.Ignored) != 0 {
+		t.Errorf("an enterprise's app: installations %+v, ignored %+v", c.Installations, c.Ignored)
+	}
+}

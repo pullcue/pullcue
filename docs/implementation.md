@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organizations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -64,7 +64,11 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 - Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, and drawing the status page. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
 - The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
-- An optional setting restricts PullCue to named organizations. Webhooks from an installation on any other organization are ignored.
+- PullCue serves an installation only if its account is the app's owner, compared by ID. A private app can be installed nowhere else, but a public one can be installed by anyone. An enterprise-owned app, which GitHub allows only on the enterprise's organizations, has all its installations served. Its owner in `GET /app` has no `type`, which is how PullCue tells.
+  - **Webhooks** from any other account are answered 200 and logged as `webhook ignored`, with the account. Nothing is read or stored for them, and catch-up does not ask for them again. The account is the installation's in the `installation` events, and otherwise the repository's owner or, in an `organization` event, the organization. A webhook that names no account is ignored too, except a ping.
+  - **Features** do not see any other installation. It is not in the rule form's organizations, its repositories count as not covered, and belonging to its account keeps no link.
+  - **The owner** comes from the registration read at startup, kept in memory and replaced whenever it is read again. If it could not be read at startup, it is read when it is first needed. Until that succeeds, webhooks are answered 500, so that catch-up asks for them again. After the app is transferred to another owner, PullCue is restarted.
+- For an enterprise-owned app, an optional setting restricts PullCue to named organizations. Webhooks from an installation on any other organization are ignored.
 
 ### Webhook events
 
@@ -95,7 +99,7 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 
 | Call | When | Permission |
 |---|---|---|
-| The app's own registration | At startup, for validation, and for the status page | None beyond being the app |
+| The app's own registration | At startup, for validation, and for the status page. Also when the owner is first needed, if it could not be read at startup | None beyond being the app |
 | The app's installations | At startup while the setup token is set, for the setup page, for the membership checks and for the status page | None beyond being the app |
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
@@ -654,7 +658,7 @@ Four rules make that safe, and each is described where it applies:
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |
 
-What a replica does keep in memory is its own to keep: the configuration, the installation tokens and the Slack install model. Each replica works these out for itself. The status page also shows the replica's start time and whether its own socket is connected, under a heading that says they are this copy's.
+What a replica does keep in memory is its own to keep: the configuration, the installation tokens, the GitHub App's registration and the Slack install model. Each replica works these out for itself. The status page also shows the replica's start time and whether its own socket is connected, under a heading that says they are this copy's.
 
 Timers need no coordination either:
 
@@ -834,7 +838,7 @@ What is held, and for how long:
 - **It is drawn from live reads each time,** with no cache. The facts are read at the same time, each with its own limit of 5 seconds, and a fact that could not be read is shown as such, with the reason, without hiding the others.
 - **The GitHub App:** the registration's name and owner, and its differences from what this release needs, from the same check as at startup.
 - **Webhooks:** a summary of the first page of GitHub's delivery log, its 100 most recent attempts. Each webhook is counted once, by its GUID, and counts as accepted if any of its attempts was, the rule catch-up uses. The newest attempt is shown with its event and action, as a problem if it was not accepted. With none accepted, the page says no webhook has arrived. The ping is not singled out.
-- **Installations,** each with its repository count, or a problem if it is suspended or has none. None at all is a problem.
+- **Installations,** each with its repository count, or a problem if it is suspended or has none. None at all is a problem. So are those PullCue ignores because they are not on the owner's account: the first 10 accounts are named, with how many more there are, and their repositories are not counted.
 - **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
 - **Catch-up:** when the last pass finished, from the catch-up record.
 - **This copy:** its version, when it started, and whether its socket is connected, and since when. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.

@@ -47,8 +47,12 @@ type App struct {
 
 // Installations are the GitHub App's installations.
 type Installations struct {
-	Err  error
+	Err error
+	// List are the installations PullCue serves.
 	List []Installation
+	// Ignored are the accounts of the installations PullCue ignores,
+	// because they are not the app's owner.
+	Ignored []string
 }
 
 // Installation is one installation of the GitHub App.

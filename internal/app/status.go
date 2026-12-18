@@ -59,7 +59,11 @@ func githubFacts(c githubapp.AppCheck) (status.App, status.Installations) {
 			RepositoriesErr: i.RepositoriesErr,
 		})
 	}
-	return app, status.Installations{List: list}
+	ignored := make([]string, 0, len(c.Ignored))
+	for _, i := range c.Ignored {
+		ignored = append(ignored, i.Account.Login)
+	}
+	return app, status.Installations{List: list, Ignored: ignored}
 }
 
 // webhookFacts sums up the first page of GitHub's delivery log, which is

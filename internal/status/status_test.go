@@ -157,6 +157,24 @@ func TestInstallations(t *testing.T) {
 	}
 }
 
+// Installations on other accounts than the app's owner are a problem, with
+// the first few named.
+func TestIgnoredInstallations(t *testing.T) {
+	f := healthy()
+	f.Installations.List = []Installation{{Account: "acme", Repositories: 3}}
+	f.Installations.Ignored = []string{"stranger", "someone"}
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "Installations")
+	expectIn(t, "ignored", sec, "<p>acme: 3 repositories.</p>",
+		`<p class="problem">Ignored, because PullCue serves only the account that owns the app: stranger, someone.</p>`)
+
+	f.Installations.List = nil
+	for len(f.Installations.Ignored) < ignoredShown+2 {
+		f.Installations.Ignored = append(f.Installations.Ignored, "more")
+	}
+	sec = sectionOf(t, draw(t, f, true).Body.String(), "Installations")
+	expectIn(t, "only ignored", sec, "not installed on the account that owns it", "more and 2 more.</p>")
+}
+
 func TestWebhooks(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -108,6 +108,11 @@ func TestParseFixtures(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("got  %#v\nwant %#v", got, want)
 			}
+			// Every webhook but the ping says which account it comes from.
+			from, err := parseFrom(body)
+			if err != nil || (from.ID == 370073078) == (name == "ping") {
+				t.Errorf("from %+v, err %v", from, err)
+			}
 		})
 	}
 	for file := range fixtureEvents {

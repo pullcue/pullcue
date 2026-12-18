@@ -126,7 +126,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Store:         st,
 		Records:       db,
 		GitHub:        gh,
-		Webhooks:      githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), handleEvent(log, linker, engine), log),
+		Webhooks:      githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, linker, engine)), log),
 		Slack:         slack,
 		Linker:        linker,
 		Engine:        engine,
@@ -250,6 +250,26 @@ func reportSlack(log *slog.Logger, res slackapp.Check) error {
 // Close releases what Build opened.
 func (a *App) Close() error { return a.Store.Close() }
 
+// servedOnly passes on the webhooks that come from an installation PullCue
+// serves, and the ping, which comes from none. Any other is ignored, whatever
+// it says. If GitHub cannot say who owns the app, the webhook fails, and so
+// is asked for again.
+func servedOnly(gh *githubapp.App, next githubapp.HandlerFunc) githubapp.HandlerFunc {
+	return func(ctx context.Context, d githubapp.Delivery) error {
+		if _, ping := d.Event.(githubapp.PingEvent); ping {
+			return next(ctx, d)
+		}
+		ok, err := gh.Serves(ctx, d.From.ID)
+		if err != nil {
+			return fmt.Errorf("reading who owns the GitHub App: %w", err)
+		}
+		if !ok {
+			return githubapp.ErrIgnored
+		}
+		return next(ctx, d)
+	}
+}
+
 // handleEvent receives every verified webhook of an event PullCue uses. It
 // notes a ping, passes events about a pull request, finished checks and
 // workflow runs, and a removed installation or repository to the engine,
@@ -309,7 +329,8 @@ func pullRequestChanged(ctx context.Context, engine *notify.Engine, inst int64, 
 }
 
 // installations makes the GitHub calls of the linker, the engine and the rule
-// service, each as the installation it names, or as the app.
+// service, each as the installation it names, or as the app. An installation
+// PullCue does not serve is to them one that does not exist.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
@@ -317,7 +338,33 @@ func (g installations) PullRequest(ctx context.Context, installation int64, owne
 }
 
 func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {
-	return g.app.Installations(ctx)
+	all, err := g.app.Installations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var served []githubapp.Installation
+	for _, inst := range all {
+		ok, err := g.app.Serves(ctx, inst.Account.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			served = append(served, inst)
+		}
+	}
+	return served, nil
+}
+
+// served passes on the answer of a lookup, if it is an installation PullCue
+// serves.
+func (g installations) served(ctx context.Context, inst githubapp.Installation, ok bool, err error) (githubapp.Installation, bool, error) {
+	if err != nil || !ok {
+		return githubapp.Installation{}, false, err
+	}
+	if ok, err := g.app.Serves(ctx, inst.Account.ID); err != nil || !ok {
+		return githubapp.Installation{}, false, err
+	}
+	return inst, true, nil
 }
 
 func (g installations) IsMember(ctx context.Context, installation int64, org, login string) (bool, error) {
@@ -329,11 +376,13 @@ func (g installations) Repositories(ctx context.Context, installation int64) ([]
 }
 
 func (g installations) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
-	return g.app.RepositoryInstallation(ctx, owner, name)
+	inst, ok, err := g.app.RepositoryInstallation(ctx, owner, name)
+	return g.served(ctx, inst, ok, err)
 }
 
 func (g installations) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
-	return g.app.RepositoryInstallationByID(ctx, id)
+	inst, ok, err := g.app.RepositoryInstallationByID(ctx, id)
+	return g.served(ctx, inst, ok, err)
 }
 
 func (g installations) Repository(ctx context.Context, installation int64, owner, name string) (githubapp.Repository, bool, error) {

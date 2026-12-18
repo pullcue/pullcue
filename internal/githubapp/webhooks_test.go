@@ -22,7 +22,7 @@ import (
 const testSecret = "test-webhook-secret"
 
 var testBody = []byte(`{"action":"opened","number":7,"installation":{"id":3},` +
-	`"repository":{"id":5,"name":"r","full_name":"o/r","owner":{"login":"o","type":"Organization"}},` +
+	`"repository":{"id":5,"name":"r","full_name":"o/r","owner":{"id":4,"login":"o","type":"Organization"}},` +
 	`"pull_request":{"number":7,"user":{"id":9,"login":"a","type":"User"}}}`)
 
 func sign(secret string, body []byte) string {
@@ -145,7 +145,7 @@ func TestWebhookPassesDelivery(t *testing.T) {
 	if len(rec.got) != 1 {
 		t.Fatalf("handler called %d times", len(rec.got))
 	}
-	want := Delivery{Name: "pull_request", GUID: "guid-1", Event: PullRequestEvent{
+	want := Delivery{Name: "pull_request", GUID: "guid-1", From: UserRef{ID: 4, Login: "o", Type: "Organization"}, Event: PullRequestEvent{
 		Action:         "opened",
 		InstallationID: 3,
 		Repository:     RepoRef{ID: 5, Owner: "o", Name: "r", OwnerType: "Organization"},
@@ -276,6 +276,24 @@ func TestWebhookClientDisconnect(t *testing.T) {
 
 // The log line names the event and its typed fields, and never holds the
 // body.
+// A webhook the handler ignores is answered 200, so that it is not asked for
+// again, and its log line says so.
+func TestWebhookIgnored(t *testing.T) {
+	var buf bytes.Buffer
+	rec := &recorder{reply: ErrIgnored}
+	wh := NewWebhooks(testSecret, rec.handle, slog.New(slog.NewTextHandler(&buf, nil)))
+	w := httptest.NewRecorder()
+	wh.ServeHTTP(w, newRequest(testBody, sign(testSecret, testBody)))
+	if w.Code != http.StatusOK || len(rec.got) != 1 {
+		t.Errorf("status %d, handler called %d times", w.Code, len(rec.got))
+	}
+	line := buf.String()
+	if strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=INFO") || !strings.Contains(line, `msg="webhook ignored"`) ||
+		!strings.Contains(line, "account=o") || !strings.Contains(line, "does not serve") {
+		t.Errorf("log: %s", line)
+	}
+}
+
 func TestWebhookLogLine(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))

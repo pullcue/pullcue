@@ -43,6 +43,9 @@ type Delivery struct {
 	Name string
 	// GUID identifies the delivery. A redelivery has the original's GUID.
 	GUID string
+	// From is the organization or personal account whose installation of the
+	// app the webhook comes from, and the zero value if it names none.
+	From UserRef
 	// Event is the decoded payload, one of the event types.
 	Event Event
 }
@@ -50,8 +53,14 @@ type Delivery struct {
 // HandlerFunc handles a verified webhook of an event PullCue uses. A nil
 // error means it was handled, including an action PullCue does not act on.
 // An error means GitHub should record the delivery as failed, so that it is
-// asked for again.
+// asked for again. ErrIgnored means the webhook was left alone on purpose:
+// it is answered as handled, so it is not asked for again, and logged as
+// ignored.
 type HandlerFunc func(ctx context.Context, d Delivery) error
+
+// ErrIgnored is what a handler returns for a webhook from an installation
+// that PullCue does not serve.
+var ErrIgnored = errors.New("it comes from an installation PullCue does not serve")
 
 // Webhooks is the HTTP handler for GitHub's webhooks. It verifies each
 // request's signature and passes the delivery to its handler function.
@@ -68,7 +77,7 @@ func NewWebhooks(secret string, handle HandlerFunc, log *slog.Logger) *Webhooks 
 	return &Webhooks{secret: []byte(secret), handle: handle, log: log, timeout: HandlerTimeout}
 }
 
-// ServeHTTP answers 200 when the handler returns nil, 500 when it fails or
+// ServeHTTP answers 200 when the handler returns nil or ErrIgnored, 500 when it fails or
 // panics, and a 4xx with no detail for a request that is not a well-formed,
 // correctly signed webhook. An event PullCue does not use is answered 200
 // without calling the handler. A signed payload that does not decode is
@@ -100,6 +109,10 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	name, guid := r.Header.Get(headerEvent), r.Header.Get(headerDelivery)
 	ev, err := ParseEvent(name, body)
+	var from UserRef
+	if err == nil && ev != nil {
+		from, err = parseFrom(body)
+	}
 	if err != nil {
 		wh.log.Warn("webhook refused", "status", http.StatusBadRequest, "reason", "payload could not be decoded",
 			"event", name, "delivery", guid, "err", err)
@@ -112,8 +125,14 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d := Delivery{Name: name, GUID: guid, Event: ev}
+	d := Delivery{Name: name, GUID: guid, From: from, Event: ev}
 	err = wh.call(r.Context(), d)
+	if errors.Is(err, ErrIgnored) {
+		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK,
+			"reason", err, "account", from.Login)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	code := http.StatusOK
 	if err != nil {
 		code = http.StatusInternalServerError

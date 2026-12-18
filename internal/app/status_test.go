@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,17 @@ func TestWebhookFacts(t *testing.T) {
 	if w.Sent != 5 || w.Accepted != 3 || w.Newest.Accepted || w.Newest.Code != 502 || !w.Newest.At.Equal(at) ||
 		w.Newest.Event != "check_run" || w.Newest.Action != "completed" || w.Newest.Outcome != "502 " {
 		t.Errorf("%+v", w)
+	}
+}
+
+// The installations PullCue ignores are named apart from those it serves.
+func TestGitHubFactsIgnored(t *testing.T) {
+	_, inst := githubFacts(githubapp.AppCheck{
+		Installations: []githubapp.InstallationCheck{{Installation: githubapp.Installation{Account: githubapp.Account{Login: "pullcue"}}, Repositories: 2}},
+		Ignored:       []githubapp.Installation{{Account: githubapp.Account{Login: "stranger"}}},
+	})
+	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger"}) {
+		t.Errorf("%+v", inst)
 	}
 }
 

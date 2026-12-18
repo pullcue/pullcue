@@ -67,6 +67,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the a
 | Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the app's. Set a new one in the app's settings and store the same value. See [Rotating credentials](maintenance.md#rotating-credentials) |
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The status page shows no installations, or no repositories | The app was created but not installed, or was installed on a selection that is empty. Open the app in GitHub and choose **Install App** |
+| The status page says an installation is ignored | The app is installed on an account that does not own it, which means it is public. PullCue ignores everything from there |
 | Linking an account ends with GitHub complaining about the redirect address | The callback address in the app's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
 
 ## Slack

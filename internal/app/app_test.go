@@ -55,7 +55,7 @@ func testApp(t *testing.T) *App {
 	cfg := config.Config{StoreURL: "mem:"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
-	a, err := Build(t.Context(), cfg, quietLog())
+	a, err := build(t.Context(), cfg, quietLog(), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}

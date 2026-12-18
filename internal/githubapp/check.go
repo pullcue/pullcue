@@ -22,9 +22,13 @@ type AppCheck struct {
 	// Differences are the ways the registration falls short of the spec, in
 	// a stable order.
 	Differences []string
-	// Installations are the app's installations, with their repositories
-	// counted. InstallationsErr is why they could not be listed.
+	// Installations are the app's installations that PullCue serves, with
+	// their repositories counted. Ignored are those it does not, since they
+	// are on other accounts than the app's owner (see Registration.Serves):
+	// nothing is read from them. InstallationsErr is why they could not be
+	// listed.
 	Installations    []InstallationCheck
+	Ignored          []Installation
 	InstallationsErr error
 }
 
@@ -57,7 +61,8 @@ func (c AppCheck) NoSuchApp() bool { return IsNotFound(c.Err) }
 const countsAtOnce = 8
 
 // Check reads the app's registration, compares it with spec, lists the
-// installations and counts each one's repositories, several at a time. It
+// installations and counts the repositories of each one PullCue serves,
+// several at a time. It
 // stops after the registration if GitHub does not accept the app's
 // credentials. A failure to list or count is kept in the value, and the
 // rest is still checked.
@@ -66,10 +71,18 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 	if c.Err != nil {
 		return c
 	}
-	insts, err := a.Installations(ctx)
+	all, err := a.Installations(ctx)
 	if err != nil {
 		c.InstallationsErr = err
 		return c
+	}
+	var insts []Installation
+	for _, inst := range all {
+		if c.Registration.Serves(inst.Account.ID) {
+			insts = append(insts, inst)
+		} else {
+			c.Ignored = append(c.Ignored, inst)
+		}
 	}
 	c.Installations = make([]InstallationCheck, len(insts))
 	for n, inst := range insts {

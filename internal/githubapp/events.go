@@ -163,6 +163,16 @@ type (
 		Installation wireInstallation `json:"installation"`
 		Repository   wireRepo         `json:"repository"`
 	}
+	// wireFrom is where a payload may name the account it comes from.
+	wireFrom struct {
+		Installation struct {
+			Account wireAccount `json:"account"`
+		} `json:"installation"`
+		Repository struct {
+			Owner wireAccount `json:"owner"`
+		} `json:"repository"`
+		Organization wireAccount `json:"organization"`
+	}
 )
 
 func (r wireRepo) ref() RepoRef {
@@ -204,6 +214,25 @@ func ParseEvent(name string, body []byte) (Event, error) {
 		return nil, fmt.Errorf("decoding a %s webhook: %w", name, err)
 	}
 	return ev, nil
+}
+
+// parseFrom returns the account a webhook comes from: the one the app is
+// installed on. The installation events name it. Any other event names only
+// the installation's ID, but an installation covers only its own account's
+// repositories, so the account is the repository's owner, or for an
+// organization event the organization. It is the zero value if the webhook
+// names none, as a ping does not.
+func parseFrom(body []byte) (UserRef, error) {
+	var p wireFrom
+	if err := json.Unmarshal(body, &p); err != nil {
+		return UserRef{}, err
+	}
+	for _, a := range []wireAccount{p.Installation.Account, p.Repository.Owner, p.Organization} {
+		if a.ID != 0 {
+			return a.ref(), nil
+		}
+	}
+	return UserRef{}, nil
 }
 
 func parsePullRequest(body []byte) (Event, error) {

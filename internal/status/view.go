@@ -129,9 +129,11 @@ func installationsSection(in Installations) section {
 	case in.Err != nil:
 		s.problem(unread(in.Err))
 		return s
-	case len(in.List) == 0:
+	case len(in.List) == 0 && len(in.Ignored) == 0:
 		s.problem("The app is installed nowhere. Open the app in GitHub and choose Install App.")
 		return s
+	case len(in.List) == 0:
+		s.problem("The app is not installed on the account that owns it. Open the app in GitHub and choose Install App.")
 	}
 	for _, i := range in.List {
 		switch {
@@ -147,8 +149,20 @@ func installationsSection(in Installations) section {
 			s.line(fmt.Sprintf("%s: %d repositories.", i.Account, i.Repositories))
 		}
 	}
+	if n := len(in.Ignored); n > 0 {
+		names := in.Ignored[:min(n, ignoredShown)]
+		text := "Ignored, because PullCue serves only the account that owns the app: " + strings.Join(names, ", ")
+		if more := n - len(names); more > 0 {
+			text += fmt.Sprintf(" and %d more", more)
+		}
+		s.problem(text + ".")
+	}
 	return s
 }
+
+// ignoredShown is how many of the ignored installations the page names.
+// Anyone can add to them while the app is public.
+const ignoredShown = 10
 
 func slackSection(sl Slack) section {
 	s := section{Name: "Slack"}

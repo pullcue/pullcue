@@ -206,7 +206,7 @@ The customer chooses how the GitHub App is registered. We support three models.
 
 The first two are the same path on the setup page. The customer names the account or organization in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organization, for a customer whose policy says the private key must never pass through a service.
 
-We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment.
+We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue ignores every installation that is not on the account that owns the app. Approved: developer.
 
 ### Personal accounts
 
@@ -222,7 +222,7 @@ The effect on features is described in [features.md](features.md#a-personal-gith
 
 - An installation is on one organization or one personal account. Its owner chooses all repositories or a selected subset, and can change that at any time. PullCue follows the change without a restart.
 - An enterprise-owned app can be installed on several organizations. PullCue then serves all of them from one deployment.
-- GitHub already limits where each model can be installed, so PullCue accepts any installation it sees. A configuration option can restrict it to named organizations for customers who want that.
+- PullCue serves an installation only if it is on the account that owns the app. Any other is ignored, as if the app were not installed there. An enterprise-owned app is the exception: PullCue accepts every installation of it, because GitHub allows it only on the enterprise's own organizations. For such an app, a configuration option can restrict PullCue to named organizations.
 - PullCue acts as the app, not as the person who installed it. Nothing depends on that person's account continuing to exist.
 
 ### Permissions
