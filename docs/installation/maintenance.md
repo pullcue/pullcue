@@ -40,8 +40,8 @@ Each rotation follows the same pattern: make the new value, store it as you stor
 
 | Credential | Where to make a new one | Variable |
 |---|---|---|
-| GitHub private key | The GitHub App's settings, under private keys. GitHub downloads a `.pem` file | `PULLCUE_GITHUB_PRIVATE_KEY` |
-| GitHub client secret | The GitHub App's settings, under client secrets | `PULLCUE_GITHUB_CLIENT_SECRET` |
+| GitHub private key | The GitHub App's settings, on the **Credentials** page under **Key pairs**. GitHub downloads a `.pem` file | `PULLCUE_GITHUB_PRIVATE_KEY` |
+| GitHub client secret | The GitHub App's settings, on the **Credentials** page under **Client secrets** | `PULLCUE_GITHUB_CLIENT_SECRET` |
 | GitHub webhook secret | Generate one with `openssl rand -hex 32` and set it in the GitHub App's settings | `PULLCUE_GITHUB_WEBHOOK_SECRET` |
 | Slack app-level token | The Slack App's **Basic Information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
 | Slack bot token | The Slack App's **OAuth & Permissions** page. Revoke the app's tokens there, then install the app again | `PULLCUE_SLACK_BOT_TOKEN` |

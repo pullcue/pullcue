@@ -54,9 +54,11 @@ Leave every other field as GitHub sets it.
 GitHub now shows the new app's settings page. On it:
 
 1. Note the **App ID** and the **Client ID**, near the top.
-2. Click **Generate a new client secret** and copy it. GitHub shows it once.
-3. Under "Private keys", click **Generate a private key**. GitHub downloads a `.pem` file.
-4. Optional: under "Display information", upload the app's icon. The setup page offers it as **Download icon.png**.
+2. Optional: under "Display information", upload the app's icon. The setup page offers it as **Download icon.png**.
+3. In the left sidebar click **Credentials**. Under **Client secrets**, generate a new client secret and copy it. GitHub shows it once.
+4. Under **Key pairs**, click **New key**. GitHub downloads a `.pem` file.
+
+If your GitHub Enterprise Server has no **Credentials** page, both are on the app's first settings page: generate the client secret there, and under "Private keys" click **Generate a private key**.
 
 ## 4. Install the app
 

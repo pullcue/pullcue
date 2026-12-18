@@ -1195,10 +1195,12 @@ func TestManual(t *testing.T) {
 			"<p>Keep the output. You need it in steps 2 and 5.</p>",
 			"<p>Every field is filled in for <strong>PullCue " + tt.name + "</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>",
 			"<p>GitHub now shows the new app's settings page. On it:</p>",
-			"<li>Note the <strong>App ID</strong> and the <strong>Client ID</strong>, near the top.</li>",
-			"<li>Click <strong>Generate a new client secret</strong> and copy it. GitHub shows it once.</li>",
-			"<li>Under \"Private keys\", click <strong>Generate a private key</strong>. GitHub downloads a <code>.pem</code> file.</li>",
-			`<li>Optional: under "Display information", upload the app's icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>`,
+			// In the order GitHub's pages are gone through: the first settings
+			// page, then Credentials.
+			"<li>Note the <strong>App ID</strong> and the <strong>Client ID</strong>, near the top.</li>\n" +
+				`<li>Optional: under "Display information", upload the app's icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>` + "\n" +
+				"<li>In the left sidebar click <strong>Credentials</strong>. Under <strong>Client secrets</strong>, generate a new client secret and copy it. GitHub shows it once.</li>\n" +
+				"<li>Under <strong>Key pairs</strong>, click <strong>New key</strong>. GitHub downloads a <code>.pem</code> file.</li>\n",
 			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
 			`<label for="tab-generate" data-needs-script hidden>Generate env file</label>`,
 			`<label for="tab-write" data-needs-script hidden>I'll write it myself</label>`,
