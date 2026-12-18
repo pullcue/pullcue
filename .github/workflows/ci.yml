@@ -1,0 +1,57 @@
+# Runs the checks every commit must pass: the Go checks, then GoReleaser's
+# check of its configuration and a snapshot build, which builds the binaries
+# and the image for both platforms and publishes nothing.
+# Each step runs the same command as a developer runs before committing.
+# The tool versions are the dev container's.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # GoReleaser reads the tags to name the version.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files are not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          install-only: true
+      - name: golangci-lint
+        run: golangci-lint run
+      - name: go test
+        run: go test -race ./...
+      # A builder for the image of each platform. The Dockerfile only copies
+      # files, so the other platform's image needs no emulation.
+      - uses: docker/setup-buildx-action@v4
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.20.6
+          install-only: true
+      - name: goreleaser check
+        run: goreleaser check
+      - name: Snapshot build
+        run: goreleaser release --snapshot --clean
+      # The Helm chart's checks go here once the chart exists:
+      # helm lint deploy/helm/pullcue, then deploy/helm/test.sh.
