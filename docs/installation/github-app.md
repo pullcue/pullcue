@@ -4,7 +4,7 @@ PullCue reads pull requests through a GitHub App that belongs to your organizati
 
 **Who does this:** an owner of the GitHub organization. For a personal account, the account's owner.
 
-**It ends with:** a block of five lines to [store](secrets.md).
+**It ends with:** a block of five lines to [add to PullCue](secrets.md).
 
 If the app is to be owned by a GitHub enterprise and installed on several organizations, GitHub does not allow this short path. Use [Registering the GitHub App by hand](github-app-manual.md).
 
@@ -51,13 +51,13 @@ Click **Install the app on GitHub**. GitHub asks which repositories PullCue may 
 
 GitHub sends you back to PullCue, which says where the app is installed, for example "Installed on https://github.com/example-org with 12 repositories available.", and lists the repositories it can see. **Change the selection on GitHub** opens the installation's settings on GitHub, if you want to change it now or later.
 
-Click **Finish**. The setup home's GitHub App card now says "Created and installed", and what is left: store the block, then restart PullCue.
+Click **Finish**. The setup home's GitHub App card now says "Created and installed", and what is left: add the GitHub App's secrets to PullCue, then restart it.
 
 ## 5. Hand over the block
 
-[Store the block](secrets.md), or pass it to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send it by email or chat.
+[Add the secrets to PullCue](secrets.md), or pass them to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send them by email or chat.
 
-Delete your copy once it is stored.
+Delete your copy once PullCue has the secrets.
 
 ## What the app can see
 
@@ -79,9 +79,9 @@ The app is private to your organization. Nobody outside it can install the app.
 
 The setup page's GitHub screens have a link, **Help, something went wrong**, which gives these answers with your install's own addresses.
 
-- **You got some values wrong on the app.** You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github). A secret you lost or mistyped can be replaced there too: generate a new client secret or private key under **Credentials**, or type a new webhook secret, and put the new value in your block.
+- **You got some values wrong on the app.** You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github). A secret you lost or mistyped can be replaced there too: generate a new client secret or private key under **Credentials**, or type a new webhook secret, and put the new value in the secrets you saved, and in PullCue if it has them.
 - **You closed the page, or PullCue restarted, before you saved the block.** The quickest fix is to delete the app, as below, and start again from step 2. Or keep the app, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block). The App ID and Client ID are near the top of the first settings page.
-- **You want to delete the app and start over.** In GitHub, open your organization's settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Start again from step 2, and if you had stored the old block, replace it with the new one, then restart PullCue.
+- **You want to delete the app and start over.** In GitHub, open your organization's settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Start again from step 2, and if you had added the old secrets to PullCue, replace them with the new ones, then restart it.
 - **GitHub says the name is taken.** Choose another name on GitHub's confirmation page. The name is only a label.
 - **GitHub did not send you back to PullCue.** Your browser must be able to open PullCue's address, which comes from `PULLCUE_BASE_URL`. Check it with whoever deployed it.
 - **You are not an owner.** GitHub will not offer to create the app for the organization. Ask an owner to do this page.
@@ -96,4 +96,4 @@ More in [Troubleshooting](troubleshooting.md).
 
 ## Next
 
-[Store the secrets](secrets.md).
+[Add the secrets to PullCue](secrets.md).

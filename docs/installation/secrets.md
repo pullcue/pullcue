@@ -1,6 +1,6 @@
-# Store the secrets
+# Add the secrets to PullCue
 
-Creating the two apps left you with two blocks of `KEY=value` lines. This step puts them where PullCue reads its configuration, and restarts PullCue.
+Creating the GitHub App and the Slack App left you with two blocks of `KEY=value` lines. This step puts them where PullCue reads its configuration, and restarts PullCue.
 
 **Who does this:** whoever runs your infrastructure.
 
@@ -25,7 +25,7 @@ PULLCUE_SLACK_BOT_TOKEN=…
 PULLCUE_SLACK_APP_TOKEN=…
 ```
 
-The app ID and the client ID are not secret. They are in the block so that the whole GitHub half travels and is stored as one thing. PullCue does not mind where a variable comes from.
+The App ID and the Client ID are not secret. They are in the block so that the whole GitHub half stays together. PullCue does not mind where a variable comes from.
 
 You also need to be able to restart PullCue, since it reads the blocks only when it starts.
 
@@ -33,11 +33,11 @@ You also need to be able to restart PullCue, since it reads the blocks only when
 
 Whichever store you use:
 
-- **Store each block as it arrives.** The two halves need not come on the same day. With one half stored, PullCue stays in setup mode, and the setup page shows that half as working.
-- **Restart PullCue after storing a block.** It reads its configuration only when it starts. Each store's page gives the command.
+- **Add each block as it arrives.** The two halves need not come on the same day. While PullCue has the secrets of one half only, it stays in setup mode, and the setup page shows that half as working.
+- **Restart PullCue after adding a block.** It reads its configuration only when it starts. Each store's page gives the command.
 - **PullCue tests what it loaded.** After the restart, the setup page marks each half as working, as not set up, or as wrong with the reason. A value damaged on the way shows up here.
-- **With both halves stored, PullCue leaves setup mode** and starts work. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md).
-- **Delete the block files** once they are stored, and ask the people who created the apps to delete their copies.
+- **When PullCue has the secrets of both halves, it leaves setup mode** and starts work. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md).
+- **Delete the block files** once PullCue has the secrets, and ask the people who created the GitHub App and the Slack App to delete their copies.
 
 ## Pick your store
 

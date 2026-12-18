@@ -99,8 +99,8 @@ The chart creates no Secrets. PullCue loads its secrets from three Secrets that 
 | Secret | Holds | Created in |
 |---|---|---|
 | `pullcue-setup` | The setup token | Step 1 above |
-| `pullcue-github` | The GitHub App's credentials | [Store the secrets](secrets-kubectl.md) |
-| `pullcue-slack` | The Slack App's tokens | [Store the secrets](secrets-kubectl.md) |
+| `pullcue-github` | The GitHub App's credentials | [Add the secrets](secrets-kubectl.md) |
+| `pullcue-slack` | The Slack App's tokens | [Add the secrets](secrets-kubectl.md) |
 
 If your secrets come from Doppler or another secret manager, you name its Secret instead. See [Doppler](secrets-doppler.md) and [Another secret manager](secrets-other.md).
 

@@ -1,6 +1,6 @@
 # Start and verify
 
-With both blocks stored and PullCue restarted, it leaves setup mode and starts work. This page checks that it did, and tries it in Slack.
+Once PullCue has the secrets of both halves and has restarted, it leaves setup mode and starts work. This page checks that it did, and tries it in Slack.
 
 ## 1. Read the log
 

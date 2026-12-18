@@ -4,7 +4,7 @@ PullCue talks to Slack through a Slack App that belongs to your workspace. This 
 
 **Who does this:** anyone who can create and install an app in your Slack workspace. If your workspace requires approval for apps, an admin approves the request along the way.
 
-**It ends with:** a block of two lines to [store](secrets.md).
+**It ends with:** a block of two lines to [add to PullCue](secrets.md).
 
 This page needs nothing from PullCue, so it can be done before PullCue is deployed. The app connects out to Slack, and Slack never connects in to you.
 
@@ -43,7 +43,7 @@ Still under **Install App**, click **Copy** next to **Bot User OAuth Token**. It
 
 ## 5. Check the tokens (optional)
 
-If PullCue is deployed and in setup mode, it can check the two tokens before you store them.
+If PullCue is deployed and in setup mode, it can check the two tokens before you add them to it.
 
 Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**. The page has the same steps as this one, in the same order: a **Create the Slack App** button, which opens the same link as step 1, then where to find each token, with a picture of its place and a box to paste it into. If you have created the Slack App already, go straight to the two boxes. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
 
@@ -51,7 +51,7 @@ If a token does not pass, the page comes back with the reasons at the top and bo
 
 If both pass, the page says "Slack accepted both tokens" and where the bot connects, for example "Connected to the Example workspace as PullCue", and shows the block below, with **Copy** and **Download** buttons.
 
-**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so this page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. **Finish** leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, and what is left: store the block, then restart PullCue. PullCue remembers that much until it restarts, and nothing of the tokens.
+**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so this page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. **Finish** leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, and what is left: add the Slack App's secrets to PullCue, then restart it. PullCue remembers that much until it restarts, and nothing of the tokens.
 
 The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
 
@@ -64,7 +64,7 @@ PULLCUE_SLACK_BOT_TOKEN=<the token starting xoxb->
 PULLCUE_SLACK_APP_TOKEN=<the token starting xapp->
 ```
 
-[Store the block](secrets.md), or pass it to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send it by email or chat.
+[Add the secrets to PullCue](secrets.md), or pass them to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send them by email or chat.
 
 If you can reach your organization's secret manager yourself, you can type the two tokens straight into it and skip the handover. See [Doppler](secrets-doppler.md).
 
@@ -160,7 +160,7 @@ For an Enterprise Grid organization, set `org_deploy_enabled` to `true`.
 
 ## Next
 
-[Store the secrets](secrets.md).
+[Add the secrets to PullCue](secrets.md).
 
 [create]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Atrue%7D%7D
 [create-org]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Atrue%2C%22socket_mode_enabled%22%3Atrue%7D%7D

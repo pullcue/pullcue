@@ -109,14 +109,14 @@ func TestScreensDraw(t *testing.T) {
 		{Title: "GitHub App", Look: "empty", Label: "Not set up", Deleted: "PullCue acme", Button: &link{URL: GitHubPath, Text: "Set up the GitHub App"}},
 		{Title: "GitHub App", Look: "progress", Label: "In progress", App: pill, Left: "install it.", Stored: []string{"A reason."}, Button: &link{URL: GitHubPath, Text: "Continue"}},
 		{Title: "GitHub App", Look: "done", Label: "Created and installed", App: pill, Installs: installs,
-			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, StartAgain: GitHubPath},
+			Left: "add its secrets to PullCue, then restart it.", LeftLink: &howToStore, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "done", Label: "Working", App: &link{Text: "pullcue-acme"}, Found: []string{"Proven later."}, StartAgain: GitHubPath},
 		{Title: "GitHub App", Look: "wrong", Label: "Wrong", Reasons: []string{"A reason."}, Found: []string{"Found."}, Button: &link{URL: GitHubPath, Text: "Start again"}},
 		{Title: "GitHub App", Look: "unchecked", Label: "Installed, not checked", Line: "A line.", Left: "store it.", LeftLink: &howToStore, StartAgain: GitHubPath},
 		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}}, StartAgain: SlackPath},
 		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{}, StartAgain: SlackPath},
 		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organization"},
-			Left: "store its block of secrets, then restart PullCue.", LeftLink: &howToStore, Stored: []string{"A reason."}, StartAgain: SlackPath},
+			Left: "add its secrets to PullCue, then restart it.", LeftLink: &howToStore, Stored: []string{"A reason."}, StartAgain: SlackPath},
 	}
 	slackBlockShown := newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile)
 
@@ -203,7 +203,7 @@ func TestScreensDraw(t *testing.T) {
 		t.Errorf("the install screen without the app's settings:\n%s", body)
 	}
 	// Saved, then the hour passed: still saved.
-	if body := draw(t, screen{file: "github-secrets", data: secretScreens[4]}); !strings.Contains(body, "has been saved") || strings.Contains(body, "has passed") {
+	if body := draw(t, screen{file: "github-secrets", data: secretScreens[4]}); !strings.Contains(body, "have been saved") || strings.Contains(body, "has passed") {
 		t.Errorf("a block saved before the hour passed:\n%s", body)
 	}
 }
@@ -697,7 +697,7 @@ func TestPagesWithoutScript(t *testing.T) {
 	if rec := do(http.MethodPost, SavedPath, url.Values{}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("saved: %d", rec.Code)
 	}
-	page("saved", do(http.MethodGet, SecretsPath, nil), http.StatusOK, "has been saved")
+	page("saved", do(http.MethodGet, SecretsPath, nil), http.StatusOK, "have been saved")
 	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the app on GitHub</a>")
 	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 

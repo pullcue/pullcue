@@ -7,9 +7,9 @@ An install has five steps. Three people are usually involved, and each has one s
 | Step | Who | Ends with |
 |---|---|---|
 | 1. Deploy PullCue | Whoever runs your infrastructure | PullCue running in setup mode |
-| 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organization | A block of five lines to store |
-| 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace | A block of two lines to store |
-| 4. [Store the secrets](secrets.md) | Whoever runs your infrastructure | Both blocks in your secret store |
+| 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organization | Five lines of secrets to add to PullCue |
+| 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace | Two lines of secrets to add to PullCue |
+| 4. [Add the secrets to PullCue](secrets.md) | Whoever runs your infrastructure | PullCue has both sets of secrets |
 | 5. [Start and verify](verify.md) | Whoever runs your infrastructure | PullCue working in Slack |
 
 In a small team one person does all five.
@@ -58,7 +58,7 @@ PullCue never stores credentials itself. It reads them when it starts, from wher
 | An env file | A container or a Linux server | [Store the secrets in an env file](secrets-env-file.md) |
 | Another secret manager | Vault, External Secrets, or any other manager that can set environment variables or mount files | [Store the secrets in another secret manager](secrets-other.md) |
 
-[Store the secrets](secrets.md) says what is stored, and what the four have in common.
+[Add the secrets to PullCue](secrets.md) says what the secrets are, and what the four have in common.
 
 ## The steps
 
@@ -75,17 +75,17 @@ The two apps are independent. They can be created in either order, by different 
 - [Create the GitHub App](github-app.md) uses the setup page, so PullCue must be deployed first.
 - [Create the Slack App](slack-app.md) needs nothing from PullCue. It can be started before step 1.
 
-Each ends with a short block of `KEY=value` lines. That block is what step 4 stores.
+Each ends with a short block of `KEY=value` lines. Step 4 adds those lines to PullCue.
 
-### Step 4: store the secrets
+### Step 4: add the secrets to PullCue
 
-The setup page shows the GitHub values once and can check the Slack tokens. [Store the secrets](secrets.md) then puts both blocks where you keep secrets, on the page for the option you chose.
+The setup page shows the GitHub values once and can check the Slack tokens. [Add the secrets to PullCue](secrets.md) then puts both where PullCue reads them, on the page for the option you chose.
 
-If the person who created an app is not the person who stores secrets, they pass the block on by whatever secure means your organization already uses, such as a shared vault in a password manager.
+If the person who created the GitHub App or the Slack App is not the person who adds the secrets, they pass them on by whatever secure means your organization already uses, such as a shared vault in a password manager.
 
 ### Step 5: start and verify
 
-PullCue reads its configuration when it starts. Once both blocks are stored and it has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
+PullCue reads its configuration when it starts. Once it has both sets of secrets and has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
 
 ## Reference
 

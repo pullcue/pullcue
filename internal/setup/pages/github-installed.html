@@ -7,7 +7,7 @@ repositories each installation lets it see, or why that cannot be said. */}}
 {{else if .Deleted}}{{template "deleted" .Deleted}}<p><a href="/setup/github">Create the GitHub App</a></p>
 {{else if .Problem}}<p class="wrong">{{.Problem}}</p>
 {{template "reload" .}}{{else if .Unchecked}}{{with .App}}<p>{{template "pill" .}}</p>
-{{end}}<p>GitHub has saved the installation. The setup home will show what the app sees once its block is stored and PullCue has restarted.</p>
+{{end}}<p>GitHub has saved the installation. The setup home will show what the GitHub App sees once PullCue has its secrets and has restarted.</p>
 {{template "finish"}}{{else}}<p>{{template "pill" .App}}</p>
 {{range .Installs}}{{template "installed" .Line}}{{if or .Shown .Beyond}}<div class="repos">
 {{range .Shown}}<div>{{.}}</div>
@@ -22,7 +22,7 @@ repositories each installation lets it see, or why that cannot be said. */}}
 {{end}}{{end}}{{template "reload" .}}<hr>
 <p><strong>What is left</strong></p>
 <ol>
-<li>Store the block of secrets you saved. {{template "link" .Store}}</li>
+<li>Add the secrets you saved to PullCue. {{template "link" .Store}}</li>
 <li>Restart PullCue.</li>
 </ol>
 {{template "finish"}}{{end}}{{end}}{{end}}

@@ -19,7 +19,7 @@ opens a closed details element that holds the target of the address. */}}
 {{end}}{{with .Organization}}<tr><th scope="row">Organization permissions</th><td>{{range $i, $l := .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</td></tr>
 {{end}}<tr><th scope="row">Events</th><td>{{.Events}}</td></tr>
 </table>
-<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are near the top of the first settings page.</p>
+<p><strong>A secret you lost or mistyped</strong> can be replaced in the app's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>
 <p class="note">After a restart, PullCue compares the app with this list and names any difference on the setup home page.</p>
 </div>
 </details>
@@ -31,7 +31,7 @@ opens a closed details element that holds the target of the address. */}}
 <li>In the left sidebar, click <strong>Advanced</strong>.</li>
 <li>Click <strong>Delete GitHub App</strong>, type the app's name, and confirm. This also uninstalls it everywhere.</li>
 <li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>
-<li>If you had stored the old block, replace it with the new one, then restart PullCue.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
 </ol>
 </div>
 </details>

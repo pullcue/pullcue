@@ -14,12 +14,12 @@ PullCue never writes a secret's value to its log.
 
 | What you see | Cause and fix |
 |---|---|
-| PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise store the values it names |
+| PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise add the values it names |
 | The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
-| The log says the private key cannot be read | The key was damaged on the way. Store it again from the original block. Do not add quotes or line breaks |
-| PullCue exits saying GitHub refused the app's credentials | The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Store the right pair, or [generate a new key](maintenance.md#rotating-credentials) |
-| PullCue exits saying GitHub knows no app with the ID | The app ID is mistyped, or the app has been deleted in GitHub. Store the **App ID** shown on the app's settings page. A deleted app must be [created again](github-app.md) |
+| The log says the private key cannot be read | The key was damaged on the way. Add it again from the original block. Do not add quotes or line breaks |
+| PullCue exits saying GitHub refused the app's credentials | The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials) |
+| PullCue exits saying GitHub knows no app with the ID | The app ID is mistyped, or the app has been deleted in GitHub. Replace it with the **App ID** shown on the app's settings page. A deleted app must be [created again](github-app.md) |
 | A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the [built-in data file](datastore-file.md#one-copy-only). When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 
@@ -44,14 +44,14 @@ For the GitHub App, the setup page has the same answers as below, with your inst
 
 | What you see | Cause and fix |
 |---|---|
-| `/setup` answers "not found" | PullCue is not in setup mode. Either both halves are stored and it is working, which the [status page](verify.md#2-open-the-status-page) confirms, or your ingress does not route `/setup` |
-| The setup token is refused | Read it back from where you stored it. If you changed it, restart PullCue |
-| A half still shows as not set up after you stored it | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
+| `/setup` answers "not found" | PullCue is not in setup mode. Either it has the secrets of both halves and is working, which the [status page](verify.md#2-open-the-status-page) confirms, or your ingress does not route `/setup` |
+| The setup token is refused | Read it back from where you put it. If you changed it, restart PullCue |
+| A half still shows as not set up after you added its secrets | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
 | A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
 | Some values on the GitHub App are wrong, such as an address, a permission or an event | You do not need to delete the app. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-app-on-github), with your own address. After a restart, PullCue names any permission or event that is still missing |
-| You lost or mistyped one of the GitHub App's secrets | Replace it in the app's settings in GitHub: generate a new client secret or private key under **Credentials**, or type a new webhook secret. Put the new value in your block. The App ID and Client ID are near the top of the first settings page |
+| You lost or mistyped one of the GitHub App's secrets | Replace it in the app's settings in GitHub: generate a new client secret or private key under **Credentials**, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page |
 | You closed the page, or PullCue restarted, before you saved the GitHub block | The quickest fix is to delete the app in GitHub and create it again. Or keep the app, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block) |
-| You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Then create it again, and if you had stored the old block, replace it with the new one and restart PullCue |
+| You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then the app. Choose **Advanced**, click **Delete GitHub App**, type the app's name and confirm. This also uninstalls it everywhere. Then create it again, and if you had added the old secrets to PullCue, replace them with the new ones and restart it |
 | GitHub says the app's name is taken | Choose another name on GitHub's page. The name is only a label |
 | GitHub did not send you back after creating the app | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
 | GitHub does not offer to create the app for your organization | Only an owner of the organization can create its app. Ask an owner to set up the GitHub App |
@@ -64,7 +64,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the a
 |---|---|
 | The status page says no webhook has arrived, and Recent Deliveries shows failures to connect | GitHub cannot reach your address. Check DNS, the certificate, and that `/github/webhook` is routed to PullCue. See [Network access](network.md) |
 | Recent Deliveries shows answers of 404 | Your ingress or proxy does not route `/github/webhook` to PullCue |
-| Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the app's. Set a new one in the app's settings and store the same value. See [Rotating credentials](maintenance.md#rotating-credentials) |
+| Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the app's. Set a new one in the app's settings and add the same value to PullCue. See [Rotating credentials](maintenance.md#rotating-credentials) |
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The status page shows no installations, or no repositories | The app was created but not installed, or was installed on a selection that is empty. Open the app in GitHub and choose **Install App** |
 | The status page says an installation is ignored | The app is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the app private, as in the next row. To use PullCue in several organizations of an enterprise, the enterprise has to own the app. See [Registering the GitHub App by hand](github-app-manual.md) |

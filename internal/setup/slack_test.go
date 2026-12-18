@@ -143,7 +143,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 		`<button type="button" class="secondary copy" data-copy="pullcue-slack-secrets" data-needs-script hidden>Copy</button>`,
 		`download="pullcue-slack-secrets.env" class="button secondary">Download</a> Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.</p>`,
 		"<hr>\n<p><strong>What is left</strong></p>\n<ol>\n" +
-			`<li>Store the block, or pass it to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></li>` +
+			`<li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>` +
 			"\n<li>Restart PullCue.</li>\n</ol>",
 		`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`,
 	} {
@@ -209,7 +209,7 @@ func TestSlackCheckedCard(t *testing.T) {
 		"<h2>Slack App</h2>",
 		`<p class="state done">Checked</p>`,
 		`<p>Connected to the Example workspace as <span class="pill">PullCue</span>.</p>`,
-		`<p><strong>What is left:</strong> store its block of secrets, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		`<p><strong>What is left:</strong> add the Slack App&#39;s secrets to PullCue, then restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 		startAgainLink("/setup/slack"),
 	}
 	checkCard := func(name string, want []string) {
@@ -225,7 +225,7 @@ func TestSlackCheckedCard(t *testing.T) {
 			}
 			rest = after
 		}
-		for _, s := range []string{"Not set up", `class="button"`, "What is stored now is wrong"} {
+		for _, s := range []string{"Not set up", `class="button"`, "What PullCue has now is wrong"} {
 			if strings.Contains(card, s) {
 				t.Errorf("%s: the card has %q:\n%s", name, s, card)
 			}
@@ -284,7 +284,7 @@ func TestSlackCheckedOverStored(t *testing.T) {
 		want  []string
 	}{
 		{"stored wrong", refused, []string{`<p class="state done">Checked</p>`, "What is left:",
-			"<p>What is stored now is wrong:</p>\n" + `<p class="wrong">Slack does not recognise this bot token.</p>`, startAgainLink("/setup/slack")}},
+			"<p>What PullCue has now is wrong:</p>\n" + `<p class="wrong">Slack does not recognise this bot token.</p>`, startAgainLink("/setup/slack")}},
 		{"stored working", slackAccepted(), []string{`<p class="state done">Checked</p>`, "What is left:", startAgainLink("/setup/slack")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

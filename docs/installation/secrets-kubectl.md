@@ -10,9 +10,9 @@ The chart loads its secrets from three Secrets, each optional until it exists:
 | `pullcue-github` | The GitHub block |
 | `pullcue-slack` | The Slack block |
 
-Each half has its own Secret, so you can store one when it arrives without touching the other.
+Each half has its own Secret, so you can add one when it arrives without touching the other.
 
-## Store the GitHub block
+## Add the GitHub block
 
 ```sh
 kubectl -n pullcue create secret generic pullcue-github --from-env-file=pullcue-github-secrets.env
@@ -20,7 +20,7 @@ kubectl -n pullcue rollout restart deployment/pullcue
 rm pullcue-github-secrets.env
 ```
 
-## Store the Slack block
+## Add the Slack block
 
 ```sh
 kubectl -n pullcue create secret generic pullcue-slack --from-env-file=pullcue-slack-secrets.env
@@ -42,7 +42,7 @@ The running pod keeps the token until it next restarts, and there is no need to 
 
 ## Replacing a block later
 
-To store a new value, for example after rotating a token, write the block to a file and replace the Secret:
+To add a new value, for example after rotating a token, write the block to a file and replace the Secret:
 
 ```sh
 kubectl -n pullcue create secret generic pullcue-slack --from-env-file=pullcue-slack-secrets.env \

@@ -416,7 +416,7 @@ func TestGitHubFlow(t *testing.T) {
 		"<p>GitHub hands out the private key only this one time. PullCue shows this block until you click <strong>I have saved it</strong>, for an hour at most, and keeps no copy. If PullCue restarts before then, the block is lost and the app has to be deleted and created again.</p>",
 		`<textarea id="pullcue-github-secrets" readonly rows="6" aria-label="The block of secrets">` + html.EscapeString(block) + "</textarea>",
 		"Saves it as <code>pullcue-github-secrets.env</code>. Or copy it into your password manager.",
-		`<p>Then store it where PullCue reads its secrets, or pass it to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		`<p>Then add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 		`<form method="post" action="/setup/github/saved">` + "\n" + `<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
 			`<p><button type="submit">I have saved it</button> <span class="note">Next: install the app</span></p>` + "\n</form>",
 	} {
@@ -454,7 +454,7 @@ func TestGitHubFlow(t *testing.T) {
 	// The home shows the app in progress, and Continue leads to the block.
 	body = gitHubSection(t, get(w, c).Body.String())
 	for _, want := range []string{`<div class="mark progress" aria-hidden="true"></div>`, `<p class="state progress">In progress</p>`, "<p>" + pill + "</p>",
-		"<p><strong>What is left:</strong> save its block of secrets, then install it.</p>", cardButton("/setup/github/secrets", "Continue")} {
+		"<p><strong>What is left:</strong> save its secrets, then install it.</p>", cardButton("/setup/github/secrets", "Continue")} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the card lacks %q:\n%s", want, body)
 		}
@@ -478,7 +478,7 @@ func TestGitHubFlow(t *testing.T) {
 	}
 	body = card()
 	if !strings.Contains(body, installedOn("acme", " with 12 repositories available.")) ||
-		!strings.Contains(body, "<p><strong>What is left:</strong> save its block of secrets.</p>") || !strings.Contains(body, cardButton("/setup/github/secrets", "Continue")) {
+		!strings.Contains(body, "<p><strong>What is left:</strong> save its secrets.</p>") || !strings.Contains(body, cardButton("/setup/github/secrets", "Continue")) {
 		t.Errorf("after installing:\n%s", body)
 	}
 	if body = secretsGet(w, c).Body.String(); !strings.Contains(body, html.EscapeString(block)) {
@@ -498,7 +498,7 @@ func TestGitHubFlow(t *testing.T) {
 		}
 	}
 	body = secretsGet(w, c).Body.String()
-	for _, want := range []string{"<p>GitHub created " + pill + ". Its block of secrets has been saved, and is not shown again.</p>",
+	for _, want := range []string{"<p>GitHub created " + pill + ". Its secrets have been saved, and are not shown again.</p>",
 		`<p><a class="button" href="/setup/github/install">Install the app</a></p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("after saving, the block's screen lacks %q:\n%s", want, body)
@@ -537,7 +537,7 @@ func TestGitHubFlow(t *testing.T) {
 	// block and restart.
 	finished := []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Created and installed</p>`, "<p>" + pill + "</p>",
 		installedOn("acme", " with 12 repositories available."),
-		`<p><strong>What is left:</strong> store its block of secrets, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		`<p><strong>What is left:</strong> add the GitHub App&#39;s secrets to PullCue, then restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 		startAgainLink("/setup/github")}
 	body = card()
 	for _, want := range finished {
@@ -608,25 +608,25 @@ func TestGitHubBlockExpires(t *testing.T) {
 	}
 	body := secretsGet(w, c).Body.String()
 	for _, want := range []string{
-		`<p>GitHub created <a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>. The hour to save its block of secrets has passed, and the block is gone.</p>`,
+		`<p>GitHub created <a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>. The hour to save its secrets has passed, and they are gone.</p>`,
 		`<p><a href="/setup/github/help#not-saved">Help, something went wrong</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("an hour on, the block's screen lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "<textarea") || strings.Contains(body, "has been saved") || strings.Contains(body, "Install the app") ||
+	if strings.Contains(body, "<textarea") || strings.Contains(body, "have been saved") || strings.Contains(body, "Install the app") ||
 		strings.Contains(body, `href="/setup/github/help"`) {
 		t.Errorf("an hour on, the block's screen:\n%s", body)
 	}
 	body = gitHubSection(t, get(w, c).Body.String())
 	for _, want := range []string{`<p class="state progress">In progress</p>`,
-		"<p><strong>What is left:</strong> the hour to save its block of secrets has passed.</p>", cardButton("/setup/github/secrets", "Continue")} {
+		"<p><strong>What is left:</strong> the hour to save its secrets has passed.</p>", cardButton("/setup/github/secrets", "Continue")} {
 		if !strings.Contains(body, want) {
 			t.Errorf("an hour on, the card lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "save its block of secrets.") || strings.Contains(body, "then install it") {
+	if strings.Contains(body, "save its secrets.") || strings.Contains(body, "then install it") {
 		t.Errorf("an hour on, the card asks to save the block:\n%s", body)
 	}
 	if w.created.app.ClientSecret != "" || w.created.app.PEM != "" || w.created.app.WebhookSecret != "" || w.created.app.ClientID != "" {
@@ -654,7 +654,7 @@ func TestGitHubInstalledAfterTheHour(t *testing.T) {
 	f.set(func() { f.installations["acme"] = 12 })
 	body := gitHubSection(t, get(w, c).Body.String())
 	for _, want := range []string{`<div class="mark done" aria-hidden="true">&#10003;</div>`, `<p class="state done">Created</p>`,
-		`<p><strong>What is left:</strong> install it on GitHub if you have not, store its block of secrets, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+		`<p><strong>What is left:</strong> install it on GitHub if you have not, then add its secrets to PullCue and restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 		startAgainLink("/setup/github")} {
 		if !strings.Contains(body, want) {
 			t.Errorf("an hour on, the card lacks %q:\n%s", want, body)
@@ -982,7 +982,7 @@ func TestHomeWording(t *testing.T) {
 	body := get(w, signIn(t, w)).Body.String()
 	for _, want := range []string{
 		"<title>Set up PullCue - PullCue</title>",
-		"<p>PullCue needs two apps: a GitHub App and a Slack App. Set up each one below, in either order. Each ends with a block of secrets for you to store. When both are stored, restart PullCue and it starts work.</p>",
+		"<p>PullCue needs a GitHub App and a Slack App. Set up each one below, in either order. Each ends with secrets for you to add to PullCue. When PullCue has both, restart it and it starts work.</p>",
 		`<p class="note">Once both are working, PullCue leaves setup mode and this page stops answering. <a href="https://pullcue.dev/docs/installation/" target="_blank" rel="noopener">Install guide</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1000,7 +1000,7 @@ func TestGitHubRunCard(t *testing.T) {
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme", HTMLURL: testWeb + "/apps/pullcue-acme"}
 	found := []githubapp.InstallationCheck{inst("acme", 3)}
 	wrong := halfView{HalfState: HalfState{State: Wrong, Reasons: []string{"GitHub refused the app's credentials."}}}
-	stored := "store its block of secrets, then restart PullCue."
+	stored := "add the GitHub App's secrets to PullCue, then restart it."
 	tests := []struct {
 		name        string
 		run         createdApp
@@ -1009,20 +1009,20 @@ func TestGitHubRunCard(t *testing.T) {
 		left        string
 		button      bool
 	}{
-		{"created", createdApp{app: app}, halfView{}, "progress", "In progress", "save its block of secrets, then install it.", true},
-		{"installed, not saved", createdApp{app: app, found: found, installed: true}, halfView{}, "progress", "In progress", "save its block of secrets.", true},
+		{"created", createdApp{app: app}, halfView{}, "progress", "In progress", "save its secrets, then install it.", true},
+		{"installed, not saved", createdApp{app: app, found: found, installed: true}, halfView{}, "progress", "In progress", "save its secrets.", true},
 		{"saved, not installed", createdApp{app: app, saved: true}, halfView{}, "progress", "In progress", "install it.", true},
 		{"saved, installed once and no longer", createdApp{app: app, saved: true, installed: true}, halfView{}, "done", "Created and installed", stored, false},
 		{"saved and installed", createdApp{app: app, saved: true, found: found, installed: true}, halfView{}, "done", "Created and installed", stored, false},
 		{"saved and installed, the hour passed", createdApp{app: app, saved: true, expired: true, found: found, installed: true}, halfView{}, "done", "Created and installed", stored, false},
 		{"saved and installed, the stored variables wrong", createdApp{app: app, saved: true, found: found, installed: true}, wrong, "done", "Created and installed", stored, false},
 		{"saved, the hour passed, never seen installed", createdApp{app: app, saved: true, expired: true}, halfView{}, "done", "Created",
-			"install it on GitHub if you have not, store its block of secrets, then restart PullCue.", false},
-		{"not saved, the hour passed", createdApp{app: app, expired: true}, halfView{}, "progress", "In progress", "the hour to save its block of secrets has passed.", true},
+			"install it on GitHub if you have not, then add its secrets to PullCue and restart PullCue.", false},
+		{"not saved, the hour passed", createdApp{app: app, expired: true}, halfView{}, "progress", "In progress", "the hour to save its secrets has passed.", true},
 		{"installed, not saved, the hour passed", createdApp{app: app, expired: true, found: found, installed: true}, halfView{}, "progress", "In progress",
-			"the hour to save its block of secrets has passed.", true},
-		{"created, the stored variables wrong", createdApp{app: app}, wrong, "progress", "In progress", "save its block of secrets, then install it.", true},
-		{"the stored variables working", createdApp{app: app}, halfView{HalfState: HalfState{State: Working}}, "progress", "In progress", "save its block of secrets, then install it.", true},
+			"the hour to save its secrets has passed.", true},
+		{"created, the stored variables wrong", createdApp{app: app}, wrong, "progress", "In progress", "save its secrets, then install it.", true},
+		{"the stored variables working", createdApp{app: app}, halfView{HalfState: HalfState{State: Working}}, "progress", "In progress", "save its secrets, then install it.", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1045,9 +1045,9 @@ func TestGitHubRunCard(t *testing.T) {
 			if !strings.Contains(body, `<a class="pill" href="`+testWeb+`/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a>`) {
 				t.Errorf("no pill:\n%s", body)
 			}
-			left := "<p><strong>What is left:</strong> " + tt.left
+			left := "<p><strong>What is left:</strong> " + html.EscapeString(tt.left)
 			if !tt.button {
-				left += ` <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a>`
+				left += ` <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a>`
 			}
 			if !strings.Contains(body, left+"</p>") {
 				t.Errorf("what is left is not %q:\n%s", left, body)
@@ -1058,7 +1058,7 @@ func TestGitHubRunCard(t *testing.T) {
 			if len(tt.run.found) > 0 && !strings.Contains(body, installedOn("acme", " with 3 repositories available.")) {
 				t.Errorf("no installation:\n%s", body)
 			}
-			if hasStored := strings.Contains(body, "<p>What is stored now is wrong:</p>\n<p class=\"wrong\">GitHub refused the app&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
+			if hasStored := strings.Contains(body, "<p>What PullCue has now is wrong:</p>\n<p class=\"wrong\">GitHub refused the app&#39;s credentials.</p>"); hasStored != (tt.stored.State == Wrong) {
 				t.Errorf("what is stored shown %v:\n%s", hasStored, body)
 			}
 		})
@@ -1108,7 +1108,7 @@ func TestStartAgainNotice(t *testing.T) {
 				`<div class="notice warning">` + "\n<h2>" + tt.heading + "</h2>",
 				"<p>Delete it first, or you will have two.</p>",
 				"<li>Come back and click <strong>Create the GitHub App</strong>.</li>",
-				"<li>Replace the block you stored with the new one, then restart PullCue.</li>",
+				"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>",
 				", choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.",
 			} {
 				if !strings.Contains(body, want) {
@@ -1208,7 +1208,7 @@ func TestManual(t *testing.T) {
 			"PULLCUE_GITHUB_PRIVATE_KEY=&lt;the private key, base64-encoded on one line&gt;\n",
 			`<pre id="encode-linux">base64 -w0 &lt; key.pem</pre>`,
 			`<pre id="encode-macos">base64 -i key.pem</pre>`,
-			`<p>Then store the block and restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>`,
+			`<p>Then add the secrets to PullCue and restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
 			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>` + "\n" +
 				`<p><a href="/setup/github/help">Help, something went wrong</a></p>`,
 		} {
@@ -1374,7 +1374,7 @@ func reposBox(login string, total, read int) string {
 // The lines the installed screen ends with when the app is installed.
 const (
 	whatIsLeft = "<hr>\n<p><strong>What is left</strong></p>\n<ol>\n" +
-		`<li>Store the block of secrets you saved. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></li>` +
+		`<li>Add the secrets you saved to PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>` +
 		"\n<li>Restart PullCue.</li>\n</ol>\n"
 	finishButton = `<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>`
 	happyFace    = `<div class="mark done face" aria-hidden="true">&#9786;&#xFE0E;</div>`
@@ -1531,7 +1531,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
 	})
-	unchecked := "<p>GitHub has saved the installation. The setup home will show what the app sees once its block is stored and PullCue has restarted.</p>\n" + finishButton
+	unchecked := "<p>GitHub has saved the installation. The setup home will show what the GitHub App sees once PullCue has its secrets and has restarted.</p>\n" + finishButton
 	t.Run("no app held", func(t *testing.T) {
 		for _, d := range []Deps{{}, {GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2))}} {
 			d.GitHubWeb = testWeb
@@ -1623,7 +1623,7 @@ func TestInstalledScreenKeepsWhatItFound(t *testing.T) {
 // wasDeleted is what the home's card and the installed screen say of an app
 // made here and deleted on GitHub since.
 const wasDeleted = "<p><strong>PullCue acme</strong> was deleted on GitHub. Create a new app here.</p>\n" +
-	"<p>If you have since registered another app by hand, store its block of secrets, then restart PullCue.</p>\n"
+	"<p>If you have since registered another app by hand, add its secrets to PullCue, then restart it.</p>\n"
 
 // An app made here and deleted on GitHub since: the home's card is as if
 // none had been made, the first screen has no notice to delete it, the
@@ -1711,7 +1711,7 @@ func TestAppDeletedWithStoredVariables(t *testing.T) {
 			w.d.GitHub, w.github = allGitHub, tt.check
 			f.set(func() { f.appStatus = http.StatusNotFound })
 			body := gitHubSection(t, get(w, c).Body.String())
-			if !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "was deleted on GitHub") || strings.Contains(body, "What is stored now is wrong") {
+			if !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "was deleted on GitHub") || strings.Contains(body, "What PullCue has now is wrong") {
 				t.Errorf("the card:\n%s", body)
 			}
 			if body := githubGet(w, c).Body.String(); strings.Contains(body, "already exists") != tt.exists {
@@ -1742,7 +1742,7 @@ func TestAppNotFoundThenFound(t *testing.T) {
 
 	f.set(func() { f.appStatus, f.installationsStatus, f.installations["acme"] = 0, 0, 2 })
 	if body := gitHubSection(t, get(w, c).Body.String()); strings.Contains(body, "was deleted") ||
-		!strings.Contains(body, "save its block of secrets.") || !strings.Contains(body, installedOn("acme", " with 2 repositories available.")) {
+		!strings.Contains(body, "save its secrets.") || !strings.Contains(body, installedOn("acme", " with 2 repositories available.")) {
 		t.Errorf("found again, the card:\n%s", body)
 	}
 	if body := githubGet(w, c).Body.String(); !strings.Contains(body, "An app already exists: PullCue acme") {
@@ -1886,8 +1886,8 @@ const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</
 <div>
 <h2>GitHub App</h2>
 <p class="state unchecked">Installed, not checked</p>
-<p>GitHub saved an installation, but PullCue cannot check it until the app&#39;s block of secrets is stored.</p>
-<p><strong>What is left:</strong> make its block of secrets if you have not, store it, then restart PullCue. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to store it</a></p>
+<p>GitHub saved an installation, but PullCue cannot check it until it has the GitHub App&#39;s secrets.</p>
+<p><strong>What is left:</strong> collect the GitHub App&#39;s secrets if you have not, add them to PullCue, then restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>
 <p class="small"><a href="/setup/github">Start again</a></p>
 </div>`
 
@@ -1899,7 +1899,7 @@ const unnamedNotice = `<div class="notice warning">
 <ol>
 <li>Open the app's settings on GitHub, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then the app.</span></li>
 <li>Come back and click <strong>Create the GitHub App</strong>.</li>
-<li>Replace the block you stored with the new one, then restart PullCue.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart it.</li>
 </ol>
 </div>`
 

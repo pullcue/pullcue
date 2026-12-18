@@ -1,6 +1,6 @@
 {{define "title"}}Set up PullCue{{end}}
 
-{{define "body"}}<p>PullCue needs two apps: a GitHub App and a Slack App. Set up each one below, in either order. Each ends with a block of secrets for you to store. When both are stored, restart PullCue and it starts work.</p>
+{{define "body"}}<p>PullCue needs a GitHub App and a Slack App. Set up each one below, in either order. Each ends with secrets for you to add to PullCue. When PullCue has both, restart it and it starts work.</p>
 {{range .Page.Cards}}<section class="card half">
 <div class="mark {{.Look}}" aria-hidden="true">{{if or (eq .Look "done") (eq .Look "unchecked")}}&#10003;{{else if eq .Look "wrong"}}&#10005;{{end}}</div>
 <div>
@@ -11,7 +11,7 @@
 {{end}}{{with .Connected}}<p>{{.Where}}{{with .Bot}} as {{template "pill" .}}{{end}}.</p>
 {{end}}{{range .Installs}}{{template "installed" .}}{{end}}{{template "reasons" .Reasons}}{{range .Found}}<p>{{.}}</p>
 {{end}}{{if .Left}}<p><strong>What is left:</strong> {{.Left}}{{with .LeftLink}} {{template "link" .}}{{end}}</p>
-{{end}}{{with .Stored}}<p>What is stored now is wrong:</p>
+{{end}}{{with .Stored}}<p>What PullCue has now is wrong:</p>
 {{template "reasons" .}}{{end}}{{with .Button}}<p><a class="button" href="{{.URL}}">{{.Text}}</a></p>
 {{end}}{{with .StartAgain}}<p class="small"><a href="{{.}}">Start again</a></p>
 {{end}}</div>

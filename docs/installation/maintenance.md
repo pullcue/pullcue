@@ -32,11 +32,11 @@ After an upgrade, look at the [status page](verify.md#2-open-the-status-page). I
 A release may need a permission the apps did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
 
 - **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For an app [registered by hand](github-app-manual.md), an owner first adds the permission to the app's registration.
-- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the app again. If Slack shows a different bot token afterwards, store the new one.
+- **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the app again. If Slack shows a different bot token afterwards, add the new one to PullCue.
 
 ## Rotating credentials
 
-Each rotation follows the same pattern: make the new value, store it as you stored the original, restart PullCue, then remove the old value.
+Each rotation follows the same pattern: make the new value, add it to PullCue as you added the original, restart PullCue, then remove the old value.
 
 | Credential | Where to make a new one | Variable |
 |---|---|---|
@@ -47,11 +47,11 @@ Each rotation follows the same pattern: make the new value, store it as you stor
 | Slack bot token | The Slack App's **OAuth & permissions** page. Revoke the app's tokens there, then install the app again | `PULLCUE_SLACK_BOT_TOKEN` |
 
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one.
-- **Encode a new private key** before storing it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
+- **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
 - **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
-- **Revoking the bot token stops PullCue** until the new one is stored. Do it at a quiet time.
+- **Revoking the bot token stops PullCue** until it has the new one. Do it at a quiet time.
 
-How to store a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).
+How to add a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).
 
 ## Changing the address
 

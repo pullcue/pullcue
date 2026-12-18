@@ -7,7 +7,7 @@ Most installs create the GitHub App with [one button on the setup page](github-a
 
 **Who does this:** an enterprise owner for an enterprise-owned app, or an organization owner for an organization-owned one.
 
-**It ends with:** a block of five lines to [store](secrets.md).
+**It ends with:** a block of five lines to [add to PullCue](secrets.md).
 
 ## 1. Generate a webhook secret
 
@@ -66,7 +66,7 @@ In the left sidebar click **Install App**, and install it on each organization t
 
 An owner of each organization has to do this. Being an enterprise owner is not enough to install on an organization.
 
-GitHub then sends you to a PullCue page. Come back to the tab with the setup page. The setup home's GitHub App card now says "Installed, not checked": PullCue cannot check the app until its block is stored and PullCue has restarted.
+GitHub then sends you to a PullCue page. Come back to the tab with the setup page. The setup home's GitHub App card now says "Installed, not checked": PullCue cannot check the GitHub App until it has its secrets and has restarted.
 
 ## 5. Make the block
 
@@ -93,4 +93,4 @@ On a server where PullCue reads its secrets from files, you can keep the `.pem` 
 
 ## Next
 
-[Store the secrets](secrets.md). After PullCue restarts, it compares the app's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.
+[Add the secrets to PullCue](secrets.md). After PullCue restarts, it compares the app's permissions and events with what it needs and reports any difference on the status page, so a slip in the form shows up there.

@@ -100,7 +100,7 @@ const guide = "https://pullcue.dev/docs/installation/"
 // a test compares with docs/installation.
 var (
 	installGuide    = link{URL: guide, Text: "Install guide", Away: true}
-	howToStore      = link{URL: guide + "secrets/", Text: "How to store it", Away: true}
+	howToStore      = link{URL: guide + "secrets/", Text: "How to add them", Away: true}
 	troubleshooting = link{URL: guide + "troubleshooting/", Text: "Troubleshooting", Away: true}
 	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "Read this first", Away: true}
 	guideLinks      = []link{installGuide, howToStore, troubleshooting, slackGrid}

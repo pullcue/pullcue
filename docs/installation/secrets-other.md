@@ -2,7 +2,7 @@
 
 PullCue has no code for any particular secret manager. It accepts a secret in two forms, as an environment variable or as a file, and every manager can deliver one of them. This page is for Vault, External Secrets and any other manager that has no page of its own.
 
-What is stored is the two blocks in [Store the secrets](secrets.md#what-you-need): five variables for the GitHub App and two for the Slack App.
+The secrets are the two blocks in [Add the secrets to PullCue](secrets.md#what-you-need): five variables for the GitHub App and two for the Slack App.
 
 ## As environment variables
 

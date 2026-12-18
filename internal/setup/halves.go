@@ -26,7 +26,7 @@ func configured(h Half) (halfView, bool) {
 		return v, false
 	}
 	if len(h.Missing) > 0 {
-		v.Reasons = append(v.Reasons, "These variables are not set: "+strings.Join(h.Missing, ", ")+". Store the whole block, then restart PullCue.")
+		v.Reasons = append(v.Reasons, "These variables are not set: "+strings.Join(h.Missing, ", ")+". Add them to PullCue, then restart it.")
 	}
 	v.Reasons = append(v.Reasons, h.Invalid...)
 	if len(v.Reasons) > 0 {
@@ -62,10 +62,10 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 		v.Reasons = []string{"The GitHub App has not been checked yet."}
 		return v
 	case c.NoSuchApp():
-		v.Reasons = []string{"GitHub knows no app with this app ID. The ID is mistyped, or the app has been deleted in GitHub. Store the App ID shown on the app's settings page in GitHub, then restart PullCue."}
+		v.Reasons = []string{"GitHub knows no app with this app ID. The ID is mistyped, or the app has been deleted in GitHub. Replace it in PullCue's secrets with the App ID shown on the app's settings page in GitHub, then restart PullCue."}
 		return v
 	case c.Refused():
-		v.Reasons = []string{"GitHub refused the app's credentials. The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Store the right pair, or generate a new key, then restart PullCue."}
+		v.Reasons = []string{"GitHub refused the app's credentials. The app ID and the private key do not belong to the same app, or the key has been deleted in GitHub. Add the right pair to PullCue, or generate a new key and add that, then restart it."}
 		return v
 	case c.Err != nil:
 		v.Reasons = []string{fmt.Sprintf("GitHub could not be asked about the app: %v. This page asks again when it is reloaded.", c.Err)}
@@ -296,25 +296,25 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 		switch {
 		case run.saved && run.installed:
 			k.Look, k.Label = "done", "Created and installed"
-			k.Left, k.LeftLink = "store its block of secrets, then restart PullCue.", &howToStore
+			k.Left, k.LeftLink = "add the GitHub App's secrets to PullCue, then restart it.", &howToStore
 			k.StartAgain = GitHubPath
 			return k
 		case run.saved && run.expired:
 			// The install check went with the key, so an installation made
 			// since cannot be seen.
 			k.Look, k.Label = "done", "Created"
-			k.Left, k.LeftLink = "install it on GitHub if you have not, store its block of secrets, then restart PullCue.", &howToStore
+			k.Left, k.LeftLink = "install it on GitHub if you have not, then add its secrets to PullCue and restart PullCue.", &howToStore
 			k.StartAgain = GitHubPath
 			return k
 		}
 		k.Look, k.Label = "progress", "In progress"
 		switch {
 		case !run.saved && run.expired:
-			k.Left = "the hour to save its block of secrets has passed."
+			k.Left = "the hour to save its secrets has passed."
 		case !run.saved && !run.installed:
-			k.Left = "save its block of secrets, then install it."
+			k.Left = "save its secrets, then install it."
 		case !run.saved:
-			k.Left = "save its block of secrets."
+			k.Left = "save its secrets."
 		default:
 			k.Left = "install it."
 		}
@@ -325,8 +325,8 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 	case NotSetUp:
 		if run == nil && unchecked {
 			k.Look, k.Label = "unchecked", "Installed, not checked"
-			k.Line = "GitHub saved an installation, but PullCue cannot check it until the app's block of secrets is stored."
-			k.Left, k.LeftLink = "make its block of secrets if you have not, store it, then restart PullCue.", &howToStore
+			k.Line = "GitHub saved an installation, but PullCue cannot check it until it has the GitHub App's secrets."
+			k.Left, k.LeftLink = "collect the GitHub App's secrets if you have not, add them to PullCue, then restart it.", &howToStore
 			k.StartAgain = GitHubPath
 			return k
 		}
@@ -365,7 +365,7 @@ func slackCard(v halfView, c *slackapp.Check, run *connection) card {
 	if run != nil {
 		k.Look, k.Label = "done", "Checked"
 		k.Connected = run
-		k.Left, k.LeftLink = "store its block of secrets, then restart PullCue.", &howToStore
+		k.Left, k.LeftLink = "add the Slack App's secrets to PullCue, then restart it.", &howToStore
 		if v.State == Wrong {
 			k.Stored = v.Reasons
 		}
