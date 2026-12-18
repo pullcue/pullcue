@@ -76,7 +76,15 @@ None of these needs a restart.
 PullCue's data is account links, each person's notification settings, channel rules and a record of notifications sent. It holds no credentials.
 
 - **The built-in file** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
-- **Firestore** is backed up with Google Cloud's own tools.
+- **Firestore** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:
+
+  ```sh
+  gcloud firestore backups schedules create --database='(default)' \
+    --recurrence=daily --retention=7d
+  gcloud firestore export gs://my-bucket/pullcue
+  ```
+
+  Name your database in place of `(default)`, and pass `--database` to the export, if it has a name of its own.
 
 If the data is lost, PullCue still starts. People link their accounts again and channel rules are added again.
 
@@ -90,3 +98,4 @@ If the data is lost, PullCue still starts. People link their accounts again and 
 2. **Delete the GitHub App.** In the app's settings in GitHub, choose **Advanced** and delete it. This also removes it from every repository.
 3. **Delete the Slack App.** At the bottom of its **Basic Information** page in Slack's app settings.
 4. **Remove the secrets** from your secret store.
+5. **Delete the Firestore data**, if you used Firestore. The database is in your Google Cloud project, and uninstalling PullCue leaves it there. Delete the database, or the project, and the service account `pullcue`.

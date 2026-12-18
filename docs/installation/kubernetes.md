@@ -7,7 +7,7 @@ This page installs PullCue with its Helm chart. At the end PullCue is running in
 - A cluster, with `kubectl` and Helm 3.8 or later.
 - An ingress controller that serves HTTPS for your address, for example ingress-nginx with cert-manager. If you route traffic another way, see [Using your own ingress](#using-your-own-ingress).
 - DNS for your address, such as `pullcue.example.com`, pointing at the ingress.
-- A default storage class. PullCue keeps its data in one small file on a persistent volume.
+- A default storage class. PullCue keeps its data in one small file on a persistent volume. With [Firestore](firestore.md) it needs no volume.
 
 ## 1. Create the namespace and the setup token
 

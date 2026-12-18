@@ -41,7 +41,7 @@ docker run -d --name pullcue --restart unless-stopped \
 
 Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `1.0.0`.
 
-The volume at `/data` holds `pullcue.db`, PullCue's data. Keep it when you replace the container.
+The volume at `/data` holds `pullcue.db`, PullCue's data. Keep it when you replace the container. With [Firestore](firestore.md) no volume is needed.
 
 ## 3. Check that it is in setup mode
 

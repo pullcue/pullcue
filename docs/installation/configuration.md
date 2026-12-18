@@ -46,7 +46,7 @@ If credentials are missing and no setup token is set, PullCue names the missing 
 |---|---|---|
 | `PULLCUE_GITHUB_HOST` | github.com | Your server's hostname, for GitHub Enterprise Server |
 | `PULLCUE_STORE_URL` | `file:pullcue.db` | Where PullCue keeps its data. See [Data](#data) |
-| `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | None | The path of a Google credentials file, for a Firestore store off Google Cloud. Unset, Google's standard discovery is used. See [Data](#data) |
+| `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | None | The path of a Google credentials file, for a Firestore store off Google Cloud. Unset, Google's standard discovery is used. See [Keep the data in Firestore](firestore.md#anywhere-else-a-key-file) |
 | `PULLCUE_LISTEN_ADDR` | `:8080` | The address and port to listen on |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |
@@ -99,7 +99,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|
 | A built-in file | `file:pullcue.db`, the default | Needs nothing else. One copy of PullCue only. On Kubernetes it lives on a persistent volume |
-| Cloud Firestore | `firestore://<project>` | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed |
+| Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` for a database with a name of its own | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed. See [Keep the data in Firestore](firestore.md) |
 
 ### More than one copy
 
@@ -115,7 +115,10 @@ persistence:
 replicaCount: 2
 ```
 
-Run one copy during setup.
+Two limits apply:
+
+- **Run one copy during setup.** Setup mode keeps the GitHub App's new credentials in memory until you save them, so the setup page must reach the same copy each time.
+- **At most 10 copies.** Each copy opens its own connection to Slack, and Slack allows one Slack App 10 connections at a time.
 
 ## Helm values
 

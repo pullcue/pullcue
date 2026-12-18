@@ -23,6 +23,19 @@ PullCue never writes a secret's value to its log.
 | A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the built-in data file. When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 
+## Firestore
+
+PullCue checks the database when it starts, by writing and deleting one document. If the check fails, PullCue exits and the log says why. See [Keep the data in Firestore](firestore.md).
+
+| What you see | Cause and fix |
+|---|---|
+| `finding Google credentials for Firestore: PullCue looked for ...` | PullCue found no Google identity. Off Google Cloud, set `PULLCUE_FIRESTORE_CREDENTIALS_FILE` to a key file. On GKE, check the service account's annotation and the Workload Identity binding |
+| `the Google credentials file ... cannot be used`, or `is not JSON` | The key file is damaged or is not a service account key. Create a new key |
+| `403 PERMISSION_DENIED` | The project ID in `PULLCUE_STORE_URL` is wrong, or the service account lacks the role `roles/datastore.user` on that project |
+| `404 NOT_FOUND` and `The database ... does not exist` | There is no database of that name in the project. Create it, or correct the name in `PULLCUE_STORE_URL` |
+| `400 INVALID_ARGUMENT` and `Database mode not set to Firestore Mode` | The database is in Datastore mode. PullCue needs Native mode. Create a database in Native mode, with a name of its own if the default one is in use, and name it in `PULLCUE_STORE_URL` |
+| `PULLCUE_FIRESTORE_CREDENTIALS_FILE is set, but PULLCUE_STORE_URL does not name a Firestore database` | Set `PULLCUE_STORE_URL` to `firestore://<project>`, or remove the key file's variable |
+
 ## The setup page
 
 | What you see | Cause and fix |

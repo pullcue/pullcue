@@ -34,6 +34,8 @@ Pick the page for where you run it:
 
 All three end the same way: PullCue is running in setup mode and serves a setup page at `/setup` on its address.
 
+PullCue keeps its data in a file on the same machine. To keep it in Cloud Firestore instead, which also lets you run more than one copy, see [Keep the data in Firestore](firestore.md). This is optional, and can be done at any time.
+
 ## Steps 2 and 3: the two apps
 
 The two apps are independent. They can be created in either order, by different people, on different days.
@@ -62,6 +64,7 @@ PullCue reads its configuration when it starts. Once both blocks are stored and 
 
 - [Network access](network.md): which paths must be reachable, and by whom
 - [Configuration](configuration.md): every variable and every Helm value
+- [Keep the data in Firestore](firestore.md)
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
 - [Registering the GitHub App by hand](github-app-manual.md), for an app owned by a GitHub enterprise
