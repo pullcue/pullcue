@@ -3,6 +3,7 @@ package setup
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -144,6 +145,24 @@ func appSettingsURL(web string, owner githubapp.Account, slug string) string {
 		return web + "/enterprises/" + url.PathEscape(owner.Slug) + page
 	}
 	return ""
+}
+
+// policyHostRE matches a host, with or without a port, that a content
+// security policy can name. It lets through nothing that could end the
+// source or the directive it is written in, such as a space or a semicolon.
+var policyHostRE = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]+)?$`)
+
+// generatedIcon is the address of the icon GitHub generates for an app,
+// which it serves whether or not the app has a logo, and the origin it is
+// loaded from, for the page's content security policy. Both are "" when the
+// app's slug is not known, or when the policy could not name GitHub's host.
+func generatedIcon(web, slug string) (icon, origin string) {
+	u, err := url.Parse(web)
+	if err != nil || slug == "" || (u.Scheme != "https" && u.Scheme != "http") || !policyHostRE.MatchString(u.Host) {
+		return "", ""
+	}
+	origin = u.Scheme + "://" + u.Host
+	return strings.TrimRight(web, "/") + "/identicons/app/app/" + url.PathEscape(slug), origin
 }
 
 // slackView gives the Slack half's state from its variables and its last

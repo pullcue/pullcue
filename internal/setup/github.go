@@ -179,6 +179,10 @@ type installScreen struct {
 	// Settings is the app's settings page on GitHub, where its icon is
 	// uploaded, or "" when PullCue does not know where it is.
 	Settings string
+	// Icon is the address of the icon GitHub generated for the app, which it
+	// keeps serving after a logo is uploaded, or "" when PullCue does not
+	// know it.
+	Icon string
 	// InstallURL is the app's install page on GitHub, and Check where to
 	// see what the app can see once it is installed.
 	InstallURL string
@@ -187,20 +191,24 @@ type installScreen struct {
 
 // InstallPage serves GET /setup/github/install, the screen that leads to
 // the install page on GitHub of the app created in this run, with an
-// optional step that gives the app its icon. It holds no secret.
+// optional step that gives the app its icon. The browser loads the
+// icon GitHub generated for the app from GitHub, so this page's policy
+// allows images from there. It holds no secret.
 func (w *Wizard) InstallPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
 	var p installScreen
+	var iconOrigin string
 	if run := w.made(w.d.Now()); run != nil {
 		p.App = runApp(run)
 		p.Settings = appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)
+		p.Icon, iconOrigin = generatedIcon(w.d.GitHubWeb, run.app.Slug)
 		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
 		p.Check = InstallationsPath
 	}
-	w.render(rw, http.StatusOK, screen{file: "github-install", data: p, trail: githubTrail, step: "Step 3 of 4"})
+	w.render(rw, http.StatusOK, screen{file: "github-install", data: p, trail: githubTrail, step: "Step 3 of 4", imageOrigin: iconOrigin})
 }
 
 // runApp is the name of the app created in this run, as a pill that links

@@ -45,7 +45,7 @@ func TestHelp(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d\n%s", rec.Code, body)
 	}
-	if csp := rec.Header().Get("Content-Security-Policy"); csp != contentPolicy("", true) {
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != contentPolicy("", "", true) {
 		t.Errorf("Content-Security-Policy %q", csp)
 	}
 	last := 0

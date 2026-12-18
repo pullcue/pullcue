@@ -78,7 +78,7 @@ func TestScreensDraw(t *testing.T) {
 	}
 	installScreens := []installScreen{
 		{},
-		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
+		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", Icon: testIcon, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
 		{App: noAddress, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
 	}
 	installed := installedScreen{Store: howToStore, Back: InstallPath, Reload: InstallationsPath}
@@ -240,7 +240,7 @@ func TestPageNotDrawn(t *testing.T) {
 			"Cache-Control":           "no-store",
 			"Referrer-Policy":         "same-origin",
 			"X-Content-Type-Options":  "nosniff",
-			"Content-Security-Policy": contentPolicy("", true),
+			"Content-Security-Policy": contentPolicy("", "", true),
 		} {
 			if got := rec.Header().Get(header); got != want {
 				t.Errorf("%s: %s = %q, want %q", s.file, header, got, want)
@@ -300,6 +300,76 @@ func TestAssets(t *testing.T) {
 	}
 }
 
+// testIcon is the icon GitHub generates for the app the tests create, the
+// one thing a page loads from outside PullCue.
+const testIcon = testWeb + "/identicons/app/app/pullcue-acme"
+
+// The install screen shows the icon GitHub generated for the app beside
+// PullCue's, just below the box's heading, and only its policy allows images
+// from GitHub. With no slug known it shows PullCue's alone, and its policy
+// is the other pages'.
+func TestInstallScreenIcons(t *testing.T) {
+	policy := func(images, forms string) string {
+		return "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src " + images + "; form-action " + forms + "; base-uri 'none'; frame-ancestors 'none'"
+	}
+	const (
+		heading = `<h2>Give the app its icon <span class="label">Optional</span></h2>` + "\n"
+		now     = `<img src="` + testIcon + `" alt="GitHub's default icon" width="64" height="64"> <span aria-hidden="true">&rarr;</span> `
+		after   = `<img src="/setup/assets/icon.png" alt="The PullCue icon" width="64" height="64">`
+	)
+	f := newFakeGitHub(t)
+	w, _, _ := flowWizard(t, f)
+	c := signIn(t, w)
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	check := func(name string, rec *httptest.ResponseRecorder, want string) {
+		t.Helper()
+		checkHeaders(t, rec)
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != want {
+			t.Errorf("%s: Content-Security-Policy %q, want %q", name, csp, want)
+		}
+	}
+	rec := installGet(w, c)
+	check("the install screen", rec, policy("'self' "+testWeb, "'self'"))
+	if body := rec.Body.String(); !strings.Contains(body, heading+`<p class="icons">`+now+after+"</p>\n") {
+		t.Errorf("the install screen lacks the two icons:\n%s", body)
+	}
+	for name, rec := range map[string]*httptest.ResponseRecorder{"the home": get(w, c), "the installed screen": installedGet(w, c)} {
+		check(name, rec, policy("'self'", "'self'"))
+	}
+	check("the first screen", githubGet(w, c), policy("'self'", "'self' "+testWeb+"/organizations/acme/settings/apps/new"))
+
+	w.created.app.Slug = ""
+	rec = installGet(w, c)
+	check("the install screen, no slug", rec, policy("'self'", "'self'"))
+	if body := rec.Body.String(); !strings.Contains(body, heading+`<p class="icons">`+after+"</p>\n") || strings.Contains(body, "identicons") {
+		t.Errorf("the install screen with no slug:\n%s", body)
+	}
+}
+
+// The generated icon's address comes from the configured GitHub, and a host
+// that a policy cannot name safely gives neither an address nor an origin.
+func TestGeneratedIcon(t *testing.T) {
+	for _, tt := range []struct{ web, slug, icon, origin string }{
+		{"https://github.com", "pullcue-acme", "https://github.com/identicons/app/app/pullcue-acme", "https://github.com"},
+		{"https://github.example.com:8443/", "pullcue-acme", "https://github.example.com:8443/identicons/app/app/pullcue-acme", "https://github.example.com:8443"},
+		{"https://github.com", `a/b"c`, "https://github.com/identicons/app/app/a%2Fb%22c", "https://github.com"},
+		{"https://github.com", "", "", ""},
+		{"", "pullcue-acme", "", ""},
+		{"github.com", "pullcue-acme", "", ""},
+		{"https://*", "pullcue-acme", "", ""},
+		{"https://github.com;script-src", "pullcue-acme", "", ""},
+		{"https://github.com,x", "pullcue-acme", "", ""},
+		{"https://github.com\n", "pullcue-acme", "", ""},
+		{"javascript:alert(1)", "pullcue-acme", "", ""},
+	} {
+		if icon, origin := generatedIcon(tt.web, tt.slug); icon != tt.icon || origin != tt.origin {
+			t.Errorf("%q, %q: %q from %q, want %q from %q", tt.web, tt.slug, icon, origin, tt.icon, tt.origin)
+		}
+	}
+}
+
 var assetRefRE = regexp.MustCompile(`(?:href|src)="(/setup/assets/[^"]*)"`)
 
 // Each wizard page links a favicon, shows a logo and loads the script, all
@@ -327,7 +397,11 @@ func TestPagesUseServedAssets(t *testing.T) {
 	layout := []string{"/setup/assets/favicon.svg", "/setup/assets/favicon-32x32.png", "/setup/assets/icon.svg", "/setup/assets/setup.js"}
 	for name, rec := range pages {
 		checkHeaders(t, rec)
-		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
+		images := "'self'"
+		if name == "the install screen" {
+			images += " " + testWeb
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src "+images+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: Content-Security-Policy %q", name, csp)
 		}
 		var refs []string
@@ -364,7 +438,8 @@ var ownPathRE = regexp.MustCompile(`\s(href|src|action)="(/[^"?#]*)`)
 // a browser opening it, and every form posts, or for the owner's box on the
 // screen for registering by hand sends its GET, to a path that takes it, so
 // that no link or form leads nowhere. A link to another site opens in a new
-// tab.
+// tab, and nothing is loaded from another site but the icon GitHub
+// generated for the app.
 func checkLinks(t *testing.T, name, body string) {
 	t.Helper()
 	opened := map[string]bool{}
@@ -383,6 +458,11 @@ func checkLinks(t *testing.T, name, body string) {
 			t.Errorf("%s leads to %s, which setup mode does not serve to a browser opening it", name, path)
 		}
 	}
+	for _, m := range awaySrcRE.FindAllStringSubmatch(body, -1) {
+		if m[1] != testIcon {
+			t.Errorf("%s loads %s from outside PullCue", name, m[1])
+		}
+	}
 	// A link that leaves PullCue opens in a new tab, but for the link to
 	// the app's install page, which hands the browser to GitHub, and GitHub
 	// sends it back.
@@ -392,6 +472,10 @@ func checkLinks(t *testing.T, name, body string) {
 		}
 	}
 }
+
+// awaySrcRE finds what a page loads from anywhere but a path of PullCue's
+// own.
+var awaySrcRE = regexp.MustCompile(`\ssrc="([^/"][^"]*|//[^"]*)"`)
 
 // awayLinkRE finds a page's links to other sites.
 var awayLinkRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^>]*>`)
@@ -473,7 +557,7 @@ func directives(policy string) map[string]string {
 // nowhere else, and no inline script. A bare page allows no script.
 func TestScriptPolicy(t *testing.T) {
 	for _, target := range []string{"", testWeb + "/organizations/acme/settings/apps/new"} {
-		d := directives(contentPolicy(target, true))
+		d := directives(contentPolicy(target, "", true))
 		if d["default-src"] != "'none'" || d["script-src"] != "'self'" {
 			t.Errorf("form target %q: default-src %q, script-src %q", target, d["default-src"], d["script-src"])
 		}
@@ -482,7 +566,7 @@ func TestScriptPolicy(t *testing.T) {
 				t.Errorf("form target %q: the policy has %s", target, name)
 			}
 		}
-		if bare := directives(contentPolicy(target, false)); bare["default-src"] != "'none'" || bare["script-src"] != "" {
+		if bare := directives(contentPolicy(target, "", false)); bare["default-src"] != "'none'" || bare["script-src"] != "" {
 			t.Errorf("form target %q, bare: default-src %q, script-src %q", target, bare["default-src"], bare["script-src"])
 		}
 	}

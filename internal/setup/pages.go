@@ -61,6 +61,9 @@ type screen struct {
 	// formTarget is a form address outside PullCue that the page's forms
 	// may post to, if any.
 	formTarget string
+	// imageOrigin is an origin outside PullCue that the page loads an
+	// image from, if any.
+	imageOrigin string
 	// bare leaves out the favicon, the logo and the script, for the one
 	// page of normal mode, which does not serve the setup pages' assets.
 	bare bool
@@ -131,7 +134,8 @@ func (w *Wizard) render(rw http.ResponseWriter, status int, s screen) {
 
 // referrerPolicy is the setup pages' referrer policy, in the header and in
 // the layout's meta element. With "same-origin" a browser sends no referrer
-// to GitHub, Slack or anywhere else, and sends the page's own origin in the
+// to GitHub, Slack or anywhere else, whether it follows a link there or
+// loads an image from there, and sends the page's own origin in the
 // Origin header of a form posting back to PullCue, which the Origin check
 // needs. "no-referrer" would make that Origin "null": the Fetch standard
 // sets it so for any POST that is not a CORS request, a form's included,
@@ -146,7 +150,7 @@ func writePage(rw http.ResponseWriter, status int, s screen) error {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", referrerPolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", contentPolicy(s.formTarget, !s.bare))
+	h.Set("Content-Security-Policy", contentPolicy(s.formTarget, s.imageOrigin, !s.bare))
 	var page bytes.Buffer
 	err := fmt.Errorf("no screen named %q", s.file)
 	if t, ok := templates[s.file]; ok {
@@ -165,15 +169,20 @@ func writePage(rw http.ResponseWriter, status int, s screen) error {
 // contentPolicy is a page's content security policy. It allows the inline
 // stylesheet, forms posting to the same origin or to the one form target,
 // and, when the page uses them, the script and images from PullCue's own
-// address. No inline script is allowed.
-func contentPolicy(formTarget string, assets bool) string {
+// address, with images from the one image origin too. No inline script is
+// allowed.
+func contentPolicy(formTarget, imageOrigin string, assets bool) string {
 	formAction := "'self'"
 	if formTarget != "" {
 		formAction += " " + formTarget
 	}
 	own := ""
 	if assets {
-		own = "script-src 'self'; img-src 'self'; "
+		own = "script-src 'self'; img-src 'self'"
+		if imageOrigin != "" {
+			own += " " + imageOrigin
+		}
+		own += "; "
 	}
 	return "default-src 'none'; style-src 'unsafe-inline'; " + own + "form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'"
 }
