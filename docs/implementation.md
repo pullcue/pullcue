@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-17, apart from what is noted here. Not built yet: setup mode, the Firestore backend, the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs and GitHub Enterprise Server are in the code but have not been tested. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-18, apart from what is noted here. Not built yet: the Firestore backend, the option that restricts PullCue to named organizations (every installation is accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. The setup page has been driven with `curl` and against a stand-in for GitHub, but nobody has yet created a GitHub App with it in a browser: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -23,19 +23,26 @@ Slack events and commands arrive on the Socket Mode websocket and are handled th
 
 ## HTTP paths
 
-PullCue serves these paths on its base URL. Who must be able to reach each one is in [design.md](design.md#connectivity).
+PullCue serves these paths on its base URL. Who must be able to reach each one is in [design.md](design.md#connectivity) and [network.md](installation/network.md#paths).
 
 | Path | Method | Used for | Reached by |
 |---|---|---|---|
-| `/github/webhook` | POST | GitHub webhooks | GitHub |
-| `/github/callback` | GET | GitHub's redirect after a user authorizes, which shows the confirmation page. See [The flow](#the-flow) | The user's browser |
-| `/github/callback` | POST | The confirmation page's form | The user's browser |
-| `/setup` and below | GET, POST | The setup wizard, including the return from GitHub's manifest flow. Served only in setup mode | The person installing |
-| `/status` | GET | The status page | Whoever runs the deployment |
-| `/healthz` | GET | The health check | A load balancer or orchestrator |
+| `/github/webhook` | POST | GitHub webhooks. In setup mode, answered 503. See [What setup mode serves](#what-setup-mode-serves) | GitHub |
+| `/github/callback` | GET | GitHub's redirect after a user authorizes, which shows the confirmation page. See [The flow](#the-flow). In setup mode, a page saying PullCue is being set up, answered 503 | Your users' browsers |
+| `/github/callback` | POST | The confirmation page's form. In setup mode, as for GET | Your users' browsers |
+| `/github/installed` | GET | GitHub's redirect after the owner installs the app, the app's setup URL. In setup mode, a redirect to `/setup`. Otherwise a page saying PullCue is installed and the tab can be closed | The browsers of the people doing the install |
+| `/setup` | GET | The setup page, or the sign-in form. Setup mode only | The browsers of the people doing the install |
+| `/setup/signin` | POST | The sign-in form. Setup mode only | The browsers of the people doing the install |
+| `/setup/github/created` | GET | GitHub's redirect after it creates the app from the manifest. Setup mode only | The browsers of the people doing the install |
+| `/setup/github/saved` | POST | "I have saved it", under the GitHub block. Setup mode only | The browsers of the people doing the install |
+| `/setup/github/manual` | GET | The link for registering the app by hand. Setup mode only | The browsers of the people doing the install |
+| `/setup/slack/check` | POST | The Slack tokens' check. Setup mode only | The browsers of the people doing the install |
+| `/status` | GET | The status page. Normal mode only | Whoever runs PullCue |
+| `/healthz` | GET | The health check, 200 while PullCue is serving. Both modes | Your orchestrator or load balancer |
 
-- The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths.
-- The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just the two under `/github/`.
+- **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. A test compares the table with [network.md](installation/network.md#paths).
+- The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
+- The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
 
 ## GitHub
 
@@ -91,8 +98,8 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 | A repository: its ID, current name, visibility and owner | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | A team by its slug | When a rule naming a team is saved | Members |
 | Organization membership of a user | After a user links, for the wrong-account warning, and after a member leaves an organization | Members |
-| The owner account's type | In the setup wizard, to tell a personal account from an organization | None |
-| Turning a manifest code into the new app and its credentials | Once, when GitHub sends the owner back to the setup wizard after creating the app | None: the one-time code is the authority |
+| The owner account's type, `GET /users/{owner}` without authentication | When the setup page is drawn, to tell a personal account from an organization, until GitHub first answers. See [The manifest flow](#the-manifest-flow) | None |
+| Turning a manifest code into the new app and its credentials, `POST /app-manifests/{code}/conversions` | Once, when GitHub sends the owner back to the setup page after creating the app | None: the one-time code is the authority |
 | A user's permission on a repository | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | The repositories an installation covers | For the wrong-account warning on a personal account | None beyond being the installation |
 | A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
@@ -143,7 +150,7 @@ How Slack does each of these is in [Methods and events](#methods-and-events).
 
 - **Configuration.** The `/pullcue` command, the rule forms and the App Home tab are Slack's own screens and are written for Slack. They call the same operations that anything else would: link an account, change a subscription, and add, change or delete a rule. Another platform would have its own screens over those operations.
 - **Who the user is.** Slack names the user on every command, button press and form. Linking and rule editing rest on that.
-- **Registration, installation and credentials.** The manifest, the install models and the tokens below are Slack's. Another platform would have its own, with its own step in the wizard.
+- **Registration, installation and credentials.** The manifest, the install models and the tokens below are Slack's. Another platform would have its own, with its own half on the setup page.
 - **One platform per deployment.** Nothing in the store says which platform a user or a channel belongs to.
 
 ### What another platform might need
@@ -162,7 +169,7 @@ PullCue opens one Socket Mode websocket with the app-level token and reconnects 
 - **What is acknowledged when.** A slash command and a submitted form are acknowledged with PullCue's answer, so the answer has to be ready within Slack's 3 seconds: an ephemeral reply or nothing for a command, and for a form nothing, the fields at fault, or a view to replace it. Everything else, a button press, `app_home_opened` and `user_change`, is acknowledged as soon as it arrives and handled afterwards.
 - **Each request is handled on its own**, so a slow one does not hold up the next.
 - **A request that cannot be read** is acknowledged with nothing and logged, so that Slack does not send it again. Its content is not logged, because it can hold a trigger or a response URL.
-- **If Slack cannot be reached**, PullCue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token, PullCue exits with an error.
+- **If Slack cannot be reached**, PullCue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token when the socket connects, PullCue exits with an error. A token refused at startup is caught earlier, by [startup validation](#startup-validation).
 
 ### Slash commands
 
@@ -300,13 +307,13 @@ At startup PullCue calls `auth.test`:
 
 - If the response has an `enterprise_id`, the workspace belongs to a Grid organization.
 - If `is_enterprise_install` is true, the install is org-level.
-- If Slack refuses the bot token, PullCue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway.
+- If Slack refuses the bot token, PullCue exits with an error, or starts in setup mode while the setup token is set. If Slack cannot be reached, it logs a warning and starts anyway.
 
 Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and PullCue has no setting for it. An org-level token must name the organization, so for an org-level install PullCue passes the enterprise ID as `team_id`. If the call fails, PullCue logs a warning, starts anyway, and sends "App Home" as text instead of a link.
 
 ### Org-level installs
 
-- Workspaces are a list, in the same way as GitHub installations, and PullCue keeps no copy of it either. It reads the list with `auth.teams.list` when it needs it: at startup for validation, and when the status page is drawn.
+- Workspaces are a list, in the same way as GitHub installations, and PullCue keeps no copy of it either. It reads the list with `auth.teams.list` when the status page is drawn. Startup does not read it yet, so an org-level install in no workspace is reported only on the status page.
 - Because nothing holds the list, an Org Admin's change to it needs nothing from PullCue. PullCue does not subscribe to the `team_access_granted` and `team_access_revoked` events.
 - The bot token covers every workspace the app has been added to. The methods in the table above do not need to name a workspace.
 - Methods that enumerate, such as `users.list` and `conversations.list`, need a `team_id` argument with an org-level token. If PullCue comes to use one, it loops over the list from `auth.teams.list` and always passes `team_id`. A workspace token accepts the argument and ignores it, so there is one code path.
@@ -631,7 +638,7 @@ Four rules make that safe, and each is described where it applies:
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |
 
-What a replica does keep in memory is its own to keep: the configuration, the installation tokens and the Slack install model. Each replica works these out for itself.
+What a replica does keep in memory is its own to keep: the configuration, the installation tokens and the Slack install model. Each replica works these out for itself. The status page also shows the replica's start time and whether its own socket is connected, under a heading that says they are this copy's.
 
 Timers need no coordination either:
 
@@ -641,7 +648,7 @@ Timers need no coordination either:
 Two things still need a single replica:
 
 - **The embedded file store.** Only one process can open the file.
-- **Setup mode.** In path A the wizard holds the new credentials in memory until they are shown.
+- **Setup mode.** The setup page keeps a new GitHub App's credentials, the manifest flow's states and the owner's account type in memory, and opens no store. See [Setup mode](#setup-mode).
 
 ## Configuration and startup
 
@@ -655,10 +662,118 @@ One loader does all of this and produces one configuration structure:
 
 The rest of PullCue does not know where a value came from or how PullCue is hosted. If TLS is configured, the certificate and key are read here too, once.
 
+- **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
+- **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
+- **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
+
 ### Startup validation
 
-- **GitHub.** PullCue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. If GitHub refuses the app's credentials, PullCue exits with an error. If GitHub cannot be reached, it logs a warning and starts anyway.
-- **Slack.** PullCue calls `auth.test` to work out the install model, and `apps.connections.open` to check the app-level token. If Slack refuses either token, PullCue exits with an error that says what is likely wrong, such as the two tokens swapped. If Slack cannot be reached, it logs a warning and starts anyway. A bot token without a scope this release needs, or two tokens of different Slack Apps, is logged as a warning. The status page shows the model and, for an org-level install, the workspaces the app has been added to. An org-level install that is in no workspaces is reported as a problem, since nobody can use it.
+PullCue checks both apps before it opens the store or listens, each check limited to 30 seconds. A check is a function in `githubapp` or `slackapp` that returns what it found as a value rather than logging it. Normal startup logs the value, the setup page shows it as a half's state, and the status page draws its own each time. A half is checked only when all its variables are set and usable.
+
+- **GitHub.** PullCue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. The webhook and callback addresses are not compared, because GitHub's answer does not hold the webhook's. If GitHub refuses the app's credentials, PullCue exits with an error, or starts in setup mode while the setup token is set. If GitHub cannot be reached, it logs a warning and starts anyway.
+- **GitHub's installations.** While the setup token is set, the check also lists the installations and counts each one's repositories, up to eight at a time, for the setup page. Without the token it reads only the registration, so that a deployment with many installations does not wait for the counts before it listens.
+- **Slack.** PullCue calls `auth.test` with the bot token to work out the install model, `bots.info` for the app's ID, and `apps.connections.open` to check the app-level token. If Slack refuses either token, PullCue exits with an error that says what is likely wrong, such as the two tokens swapped, or starts in setup mode while the setup token is set. If Slack cannot be reached, it logs a warning and starts anyway. A bot token without a scope this release needs, or two tokens of different Slack Apps, is logged as a warning.
+- **What the Slack check rests on.** Two of its findings come from Slack behaviour that its documentation does not describe, as [Methods and events](#methods-and-events) says: the bot's scopes, from the `X-OAuth-Scopes` header of `auth.test`, and the app-level token's app, from `auth.test` called with that token. The scopes are compared only when the header is there, and the two apps only when both IDs are known, so a change on Slack's side leaves the check silent, not wrong. Swapped tokens are recognised from Slack's answers: `not_allowed_token_type` for the bot token in the app-level token's place, and an `auth.test` answer with an `app_id` and no user for the reverse.
+- **A healthy start** logs, among other lines and in this order, `configuration loaded`, `GitHub App registration checked`, `Slack install checked`, `listening` and `Slack socket connected`, and no warning. A test compares these five with [verify.md](installation/verify.md#1-read-the-log).
+
+## Setup mode
+
+Setup mode serves the setup page, where the GitHub App is created and the Slack tokens are checked, until both halves of the configuration work. What the person installing sees is in [installation/](installation/index.md), and the reasons behind it are in [install.md](install.md).
+
+### Which mode
+
+The configuration decides the mode when PullCue starts:
+
+- **No base URL.** PullCue names `PULLCUE_BASE_URL` and exits, in either case below.
+- **No setup token.** Every variable must be set and usable, and GitHub and Slack must accept the credentials. Otherwise PullCue names the variables, or says what was refused, and exits.
+- **A setup token.** PullCue runs in setup mode if any credential is missing or unusable, or if GitHub or Slack refuses one. Otherwise it runs normally, and logs one line saying the setup token can be removed.
+- **A service that cannot be reached has refused nothing.** PullCue then starts normally and warns, with or without the setup token, so that a network fault does not put a working deployment back into setup mode.
+- **A registration that lacks a permission or event** does not keep PullCue in setup mode. It is a warning in normal mode, and the setup page shows the half as wrong if PullCue is in setup mode for another reason.
+
+In setup mode PullCue logs `in setup mode` with the setup page's address and each half's state, and a warning for each reason a half is wrong.
+
+### What setup mode serves
+
+Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens no store, starts no socket and runs no timer.
+
+- **Webhooks are answered 503,** so that GitHub records a failure. After a normal start, [catching up](#catching-up) asks for them again, within GitHub's 3 days, if they are of an event PullCue handles.
+- **The linking callback** answers a page saying PullCue is being set up, with 503.
+- **`/github/installed`** redirects to the setup page, which lists the installations.
+- **`/status` is not served.** Its facts need the credentials that setup mode is waiting for.
+- **One copy.** The setup page keeps its state in memory, below, so it assumes it is the only copy.
+
+### The state of each half
+
+The setup page shows two halves, GitHub and Slack, each in one of three states:
+
+- **Not set up:** none of its variables is set.
+- **Wrong,** with reasons: some variables are missing, and the reason names them; a variable is set but unusable; the service refused the credentials; the registration lacks what this release needs; or the service could not be reached. A check that could not reach the service is made again, for up to 15 seconds, each time the page is drawn.
+- **Working.** For GitHub: the app ID and private key are accepted, the registration has the permissions and events this release needs, and the installations are listed with their repository counts. An app installed nowhere is still working, with a line saying so. For Slack: `auth.test` accepts the bot token, `apps.connections.open` accepts the app-level token, and the checks of the scopes and of the two apps find nothing wrong. The page adds that the client secret and the webhook secret are proven later, by the first account link and the first webhook.
+
+A working half shows what its check found and no form. The states are worked out from the checks made at startup.
+
+### Signing in
+
+- **The form** takes the setup token, which is compared with the configured one as SHA-256 hashes, in constant time. A wrong token gets the form again with a line saying so, and 401.
+- **The cookie,** `pullcue_setup`, is an expiry time and an HMAC-SHA256 of it under the setup token. It is `HttpOnly`, `SameSite=Lax`, has the path `/setup`, is `Secure` when the base URL is HTTPS, and lasts 12 hours. Nothing is kept on the server, so a restart signs nobody out, and a new setup token signs everybody out.
+- **Every POST** must carry an `Origin` header equal to the base URL's origin, with the host in lower case and no default port, as browsers send it. Otherwise it is answered 403 and does nothing.
+- **Every page** is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a content security policy of `default-src 'none'` with only inline style and forms posting to the same origin. The page that carries the button to create the GitHub App also allows that form's address on GitHub.
+
+### The manifest flow
+
+The GitHub half, while it is not working, has a button that creates the GitHub App from a manifest.
+
+1. **The owner's account.** GitHub's form has one address for an organization, `<web>/organizations/<owner>/settings/apps/new`, and another for a personal account, `<web>/settings/apps/new`. `PULLCUE_GITHUB_OWNER` does not say which, so PullCue asks GitHub with `GET /users/{owner}`. That call is unauthenticated, and GitHub allows few of those, so the first answer is kept for the life of the process: the owner changes only with a restart, and an account never changes type. A failure is not kept, so the next drawing of the page asks again, and meanwhile a line stands in place of the button.
+2. **The form.** Each drawing of the page with the button makes a fresh random state, kept in memory for an hour. The button is a form whose action is GitHub's address with the state in its query string, and whose one hidden field is the manifest.
+3. **The manifest** names the app `PullCue <owner>`, with the homepage `https://github.com/pullcue/pullcue`, the webhook and callback addresses from the base URL, `redirect_url` the base URL followed by `/setup/github/created`, `setup_url` the base URL followed by `/github/installed`, `public` false, an active webhook, and the permissions and events of `githubapp.Spec`.
+4. **The return.** GitHub sends the browser to `/setup/github/created` with a code and the state. PullCue takes the state out of memory first, so it works once, and refuses an unknown, used or expired one with a page and 400, without calling GitHub. It then exchanges the code. This needs no sign-in: the state, which only the signed-in page gave out, is enough, and a sign-in lost on the way must not waste the code, which GitHub takes once. It then redirects to the setup page, which does need the sign-in to show the block. A failed exchange gets a page with 502 that says to delete the half-made app, if any, and click the button again. An answer without a webhook secret is a failure too, since PullCue could not check webhooks, and the page links to the app to delete.
+5. **The block.** The setup page shows the five values as a block, with a Download link and a button "I have saved it". It shows the block until the button is pressed, or for one hour after the app was created, whichever comes first.
+6. **Installing.** The page links to the app's install page, `<web>/apps/<slug>/installations/new`, and below it says what a check made as the new app finds: "Installed on example-org, 12 repositories", or that it is not installed yet. GitHub then sends the owner to `/github/installed`, which reads no parameter, since anyone can forge the `installation_id` GitHub adds.
+
+What is held, and for how long:
+
+- **The five values** are held in memory only, from the exchange until "I have saved it" or one hour, whichever comes first.
+- **After that,** only the app ID and the private key remain, inside the client that makes the install check, until one hour after the app was created. Then nothing remains.
+- **A second app** created from the page replaces the first. A failed exchange keeps what was held.
+- **Expiry is checked when a page is drawn.** There is no timer, so values past their hour stay in memory until the next drawing, or until PullCue restarts.
+- **A restart loses everything held,** states included. An owner who had not saved the block deletes the app and creates it again.
+
+### The blocks
+
+- **GitHub's** is five lines, in this order: `PULLCUE_GITHUB_APP_ID`, `PULLCUE_GITHUB_CLIENT_ID`, `PULLCUE_GITHUB_CLIENT_SECRET`, `PULLCUE_GITHUB_PRIVATE_KEY` and `PULLCUE_GITHUB_WEBHOOK_SECRET`. The private key is the PEM GitHub gave, base64-encoded on one line.
+- **Slack's** is two lines, `PULLCUE_SLACK_BOT_TOKEN` and `PULLCUE_SLACK_APP_TOKEN`.
+- **Each line** is `KEY=value` and ends with a line feed, so a block can be appended to `secrets.env` as it is.
+- **Download** is a link to a `data:` address with a `download` attribute naming `github.env` or `slack.env`. No path of PullCue's serves a secret, and no script is needed.
+- **Only two responses carry a secret:** the setup page while it shows the GitHub block, and the Slack check's result. No credential reaches a log line, an error message, a URL or a cookie, and neither the code nor a state is logged.
+
+### Registering by hand
+
+A small form on the setup page takes "organization" or "enterprise" and a name, and `/setup/github/manual` answers with a link to GitHub's registration form, filled in by URL parameters: `<web>/organizations/<name>/settings/apps/new` or `<web>/enterprises/<name>/settings/apps/new`. A pure function builds the link from `githubapp.Spec`, with the same name, homepage, webhook and callback addresses, permissions and events as the manifest, the webhook active, and no authorization requested during installation. `public` is false for an organization and left out for an enterprise, where it does not apply. The link has no setup URL, as the field table in [github-app-manual.md](installation/github-app-manual.md#2-open-the-registration-form) has it, and no webhook secret, which URL parameters cannot carry.
+
+### The Slack check
+
+While the Slack half is not working, the setup page has a form with two password fields, for the bot token and the app-level token. It posts to `/setup/slack/check`.
+
+- **Swapped tokens are caught before any call.** A bot token starting `xapp-`, or an app-level token starting `xoxb-`, is refused with the sentence about swapped tokens and not sent to Slack. Only the exact swap is caught this way, since a rotated token starts `xoxe.`.
+- **Each token is then checked** as at startup. A bot token whose `auth.test` answer names no bot, such as a user token, is refused too, since PullCue would post as that person.
+- **The result page** says what Slack said about each token, and the workspace and bot the bot token connects as. Only when both are working does it show the two-line block and its Download link. Otherwise it shows neither token.
+- **Nothing is kept.** The tokens are used for the calls and dropped when the response is written. One log line gives each token's outcome and no value.
+
+## The status page
+
+`/status` is served in normal mode, with no sign-in, since it is reached only from inside: neither the chart's Ingress nor any documented route sends it from outside.
+
+- **It is drawn from live reads each time,** with no cache. The facts are read at the same time, each with its own limit of 5 seconds, and a fact that could not be read is shown as such, with the reason, without hiding the others.
+- **The GitHub App:** the registration's name and owner, and its differences from what this release needs, from the same check as at startup.
+- **Webhooks:** a summary of the first page of GitHub's delivery log, its 100 most recent attempts. Each webhook is counted once, by its GUID, and counts as accepted if any of its attempts was, the rule catch-up uses. The newest attempt is shown with its event and action, as a problem if it was not accepted. With none accepted, the page says no webhook has arrived. The ping is not singled out.
+- **Installations,** each with its repository count, or a problem if it is suspended or has none. None at all is a problem.
+- **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
+- **Catch-up:** when the last pass finished, from the catch-up record.
+- **This copy:** its version, when it started, and whether its socket is connected, and since when. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
+
+The page is sent with the same headers as the setup page, and no form may post from it.
+
+`/healthz` answers 200 while PullCue is serving, in both modes, and checks nothing else.
 
 ## Timers
 
@@ -679,6 +794,7 @@ PullCue polls one thing, GitHub's delivery log. It never polls pull requests. Th
 - **Links to the App Home tab.** Slack accepts a message with the `slack://app` link and keeps it as a link, but nobody has clicked one yet, in the desktop app, the mobile apps or Slack in a browser, which the documentation does not list.
 - **The subscription form drawn again.** Slack accepts the form's views, but no person has yet ticked one of its boxes in Slack. To confirm: that the press arrives as a `block_actions` payload with the view's state, and that the fields appear and disappear with what was typed in the others kept.
 - **Confirming Unsubscribe.** Slack's confirmation dialog on the tab's Unsubscribe button follows the documentation, and Slack accepts the tab, but no person has yet pressed it in Slack.
+- **The setup page in a browser.** Every path of setup mode has been driven with `curl`, and the whole GitHub flow against a stand-in for GitHub, but nobody has yet created an app with it. To confirm: that a browser posts the manifest under the page's content security policy, including after GitHub redirects the post to its sign-in page, which CSP's rules allow; that GitHub's conversion answer always holds a webhook secret; that a browser saves a `data:` Download link as a file; that `<web>/apps/<slug>/installations/new` is the app's install page; and whether a browser offers to save the pasted Slack tokens as a password.
 - **Member-left event.** A real `member_removed` payload has not been received yet. Its decoding follows GitHub's documented payload.
 - **Slack Enterprise Grid.** Not tested on a Grid organization. Four things to confirm:
   - That a user's DM conversation with an org-level app is a single conversation across the organization, as DMs between people are.
