@@ -4,7 +4,7 @@
 
 PullCue watches pull requests on GitHub and tells people in Slack when something needs their attention.
 
-> **Status:** early development. Account linking, personal notifications, channel rules and catching up after a stop are built, and run from a configuration written by hand with the embedded store. Not built yet: the setup wizard, the Firestore backend, the status page and the packages. Each document in [docs/](docs/) says at the top what of it is built.
+> **Status:** early development. Account linking, personal notifications, channel rules, catching up after a stop, setup mode with its setup page, the status page and the packaging are built, with the embedded store. Not built yet: the Firestore backend. No release has been made yet. Each document in [docs/](docs/) says at the top what of it is built.
 
 ## What it does
 
@@ -18,17 +18,18 @@ PullCue sends one notification per change of state: repeated webhooks, re-run ch
 
 PullCue is self-hosted. There is no hosted version: each deployment registers its own GitHub App and Slack App.
 
-- One static Go binary, shipped as a tarball, OS packages and a container image.
+- One static Go binary, packaged as a tarball, deb and rpm packages and a container image, with a Helm chart.
 - GitHub sends webhooks to PullCue. Slack is reached over Socket Mode, so the webhook endpoint is the only thing exposed.
-- Configuration is environment variables, or `settings.env` and `secrets.env` files. On first start a setup wizard registers the GitHub App and generates the Slack App manifest.
-- State lives in an embedded bbolt file by default, or in Cloud Firestore.
+- Configuration is environment variables, or `settings.env` and `secrets.env` files. On first start PullCue runs in setup mode, whose setup page creates the GitHub App and checks the Slack App's tokens. PullCue never stores the credentials itself: the person installing it stores the blocks the page shows.
+- State lives in an embedded bbolt file. A Cloud Firestore backend is planned.
 - It works the same for one personal repository on a free Slack workspace as for several GitHub organizations on Slack Enterprise Grid. No paid plan is needed.
 
 ## Documentation
 
 - [docs/features.md](docs/features.md): what PullCue does for users
 - [docs/design.md](docs/design.md): hosting, the GitHub and Slack apps, configuration
-- [docs/install.md](docs/install.md): the install process
+- [docs/installation/](docs/installation/index.md): installing PullCue, step by step
+- [docs/install.md](docs/install.md): the reasons behind the install process
 - [docs/implementation.md](docs/implementation.md): how it works inside
 - [docs/layout.md](docs/layout.md): how the Go code is organised
 
