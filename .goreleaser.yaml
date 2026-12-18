@@ -36,3 +36,6 @@ dockers_v2:
     extra_files:
       - LICENSE
       - THIRD_PARTY_LICENSES
+    # GoReleaser attaches an SBOM to a pushed image unless told not to.
+    # PullCue publishes none.
+    sbom: "false"
