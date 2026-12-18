@@ -20,7 +20,7 @@ PullCue is self-hosted. There is no hosted version: each deployment registers it
 
 - One static Go binary, packaged as a tarball, deb and rpm packages and a container image, with a Helm chart.
 - GitHub sends webhooks to PullCue. Slack is reached over Socket Mode, so the webhook endpoint is the only thing exposed.
-- Configuration is environment variables, or `settings.env` and `secrets.env` files. On first start PullCue runs in setup mode, whose setup page creates the GitHub App and checks the Slack App's tokens. PullCue never stores the credentials itself: the person installing it stores the blocks the page shows.
+- Configuration is environment variables, or `settings.env` and `secrets.env` files. On first start, with a setup token set, PullCue runs in setup mode, whose setup page creates the GitHub App and checks the Slack App's tokens. PullCue never stores the credentials itself: the person installing it stores the blocks the page shows.
 - State lives in an embedded bbolt file. A Cloud Firestore backend is planned.
 - It works the same for one personal repository on a free Slack workspace as for several GitHub organizations on Slack Enterprise Grid. No paid plan is needed.
 

@@ -24,7 +24,7 @@ The GitHub App and the Slack App are set up separately, and each ends in its own
 
 ## Setup mode tolerates a half-finished configuration
 
-With the setup token set, a configuration that lacks one half, or holds a half that does not work, is not an error. PullCue starts in setup mode and the setup page says which half is missing or wrong, and why.
+With the setup token set, a configuration that lacks one half, or holds one that cannot be used or that GitHub or Slack refuses, is not an error. PullCue starts in setup mode and the setup page says which half is missing or wrong, and why.
 
 - **Half-finished is the normal state during an install.** The halves arrive one at a time, and each is stored and followed by a restart. Exiting until both are present would leave nothing to show the person what is still missing, and a crash loop on Kubernetes in the meantime.
 - **The setup token says that an install is under way.** Without it, a missing or refused credential is more likely a mistake in a working deployment, so PullCue names it and exits, as an operator expects.
@@ -51,7 +51,7 @@ GitHub's manifest flow does not support an app owned by an enterprise, which is 
 
 ## Checking the result
 
-Each half is checked when PullCue starts, and the checks are the same in setup mode and in normal mode. A half is working when GitHub or Slack accepts its credentials and the registration has what the release needs. The client secret and the webhook secret cannot be tested on their own: they are proven by the first account link and the first webhook, and the setup page says so.
+Each half is checked when PullCue starts, and the checks are the same in setup mode and in normal mode, except that while the setup token is set the GitHub check also lists the installations, for the setup page. A half is working when GitHub or Slack accepts its credentials and the registration has what the release needs. The client secret and the webhook secret cannot be tested on their own: they are proven by the first account link and the first webhook, and the setup page says so.
 
 Once PullCue runs normally, the status page takes over. It reads GitHub, Slack and the store each time it is drawn, so it shows the deployment as it is rather than as it was at startup. It has no sign-in, because it is not routed from outside.
 

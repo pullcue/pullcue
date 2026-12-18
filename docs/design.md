@@ -44,7 +44,7 @@ Non-goals:
 
 ## Deployment model
 
-PullCue is a single static binary with no runtime dependencies. One deployment serves one customer: one GitHub App registration and one Slack App installation. The GitHub registration may have several installations. The Slack installation covers either a single workspace or an Enterprise Grid organization.
+PullCue is a single static binary with no runtime dependencies but the system's CA certificates. One deployment serves one customer: one GitHub App registration and one Slack App installation. The GitHub registration may have several installations. The Slack installation covers either a single workspace or an Enterprise Grid organization.
 
 ### Ways to run it
 
@@ -80,7 +80,7 @@ The image:
 The Helm chart:
 
 - **Variables.** `baseURL`, `github.owner`, `github.host` and every entry of `settings` become environment variables on the container, so a change of values replaces the pod. Each Secret named in `secretNames` is loaded whole, in list order, and is optional, so the chart installs before the Secrets exist. The chart creates no Secret and no ConfigMap.
-- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store is needed.
+- **One pod with the built-in file.** While `persistence.enabled` is true, the chart mounts a volume at `/data` and replaces the pod with the `Recreate` strategy, since two pods cannot open the file. A `replicaCount` above 1 then fails the render with a message. Without persistence it uses a rolling update and mounts nothing at `/data`, so the built-in file cannot be written and another store is needed, which is not built yet.
 - **A deleted pod is not a rollout.** `Recreate` orders upgrades and `rollout restart`. When a pod is deleted, Kubernetes starts its replacement at once, and the new pod exits saying another PullCue has the file open, and restarts, until the old one has stopped. Nothing is opened twice.
 - **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue checks GitHub and then Slack before it listens, for up to 30 seconds each. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
 - **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. Its service account's token is not mounted, since PullCue never calls the cluster.

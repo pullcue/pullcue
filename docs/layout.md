@@ -51,7 +51,7 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 
 | Package | Uses |
 |---|---|
-| `config`, `store`, `chat`, `githubapp`, `status` | No other PullCue package |
+| `config`, `store`, `chat`, `githubapp`, `status`, `installpages` (tests only) | No other PullCue package |
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
@@ -161,7 +161,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `setup.Wizard` | The base URL, the owner, GitHub's site and API addresses, the setup token, both `Spec` values, what the configuration holds of each half, its startup check and a way to check it again, and a function that makes a `githubapp.App` from a new app's ID and key. In memory: the latest check of each half, the manifest flow's states, the owner's account once GitHub has named it, and an app created from the page, for up to an hour | An HTTP handler for each path setup mode serves: the setup page, signing in, the return from GitHub, "I have saved it", the link for registering by hand, the Slack check, and the webhook, callback and `/github/installed` answers of setup mode. Exchanges the manifest code through `githubapp.Registrar` and checks Slack tokens through `slackapp`. Renders the GitHub and Slack blocks. Writes nothing anywhere. `setup.InstalledPage` is the `/github/installed` page of normal mode |
 | `status.Status` | A function that gathers the facts about the whole deployment, and what belongs to this copy: its version, its start time and its socket's state | Serves the status page. Calls the function each time the page is drawn, with nothing cached, and shows what it returns, a fact that could not be read with the reason, beside this copy's state. A setter takes the socket's state. `status.Healthz` serves the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. The development tool calls it. `app.Run` builds the same objects around the two clients its startup checks used |
-| `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set, and chooses the mode. In setup mode builds the `setup.Wizard` and serves the paths of setup mode, and opens no store. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal. It is given the version, which it logs and hands to `status` |
+| `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set and usable, and chooses the mode. In setup mode builds the `setup.Wizard` and serves the paths of setup mode, and opens no store. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal. It is given the version, which it logs and hands to `status` |
 | The route table in `app` | Every path, its methods, who reaches it, and its handler in each mode | Both modes build their `http.ServeMux` from it, so a path with no handler in a mode is not served in it. The words for who reaches a path are those of the install pages, and a test compares the two |
 
 ## How a request moves through the packages
