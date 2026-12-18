@@ -42,7 +42,7 @@ If PullCue is deployed and in setup mode, it can check the two tokens before you
 
 Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and paste both tokens into the Slack section. PullCue asks Slack about each and tells you what it found, for example "Connected to the Example workspace as PullCue".
 
-**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered. The page then shows the block below, with a **Download** button, for you to store.
+**This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered. The page then shows the block below, with a **Download** link, for you to store.
 
 The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
 

@@ -38,7 +38,7 @@ The app ID and the client ID are not secret. They are in the block so that the w
 
 - **Store each block as it arrives.** The two halves need not come on the same day. With one half stored, PullCue stays in setup mode, and the setup page shows that half as working.
 - **Restart PullCue after storing a block.** It reads its configuration only when it starts. Each store's page gives the command.
-- **PullCue tests what it loaded.** After the restart, the setup page marks each half as working, as missing, or as wrong with the reason. A value damaged on the way shows up here.
+- **PullCue tests what it loaded.** After the restart, the setup page marks each half as working, as not set up, or as wrong with the reason. A value damaged on the way shows up here.
 - **With both halves stored, PullCue leaves setup mode** and starts work. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md).
 - **Delete the block files** once they are stored, and ask the people who created the apps to delete their copies.
 

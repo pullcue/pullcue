@@ -21,7 +21,7 @@ Keep the output for steps 2 and 5.
 
 ## 2. Open the registration form
 
-On PullCue's setup page, choose **Register by hand**. PullCue builds a link to GitHub's registration form with every field filled in except the webhook secret. For an enterprise-owned app, enter the enterprise's name first.
+On PullCue's setup page, choose **Register by hand**. PullCue builds a link to GitHub's registration form with every field filled in except the webhook secret. For an enterprise-owned app, choose **Enterprise** and enter the enterprise's name first.
 
 Open the link, paste the webhook secret from step 1 into the form, check the values against the table below, and create the app.
 
