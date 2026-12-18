@@ -1,10 +1,12 @@
-<p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
-
 # PullCue
 
-PullCue watches pull requests on GitHub and tells people in Slack when something needs their attention.
+Notifications for you and your team in Slack when a GitHub pull request needs attention.
 
-> **Status:** early development. Account linking, personal notifications, channel rules, catching up after a stop, setup mode with its setup page, the status page and the packaging are built, with the embedded store and the Cloud Firestore store. No release has been made yet. Each document in [docs/](docs/) says at the top what of it is built.
+<p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
+
+PullCue tells people in Slack when a pull request on GitHub needs them. Authors get a direct message when their pull request has every approval it needs, when its checks fail, or when a workflow fails after it merges. Teams get their review requests posted in their own channel, once per pull request, with a follow-up when it is approved, merged or closed. Each change sends one message, however many times GitHub reports it.
+
+> **Status:** Early development. It functions as the website says, but it is still being polished and fixed. Refer to the [website](https://pullcue.dev/) for polished documentation. For more details, each document in [docs/](docs/) says at the top what of it is built.
 
 ## What it does
 
@@ -35,9 +37,12 @@ PullCue is self-hosted. There is no hosted version: each deployment registers it
 
 ## Licence
 
-Copyright © 2026 Nick Clifford, and PullCue contributors.
+Copyright © 2026 Nick Clifford, trading as PullCue
+Copyright © their respective authors for accepted third-party contributions.
 
-PullCue is licensed under the GNU Affero General Public License,
+The PullCue software is licensed under the GNU Affero General Public License,
 version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+
+PullCue’s logos and other artwork are [licensed separately](TRADEMARKS.md) for use and redistribution without modification.
 
 Commercial licensing is also available from Nick Clifford.
