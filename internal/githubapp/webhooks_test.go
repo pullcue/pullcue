@@ -274,8 +274,6 @@ func TestWebhookClientDisconnect(t *testing.T) {
 	}
 }
 
-// The log line names the event and its typed fields, and never holds the
-// body.
 // A webhook the handler ignores is answered 200, so that it is not asked for
 // again, and its log line says so.
 func TestWebhookIgnored(t *testing.T) {
@@ -294,6 +292,8 @@ func TestWebhookIgnored(t *testing.T) {
 	}
 }
 
+// The log line names the event and its typed fields, and never holds the
+// body.
 func TestWebhookLogLine(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))

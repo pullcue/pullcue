@@ -65,21 +65,34 @@ func (c AppCheck) NoSuchApp() bool { return IsNotFound(c.Err) }
 // a handful of requests at once.
 const countsAtOnce = 8
 
-// Check reads the app's registration, compares it with spec, lists the
+// Check reads the app's registration and compares it with spec. Then it
+// finds out whether the app is public and, at the same time, lists the
 // installations and counts the repositories of each one PullCue serves,
-// several at a time. It
-// stops after the registration if GitHub does not accept the app's
-// credentials. A failure to list or count is kept in the value, and the
-// rest is still checked.
+// several at a time. It stops after the registration if GitHub does not
+// accept the app's credentials. Any other failure is kept in the value, and
+// the rest is still checked.
 func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
-	c := a.CheckRegistration(ctx, spec)
+	c := a.compareRegistration(ctx, spec)
 	if c.Err != nil {
 		return c
 	}
+	var wg sync.WaitGroup
+	var public bool
+	var publicErr error
+	wg.Go(func() { public, publicErr = a.public(ctx, c.Registration) })
+	a.checkInstallations(ctx, &c)
+	wg.Wait()
+	c.Public, c.PublicErr = public, publicErr
+	return c
+}
+
+// checkInstallations is the part of Check about the installations. It sets
+// nothing else of c.
+func (a *App) checkInstallations(ctx context.Context, c *AppCheck) {
 	all, err := a.Installations(ctx)
 	if err != nil {
 		c.InstallationsErr = err
-		return c
+		return
 	}
 	var insts []Installation
 	for _, inst := range all {
@@ -97,7 +110,6 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 		ic := &c.Installations[n]
 		ic.Repositories, ic.RepositoriesErr = a.Client(inst.ID).RepositoryCount(ctx)
 	})
-	return c
 }
 
 // eachActive calls do with each installation that is not suspended, and its
@@ -157,6 +169,16 @@ func (a *App) InstalledRepositories(ctx context.Context) ([]InstallationReposito
 // registration, compares it with spec, and finds out whether the app is
 // public, with two calls. It leaves the installations out.
 func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
+	c := a.compareRegistration(ctx, spec)
+	if c.Err == nil {
+		c.Public, c.PublicErr = a.public(ctx, c.Registration)
+	}
+	return c
+}
+
+// compareRegistration reads the app's registration and compares it with
+// spec.
+func (a *App) compareRegistration(ctx context.Context, spec Spec) AppCheck {
 	var c AppCheck
 	c.Registration, c.Err = a.Registration(ctx)
 	if c.Err != nil {
@@ -164,7 +186,6 @@ func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
 		return c
 	}
 	c.Differences = spec.Diff(c.Registration)
-	c.Public, c.PublicErr = a.public(ctx, c.Registration)
 	return c
 }
 

@@ -77,6 +77,7 @@ func TestServedOnly(t *testing.T) {
 		{"the owner's installation removed", orgOwner, removed, true},
 		{"another organization's", otherOwner, org, false},
 		{"another organization's installation removed", otherOwner, removed, false},
+		{"the owner's, for a personal app", personalOwner, githubapp.Delivery{From: githubapp.UserRef{ID: 98}, Event: githubapp.PullRequestEvent{}}, true},
 		{"an organization's, for a personal app", personalOwner, org, false},
 		{"an enterprise's organization's", enterpriseOwner, org, true},
 		{"no account", orgOwner, nobody, false},
@@ -221,14 +222,75 @@ func TestReportPublic(t *testing.T) {
 	}
 }
 
-// The warning reaches the status page.
-func TestGitHubFactsPublic(t *testing.T) {
-	c := githubapp.AppCheck{Registration: githubapp.Registration{Slug: "pullcue", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}}
-	if app, _ := githubFacts(c, "https://github.com"); app.Danger != nil {
-		t.Errorf("a private app: %q", app.Danger)
+// publicApp returns a client for an organization's app that anyone can
+// install, or, with a failing check, one GitHub will not say that of.
+func publicApp(t *testing.T, checkFails bool) *githubapp.App {
+	t.Helper()
+	return ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/apps/pullcue" && checkFails:
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Path == "/app", r.URL.Path == "/apps/pullcue":
+			_, _ = io.WriteString(w, strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1))
+		case r.URL.Path == "/app/hook/deliveries", r.URL.Path == "/app/installations":
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			t.Errorf("GitHub: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+// PullCue warns about a public app when it starts, in either mode.
+func TestStartPublicApp(t *testing.T) {
+	_, slack, key := standIns(t, http.StatusOK)
+	normal := fullConfig(t)
+	normal.GitHub.PrivateKey = config.NewSecret(key)
+	inSetup := normal
+	inSetup.SetupToken = config.NewSecret(testSetupToken)
+	inSetup.Slack = config.Slack{}
+	for _, tt := range []struct {
+		name string
+		cfg  config.Config
+		mode string
+	}{
+		{"normal mode", normal, "GitHub App registration checked"},
+		{"setup mode", inSetup, "in setup mode"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+				return start(ctx, log, "dev", tt.cfg, publicApp(t, false), slack)
+			})
+			if !strings.Contains(log, tt.mode) || strings.Count(log, "DANGER") != 1 {
+				t.Errorf("log:\n%s", log)
+			}
+		})
 	}
-	c.Public = true
-	if app, _ := githubFacts(c, "https://github.com"); len(app.Danger) == 0 || !strings.Contains(app.Danger[0], "DANGER") {
-		t.Errorf("a public app: %q", app.Danger)
+}
+
+// The status page warns about a public app, with the address of its
+// settings, and says when it could not find out.
+func TestStatusPagePublicApp(t *testing.T) {
+	_, slack, _ := standIns(t, http.StatusOK)
+	cfg := config.Config{StoreURL: "mem:"}
+	cfg.GitHub.WebURL = "https://github.com"
+	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
+	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
+	for _, tt := range []struct {
+		checkFails bool
+		want       string
+	}{
+		{false, "https://github.com/organizations/pullcue/settings/apps/pullcue, choose Advanced"},
+		{true, "could not be checked: "},
+	} {
+		a, err := build(t.Context(), cfg, quietLog(), "dev", publicApp(t, tt.checkFails), slack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		body := getStatus(t, a)
+		if !strings.Contains(body, tt.want) || strings.Contains(body, "DANGER") == tt.checkFails {
+			t.Errorf("with a failing check %v:\n%s", tt.checkFails, body)
+		}
 	}
 }

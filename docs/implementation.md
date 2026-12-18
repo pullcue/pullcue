@@ -65,7 +65,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
 - The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
 - PullCue serves an installation only if its account is the app's owner, compared by ID. A private app can be installed nowhere else, but a public one can be installed by anyone. An enterprise-owned app, which GitHub allows only on the enterprise's organizations, has all its installations served. Its owner in `GET /app` has no `type`, which is how PullCue tells.
-  - **Webhooks** from any other account are answered 200 and logged as `webhook ignored`, with the account. Nothing is read or stored for them, and catch-up does not ask for them again. The account is the installation's in the `installation` events, and otherwise the repository's owner or, in an `organization` event, the organization. A webhook that names no account is ignored too, except a ping.
+  - **Webhooks** from any other account are answered 200 and logged as `webhook ignored`, with the account. Nothing is read or stored for them. One that PullCue missed is still asked for again by catch-up, since the delivery log names only the installation's ID, and ignored when it arrives. The account is the installation's in the `installation` events, and otherwise the repository's owner or, in an `organization` event, the organization. A webhook that names no account is ignored too, except a ping.
   - **Features** do not see any other installation. It is not in the rule form's organizations, its repositories count as not covered, and belonging to its account keeps no link.
   - **The owner** comes from the registration read at startup, kept in memory and replaced whenever it is read again. If it could not be read at startup, it is read when it is first needed. Until that succeeds, webhooks are answered 500, so that catch-up asks for them again. After the app is transferred to another owner, PullCue is restarted.
 - For an enterprise-owned app, an optional setting restricts PullCue to named organizations. Webhooks from an installation on any other organization are ignored.
@@ -100,7 +100,7 @@ PullCue calls the GitHub API in response to an event or a user's action. The one
 | Call | When | Permission |
 |---|---|---|
 | The app's own registration | At startup, for validation, and for the status page. Also when the owner is first needed, if it could not be read at startup | None beyond being the app |
-| The app as anyone sees it, `GET /apps/{slug}` without authentication | With the registration at startup and for the status page, to find out whether the app is public. Not for an enterprise-owned app. See [Startup validation](#startup-validation) | None |
+| The app as anyone sees it, `GET /apps/{slug}` without authentication | Whenever the app is checked: at startup, for the status page and for the setup page, to find out whether the app is public. Not for an enterprise-owned app. See [Startup validation](#startup-validation) | None |
 | The app's installations | At startup while the setup token is set, for the setup page, for the membership checks and for the status page | None beyond being the app |
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
@@ -390,7 +390,7 @@ link
 |---|---|
 | `/pullcue disconnect`, or Disconnect on the App Home tab | The slash command, or the button's `block_actions` event |
 | The Slack user is deactivated | The `user_change` event. On Grid this means deactivated in the organization. Removal from one workspace does not count |
-| The GitHub user leaves every organization with an installation | The `organization` event, followed by a membership check against every installation's organization. If the app is installed on any personal account, the link is kept, because membership cannot be checked there |
+| The GitHub user leaves every organization with an installation | The `organization` event, followed by a membership check against every installation's organization. If PullCue serves an installation on a personal account, the link is kept, because membership cannot be checked there |
 
 ### Supplied links
 
@@ -839,7 +839,7 @@ What is held, and for how long:
 
 - **It is drawn from live reads each time,** with no cache. The facts are read at the same time, each with its own limit of 5 seconds, and a fact that could not be read is shown as such, with the reason, without hiding the others.
 - **The GitHub App:** the registration's name and owner, and its differences from what this release needs, from the same check as at startup. If the app is public, the warning stands above everything else on the page. If that could not be checked, a line says so.
-- **Webhooks:** a summary of the first page of GitHub's delivery log, its 100 most recent attempts. Each webhook is counted once, by its GUID, and counts as accepted if any of its attempts was, the rule catch-up uses. The newest attempt is shown with its event and action, as a problem if it was not accepted. With none accepted, the page says no webhook has arrived. The ping is not singled out.
+- **Webhooks:** a summary of the first page of GitHub's delivery log, its 100 most recent attempts. Each webhook is counted once, by its GUID, and counts as accepted if any of its attempts was, the rule catch-up uses. Webhooks from installations PullCue ignores are in the log too, and count. The newest attempt is shown with its event and action, as a problem if it was not accepted. With none accepted, the page says no webhook has arrived. The ping is not singled out.
 - **Installations,** each with its repository count, or a problem if it is suspended or has none. None at all is a problem. So are those PullCue ignores because they are not on the owner's account: the first 10 accounts are named, with how many more there are, and their repositories are not counted.
 - **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
 - **Catch-up:** when the last pass finished, from the catch-up record.

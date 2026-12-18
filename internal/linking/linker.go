@@ -30,7 +30,7 @@ type OAuth interface {
 // GitHub is what the linker asks GitHub as the app's installations, for the
 // wrong-account warning and when a member leaves an organization.
 type GitHub interface {
-	// Installations lists every installation of the app.
+	// Installations lists the installations of the app that PullCue serves.
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 	// IsMember reports whether login is a member of org, asking as
 	// installation.
@@ -151,8 +151,8 @@ func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 
 // MemberRemoved is called when a GitHub user leaves an organization. Their
 // link is removed if they are now a member of no organization the app is
-// installed on. If the app is installed on any personal account, the link is
-// kept, because membership cannot be checked there.
+// installed on. If one of the installations is on a personal account, the
+// link is kept, because membership cannot be checked there.
 func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
 	link, found, err := l.db.Link(ctx, id)
 	if err != nil || !found {

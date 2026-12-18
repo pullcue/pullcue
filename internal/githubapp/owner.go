@@ -72,8 +72,13 @@ func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 // PublicWarning is what to tell whoever runs PullCue when the app is public,
 // as sentences for the log and the pages. web is GitHub's web address.
 func (r Registration) PublicWarning(web string) []string {
+	// On GitHub Enterprise Server, a public app is open to that server.
+	place := "GitHub"
+	if u, err := url.Parse(web); err == nil && u.Host != "" && u.Host != "github.com" {
+		place = u.Host
+	}
 	return []string{
-		"DANGER: this GitHub App is public, so anyone on GitHub can install it. This is a very bad idea. Make it private now.",
+		"DANGER: this GitHub App is public, so anyone on " + place + " can install it. This is a very bad idea. Make it private now.",
 		"Everyone who installs it sends their webhooks to this PullCue, and the app's private key gives whoever holds it access to their " +
 			"pull requests, checks and members. PullCue ignores their installations, but it cannot stop them from installing the app.",
 		"To fix it, open the app's settings on GitHub, " + r.settingsURL(web) + ", choose Advanced, and under \"Danger zone\" click Make private. " +

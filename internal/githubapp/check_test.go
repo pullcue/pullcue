@@ -407,6 +407,7 @@ func TestCheckPublic(t *testing.T) {
 	}{
 		{"private", checkRegistration, 404, `{"message":"Not Found"}`, true, false, false},
 		{"public", checkRegistration, 200, `{"id":7,"slug":"pullcue-acme"}`, true, true, false},
+		{"public, a personal account's", strings.Replace(checkRegistration, `"Organization"`, `"User"`, 1), 200, `{"id":7}`, true, true, false},
 		{"another app of that name", checkRegistration, 200, `{"id":8,"slug":"pullcue-acme"}`, true, false, false},
 		{"rate limited", checkRegistration, 403, `{"message":"API rate limit exceeded"}`, true, false, true},
 		{"refused", checkRegistration, 401, `{}`, true, false, true},
@@ -424,7 +425,40 @@ func TestCheckPublic(t *testing.T) {
 			if !c.Accepted() || c.Refused() || asked != tt.asked || c.Public != tt.public || (c.PublicErr != nil) != tt.wantErr {
 				t.Errorf("asked %v, check %+v", asked, c)
 			}
+			if c := f.app().Check(context.Background(), CurrentSpec()); !c.Accepted() || c.InstallationsErr != nil ||
+				c.Public != tt.public || (c.PublicErr != nil) != tt.wantErr {
+				t.Errorf("the full check: %+v", c)
+			}
 		})
+	}
+}
+
+// The installations are read while GitHub is asked whether the app is
+// public, so that a slow answer there does not use up their time.
+func TestCheckPublicBesideInstallations(t *testing.T) {
+	f := checkFake(t, checkRegistration, `[]`, nil)
+	listed := make(chan struct{})
+	f.handle("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
+		close(listed)
+		_, _ = io.WriteString(w, `[]`)
+	})
+	f.handle("GET /apps/pullcue-acme", func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case <-listed:
+		case <-time.After(publicTimeout):
+		}
+		_, _ = io.WriteString(w, `{"id":7}`)
+	})
+	if c := f.app().Check(context.Background(), CurrentSpec()); !c.Public || c.InstallationsErr != nil {
+		t.Errorf("check %+v", c)
+	}
+}
+
+// On GitHub Enterprise Server, the warning names the server.
+func TestPublicWarningEnterpriseServer(t *testing.T) {
+	reg := Registration{Slug: "pullcue", Owner: Account{Login: "acme", Type: "Organization"}}
+	if got := reg.PublicWarning("https://github.example.com")[0]; !strings.Contains(got, "anyone on github.example.com can install it") {
+		t.Errorf("%s", got)
 	}
 }
 
