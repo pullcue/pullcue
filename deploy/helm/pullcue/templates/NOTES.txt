@@ -1,0 +1,3 @@
+Read the log:      kubectl -n {{ .Release.Namespace }} logs deployment/{{ include "pullcue.name" . }}
+The setup page:    {{ trimSuffix "/" .Values.baseURL }}/setup
+The setup token:   kubectl -n {{ .Release.Namespace }} get secret pullcue-setup -o jsonpath='{.data.PULLCUE_SETUP_TOKEN}' | base64 --decode; echo

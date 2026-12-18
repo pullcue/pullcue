@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, most of `deploy/` and the Firestore backend.
+Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package, the systemd unit and the packages in `deploy/`, and the Firestore backend.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -37,7 +37,7 @@ internal/
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
   setup/         the setup page
   status/        the status page and the health check
-deploy/          Dockerfile, Helm chart, systemd unit. Not Go code. The Dockerfile is built, the chart and the unit are not yet
+deploy/          Dockerfile, Helm chart (helm/pullcue, with its render checks in helm/test.sh), systemd unit. Not Go code. The Dockerfile and the chart are built, the unit is not yet
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
 ```

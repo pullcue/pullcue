@@ -1,6 +1,7 @@
 # Runs the checks every commit must pass: the Go checks, then GoReleaser's
 # check of its configuration and a snapshot build, which builds the binaries
-# and the image for both platforms and publishes nothing.
+# and the image for both platforms and publishes nothing, then the Helm
+# chart's lint and the checks of what it renders.
 # Each step runs the same command as a developer runs before committing.
 # The tool versions are the dev container's.
 name: CI
@@ -53,5 +54,10 @@ jobs:
         run: goreleaser check
       - name: Snapshot build
         run: goreleaser release --snapshot --clean
-      # The Helm chart's checks go here once the chart exists:
-      # helm lint deploy/helm/pullcue, then deploy/helm/test.sh.
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+      - name: helm lint
+        run: helm lint deploy/helm/pullcue
+      - name: Chart tests
+        run: deploy/helm/test.sh

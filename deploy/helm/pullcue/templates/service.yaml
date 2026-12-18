@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pullcue.name" . }}
+  labels:
+    {{- include "pullcue.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "pullcue.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: {{ include "pullcue.portName" . }}
+      port: 8080
+      targetPort: {{ include "pullcue.portName" . }}

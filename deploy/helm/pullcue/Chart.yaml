@@ -1,0 +1,9 @@
+apiVersion: v2
+name: pullcue
+description: PullCue watches pull requests on GitHub and tells people in Slack when something needs their attention.
+type: application
+home: https://github.com/pullcue/pullcue
+# A release packages the chart with its own version as both numbers, and
+# the image's tag defaults to appVersion.
+version: 0.0.0
+appVersion: "0.0.0"

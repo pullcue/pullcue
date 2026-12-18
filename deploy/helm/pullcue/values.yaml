@@ -1,0 +1,73 @@
+# Every value is described in docs/installation/configuration.md, under
+# "Helm values". This file has exactly the values of that table, in its order.
+
+# The address PullCue is served at, such as https://pullcue.example.com.
+# Required. Sets PULLCUE_BASE_URL. The Ingress's host comes from it.
+baseURL: ""
+
+github:
+  # Sets PULLCUE_GITHUB_OWNER: the organization or personal account that will
+  # own the GitHub App. Used only by the setup page.
+  owner: ""
+  # Sets PULLCUE_GITHUB_HOST, for GitHub Enterprise Server.
+  host: ""
+
+# Secrets whose keys become environment variables, in this order. A Secret
+# that does not exist is skipped.
+secretNames:
+  - pullcue-setup
+  - pullcue-github
+  - pullcue-slack
+
+# Any other variable from configuration.md, as NAME: value.
+settings: {}
+
+image:
+  repository: ghcr.io/pullcue/pullcue
+  # Defaults to the chart's version.
+  tag: ""
+
+# Copies of PullCue. More than one needs a store that allows it, and
+# persistence.enabled set to false.
+replicaCount: 1
+
+persistence:
+  # A volume for the built-in data file, pullcue.db, mounted at /data.
+  enabled: true
+  size: 1Gi
+  # Empty for the cluster's default storage class.
+  storageClass: ""
+
+ingress:
+  # An Ingress routing /github/ and /setup on baseURL's host.
+  enabled: false
+  className: ""
+  annotations: {}
+  tls:
+    # The TLS Secret the ingress serves.
+    secretName: ""
+
+tls:
+  # A TLS Secret, holding tls.crt and tls.key, for PullCue to serve HTTPS
+  # itself inside the cluster.
+  secretName: ""
+
+deploymentAnnotations: {}
+
+podAnnotations: {}
+
+serviceAccount:
+  # Annotations for the service account, such as a cloud identity for
+  # Firestore.
+  annotations: {}
+
+# The container's resources: small requests, no limits.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+
+# Extra volumes for the pod and their mounts in the container, for secrets
+# mounted as files.
+extraVolumes: []
+extraVolumeMounts: []

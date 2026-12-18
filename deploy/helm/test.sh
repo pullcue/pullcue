@@ -1,0 +1,345 @@
+#!/bin/sh
+# Checks what the Helm chart renders. It runs helm template with a handful of
+# values, some of them taken from the install pages themselves, and checks
+# the output with grep. It needs helm and a POSIX shell, and no cluster.
+#
+# Run it from anywhere: deploy/helm/test.sh
+# It stops at the first check that fails and says which one. It writes only
+# to a directory of its own under $TMPDIR, which it removes.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+chart=$here/pullcue
+pages=$here/../../docs/installation
+
+work=${TMPDIR:-/tmp}/pullcue-helm-test.$$
+rm -rf "$work"
+mkdir "$work"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 2' HUP INT TERM
+
+case_name=
+fail() {
+	printf 'deploy/helm/test.sh: %s: %s\n' "$case_name" "$*" >&2
+	exit 1
+}
+
+app_version=$(grep '^appVersion: ' "$chart/Chart.yaml") || {
+	case_name=Chart.yaml
+	fail "no appVersion"
+}
+app_version=${app_version#appVersion: }
+app_version=${app_version#\"}
+app_version=${app_version%\"}
+
+# yaml_block PAGE TEXT prints the first yaml block that follows the first
+# line of docs/installation/PAGE containing TEXT.
+yaml_block() {
+	state=find
+	while IFS= read -r line; do
+		case $state in
+		find) case $line in *"$2"*) state=open ;; esac ;;
+		open) if [ "$line" = '```yaml' ]; then state=in; fi ;;
+		in)
+			if [ "$line" = '```' ]; then
+				state=done
+				break
+			fi
+			printf '%s\n' "$line"
+			;;
+		esac
+	done <"$pages/$1"
+	[ "$state" = done ] || fail "no yaml block after \"$2\" in docs/installation/$1"
+}
+
+# render NAME ARG... renders the chart as the release pullcue in the
+# namespace pullcue, with helm template's ARGs, and splits the output by
+# template into $work/out/. NAME names the case in a failure.
+render() {
+	case_name=$1
+	shift
+	rm -rf "$work/out"
+	mkdir "$work/out"
+	if ! helm template pullcue "$chart" --namespace pullcue "$@" >"$work/all.yaml" 2>"$work/err"; then
+		fail "helm template failed: $(cat "$work/err")"
+	fi
+	file=/dev/null
+	while IFS= read -r line; do
+		case $line in
+		---) ;;
+		'# Source: pullcue/templates/'*) file=$work/out/${line#'# Source: pullcue/templates/'} ;;
+		*) printf '%s\n' "$line" >>"$file" ;;
+		esac
+	done <"$work/all.yaml"
+	if grep -Eq '^kind: (Secret|ConfigMap)$' "$work/all.yaml"; then
+		fail "a Secret or a ConfigMap is rendered"
+	fi
+	if grep '^  name: ' "$work/all.yaml" | grep -qvxF '  name: pullcue'; then
+		fail "an object is not named pullcue: $(grep '^  name: ' "$work/all.yaml" | grep -vxF '  name: pullcue')"
+	fi
+}
+
+# refuses NAME MESSAGE ARG... checks that helm template with ARGs fails and
+# says MESSAGE.
+refuses() {
+	case_name=$1
+	message=$2
+	shift 2
+	if helm template pullcue "$chart" --namespace pullcue "$@" >/dev/null 2>"$work/err"; then
+		fail "rendered, but should have failed with \"$message\""
+	fi
+	grep -qF -- "$message" "$work/err" || fail "failed without saying \"$message\": $(cat "$work/err")"
+}
+
+# kinds KIND... checks that the render made exactly these objects, in the
+# order Helm gives them.
+kinds() {
+	got=$(grep '^kind: ' "$work/all.yaml" | while read -r _ kind; do printf '%s ' "$kind"; done)
+	got=${got% }
+	[ "$got" = "$*" ] || fail "the objects are \"$got\", not \"$*\""
+}
+
+# has TEMPLATE LINE... checks that each LINE, indentation included, is a
+# whole line of what templates/TEMPLATE rendered.
+has() {
+	template=$1
+	shift
+	[ -f "$work/out/$template" ] || fail "templates/$template rendered nothing"
+	for line; do
+		grep -qxF -- "$line" "$work/out/$template" || fail "templates/$template has no line \"$line\""
+	done
+}
+
+# lacks TEMPLATE TEXT... checks that no line of templates/TEMPLATE contains
+# any TEXT. A template that rendered nothing lacks everything.
+lacks() {
+	template=$1
+	shift
+	[ -f "$work/out/$template" ] || return 0
+	for text; do
+		if grep -qF -- "$text" "$work/out/$template"; then
+			fail "templates/$template has \"$text\""
+		fi
+	done
+}
+
+# absent TEMPLATE checks that templates/TEMPLATE rendered nothing.
+absent() {
+	[ ! -f "$work/out/$1" ] || fail "templates/$1 rendered something"
+}
+
+# values TEMPLATE PREFIX [AFTER] prints, in order and separated by spaces,
+# the rest of every line of templates/TEMPLATE that starts with PREFIX once
+# its indentation is removed. With AFTER, only lines straight after a line
+# that is AFTER count.
+values() {
+	list=
+	prev=
+	while read -r line; do
+		case $line in
+		"$2"*)
+			if [ $# -lt 3 ] || [ "$prev" = "$3" ]; then
+				list="$list ${line#"$2"}"
+			fi
+			;;
+		esac
+		prev=$line
+	done <"$work/out/$1"
+	printf '%s\n' "${list# }"
+}
+
+# env_names prints the names of the container's env entries, in order.
+env_names() {
+	list=
+	prev=
+	while read -r line; do
+		case $line in
+		'value: '*)
+			case $prev in
+			'- name: '*) list="$list ${prev#'- name: '}" ;;
+			esac
+			;;
+		esac
+		prev=$line
+	done <"$work/out/deployment.yaml"
+	printf '%s\n' "${list# }"
+}
+
+# expect WHAT GOT WANT
+expect() {
+	[ "$2" = "$3" ] || fail "$1 are \"$2\", not \"$3\""
+}
+
+base=https://pullcue.example.com
+
+# The defaults, with the one required value.
+render "the defaults with only baseURL" --set baseURL=$base
+kinds ServiceAccount PersistentVolumeClaim Service Deployment
+absent ingress.yaml
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL"
+has deployment.yaml \
+	'              value: "https://pullcue.example.com"' \
+	'          image: "ghcr.io/pullcue/pullcue:'"$app_version"'"' \
+	'  replicas: 1' \
+	'    type: Recreate'
+expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "pullcue-setup pullcue-github pullcue-slack"
+expect "the Secrets' optional flags" "$(values deployment.yaml 'optional: ')" "true true true"
+expect "the probes' paths" "$(values deployment.yaml 'path: ')" "/healthz /healthz /healthz"
+expect "the probes' schemes" "$(values deployment.yaml 'scheme: ')" "HTTP HTTP HTTP"
+expect "the probes' ports" "$(values deployment.yaml 'port: ')" "http http http"
+has deployment.yaml \
+	'      serviceAccountName: pullcue' \
+	'      automountServiceAccountToken: false' \
+	'        runAsNonRoot: true' \
+	'        runAsUser: 65532' \
+	'        runAsGroup: 65532' \
+	'        fsGroup: 65532' \
+	'            allowPrivilegeEscalation: false' \
+	'            readOnlyRootFilesystem: true' \
+	'                - ALL' \
+	'              containerPort: 8080' \
+	'              mountPath: /data' \
+	'            claimName: pullcue' \
+	'              cpu: 10m' \
+	'              memory: 64Mi'
+lacks deployment.yaml annotations: limits: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_TLS /tls
+has persistentvolumeclaim.yaml '    - ReadWriteOnce' '      storage: 1Gi'
+lacks persistentvolumeclaim.yaml storageClassName
+has service.yaml '      port: 8080' '      targetPort: http'
+has serviceaccount.yaml 'automountServiceAccountToken: false'
+lacks serviceaccount.yaml annotations:
+
+refuses "no baseURL" "baseURL is required"
+refuses "persistence on with two replicas" "replicaCount is above 1 while persistence.enabled is true" \
+	--set baseURL=$base --set replicaCount=2
+refuses "an Ingress with a baseURL that is not an address" "baseURL must be a full address" \
+	--set baseURL=pullcue.example.com --set ingress.enabled=true
+
+# The values.yaml of kubernetes.md.
+case_name="kubernetes.md's values"
+yaml_block kubernetes.md 'Save this as `values.yaml`' >"$work/page.yaml"
+render "kubernetes.md's values" --values "$work/page.yaml"
+kinds ServiceAccount PersistentVolumeClaim Service Deployment Ingress
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER"
+has deployment.yaml '              value: "example-org"'
+has ingress.yaml \
+	'  ingressClassName: nginx' \
+	'    cert-manager.io/cluster-issuer: letsencrypt' \
+	'        - "pullcue.example.com"' \
+	'      secretName: pullcue-tls' \
+	'    - host: "pullcue.example.com"'
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
+expect "the Ingress's path types" "$(values ingress.yaml 'pathType: ')" "Prefix Prefix"
+expect "the Ingress's services" "$(values ingress.yaml 'name: ' 'service:')" "pullcue pullcue"
+expect "the Ingress's ports" "$(values ingress.yaml 'number: ')" "8080 8080"
+expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.example.com"'
+
+# secrets-doppler.md adds its values to kubernetes.md's.
+case_name="secrets-doppler.md's values"
+yaml_block secrets-doppler.md 'Add this to your `values.yaml`' >"$work/doppler.yaml"
+render "secrets-doppler.md's values" --values "$work/page.yaml" --values "$work/doppler.yaml"
+expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "pullcue-setup pullcue-doppler"
+expect "the Secrets' optional flags" "$(values deployment.yaml 'optional: ')" "true true"
+has deployment.yaml '    secrets.doppler.com/reload: "true"'
+expect "the reload annotations" "$(grep -c 'secrets.doppler.com/reload' "$work/out/deployment.yaml")" 1
+
+case_name="secrets-doppler.md without the setup token"
+yaml_block secrets-doppler.md 'take it out of the list' >"$work/doppler-done.yaml"
+render "secrets-doppler.md without the setup token" \
+	--values "$work/page.yaml" --values "$work/doppler.yaml" --values "$work/doppler-done.yaml"
+expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "pullcue-doppler"
+
+render "no secretNames" --set baseURL=$base --set-json 'secretNames=[]'
+lacks deployment.yaml envFrom secretRef
+
+# PullCue serving HTTPS itself.
+render "tls.secretName" --set baseURL=$base --set tls.secretName=pullcue-serving
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_TLS_CERT_FILE PULLCUE_TLS_KEY_FILE"
+has deployment.yaml \
+	'              value: /tls/tls.crt' \
+	'              value: /tls/tls.key' \
+	'            secretName: pullcue-serving' \
+	'              mountPath: /tls' \
+	'              readOnly: true' \
+	'            - name: https'
+expect "the probes' schemes" "$(values deployment.yaml 'scheme: ')" "HTTPS HTTPS HTTPS"
+expect "the probes' ports" "$(values deployment.yaml 'port: ')" "https https https"
+has service.yaml '    - name: https' '      targetPort: https'
+
+# configuration.md's values for more than one copy.
+case_name="configuration.md's values for more than one copy"
+yaml_block configuration.md 'To have no gap at all' >"$work/copies.yaml"
+render "configuration.md's values for more than one copy" --set baseURL=$base --values "$work/copies.yaml"
+kinds ServiceAccount Service Deployment
+has deployment.yaml '  replicas: 2' '    type: RollingUpdate' '              value: "firestore://my-project"'
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_STORE_URL"
+lacks deployment.yaml Recreate /data persistentVolumeClaim volumes: volumeMounts:
+
+# Every other value.
+cat >"$work/others.yaml" <<'EOF'
+baseURL: https://pullcue.example.com:8443/
+github:
+  owner: example-org
+  host: github.example.com
+secretNames:
+  - first
+  - second
+settings:
+  PULLCUE_REACTIONS_MERGED: rocket
+  # A number must reach env as a string.
+  PULLCUE_REACTIONS_CLOSED: 100
+image:
+  repository: registry.example.com/pullcue
+  tag: "1.2.3"
+persistence:
+  size: 5Gi
+  storageClass: fast
+ingress:
+  enabled: true
+deploymentAnnotations:
+  example.com/deployment: "yes"
+podAnnotations:
+  example.com/pod: "yes"
+serviceAccount:
+  annotations:
+    iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 50m
+  limits:
+    memory: 128Mi
+extraVolumes:
+  - name: extra
+    secret:
+      secretName: extra-files
+extraVolumeMounts:
+  - name: extra
+    mountPath: /extra
+    readOnly: true
+EOF
+render "every other value" --values "$work/others.yaml"
+kinds ServiceAccount PersistentVolumeClaim Service Deployment Ingress
+expect "the env entries" "$(env_names)" \
+	"PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_REACTIONS_CLOSED PULLCUE_REACTIONS_MERGED"
+has deployment.yaml \
+	'              value: "https://pullcue.example.com:8443/"' \
+	'              value: "github.example.com"' \
+	'              value: "100"' \
+	'              value: "rocket"' \
+	'          image: "registry.example.com/pullcue:1.2.3"' \
+	'    example.com/deployment: "yes"' \
+	'        example.com/pod: "yes"' \
+	'              cpu: 50m' \
+	'            limits:' \
+	'              memory: 128Mi' \
+	'        - name: extra' \
+	'            secretName: extra-files' \
+	'            - mountPath: /extra' \
+	'              mountPath: /data'
+expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "first second"
+has persistentvolumeclaim.yaml '      storage: 5Gi' '  storageClassName: "fast"'
+has serviceaccount.yaml '    iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com'
+expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.example.com"'
+lacks ingress.yaml ingressClassName tls: annotations:
+
+echo "deploy/helm/test.sh: all checks passed"
