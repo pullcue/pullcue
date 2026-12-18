@@ -45,7 +45,23 @@ Each document's status line says what of it is built. Treat what is not built ye
 - Development happens in the dev container defined in [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) (Go 1.27, GitHub CLI, Tailscale).
 - The container also has what the packaging needs: Docker, for building and running the image and for throwaway containers; Helm and kubectl; kind, for a local Kubernetes cluster; and GoReleaser. Delete any container or cluster you create when you are done with it.
 - **The Firestore emulator.** `dev/firestore/emulator.sh start` runs Google's Firestore emulator in a Docker container named `pullcue-firestore`, on `127.0.0.1:8089`, and `stop` removes it. It keeps everything in memory. Tests that need it skip unless `FIRESTORE_EMULATOR_HOST=127.0.0.1:8089` is set. `dev/firestore/test.sh` starts the emulator if needed, runs those tests, and fails if any of them skipped; CI runs it. Do not leave the emulator running when you finish.
-- **Read `local/AGENTS.md` too, if it exists.** It describes this machine: the tunnel address, ports, accounts and tools. It is not committed, and it takes precedence over this section where they differ.
+- **Read `local/AGENTS.md` too, if it exists.** It describes this machine: the tunnel address, ports, accounts and tools. It is not committed, and it takes precedence over this section where they differ. Its full path is `/workspaces/pullcue/local/AGENTS.md`, so it is found from any worktree.
+
+### Worktrees
+
+Several agents can work at once, so each works in its own git worktree on its own branch. The main checkout is `/workspaces/pullcue`, with `main` checked out. That is the developer's: an agent does not edit or commit there, and only fast-forwards `main` in it when landing.
+
+- **Shared files live only in the main checkout.** `local/`, `settings.env`, `secrets.env` and `pullcue.db` are not in git, so a new worktree does not have them. Before you run PullCue or use a `local/` path, link them into the worktree from its root, so that the paths in this file work there:
+
+  ```sh
+  for f in local settings.env secrets.env pullcue.db; do ln -s "/workspaces/pullcue/$f" .; done
+  ```
+
+  There is one copy of each, and a change made through a link is a change to it. `local/` keeps its own git repository and backup, as `local/AGENTS.md` describes.
+- **Land work on the local `main`.** When the work is done, rebase the branch onto `main` and fast-forward `main` to it: `git rebase main`, then `git -C /workspaces/pullcue merge --ff-only <branch>`. If the fast-forward is refused, because `main` moved or the main checkout has changes in the same files, rebase again or ask the developer. Do not merge `main` into the branch.
+- **Push only when the developer says.** Pushing `main` stays theirs unless they ask.
+- **Clean up after landing.** Remove the worktree and delete its branch, as the last step: `git -C /workspaces/pullcue worktree remove --force --force <path>`, then `git -C /workspaces/pullcue branch -d <branch>`. The worktree may be locked by the tool that made it, hence `--force` twice. Removing it deletes the links, not the files they point to.
+- **Say when you use something shared.** Worktrees share the machine: port 8080 and the tunnel, `pullcue.db`, the Firestore emulator on `127.0.0.1:8089`, the kind cluster, Docker containers and images, and the `pullcue/sandbox` repository and `#pullcue-dev` channel. Only one PullCue can run at a time. Before you start one of these, say so in your thread, and check that no other agent is using it, for example with `docker ps`, `kind get clusters` or `ss -ltnp`. Stop what you started when you finish.
 
 ### Configuration and secrets
 
@@ -72,7 +88,7 @@ Each document's status line says what of it is built. Treat what is not built ye
 ## Conventions
 
 - Standard Go tooling: `gofmt`, `go vet`, `go test ./...`. Lint with `golangci-lint`.
-- Work on `main` until further notice. Commit directly to it and do not create a branch for a change, even if your own defaults say to branch first. The developer will say when this changes.
+- Work in a worktree on its own branch, and land it on `main` as [Worktrees](#worktrees) says. Do not commit directly to `main`.
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - After adding, removing or updating a dependency, run `dev/licenses/generate.sh` and commit `THIRD_PARTY_LICENSES` with the change. CI fails if the file is out of date or a dependency's licence is not in the script's allowed list.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.
@@ -90,5 +106,5 @@ Each document's status line says what of it is built. Treat what is not built ye
 
 ## Do not commit
 
-- `/local/` and `.devcontainer/*.local.*`: these are personal, machine-specific files (already in `.gitignore`).
+- `local/`, the links to the main checkout's files, and `.devcontainer/*.local.*`: these are personal, machine-specific files (already in `.gitignore`).
 - Credentials, tokens, or `.env` files.

@@ -1,2 +1,2 @@
 @AGENTS.md
-@local/AGENTS.md
+@/workspaces/pullcue/local/AGENTS.md
