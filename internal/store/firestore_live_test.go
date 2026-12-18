@@ -34,6 +34,8 @@ func TestLiveFirestore(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	testStore(t, func(t *testing.T) Store { return newPrefixed(t, s) })
+	// The sweep asks the database for its expired records, as PullCue's
+	// sweep does, rather than listing.
 	t.Run("sweep", func(t *testing.T) { testSweep(t, newPrefixed(t, s)) })
 }
 
@@ -112,6 +114,26 @@ func (p *prefixed) List(ctx context.Context, prefix string) ([]Record, error) {
 		}
 	}
 	return recs, nil
+}
+
+// Expired implements Expirer, so that the sweep test runs Firestore's
+// expiry query. It keeps the keys under the prefix, without the prefix.
+func (p *prefixed) Expired(ctx context.Context, before time.Time) ([]string, error) {
+	e, ok := p.s.(Expirer)
+	if !ok {
+		return nil, errors.New("the underlying store is not an Expirer")
+	}
+	keys, err := e.Expired(ctx, before)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, k := range keys {
+		if k, ok := strings.CutPrefix(k, p.prefix); ok {
+			out = append(out, k)
+		}
+	}
+	return out, nil
 }
 
 // Close does nothing: the underlying store is closed once, by the test.
