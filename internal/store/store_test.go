@@ -176,8 +176,10 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 
 	t.Run("expiry", func(t *testing.T) {
 		s := newStore(t)
-		past := time.Date(2020, 1, 2, 3, 4, 5, 6, time.FixedZone("x", 3600))
-		v, err := s.Create(ctx, Record{Key: "a", Value: json.RawMessage(`1`), Expires: past})
+		// The expiry is kept to the microsecond: the 7 nanoseconds are dropped.
+		given := time.Date(2020, 1, 2, 3, 4, 5, 6007, time.FixedZone("x", 3600))
+		past := time.Date(2020, 1, 2, 3, 4, 5, 6000, time.FixedZone("x", 3600))
+		v, err := s.Create(ctx, Record{Key: "a", Value: json.RawMessage(`1`), Expires: given})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,6 +187,9 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 		r := mustGet(t, s, "a")
 		if !r.Expires.Equal(past) {
 			t.Fatalf("Get gave expiry %v, want %v", r.Expires, past)
+		}
+		if r.Expires.Location() != time.UTC {
+			t.Fatalf("Get gave expiry in %v, want UTC", r.Expires.Location())
 		}
 		// A Put keeps the expiry it is given.
 		r.Value = json.RawMessage(`2`)
@@ -202,7 +207,7 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 			t.Fatalf("Put with no expiry left %v", got.Expires)
 		}
 		// List returns the expiry too.
-		mustPut(t, s, Record{Key: "b", Value: json.RawMessage(`1`), Expires: past})
+		mustPut(t, s, Record{Key: "b", Value: json.RawMessage(`1`), Expires: given})
 		recs := mustList(t, s, "b")
 		if len(recs) != 1 || !recs[0].Expires.Equal(past) {
 			t.Fatalf("List gave %+v, want b with expiry %v", recs, past)
@@ -403,7 +408,7 @@ func TestOpen(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
-	s, err := Open("")
+	s, err := Open(context.Background(), "", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,13 +416,13 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("Open(\"\") gave %T, want *Bolt", s)
 	}
 	_ = s.Close()
-	s, err = Open("file:" + DefaultFile)
+	s, err = Open(context.Background(), "file:"+DefaultFile, Options{})
 	if err != nil {
 		t.Fatalf("Open of the default file by URL: %v", err)
 	}
 	_ = s.Close()
 
-	s, err = Open("file:sub.db")
+	s, err = Open(context.Background(), "file:sub.db", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,13 +430,13 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("Open(file:) gave %T, want *Bolt", s)
 	}
 	_ = s.Close()
-	s, err = Open("file:" + filepath.Join(dir, "sub.db"))
+	s, err = Open(context.Background(), "file:"+filepath.Join(dir, "sub.db"), Options{})
 	if err != nil {
 		t.Fatalf("Open of an absolute path: %v", err)
 	}
 	_ = s.Close()
 
-	s, err = Open("mem:")
+	s, err = Open(context.Background(), "mem:", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,20 +445,41 @@ func TestOpen(t *testing.T) {
 	}
 
 	for _, url := range []string{"firestore://project", "file:", "postgres://x", "mem:x"} {
-		if s, err := Open(url); err == nil {
+		if s, err := Open(context.Background(), url, Options{}); err == nil {
 			_ = s.Close()
 			t.Errorf("Open(%q) succeeded", url)
 		}
 	}
-	if _, err := Open("firestore://project"); err == nil || !strings.Contains(err.Error(), "not built yet") {
+	if _, err := Open(context.Background(), "firestore://project", Options{}); err == nil || !strings.Contains(err.Error(), "not built yet") {
 		t.Errorf("Open(firestore://) gave %v, want not built yet", err)
 	}
 }
 
+// TestSweep runs the sweep over the map, which is an Expirer, and over the
+// file, which is listed.
 func TestSweep(t *testing.T) {
+	stores := map[string]func(t *testing.T) Store{
+		"memory": func(*testing.T) Store { return NewMemory() },
+		"bolt": func(t *testing.T) Store {
+			b, err := openBolt(filepath.Join(t.TempDir(), "sweep.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = b.Close() })
+			return b
+		},
+	}
+	for name, newStore := range stores {
+		t.Run(name, func(t *testing.T) { testSweep(t, newStore(t)) })
+	}
+}
+
+// testSweep checks that Sweep deletes exactly the expired records under the
+// prefixes it is given.
+func testSweep(t *testing.T, s Store) {
+	t.Helper()
 	ctx := context.Background()
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	s := NewMemory()
 	for _, r := range []Record{
 		{Key: "prs/1", Expires: now.Add(-time.Hour)},
 		{Key: "prs/2", Expires: now.Add(time.Hour)},
@@ -476,23 +502,6 @@ func TestSweep(t *testing.T) {
 	want := []string{"links/1", "prs/2", "prs/3", "prs/4"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("after Sweep: %v, want %v", got, want)
-	}
-}
-
-// selfExpiring is a store whose backend deletes expired records itself.
-type selfExpiring struct{ *Memory }
-
-func (selfExpiring) ExpiresRecords() bool { return true }
-
-func TestSweepSkipsSelfExpiring(t *testing.T) {
-	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	s := selfExpiring{NewMemory()}
-	mustPut(t, s, Record{Key: "prs/1", Value: json.RawMessage(`{}`), Expires: now.Add(-time.Hour)})
-	if err := Sweep(context.Background(), s, now, []string{"prs/"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(mustList(t, s, "prs/")) != 1 {
-		t.Fatal("Sweep deleted a record from a backend that expires records itself")
 	}
 }
 

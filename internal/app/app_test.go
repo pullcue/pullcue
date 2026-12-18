@@ -55,7 +55,7 @@ func testApp(t *testing.T) *App {
 	cfg := config.Config{StoreURL: "mem:"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
-	a, err := Build(cfg, quietLog())
+	a, err := Build(t.Context(), cfg, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}

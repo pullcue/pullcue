@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Memory is a Store held in a map. It is for tests.
@@ -15,7 +16,10 @@ type Memory struct {
 	records map[string]Record
 }
 
-var _ Store = (*Memory)(nil)
+var (
+	_ Store   = (*Memory)(nil)
+	_ Expirer = (*Memory)(nil)
+)
 
 // NewMemory returns an empty in-memory store.
 func NewMemory() *Memory {
@@ -85,6 +89,20 @@ func (m *Memory) List(_ context.Context, prefix string) ([]Record, error) {
 		}
 	}
 	slices.SortFunc(out, func(a, b Record) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// Expired implements Expirer. The keys are in key order.
+func (m *Memory) Expired(_ context.Context, before time.Time) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for k, r := range m.records {
+		if !r.Expires.IsZero() && r.Expires.Before(before) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
 	return out, nil
 }
 

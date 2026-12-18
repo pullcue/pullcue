@@ -65,18 +65,18 @@ type App struct {
 
 // Build constructs every object from the configuration. Close releases what
 // it opened. Its status page names the version "dev".
-func Build(cfg config.Config, log *slog.Logger) (*App, error) {
-	return build(cfg, log, "dev", NewGitHubApp(cfg), NewSlackClient(cfg))
+func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
+	return build(ctx, cfg, log, "dev", NewGitHubApp(cfg), NewSlackClient(cfg))
 }
 
 // build constructs every object around the two clients, which Run has
 // already used for the startup checks. version is shown on the status page.
-func build(cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
+func build(ctx context.Context, cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
 	}
-	st, err := store.Open(cfg.StoreURL)
+	st, err := store.Open(ctx, cfg.StoreURL, store.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
@@ -490,7 +490,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		log.Info("setup is finished, so the setup token can be removed", "variable", config.VarSetupToken)
 	}
 
-	a, err := build(cfg, log, version, gh, slack)
+	a, err := build(ctx, cfg, log, version, gh, slack)
 	if err != nil {
 		return err
 	}

@@ -38,8 +38,9 @@ type Record struct {
 	// version the stored record must still have.
 	Version Version
 	// Expires is when the record may be removed. Zero means never. It is
-	// housekeeping only: an expired record is read like any other until the
-	// sweep deletes it.
+	// kept to the microsecond: anything finer is dropped. It is housekeeping
+	// only: an expired record is read like any other until the sweep deletes
+	// it.
 	Expires time.Time
 }
 
@@ -68,10 +69,11 @@ type Store interface {
 	Close() error
 }
 
-// SelfExpiring is implemented by a backend that deletes expired records
-// itself. Sweep leaves such a backend alone.
-type SelfExpiring interface {
-	ExpiresRecords() bool
+// Expirer is implemented by a backend that can find its expired records
+// without reading every record.
+type Expirer interface {
+	// Expired returns the keys of the records whose expiry is before the time.
+	Expired(ctx context.Context, before time.Time) ([]string, error)
 }
 
 // The prefixes of the URLs Open understands.
@@ -85,10 +87,18 @@ const (
 // directory.
 const DefaultFile = "pullcue.db"
 
+// Options are the settings Open passes to a backend. The file and the map
+// ignore them.
+type Options struct {
+	// GoogleCredentialsFile is the path of a Google credentials file, for
+	// the Firestore backend. Empty means Google's standard discovery.
+	GoogleCredentialsFile string
+}
+
 // Open opens the store a URL names. An empty URL means the bbolt file
 // DefaultFile. "file:<path>" is a bbolt file at the path, relative to the
 // working directory. "mem:" is an empty in-memory store, for tests.
-func Open(url string) (Store, error) {
+func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	switch {
 	case url == "":
 		return openBolt(DefaultFile)
@@ -107,11 +117,24 @@ func Open(url string) (Store, error) {
 	}
 }
 
-// Sweep deletes the records under each prefix whose expiry is before now. It
-// does nothing for a backend that expires records itself. It stops at the
-// first error, and the next sweep carries on.
+// Sweep deletes the records under each prefix whose expiry is before now.
+// A backend that is an Expirer is asked for its expired records, and only
+// those under the prefixes are deleted. Any other backend is listed prefix by
+// prefix. Sweep stops at the first error, and the next sweep carries on.
 func Sweep(ctx context.Context, s Store, now time.Time, prefixes []string) error {
-	if se, ok := s.(SelfExpiring); ok && se.ExpiresRecords() {
+	if e, ok := s.(Expirer); ok {
+		keys, err := e.Expired(ctx, now)
+		if err != nil {
+			return fmt.Errorf("finding expired records: %w", err)
+		}
+		for _, key := range keys {
+			if !hasAnyPrefix(key, prefixes) {
+				continue
+			}
+			if err := s.Delete(ctx, key); err != nil {
+				return fmt.Errorf("deleting %q: %w", key, err)
+			}
+		}
 		return nil
 	}
 	for _, prefix := range prefixes {
@@ -131,11 +154,21 @@ func Sweep(ctx context.Context, s Store, now time.Time, prefixes []string) error
 	return nil
 }
 
+// hasAnyPrefix reports whether key starts with one of prefixes.
+func hasAnyPrefix(key string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(key, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // normalExpiry gives an expiry in the form every backend returns it: UTC,
-// with no monotonic clock reading.
+// truncated to the microsecond, with no monotonic clock reading.
 func normalExpiry(t time.Time) time.Time {
 	if t.IsZero() {
 		return time.Time{}
 	}
-	return t.Round(0).UTC()
+	return t.Round(0).UTC().Truncate(time.Microsecond)
 }

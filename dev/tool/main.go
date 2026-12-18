@@ -167,7 +167,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if len(args) == 1 {
 			prefix = args[0]
 		}
-		st, err := openStore()
+		st, err := openStore(ctx)
 		if err != nil {
 			return err
 		}
@@ -176,27 +176,27 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if len(args) != 2 {
 			return errors.New(usage)
 		}
-		return withApp(func(a *app.App) error { return link(ctx, a, args[0], args[1], out) })
+		return withApp(ctx, func(a *app.App) error { return link(ctx, a, args[0], args[1], out) })
 	case "unlink":
 		if len(args) != 1 {
 			return errors.New(usage)
 		}
-		return withApp(func(a *app.App) error { return unlink(ctx, a, args[0], out) })
+		return withApp(ctx, func(a *app.App) error { return unlink(ctx, a, args[0], out) })
 	case "home":
 		if len(args) != 1 {
 			return errors.New(usage)
 		}
-		return withApp(func(a *app.App) error { return home(ctx, a, args[0], out) })
+		return withApp(ctx, func(a *app.App) error { return home(ctx, a, args[0], out) })
 	case "subs":
 		if len(args) < 1 {
 			return errors.New(usage)
 		}
-		return withApp(func(a *app.App) error { return subs(ctx, a, args[0], args[1:], out) })
+		return withApp(ctx, func(a *app.App) error { return subs(ctx, a, args[0], args[1:], out) })
 	case "rule":
 		if len(args) < 1 {
 			return errors.New(usage)
 		}
-		return withApp(func(a *app.App) error { return rule(ctx, a, args[0], args[1:], out) })
+		return withApp(ctx, func(a *app.App) error { return rule(ctx, a, args[0], args[1:], out) })
 	default:
 		return errors.New(usage)
 	}
@@ -204,12 +204,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // openStore loads the configuration from the working directory and opens the
 // store it names. It fails at once if PullCue has the file open.
-func openStore() (store.Store, error) {
+func openStore(ctx context.Context) (store.Store, error) {
 	cfg, _, err := config.Load(".", os.Environ())
 	if err != nil {
 		return nil, fmt.Errorf("loading the configuration: %w", err)
 	}
-	return store.Open(cfg.StoreURL)
+	return store.Open(ctx, cfg.StoreURL, store.Options{})
 }
 
 // dump prints one line per record under prefix, in key order: the key, the
@@ -239,7 +239,7 @@ func dump(ctx context.Context, st store.Store, prefix string, out io.Writer) err
 // withApp loads the configuration from the working directory, builds PullCue's
 // objects as the product does, and calls f with them. It fails at once
 // if PullCue has the store open.
-func withApp(f func(a *app.App) error) error {
+func withApp(ctx context.Context, f func(a *app.App) error) error {
 	cfg, _, err := config.Load(".", os.Environ())
 	if err != nil {
 		return fmt.Errorf("loading the configuration: %w", err)
@@ -247,7 +247,7 @@ func withApp(f func(a *app.App) error) error {
 	if missing := cfg.Missing(); len(missing) > 0 {
 		return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
 	}
-	a, err := app.Build(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	a, err := app.Build(ctx, cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		return err
 	}
