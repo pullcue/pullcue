@@ -1,6 +1,6 @@
 # PullCue code layout: packages and objects
 
-Status: built, 2026-12-17, apart from what is marked as not built yet: most of the `setup` package and the Firestore backend.
+Status: built, 2026-12-18, apart from what is marked as not built yet: the Firestore backend.
 
 This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
 
@@ -21,7 +21,7 @@ Package, type and method names here are not final.
 ```
 cmd/pullcue/     main: reads flags, prints the version or calls app.Run with it. A release build sets the version
 internal/
-  app/           wiring: building every object, HTTP server, event routing, timers
+  app/           wiring: choosing the mode, building every object, the route table and HTTP server, event routing, timers
   config/        loads the configuration into one structure
   store/         the key-value interface and its backends
   records/       typed records, ID types and every key
@@ -35,7 +35,7 @@ internal/
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
-  setup/         the setup page
+  setup/         setup mode's pages: signing in, the state of each half, creating the GitHub App from a manifest, the link for registering it by hand, and the Slack tokens' check
   status/        the status page and the health check
   installpages/  for tests only: finds the install pages in docs/installation and reads their tables and code blocks
 deploy/          Dockerfile, Helm chart (helm/pullcue, with its render checks in helm/test.sh), the systemd unit pullcue.service and the deb and rpm packages' scripts (scripts/). Not Go code. GoReleaser (.goreleaser.yaml) builds the tarballs, the packages and the image from them
@@ -74,7 +74,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 - **One package builds keys.** Only `records` knows a key's layout, the order in which a record and its pointer are written, and how a claim is made.
 - **Decisions are pure.** Working out what changed on a PR, whether a rule matches and what a message says are functions from values to values. They are tested without GitHub, Slack or a store.
 - **Operations are services, surfaces are thin.** `slackui` turns a command, a button or a submitted form into a call to `rules`, `subscriptions` or `linking`. Anything else that edits rules or subscriptions later, such as a chatbot or another platform's screens, calls the same methods.
-- **Each app's needs are declared once.** The permissions, events and scopes are one value per app. The manifest, the enterprise registration link and startup validation all read it.
+- **Each app's needs are declared once.** The permissions, events and scopes are one value per app. The manifests, the link for registering the GitHub App by hand, and the checks at startup, on the setup page and on the status page all read it.
 - **Objects hold configuration and dependencies, not shared state.** Anything two replicas must agree on is in the store. See [implementation.md](implementation.md#running-more-than-one-copy).
 - **A package receives only what it needs.** `app` hands each object its own values from the configuration. Nothing but `app` and `config` sees the whole structure.
 
@@ -84,7 +84,7 @@ Feature packages do not use `slackapp` or `slackui` at all. They are handed the 
 
 | Object | Carries | Does |
 |---|---|---|
-| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `Missing` names the base URL and the credentials that are not set, and PullCue will not start while any is. `HasCredentials` is one part of choosing setup mode. `WebhookURL` and `CallbackURL` derive from the base URL |
+| `config.Config` | Every resolved setting: URLs, listen address, the parsed TLS pair, the store URL, the setup token, the GitHub values with the private key parsed, the Slack tokens, the reactions. Beside them, the credentials that are set but cannot be used, each with its reason | `Load` builds it from the two files, the environment and the `_FILE` variants, and returns warnings. `LoadWith` can keep a credential that cannot be used as a reason rather than failing, which `app` asks for. A setup token under 20 characters fails either way. `Missing` names the base URL and the credentials that are not set, and without the setup token PullCue will not start while any is. `HasCredentials` is one part of choosing setup mode. `WebhookURL` and `CallbackURL` derive from the base URL |
 | `store.Store` | Nothing. It is an interface | Get, Put, Create, Delete and List. A record comes back with its version, and Put can require one. Errors say not found, already exists or conflict |
 | Store backends | A bbolt file, or a map. Firestore is not built yet | Implement `Store`. `store.Open` picks one from the store URL, and refuses a Firestore URL. The map is for tests |
 | `store.Sweep` | Nothing. It is a function | Lists the kinds of record that can expire, by the prefixes `records` gives, and deletes those past their time. Skips a backend that says it expires records itself |
@@ -114,7 +114,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 - **How events arrive is the platform's own business.** Slack uses a websocket. A platform that sends commands by HTTP would get another path on the server that already receives GitHub's webhooks. `app` starts whichever it is.
 - **A platform that has to store something uses the same store.** `slackapp` keeps nothing. A platform that had to remember something, for example before it could send a user a DM, would be handed `records.DB` like any feature, and `records` would define its records and keys.
 - **Startup validation is outside it too.** The install model and the list of workspaces are Slack's. `app` asks `slackapp` for them directly, as the value its check returns, and logs the install model at startup. Each time the status page is drawn, `app` reads the install model again, and for an org-level install the list of workspaces, and hands them to `status` as plain values.
-- **A second platform would be two packages beside Slack's.** One is its client, with its own `Spec`. The other is its screens. It would also bring its own step in the wizard, and `app` would choose between the platforms from the configuration.
+- **A second platform would be two packages beside Slack's.** One is its client, with its own `Spec`. The other is its screens. It would also bring its own half on the setup page, and `app` would choose between the platforms from the configuration.
 
 ### GitHub and Slack
 
@@ -158,12 +158,11 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `slackui.UI` | `linking.Linker`, `rules.Service`, `subscriptions.Service`, `records.DB`, and `slackapp.Client` through a small interface for views | The handler for `slackapp.Socket`. Routes a command by its first word. Opens the rule list and the rule form, and handles their buttons and submissions by calling `rules.Service`. Draws the App Home tab and handles its buttons. Opens the subscription form and draws it again when its boxes change, and handles its submission, the tab's Edit and Unsubscribe and the offer's buttons by calling `subscriptions.Service`. Passes on a user's deactivation |
 | View builders | Nothing. They are functions | Turn a channel's rules into the list view, a rule into the form view, a user's links and subscriptions into the App Home tab, each repository in a layout block of its own, and a subscription into the subscription form |
 | `slackui.ReadForm`, `slackui.ReadSubscriptionForm` | Nothing. They are functions | Turn a submitted rule form's values into a `rules.Edit`, and a subscription form's into a `subscriptions.Edit`, a field the form does not hold keeping the value it is given |
-| `setup.Wizard` (signing in, the state of each half, the GitHub half's steps and the Slack check are built) | The base URL, the owner, the GitHub host, the setup token, both `Spec` values, what the configuration holds of each half and its startup check, and the credentials gathered so far, in memory | An HTTP handler for each step. Exchanges the manifest code for credentials. Renders the `settings.env` and `secrets.env` blocks. Optionally writes a Kubernetes Secret |
+| `setup.Wizard` | The base URL, the owner, GitHub's site and API addresses, the setup token, both `Spec` values, what the configuration holds of each half, its startup check and a way to check it again, and a function that makes a `githubapp.App` from a new app's ID and key. In memory: the latest check of each half, the manifest flow's states, the owner's account once GitHub has named it, and an app created from the page, for up to an hour | An HTTP handler for each path setup mode serves: the setup page, signing in, the return from GitHub, "I have saved it", the link for registering by hand, the Slack check, and the webhook, callback and `/github/installed` answers of setup mode. Exchanges the manifest code through `githubapp.Registrar` and checks Slack tokens through `slackapp`. Renders the GitHub and Slack blocks. Writes nothing anywhere. `setup.InstalledPage` is the `/github/installed` page of normal mode |
 | `status.Status` | A function that gathers the facts about the whole deployment, and what belongs to this copy: its version, its start time and its socket's state | Serves the status page. Calls the function each time the page is drawn, with nothing cached, and shows what it returns, a fact that could not be read with the reason, beside this copy's state. A setter takes the socket's state. `status.Healthz` serves the health check |
 | `app.Build` | Nothing. It is a function | Builds every object from the configuration and returns them together. The development tool calls it. `app.Run` builds the same objects around the two clients its startup checks used |
-| `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set. In setup mode serves the wizard and nothing else, from the same table of routes as normal mode. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal |
-
-The optional Kubernetes Secret write in `setup` is one HTTPS call to the cluster API with the pod's service account token. It does not need a Kubernetes client library.
+| `app.Run` | Nothing. It is a function | Loads the configuration. Runs the startup checks of each half whose variables are all set, and chooses the mode. In setup mode builds the `setup.Wizard` and serves the paths of setup mode, and opens no store. Otherwise logs what the checks found, builds every object as `Build` does, routes GitHub events to the objects, serves HTTP with or without TLS, and starts the socket, the catch-up loop and the sweep. Stops them on a signal. It is given the version, which it logs and hands to `status` |
+| The route table in `app` | Every path, its methods, who reaches it, and its handler in each mode | Both modes build their `http.ServeMux` from it, so a path with no handler in a mode is not served in it. The words for who reaches a path are those of the install pages, and a test compares the two |
 
 ## How a request moves through the packages
 
@@ -203,6 +202,8 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore will run it against Google's emulator.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.
+- **`setup` and `status`** are tested through `httptest`, against local stand-ins for GitHub and Slack: each page's status, headers and text, including what must be absent. For each flow that handles a secret, the log is searched for it. `app` starts PullCue against the same stand-ins to test the choice of mode and what each mode serves.
+- **The `deploy/` files** are tested by `deploy/helm/test.sh`, which renders the chart with several sets of values and checks the output, and by `helm lint`. The test workflow, `.github/workflows/ci.yml`, runs both and builds the image and the packages with `goreleaser release --snapshot --clean`, which publishes nothing.
 - **The install pages** repeat facts that live in the code, and tests beside that code compare the two, through `installpages`: the Slack manifest, its two links and the scope table with `slackapp.Spec`; the permission and event lists with `githubapp.Spec`; the variable tables and the `_FILE` list with the variables `config` reads; the path table with the route table in `app`; and the log lines of a healthy start with what a start against local stand-ins for GitHub and Slack logs. `deploy/helm/test.sh` compares the Helm values table with the chart's `values.yaml`. A failure names the page, the fact and what the code has.
 
 ## Open questions
