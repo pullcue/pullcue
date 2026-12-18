@@ -177,9 +177,14 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 		return err
 	}
 
-	saved, err := e.db.SavePR(ctx, next)
-	if err != nil {
-		return err
+	// A record that would not change is not written, so that repeats of a
+	// webhook, from GitHub or from catch-up and on any number of replicas,
+	// do not conflict with each other.
+	saved := old
+	if !found || !next.Same(old) {
+		if saved, err = e.db.SavePR(ctx, next); err != nil {
+			return err
+		}
 	}
 	if err := e.keepFor(ctx, saved); err != nil {
 		return err
