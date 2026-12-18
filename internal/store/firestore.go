@@ -674,11 +674,12 @@ func (f *Firestore) check(ctx context.Context) error {
 	return nil
 }
 
-// wrap names the operation that failed, and for PERMISSION_DENIED the role
-// the account needs.
+// wrap names the operation that failed. Google answers PERMISSION_DENIED
+// both for an account without the role and for a project that does not
+// exist, so that error names both causes.
 func (f *Firestore) wrap(op string, err error) error {
 	if firestoreKind(err) == fsPermissionDenied {
-		return fmt.Errorf("%s: %w (the account needs the role %s on the project)", op, err, firestoreRole)
+		return fmt.Errorf("%s: %w (check that the project ID in the store URL is right, and that the account has the role %s on that project)", op, err, firestoreRole)
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }

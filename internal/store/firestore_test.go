@@ -345,15 +345,18 @@ func TestFirestoreQueryPages(t *testing.T) {
 }
 
 func TestOpenFirestoreStartupCheck(t *testing.T) {
+	// The body Firestore sends for a project that does not exist. An
+	// account without the role gets the same status.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"error":{"code":403,"message":"Missing or insufficient permissions.","status":"PERMISSION_DENIED"}}`))
+		_, _ = w.Write([]byte(`{"error":{"code":403,"message":"Permission denied on resource project p.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"CONSUMER_INVALID","domain":"googleapis.com"}]}}`))
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(EmulatorVariable, strings.TrimPrefix(srv.URL, "http://"))
 	_, err := Open(context.Background(), "firestore://p", Options{})
-	if err == nil || !strings.Contains(err.Error(), firestoreRole) || !strings.Contains(err.Error(), "projects/p/databases/(default)") {
-		t.Fatalf("got %v, want the role and the database named", err)
+	if err == nil || !strings.Contains(err.Error(), firestoreRole) || !strings.Contains(err.Error(), "project ID") ||
+		!strings.Contains(err.Error(), "projects/p/databases/(default)") {
+		t.Fatalf("got %v, want the role, the project ID and the database named", err)
 	}
 }
 
