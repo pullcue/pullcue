@@ -128,7 +128,7 @@ Run one copy during setup.
 | `image.repository` | `ghcr.io/pullcue/pullcue` | The image |
 | `image.tag` | The chart's version | The image's tag |
 | `replicaCount` | `1` | Copies of PullCue. More than one needs a store that allows it |
-| `persistence.enabled` | `true` | A volume for the built-in data file |
+| `persistence.enabled` | `true` | A volume for the built-in data file. Without it the file cannot be written, so set `false` only with another store |
 | `persistence.size` | `1Gi` | The volume's size |
 | `persistence.storageClass` | The cluster's default | The volume's storage class |
 | `ingress.enabled` | `false` | Create an Ingress routing `/github/` and `/setup` |
