@@ -6,7 +6,7 @@ This step is optional, and you can take it at any time, before setup or long aft
 
 ## Before you start
 
-- A Google Cloud project, and its project ID, such as `my-project`.
+- A Google Cloud project, and its project ID, such as `my-project`. Use a project for PullCue alone if you can. The role in step 2 lets PullCue read and write every Firestore database in its project, so a project of its own keeps both PullCue's data and its access apart from everything else.
 - The `gcloud` CLI, signed in as someone who can create a database and a service account in that project, with the project set:
 
 ```sh
@@ -24,7 +24,7 @@ Pick the location nearest to where PullCue runs. It cannot be changed later.
 
 This creates the project's default database, in Native mode, which `gcloud` creates unless told otherwise. PullCue refuses a database in Datastore mode.
 
-To keep PullCue's data apart from other data in the project, give the database a name of its own with `--database=pullcue`, and add the name to the store's address in step 4.
+If PullCue has to share a project that already has a default database, give PullCue's database a name of its own with `--database=pullcue`, and add the name to the store's address in step 4. Google requires billing on the project to create a database with a name of its own. The service account can still reach the project's other databases.
 
 ## 2. Create a service account
 
