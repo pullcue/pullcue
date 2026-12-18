@@ -3,6 +3,7 @@ package slackapp
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +90,37 @@ func TestManifestsDifferByOneSetting(t *testing.T) {
 	}
 	if a, b := decode(false), decode(true); !reflect.DeepEqual(a, b) {
 		t.Errorf("the manifests differ in more than org_deploy_enabled:\n%v\n%v", a, b)
+	}
+}
+
+// TestRedirectManifest checks that the manifest for an install through
+// OAuth is the workspace manifest with one redirect address, and that the
+// other two manifests do not mention one.
+func TestRedirectManifest(t *testing.T) {
+	const redirect = "https://pullcue.example/setup/slack/installed"
+	var got, want map[string]any
+	if err := json.Unmarshal([]byte(CurrentSpec().redirectManifest(redirect)), &got); err != nil {
+		t.Fatal(err)
+	}
+	oauth := got["oauth_config"].(map[string]any)
+	if u := oauth["redirect_urls"]; !reflect.DeepEqual(u, []any{redirect}) {
+		t.Errorf("redirect addresses %v", u)
+	}
+	delete(oauth, "redirect_urls")
+	for _, orgLevel := range []bool{true, false} {
+		raw, err := CurrentSpec().Manifest(orgLevel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "redirect_urls") || strings.Contains(CurrentSpec().CreateURL(orgLevel), "redirect_urls") {
+			t.Errorf("a manifest with orgLevel %v names redirect addresses", orgLevel)
+		}
+		want = nil
+		if err := json.Unmarshal(raw, &want); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("but for the redirect address, the manifest is\n%v\nwant\n%v", got, want)
 	}
 }

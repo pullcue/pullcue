@@ -75,7 +75,8 @@ type manifest struct {
 		SlashCommands []manifestCommand `json:"slash_commands"`
 	} `json:"features"`
 	OAuthConfig struct {
-		Scopes struct {
+		RedirectURLs []string `json:"redirect_urls,omitempty"`
+		Scopes       struct {
 			Bot []string `json:"bot"`
 		} `json:"scopes"`
 	} `json:"oauth_config"`
@@ -113,6 +114,16 @@ func (s Spec) CreateURL(orgLevel bool) string {
 	// encode.
 	m, _ := json.Marshal(s.manifest(orgLevel))
 	return "https://api.slack.com/apps?new_app=1&manifest_json=" + strings.ReplaceAll(url.QueryEscape(string(m)), "+", "%20")
+}
+
+// redirectManifest is the workspace manifest with one redirect address, for
+// a Slack App that is installed through OAuth.
+func (s Spec) redirectManifest(redirect string) string {
+	m := s.manifest(false)
+	m.OAuthConfig.RedirectURLs = []string{redirect}
+	// It always encodes, as in CreateURL.
+	data, _ := json.Marshal(m)
+	return string(data)
 }
 
 func (s Spec) manifest(orgLevel bool) manifest {
