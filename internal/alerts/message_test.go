@@ -13,7 +13,7 @@ func TestAlertMessage(t *testing.T) {
 	a := records.Alert{
 		Level:  "Error",
 		Title:  "Webhooks are failing",
-		Lines:  []string{"One, with:", "`401 Two`."},
+		Lines:  []string{"One, with:", "`401 Two`.", "See https://example.com/a/."},
 		Footer: footer("1.0.0", "pullcue.example.com"),
 	}
 	for _, tc := range []struct {
@@ -31,15 +31,33 @@ func TestAlertMessage(t *testing.T) {
 		a.Level, a.Resolution = tc.level, tc.resolution
 		want := chat.NewMessage(
 			chat.Line{chat.Text(tc.icon), chat.Strong(tc.word), chat.Text(" Webhooks are failing")},
-			chat.Line{},
+			chat.Line{chat.Text("")},
 			chat.Line{chat.Text("One, with:")},
 			chat.Line{chat.Code("401 Two"), chat.Text(".")},
-			chat.Line{},
-			chat.Line{chat.Strong("Server:"), chat.Text(" PullCue 1.0.0 at pullcue.example.com")},
-			append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, tc.status...),
+			chat.Line{chat.Text("See "), chat.Link("https://example.com/a/", ""), chat.Text(".")},
 		)
+		want.SmallPrint = []chat.Line{
+			{chat.Strong("Priority:"), chat.Text(" " + tc.level)},
+			{chat.Strong("Server:"), chat.Text(" PullCue 1.0.0 at pullcue.example.com")},
+			append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, tc.status...),
+		}
 		if got := alertMessage(a); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s, %q: %+v\nwant %+v", tc.level, tc.resolution, got, want)
+		}
+	}
+}
+
+func TestSpans(t *testing.T) {
+	for s, want := range map[string]chat.Line{
+		"plain":         {chat.Text("plain")},
+		"`c`":           {chat.Code("c")},
+		"an odd ` one":  {chat.Text("an odd ` one")},
+		"`http://a/` b": {chat.Code("http://a/"), chat.Text(" b")},
+		"at https://a.example/b and https://c.example/, or so": {chat.Text("at "), chat.Link("https://a.example/b", ""),
+			chat.Text(" and "), chat.Link("https://c.example/", ""), chat.Text(", or so")},
+	} {
+		if got := spans(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("spans(%q) = %+v, want %+v", s, got, want)
 		}
 	}
 }

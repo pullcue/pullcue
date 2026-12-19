@@ -80,6 +80,18 @@ func TestPermanent(t *testing.T) {
 	}
 }
 
+// Small print is read last, after an empty line.
+func TestPlainTextOfSmallPrint(t *testing.T) {
+	m := Message{Lines: []Line{{Text("One")}}, SmallPrint: []Line{{Text("Two")}, {Text("Three")}}}
+	if got, want := m.PlainText(), "One\n\nTwo\nThree"; got != want {
+		t.Errorf("PlainText() = %q, want %q", got, want)
+	}
+	m.Lines = nil
+	if got, want := m.PlainText(), "Two\nThree"; got != want {
+		t.Errorf("small print alone: PlainText() = %q, want %q", got, want)
+	}
+}
+
 // A callout is read after the summary and before the card's subtitle.
 func TestPlainTextOfACallout(t *testing.T) {
 	m := Message{

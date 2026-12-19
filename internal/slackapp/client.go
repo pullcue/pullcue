@@ -321,7 +321,8 @@ func (c *Client) withDeepLinks(msg chat.Message) chat.Message {
 		card.Title, card.Subtitle, card.Body = resolve(card.Title), resolve(card.Subtitle), lines(card.Body)
 		msg.Card = &card
 	}
-	msg.Summary, msg.Callout, msg.Lines = resolve(msg.Summary), resolve(msg.Callout), lines(msg.Lines)
+	msg.Summary, msg.Callout = resolve(msg.Summary), resolve(msg.Callout)
+	msg.Lines, msg.SmallPrint = lines(msg.Lines), lines(msg.SmallPrint)
 	return msg
 }
 
@@ -395,21 +396,21 @@ func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message
 // maxEditText is how many characters of text Slack's chat.update takes.
 const maxEditText = 4000
 
-// Edit replaces a message's text, and its blocks: an edit with no card
-// removes any the message had. The text of a message with a card, which
-// stands in for its blocks, is cut to what an edit takes.
+// Edit replaces a message's text, and its blocks: an edit with none removes
+// any the message had. The text of a message with blocks, which stands in for
+// them, is cut to what an edit takes.
 func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message) error {
 	channel, ts, err := parseRef(ref)
 	if err != nil {
 		return err
 	}
 	msg = c.withDeepLinks(msg)
-	text := render(msg)
-	if msg.Card != nil && utf8.RuneCountInString(text) > maxEditText {
+	text, b := render(msg), blocks(msg)
+	if len(b) > 0 && utf8.RuneCountInString(text) > maxEditText {
 		text = fitLines(msg.AllLines(), maxEditText)
 	}
 	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts,
-		slack.MsgOptionText(text, false), slack.MsgOptionBlocks(blocks(msg)...))
+		slack.MsgOptionText(text, false), slack.MsgOptionBlocks(b...))
 	return wrap("chat.update", err)
 }
 

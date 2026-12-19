@@ -71,14 +71,16 @@ GitHub's last 3 webhooks were not accepted, the first at 2026-12-17 09:43:00 UTC
 GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.
 See https://pullcue.dev/docs/installation/troubleshooting/.
 
+Priority: Error
 Server: PullCue 1.0.0 at pullcue.example.com
 Status: Open
 ```
 
+- **The last three lines are in small print,** so that it is clear where one alert ends and the next begins.
 - **There are two levels.** An error, marked 🚨, stops PullCue working for everyone, or makes it unsafe. A warning, marked ⚠️, stops part of it, or soon will.
 - **Each problem makes one message.** PullCue does not repeat it while the problem lasts, however often it restarts and however many copies are running.
 - **Nobody is mentioned.** To be told of every alert, set your own Slack notifications for the channel to all new messages.
-- **When the problem is over, the same message is edited,** 10 to 15 minutes later. Its first line becomes "✅ Resolved: Webhooks are failing", and its status says when, and how long after the alert. There is no new message. "Webhooks are failing" is over only once PullCue has accepted a webhook, so after a fix it can stay open until something next happens on GitHub.
+- **When the problem is over, the same message is edited,** 10 to 15 minutes later. Its first line becomes "✅ Resolved: Webhooks are failing", and its status says when, and how long after the alert. The priority stays. There is no new message. "Webhooks are failing" is over only once PullCue has accepted a webhook, so after a fix it can stay open until something next happens on GitHub.
 
 PullCue looks for problems every five minutes. How soon it tells you depends on the problem:
 

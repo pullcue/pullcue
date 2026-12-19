@@ -63,7 +63,7 @@ type Alert struct {
 	Level Level
 	Title string
 	// Lines say what is wrong and what to do. Text between backticks is to
-	// be shown as code.
+	// be shown as code, and a web address as a link.
 	Lines []string
 	// Wait is how long the problem must last before it is worth telling.
 	// It is zero for one that is urgent, or that has been timed already,

@@ -204,7 +204,7 @@ func TestBlocksWithButtons(t *testing.T) {
 	// blocks take the place of the text.
 	m := chat.Message{Lines: testMessage.Lines, Buttons: buttons}
 	want := `[{"type":"section","text":{"type":"mrkdwn","text":"Your PR is fully approved\n` +
-		`\u003chttps://github.com/acme/api/pull/7|acme/api #7\u003e  Use \u0026lt;b\u0026gt; \u0026amp; co","verbatim":true}},` + actions + `]`
+		`\u003chttps://github.com/acme/api/pull/7|acme/api #7\u003e  Use \u0026lt;b\u0026gt; \u0026amp; co","verbatim":true},"expand":true},` + actions + `]`
 	if got := mustMarshal(t, blocks(m)); got != want {
 		t.Errorf("blocks\n%s\nwant\n%s", got, want)
 	}
@@ -232,6 +232,24 @@ func mustMarshal(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestBlocksOfSmallPrint(t *testing.T) {
+	m := chat.Message{
+		Lines:      []chat.Line{{chat.Strong("a")}, {chat.Text("")}, {chat.Text("b")}},
+		SmallPrint: []chat.Line{{chat.Strong("c:"), chat.Text(" d")}, {chat.Text("e")}},
+	}
+	context := `{"type":"context","elements":[{"type":"mrkdwn","text":"*c:* d\ne","verbatim":true}]}`
+	want := `[{"type":"section","text":{"type":"mrkdwn","text":"*a*\n\nb","verbatim":true},"expand":true},` + context + `]`
+	if b := mustMarshal(t, blocks(m)); b != want {
+		t.Errorf("blocks\n%s\nwant\n%s", b, want)
+	}
+	// It comes after a card, and before the buttons.
+	m.Card = &chat.Card{Title: chat.Line{chat.Text("t")}}
+	m.Buttons = []chat.Button{{ID: "x", Label: "X"}}
+	if b := mustMarshal(t, blocks(m)); !strings.Contains(b, `]},`+context+`,{"type":"actions"`) {
+		t.Errorf("with a card and a button: %s", b)
+	}
 }
 
 func TestFit(t *testing.T) {

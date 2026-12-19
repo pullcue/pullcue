@@ -67,7 +67,7 @@ type Problem struct {
 	Level string
 	Title string
 	// Lines say what is wrong and what to do. Text between backticks is
-	// shown as code.
+	// shown as code, and a web address as a link.
 	Lines []string
 	// Wait is how long the problem must last before it is told of. Zero
 	// tells of it at once.

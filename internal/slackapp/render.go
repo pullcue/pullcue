@@ -22,8 +22,8 @@ var codeEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`
 // asterisks, code in backticks, links as <url|text>, mentions as <@U…>,
 // <!subteam^S…> and <#C…>, one line per line, the summary, the callout and a
 // card's lines first. Images are left out. It is the whole of a message
-// without a card, and the text Slack shows in notifications for one with a
-// card.
+// without blocks, and the text Slack shows in notifications for one with
+// them.
 func render(m chat.Message) string {
 	lines := m.AllLines()
 	out := make([]string, len(lines))
@@ -111,11 +111,12 @@ var iconAlt = map[chat.Icon]string{
 // text block above it: Slack names a thread by the text of its first message
 // outside a container. The callout, if there is one, is a section between
 // them, not rich text: Slack refuses a message whose rich text mentions a user
-// group it does not know, and a section's text it takes as it is. Buttons are
-// an actions block after the rest. Blocks take the place of the text, so a
-// message with no card has its lines in a context block if it is small, and
-// otherwise in a section if it has buttons. Any other message has no blocks,
-// and is its text.
+// group it does not know, and a section's text it takes as it is. Small print
+// is a context block after those, and buttons are an actions block after the
+// rest. Blocks take the place of the text, so a message with no card has its
+// lines in a context block if it is small, and otherwise in a section if it
+// has small print or buttons. Any other message has no blocks, and is its
+// text.
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
@@ -129,11 +130,15 @@ func blocks(m chat.Message) []slack.Block {
 		out = append(out, cardBlock(m))
 	case m.Small:
 		out = append(out, slack.NewContextBlock("", contextItems(m.Lines)...))
-	case len(m.Buttons) > 0:
+	case len(m.SmallPrint) > 0 || len(m.Buttons) > 0:
 		if text := fitLines(m.Lines, maxCardBody); text != "" {
+			// Expanded, so that Slack does not fold the end of a long one.
 			out = append(out, slack.NewSectionBlock(
-				markup(text), nil, nil))
+				markup(text), nil, nil, slack.SectionBlockOptionExpand(true)))
 		}
+	}
+	if items := contextItems(m.SmallPrint); len(items) > 0 {
+		out = append(out, slack.NewContextBlock("", items...))
 	}
 	if len(m.Buttons) > 0 {
 		out = append(out, actionsBlock(m.Buttons))

@@ -86,6 +86,9 @@ type Message struct {
 	// Small marks a message with no card that a platform should show in small
 	// print, such as a note on an earlier message.
 	Small bool
+	// SmallPrint, if there is any, is shown after the card and the lines, set
+	// apart from them and smaller where the platform can.
+	SmallPrint []Line
 	// Buttons, if there are any, are shown after the rest. A message edited
 	// to one with no buttons loses those it had.
 	Buttons []Button
@@ -159,7 +162,8 @@ func (c *Card) lines() []Line {
 }
 
 // AllLines gives the message as lines alone: the summary, the callout, the
-// card's, then the rest. It is how a platform with no cards shows the message.
+// card's, the message's, then the small print after an empty line. It is how a
+// platform with no cards shows the message.
 func (m Message) AllLines() []Line {
 	var out []Line
 	card := m.Card
@@ -174,8 +178,11 @@ func (m Message) AllLines() []Line {
 	if len(m.Callout) > 0 {
 		out = append(out, m.Callout)
 	}
-	out = append(out, card.lines()...)
-	return append(out, m.Lines...)
+	out = append(append(out, card.lines()...), m.Lines...)
+	if len(m.SmallPrint) > 0 && len(out) > 0 {
+		out = append(out, Line{Text("")})
+	}
+	return append(out, m.SmallPrint...)
 }
 
 // Line is one line of a message.

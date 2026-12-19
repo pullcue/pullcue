@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,7 +23,8 @@ func helloMessage(version, host string) chat.Message {
 
 // alertMessage is the message of an alert, from what its record holds: that
 // of an open problem, or, once the record says how it ended, of one that is
-// over. Empty lines set its three parts apart. It mentions nobody.
+// over. An empty line sets what happened apart from what it is called. The
+// small print tells one alert from the next. It mentions nobody.
 func alertMessage(a records.Alert) chat.Message {
 	icon, word, state := "🚨", a.Level, "Open"
 	switch {
@@ -31,28 +33,41 @@ func alertMessage(a records.Alert) chat.Message {
 	case a.Level == "Warning":
 		icon = "⚠️"
 	}
-	lines := []chat.Line{{chat.Text(icon + " "), chat.Strong(word + ":"), chat.Text(" " + a.Title)}, {}}
+	lines := []chat.Line{{chat.Text(icon + " "), chat.Strong(word + ":"), chat.Text(" " + a.Title)}, {chat.Text("")}}
 	for _, l := range a.Lines {
-		lines = append(lines, withCode(l))
+		lines = append(lines, spans(l))
 	}
-	return chat.NewMessage(append(lines, chat.Line{},
-		chat.Line{chat.Strong("Server:"), chat.Text(" " + a.Footer)},
-		append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, withCode(state)...))...)
+	return chat.Message{Lines: lines, SmallPrint: []chat.Line{
+		{chat.Strong("Priority:"), chat.Text(" " + a.Level)},
+		{chat.Strong("Server:"), chat.Text(" " + a.Footer)},
+		append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, spans(state)...),
+	}}
 }
 
-// withCode is a line of text, with what is between two backticks shown as
-// code.
-func withCode(s string) chat.Line {
+// marked finds what a line of an alert does not show as plain text: code,
+// between two backticks, and a web address, without the full stop after it.
+var marked = regexp.MustCompile("`([^`]+)`|https?://[^\\s`]*[^\\s`.,]")
+
+// spans is a line of text with its code shown as code and its web addresses
+// as links.
+func spans(s string) chat.Line {
 	var l chat.Line
-	for i, part := range strings.Split(s, "`") {
-		switch {
-		case part == "":
-		case i%2 == 1:
-			l = append(l, chat.Code(part))
-		default:
-			l = append(l, chat.Text(part))
+	plain := func(s string) {
+		if s != "" {
+			l = append(l, chat.Text(s))
 		}
 	}
+	end := 0
+	for _, m := range marked.FindAllStringSubmatchIndex(s, -1) {
+		plain(s[end:m[0]])
+		if m[2] >= 0 {
+			l = append(l, chat.Code(s[m[2]:m[3]]))
+		} else {
+			l = append(l, chat.Link(s[m[0]:m[1]], ""))
+		}
+		end = m[1]
+	}
+	plain(s[end:])
 	return l
 }
 

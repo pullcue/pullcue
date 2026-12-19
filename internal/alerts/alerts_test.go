@@ -305,7 +305,7 @@ func TestAnAlertFromStartToEnd(t *testing.T) {
 	if len(edits) != 1 {
 		t.Fatalf("%d edits, want 1", len(edits))
 	}
-	want := resolvedWebhooks + "\n\nOne.\nTwo.\n\nServer: PullCue 1.0.0 at pullcue.example.com\nStatus: Resolved at 2026-12-18 11:00 UTC, after 45 minutes."
+	want := resolvedWebhooks + "\n\nOne.\nTwo.\n\nPriority: Error\nServer: PullCue 1.0.0 at pullcue.example.com\nStatus: Resolved at 2026-12-18 11:00 UTC, after 45 minutes."
 	if got := edits[0].Message.PlainText(); got != want {
 		t.Errorf("resolved: %q\nwant %q", got, want)
 	}

@@ -208,6 +208,27 @@ func TestEditingACardCutsItsText(t *testing.T) {
 	}
 }
 
+// A message with small print and no card has blocks too, so its text is cut
+// the same way. One with no blocks is its text, which is never cut.
+func TestEditingWithoutACard(t *testing.T) {
+	f := newFakeSlack(t)
+	c := f.client()
+	msg := chat.NewMessage(chat.Line{chat.Text(strings.Repeat("a & b ", 900))})
+	for _, small := range []bool{false, true} {
+		want := render(msg)
+		if small {
+			msg.SmallPrint = []chat.Line{{chat.Text("small")}}
+			want = fitLines(msg.AllLines(), maxEditText)
+		}
+		if err := c.Edit(context.Background(), makeRef("C1", "1.2"), msg); err != nil {
+			t.Fatal(err)
+		}
+		if calls := f.take(); len(calls) != 1 || calls[0].Form.Get("text") != want {
+			t.Errorf("small print %v: the edit's text is not as wanted: %+v", small, calls)
+		}
+	}
+}
+
 // A message with buttons goes with an actions block, and an edit to one
 // without buttons sends none, which removes them.
 func TestDMWithButtonsThenEdit(t *testing.T) {
@@ -671,8 +692,9 @@ func TestCheckApp(t *testing.T) {
 // text before.
 func TestSettingsLink(t *testing.T) {
 	msg := chat.Message{
-		Card:  &chat.Card{Title: chat.Line{chat.Text("Subscribed")}, Body: []chat.Line{{chat.Text("Adjust it in "), chat.SettingsLink("App Home")}}},
-		Lines: []chat.Line{{chat.SettingsLink("Settings")}},
+		Card:       &chat.Card{Title: chat.Line{chat.Text("Subscribed")}, Body: []chat.Line{{chat.Text("Adjust it in "), chat.SettingsLink("App Home")}}},
+		Lines:      []chat.Line{{chat.SettingsLink("Settings")}},
+		SmallPrint: []chat.Line{{chat.SettingsLink("Small")}},
 	}
 	const link = "slack://app?team=T1&id=A1&tab=home"
 	tests := []struct {
@@ -683,14 +705,14 @@ func TestSettingsLink(t *testing.T) {
 		inBlock string
 	}{
 		{"app not known", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, false,
-			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+			"Subscribed\nAdjust it in App Home\nSettings\n\nSmall", `"text":"Adjust it in App Home"`},
 		{"workspace", `{"ok":true,"team_id":"T1","user_id":"U0BOT","bot_id":"B1"}`, true,
-			"Subscribed\nAdjust it in <slack://app?team=T1&amp;id=A1&amp;tab=home|App Home>\n<slack://app?team=T1&amp;id=A1&amp;tab=home|Settings>",
+			"Subscribed\nAdjust it in <slack://app?team=T1&amp;id=A1&amp;tab=home|App Home>\n<slack://app?team=T1&amp;id=A1&amp;tab=home|Settings>\n\n<slack://app?team=T1&amp;id=A1&amp;tab=home|Small>",
 			`"text":"Adjust it in \u003cslack://app?team=T1\u0026amp;id=A1\u0026amp;tab=home|App Home\u003e"`},
 		{"org-level, with no one workspace", `{"ok":true,"team_id":"","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, true,
-			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+			"Subscribed\nAdjust it in App Home\nSettings\n\nSmall", `"text":"Adjust it in App Home"`},
 		{"org-level, with a team named", `{"ok":true,"team_id":"E1","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`, true,
-			"Subscribed\nAdjust it in App Home\nSettings", `"text":"Adjust it in App Home"`},
+			"Subscribed\nAdjust it in App Home\nSettings\n\nSmall", `"text":"Adjust it in App Home"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
