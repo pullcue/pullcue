@@ -575,7 +575,8 @@ func thousands(n int) string {
 }
 
 // dataURL is a block as a data: address, for the Download link, so that no
-// path of PullCue's serves a secret.
+// path of PullCue's serves a secret. Safari on an iPhone does not save a file
+// from a data: address, so setup.js puts a blob: address in its place.
 func dataURL(block string) template.URL {
 	// template.URL is safe here: the address is a base64 encoding built here.
 	return template.URL("data:text/plain;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(block)))

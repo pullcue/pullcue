@@ -21,7 +21,7 @@ So the setup page hands each app's credentials to a person, as a block of `KEY=v
 
 Until PullCue restarts, the page also remembers what is no secret, such as which Slack App it created and where the bot connects, so that the setup home can show how far each half has got.
 
-Only three responses carry a secret: the screen that shows the GitHub block, the screen that shows the new Slack App's block, and the answer to a check of two Slack tokens that passes. A block's Download link is a `data:` address, so that no path of PullCue's serves one.
+Only three responses carry a secret: the screen that shows the GitHub block, the screen that shows the new Slack App's block, and the answer to a check of two Slack tokens that passes. A block's Download link is a `data:` address, so that no path of PullCue's serves one. Safari on an iPhone does not save a file from a `data:` address, so the pages' script puts a `blob:` address in its place, which only the browser that made it can open.
 
 ## Two halves
 

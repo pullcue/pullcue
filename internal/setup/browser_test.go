@@ -37,6 +37,9 @@ var browserTests = []struct {
 	{"Back does not bring back a saved Slack block", testBackSlackBlock},
 	{"Copy copies the whole block", testCopy},
 	{"Download saves the exact block", testDownload},
+	{"Download saves the exact block with the script blocked", testDownloadWithoutScript},
+	{"Download still works after Back", testDownloadAfterBack},
+	{"The address of a block ends when its page is left or the block changes", testBlockAddressEnds},
 	{"Show shows a token and Hide hides it", testShow},
 	{"A token of the wrong kind gets a warning", testPrefixWarnings},
 	{"The block made in the browser is the one the server writes", testGenerator},
@@ -320,15 +323,88 @@ func testCopy(t *testing.T, s *site, p *page) {
 	check("webhook-secret-command", "openssl rand -hex 32")
 }
 
-func testDownload(t *testing.T, s *site, p *page) {
+// A block's Download link, and the generator's.
+const (
+	blockDownload     = "main a[download]"
+	generatorDownload = "a[data-generate]"
+)
+
+// checkDownload clicks Download, which must lead to an address of the scheme
+// and save the block under its name.
+func checkDownload(t *testing.T, p *page, link, scheme, name, want string) {
+	t.Helper()
+	if at := p.address(link); !strings.HasPrefix(at, scheme) {
+		t.Errorf("Download leads to %q, want a %s address", at, scheme)
+	}
+	if got := p.download(link, name); got != want {
+		t.Errorf("%s was saved as\n%s\nwant\n%s", name, got, want)
+	}
+}
+
+// With the script, Download leads to a blob: address, since Safari on an
+// iPhone does not save a file from a data: address.
+func testDownload(t *testing.T, s *site, p *page) { downloadBlocks(t, s, p, "blob:") }
+
+func testDownloadWithoutScript(t *testing.T, s *site, p *page) {
+	p.do("Emulation.setScriptExecutionDisabled", map[string]any{"value": true})
+	downloadBlocks(t, s, p, "data:")
+}
+
+func downloadBlocks(t *testing.T, s *site, p *page, scheme string) {
+	t.Helper()
 	browserSignIn(p)
 	browserGitHubBlock(p)
-	if got, want := p.download("main a[download]", githubBlockFile), s.wantGitHubBlock(); got != want {
-		t.Errorf("the GitHub block was saved as\n%s\nwant\n%s", got, want)
-	}
+	checkDownload(t, p, blockDownload, scheme, githubBlockFile, s.wantGitHubBlock())
 	browserSlackBlock(p)
-	if got, want := p.download("main a[download]", slackBlockFile), slackBlock(goodBot, goodApp); got != want {
-		t.Errorf("the Slack block was saved as\n%s\nwant\n%s", got, want)
+	checkDownload(t, p, blockDownload, scheme, slackBlockFile, slackBlock(goodBot, goodApp))
+}
+
+func testDownloadAfterBack(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	// The page of an unsaved block is loaded again.
+	browserSlackBlock(p)
+	p.rest()
+	p.open(Path, onHome)
+	p.back(1)
+	p.sees(onSlackBlock)
+	checkDownload(t, p, blockDownload, "blob:", slackBlockFile, slackBlock(goodBot, goodApp))
+
+	// The generator's page is shown as it was left.
+	p.open(ManualPath, onManual)
+	app := typedApp
+	app.PEM = s.github.pem
+	fillGenerator(p, "1234567", app.ClientID, app.ClientSecret, app.PEM, app.WebhookSecret)
+	p.rest()
+	p.open(Path, onHome)
+	p.back(1)
+	checkDownload(t, p, generatorDownload, "blob:", githubBlockFile, githubBlock(app))
+}
+
+func testBlockAddressEnds(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	browserSlackBlock(p)
+	left := p.address(blockDownload)
+	p.rest()
+	p.open(Path, onHome)
+	if p.opens(left) {
+		t.Error("a block opens at its address after its page was left")
+	}
+
+	// The generator's block changes, and then lacks a value.
+	p.open(ManualPath, onManual)
+	fillGenerator(p, "1234567", typedApp.ClientID, typedApp.ClientSecret, s.github.pem, typedApp.WebhookSecret)
+	first := p.address(generatorDownload)
+	p.fill("#PULLCUE_GITHUB_APP_ID", "12345678")
+	second := p.address(generatorDownload)
+	p.fill("#PULLCUE_GITHUB_APP_ID", "")
+	if at := p.address(generatorDownload); at != "" {
+		t.Errorf("Download leads to %q with a box empty", at)
+	}
+	p.rest()
+	for _, old := range []string{first, second} {
+		if p.opens(old) {
+			t.Errorf("the generator's block opens at %s after a box changed", old)
+		}
 	}
 }
 
@@ -399,7 +475,7 @@ func fillGenerator(p *page, appID, clientID, clientSecret, key, webhookSecret st
 	p.choose("#PULLCUE_GITHUB_PRIVATE_KEY", file)
 	p.fill("#PULLCUE_GITHUB_WEBHOOK_SECRET", webhookSecret)
 	// The browser reads the file in its own time.
-	p.until(element("a[data-generate]") + `.hasAttribute("href")`)
+	p.until(element(generatorDownload) + `.hasAttribute("href")`)
 }
 
 func testGenerator(t *testing.T, s *site, p *page) {
@@ -409,7 +485,7 @@ func testGenerator(t *testing.T, s *site, p *page) {
 		t.Error("the screen does not open on the generator alone")
 	}
 	var offered bool
-	if p.eval(element("a[data-generate]")+`.hasAttribute("href")`, &offered); offered {
+	if p.eval(element(generatorDownload)+`.hasAttribute("href")`, &offered); offered {
 		t.Error("Download works with every box empty")
 	}
 	app := typedApp
@@ -420,9 +496,7 @@ func testGenerator(t *testing.T, s *site, p *page) {
 			t.Errorf("%s: no tick, or a warning, for a good value", name)
 		}
 	}
-	if got, want := p.download("a[data-generate]", githubBlockFile), githubBlock(app); got != want {
-		t.Errorf("the browser's block is\n%s\nthe server's\n%s", got, want)
-	}
+	checkDownload(t, p, generatorDownload, "blob:", githubBlockFile, githubBlock(app))
 
 	p.click("label[for=tab-write]")
 	if p.visible("#panel-generate") || !p.visible("#panel-write") {

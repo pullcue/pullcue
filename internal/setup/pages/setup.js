@@ -1,6 +1,7 @@
 // The setup pages' one script. It powers the buttons that need a script,
 // found by their attributes, so that no page has script of its own. Every
-// page works without it, and then lacks only those buttons.
+// page works without it, and then lacks only those buttons, and Download in
+// Safari on an iPhone.
 //
 // - An element with data-needs-script is drawn hidden, and shown here.
 // - A button with data-copy="<id>" copies the text of that element.
@@ -8,6 +9,8 @@
 // - A box with data-clear is emptied when the browser leaves the page.
 // - A page with a form with data-reload is emptied when the browser leaves
 //   it, and loaded again when the browser shows it as it was left.
+// - A download link to a data: address, as a block of secrets has, gets a
+//   blob: address with the same bytes.
 // - A link with data-generate downloads the GitHub App's block of secrets,
 //   made from the boxes of the page that registers the app by hand.
 //
@@ -75,6 +78,21 @@
     });
   });
 
+  // Download: Safari on an iPhone does not save a file from a data: address.
+  // It does from a blob: address, which lasts as long as the page that made
+  // it, also while the browser keeps that page for Back.
+  function blobAddress(content) {
+    return URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
+  }
+  document.querySelectorAll('a[download][href^="data:"]').forEach(function (link) {
+    var bytes = atob(link.getAttribute("href").split(",")[1]);
+    link.href = blobAddress(
+      Uint8Array.from(bytes, function (c) {
+        return c.charCodeAt(0);
+      })
+    );
+  });
+
   // Clear: a browser may keep the page as it was left, with what was typed,
   // and show it again when someone goes back. The event comes after a form
   // has taken its values, so the form is still sent whole.
@@ -86,11 +104,14 @@
 
   // Reload: a block of secrets is part of its page, so a page kept as it was
   // left would show the block again after "I have saved it". The page is
-  // emptied as it is left, and loaded again when it comes back, and then
-  // shows what PullCue still holds.
+  // emptied as it is left, with the address of its download, and loaded again
+  // when it comes back, and then shows what PullCue still holds.
   var emptied = false;
   window.addEventListener("pagehide", function () {
     if (document.querySelector("form[data-reload]")) {
+      document.querySelectorAll('a[href^="blob:"]').forEach(function (link) {
+        URL.revokeObjectURL(link.href);
+      });
       document.querySelector("main").replaceChildren();
       emptied = true;
     }
@@ -142,10 +163,12 @@
         }
         block += field.name + "=" + value + "\n";
       });
-      if (filled === fields.length) {
-        download.href = "data:text/plain;charset=utf-8," + encodeURIComponent(block);
-      } else {
+      if (download.href) {
+        URL.revokeObjectURL(download.href);
         download.removeAttribute("href");
+      }
+      if (filled === fields.length) {
+        download.href = blobAddress(block);
       }
     };
 

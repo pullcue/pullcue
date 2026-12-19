@@ -468,6 +468,23 @@ func (p *page) download(selector, name string) string {
 	return string(data)
 }
 
+// address is where a link leads.
+func (p *page) address(selector string) string {
+	p.t.Helper()
+	var href string
+	p.eval(element(selector)+".href", &href)
+	return href
+}
+
+// opens reports whether the browser finds anything at an address, by going
+// there.
+func (p *page) opens(address string) bool {
+	p.t.Helper()
+	var r struct{ ErrorText string }
+	p.must(p.b.call(p.session, "Page.navigate", map[string]any{"url": address}, &r))
+	return r.ErrorText == ""
+}
+
 // clipboard is the text last copied. It lets the page read the clipboard,
 // which the setup pages never do. Writing to it stays as it is for anyone.
 func (p *page) clipboard() string {

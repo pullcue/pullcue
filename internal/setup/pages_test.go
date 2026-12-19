@@ -618,7 +618,8 @@ func TestScriptFile(t *testing.T) {
 	if !strings.Contains(js, `{ name: "PULLCUE_GITHUB_WEBHOOK_SECRET", good: /^[0-9a-f]{64}$/ }`) {
 		t.Error("setup.js does not warn of a webhook secret that is not 64 characters of 0-9 and a-f")
 	}
-	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`, `"pagehide"`, `"input[data-clear]"`, `"pageshow"`, `"form[data-reload]"`, `event.persisted && emptied`, `emptied = true;`, `document.querySelector("main").replaceChildren();`, `history.go(0);`, `"a[data-generate]"`} {
+	for _, want := range []string{`"[data-needs-script]"`, `"button[data-copy]"`, `"button[data-show]"`, `"data-copy"`, `"data-show"`, `"pagehide"`, `"input[data-clear]"`, `"pageshow"`, `"form[data-reload]"`, `event.persisted && emptied`, `emptied = true;`, `document.querySelector("main").replaceChildren();`, `history.go(0);`, `"a[data-generate]"`,
+		`'a[download][href^="data:"]'`, `URL.createObjectURL(`, `URL.revokeObjectURL(link.href)`, `URL.revokeObjectURL(download.href)`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("setup.js does not use %s", want)
 		}
