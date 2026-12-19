@@ -68,6 +68,13 @@ type PullRequest struct {
 	// ChangeRequests are the IDs of the reviews that request changes, of
 	// those that are a reviewer's latest, sorted.
 	ChangeRequests []string
+	// ChangesSeq counts the rounds of requested changes. A review that
+	// requests changes starts one if no such review was outstanding or the
+	// head commit has moved since the last round started, and otherwise
+	// belongs to the last. ChangesHead is the head commit that round started
+	// on.
+	ChangesSeq  int
+	ChangesHead string
 
 	version store.Version
 	expires time.Time
@@ -97,6 +104,8 @@ type prDoc struct {
 	ApprovalSeq    int            `json:"approval_seq"`
 	Approvers      []string       `json:"approvers"`
 	ChangeRequests []string       `json:"change_requests"`
+	ChangesSeq     int            `json:"changes_seq"`
+	ChangesHead    string         `json:"changes_head,omitempty"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
@@ -163,6 +172,8 @@ func (p PullRequest) doc() prDoc {
 		ApprovalSeq:    p.ApprovalSeq,
 		Approvers:      nonNil(p.Approvers),
 		ChangeRequests: nonNil(p.ChangeRequests),
+		ChangesSeq:     p.ChangesSeq,
+		ChangesHead:    p.ChangesHead,
 	}
 }
 
@@ -188,6 +199,8 @@ func (d prDoc) pullRequest() PullRequest {
 		ApprovalSeq:    d.ApprovalSeq,
 		Approvers:      nonNil(d.Approvers),
 		ChangeRequests: nonNil(d.ChangeRequests),
+		ChangesSeq:     d.ChangesSeq,
+		ChangesHead:    d.ChangesHead,
 	}
 }
 
@@ -489,10 +502,10 @@ func ApprovedDM(pr PRRef, seq int) SentKey {
 	return SentKey{PR: pr, name: "dm/approved/" + strconv.Itoa(seq)}
 }
 
-// ChangesDM is the key of the changes requested DM for a review, by the
-// review's ID.
-func ChangesDM(pr PRRef, review string) SentKey {
-	return SentKey{PR: pr, name: "dm/changes/" + segment(review)}
+// ChangesDM is the key of the changes requested DM for the seq'th round of
+// requested changes.
+func ChangesDM(pr PRRef, seq int) SentKey {
+	return SentKey{PR: pr, name: "dm/changes/" + strconv.Itoa(seq)}
 }
 
 // ChecksDM is the key of the checks failed DM for a head commit.

@@ -207,8 +207,9 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 
 // personal builds the DMs to a linked author that the changes call for, if
 // their subscription to the repository, found or not, asks for them.
-// requests are the reviews that request changes and are new, and each gets a
-// DM of its own.
+// requests are the reviews that request changes and are new. A round of them
+// shares one key, so a review that joins a round sends nothing if the round's
+// DM has gone.
 func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []githubapp.Review, author records.Link, sub records.Subscription, found bool) []Notification {
 	var ns []Notification
 	if changes.Has(Approved) {
@@ -218,11 +219,9 @@ func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []gi
 		}
 	}
 	if changes.Has(ChangesRequested) {
-		for _, r := range requests {
-			key := records.ChangesDM(pr.Ref, r.ID)
-			if e.wanted(key, author.Chat, sub, found, subscriptions.ChangesRequested, pr) {
-				ns = append(ns, Notification{Key: key, To: author.Chat, Message: ChangesRequestedMessage(pr, r, e.githubWeb)})
-			}
+		key := records.ChangesDM(pr.Ref, pr.ChangesSeq)
+		if e.wanted(key, author.Chat, sub, found, subscriptions.ChangesRequested, pr) {
+			ns = append(ns, Notification{Key: key, To: author.Chat, Message: ChangesRequestedMessage(pr, requests, e.githubWeb)})
 		}
 	}
 	return ns

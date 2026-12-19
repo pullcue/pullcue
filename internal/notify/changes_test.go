@@ -28,6 +28,9 @@ func changesDM(login string) string {
 	return "Changes requested on PR 5" + prCardText + "\nRequested by @" + login + "  ·  View review"
 }
 
+// bothChangesDM is the DM about changes bob and carol requested at once.
+const bothChangesDM = "Changes requested on PR 5" + prCardText + "\nRequested by @bob, @carol"
+
 func TestChangesRequestedSendsOneDM(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
@@ -41,23 +44,68 @@ func TestChangesRequestedSendsOneDM(t *testing.T) {
 	if got, want := calls[0].Message.PlainText(), changesDM("bob"); got != want {
 		t.Errorf("DM =\n%s\nwant\n%s", got, want)
 	}
-	s, found, err := e.db.Sent(ctx, records.ChangesDM(ref, "R1"))
+	s, found, err := e.db.Sent(ctx, records.ChangesDM(ref, 1))
 	if err != nil || !found || s.Ref != calls[0].Ref {
 		t.Errorf("sent record = %+v, found %v, err %v; want the DM's ref", s, found, err)
 	}
-	if got, want := e.keys(t, "sent/"), []string{"sent/7/100/5/dm/changes/R1"}; !slices.Equal(got, want) {
+	if got, want := e.keys(t, "sent/"), []string{"sent/7/100/5/dm/changes/1"}; !slices.Equal(got, want) {
 		t.Errorf("sent records = %q, want %q", got, want)
 	}
 }
 
-func TestEachReviewThatRequestsChangesSendsItsOwnDM(t *testing.T) {
+// After a DM, another request for changes sends nothing until the author has
+// pushed or the requests have been cleared.
+func TestChangesRequestedAgain(t *testing.T) {
+	first := reviewed(changesReview("bob", "R1"))
+	onPush := func(pr githubapp.PullRequest) githubapp.PullRequest {
+		pr.HeadSHA = "bbb"
+		return pr
+	}
+	for _, tc := range []struct {
+		name string
+		then []githubapp.PullRequest
+		want []string
+	}{
+		{"by another reviewer, nothing fixed", []githubapp.PullRequest{
+			reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")),
+		}, nil},
+		{"by the same reviewer, nothing fixed", []githubapp.PullRequest{reviewed(changesReview("bob", "R2"))}, nil},
+		{"a push alone", []githubapp.PullRequest{onPush(first)}, nil},
+		{"by the same reviewer after a push", []githubapp.PullRequest{
+			onPush(first), onPush(reviewed(changesReview("bob", "R2"))),
+		}, []string{changesDM("bob")}},
+		{"twice after a push", []githubapp.PullRequest{
+			onPush(first), onPush(reviewed(changesReview("bob", "R1"), changesReview("carol", "R2"))),
+			onPush(reviewed(changesReview("bob", "R3"), changesReview("carol", "R2"))),
+		}, []string{changesDM("carol")}},
+		{"after the reviewer approved", []githubapp.PullRequest{
+			reviewed(approve("bob")), reviewed(approve("bob"), changesReview("carol", "R2")),
+		}, []string{changesDM("carol")}},
+		{"after one of two approved", []githubapp.PullRequest{
+			reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")),
+			reviewed(approve("bob"), changesReview("carol", "R2")),
+			reviewed(changesReview("bob", "R3"), changesReview("carol", "R2")),
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, first)
+			for _, pr := range tc.then {
+				e.deliver(t, pr)
+				e.deliver(t, pr)
+			}
+			if got, want := e.dms(), append([]string{changesDM("bob")}, tc.want...); !slices.Equal(got, want) {
+				t.Errorf("DMs = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestChangesRequestedByTwoAtOnceSendsOneDM(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
-	// Two reviews before the first webhook is handled, then the first
-	// reviewer asks again.
 	e.deliver(t, reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")))
-	e.deliver(t, reviewed(changesReview("bob", "R3"), changesReview("carol", "R2")))
-	if got, want := e.dms(), []string{changesDM("bob"), changesDM("carol"), changesDM("bob")}; !slices.Equal(got, want) {
+	if got, want := e.dms(), []string{bothChangesDM}; !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}
 }
@@ -113,9 +161,7 @@ func TestChangesRequestedAtOnceSendsOnce(t *testing.T) {
 		}
 	}
 	e.deliver(t, pr)
-	got := e.dms()
-	slices.Sort(got)
-	if want := []string{changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
+	if got, want := e.dms(), []string{bothChangesDM}; !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}
 }
@@ -197,7 +243,8 @@ func TestChangesRequestedIsNotRetroactive(t *testing.T) {
 	if got := e.dms(); len(got) != 0 {
 		t.Errorf("DMs = %q, want none", got)
 	}
-	// Another reviewer's is sent, and the one before it still is not.
+	// Another reviewer's is sent, although the first is still outstanding,
+	// because the author has not been told of either.
 	e.deliver(t, reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")))
 	if got, want := e.dms(), []string{changesDM("carol")}; !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)

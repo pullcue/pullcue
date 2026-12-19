@@ -52,7 +52,6 @@ Shows: the "Edit subscription" form with all four boxes under "Notify me when" t
 
 - **Some fields come and go.** **Checks** and **Ignore checks** are shown only while **Checks fail** is ticked, and **Ignore workflows** only while **A workflow fails after merge** is. Unticking a box does not lose what you had entered.
 - **Labels** are separated by commas, and apply to all four notifications. Capital letters do not matter.
-- **A subscription you made before PullCue had "Changes requested"** has it switched off. Press **Edit** and tick it.
 
 ### Ignoring checks and workflows
 

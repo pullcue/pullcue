@@ -631,23 +631,34 @@ func TestDiffChangesRequested(t *testing.T) {
 		return with(func(pr *githubapp.PullRequest) { pr.State = state; pr.Reviews = reviews })
 	}
 	alice, alice2, bob := changesReview("alice", "R1"), changesReview("alice", "R3"), changesReview("bob", "R2")
+	pushed := func(sha string, pr githubapp.PullRequest) githubapp.PullRequest {
+		pr.HeadSHA = sha
+		return pr
+	}
 	steps := []struct {
 		name    string
 		current githubapp.PullRequest
 		changes Changes
 		ids     []string
+		seq     int
+		head    string
 	}{
-		{"first seen", open(), Changes{FirstSeen, NewHead}, []string{}},
-		{"changes requested", reviewed(githubapp.PROpen, alice), Changes{ChangesRequested}, []string{"R1"}},
-		{"the same again", reviewed(githubapp.PROpen, alice), nil, []string{"R1"}},
-		{"by a second reviewer", reviewed(githubapp.PROpen, bob, alice), Changes{ChangesRequested}, []string{"R1", "R2"}},
-		{"in another order", reviewed(githubapp.PROpen, alice, bob), nil, []string{"R1", "R2"}},
-		{"by the first reviewer again", reviewed(githubapp.PROpen, alice2, bob), Changes{ChangesRequested}, []string{"R2", "R3"}},
-		{"one approves", reviewed(githubapp.PROpen, approve("alice"), bob), nil, []string{"R2"}},
-		{"the other is dismissed", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"}), nil, []string{}},
-		{"closed with a new request", reviewed(githubapp.PRClosed, changesReview("bob", "R4")), Changes{Closed}, []string{"R4"}},
-		{"reopened", reviewed(githubapp.PROpen, changesReview("bob", "R4")), Changes{Reopened}, []string{"R4"}},
-		{"merged with a new request", reviewed(githubapp.PRMerged, changesReview("bob", "R5")), Changes{Merged}, []string{"R5"}},
+		{"first seen", open(), Changes{FirstSeen, NewHead}, []string{}, 0, ""},
+		{"changes requested", reviewed(githubapp.PROpen, alice), Changes{ChangesRequested}, []string{"R1"}, 1, "aaa"},
+		{"the same again", reviewed(githubapp.PROpen, alice), nil, []string{"R1"}, 1, "aaa"},
+		{"by a second reviewer", reviewed(githubapp.PROpen, bob, alice), Changes{ChangesRequested}, []string{"R1", "R2"}, 1, "aaa"},
+		{"in another order", reviewed(githubapp.PROpen, alice, bob), nil, []string{"R1", "R2"}, 1, "aaa"},
+		{"by the first reviewer again", reviewed(githubapp.PROpen, alice2, bob), Changes{ChangesRequested}, []string{"R2", "R3"}, 1, "aaa"},
+		{"a push", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead}, []string{"R2", "R3"}, 1, "aaa"},
+		{"requested again after the push", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{ChangesRequested}, []string{"R1", "R2"}, 2, "bbb"},
+		{"one approves", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), bob)), nil, []string{"R2"}, 2, "bbb"},
+		{"requested again while the other is outstanding", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{ChangesRequested}, []string{"R2", "R3"}, 2, "bbb"},
+		{"both cleared", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"})), nil, []string{}, 2, "bbb"},
+		{"requested again on the same commit", pushed("bbb", reviewed(githubapp.PROpen, bob)), Changes{ChangesRequested}, []string{"R2"}, 3, "bbb"},
+		{"closed with a new request", pushed("bbb", reviewed(githubapp.PRClosed, alice, bob)), Changes{Closed}, []string{"R1", "R2"}, 3, "bbb"},
+		{"reopened", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{Reopened}, []string{"R1", "R2"}, 3, "bbb"},
+		{"a push and a request seen at once", pushed("ccc", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead, ChangesRequested}, []string{"R2", "R3"}, 4, "ccc"},
+		{"merged with a new request", pushed("ccc", reviewed(githubapp.PRMerged, alice, bob)), Changes{Merged}, []string{"R1", "R2"}, 4, "ccc"},
 	}
 	var rec *records.PullRequest
 	for _, s := range steps {
@@ -655,6 +666,9 @@ func TestDiffChangesRequested(t *testing.T) {
 		next, changes := Diff(ref, rec, s.current, Hint{})
 		if !reflect.DeepEqual(changes, s.changes) || !reflect.DeepEqual(next.ChangeRequests, s.ids) {
 			t.Errorf("%s: changes %v, recorded %q; want %v, %q", s.name, changes, next.ChangeRequests, s.changes, s.ids)
+		}
+		if next.ChangesSeq != s.seq || next.ChangesHead != s.head {
+			t.Errorf("%s: round %d on %q, want %d on %q", s.name, next.ChangesSeq, next.ChangesHead, s.seq, s.head)
 		}
 		rec = &next
 	}

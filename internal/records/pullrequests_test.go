@@ -74,6 +74,7 @@ func TestPRRoundTrip(t *testing.T) {
 	want.ApprovalSeq = 2
 	want.Approvers = []string{"alice", "github-actions"}
 	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
+	want.ChangesSeq, want.ChangesHead = 3, "abc"
 	mustSavePR(t, db, want)
 
 	got := mustPR(t, db, pr5)
@@ -93,7 +94,7 @@ func TestPRRoundTrip(t *testing.T) {
 	for field, value := range map[string]any{
 		"installation_id": 7.0, "repository_id": 100.0, "number": 5.0, "repository": "acme/api",
 		"author_id": 42.0, "state": "merged", "merge_sha": "def456", "merged_at": "2026-12-17T12:00:00Z",
-		"approval_seq": 2.0, "change_requests": []any{"PRR_a", "PRR_b"}, "teams": []any{9.0},
+		"approval_seq": 2.0, "change_requests": []any{"PRR_a", "PRR_b"}, "changes_seq": 3.0, "changes_head": "abc", "teams": []any{9.0},
 	} {
 		if !reflect.DeepEqual(doc[field], value) {
 			t.Errorf("%s = %#v, want %#v", field, doc[field], value)

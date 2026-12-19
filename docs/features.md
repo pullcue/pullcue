@@ -99,7 +99,9 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 #### Changes requested
 
 - The event fires when a reviewer submits a review with GitHub's "Request changes". A comment on the PR, or a review that only comments, sends nothing.
-- PullCue sends one DM per review. A second reviewer who requests changes sends another, and so does the same reviewer who requests them again after a push. Editing a review sends nothing.
+- PullCue sends one DM, and then no more until the author has dealt with it. While a request is outstanding and nothing has been pushed, another one sends nothing, whoever it is from.
+- A request for changes sends a DM again once the author has pushed a commit since the last DM, or once no request was outstanding any more, because each reviewer had approved or had their review dismissed. PullCue cannot tell whether a push fixes what was asked, so any push counts.
+- A DM names every reviewer whose request PullCue learned of at that moment, which is nearly always one. With more than one, it has no link to a review.
 - Any reviewer counts, whether or not their review can block the PR.
 - Drafts are included. A draft's author hears like any other.
 - The DM describes the PR as it is now. If the reviewer has approved by the time PullCue reads the PR, or their review was dismissed, nothing is sent. Neither is anything sent for a PR that has closed or merged.
@@ -219,7 +221,6 @@ A user can subscribe to at most 50 repositories. That keeps the App Home tab wit
 - **Two linked GitHub accounts.** Subscriptions belong to the Slack user, so they cover PRs by either account.
 - **Unlinking.** Subscriptions stay. Nothing is sent without a link, and linking again brings them back.
 - **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
-- **A subscription older than a notification.** A notification added to PullCue later is off in the subscriptions saved before it, until the user ticks it. This is so for changes requested.
 - **Catching up.** An event caught up after a stop can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
 - **Bot accounts.** Ignored, as everywhere.

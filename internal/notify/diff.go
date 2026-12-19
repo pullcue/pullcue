@@ -132,6 +132,11 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	}
 	next.Approvers = approvers(current.Reviews)
 	next.ChangeRequests = changeRequestIDs(current.Reviews)
+	requested := len(newChangeRequests(prev, current.Reviews)) > 0
+	if requested && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
+		next.ChangesSeq++
+		next.ChangesHead = next.HeadSHA
+	}
 
 	open := next.State == records.PROpen
 	var cs Changes
@@ -148,7 +153,7 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	add(NewHead, next.HeadSHA != "" && next.HeadSHA != prev.HeadSHA)
 	add(Approved, open && next.Approved && !prev.Approved)
 	add(ApprovalLost, open && !next.Approved && prev.Approved)
-	add(ChangesRequested, open && len(newChangeRequests(prev, current.Reviews)) > 0)
+	add(ChangesRequested, open && requested)
 	add(Merged, next.State == records.PRMerged && prev.State != records.PRMerged)
 	add(Closed, next.State == records.PRClosed && prev.State != records.PRClosed)
 	add(Reopened, open && prev.State == records.PRClosed)
