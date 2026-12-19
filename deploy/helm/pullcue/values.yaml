@@ -62,11 +62,14 @@ serviceAccount:
   # Firestore.
   annotations: {}
 
-# The container's resources: small requests, no limits.
+# The container's resources: small requests, and a memory limit with room for
+# many large webhooks arriving at once. There is no CPU limit.
 resources:
   requests:
     cpu: 10m
     memory: 64Mi
+  limits:
+    memory: 512Mi
 
 # Extra volumes for the pod and their mounts in the container, for secrets
 # mounted as files.

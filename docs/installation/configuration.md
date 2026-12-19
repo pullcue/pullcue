@@ -148,5 +148,5 @@ Two limits apply:
 | `deploymentAnnotations` | Empty | Annotations for the Deployment |
 | `podAnnotations` | Empty | Annotations for the pod |
 | `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore |
-| `resources` | Small requests, no limits | The container's resources |
+| `resources` | Requests of `10m` CPU and `64Mi` memory, and a memory limit of `512Mi` | The container's resources. The memory limit leaves room for many large webhooks arriving at once. There is no CPU limit |
 | `extraVolumes`, `extraVolumeMounts` | Empty | Extra volumes, for secrets mounted as files |

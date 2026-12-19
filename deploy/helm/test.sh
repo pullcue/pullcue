@@ -223,9 +223,12 @@ has deployment.yaml \
 	'              containerPort: 8080' \
 	'              mountPath: /data' \
 	'            claimName: pullcue' \
-	'              cpu: 10m' \
+	'            limits:' \
+	'              memory: 512Mi' \
+	'            requests:' \
 	'              memory: 64Mi'
-lacks deployment.yaml annotations: limits: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_TLS /tls
+expect "the CPU settings, a request and no limit" "$(values deployment.yaml 'cpu: ')" "10m"
+lacks deployment.yaml annotations: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_TLS /tls
 has persistentvolumeclaim.yaml '    - ReadWriteOnce' '      storage: 1Gi'
 lacks persistentvolumeclaim.yaml storageClassName
 has service.yaml '      port: 8080' '      targetPort: http'

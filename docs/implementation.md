@@ -98,7 +98,14 @@ A webhook can arrive late, twice or out of order. A redelivered one can be days 
 - **The answer says whether the webhook was handled.** PullCue answers with success only when it has finished. If the store, the GitHub API or Slack failed, it answers with an error, and the webhook is redelivered later. A failure that a retry cannot fix, such as a deleted channel, is logged and counts as handled.
 - **Handling happens in the request.** There is no queue. GitHub waits 10 seconds for an answer. If handling takes longer, PullCue finishes anyway, up to a limit of 2 minutes, GitHub records a failure, and the redelivery finds nothing left to do. When PullCue is stopped, it stops accepting requests and waits up to 30 seconds for those it is handling.
 
-The webhook path accepts only a POST of `application/json` up to 25 MB, GitHub's limit for a payload. A request whose `X-Hub-Signature-256` is missing or is not the HMAC-SHA256 of the body under the webhook secret is answered 401 with no detail. A verified webhook is answered 200 when it was handled, including an event PullCue does not use, and 500 when handling failed. A verified webhook whose payload does not decode as its event is answered 400 and logged, since sending it again cannot fix it.
+The webhook path accepts only a POST of `application/json` up to 25 MB, GitHub's limit for a payload. A larger body is answered 413, before it is read if its length is declared. A request whose `X-Hub-Signature-256` is missing or is not the HMAC-SHA256 of the body under the webhook secret is answered 401 with no detail. A header that is missing, or is not `sha256=` and 64 hex digits, is refused before the body is read.
+
+Anyone can send a body, and its signature can be checked only once all of it has arrived, so two limits apply until then:
+
+- **Memory.** All the bodies whose signature is not yet checked share 64 MB in each copy of PullCue. The buffer of each is counted as it grows with what arrives, whatever length the request declares, so connections that send little hold little. A body there is no room for is answered 503, and [catching up](#catching-up) asks for the delivery again.
+- **Time.** A body has 15 seconds to arrive, or it is answered 408. GitHub gives up after 10 seconds.
+
+A verified webhook is answered 200 when it was handled, including an event PullCue does not use, and 500 when handling failed. A verified webhook whose payload does not decode as its event is answered 400 and logged, since sending it again cannot fix it.
 
 ### API calls
 

@@ -14,8 +14,10 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,6 +25,13 @@ const (
 	// MaxWebhookBody is the largest webhook body accepted. GitHub caps
 	// payloads at 25 MB.
 	MaxWebhookBody = 25 << 20
+	// MaxUncheckedBodies is the most memory, in bytes, that all the bodies
+	// whose signature is not yet checked may hold together. Anyone can send
+	// one. A body of MaxWebhookBody needs 41 MB while its buffer last grows.
+	MaxUncheckedBodies = 64 << 20
+	// BodyTimeout is how long a webhook's body may take to arrive. GitHub
+	// gives up on a delivery after 10 seconds.
+	BodyTimeout = 15 * time.Second
 	// HandlerTimeout is how long a webhook's handler may run. It runs to the
 	// end even if GitHub stops waiting first, which it does after 10 seconds.
 	HandlerTimeout = 2 * time.Minute
@@ -65,23 +74,50 @@ var ErrIgnored = errors.New("it comes from an installation PullCue does not serv
 // Webhooks is the HTTP handler for GitHub's webhooks. It verifies each
 // request's signature and passes the delivery to its handler function.
 type Webhooks struct {
-	secret  []byte
-	handle  HandlerFunc
-	log     *slog.Logger
-	timeout time.Duration
+	secret    []byte
+	handle    HandlerFunc
+	log       *slog.Logger
+	timeout   time.Duration
+	unchecked budget
 }
 
 // NewWebhooks returns a handler that verifies webhooks with secret and passes
 // them to handle.
 func NewWebhooks(secret string, handle HandlerFunc, log *slog.Logger) *Webhooks {
-	return &Webhooks{secret: []byte(secret), handle: handle, log: log, timeout: HandlerTimeout}
+	return &Webhooks{secret: []byte(secret), handle: handle, log: log, timeout: HandlerTimeout,
+		unchecked: budget{left: MaxUncheckedBodies}}
+}
+
+// budget is a number of bytes that requests share.
+type budget struct {
+	mu   sync.Mutex
+	left int
+}
+
+// take takes n bytes, or none and reports false if fewer are left.
+func (b *budget) take(n int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n > b.left {
+		return false
+	}
+	b.left -= n
+	return true
+}
+
+func (b *budget) give(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.left += n
 }
 
 // ServeHTTP answers 200 when the handler returns nil or ErrIgnored, 500 when it fails or
 // panics, and a 4xx with no detail for a request that is not a well-formed,
 // correctly signed webhook. An event PullCue does not use is answered 200
 // without calling the handler. A signed payload that does not decode is
-// answered 400, since sending it again cannot fix it.
+// answered 400, since sending it again cannot fix it. A body there is no
+// memory for is answered 503, so that GitHub records the delivery as failed
+// and it is asked for again.
 func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodPost {
@@ -93,17 +129,28 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		wh.refuse(w, r, http.StatusUnsupportedMediaType, "content type is not application/json")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxWebhookBody))
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			wh.refuse(w, r, http.StatusRequestEntityTooLarge, "body too large")
-			return
-		}
-		wh.refuse(w, r, http.StatusBadRequest, "body could not be read")
+	sum, ok := parseSignature(r.Header.Get(headerSignature))
+	if !ok {
+		wh.refuse(w, r, http.StatusUnauthorized, "signature missing or malformed")
 		return
 	}
-	if !wh.verify(r.Header.Get(headerSignature), body) {
-		wh.refuse(w, r, http.StatusUnauthorized, "signature missing or wrong")
+	if r.ContentLength > MaxWebhookBody {
+		wh.refuse(w, r, http.StatusRequestEntityTooLarge, "body too large")
+		return
+	}
+	body, err := wh.readSigned(w, r, sum)
+	if err != nil {
+		code, reason := http.StatusBadRequest, "body could not be read"
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			code, reason = http.StatusRequestEntityTooLarge, "body too large"
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			code, reason = http.StatusRequestTimeout, "body took too long to arrive"
+		} else if errors.Is(err, errNoRoom) {
+			code, reason = http.StatusServiceUnavailable, "too many webhooks arriving at once"
+		} else if errors.Is(err, errSignature) {
+			code, reason = http.StatusUnauthorized, "signature wrong"
+		}
+		wh.refuse(w, r, code, reason)
 		return
 	}
 
@@ -162,24 +209,71 @@ func (wh *Webhooks) call(parent context.Context, d Delivery) (err error) {
 	return wh.handle(ctx, d)
 }
 
-// verify reports whether header is the HMAC-SHA256 of body under the secret.
+var (
+	errNoRoom    = errors.New("no memory left for bodies whose signature is not checked")
+	errSignature = errors.New("the signature is not the body's")
+)
+
+// readSigned reads the request's body and checks that sum is its signature.
+// Until it returns, the body's buffer is charged to wh.unchecked. The charge
+// follows what has arrived and not the declared length, so that a client
+// which declares a lot and sends little holds little.
+func (wh *Webhooks) readSigned(w http.ResponseWriter, r *http.Request, sum []byte) ([]byte, error) {
+	// The server lifts the deadline once it has read the whole body. Where a
+	// ResponseWriter has no deadlines, the server's own still apply.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyTimeout))
+
+	var buf []byte
+	defer func() { wh.unchecked.give(cap(buf)) }()
+	in := http.MaxBytesReader(w, r.Body, MaxWebhookBody)
+	for {
+		if len(buf) == cap(buf) {
+			// The byte above the limit leaves room to read the end of the
+			// largest body.
+			size := min(max(2*cap(buf), 512), MaxWebhookBody+1)
+			if !wh.unchecked.take(size) {
+				return nil, errNoRoom
+			}
+			larger := append(make([]byte, 0, size), buf...)
+			wh.unchecked.give(cap(buf))
+			buf = larger
+		}
+		n, err := in.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !wh.verify(sum, buf) {
+		return nil, errSignature
+	}
+	return buf, nil
+}
+
+// parseSignature returns the HMAC-SHA256 that a signature header holds, and
+// false if it does not hold one.
+func parseSignature(header string) ([]byte, bool) {
+	hexSum, ok := strings.CutPrefix(header, signaturePrefix)
+	if !ok || len(hexSum) != hex.EncodedLen(sha256.Size) {
+		return nil, false
+	}
+	sum, err := hex.DecodeString(hexSum)
+	return sum, err == nil
+}
+
+// verify reports whether sum is the HMAC-SHA256 of body under the secret.
 // With no secret it refuses everything, since anyone can sign with an empty
 // key.
-func (wh *Webhooks) verify(header string, body []byte) bool {
+func (wh *Webhooks) verify(sum, body []byte) bool {
 	if len(wh.secret) == 0 {
-		return false
-	}
-	hexSum, ok := strings.CutPrefix(header, signaturePrefix)
-	if !ok {
-		return false
-	}
-	got, err := hex.DecodeString(hexSum)
-	if err != nil {
 		return false
 	}
 	mac := hmac.New(sha256.New, wh.secret)
 	mac.Write(body)
-	return hmac.Equal(got, mac.Sum(nil))
+	return hmac.Equal(sum, mac.Sum(nil))
 }
 
 func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, code int, reason string) {

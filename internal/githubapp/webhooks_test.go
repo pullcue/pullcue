@@ -10,12 +10,16 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -89,7 +93,7 @@ func TestWebhookRequests(t *testing.T) {
 		{"sha256 value under sha1 prefix", func() *http.Request {
 			return newRequest(testBody, "sha1="+strings.TrimPrefix(sign(testSecret, testBody), "sha256="))
 		}, 401, false},
-		{"signature not hex", func() *http.Request { return newRequest(testBody, "sha256=zz") }, 401, false},
+		{"signature not hex", func() *http.Request { return newRequest(testBody, "sha256="+strings.Repeat("z", 64)) }, 401, false},
 		{"wrong method", func() *http.Request {
 			r := newRequest(testBody, sign(testSecret, testBody))
 			r.Method = http.MethodGet
@@ -124,6 +128,245 @@ func TestWebhookRequests(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unread is a body that must not be read.
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("the body was read")
+	return 0, io.EOF
+}
+
+// A request that its headers alone condemn is refused without reading its
+// body.
+func TestWebhookRefusedUnread(t *testing.T) {
+	good := strings.Repeat("0a", 32)
+	tests := []struct {
+		name   string
+		sig    string
+		length int64
+		want   int
+	}{
+		{"no signature", "", 100, 401},
+		{"no prefix", good, 100, 401},
+		{"sha1 prefix", "sha1=" + good, 100, 401},
+		{"nothing after the prefix", "sha256=", 100, 401},
+		{"a digit short", "sha256=" + good[1:], 100, 401},
+		{"a byte short", "sha256=" + good[2:], 100, 401},
+		{"a byte long", "sha256=" + good + "0a", 100, 401},
+		{"not hex", "sha256=" + good[1:] + "g", 100, 401},
+		{"declared too large", "sha256=" + good, MaxWebhookBody + 1, 413},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &recorder{}
+			wh := NewWebhooks(testSecret, rec.handle, quietLog())
+			r := newRequest(nil, tt.sig)
+			r.Body, r.ContentLength = io.NopCloser(unread{t}), tt.length
+			w := httptest.NewRecorder()
+			wh.ServeHTTP(w, r)
+			if w.Code != tt.want || len(rec.got) != 0 {
+				t.Errorf("status = %d, handler called %d times, want %d and none", w.Code, len(rec.got), tt.want)
+			}
+			if got := strings.TrimSpace(w.Body.String()); got != http.StatusText(tt.want) {
+				t.Errorf("body = %q, want no detail", got)
+			}
+		})
+	}
+}
+
+// The largest body is accepted, with and without a declared length, and holds
+// none of the budget once its signature has been checked.
+func TestWebhookLargestBody(t *testing.T) {
+	body := append(bytes.Repeat([]byte(" "), MaxWebhookBody-len(testBody)), testBody...)
+	sig := sign(testSecret, body)
+	for _, length := range []int64{MaxWebhookBody, -1} {
+		var wh *Webhooks
+		calls := 0
+		wh = NewWebhooks(testSecret, func(context.Context, Delivery) error {
+			calls++
+			if wh.unchecked.left != MaxUncheckedBodies {
+				t.Errorf("%d bytes left while handling, want %d", wh.unchecked.left, MaxUncheckedBodies)
+			}
+			return nil
+		}, quietLog())
+		r := newRequest(body, sig)
+		r.ContentLength = length
+		w := httptest.NewRecorder()
+		wh.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || calls != 1 {
+			t.Errorf("declared length %d: status = %d, handler called %d times, want 200 and once", length, w.Code, calls)
+		}
+	}
+}
+
+// While bodies that are still arriving hold the whole budget, a webhook is
+// refused with 503. However one of them ends, what it held is free again.
+func TestWebhookBudget(t *testing.T) {
+	part := append(bytes.Repeat([]byte(" "), 1000-len(testBody)), testBody...)
+	tests := []struct {
+		name  string
+		sig   string
+		first []byte // what arrives before the budget is full
+		rest  []byte // what arrives after
+		err   error  // how the body ends
+		want  int
+	}{
+		{"good signature", sign(testSecret, part), part, nil, io.EOF, 200},
+		{"wrong signature", sign("other", part), part, nil, io.EOF, 401},
+		{"read error", sign(testSecret, part), part, nil, errors.New("connection reset"), 400},
+		{"timeout", sign(testSecret, part), part, nil, os.ErrDeadlineExceeded, 408},
+		{"no room to grow", sign(testSecret, part), part, part, io.EOF, 503},
+		{"too large", sign(testSecret, part), bytes.Repeat([]byte(" "), MaxWebhookBody), []byte(" "), io.EOF, 413},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			wh := NewWebhooks(testSecret, (&recorder{}).handle, slog.New(slog.NewTextHandler(&buf, nil)))
+			webhook := func() int {
+				w := httptest.NewRecorder()
+				wh.ServeHTTP(w, newRequest(testBody, sign(testSecret, testBody)))
+				return w.Code
+			}
+
+			pr, pw := io.Pipe()
+			r := newRequest(nil, tt.sig)
+			r.Body, r.ContentLength = pr, -1
+			code := make(chan int)
+			go func() {
+				w := httptest.NewRecorder()
+				wh.ServeHTTP(w, r)
+				_ = pr.Close()
+				code <- w.Code
+			}()
+			_, _ = pw.Write(tt.first) // returns once it has been read
+
+			// The rest of the budget is taken and never given back, so a
+			// later webhook has only what this one held.
+			wh.unchecked.mu.Lock()
+			others := wh.unchecked.left
+			wh.unchecked.left = 0
+			wh.unchecked.mu.Unlock()
+			if got := webhook(); got != http.StatusServiceUnavailable {
+				t.Errorf("status with the budget full = %d, want 503", got)
+			}
+			if line := buf.String(); !strings.Contains(line, `msg="webhook refused" status=503`) || !strings.Contains(line, "delivery=guid-1") {
+				t.Errorf("log: %s", line)
+			}
+
+			_, _ = pw.Write(tt.rest)
+			_ = pw.CloseWithError(tt.err)
+			if got := <-code; got != tt.want {
+				t.Errorf("status of the body that ended = %d, want %d", got, tt.want)
+			}
+			if got := wh.unchecked.left + others; got != MaxUncheckedBodies {
+				t.Errorf("%d bytes left in the end, want %d", got, MaxUncheckedBodies)
+			}
+			if got := webhook(); got != http.StatusOK {
+				t.Errorf("status afterwards = %d, want 200", got)
+			}
+		})
+	}
+}
+
+// send sends a webhook whose body declares length bytes and comes from body,
+// and returns the answer's status.
+func send(srv *httptest.Server, body io.Reader, length int64, sig string) (int, error) {
+	r, err := http.NewRequest(http.MethodPost, "http://pullcue.test/github/webhook", body)
+	if err != nil {
+		return 0, err
+	}
+	r.ContentLength = length
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-GitHub-Event", "pull_request")
+	r.Header.Set("X-Hub-Signature-256", sig)
+	resp, err := srv.Client().Do(r)
+	if err != nil {
+		return 0, err
+	}
+	return resp.StatusCode, resp.Body.Close()
+}
+
+// Connections that declare the largest body and send little of it do not keep
+// a genuine webhook out, and each is refused when its time is up.
+func TestWebhookSlowBodies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := &recorder{}
+		wh := NewWebhooks(testSecret, rec.handle, quietLog())
+		srv := httptest.NewTestServer(t, wh)
+
+		const slow = 200
+		start := time.Now()
+		codes := make(chan int, slow)
+		for range slow {
+			pr, pw := io.Pipe()
+			defer func() { _ = pw.Close() }()
+			go func() { _, _ = pw.Write(make([]byte, 1000)) }()
+			go func() {
+				code, err := send(srv, pr, MaxWebhookBody, sign("other", nil))
+				if err != nil {
+					t.Error(err)
+				}
+				codes <- code
+			}()
+		}
+		synctest.Wait() // every slow body is waiting for more
+		if held := MaxUncheckedBodies - wh.unchecked.left; held != slow*1024 {
+			t.Errorf("%d slow bodies hold %d bytes, want %d", slow, held, slow*1024)
+		}
+
+		code, err := send(srv, bytes.NewReader(testBody), int64(len(testBody)), sign(testSecret, testBody))
+		if err != nil || code != http.StatusOK || len(rec.got) != 1 {
+			t.Errorf("genuine webhook: status = %d, %v, handler called %d times, want 200 and once", code, err, len(rec.got))
+		}
+
+		for range slow {
+			if code := <-codes; code != http.StatusRequestTimeout {
+				t.Errorf("slow body: status = %d, want 408", code)
+			}
+		}
+		if took := time.Since(start); took != BodyTimeout {
+			t.Errorf("the slow bodies were refused after %v, want %v", took, BodyTimeout)
+		}
+		if wh.unchecked.left != MaxUncheckedBodies || len(rec.got) != 1 {
+			t.Errorf("%d bytes left, handler called %d times, want %d and once", wh.unchecked.left, len(rec.got), MaxUncheckedBodies)
+		}
+	})
+}
+
+// The body's deadline does not reach past the body: a handler may run for
+// longer without its request being cancelled, and the connection then takes
+// another webhook.
+func TestWebhookDeadlineEndsWithBody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		wh := NewWebhooks(testSecret, func(context.Context, Delivery) error {
+			time.Sleep(2 * BodyTimeout)
+			return nil
+		}, quietLog())
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			wh.ServeHTTP(w, r)
+			if err := r.Context().Err(); err != nil {
+				t.Errorf("the request was cancelled: %v", err)
+			}
+		}))
+		var dials atomic.Int32
+		srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+			if s == http.StateNew {
+				dials.Add(1)
+			}
+		}
+		for range 2 {
+			code, err := send(srv, bytes.NewReader(testBody), int64(len(testBody)), sign(testSecret, testBody))
+			if err != nil || code != http.StatusOK {
+				t.Errorf("status = %d, %v, want 200", code, err)
+			}
+			time.Sleep(2 * BodyTimeout)
+		}
+		if n := dials.Load(); n != 1 {
+			t.Errorf("two webhooks took %d connections, want 1", n)
+		}
+	})
 }
 
 // Without a secret every request is refused, including one signed with the
