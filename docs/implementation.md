@@ -119,7 +119,7 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 | A team by its slug | When a rule naming a team is saved, and for the status page when `PULLCUE_STATUS_GITHUB_TEAM` names a team | Members |
 | Organisation membership of a user | After a user links, for the wrong-account warning, after a member leaves an organisation, and when someone signs in to see the status page and `PULLCUE_STATUS_GITHUB_TEAM` is `*` | Members |
 | Team membership of a user, `GET /orgs/{org}/teams/{team}/memberships/{login}`. The answer's `state` is `active` for a member, a child team's members included, and `pending` for someone invited. A 404 means no member, or no such team | When someone signs in to see the status page and `PULLCUE_STATUS_GITHUB_TEAM` names a team | Members |
-| The owner account's type, `GET /users/{owner}` without authentication | When `/setup/github` is drawn, to tell a personal account from an organisation, until GitHub first names the account. See [The manifest flow](#the-manifest-flow) | None |
+| The owner account's type and ID, `GET /users/{owner}` without authentication | When `/setup/github` is drawn, to tell a personal account from an organisation and to check who owns the new app, until GitHub first names the account. See [The manifest flow](#the-manifest-flow) | None |
 | Turning a manifest code into the new app and its credentials, `POST /app-manifests/{code}/conversions` | Once, when GitHub sends the owner back to the setup page after creating the app | None: the one-time code is the authority |
 | A user's permission on a repository | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | The repositories an installation covers | For the wrong-account warning on a personal account, and the first page of 100 names with the total when `/setup/github/installed` is drawn | None beyond being the installation |
@@ -896,7 +896,7 @@ What is held, and for how long:
 
 ### The help screen
 
-`/setup/github/help` answers what can go wrong with the GitHub App. Each screen of the GitHub half but the last links to it, and so does the page for a return from GitHub that failed.
+`/setup/github/help` answers what can go wrong with the GitHub App. Each screen of the GitHub half but the last links to it, and so does the page for a return from GitHub that failed. The page for an app under the wrong account does not, because the help screen would name the app held before, if there is one, as the app to delete.
 
 - **Six questions,** each a `details` element, which opens in place with no script. The first element of each answer has an ID, such as `not-saved`, so a link that names it opens that question: a browser opens a closed `details` element that holds the target of the address. `/setup/github/secrets` links to `#not-saved` once the hour has passed without the block being saved.
 - **The values the app must have** are a table built from the base URL and `githubapp.Spec`: the homepage, callback, setup and webhook addresses, as the manifest gives them, and the permissions and events by the names GitHub's pages use, the permissions grouped by kind and level.

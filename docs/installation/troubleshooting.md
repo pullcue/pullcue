@@ -59,7 +59,7 @@ PullCue checks the database when it starts, by writing and deleting one document
 
 ## The setup page
 
-For the GitHub App, the setup page has the same answers as below, with your install's own addresses, behind its link **Help, something went wrong**.
+For the GitHub App, the setup page has most of the answers below, with your install's own addresses, behind its link **Help, something went wrong**.
 
 | What you see | Cause and fix |
 |---|---|

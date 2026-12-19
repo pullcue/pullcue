@@ -898,6 +898,9 @@ func TestCreatedWrongOwner(t *testing.T) {
 				t.Errorf("the page lacks %q:\n%s", want, body)
 			}
 		}
+		if strings.Contains(body, HelpPath) || strings.Contains(body, firstApp.slug+`"`) {
+			t.Errorf("the page leads to the app held before:\n%s", body)
+		}
 		if v := holdsAny(allOf(rec), wrong.secrets(f.pem)); v != "" {
 			t.Errorf("the page holds %q", v)
 		}

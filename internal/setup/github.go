@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -642,11 +641,11 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The state was given out with the form, after the owner was read, so this
-	// is the answer kept then.
-	owner, problem := w.ownerAccount(ctx)
-	if problem != "" || app.Owner.ID != owner.ID {
+	// is the answer kept then, and there is no problem to tell.
+	owner, _ := w.ownerAccount(ctx)
+	if app.Owner.ID != owner.ID {
 		w.d.Log.Warn("GitHub App creation", "outcome", "wrong owner", "app", app, "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
-		w.render(rw, http.StatusConflict, wrongOwner(app, cmp.Or(owner.Login, w.d.Owner), w.d.GitHubWeb))
+		w.render(rw, http.StatusConflict, wrongOwner(app, owner.Login, w.d.GitHubWeb))
 		return
 	}
 	c := &createdApp{app: app, at: now}
@@ -685,18 +684,19 @@ func createdFailed(what, appPage string) screen {
 
 // wrongOwner is the page for an app that GitHub created under another
 // account than owner, the one PULLCUE_GITHUB_OWNER names. web is GitHub's web
-// address.
+// address. It has no link to the help screen, which would link to the settings
+// of the app held before, if there is one, as the app to delete.
 func wrongOwner(app githubapp.CreatedApp, owner, web string) screen {
 	actual := app.Owner.Login
 	p := message{
 		Title: "The GitHub App belongs to the wrong account",
 		Lines: []string{
-			fmt.Sprintf("GitHub created %s under %s, but PULLCUE_GITHUB_OWNER is %s. GitHub creates a personal account's GitHub App under whichever account is signed in. PullCue has not kept this one's credentials.", app.Name, actual, owner),
+			fmt.Sprintf("GitHub created %s under %s, but PULLCUE_GITHUB_OWNER is %s. GitHub creates a personal account's GitHub App under whichever account is signed in. PullCue has not kept this one's credentials.", appName(app.Name, app.Slug), actual, owner),
 			fmt.Sprintf("First delete the GitHub App, while you are signed in to GitHub as %s: open its settings, choose Advanced, then Delete GitHub App.", actual),
 			fmt.Sprintf("Then sign in to GitHub as %s, go back to the setup page and click Create the GitHub App again.", owner),
 			fmt.Sprintf("If %s is the right account, delete the GitHub App all the same. Then set PULLCUE_GITHUB_OWNER to %s, restart PullCue, and create it again.", actual, actual),
 		},
-		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},
+		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}},
 	}
 	if settings := app.Owner.AppSettingsURL(web, app.Slug); settings != "" {
 		p.Links = append([]link{{URL: settings, Text: "The GitHub App's settings", Away: true}}, p.Links...)

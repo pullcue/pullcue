@@ -175,7 +175,8 @@ var (
 )
 
 // The GitHub half's screens link to the help screen once, the return from
-// GitHub that failed included, and the block's screen once its hour has
+// GitHub that failed included but not the one with an app under the wrong
+// account, and the block's screen once its hour has
 // passed links instead to the question on that. Each question a link names
 // opens with it: its answer, inside the question's details element, has the
 // ID. The help screen's own link to the last step of registering by hand
