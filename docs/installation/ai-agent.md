@@ -156,6 +156,7 @@ PullCue can post in Slack when something is wrong with the deployment itself, su
 
 - **Suggest them for a real install.** Nobody looks at a status page every day. A trial does not need them.
 - **The variable takes one Slack ID, not a name:** a channel's, such as `C0123456789`, or a person's, such as `U0123456789`. A name stops PullCue when it starts. The ID is not a secret, so the user can paste it into the chat.
+- **The channel must exist first.** PullCue does not create it.
 - **PullCue joins a public channel by itself.** For a private one, which suits alerts better, the user types `/invite @PullCue` there.
 - **They need no step of their own in the install.** Set the variable with the other settings when you deploy, or add it at the end and restart.
 - **A quiet channel is not proof of health.** PullCue posts nothing while it is stopped or in setup mode, or when Slack refuses its token. If the user depends on PullCue, suggest that something they already run also watches `/healthz`.

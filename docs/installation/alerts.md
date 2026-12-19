@@ -11,6 +11,8 @@ Alerts go to one place: a channel, or one person.
 - **A channel is better,** because more than one person sees it. Make it private, or keep it small. Alerts name your PullCue's address and your GitHub accounts, and they are of no use to anyone who does not run PullCue.
 - **A person** gets the alerts as direct messages from PullCue.
 
+**PullCue does not create the channel.** If you want a new one, such as `#pullcue-alerts`, create it in Slack first.
+
 ### 2. Copy its ID
 
 PullCue takes Slack's ID for the channel or the person, not the name.
