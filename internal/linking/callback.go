@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/signed"
 )
 
 //go:embed pages/page.html
@@ -160,7 +161,7 @@ func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 // verify checks a signed value of the given kind and decodes it into v. On
 // failure it returns the page to show, with its status and the outcome to
 // log.
-func (l *Linker) verify(kind Kind, token string, v any) (p *page, status int, outcome string) {
+func (l *Linker) verify(kind signed.Kind, token string, v any) (p *page, status int, outcome string) {
 	if token == "" {
 		return &pageInvalid, http.StatusBadRequest, "missing"
 	}
@@ -168,7 +169,7 @@ func (l *Linker) verify(kind Kind, token string, v any) (p *page, status int, ou
 	switch {
 	case err == nil:
 		return nil, 0, ""
-	case errors.Is(err, ErrExpired):
+	case errors.Is(err, signed.ErrExpired):
 		return &pageExpired, http.StatusBadRequest, "expired"
 	default:
 		return &pageInvalid, http.StatusBadRequest, "invalid"

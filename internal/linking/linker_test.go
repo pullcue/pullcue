@@ -21,6 +21,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/signed"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -259,7 +260,7 @@ func TestBegin(t *testing.T) {
 	if st.User != alice || st.ID == "" || st.Expires != start.Add(Expiry).Unix() {
 		t.Errorf("state %+v", st)
 	}
-	if err := h.linker.signer.Verify(KindState, u.Query().Get("state"), start.Add(Expiry), &st); !errors.Is(err, ErrExpired) {
+	if err := h.linker.signer.Verify(KindState, u.Query().Get("state"), start.Add(Expiry), &st); !errors.Is(err, signed.ErrExpired) {
 		t.Errorf("after 10 minutes: %v", err)
 	}
 	other := h.begin(t, alice)

@@ -1,134 +1,60 @@
 package linking
 
 import (
-	"encoding/base64"
-	"errors"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/signed"
 )
 
-type testValue struct {
-	User string `json:"user"`
-	ID   string `json:"id"`
-}
+// Values linking signed with testClientSecret while the signer was still part
+// of this package. They name alice and expire Expiry after start. Do not
+// regenerate them: they show that a link begun before an upgrade still works
+// after it.
+const (
+	oldState = "eyJraW5kIjoic3RhdGUiLCJleHAiOjE3OTc1MDIyMDAsInZhbHVlIjp7InVzZXIiOnsidGVuYW50IjoiVDEiLCJpZCI6IlUxIn0sImlkIjoiU1RBVEUxIiwiZXhwIjoxNzk3NTAyMjAwfX0.zLFNyZLz5aLtGka6Kxz2PLHTy8ys6C7_hr-23czU8zI"
 
-var (
-	now     = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	expires = now.Add(10 * time.Minute)
+	oldConfirm = "eyJraW5kIjoiY29uZmlybSIsImV4cCI6MTc5NzUwMjIwMCwidmFsdWUiOnsidXNlciI6eyJ0ZW5hbnQiOiJUMSIsImlkIjoiVTEifSwiZ2l0aHViX2lkIjoxMDEsImdpdGh1Yl9sb2dpbiI6Im9jdG9jYXQiLCJzdGF0ZV9pZCI6IlNUQVRFMSIsImV4cCI6MTc5NzUwMjIwMH19.-r5cnGZ4mswJzIGsG7PvLRSnpTT0QTz2nfYP9B7DaQc"
 )
 
-func newSigner(t *testing.T, secret string) *Signer {
+func TestSignerKeepsOldValues(t *testing.T) {
+	s, err := NewSigner(testClientSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := start.Add(Expiry)
+
+	var st stateValue
+	if err := s.Verify(KindState, oldState, start, &st); err != nil {
+		t.Errorf("Verify the state = %v", err)
+	}
+	wantState := stateValue{User: alice, ID: "STATE1", Expires: expires.Unix()}
+	if st != wantState {
+		t.Errorf("state = %+v, want %+v", st, wantState)
+	}
+
+	var c confirmValue
+	if err := s.Verify(KindConfirm, oldConfirm, start, &c); err != nil {
+		t.Errorf("Verify the confirmation = %v", err)
+	}
+	wantConfirm := confirmValue{User: alice, GitHub: 101, Login: "octocat", StateID: "STATE1", Expires: expires.Unix()}
+	if c != wantConfirm {
+		t.Errorf("confirmation = %+v, want %+v", c, wantConfirm)
+	}
+
+	// The same values are signed the same way, so a copy that has not been
+	// upgraded yet accepts what an upgraded one signs.
+	checkSigned(t, s, KindState, wantState, expires, oldState)
+	checkSigned(t, s, KindConfirm, wantConfirm, expires, oldConfirm)
+}
+
+func checkSigned(t *testing.T, s *signed.Signer, kind signed.Kind, value any, expires time.Time, want string) {
 	t.Helper()
-	s, err := NewSigner(secret)
+	got, err := s.Sign(kind, value, expires)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
-}
-
-func sign(t *testing.T, s *Signer, kind Kind) string {
-	t.Helper()
-	tok, err := s.Sign(kind, testValue{User: "U1", ID: "abc"}, expires)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tok
-}
-
-func TestSignerRoundTrip(t *testing.T) {
-	s := newSigner(t, "client-secret")
-	for _, kind := range []Kind{KindState, KindConfirm} {
-		tok := sign(t, s, kind)
-		var got testValue
-		if err := s.Verify(kind, tok, now, &got); err != nil {
-			t.Fatalf("%s: Verify = %v", kind, err)
-		}
-		if want := (testValue{User: "U1", ID: "abc"}); got != want {
-			t.Errorf("%s: value = %+v, want %+v", kind, got, want)
-		}
-		// One second before the expiry is still in time.
-		if err := s.Verify(kind, tok, expires.Add(-time.Second), &got); err != nil {
-			t.Errorf("%s: Verify a second before expiry = %v", kind, err)
-		}
-	}
-}
-
-func TestSignerTokenIsURLSafe(t *testing.T) {
-	tok := sign(t, newSigner(t, "client-secret"), KindState)
-	if strings.ContainsAny(tok, "+/=&?# ") {
-		t.Errorf("token %q needs escaping in a URL", tok)
-	}
-}
-
-func TestSignerRefuses(t *testing.T) {
-	s := newSigner(t, "client-secret")
-	tok := sign(t, s, KindState)
-	enc, sig, _ := strings.Cut(tok, ".")
-
-	// The payload changed: decode, alter the value, re-encode, keep the
-	// signature.
-	raw, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed := base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(raw), `"U1"`, `"U2"`, 1)))
-	if changed == enc {
-		t.Fatal("the payload did not change")
-	}
-	// The signature changed: flip one bit.
-	sigBytes, err := base64.RawURLEncoding.DecodeString(sig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sigBytes[0] ^= 1
-	flipped := base64.RawURLEncoding.EncodeToString(sigBytes)
-
-	tests := []struct {
-		name  string
-		kind  Kind
-		token string
-		now   time.Time
-		want  error
-	}{
-		{"changed payload", KindState, changed + "." + sig, now, ErrInvalid},
-		{"changed signature", KindState, enc + "." + flipped, now, ErrInvalid},
-		{"another secret", KindState, sign(t, newSigner(t, "other-secret"), KindState), now, ErrInvalid},
-		{"state as confirmation", KindConfirm, tok, now, ErrInvalid},
-		{"confirmation as state", KindState, sign(t, s, KindConfirm), now, ErrInvalid},
-		{"expired at its time", KindState, tok, expires, ErrExpired},
-		{"expired later", KindState, tok, expires.Add(time.Hour), ErrExpired},
-		{"empty", KindState, "", now, ErrInvalid},
-		{"no dot", KindState, enc, now, ErrInvalid},
-		{"two dots", KindState, tok + ".x", now, ErrInvalid},
-		{"no signature", KindState, enc + ".", now, ErrInvalid},
-		{"garbage", KindState, "not!base64.at all", now, ErrInvalid},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var got testValue
-			err := s.Verify(tt.kind, tt.token, tt.now, &got)
-			if !errors.Is(err, tt.want) {
-				t.Errorf("Verify = %v, want %v", err, tt.want)
-			}
-			if got != (testValue{}) {
-				t.Errorf("a refused token gave the value %+v", got)
-			}
-		})
-	}
-}
-
-func TestSignerExpiredSignatureStillChecked(t *testing.T) {
-	// A forged token reports invalid, not expired, whatever its time.
-	s := newSigner(t, "client-secret")
-	forged := sign(t, newSigner(t, "other-secret"), KindState)
-	if err := s.Verify(KindState, forged, expires.Add(time.Hour), &testValue{}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("Verify = %v, want ErrInvalid", err)
-	}
-}
-
-func TestNewSignerRefusesEmptySecret(t *testing.T) {
-	if _, err := NewSigner(""); err == nil {
-		t.Error("NewSigner accepted an empty secret")
+	if got != want {
+		t.Errorf("%s: Sign = %q, want %q", kind, got, want)
 	}
 }

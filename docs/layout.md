@@ -32,6 +32,7 @@ internal/
   rules/         channel rule operations and matching
   subscriptions/ a user's subscriptions to repositories: what each asks for, and the operations on them
   access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
+  signed/        signing a value with an expiry, and verifying one
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
   alerts/        telling whoever runs PullCue, on the chat platform, what is wrong with the deployment, and when it is over
@@ -54,13 +55,14 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 
 | Package | Uses |
 |---|---|
-| `config`, `store`, `chat`, `githubapp`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
+| `config`, `store`, `chat`, `githubapp`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
 | `access` | `records` |
 | `rules`, `subscriptions` | `records`, `chat`, `access` |
-| `linking`, `alerts` | `records`, `chat` |
+| `linking` | `records`, `chat`, `signed` |
+| `alerts` | `records`, `chat` |
 | `notify` | `records`, `rules`, `subscriptions`, `chat` |
 | `slackui` | `slackapp`, `records`, `rules`, `subscriptions`, `linking`, `chat` |
 | `setup` | `githubapp`, `slackapp`, `assets` |
@@ -151,8 +153,8 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `subscriptions.Edit` | The settings as the user wrote them, labels separated by commas and names one per line. The repository typed, or its ID | The input to Save |
 | `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `subscriptions.IgnoresWorkflow` | Nothing. They are functions | Say whether a subscription asks for an event about a PR (its state, the event and the labels), whether a check's or a workflow's name matches an entry of an ignore list, which of a PR's checks a checks failed DM is about, and whether a subscription ignores a workflow's failed runs. `subscriptions.Defaults` gives a new subscription's settings |
 | `access.Checker` | GitHub, through a small interface of its own that `rules` adds to | Says whether an installation covers a repository and one of a user's linked GitHub accounts can read it, for several repositories at once. A repository is found by its ID when it has one, so a rename changes nothing. Tells a repository no installation covers from one that cannot be read. `rules.Service` and `subscriptions.Service` both call it |
-| `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
-| `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
+| `linking.Linker` | `records.DB`, `githubapp.OAuth`, a `signed.Signer`, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
+| `signed.Signer` | A key derived from a secret and a label, which for linking are the GitHub client secret and a label of its own | Signs a value of a named kind with an expiry, and verifies one. Refuses a value of another kind, or signed under another secret or label |
 | `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
 | `alerts.Runner` | `records.DB`, a `chat.Sender`, a `chat.Directory`, the channel or user alerts go to, a function that reads the deployment's problems and one that judges this copy's socket, this copy's name and start time, the version and host that the messages name, a clock and a logger. In memory: whether it has seen the bot in the channel and the first message sent, and its last failure to join or post. The times are constants | The check for startup, and the check a timer runs, which leaves the deployment's problems alone if another copy has just read them. Joins the channel, sends the first message, and sends and resolves alerts. Takes a problem as its own `alerts.Problem`, so that it does not use `status`. `LastFailure` gives the last failure. `app` builds it unless alerts are off, runs the first check at startup and the second on the interval, and hands it the problems that `status` judges |
 | `alerts`' decision and message builders | Nothing. They are functions | Say, from one kind of problem, its record and the time, what to do and what the record becomes. Build the first message, and an alert, open or resolved, from its record |

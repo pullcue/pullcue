@@ -1,5 +1,6 @@
-// Package linking links a GitHub account to a chat user, and removes links.
-package linking
+// Package signed signs values that leave PullCue and come back, such as the
+// state carried through GitHub's authorize page, and verifies them.
+package signed
 
 import (
 	"crypto/hkdf"
@@ -13,21 +14,9 @@ import (
 	"time"
 )
 
-// signerLabel separates the signer's key from any other key that might one
-// day be derived from the same secret.
-const signerLabel = "pullcue linking signer v1"
-
 // Kind says what a signed value is for. A value signed as one kind is refused
-// as any other, so a state cannot be posted as a confirmation.
+// as any other. Each user of a Signer has kinds of its own.
 type Kind string
-
-// The kinds of signed value.
-const (
-	// KindState is the state carried through GitHub's authorisation page.
-	KindState Kind = "state"
-	// KindConfirm is the value the confirmation page's form posts.
-	KindConfirm Kind = "confirm"
-)
 
 // The errors Verify returns. Test for them with errors.Is.
 var (
@@ -39,19 +28,20 @@ var (
 )
 
 // Signer signs values with an expiry and verifies them. Its key is derived
-// from the GitHub App's client secret, so a new secret ends every link in
-// progress.
+// from a secret, so a new secret makes every value signed before it invalid.
 type Signer struct {
 	key []byte
 }
 
-// NewSigner returns a signer whose key is derived from secret. An empty secret
-// is refused, since anyone could sign with it.
-func NewSigner(secret string) (*Signer, error) {
+// NewSigner returns a signer whose key is derived from secret and label. The
+// label separates the key from any other derived from the same secret: a value
+// signed under one label is refused under another. An empty secret is refused,
+// since anyone could sign with it.
+func NewSigner(secret, label string) (*Signer, error) {
 	if secret == "" {
 		return nil, errors.New("the signer needs a secret")
 	}
-	key, err := hkdf.Key(sha256.New, []byte(secret), nil, signerLabel, sha256.Size)
+	key, err := hkdf.Key(sha256.New, []byte(secret), nil, label, sha256.Size)
 	if err != nil {
 		return nil, err
 	}

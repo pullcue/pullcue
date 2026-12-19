@@ -16,6 +16,7 @@ import (
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/signed"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
 	"github.com/pullcue/pullcue/internal/subscriptions"
@@ -48,7 +49,7 @@ func (failingStore) List(context.Context, string) ([]store.Record, error) {
 type fixture struct {
 	ui     *UI
 	db     *records.DB
-	signer *linking.Signer
+	signer *signed.Signer
 	views  *fakeViews
 	slack  *fakeSlack
 	github *fakeGitHub

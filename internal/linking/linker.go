@@ -1,3 +1,4 @@
+// Package linking links a GitHub account to a chat user, and removes links.
 package linking
 
 import (
@@ -12,11 +13,31 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/signed"
 )
 
 // Expiry is how long a link from Begin works, and so how long the user has to
 // authorise and confirm.
 const Expiry = 10 * time.Minute
+
+// signerLabel separates the key linking signs with from any other key derived
+// from the same secret.
+const signerLabel = "pullcue linking signer v1"
+
+// The kinds of value linking signs. They differ so that a state cannot be
+// posted as a confirmation.
+const (
+	// KindState is the state carried through GitHub's authorize page.
+	KindState signed.Kind = "state"
+	// KindConfirm is the value the confirmation page's form posts.
+	KindConfirm signed.Kind = "confirm"
+)
+
+// NewSigner returns the signer a Linker is given. Its key is derived from the
+// GitHub App's client secret, so a new secret ends every link in progress.
+func NewSigner(clientSecret string) (*signed.Signer, error) {
+	return signed.NewSigner(clientSecret, signerLabel)
+}
 
 // OAuth is what the linker needs of GitHub's OAuth flow. githubapp.OAuth is
 // one.
@@ -46,7 +67,7 @@ type GitHub interface {
 type Linker struct {
 	db       *records.DB
 	oauth    OAuth
-	signer   *Signer
+	signer   *signed.Signer
 	sender   chat.Sender
 	dir      chat.Directory
 	github   GitHub
@@ -59,7 +80,7 @@ type Linker struct {
 type Deps struct {
 	Records   *records.DB
 	OAuth     OAuth
-	Signer    *Signer
+	Signer    *signed.Signer
 	Sender    chat.Sender
 	Directory chat.Directory
 	GitHub    GitHub
