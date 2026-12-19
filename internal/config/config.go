@@ -38,6 +38,7 @@ const (
 	VarReactionsApproved  = "PULLCUE_REACTIONS_APPROVED"
 	VarReactionsMerged    = "PULLCUE_REACTIONS_MERGED"
 	VarReactionsClosed    = "PULLCUE_REACTIONS_CLOSED"
+	VarAlertsTo           = "PULLCUE_ALERTS_TO"
 )
 
 // The two files read from the config directory.
@@ -90,6 +91,7 @@ type Config struct {
 	GitHub     GitHub
 	Slack      Slack
 	Reactions  Reactions
+	AlertsTo   AlertsTo
 	// Invalid maps each credential variable that is set but cannot be used,
 	// such as a private key that does not parse, to the reason, which names
 	// the variable. The variable is left unset in the configuration. Only LoadWith with
@@ -135,6 +137,14 @@ type Reactions struct {
 	Approved []string
 	Merged   []string
 	Closed   []string
+}
+
+// AlertsTo is where PullCue posts what is wrong with the deployment: a Slack
+// channel or a Slack user, by ID. At most one is set. With neither, alerts
+// are off.
+type AlertsTo struct {
+	ChannelID string
+	UserID    string
 }
 
 // WebhookURL is where GitHub sends webhooks.
@@ -343,6 +353,7 @@ func (l *loader) load() Config {
 			Merged:   l.reactions(VarReactionsMerged, "tada"),
 			Closed:   l.reactions(VarReactionsClosed, "x"),
 		},
+		AlertsTo: l.alertsTo(),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
@@ -469,6 +480,26 @@ func (l *loader) reactions(name, def string) []string {
 		return []string{def}
 	}
 	return names
+}
+
+// alertsTo reads the Slack ID that alerts go to. Its first letter tells a
+// channel, C or G, from a user, U or W. Any other kind of ID, and a name, is
+// refused.
+func (l *loader) alertsTo() AlertsTo {
+	v := l.get(VarAlertsTo)
+	if v == "" {
+		return AlertsTo{}
+	}
+	if len(v) > 1 && strings.Trim(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == "" {
+		switch v[0] {
+		case 'C', 'G':
+			return AlertsTo{ChannelID: v}
+		case 'U', 'W':
+			return AlertsTo{UserID: v}
+		}
+	}
+	l.fail("%s must be a Slack channel ID, such as C0123456789, or a user ID, such as U0123456789", VarAlertsTo)
+	return AlertsTo{}
 }
 
 // ReadEnvFile reads and parses the file name in dir, in the format of

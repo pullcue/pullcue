@@ -53,6 +53,7 @@ If credentials are missing and no setup token is set, PullCue names the missing 
 | `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel rule's reaction mode adds when a pull request is approved. Names without colons, separated by commas |
 | `PULLCUE_REACTIONS_MERGED` | `tada` | The same, when a pull request is merged |
 | `PULLCUE_REACTIONS_CLOSED` | `x` | The same, when a pull request is closed without merging |
+| `PULLCUE_ALERTS_TO` | None | Where PullCue posts when something is wrong with the deployment: a Slack channel ID, such as `C0123456789`, or a user ID, such as `U0123456789`, for direct messages. A channel is better, because more than one person sees it. Unset, alerts are off |
 
 ## Secrets from files
 

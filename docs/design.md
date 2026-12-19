@@ -1,6 +1,6 @@
 # PullCue design: hosting, apps and configuration
 
-Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations, a way to supply account links, and posting alerts, so `PULLCUE_ALERTS_TO` is checked but changes nothing. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
 
 This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
@@ -386,6 +386,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel rule's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
 | `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
+| `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off |
 
 ## Open questions
 

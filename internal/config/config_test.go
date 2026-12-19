@@ -717,6 +717,36 @@ func TestReactions(t *testing.T) {
 	}
 }
 
+func TestAlertsTo(t *testing.T) {
+	// Unset, set to nothing, and each kind of ID.
+	for in, want := range map[string]AlertsTo{
+		"":                              {},
+		"PULLCUE_ALERTS_TO=":            {},
+		"PULLCUE_ALERTS_TO=C0123ABCDEF": {ChannelID: "C0123ABCDEF"},
+		"PULLCUE_ALERTS_TO=G0123ABCDEF": {ChannelID: "G0123ABCDEF"},
+		"PULLCUE_ALERTS_TO=U0123ABCDEF": {UserID: "U0123ABCDEF"},
+		"PULLCUE_ALERTS_TO=W0123ABCDEF": {UserID: "W0123ABCDEF"},
+	} {
+		cfg, _, err := Load(t.TempDir(), []string{in})
+		if err != nil || cfg.AlertsTo != want {
+			t.Errorf("%q: got %+v, %v; want %+v", in, cfg.AlertsTo, err, want)
+		}
+	}
+
+	// The whole error is compared, so it holds nothing of the value. It is
+	// not a credential, so it fails with KeepInvalidCredentials too.
+	const want = "PULLCUE_ALERTS_TO must be a Slack channel ID, such as C0123456789, or a user ID, such as U0123456789"
+	for _, v := range []string{
+		"pullcue-alerts", "#pullcue-alerts", "#C0123ABCDEF", "@dev", "D0123ABCDEF", "S0123ABCDEF", "T0123ABCDEF",
+		"c0123abcdef", "C0123abcdef", "C", "U", "C0123-ABCDEF", " C0123ABCDEF", "C0123ABCDEF,U0123ABCDEF", "<#C0123ABCDEF>",
+	} {
+		_, _, err := LoadWith(t.TempDir(), []string{"PULLCUE_ALERTS_TO=" + v}, Options{KeepInvalidCredentials: true})
+		if err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %s", v, err, want)
+		}
+	}
+}
+
 func TestTLS(t *testing.T) {
 	dir := t.TempDir()
 	certPEM, keyPEM := selfSigned(t)
