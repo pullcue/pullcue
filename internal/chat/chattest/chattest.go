@@ -54,15 +54,20 @@ type Fake struct {
 	// Names are the display names DisplayName gives. A user not in it is
 	// named by their ID.
 	Names map[chat.User]string
-	// NoPost are the channels CanPost answers no for.
+	// NoPost are the channels CanPost answers no for. Join takes a channel
+	// out of it.
 	NoPost map[chat.Channel]bool
 	// CanPostErr, if set, is the error CanPost gives for every channel, as
 	// when the platform cannot be asked.
 	CanPostErr error
+	// JoinErr, if set, is the error Join gives for every channel, as for a
+	// private one.
+	JoinErr error
 
 	mu        sync.Mutex
 	fail      error
 	calls     []Call
+	joins     []chat.Channel
 	messages  map[chat.MessageRef]chat.Message
 	reactions map[chat.MessageRef][]string
 	next      int
@@ -216,4 +221,24 @@ func (f *Fake) CanPost(_ context.Context, c chat.Channel) (bool, error) {
 		return false, f.CanPostErr
 	}
 	return !f.NoPost[c], nil
+}
+
+// Join records the channel and lets CanPost answer yes for it, or fails with
+// JoinErr if it is set and records nothing.
+func (f *Fake) Join(_ context.Context, c chat.Channel) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.JoinErr != nil {
+		return f.JoinErr
+	}
+	delete(f.NoPost, c)
+	f.joins = append(f.joins, c)
+	return nil
+}
+
+// Joins returns the channels joined, in order, one for each successful Join.
+func (f *Fake) Joins() []chat.Channel {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.joins)
 }

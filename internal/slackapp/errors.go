@@ -10,7 +10,7 @@ import (
 )
 
 // permanentCodes are Slack's error codes about the destination: the
-// channel, user or message is gone or does not accept the message. Trying
+// channel, user or message is gone, or does not accept what was asked. Trying
 // again cannot fix them. Every other failure, including a refused token and
 // a rate limit, may succeed later, because someone can fix it in time.
 var permanentCodes = map[string]bool{
@@ -36,6 +36,7 @@ var permanentCodes = map[string]bool{
 	"restricted_action_thread_only_channel":    true,
 	"restricted_action_non_threadable_channel": true,
 	"restricted_action_thread_locked":          true,
+	"method_not_supported_for_channel_type":    true,
 }
 
 // refusedCodes are Slack's answers when it refuses the token itself.

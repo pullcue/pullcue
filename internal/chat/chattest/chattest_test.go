@@ -86,4 +86,23 @@ func TestFake(t *testing.T) {
 	if ok, err := f.CanPost(ctx, channel); ok || !errors.Is(err, ErrRetryable) {
 		t.Errorf("CanPost with CanPostErr set: %v, %v", ok, err)
 	}
+	f.CanPostErr = nil
+
+	other := chat.Channel{ID: "C2"}
+	f.JoinErr = ErrPermanent
+	if err := f.Join(ctx, other); !chat.IsPermanent(err) {
+		t.Errorf("Join with JoinErr set: %v", err)
+	}
+	if ok, _ := f.CanPost(ctx, other); ok || len(f.Joins()) != 0 {
+		t.Errorf("after a failed join: can post %v, joins %v", ok, f.Joins())
+	}
+	f.JoinErr = nil
+	for range 2 {
+		if err := f.Join(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, _ := f.CanPost(ctx, other); !ok || !slices.Equal(f.Joins(), []chat.Channel{other, other}) {
+		t.Errorf("after two joins: can post %v, joins %v", ok, f.Joins())
+	}
 }

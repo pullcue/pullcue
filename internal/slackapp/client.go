@@ -496,3 +496,20 @@ func (c *Client) CanPost(ctx context.Context, ch chat.Channel) (bool, error) {
 	}
 	return info.IsMember, nil
 }
+
+// joinScope is the bot scope Join needs. It lets the bot join public
+// channels only.
+const joinScope = "channels:join"
+
+// Join makes the bot a member of a public channel with conversations.join.
+// Slack answers ok for a channel the bot is already in. Nobody but a member
+// can bring it into a private one. When the token lacks the scope, the error
+// names it, as CanPost's does.
+func (c *Client) Join(ctx context.Context, ch chat.Channel) error {
+	_, _, _, err := c.api.JoinConversationContext(ctx, ch.ID)
+	if errorCode(err) == "missing_scope" {
+		return fmt.Errorf("%w: the Slack App needs the bot scope %s, and must be reinstalled after it is added",
+			wrap("conversations.join", err), joinScope)
+	}
+	return wrap("conversations.join", err)
+}

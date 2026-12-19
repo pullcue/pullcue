@@ -569,6 +569,38 @@ func TestCanPost(t *testing.T) {
 	}
 }
 
+func TestJoin(t *testing.T) {
+	f := newFakeSlack(t)
+	c := f.client()
+	for _, tt := range []struct {
+		name      string
+		answer    string
+		err       []string
+		permanent bool
+	}{
+		{"joined", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true}}`, nil, false},
+		{"already in", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true},"warning":"already_in_channel","response_metadata":{"warnings":["already_in_channel"]}}`, nil, false},
+		{"private, and hidden from the bot", `{"ok":false,"error":"channel_not_found"}`, []string{"conversations.join", "channel_not_found"}, true},
+		{"private", `{"ok":false,"error":"method_not_supported_for_channel_type"}`, []string{"conversations.join", "method_not_supported_for_channel_type"}, true},
+		{"archived", `{"ok":false,"error":"is_archived"}`, []string{"conversations.join", "is_archived"}, true},
+		{"a missing scope", `{"ok":false,"error":"missing_scope","needed":"channels:join","provided":"commands,chat:write"}`,
+			[]string{"conversations.join", "missing_scope", "the bot scope channels:join", "reinstalled"}, false},
+		{"another failure", `{"ok":false,"error":"internal_error"}`, []string{"conversations.join", "internal_error"}, false},
+	} {
+		f.answerJSON("conversations.join", tt.answer)
+		err := c.Join(context.Background(), chat.Channel{ID: "C1"})
+		f.expect("conversations.join", map[string]string{"channel": "C1"})
+		if (err != nil) != (tt.err != nil) || chat.IsPermanent(err) != tt.permanent {
+			t.Errorf("%s: %v, permanent %v; want an error %v, permanent %v", tt.name, err, chat.IsPermanent(err), tt.err != nil, tt.permanent)
+		}
+		for _, s := range tt.err {
+			if err != nil && !strings.Contains(err.Error(), s) {
+				t.Errorf("%s: %q does not say %q", tt.name, err, s)
+			}
+		}
+	}
+}
+
 func TestCanceled(t *testing.T) {
 	f := newFakeSlack(t)
 	ctx, cancel := context.WithCancel(context.Background())

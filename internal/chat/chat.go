@@ -52,13 +52,19 @@ type Sender interface {
 	React(ctx context.Context, ref MessageRef, name string) error
 }
 
-// Directory answers questions about users and channels.
+// Directory answers questions about users and channels, and brings the bot
+// into a channel.
 type Directory interface {
 	// DisplayName gives the name the platform shows for a user.
 	DisplayName(ctx context.Context, u User) (string, error)
 	// CanPost says whether the bot can post in a channel: whether it is a
 	// member. An error means the platform could not tell.
 	CanPost(ctx context.Context, c Channel) (bool, error)
+	// Join makes the bot a member of a channel. Joining one it is already in
+	// succeeds, and so does joining any on a platform where a bot needs no
+	// membership to post. An error says, through IsPermanent, whether trying
+	// again could help.
+	Join(ctx context.Context, c Channel) error
 }
 
 // Message is a message with no platform's markup in it: lines made of spans.
