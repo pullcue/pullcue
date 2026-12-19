@@ -292,6 +292,7 @@ The offer's buttons:
 | `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail, a subscription offer once it is answered, and a channel post when its PR's state changes |
 | `conversations.info` | Whether the bot is a member of a channel, for `/pullcue list`, `/pullcue add` and saving a rule |
+| `conversations.join` | Joining the public channel that [alerts](#alerts) are posted to. Nothing calls it yet |
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |

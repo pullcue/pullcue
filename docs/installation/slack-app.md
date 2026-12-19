@@ -97,7 +97,7 @@ If you can reach your organisation's secret manager yourself, you can type the t
 
 ## What the Slack App can do
 
-The Slack App reads no messages. Its bot has six permissions:
+The Slack App reads no messages. Its bot has seven permissions:
 
 | Scope | Why |
 |---|---|
@@ -107,6 +107,7 @@ The Slack App reads no messages. Its bot has six permissions:
 | `users:read` | Showing a person's name when they link their GitHub account and in channel posts about their pull requests, and learning when an account is deactivated |
 | `channels:read` | Knowing whether the bot is in a public channel, so that it offers rules only where it can post |
 | `groups:read` | The same for a private channel |
+| `channels:join` | Joining the public channel that alerts are posted to. PullCue joins no other |
 
 ## Things to know
 
@@ -163,7 +164,8 @@ The two lines of the block are the same for both kinds of install. PullCue asks 
         "reactions:write",
         "users:read",
         "channels:read",
-        "groups:read"
+        "groups:read",
+        "channels:join"
       ]
     }
   },
@@ -191,5 +193,5 @@ A Slack App created from the setup page has one more setting, a redirect address
 
 [Add the secrets to PullCue](secrets.md).
 
-[create]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Atrue%7D%7D
-[create-org]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Atrue%2C%22socket_mode_enabled%22%3Atrue%7D%7D
+[create]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%2C%22channels%3Ajoin%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Atrue%7D%7D
+[create-org]: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22PullCue%22%2C%22description%22%3A%22Tells%20you%20in%20Slack%20when%20a%20pull%20request%20needs%20your%20attention.%22%7D%2C%22features%22%3A%7B%22app_home%22%3A%7B%22home_tab_enabled%22%3Atrue%2C%22messages_tab_enabled%22%3Atrue%2C%22messages_tab_read_only_enabled%22%3Atrue%7D%2C%22bot_user%22%3A%7B%22display_name%22%3A%22PullCue%22%7D%2C%22slash_commands%22%3A%5B%7B%22command%22%3A%22%2Fpullcue%22%2C%22description%22%3A%22Link%20your%20GitHub%20account%2C%20or%20edit%20this%20channel%27s%20rules%22%2C%22usage_hint%22%3A%22connect%20%7C%20disconnect%20%7C%20list%20%7C%20add%22%2C%22should_escape%22%3Afalse%7D%5D%7D%2C%22oauth_config%22%3A%7B%22scopes%22%3A%7B%22bot%22%3A%5B%22commands%22%2C%22chat%3Awrite%22%2C%22reactions%3Awrite%22%2C%22users%3Aread%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%2C%22channels%3Ajoin%22%5D%7D%7D%2C%22settings%22%3A%7B%22event_subscriptions%22%3A%7B%22bot_events%22%3A%5B%22app_home_opened%22%2C%22user_change%22%5D%7D%2C%22interactivity%22%3A%7B%22is_enabled%22%3Atrue%7D%2C%22org_deploy_enabled%22%3Atrue%2C%22socket_mode_enabled%22%3Atrue%7D%7D

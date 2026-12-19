@@ -58,7 +58,7 @@ func TestManifest(t *testing.T) {
 		if len(m.Features.SlashCommands) != 1 || m.Features.SlashCommands[0].Command != "/pullcue" {
 			t.Errorf("commands %+v", m.Features.SlashCommands)
 		}
-		if want := []string{"commands", "chat:write", "reactions:write", "users:read", "channels:read", "groups:read"}; !reflect.DeepEqual(m.OAuthConfig.Scopes.Bot, want) {
+		if want := []string{"commands", "chat:write", "reactions:write", "users:read", "channels:read", "groups:read", "channels:join"}; !reflect.DeepEqual(m.OAuthConfig.Scopes.Bot, want) {
 			t.Errorf("scopes %v, want %v", m.OAuthConfig.Scopes.Bot, want)
 		}
 		if want := []string{"app_home_opened", "user_change"}; !reflect.DeepEqual(m.Settings.EventSubscriptions.BotEvents, want) {

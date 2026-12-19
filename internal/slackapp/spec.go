@@ -3,6 +3,7 @@ package slackapp
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -43,7 +44,7 @@ func CurrentSpec() Spec {
 		Name:                "PullCue",
 		Description:         "Tells you in Slack when a pull request needs your attention.",
 		BotName:             "PullCue",
-		Scopes:              append([]string{"commands", "chat:write", "reactions:write", "users:read"}, membershipScopes...),
+		Scopes:              slices.Concat([]string{"commands", "chat:write", "reactions:write", "users:read"}, membershipScopes, []string{"channels:join"}),
 		BotEvents:           []string{"app_home_opened", "user_change"},
 		Command:             "/pullcue",
 		CommandDescription:  "Link your GitHub account, or edit this channel's rules",

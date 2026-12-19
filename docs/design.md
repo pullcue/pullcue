@@ -260,7 +260,7 @@ See [features.md](features.md#who-can-manage-rules).
 
 - The customer creates the Slack App from PullCue's manifest, in one of two ways, and a Slack admin installs it once. The setup page creates it through Slack's API, with a configuration token the customer pastes, and leads on to the install. Or the customer creates it by hand, with a link on the install pages and the setup page that opens Slack's app creation page with the manifest filled in, and the setup page can check its two tokens. The manifest in that link names no address of the deployment, so by hand the Slack App can be created before PullCue is deployed. Users do not install anything individually.
 - The app uses Socket Mode, so Slack needs no inbound route to PullCue.
-- The bot has six scopes, each for one need:
+- The bot has seven scopes, each for one need:
 
   | Scope | Why |
   |---|---|
@@ -270,6 +270,7 @@ See [features.md](features.md#who-can-manage-rules).
   | `users:read` | A user's name on the linking confirmation page and in a channel post about their PR, the event that says a user was deactivated, and the app's own ID at startup, which links to its App Home tab need |
   | `channels:read` | Whether the bot is a member of a public channel, so that rules are not listed, added or saved in a channel where it cannot post |
   | `groups:read` | The same for a private channel |
+  | `channels:join` | Joining the public channel that alerts are posted to. PullCue joins no other |
 
   `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. PullCue asks only about the channel a rule is listed, added or changed in.
 - A scope added in a later release takes effect only when a Slack admin adds it to the app and reinstalls the app. Until then the app keeps running with the old set. An app without `channels:read` and `groups:read` works as if PullCue were in every channel, and the log names the two scopes to add.
