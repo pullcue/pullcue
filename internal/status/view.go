@@ -45,7 +45,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			webhooksSection(f.Webhooks),
 			installationsSection(f.Installations),
 			slackSection(f.Slack),
-			catchUpSection(f.CatchUp),
+			catchUpSection(f.CatchUp, c.Started, now),
 			copySection(c),
 		},
 	}
@@ -203,15 +203,44 @@ func slackSection(sl Slack) section {
 	return s
 }
 
-func catchUpSection(c CatchUp) section {
+// CatchUpStale is how long may go by without a finished catch-up pass
+// before that is a problem. It is four of catch-up's intervals.
+const CatchUpStale = time.Hour
+
+// catchUpProblem is the sentence for a deployment where no catch-up pass has
+// finished for longer than CatchUpStale, or "" if one has. A copy that
+// started later than the last pass is given the same time from its start,
+// since PullCue may have been stopped in between.
+func catchUpProblem(c CatchUp, started, now time.Time) string {
+	from, since := started, "PullCue started at "+at(started)
+	if c.Found {
+		since = at(c.FinishedAt)
+		if c.FinishedAt.After(started) {
+			from = c.FinishedAt
+		}
+	}
+	if now.Sub(from) <= CatchUpStale {
+		return ""
+	}
+	return "No catch-up pass has finished since " + since +
+		", so webhooks PullCue missed are not being asked for again. The log says why."
+}
+
+// catchUpSection shows the last finished pass. started is when this copy
+// started.
+func catchUpSection(c CatchUp, started, now time.Time) section {
 	s := section{Name: "Catch-up", Note: "PullCue asks GitHub to send again the webhooks it missed."}
 	switch {
 	case c.Err != nil:
 		s.problem(unread(c.Err))
+		return s
 	case !c.Found:
 		s.line("No pass has finished yet.")
 	default:
 		s.line("The last pass finished at " + at(c.FinishedAt) + ".")
+	}
+	if p := catchUpProblem(c, started, now); p != "" {
+		s.problem(p)
 	}
 	return s
 }

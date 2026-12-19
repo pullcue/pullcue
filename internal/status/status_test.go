@@ -40,7 +40,7 @@ func healthy() Facts {
 func draw(t *testing.T, f Facts, socket ...bool) *httptest.ResponseRecorder {
 	t.Helper()
 	now := started
-	s := New(func(context.Context) Facts { return f }, func() time.Time { return now }, "1.2.3")
+	s := New(func(context.Context) Facts { return f }, func() time.Time { return now }, "1.2.3", "pullcue-0")
 	for _, c := range socket {
 		now = now.Add(time.Minute)
 		s.SetSocket(c)
@@ -341,6 +341,48 @@ func TestCatchUpNeverRun(t *testing.T) {
 	expectIn(t, "Catch-up", sec, "<p>No pass has finished yet.</p>")
 }
 
+// Catch-up is a problem once no pass has finished for more than an hour,
+// counted from the last pass or from this copy's start, whichever is later.
+func TestCatchUpStale(t *testing.T) {
+	const rest = ", so webhooks PullCue missed are not being asked for again. The log says why."
+	finished := func(at time.Time) CatchUp { return CatchUp{Found: true, FinishedAt: at} }
+	tests := []struct {
+		name    string
+		catchUp CatchUp
+		now     time.Time
+		want    string
+	}{
+		{"an hour after the last pass", finished(started.Add(time.Minute)), started.Add(time.Minute + CatchUpStale), ""},
+		{"more than an hour after it", finished(started.Add(time.Minute)), started.Add(time.Minute + CatchUpStale + time.Second),
+			"No catch-up pass has finished since 2026-12-17 09:01:00 UTC" + rest},
+		{"an old pass, an hour after the start", finished(started.Add(-48 * time.Hour)), started.Add(CatchUpStale), ""},
+		{"an old pass, more than an hour after the start", finished(started.Add(-48 * time.Hour)), started.Add(CatchUpStale + time.Second),
+			"No catch-up pass has finished since 2026-12-15 09:00:00 UTC" + rest},
+		{"no pass, an hour after the start", CatchUp{}, started.Add(CatchUpStale), ""},
+		{"no pass, more than an hour after the start", CatchUp{}, started.Add(CatchUpStale + time.Second),
+			"No catch-up pass has finished since PullCue started at 2026-12-17 09:00:00 UTC" + rest},
+		{"a record that could not be read", CatchUp{Err: errors.New("locked")}, started.Add(2 * CatchUpStale), "Could not be read: locked"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := started
+			f := healthy()
+			f.CatchUp = tt.catchUp
+			s := New(func(context.Context) Facts { return f }, func() time.Time { return now }, "1.2.3", "pullcue-0")
+			now = tt.now
+			w := httptest.NewRecorder()
+			s.Page(w, httptest.NewRequest(http.MethodGet, Path, nil))
+			sec := sectionOf(t, w.Body.String(), "Catch-up")
+			if got := strings.Join(problems(sec), "|"); got != tt.want {
+				t.Errorf("problems %q, want %q", got, tt.want)
+			}
+			if tt.catchUp.Found {
+				expectIn(t, "Catch-up", sec, "<p>The last pass finished at "+at(tt.catchUp.FinishedAt)+".</p>")
+			}
+		})
+	}
+}
+
 // Each draw gathers the facts afresh, with the request's context.
 func TestGathersEachTime(t *testing.T) {
 	type key struct{}
@@ -351,7 +393,7 @@ func TestGathersEachTime(t *testing.T) {
 		}
 		calls++
 		return healthy()
-	}, time.Now, "1.2.3")
+	}, time.Now, "1.2.3", "pullcue-0")
 	for range 2 {
 		r := httptest.NewRequest(http.MethodGet, Path, nil)
 		s.Page(httptest.NewRecorder(), r.WithContext(context.WithValue(r.Context(), key{}, "request")))

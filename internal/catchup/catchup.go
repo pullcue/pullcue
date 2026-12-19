@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
@@ -220,15 +221,21 @@ func groups(attempts []githubapp.Attempt, since time.Time) []*group {
 	return out
 }
 
+// AsksAgain reports whether catch-up asks for a delivery again when none of
+// its attempts succeeded, from its latest attempt. It does for an event
+// PullCue handles, unless PullCue answered that attempt 400: it could not
+// decode the delivery, and sending it again cannot change that.
+func AsksAgain(latest githubapp.Attempt) bool {
+	return slices.Contains(events, latest.Event) && latest.StatusCode != http.StatusBadRequest
+}
+
 // pending picks the deliveries to ask for again, oldest first by their
 // first attempt: those in the window, of an event PullCue handles, with no
-// successful attempt. A delivery whose latest attempt PullCue answered 400
-// is left out too: PullCue could not decode it, and sending it again cannot
-// change that.
+// successful attempt, unless AsksAgain rules them out.
 func pending(gs []*group) []*group {
 	var out []*group
 	for _, g := range gs {
-		if !g.inWindow || g.ok || !slices.Contains(events, g.latest.Event) || g.latest.StatusCode == 400 {
+		if !g.inWindow || g.ok || !AsksAgain(g.latest) {
 			continue
 		}
 		out = append(out, g)

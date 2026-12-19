@@ -8,15 +8,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/status"
 )
 
 // statusStandIns serves GitHub's API and Slack's Web API for the status
@@ -198,6 +201,98 @@ func TestWebhookFacts(t *testing.T) {
 	}
 }
 
+// The failing webhooks are those from the newest back to the first accepted
+// one, without the ones catch-up would not ask for again.
+func TestWebhookFactsFailing(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	// attempt is one made the given number of minutes after t0.
+	attempt := func(guid string, minutes, code int) githubapp.Attempt {
+		outcome := "OK"
+		if code != http.StatusOK {
+			outcome = http.StatusText(code)
+		}
+		return githubapp.Attempt{GUID: guid, DeliveredAt: t0.Add(time.Duration(minutes) * time.Minute),
+			Status: outcome, StatusCode: code, Event: "pull_request", Action: "opened"}
+	}
+	event := func(name string, a githubapp.Attempt) githubapp.Attempt {
+		a.Event, a.Action = name, ""
+		return a
+	}
+	tests := []struct {
+		name string
+		// attempts are newest first, as GitHub lists them.
+		attempts []githubapp.Attempt
+		failing  int
+		// since and newest are in minutes after t0.
+		since, newest int
+		code          int
+	}{
+		{name: "an empty log"},
+		{name: "none failing", attempts: []githubapp.Attempt{attempt("b", 2, 200), attempt("a", 1, 200)}},
+		{name: "only an older one failing", attempts: []githubapp.Attempt{attempt("b", 2, 200), attempt("a", 1, 502)}},
+		{name: "the newest failing", attempts: []githubapp.Attempt{attempt("c", 3, 503), attempt("b", 2, 200), attempt("a", 1, 502)},
+			failing: 1, since: 3, newest: 3, code: 503},
+		{name: "a failure later redelivered and accepted", attempts: []githubapp.Attempt{attempt("a", 3, 200), attempt("b", 2, 200), attempt("a", 1, 502)}},
+		{name: "failures since one that was redelivered and accepted",
+			attempts: []githubapp.Attempt{attempt("c", 4, 502), attempt("a", 3, 200), attempt("b", 2, 502), attempt("a", 1, 502)},
+			failing:  1, since: 4, newest: 4, code: 502},
+		{name: "a redelivery that failed too counts from the first attempt",
+			attempts: []githubapp.Attempt{attempt("b", 5, 500), attempt("c", 4, 502), attempt("b", 2, 502), attempt("a", 1, 200)},
+			failing:  2, since: 2, newest: 5, code: 500},
+		{name: "a failed ping alone", attempts: []githubapp.Attempt{event("ping", attempt("a", 1, 502))}},
+		{name: "an accepted ping does not end the run",
+			attempts: []githubapp.Attempt{attempt("c", 3, 502), event("ping", attempt("b", 2, 200)), attempt("a", 1, 502)},
+			failing:  2, since: 1, newest: 3, code: 502},
+		{name: "one answered 400", attempts: []githubapp.Attempt{attempt("a", 1, 400)}},
+		{name: "one answered 400 above one failing", attempts: []githubapp.Attempt{attempt("b", 2, 400), attempt("a", 1, 502)},
+			failing: 1, since: 1, newest: 1, code: 502},
+		{name: "attempts with no GUID", attempts: []githubapp.Attempt{attempt("", 3, 502), attempt("", 2, 404), attempt("", 1, 200)},
+			failing: 2, since: 2, newest: 3, code: 502},
+		{name: "nothing but failures", attempts: []githubapp.Attempt{attempt("c", 3, 401), attempt("b", 2, 401), attempt("a", 1, 502)},
+			failing: 3, since: 1, newest: 3, code: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := webhookFacts(tt.attempts, "", nil)
+			if w.Failing != tt.failing {
+				t.Fatalf("%d failing, want %d", w.Failing, tt.failing)
+			}
+			if tt.failing == 0 {
+				if !w.FailingSince.IsZero() || w.FailingNewest != (status.Delivery{}) {
+					t.Errorf("none failing, yet since %v, newest %+v", w.FailingSince, w.FailingNewest)
+				}
+				return
+			}
+			if want := t0.Add(time.Duration(tt.since) * time.Minute); !w.FailingSince.Equal(want) {
+				t.Errorf("since %v, want %v", w.FailingSince, want)
+			}
+			want := status.Delivery{At: t0.Add(time.Duration(tt.newest) * time.Minute), Event: "pull_request", Action: "opened",
+				Outcome: http.StatusText(tt.code), Code: tt.code}
+			if w.FailingNewest != want {
+				t.Errorf("newest %+v, want %+v", w.FailingNewest, want)
+			}
+		})
+	}
+}
+
+// status uses no other PullCue package, so its limit is held to catch-up's
+// interval here.
+func TestCatchUpStale(t *testing.T) {
+	if status.CatchUpStale != 4*catchup.Interval {
+		t.Errorf("CatchUpStale = %v, want four intervals of %v", status.CatchUpStale, catchup.Interval)
+	}
+}
+
+func TestCopyName(t *testing.T) {
+	want, err := os.Hostname()
+	if err != nil || want == "" {
+		want = "unknown"
+	}
+	if got := copyName(); got != want {
+		t.Errorf("copyName() = %q, want %q", got, want)
+	}
+}
+
 // The installations PullCue ignores are named apart from those it serves.
 func TestGitHubFactsIgnored(t *testing.T) {
 	_, inst := githubFacts(githubapp.AppCheck{
@@ -209,12 +304,29 @@ func TestGitHubFactsIgnored(t *testing.T) {
 	}
 }
 
-// When GitHub refuses the app's credentials, the installations are not
-// listed and say why.
-func TestGitHubFactsRefused(t *testing.T) {
-	refused := &githubapp.Error{Status: http.StatusUnauthorized}
-	app, inst := githubFacts(githubapp.AppCheck{Err: refused}, "")
-	if app.Err == nil || inst.Err == nil || !strings.Contains(inst.Err.Error(), "registration could not be read") {
-		t.Errorf("app %+v, installations %+v", app, inst)
+// When the registration could not be read, the installations are not listed
+// and say why. GitHub refusing the credentials is told from any other
+// failure.
+func TestGitHubFactsUnread(t *testing.T) {
+	tests := []struct {
+		name               string
+		err                error
+		refused, noSuchApp bool
+	}{
+		{"the key is not the app's", &githubapp.Error{Status: http.StatusUnauthorized}, true, false},
+		{"no such app", &githubapp.Error{Status: http.StatusNotFound}, true, true},
+		{"GitHub failing", &githubapp.Error{Status: http.StatusBadGateway}, false, false},
+		{"GitHub not reached", errors.New("connection refused"), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, inst := githubFacts(githubapp.AppCheck{Err: tt.err}, "")
+			if app.Err == nil || inst.Err == nil || !strings.Contains(inst.Err.Error(), "registration could not be read") {
+				t.Errorf("app %+v, installations %+v", app, inst)
+			}
+			if app.Refused != tt.refused || app.NoSuchApp != tt.noSuchApp {
+				t.Errorf("refused %v, no such app %v", app.Refused, app.NoSuchApp)
+			}
+		})
 	}
 }

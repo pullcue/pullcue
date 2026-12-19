@@ -139,7 +139,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
 		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
-	a.Status = status.New(a.statusFacts, a.now, version)
+	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
 	a.Socket.OnConnection = a.Status.SetSocket
 	a.Handler = normalMux(a)

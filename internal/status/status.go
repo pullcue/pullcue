@@ -36,7 +36,13 @@ type Facts struct {
 
 // App is the GitHub App's registration.
 type App struct {
-	Err   error
+	Err error
+	// Refused is whether Err is GitHub refusing the app's credentials, as
+	// opposed to not being reached or failing, and NoSuchApp whether it did
+	// because it knows no app with the app ID.
+	Refused   bool
+	NoSuchApp bool
+
 	Name  string
 	Slug  string
 	Owner string
@@ -83,6 +89,14 @@ type Webhooks struct {
 	// Newest is the most recent attempt. It is the zero value when Sent is
 	// zero.
 	Newest Delivery
+	// Failing is how many webhooks, from the newest back to the first that
+	// was accepted, were never accepted. It counts only those catch-up asks
+	// for again, so not a ping. FailingSince is the earliest attempt among
+	// them, and FailingNewest the most recent. Both are zero when Failing
+	// is.
+	Failing       int
+	FailingSince  time.Time
+	FailingNewest Delivery
 }
 
 // Delivery is one attempt GitHub made to send a webhook.
@@ -127,12 +141,13 @@ type CatchUp struct {
 
 // Status serves the status page. The facts about the whole deployment are
 // gathered each time the page is drawn, with nothing cached. It keeps only
-// what belongs to this copy of PullCue: its version, when it started, and
-// its socket's state. It is safe for concurrent use.
+// what belongs to this copy of PullCue: its name, its version, when it
+// started, and its socket's state. It is safe for concurrent use.
 type Status struct {
 	gather  func(context.Context) Facts
 	now     func() time.Time
 	version string
+	name    string
 	started time.Time
 
 	mu sync.Mutex
@@ -144,9 +159,9 @@ type Status struct {
 
 // New returns the status page, which calls gather each time it is drawn.
 // now is the clock, and the copy's start is taken from it. version is the
-// version this copy runs.
-func New(gather func(context.Context) Facts, now func() time.Time, version string) *Status {
-	return &Status{gather: gather, now: now, version: version, started: now()}
+// version this copy runs, and name tells this copy from the others.
+func New(gather func(context.Context) Facts, now func() time.Time, version, name string) *Status {
+	return &Status{gather: gather, now: now, version: version, name: name, started: now()}
 }
 
 // SetSocket records whether this copy's socket is connected. A report that
@@ -163,11 +178,13 @@ func (s *Status) SetSocket(connected bool) {
 func (s *Status) thisCopy() Copy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Copy{Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
+	return Copy{Name: s.name, Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
 }
 
-// Copy is what the page shows of this copy of PullCue.
+// Copy is what belongs to this copy of PullCue.
 type Copy struct {
+	// Name is the copy's hostname. The page does not show it.
+	Name    string
 	Version string
 	Started time.Time
 	// Connected is whether the socket is connected, and Since when it
