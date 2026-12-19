@@ -141,10 +141,11 @@ const notShown = " not shown, because this tab is full. To see or change the set
 // drawn of its repositories. With several accounts, it says which one it is.
 func accountBlocks(a HomeAccount, drawn int, several bool, d records.DeliveryName, web string) []slack.Block {
 	id := a.ID.String()
-	title, about := "Subscribed repositories", ""
+	title, about, whose := "Subscribed repositories", "", "your"
 	if several {
 		title += " of @" + a.Login
-		about = " about @" + a.Login + "'s pull requests"
+		whose = "@" + a.Login + "'s"
+		about = " about " + whose + " pull requests"
 	}
 	intro := "You will receive notifications from these repositories."
 	if len(a.Repositories) == 0 {
@@ -162,7 +163,7 @@ func accountBlocks(a HomeAccount, drawn int, several bool, d records.DeliveryNam
 		slack.NewLayoutRow(slack.NewLayoutItem(section("", intro)))).
 		WithBlockID("subscriptions_" + id).WithLabelVisible(true)}
 	for _, r := range a.Repositories[:drawn] {
-		blocks = append(blocks, subscriptionLayout(r, d, web))
+		blocks = append(blocks, subscriptionLayout(r, whose, d, web))
 	}
 	if leftOut != "" {
 		blocks = append(blocks, section("left_out_"+id, leftOut))
@@ -186,8 +187,8 @@ func parseAccount(s string) (records.GitHubUserID, bool) {
 // installation covers now says so in place of its settings, and has only
 // Unsubscribe, since saving its form would be refused. Each button's value
 // names the GitHub account and the repository. Unsubscribe asks to confirm in
-// Slack's own dialog.
-func subscriptionLayout(r settings.Repository, d records.DeliveryName, web string) *slack.LayoutBlock {
+// Slack's own dialog, which says whose pull requests it is about.
+func subscriptionLayout(r settings.Repository, whose string, d records.DeliveryName, web string) *slack.LayoutBlock {
 	value := settings.ButtonValue(r.Person, r.Repository)
 	name := repositoryName(r.RepositoryName, r.Repository)
 	shown := mrkdwnEscaper.Replace(name)
@@ -203,7 +204,7 @@ func subscriptionLayout(r settings.Repository, d records.DeliveryName, web strin
 		WithStyle(slack.StyleDanger).
 		WithConfirm(slack.NewConfirmationBlockObject(
 			plain("Unsubscribe from this repository?"),
-			plain(limit("PullCue will stop sending you direct messages about your pull requests in "+name+
+			plain(limit("PullCue will stop sending you direct messages about "+whose+" pull requests in "+name+
 				" and won't offer it again. You can still subscribe with \"Subscribe to a repository\".", 300)),
 			plain("Unsubscribe"),
 			plain("Cancel"),

@@ -149,7 +149,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/api and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about @octocat's pull requests in acme/api and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -228,7 +228,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/\u003cgone\u003e and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about @octocat's pull requests in acme/\u003cgone\u003e and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -328,7 +328,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "PullCue will stop sending you direct messages about your pull requests in acme/quiet and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about @octocat's pull requests in acme/quiet and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -418,7 +418,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "PullCue will stop sending you direct messages about your pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about @octocat's pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {
@@ -560,7 +560,7 @@
                       },
                       "text": {
                         "type": "plain_text",
-                        "text": "PullCue will stop sending you direct messages about your pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
+                        "text": "PullCue will stop sending you direct messages about @octocat-work's pull requests in pullcue/sandbox and won't offer it again. You can still subscribe with \"Subscribe to a repository\".",
                         "emoji": false
                       },
                       "confirm": {

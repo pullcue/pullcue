@@ -385,6 +385,9 @@ func (s *Service) ChangeDefaults(ctx context.Context, a Account, set map[records
 			}
 		}
 		p.ChangedAt = s.now()
+		if a.Login != "" {
+			p.Login = a.Login
+		}
 		saved, err := s.db.PutPerson(ctx, p)
 		if errors.Is(err, records.ErrConflict) && try < maxTries {
 			continue

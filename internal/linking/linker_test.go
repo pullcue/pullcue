@@ -631,12 +631,19 @@ func TestAccountTakenBySecondUser(t *testing.T) {
 	if got := h.dmsTo(alice); len(got) != 1 {
 		t.Fatalf("alice's DMs after linking %q", got)
 	}
+	if _, err := h.db.CreatePersonRepo(ctx, records.PersonRepo{Person: 101, Repository: 7, State: records.RepoOn}); err != nil {
+		t.Fatal(err)
+	}
 	if w := h.link(t, bob, "code-octocat"); w.Code != http.StatusOK {
 		t.Fatalf("result %d", w.Code)
 	}
 	l, _, _ := h.db.Link(ctx, 101)
 	if l.Chat != bob {
 		t.Errorf("link belongs to %v", l.Chat)
+	}
+	// What octocat has chosen stays with the GitHub account.
+	if r, found, err := h.db.PersonRepo(ctx, 101, 7); err != nil || !found || r.State != records.RepoOn {
+		t.Errorf("after the move: %+v, %v, %v", r, found, err)
 	}
 	if got := h.keys(t, "links_by_chat/T1/U1/"); len(got) != 0 {
 		t.Errorf("alice's pointer is left: %v", got)

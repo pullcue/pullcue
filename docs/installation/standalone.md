@@ -92,7 +92,7 @@ Three things differ from a server:
 
 - **GitHub must still reach PullCue.** Use a tunnel, and set `PULLCUE_BASE_URL` to the tunnel's address. The address must stay the same between runs, because the GitHub App is registered with it.
 - **Use a GitHub App and a Slack App of your own.** Create separate ones for the trial. Slack shares events between every PullCue connected to one Slack App, so a trial on your production Slack App would take some of production's events.
-- **The data is one file.** Deleting `pullcue.db` resets account links, channel rules and notification history.
+- **The data is one file.** Deleting `pullcue.db` resets account links, each person's notification settings, channel rules and notification history.
 
 ## Next
 

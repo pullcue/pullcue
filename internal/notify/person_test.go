@@ -130,6 +130,41 @@ func TestOfferThatFailsIsSentByTheNextDelivery(t *testing.T) {
 	}
 }
 
+// answeredSender delivers a DM and then fails, as when Slack's answer is lost,
+// with the person answering in between.
+type answeredSender struct {
+	chat.Sender
+	answer func()
+}
+
+func (s answeredSender) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
+	if _, err := s.Sender.DM(ctx, to, msg); err != nil {
+		return "", err
+	}
+	s.answer()
+	return "", chattest.ErrRetryable
+}
+
+func TestOfferAnsweredAlthoughTheSendFailed(t *testing.T) {
+	e := newEnv(t)
+	e.noRecord(t)
+	e.engine.sender = answeredSender{e.chat, func() {
+		r, _ := e.chosen(t)
+		r.State = records.RepoOn
+		if _, err := e.db.PutPersonRepo(ctx, r); err != nil {
+			t.Error(err)
+		}
+	}}
+	e.deliver(t, open())
+	e.deliver(t, open())
+	if s, _ := e.chosen(t); s.State != records.RepoOn {
+		t.Errorf("record = %+v, want the answer kept", s)
+	}
+	if got := e.offers(); len(got) != 1 {
+		t.Errorf("offers = %q, want one", got)
+	}
+}
+
 func TestOfferThatCannotBeSentKeepsItsRecord(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)

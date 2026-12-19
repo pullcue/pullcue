@@ -1527,7 +1527,7 @@ func TestUseMyDefaults(t *testing.T) {
 		{"set on another delivery", shownAs(other, true), false},
 		{"not available", shownAs(customRepo(), false), false},
 	} {
-		if got := strings.Contains(mustJSON(t, subscriptionLayout(tt.r, slackDelivery, web)), `"Use my defaults"`); got != tt.want {
+		if got := strings.Contains(mustJSON(t, subscriptionLayout(tt.r, "your", slackDelivery, web)), `"Use my defaults"`); got != tt.want {
 			t.Errorf("%s: the button is there: %v, want %v", tt.name, got, tt.want)
 		}
 	}

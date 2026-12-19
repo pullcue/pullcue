@@ -112,6 +112,16 @@ func (e *Engine) offer(ctx context.Context, pr records.PullRequest, author recor
 			return true, nil
 		}
 		e.log.Warn("notification", "key", "offer", "pr", refAttr(pr.Ref), "to", author.Chat.ID, "outcome", "failed", "err", err)
+		now, found, rerr := e.db.PersonRepo(ctx, author.GitHubUserID, repo)
+		if rerr != nil {
+			return false, errors.Join(err, rerr)
+		}
+		// The person can have decided in the meantime, on the App Home tab or
+		// from the offer, which can arrive although the call failed. What
+		// they decided stays.
+		if found && now.State != records.RepoOffered {
+			return true, nil
+		}
 		if derr := e.db.DeletePersonRepo(ctx, author.GitHubUserID, repo); derr != nil {
 			return false, errors.Join(err, derr)
 		}

@@ -32,7 +32,7 @@ type Boxes map[Kind]bool
 // and passed to PutPerson is written only if the record has not changed since.
 type Person struct {
 	ID GitHubUserID
-	// Login is the login as last seen, for display.
+	// Login is the login when the record was last written, for display.
 	Login string
 	// Deliveries holds each delivery the person has ever had connected.
 	Deliveries map[DeliveryName]PersonDelivery

@@ -790,6 +790,14 @@ func TestChangeDefaults(t *testing.T) {
 		t.Errorf("boxes %+v", Boxes(p, r, desk))
 	}
 
+	// The login is written as it is now.
+	renamed := alice
+	renamed.Login = "renamed"
+	if p, err := fx.svc.ChangeDefaults(ctx, renamed, map[records.DeliveryName]records.Boxes{desk: {ReviewsComplete: false}}); err != nil || p.Login != "renamed" {
+		t.Errorf("after a rename: %+v, %v", p, err)
+	}
+	p, _, _ = fx.db.Person(ctx, alice.ID)
+
 	// Naming nothing writes nothing, even for someone with no settings.
 	if again, err := fx.svc.ChangeDefaults(ctx, alice, nil); err != nil || !reflect.DeepEqual(again, p) {
 		t.Errorf("ChangeDefaults of nothing = %+v, %v", again, err)

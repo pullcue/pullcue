@@ -167,7 +167,7 @@ func TestHomeViewFifty(t *testing.T) {
 		t.Errorf("%d blocks, want %d", n, settings.Limit+5)
 	}
 	for i, r := range fifty() {
-		got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(r, slackDelivery, web))
+		got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(r, "your", slackDelivery, web))
 		if got != want {
 			t.Errorf("block %d is %s, want %s", 4+i, got, want)
 		}
