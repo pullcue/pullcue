@@ -93,7 +93,9 @@ type fakeGitHub struct {
 	types         map[string]string
 	selections    map[string]string
 	suspended     map[string]bool
-	appCalls      int
+	// ids are the accounts' IDs. One that is not here has the owner's.
+	ids      map[string]int
+	appCalls int
 	// appStatus, installationsStatus and reposStatus are error statuses to
 	// answer GET /app, the list of installations, and an installation's
 	// repositories with instead.
@@ -103,7 +105,8 @@ type fakeGitHub struct {
 	installationsCalls  int
 	// appDelay is how long GET /app takes to answer, and publicDelay how
 	// long GET /apps/{slug} does. publicStatus is what the latter answers:
-	// 404, as for a private app, unless set. publicCalls counts its calls.
+	// 404, as for a private app, unless set, and 200 for a public one.
+	// publicCalls counts its calls.
 	appDelay     time.Duration
 	publicDelay  time.Duration
 	publicStatus int
@@ -181,6 +184,10 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		case <-r.Context().Done():
 		}
 		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_, _ = io.WriteString(w, `{"id":101,"slug":"pullcue-acme"}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"message":"Not Found"}`)
 	})
 	mux.HandleFunc("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
@@ -194,7 +201,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		}
 		items := []map[string]any{}
 		for i, login := range slices.Sorted(maps.Keys(f.installations)) {
-			item := map[string]any{"id": i + 1, "account": map[string]any{"login": login, "type": cmp.Or(f.types[login], "Organization")},
+			item := map[string]any{"id": i + 1, "account": map[string]any{"id": f.ids[login], "login": login, "type": cmp.Or(f.types[login], "Organization")},
 				"repository_selection": cmp.Or(f.selections[login], "all")}
 			if f.suspended[login] {
 				item["suspended_at"] = "2026-12-01T10:00:00Z"

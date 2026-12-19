@@ -10,7 +10,7 @@ import (
 
 // publicTimeout bounds the call that finds out whether the app is public.
 // It is short, because the answer is worth less than what waits for it: the
-// startup check and the status page.
+// startup check, the status page and the setup pages.
 const publicTimeout = 3 * time.Second
 
 // ownedByAccount reports whether an organization or a personal account owns
@@ -70,28 +70,64 @@ func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 }
 
 // PublicWarning is what to tell whoever runs PullCue when the app is public,
-// as sentences for the log and the pages. web is GitHub's web address.
-func (r Registration) PublicWarning(web string) []string {
+// in parts, each a sentence or more.
+type PublicWarning struct {
+	// Danger says what is wrong and what to do, and Why what it leads to.
+	Danger string
+	Why    string
+	// Fix says how to make the app private, from its settings on GitHub,
+	// which are at SettingsURL.
+	Fix         string
+	SettingsURL string
+}
+
+// troubleshooting is the install guide's page that says what to do when
+// GitHub refuses to make the app private.
+const troubleshooting = "https://pullcue.dev/docs/installation/troubleshooting/"
+
+// Lines is the whole warning for the log and the status page, which have no
+// links: the addresses are written out.
+func (p PublicWarning) Lines() []string {
+	return []string{p.Danger, p.Why, p.Fix + " The settings are at " + p.SettingsURL + " and what to do if GitHub refuses is at " + troubleshooting + "."}
+}
+
+// PublicWarning returns the warning that the app is public. web is GitHub's
+// web address.
+func (r Registration) PublicWarning(web string) PublicWarning {
 	// On GitHub Enterprise Server, a public app is open to that server.
 	place := "GitHub"
 	if u, err := url.Parse(web); err == nil && u.Host != "" && u.Host != "github.com" {
 		place = u.Host
 	}
-	return []string{
-		"DANGER: this GitHub App is public, so anyone on " + place + " can install it. This is a very bad idea. Make it private now.",
-		"Everyone who installs it sends their webhooks to this PullCue, and the app's private key gives whoever holds it access to their " +
-			"pull requests, checks and members. PullCue ignores their installations, but it cannot stop them from installing the app.",
-		"To fix it, open the app's settings on GitHub, " + r.settingsURL(web) + ", choose Advanced, and under \"Danger zone\" click Make private. " +
-			"GitHub refuses while another account has the app installed. What to do then is in https://pullcue.dev/docs/installation/troubleshooting/.",
+	name := r.Name
+	if name == "" {
+		name = r.Slug
+	}
+	return PublicWarning{
+		Danger: "DANGER: the GitHub App " + name + " is public, so anyone on " + place + " can install it. This is a very bad idea. Make it private now.",
+		Why: "Everyone who installs it sends their webhooks to this PullCue, and the GitHub App's private key gives whoever holds it access to their " +
+			"pull requests, checks and members. PullCue ignores their installations, but it cannot stop them from installing the GitHub App.",
+		Fix: "To fix it, open the GitHub App's settings on GitHub, choose Advanced, and under \"Danger zone\" click Make private. " +
+			"GitHub refuses while another account has the GitHub App installed.",
+		SettingsURL: r.Owner.AppSettingsURL(web, r.Slug),
 	}
 }
 
-// settingsURL is the settings page, under web, of an app that an
-// organization or a personal account owns.
-func (r Registration) settingsURL(web string) string {
-	web = strings.TrimRight(web, "/")
-	if r.Owner.Type == "Organization" {
-		web += "/organizations/" + url.PathEscape(r.Owner.Login)
+// AppSettingsURL is the settings page, under web, of the app named by slug
+// that the account owns, or "" when the two do not say where it is.
+func (a Account) AppSettingsURL(web, slug string) string {
+	if slug == "" {
+		return ""
 	}
-	return web + "/settings/apps/" + url.PathEscape(r.Slug)
+	web = strings.TrimRight(web, "/")
+	page := "/settings/apps/" + url.PathEscape(slug)
+	switch {
+	case a.Type == "Organization" && a.Login != "":
+		return web + "/organizations/" + url.PathEscape(a.Login) + page
+	case a.Type == "User":
+		return web + page
+	case a.Type == "" && a.Login == "" && a.Slug != "":
+		return web + "/enterprises/" + url.PathEscape(a.Slug) + page
+	}
+	return ""
 }

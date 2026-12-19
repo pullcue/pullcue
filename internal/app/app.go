@@ -208,7 +208,7 @@ func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 func reportPublic(log *slog.Logger, web string, c githubapp.AppCheck) {
 	switch {
 	case c.Public:
-		log.Warn(strings.Join(c.Registration.PublicWarning(web), " "), "app", c.Registration.Slug)
+		log.Warn(strings.Join(c.Registration.PublicWarning(web).Lines(), " "), "app", c.Registration.Slug)
 	case c.PublicErr != nil:
 		log.Info("could not check whether the GitHub App is public", "err", c.PublicErr)
 	}

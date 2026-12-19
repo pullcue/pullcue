@@ -3,7 +3,9 @@ repositories each installation lets it see, or why that cannot be said. */}}
 
 {{define "title"}}{{with .Page}}{{if .NotInstalled}}The GitHub App is not installed yet{{else if or .Deleted .Problem .Unchecked}}Check the installation{{else}}The GitHub App is installed{{end}}{{end}}{{end}}
 
-{{define "body"}}{{with .Page}}{{if .NotInstalled}}<p><a class="button" href="{{.Back}}">Back to Install the GitHub App</a></p>
+{{define "body"}}{{with .Page}}{{if .NotInstalled}}{{if .Elsewhere}}<p>It is installed only on an account that does not own it, and PullCue ignores that. Install it on the account that owns it.</p>
+<p>Only a public GitHub App can be installed on another account, and yours must be private. How to change it: {{template "link" .Trouble}}</p>
+{{end}}<p><a class="button" href="{{.Back}}">Back to Install the GitHub App</a></p>
 {{else if .Deleted}}{{template "deleted" .Deleted}}<p><a href="/setup/github">Create the GitHub App</a></p>
 {{else if .Problem}}<p class="wrong">{{.Problem}}</p>
 {{template "reload" .}}{{else if .Unchecked}}{{with .App}}<p>{{template "pill" .}}</p>

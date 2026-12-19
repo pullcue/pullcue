@@ -622,6 +622,9 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	p.sees(onOtherSite)
 	click(nextLink, "You chose all repositories")
 	click(nextLink, "What is left: add the GitHub App's secrets")
+	s.github.set(func() { s.github.publicStatus = http.StatusOK })
+	open(Path, "This is a very bad idea. Make it private now.")
+	s.github.set(func() { s.github.publicStatus = 0 })
 
 	open(SlackManualPath, onSlackManual)
 	p.fill("#app", goodApp)

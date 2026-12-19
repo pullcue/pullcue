@@ -87,7 +87,7 @@ func TestScreensDraw(t *testing.T) {
 		{App: app, Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", Icon: testIcon, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
 		{App: noAddress, InstallURL: testWeb + "/apps/pullcue-acme/installations/new", Check: InstallationsPath},
 	}
-	installed := installedScreen{Store: howToStore, Back: InstallPath, Reload: InstallationsPath}
+	installed := installedScreen{Store: howToStore, Trouble: troubleshooting, Back: InstallPath, Reload: InstallationsPath}
 	withApp := func(p installedScreen) installedScreen { p.App = app; return p }
 	listed := withApp(installed)
 	listed.Installs = []installation{
@@ -99,11 +99,14 @@ func TestScreensDraw(t *testing.T) {
 	listed.Retry = true
 	notInstalled, problem, unchecked := withApp(installed), withApp(installed), installed
 	notInstalled.NotInstalled = true
+	elsewhere := notInstalled
+	elsewhere.Elsewhere = true
 	problem.Problem, problem.Retry = "GitHub could not list the new GitHub App's installations.", true
 	unchecked.Unchecked = true
 	installedScreens := []screen{
 		{file: "github-installed", data: listed, face: true},
 		{file: "github-installed", data: notInstalled},
+		{file: "github-installed", data: elsewhere},
 		{file: "github-installed", data: problem},
 		{file: "github-installed", data: installedScreen{Deleted: "PullCue acme"}},
 		{file: "github-installed", data: unchecked},
@@ -139,6 +142,9 @@ func TestScreensDraw(t *testing.T) {
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}}},
 		{file: "home", data: home{Cards: cards, Guide: installGuide}},
 		{file: "home", data: home{}},
+		{file: "home", data: home{Cards: cards, Guide: installGuide, Trouble: troubleshooting, Public: []githubapp.PublicWarning{
+			{Danger: "A danger.", Why: "Why.", Fix: "A fix.", SettingsURL: testWeb + "/organizations/acme/settings/apps/pullcue-acme"},
+			{Danger: "Another.", Why: "Why.", Fix: "A fix."}}}},
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid}},
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},

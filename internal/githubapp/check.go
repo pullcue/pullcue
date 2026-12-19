@@ -145,16 +145,28 @@ type InstallationRepositories struct {
 	Err   error
 }
 
-// InstalledRepositories lists the app's installations and reads the start
-// of each one's list of repositories, several at a time. A failure to read
-// one installation's list is kept in its value, and the rest are still
-// read.
-func (a *App) InstalledRepositories(ctx context.Context) ([]InstallationRepositories, error) {
-	insts, err := a.Installations(ctx)
+// InstalledRepositories lists the app's installations that PullCue serves and
+// reads the start of each one's list of repositories, several at a time. A
+// failure to read one installation's list is kept in its value, and the rest
+// are still read. ignored are the installations PullCue does not serve.
+func (a *App) InstalledRepositories(ctx context.Context) (found []InstallationRepositories, ignored []Installation, err error) {
+	all, err := a.Installations(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	found := make([]InstallationRepositories, len(insts))
+	var insts []Installation
+	for _, inst := range all {
+		ok, err := a.Serves(ctx, inst.Account.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok {
+			insts = append(insts, inst)
+		} else {
+			ignored = append(ignored, inst)
+		}
+	}
+	found = make([]InstallationRepositories, len(insts))
 	for n, inst := range insts {
 		found[n].Installation = inst
 	}
@@ -162,7 +174,7 @@ func (a *App) InstalledRepositories(ctx context.Context) ([]InstallationReposito
 		ir := &found[n]
 		ir.Names, ir.Total, ir.Err = a.Client(inst.ID).FirstRepositories(ctx)
 	})
-	return found, nil
+	return found, ignored, nil
 }
 
 // CheckRegistration is the first part of Check: it reads the app's

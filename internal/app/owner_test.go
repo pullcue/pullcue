@@ -280,7 +280,7 @@ func TestStatusPagePublicApp(t *testing.T) {
 		checkFails bool
 		want       string
 	}{
-		{false, "https://github.com/organizations/pullcue/settings/apps/pullcue, choose Advanced"},
+		{false, "https://github.com/organizations/pullcue/settings/apps/pullcue and what to do"},
 		{true, "could not be checked: "},
 	} {
 		a, err := build(t.Context(), cfg, quietLog(), "dev", publicApp(t, tt.checkFails), slack)

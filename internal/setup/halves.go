@@ -36,11 +36,11 @@ func configured(h Half) (halfView, bool) {
 	return v, true
 }
 
-// githubUnreached reports whether a GitHub check could not reach GitHub, or
-// stopped before listing the installations, so that it is worth making
-// again.
-func githubUnreached(c githubapp.AppCheck) bool {
-	return (c.Err != nil && !c.Refused()) || c.InstallationsErr != nil
+// githubAgain reports whether a GitHub check is worth making again: GitHub
+// could not be reached, or did not answer a part of it, or the app is
+// public, which its owner is told to change.
+func githubAgain(c githubapp.AppCheck) bool {
+	return (c.Err != nil && !c.Refused()) || c.InstallationsErr != nil || c.PublicErr != nil || c.Public
 }
 
 // slackUnreached reports whether a Slack check could not reach Slack for
@@ -126,25 +126,6 @@ func installLines(web string, insts []githubapp.InstallationCheck) []installLine
 		lines = append(lines, l)
 	}
 	return lines
-}
-
-// appSettingsURL is the app's settings page on GitHub, from its slug and
-// its owner, or "" when they do not say where it is.
-func appSettingsURL(web string, owner githubapp.Account, slug string) string {
-	if slug == "" {
-		return ""
-	}
-	web = strings.TrimRight(web, "/")
-	page := "/settings/apps/" + url.PathEscape(slug)
-	switch {
-	case owner.Type == "Organization" && owner.Login != "":
-		return web + "/organizations/" + url.PathEscape(owner.Login) + page
-	case owner.Type == "User":
-		return web + page
-	case owner.Type == "" && owner.Login == "" && owner.Slug != "":
-		return web + "/enterprises/" + url.PathEscape(owner.Slug) + page
-	}
-	return ""
 }
 
 // policyHostRE matches a host, with or without a port, that a content
@@ -285,6 +266,38 @@ type card struct {
 	StartAgain string
 }
 
+// publicWarning is the warning that the app a check was about is public, or
+// nil. last is the one before the check, which stands when GitHub could not
+// be reached or did not say whether the app is public. It does not stand
+// when GitHub refused the credentials: nothing would ask again.
+func publicWarning(web string, c githubapp.AppCheck, last *githubapp.PublicWarning) *githubapp.PublicWarning {
+	switch {
+	case c.Refused():
+		return nil
+	case c.Err != nil || c.PublicErr != nil:
+		return last
+	case !c.Public:
+		return nil
+	}
+	p := c.Registration.PublicWarning(web)
+	return &p
+}
+
+// publicWarnings are the warnings that an app PullCue knows is public: run,
+// the one created in this run, and the one the stored variables name.
+func (w *Wizard) publicWarnings(run *createdApp) []githubapp.PublicWarning {
+	var ws []githubapp.PublicWarning
+	if run != nil && !run.deleted && run.public != nil {
+		ws = append(ws, *run.public)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.public != nil {
+		ws = append(ws, *w.public)
+	}
+	return ws
+}
+
 // githubCard is the GitHub half's card: the app created in this run, if
 // there is one that has not been deleted on GitHub, and otherwise what the
 // stored variables' check found. unchecked says an installation was made
@@ -349,7 +362,11 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 			k.App.URL = strings.TrimRight(web, "/") + "/apps/" + url.PathEscape(r.Slug)
 		}
 		k.Installs = installLines(web, c.Installations)
-		if len(c.Installations) == 0 {
+		switch {
+		case len(c.Installations) > 0:
+		case len(c.Ignored) > 0:
+			k.Found = append(k.Found, "The GitHub App is not installed on the account that owns it yet.")
+		default:
 			k.Found = append(k.Found, "The GitHub App is not installed anywhere yet.")
 		}
 		k.Found = append(k.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")

@@ -48,7 +48,7 @@ func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installat
 	reg := c.Registration
 	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences, PublicErr: c.PublicErr}
 	if c.Public {
-		app.Danger = reg.PublicWarning(web)
+		app.Danger = reg.PublicWarning(web).Lines()
 	}
 	if c.InstallationsErr != nil {
 		return app, status.Installations{Err: c.InstallationsErr}

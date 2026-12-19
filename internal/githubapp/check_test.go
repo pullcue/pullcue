@@ -280,11 +280,15 @@ func TestCheckEnterpriseOwner(t *testing.T) {
 	}
 }
 
-// reposFake serves the installations, and for each installation in names
+// reposFake serves an app whose owner has no ID, as the accounts it serves
+// have none, the installations, and for each installation in names
 // its repositories' full names, and a total of names plus more. An
 // installation not in names fails to list.
 func reposFake(t *testing.T, installations string, names map[string][]string, more map[string]int) *fakeGitHub {
 	f := newFake(t)
+	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, checkRegistration)
+	})
 	f.handle("GET /app/installations", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, installations)
 	})
@@ -317,7 +321,7 @@ func TestInstalledRepositories(t *testing.T) {
 		{"id":3,"account":{"login":"globex","type":"Organization"},"repository_selection":"all","suspended_at":"2026-12-01T10:00:00Z"},
 		{"id":4,"account":{"login":"initech","type":"Organization"},"repository_selection":"all"}]`,
 		map[string][]string{"1": {"acme/api", "acme/web"}, "2": {}}, map[string]int{"1": 1140})
-	found, err := f.app().InstalledRepositories(context.Background())
+	found, _, err := f.app().InstalledRepositories(context.Background())
 	if err != nil || len(found) != 4 {
 		t.Fatalf("found %+v, err %v", found, err)
 	}
@@ -345,11 +349,11 @@ func TestInstalledRepositoriesFail(t *testing.T) {
 	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {
 		t.Error("repositories read without the installations")
 	})
-	if found, err := f.app().InstalledRepositories(context.Background()); err == nil || found != nil {
+	if found, _, err := f.app().InstalledRepositories(context.Background()); err == nil || found != nil {
 		t.Errorf("found %+v, err %v", found, err)
 	}
 	f = reposFake(t, `[]`, nil, nil)
-	if found, err := f.app().InstalledRepositories(context.Background()); err != nil || found == nil || len(found) != 0 {
+	if found, _, err := f.app().InstalledRepositories(context.Background()); err != nil || found == nil || len(found) != 0 {
 		t.Errorf("none: found %+v, err %v", found, err)
 	}
 }
@@ -454,10 +458,11 @@ func TestCheckPublicBesideInstallations(t *testing.T) {
 	}
 }
 
-// On GitHub Enterprise Server, the warning names the server.
+// On GitHub Enterprise Server, the warning names the server. An app whose
+// name is not known is called by its slug.
 func TestPublicWarningEnterpriseServer(t *testing.T) {
 	reg := Registration{Slug: "pullcue", Owner: Account{Login: "acme", Type: "Organization"}}
-	if got := reg.PublicWarning("https://github.example.com")[0]; !strings.Contains(got, "anyone on github.example.com can install it") {
+	if got := reg.PublicWarning("https://github.example.com").Danger; !strings.Contains(got, "the GitHub App pullcue is public, so anyone on github.example.com can install it") {
 		t.Errorf("%s", got)
 	}
 }
@@ -470,11 +475,41 @@ func TestPublicWarning(t *testing.T) {
 		{Account{Login: "acme", Type: "Organization"}, "https://github.com/organizations/acme/settings/apps/pullcue-acme"},
 		{Account{Login: "jane", Type: "User"}, "https://github.com/settings/apps/pullcue-acme"},
 	} {
-		text := strings.Join(Registration{Slug: "pullcue-acme", Owner: tt.owner}.PublicWarning("https://github.com/"), " ")
-		for _, want := range []string{"DANGER", "anyone on GitHub can install it", "very bad idea", "Make it private now", " " + tt.url + ",", "Make private"} {
+		text := strings.Join(Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: tt.owner}.PublicWarning("https://github.com/").Lines(), " ")
+		for _, want := range []string{"DANGER", "anyone on GitHub can install it", "very bad idea", "Make it private now", "the GitHub App PullCue acme is public", " " + tt.url + " ", "click Make private"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the warning lacks %q: %s", want, text)
 			}
+		}
+	}
+}
+
+// The repositories of an installation PullCue does not serve are not read.
+func TestInstalledRepositoriesIgnored(t *testing.T) {
+	f := reposFake(t, `[
+		{"id":1,"account":{"id":66,"login":"stranger","type":"User"}},
+		{"id":2,"account":{"login":"acme","type":"Organization"}}]`,
+		map[string][]string{"1": {"stranger/one"}, "2": {"acme/one"}}, nil)
+	got, ignored, err := f.app().InstalledRepositories(context.Background())
+	if err != nil || len(got) != 1 || got[0].Account.Login != "acme" ||
+		len(ignored) != 1 || ignored[0].Account.Login != "stranger" || f.tokenCount("1") != 0 {
+		t.Errorf("%+v, ignored %+v, %v, %d tokens for the other account", got, ignored, err, f.tokenCount("1"))
+	}
+}
+
+func TestAppSettingsURL(t *testing.T) {
+	for _, tt := range []struct {
+		owner      Account
+		slug, want string
+	}{
+		{Account{Login: "acme", Type: "Organization"}, "pc", "https://github.com/organizations/acme/settings/apps/pc"},
+		{Account{Login: "jane", Type: "User"}, "pc", "https://github.com/settings/apps/pc"},
+		{Account{Slug: "acme-ent"}, "pc", "https://github.com/enterprises/acme-ent/settings/apps/pc"},
+		{Account{Login: "acme", Type: "Organization"}, "", ""},
+		{Account{}, "pc", ""},
+	} {
+		if got := tt.owner.AppSettingsURL("https://github.com/", tt.slug); got != tt.want {
+			t.Errorf("%+v, %q: %q, want %q", tt.owner, tt.slug, got, tt.want)
 		}
 	}
 }

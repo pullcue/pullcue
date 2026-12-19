@@ -86,6 +86,10 @@ type createdApp struct {
 	// only just created, so the app and its credentials are kept, and a
 	// later check that succeeds clears it.
 	deleted bool
+	// public is the warning that the app is public, if it was when GitHub
+	// last said, and nil otherwise. It goes when the client does: PullCue
+	// asks GitHub nothing more about the app then.
+	public *githubapp.PublicWarning
 }
 
 // names is the app without its credentials.
@@ -125,7 +129,7 @@ type existingApp struct {
 // GitHubPage serves GET /setup/github, the GitHub half's first screen: the
 // button that creates the app, with a notice to delete the app that already
 // exists, if one does. Like the home, it checks the stored GitHub variables
-// again if their last check could not reach GitHub, so that the notice can
+// again if their last check is worth making again, so that the notice can
 // name the app, and it checks the app created in this run, so that there is
 // no notice for one deleted since. It leaves the Slack half alone.
 func (w *Wizard) GitHubPage(rw http.ResponseWriter, r *http.Request) {
@@ -212,7 +216,7 @@ func (w *Wizard) InstallPage(rw http.ResponseWriter, r *http.Request) {
 	var iconOrigin string
 	if run := w.made(w.d.Now()); run != nil {
 		p.App = runApp(run)
-		p.Settings = appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)
+		p.Settings = run.app.Owner.AppSettingsURL(w.d.GitHubWeb, run.app.Slug)
 		p.Icon, iconOrigin = generatedIcon(w.d.GitHubWeb, run.app.Slug)
 		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
 		p.Check = InstallationsPath
@@ -245,7 +249,7 @@ func (w *Wizard) existing(ctx context.Context) *existingApp {
 	run := w.installCheck(ctx)
 	w.recheck(ctx, true, false)
 	if run != nil && !run.deleted {
-		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: appSettingsURL(w.d.GitHubWeb, run.app.Owner, run.app.Slug)}
+		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: run.app.Owner.AppSettingsURL(w.d.GitHubWeb, run.app.Slug)}
 	}
 	if w.d.GitHub.notSetUp() {
 		if run == nil && w.installedUnchecked() {
@@ -261,7 +265,7 @@ func (w *Wizard) existing(ctx context.Context) *existingApp {
 		return nil
 	case c.Accepted():
 		e.Name = appName(c.Registration.Name, c.Registration.Slug)
-		e.Settings = appSettingsURL(w.d.GitHubWeb, c.Registration.Owner, c.Registration.Slug)
+		e.Settings = c.Registration.Owner.AppSettingsURL(w.d.GitHubWeb, c.Registration.Slug)
 	}
 	return e
 }
@@ -363,7 +367,7 @@ func (w *Wizard) made(now time.Time) *createdApp {
 	if !c.expired && !now.Before(c.at.Add(heldFor)) {
 		c.app = names(c.app)
 		c.expired = true
-		c.client, c.clientErr = nil, nil
+		c.client, c.clientErr, c.public = nil, nil, nil
 	}
 	cp := *c
 	return &cp
@@ -372,15 +376,21 @@ func (w *Wizard) made(now time.Time) *createdApp {
 // installCheck returns a copy of the app created in this run, if there is
 // one, having asked GitHub as that app where it is installed and how many
 // repositories each installation covers, while PullCue still holds its key.
-// It keeps what it found, or that GitHub knows no such app. Any other
-// failure keeps nothing, and the next drawing asks again. The caller bounds
-// ctx.
+// It keeps what it found, or that GitHub knows no such app, and whether the
+// app is public. Any other failure keeps nothing, and the next drawing asks
+// again. The caller bounds ctx.
 func (w *Wizard) installCheck(ctx context.Context) *createdApp {
 	c := w.made(w.d.Now())
 	if c == nil || c.client == nil {
 		return c
 	}
 	chk := c.client.Check(ctx, w.d.GitHubSpec)
+	w.keep(c, func(a *createdApp) {
+		// Another page may have seen the hour pass since this check began.
+		if !a.expired {
+			a.public = publicWarning(w.d.GitHubWeb, chk, a.public)
+		}
+	})
 	switch {
 	case chk.NoSuchApp() || githubapp.IsNotFound(chk.InstallationsErr):
 		w.keepDeleted(c)
@@ -430,7 +440,10 @@ type installedScreen struct {
 	Installs []installation
 	// NotInstalled says GitHub listed no installation, and Back leads to
 	// the screen that installs the app.
+	// Elsewhere says it did list some, all on accounts that do not own the
+	// app, which PullCue ignores.
 	NotInstalled bool
+	Elsewhere    bool
 	Back         string
 	// Deleted is the app's name, when GitHub knows no such app.
 	Deleted string
@@ -442,8 +455,10 @@ type installedScreen struct {
 	// Unchecked says PullCue cannot ask GitHub, because it holds no app
 	// created in this run or no longer holds its key.
 	Unchecked bool
-	// Store links to the install guide's page on storing secrets.
-	Store link
+	// Store links to the install guide's page on storing secrets, and
+	// Trouble to its page that says how to make the app private.
+	Store   link
+	Trouble link
 }
 
 // installation is one installation as the screen shows it: what it covers,
@@ -477,7 +492,7 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	p := installedScreen{Store: howToStore, Back: InstallPath, Reload: InstallationsPath}
+	p := installedScreen{Store: howToStore, Trouble: troubleshooting, Back: InstallPath, Reload: InstallationsPath}
 	if run := w.made(w.d.Now()); run != nil {
 		p.App = runApp(run)
 		w.listInstallations(r.Context(), run, &p)
@@ -523,7 +538,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	}
 	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
 	defer cancel()
-	found, err := run.client.InstalledRepositories(ctx)
+	found, ignored, err := run.client.InstalledRepositories(ctx)
 	if err != nil {
 		if githubapp.IsNotFound(err) {
 			w.keepDeleted(run)
@@ -539,7 +554,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	}
 	w.keepFound(run, checks)
 	if len(found) == 0 {
-		p.NotInstalled = true
+		p.NotInstalled, p.Elsewhere = true, len(ignored) > 0
 		return
 	}
 	lines := installLines(w.d.GitHubWeb, checks)
@@ -776,7 +791,7 @@ var helpTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: 
 // Help serves GET /setup/github/help, the screen that answers what can go
 // wrong with the GitHub App, with this install's own values. Like the
 // GitHub half's first screen, it checks the stored GitHub variables again
-// if their last check could not reach GitHub, and the app created in this
+// if their last check is worth making again, and the app created in this
 // run, so that it can link to the settings of an app that exists. It holds
 // no secret.
 func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {

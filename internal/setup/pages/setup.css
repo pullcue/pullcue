@@ -29,6 +29,10 @@ button.secondary:hover, .button.secondary:hover { background: #dafbe1; }
 .notice > :first-child { margin-top: 0; }
 .notice > :last-child { margin-bottom: 0; }
 .notice.danger { border-color: #d1242f; background: #ffebe9; }
+.notice.alarm { border-color: #82071e; background: #d1242f; color: #fff; }
+.notice.alarm strong { font-size: 1.25rem; }
+.notice.alarm a { color: #fff; }
+.notice.alarm a.button { border-color: #fff; background: #fff; color: #d1242f; }
 .notice.warning { border-color: #bf8700; background: #fff8c5; }
 
 .pill { display: inline-block; font-weight: 600; color: #0969da; border: 1px solid #9ec5fe; border-radius: 1em; padding: 0 0.6em; text-decoration: none; }

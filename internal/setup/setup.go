@@ -69,7 +69,9 @@ type Deps struct {
 	GitHubCheck *githubapp.AppCheck
 	SlackCheck  *slackapp.Check
 	// RecheckGitHub and RecheckSlack check a complete half again. The page
-	// calls them when the last check could not reach the service.
+	// calls them when the last check could not reach the service, and
+	// RecheckGitHub also when the GitHub App was public, or GitHub did not
+	// say.
 	RecheckGitHub func(context.Context) githubapp.AppCheck
 	RecheckSlack  func(context.Context) slackapp.Check
 	// NewApp returns the client that calls GitHub as an app created from
@@ -99,8 +101,11 @@ type Wizard struct {
 	secure    bool
 	registrar *githubapp.Registrar
 
-	mu      sync.Mutex
-	github  *githubapp.AppCheck
+	mu     sync.Mutex
+	github *githubapp.AppCheck
+	// public is the warning that the app the stored variables name is
+	// public, if it was when GitHub last said, and nil otherwise.
+	public  *githubapp.PublicWarning
 	slack   *slackapp.Check
 	owner   *githubapp.Account
 	states  map[string]time.Time
@@ -129,6 +134,9 @@ type Wizard struct {
 func New(d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck,
 		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
+	if d.GitHubCheck != nil {
+		w.public = publicWarning(d.GitHubWeb, *d.GitHubCheck, nil)
+	}
 	if u, err := url.Parse(d.BaseURL); err == nil {
 		w.origin = origin(u)
 		w.secure = u.Scheme == "https"
@@ -184,10 +192,11 @@ func (w *Wizard) checks() (*githubapp.AppCheck, *slackapp.Check) {
 
 // recheck checks again each complete half asked for, the GitHub half if
 // github is set and the Slack half if slack is, whose last check could not
-// reach the service. The caller bounds ctx.
+// reach the service, or found the GitHub App public or could not tell. The
+// caller bounds ctx.
 func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	w.mu.Lock()
-	gh := github && w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubUnreached(*w.github))
+	gh := github && w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubAgain(*w.github))
 	sl := slack && w.d.Slack.Complete() && w.d.RecheckSlack != nil && (w.slack == nil || slackUnreached(*w.slack))
 	w.mu.Unlock()
 	if !gh && !sl {
@@ -197,6 +206,7 @@ func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 		c := w.d.RecheckGitHub(ctx)
 		w.mu.Lock()
 		w.github = &c
+		w.public = publicWarning(w.d.GitHubWeb, c, w.public)
 		w.mu.Unlock()
 	}
 	if sl {
@@ -207,11 +217,15 @@ func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	}
 }
 
-// home is what the setup home shows: a card for each half, and the link
-// to the install guide.
+// home is what the setup home shows: above all else the warnings that a
+// GitHub App is public, then a card for each half, and the link to the
+// install guide. Trouble links to the guide's page that says what to do when
+// GitHub refuses to make the GitHub App private.
 type home struct {
-	Cards []card
-	Guide link
+	Public  []githubapp.PublicWarning
+	Trouble link
+	Cards   []card
+	Guide   link
 }
 
 // message is what a short answer shows, drawn from message.html.
@@ -241,6 +255,8 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 		slackName = w.slackPill(slack)
 	}
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
+		Public:  w.publicWarnings(run),
+		Trouble: troubleshooting,
 		Cards: []card{
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
 			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, slackName),
