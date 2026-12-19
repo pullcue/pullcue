@@ -53,8 +53,8 @@ func (a *App) newAlerts(version string) *alerts.Runner {
 //
 // Every fact that could not be read leaves a key unknown, and then another
 // copy may learn more. So it may when catch-up is unknown only because this
-// copy is young. Webhooks that were read and are still unknown are not
-// settled for any copy, since all of them see the same log.
+// copy is young. If webhooks are unknown although the log was read, no copy
+// can settle them, since all of them see the same log.
 func reading(f status.Facts, started, now time.Time) alerts.Reading {
 	present, unknown := status.Alerts(f, started, now)
 	r := alerts.Reading{Unknown: unknown, Whole: !slices.ContainsFunc(unknown, func(key string) bool {

@@ -561,8 +561,7 @@ func TestAPrivateChannelUntilSomeoneInvitesIt(t *testing.T) {
 	c := w.start("a").first()
 	c.ticks(2)
 	f, failed := c.LastFailure()
-	want := Failure{At: w.clock(), Reason: "PullCue could not join the alerts channel C1: slack conversations.join: channel_not_found. " +
-		"If the channel is private, type /invite @PullCue there."}
+	want := Failure{At: w.clock(), Reason: "PullCue could not join the alerts channel C1: slack conversations.join: channel_not_found"}
 	if !failed || f != want {
 		t.Errorf("LastFailure = %+v, %v; want %+v", f, failed, want)
 	}

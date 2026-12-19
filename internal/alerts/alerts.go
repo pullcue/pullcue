@@ -163,10 +163,11 @@ func (r *Runner) LastFailure() (Failure, bool) {
 // could not be sent is logged, and the next check tries again.
 func (r *Runner) Check(ctx context.Context) error { return r.check(ctx, true) }
 
-// TimedCheck is the check a timer runs. It is Check, with two differences. It
-// does not read the deployment's problems if another copy's timed check has just
-// read them all, and then leaves their alerts alone. And only it tells of a problem that
-// has to last, since at startup catch-up has not had its chance.
+// TimedCheck is the check a timer runs. It is Check, with two differences.
+// It does not read the deployment's problems if another copy's timed check
+// has just read them all, and then leaves their alerts alone. And only it
+// tells of a problem that has to last, since at startup catch-up has not had
+// its chance.
 func (r *Runner) TimedCheck(ctx context.Context) error { return r.check(ctx, false) }
 
 func (r *Runner) check(ctx context.Context, first bool) error {
@@ -412,8 +413,7 @@ func (r *Runner) join(ctx context.Context) {
 		return
 	}
 	r.Log.Warn("could not join the alerts channel", "channel", c.ID, "err", err)
-	r.joinFailed = &Failure{At: r.Now(), Reason: fmt.Sprintf(
-		"PullCue could not join the alerts channel %s: %v. If the channel is private, type /invite @PullCue there.", c.ID, err)}
+	r.joinFailed = &Failure{At: r.Now(), Reason: fmt.Sprintf("PullCue could not join the alerts channel %s: %v", c.ID, err)}
 }
 
 // hello sends the destination its first message, unless it has had it. It is

@@ -72,7 +72,7 @@ PullCue 1.0.0 at pullcue.example.com
 - **There are two levels.** An error stops PullCue working for everyone, or makes it unsafe. A warning stops part of it, or soon will.
 - **Each problem makes one message.** PullCue does not repeat it while the problem lasts, however often it restarts and however many copies are running.
 - **Nobody is mentioned.** To be told of every alert, set your own Slack notifications for the channel to all new messages.
-- **When the problem is over, the same message is edited,** 10 to 15 minutes later. Its first line becomes "Resolved: Webhooks are failing", and a last line says when, and after how long. There is no new message.
+- **When the problem is over, the same message is edited,** 10 to 15 minutes later. Its first line becomes "Resolved: Webhooks are failing", and a last line says when, and after how long. There is no new message. "Webhooks are failing" is over only once PullCue has accepted a webhook, so after a fix it can stay open until something next happens on GitHub.
 
 PullCue looks for problems every five minutes. How soon it tells you depends on the problem:
 

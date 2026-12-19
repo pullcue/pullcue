@@ -88,6 +88,10 @@ type Webhooks struct {
 	// with success at least once.
 	Sent     int
 	Accepted int
+	// Proven is whether one of those accepted is of the kind catch-up asks
+	// for again, so not a ping. Without one, nothing failing may only mean
+	// that GitHub no longer lists the failures.
+	Proven bool
 	// Newest is the most recent attempt. It is the zero value when Sent is
 	// zero.
 	Newest Delivery

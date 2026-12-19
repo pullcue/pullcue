@@ -281,6 +281,41 @@ func TestWebhookFactsFailing(t *testing.T) {
 	}
 }
 
+// Only an accepted webhook of the kind catch-up asks for again proves that
+// webhooks work.
+func TestWebhookFactsProven(t *testing.T) {
+	attempt := func(guid, event string, code int) githubapp.Attempt {
+		outcome := "OK"
+		if code != http.StatusOK {
+			outcome = http.StatusText(code)
+		}
+		return githubapp.Attempt{GUID: guid, Status: outcome, StatusCode: code, Event: event}
+	}
+	tests := []struct {
+		name string
+		// attempts are newest first, as GitHub lists them.
+		attempts []githubapp.Attempt
+		want     bool
+	}{
+		{"an empty log", nil, false},
+		{"an accepted ping", []githubapp.Attempt{attempt("a", "ping", 200)}, false},
+		{"an accepted event PullCue does not use", []githubapp.Attempt{attempt("a", "push", 200)}, false},
+		{"one that failed", []githubapp.Attempt{attempt("a", "pull_request", 502)}, false},
+		{"one answered 400", []githubapp.Attempt{attempt("a", "pull_request", 400)}, false},
+		{"one accepted", []githubapp.Attempt{attempt("a", "pull_request", 200)}, true},
+		{"one accepted, below a failure and a ping", []githubapp.Attempt{
+			attempt("c", "ping", 200), attempt("b", "pull_request", 502), attempt("a", "check_run", 200)}, true},
+		{"one sent again and accepted", []githubapp.Attempt{attempt("a", "pull_request", 200), attempt("a", "pull_request", 502)}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := webhookFacts(tt.attempts, "", nil); w.Proven != tt.want {
+				t.Errorf("proven %v, want %v", w.Proven, tt.want)
+			}
+		})
+	}
+}
+
 // status uses no other PullCue package, so its limit is held to catch-up's
 // interval here.
 func TestCatchUpStale(t *testing.T) {

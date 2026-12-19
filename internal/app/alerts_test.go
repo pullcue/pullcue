@@ -21,16 +21,18 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
-// goodFacts are facts with nothing wrong, with a catch-up pass finished at
-// the given time.
+// goodFacts are facts with nothing wrong: a webhook was accepted, and a
+// catch-up pass finished at the given time.
 func goodFacts(finished time.Time) status.Facts {
 	return status.Facts{
 		Installations: status.Installations{List: []status.Installation{{Account: "acme"}}},
+		Webhooks:      status.Webhooks{Sent: 1, Accepted: 1, Proven: true},
 		CatchUp:       status.CatchUp{Found: true, FinishedAt: finished},
 	}
 }
@@ -69,6 +71,7 @@ func TestReading(t *testing.T) {
 		{"the delivery log unread", func(f *status.Facts) { f.Webhooks.Err = down }, old, nil, []string{status.KeyWebhooks}, false},
 		{"failing webhooks, not yet lasting", func(f *status.Facts) { f.Webhooks.Failing = 1 }, old, nil, []string{status.KeyWebhooks}, true},
 		{"failing webhooks, lasting", func(f *status.Facts) { f.Webhooks.Failing, f.Webhooks.Lasting = 1, true }, old, []string{status.KeyWebhooks}, nil, true},
+		{"no webhook in the log", func(f *status.Facts) { f.Webhooks = status.Webhooks{} }, old, nil, []string{status.KeyWebhooks}, true},
 		{"Slack unread", func(f *status.Facts) { f.Slack.Err = down }, old, nil, []string{status.KeySlackInstall, status.KeySlackWorkspaces}, false},
 		{"the workspaces unread", func(f *status.Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, down }, old,
 			nil, []string{status.KeySlackWorkspaces}, false},
@@ -438,6 +441,121 @@ func TestAlertForTheSocket(t *testing.T) {
 		"chat.postMessage U1 *Error: A copy of PullCue is not connected to Slack*\nThe Slack socket of the copy "+copyName()+" has not been connected since ")
 }
 
+// factsRunner is a copy that started at the given time, whose checks judge
+// the facts at the time now gives.
+func factsRunner(db *records.DB, platform *chattest.Fake, facts func() status.Facts, started time.Time, now func() time.Time) *alerts.Runner {
+	return alerts.NewRunner(alerts.Deps{
+		Records: db, Sender: platform, Directory: platform, To: alerts.Destination{Channel: chat.Channel{ID: "C1"}},
+		Deployment: func(context.Context) alerts.Reading { return reading(facts(), started, now()) },
+		Socket:     func() (alerts.Problem, bool) { return alerts.Problem{}, false },
+		Name:       "a", Started: started, Version: "1.0.0", Host: "pullcue.example.com",
+		Now: now, Log: slog.New(slog.DiscardHandler),
+	})
+}
+
+// wantAlerts fails t unless the first lines of the alerts posted, as they
+// now read, are these.
+func wantAlerts(t *testing.T, platform *chattest.Fake, when string, want ...string) {
+	t.Helper()
+	got := []string{}
+	for _, c := range platform.CallsOf(chattest.OpPost) {
+		m, _ := platform.Message(c.Ref)
+		if first, _, _ := strings.Cut(m.PlainText(), "\n"); !strings.HasPrefix(first, "PullCue will post") {
+			got = append(got, first)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s: alerts %q, want %q", when, got, want)
+	}
+}
+
+// On a quiet deployment that stays broken, catch-up gives up after a day, and
+// GitHub drops the last attempt 3 days after that. The alert stays open until
+// a webhook is accepted, and there is no second one.
+func TestWebhooksAlertOutlivesTheLog(t *testing.T) {
+	var (
+		start    = time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+		now      = start
+		log      []githubapp.Attempt // oldest first
+		platform = &chattest.Fake{}
+	)
+	at := func(after time.Duration, guid, event string, code int) {
+		outcome := "OK"
+		if code != http.StatusOK {
+			outcome = http.StatusText(code)
+		}
+		redelivery := slices.ContainsFunc(log, func(a githubapp.Attempt) bool { return a.GUID == guid })
+		log = append(log, githubapp.Attempt{GUID: guid, DeliveredAt: start.Add(after), Redelivery: redelivery,
+			Status: outcome, StatusCode: code, Event: event})
+	}
+	// page is the first page of the log as GitHub has it now.
+	page := func() (attempts []githubapp.Attempt, next string) {
+		for _, a := range slices.Backward(log) {
+			if a.DeliveredAt.After(now) || now.Sub(a.DeliveredAt) > 3*24*time.Hour {
+				continue
+			}
+			if len(attempts) == 100 {
+				return attempts, "more"
+			}
+			attempts = append(attempts, a)
+		}
+		return attempts, ""
+	}
+	r := factsRunner(records.New(store.NewMemory()), platform, func() status.Facts {
+		f := goodFacts(now)
+		attempts, next := page()
+		f.Webhooks = webhookFacts(attempts, next, nil)
+		return f
+	}, start, func() time.Time { return now })
+	runTo := func(after time.Duration) {
+		t.Helper()
+		for now.Before(start.Add(after)) {
+			now = now.Add(alerts.Interval)
+			if err := r.TimedCheck(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	const (
+		hour = time.Hour
+		day  = 24 * hour
+		open = "Error: Webhooks are failing"
+	)
+	at(0, "ok", "pull_request", http.StatusOK)
+	for d := time.Duration(0); d <= day; d += catchup.Interval {
+		at(hour+d, "a", "pull_request", http.StatusBadGateway)
+	}
+	if err := r.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	runTo(hour)
+	wantAlerts(t, platform, "before the failure")
+	runTo(2 * hour)
+	wantAlerts(t, platform, "an hour after it", open)
+	runTo(5 * day)
+	if attempts, _ := page(); len(attempts) > 0 {
+		t.Fatalf("the log still has %d attempts", len(attempts))
+	}
+	wantAlerts(t, platform, "once the log is empty", open)
+
+	at(5*day+hour, "p", "ping", http.StatusOK)
+	runTo(5*day + 2*hour)
+	wantAlerts(t, platform, "after an accepted ping", open)
+
+	at(5*day+3*hour, "b", "pull_request", http.StatusBadGateway)
+	at(5*day+3*hour+catchup.Interval, "b", "pull_request", http.StatusBadGateway)
+	runTo(5*day + 5*hour)
+	wantAlerts(t, platform, "after another failure", open)
+	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
+		t.Errorf("%d edits of an open alert", n)
+	}
+
+	at(5*day+5*hour, "c", "pull_request", http.StatusOK)
+	runTo(5*day + 6*hour)
+	wantAlerts(t, platform, "after an accepted webhook", "Resolved: Webhooks are failing")
+}
+
 // Catch-up that is not finishing is judged partly from when a copy started,
 // so a copy that has just started cannot tell. Restarts neither end its alert
 // nor repeat it.
@@ -451,16 +569,7 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 	// run runs a copy for a while. It starts at the time it is.
 	run := func(d time.Duration) {
 		t.Helper()
-		started := now
-		r := alerts.NewRunner(alerts.Deps{
-			Records: db, Sender: platform, Directory: platform, To: alerts.Destination{Channel: chat.Channel{ID: "C1"}},
-			Deployment: func(context.Context) alerts.Reading {
-				return reading(goodFacts(finished), started, now)
-			},
-			Socket: func() (alerts.Problem, bool) { return alerts.Problem{}, false },
-			Name:   "a", Started: started, Version: "1.0.0", Host: "pullcue.example.com",
-			Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler),
-		})
+		r := factsRunner(db, platform, func() status.Facts { return goodFacts(finished) }, now, func() time.Time { return now })
 		if err := r.Check(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -473,16 +582,7 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 	}
 	want := func(when string, messages ...string) {
 		t.Helper()
-		got := []string{}
-		for _, c := range platform.CallsOf(chattest.OpPost) {
-			m, _ := platform.Message(c.Ref)
-			if first, _, _ := strings.Cut(m.PlainText(), "\n"); !strings.HasPrefix(first, "PullCue will post") {
-				got = append(got, first)
-			}
-		}
-		if !slices.Equal(got, messages) {
-			t.Fatalf("%s: messages %q, want %q", when, got, messages)
-		}
+		wantAlerts(t, platform, when, messages...)
 	}
 
 	const open = "Warning: Catch-up is not finishing"

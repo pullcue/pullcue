@@ -28,7 +28,7 @@ func healthy() Facts {
 	return Facts{
 		App:           App{Name: "PullCue acme", Slug: "pullcue-acme", Owner: "acme"},
 		Installations: Installations{List: []Installation{{Account: "acme", Repositories: 12}, {Account: "octocat", Repositories: 1}}},
-		Webhooks: Webhooks{Sent: 5, Accepted: 4, Newest: Delivery{
+		Webhooks: Webhooks{Sent: 5, Accepted: 4, Proven: true, Newest: Delivery{
 			At: time.Date(2026, 12, 17, 9, 58, 7, 0, time.UTC), Event: "pull_request", Action: "closed", Accepted: true, Outcome: "OK", Code: 200}},
 		Slack:   Slack{Model: "workspace install", Workspace: "Example", Bot: "PullCue"},
 		CatchUp: CatchUp{Found: true, FinishedAt: time.Date(2026, 12, 17, 9, 50, 0, 0, time.UTC)},

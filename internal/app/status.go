@@ -175,6 +175,7 @@ func addFailing(w *status.Webhooks, all []*webhook, more bool) {
 			anyAccepted, accepted = true, h.acceptedPlace
 		}
 	}
+	w.Proven = anyAccepted
 	for _, h := range counted {
 		// One whose earliest attempt here is a redelivery was first sent
 		// before the page begins, so before anything accepted on it.

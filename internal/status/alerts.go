@@ -208,11 +208,16 @@ func judgeIgnored(m moment) ([]string, bool) {
 // judgeWebhooks finds a problem when webhooks are failing and the failures
 // are lasting (see Webhooks.Lasting). Failures that catch-up has not yet
 // tried to put right, such as those made while PullCue was stopped, settle
-// nothing: they neither raise an alert nor end one.
+// nothing: they neither raise an alert nor end one. Nor does a log with no
+// failure and nothing accepted either. GitHub drops each attempt after 3 days,
+// so on a quiet deployment that is how a lasting failure comes to look.
 func judgeWebhooks(m moment) ([]string, bool) {
 	w := m.Webhooks
-	if w.Err != nil || w.Failing == 0 {
-		return nil, w.Err == nil
+	if w.Err != nil {
+		return nil, false
+	}
+	if w.Failing == 0 {
+		return nil, w.Proven
 	}
 	if !w.Lasting {
 		return nil, false

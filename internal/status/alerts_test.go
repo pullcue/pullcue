@@ -41,7 +41,7 @@ var errRead = errors.New("context deadline exceeded")
 // put them right. The newest attempt of all is a ping, which is not among
 // them.
 func failing(f *Facts) {
-	f.Webhooks = Webhooks{Sent: 6, Accepted: 3,
+	f.Webhooks = Webhooks{Sent: 6, Accepted: 3, Proven: true,
 		Newest:  Delivery{At: drawn.Add(-time.Minute), Event: "ping", Outcome: "failed to connect to host", Code: 502},
 		Failing: 2, FailingSince: drawn.Add(-30 * time.Minute),
 		FailingNewest: Delivery{At: drawn.Add(-5 * time.Minute), Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503},
@@ -221,7 +221,6 @@ func TestAlertsAbsent(t *testing.T) {
 		name  string
 		spoil func(*Facts)
 	}{
-		{"an empty delivery log", func(f *Facts) { f.Webhooks = Webhooks{} }},
 		{"an installation with no repositories", func(f *Facts) { f.Installations.List[0].Repositories = 0 }},
 		{"repositories not counted", func(f *Facts) { f.Installations.List[0].RepositoriesErr = errRead }},
 		{"an org-level install in a workspace", func(f *Facts) { f.Slack.OrgLevel, f.Slack.Workspaces = true, []string{"Alpha"} }},
@@ -271,7 +270,8 @@ func TestAlertsManySuspended(t *testing.T) {
 }
 
 // Failing webhooks are a problem once the failures are lasting, however
-// lately they began. Until then they settle nothing.
+// lately they began. Until then they settle nothing, and nor does a log with
+// no failure in it, unless a webhook that counts was accepted.
 func TestAlertsWebhooks(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -286,7 +286,10 @@ func TestAlertsWebhooks(t *testing.T) {
 			failing(f)
 			f.Webhooks.Lasting, f.Webhooks.FailingSince = false, drawn.Add(-24*time.Hour)
 		}, "unknown"},
+		{"failing and lasting, with nothing accepted", func(f *Facts) { failing(f); f.Webhooks.Proven = false }, "present"},
 		{"none failing", func(*Facts) {}, "absent"},
+		{"an empty log", func(f *Facts) { f.Webhooks = Webhooks{} }, "unknown"},
+		{"only a ping, accepted", func(f *Facts) { f.Webhooks = Webhooks{Sent: 1, Accepted: 1} }, "unknown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
