@@ -92,9 +92,14 @@ func webhooksSection(w Webhooks) section {
 	if d.Accepted {
 		s.line(fmt.Sprintf("The newest, %s at %s, was accepted.", event(d), at(d.At)))
 	} else {
-		s.problem(fmt.Sprintf("The newest, %s at %s, was not accepted: %s.", event(d), at(d.At), answer(d)))
+		s.problem(newestRefused(d))
 	}
 	return s
+}
+
+// newestRefused is the sentence for a newest webhook that was not accepted.
+func newestRefused(d Delivery) string {
+	return fmt.Sprintf("The newest, %s at %s, was not accepted: %s.", event(d), at(d.At), answer(d))
 }
 
 // recent names the number of recent webhooks.
@@ -131,20 +136,17 @@ func answer(d Delivery) string {
 
 func installationsSection(in Installations) section {
 	s := section{Name: "Installations"}
-	switch {
-	case in.Err != nil:
+	if in.Err != nil {
 		s.problem(unread(in.Err))
 		return s
-	case len(in.List) == 0 && len(in.Ignored) == 0:
-		s.problem("The app is installed nowhere. Open the app in GitHub and choose Install App.")
-		return s
-	case len(in.List) == 0:
-		s.problem("The app is not installed on the account that owns it. Open the app in GitHub and choose Install App.")
+	}
+	if p := notInstalled(in); p != "" {
+		s.problem(p)
 	}
 	for _, i := range in.List {
 		switch {
 		case i.Suspended:
-			s.problem(i.Account + ": suspended, so GitHub sends PullCue nothing from it.")
+			s.problem(suspended(i))
 		case i.RepositoriesErr != nil:
 			s.problem(i.Account + ": the repositories could not be counted: " + i.RepositoriesErr.Error())
 		case i.Repositories == 0:
@@ -155,15 +157,42 @@ func installationsSection(in Installations) section {
 			s.line(fmt.Sprintf("%s: %d repositories.", i.Account, i.Repositories))
 		}
 	}
-	if n := len(in.Ignored); n > 0 {
-		names := in.Ignored[:min(n, ignoredShown)]
-		text := "Ignored, because PullCue serves only the account that owns the app: " + strings.Join(names, ", ")
-		if more := n - len(names); more > 0 {
-			text += fmt.Sprintf(" and %d more", more)
-		}
-		s.problem(text + ".")
+	if p := ignored(in); p != "" {
+		s.problem(p)
 	}
 	return s
+}
+
+// notInstalled is the sentence for an app with no installation that PullCue
+// serves, or "" if it has one.
+func notInstalled(in Installations) string {
+	switch {
+	case len(in.List) > 0:
+		return ""
+	case len(in.Ignored) > 0:
+		return "The app is not installed on the account that owns it. Open the app in GitHub and choose Install App."
+	}
+	return "The app is installed nowhere. Open the app in GitHub and choose Install App."
+}
+
+// suspended is the sentence for a suspended installation.
+func suspended(i Installation) string {
+	return i.Account + ": suspended, so GitHub sends PullCue nothing from it."
+}
+
+// ignored is the sentence that names the installations PullCue ignores, or
+// "" if there are none.
+func ignored(in Installations) string {
+	n := len(in.Ignored)
+	if n == 0 {
+		return ""
+	}
+	names := in.Ignored[:min(n, ignoredShown)]
+	text := "Ignored, because PullCue serves only the account that owns the app: " + strings.Join(names, ", ")
+	if more := n - len(names); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text + "."
 }
 
 // ignoredShown is how many of the ignored installations the page names.
@@ -194,7 +223,7 @@ func slackSection(sl Slack) section {
 	case sl.WorkspacesErr != nil:
 		s.problem("The workspaces it has been added to could not be read: " + sl.WorkspacesErr.Error())
 	case len(sl.Workspaces) == 0:
-		s.problem("It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it.")
+		s.problem(noWorkspace(sl))
 	case len(sl.Workspaces) == 1:
 		s.line("Added to 1 workspace: " + sl.Workspaces[0] + ".")
 	default:
@@ -203,9 +232,14 @@ func slackSection(sl Slack) section {
 	return s
 }
 
-// CatchUpStale is how long may go by without a finished catch-up pass
-// before that is a problem. It is four of catch-up's intervals.
-const CatchUpStale = time.Hour
+// noWorkspace is the sentence for an org-level install that has been added to
+// no workspace, or "" for any other install.
+func noWorkspace(sl Slack) string {
+	if !sl.OrgLevel || len(sl.Workspaces) > 0 {
+		return ""
+	}
+	return "It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it."
+}
 
 // catchUpProblem is the sentence for a deployment where no catch-up pass has
 // finished for longer than CatchUpStale, or "" if one has. A copy that

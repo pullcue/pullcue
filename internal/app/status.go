@@ -71,45 +71,53 @@ func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installat
 	return app, status.Installations{List: list, Ignored: ignored}
 }
 
-// webhook is one webhook in GitHub's delivery log.
+// webhook is one webhook in a page of GitHub's delivery log. A place is an
+// attempt's index in the page, which is newest first, so it orders attempts
+// made in the same second too.
 type webhook struct {
-	// newest is the latest attempt to send it, and first when the earliest
-	// was made.
-	newest githubapp.Attempt
-	first  time.Time
+	// newest and first are the latest and the earliest attempt to send it
+	// on the page, and firstPlace the place of the earliest.
+	newest, first githubapp.Attempt
+	firstPlace    int
 	// accepted is whether any of its attempts was accepted, the rule
 	// catch-up uses, so one that failed and was then redelivered counts as
-	// accepted, and one that failed every time does not.
-	accepted bool
+	// accepted, and one that failed every time does not. acceptedPlace is
+	// the place of the latest accepted attempt.
+	accepted      bool
+	acceptedPlace int
+	// redelivered is whether any of its attempts was GitHub sending it
+	// again.
+	redelivered bool
 }
 
-// webhooks gathers a page of GitHub's delivery log, which is newest first,
-// into webhooks, in the order of their newest attempts. Each attempt names
-// its webhook by GUID, and one that names none is a webhook of its own.
+// webhooks gathers a page of GitHub's delivery log into webhooks, in the
+// order of their newest attempts, newest first. Each attempt names its
+// webhook by GUID, and one that names none is a webhook of its own.
 func webhooks(attempts []githubapp.Attempt) []*webhook {
 	byGUID := make(map[string]*webhook, len(attempts))
 	var all []*webhook
-	for _, at := range attempts {
+	for place, at := range attempts {
 		w := byGUID[at.GUID]
 		if w == nil {
-			w = &webhook{newest: at, first: at.DeliveredAt}
+			w = &webhook{newest: at}
 			all = append(all, w)
 			if at.GUID != "" {
 				byGUID[at.GUID] = w
 			}
 		}
-		if at.DeliveredAt.Before(w.first) {
-			w.first = at.DeliveredAt
+		w.first, w.firstPlace = at, place
+		if at.OK() && !w.accepted {
+			w.accepted, w.acceptedPlace = true, place
 		}
-		w.accepted = w.accepted || at.OK()
+		w.redelivered = w.redelivered || at.Redelivery
 	}
 	return all
 }
 
 // webhookFacts sums up the first page of GitHub's delivery log, and the
-// webhooks failing now: those from the newest back to the first accepted
-// one, leaving out the ones catch-up would not ask for again.
-func webhookFacts(attempts []githubapp.Attempt, _ string, err error) status.Webhooks {
+// webhooks failing now. next is the cursor of the second page, empty if
+// there is none.
+func webhookFacts(attempts []githubapp.Attempt, next string, err error) status.Webhooks {
 	if err != nil {
 		return status.Webhooks{Err: err}
 	}
@@ -123,22 +131,52 @@ func webhookFacts(attempts []githubapp.Attempt, _ string, err error) status.Webh
 			w.Accepted++
 		}
 	}
+	addFailing(&w, all, next != "")
+	return w
+}
+
+// addFailing sets what w says of the webhooks failing now: those never
+// accepted, with nothing accepted since they were first sent. The ones
+// catch-up would not ask for again are left out altogether. Counting from
+// when a webhook was first sent, and not from its newest attempt, keeps one
+// that PullCue can never handle from looking like an outage each time it is
+// sent again, while others are accepted.
+//
+// The failures are lasting if one of the webhooks was sent again and failed
+// again. On a deployment so busy that the attempts sent again have left the
+// page, a page with nothing accepted counts too, if the log goes on after
+// it, as more says.
+func addFailing(w *status.Webhooks, all []*webhook, more bool) {
+	var counted []*webhook
+	// accepted is the place of the newest accepted attempt, if any is.
+	anyAccepted, accepted := false, 0
 	for _, h := range all {
 		if !catchup.AsksAgain(h.newest) {
 			continue
 		}
-		if h.accepted {
-			break
+		counted = append(counted, h)
+		if h.accepted && (!anyAccepted || h.acceptedPlace < accepted) {
+			anyAccepted, accepted = true, h.acceptedPlace
+		}
+	}
+	for _, h := range counted {
+		// One whose earliest attempt here is a redelivery was first sent
+		// before the page begins, so before anything accepted on it.
+		if h.accepted || anyAccepted && (h.first.Redelivery || h.firstPlace > accepted) {
+			continue
 		}
 		if w.Failing == 0 {
 			w.FailingNewest = delivery(h.newest)
 		}
-		if w.Failing == 0 || h.first.Before(w.FailingSince) {
-			w.FailingSince = h.first
+		if w.Failing == 0 || h.first.DeliveredAt.Before(w.FailingSince) {
+			w.FailingSince = h.first.DeliveredAt
 		}
 		w.Failing++
+		w.Lasting = w.Lasting || h.redelivered
 	}
-	return w
+	if w.Failing > 0 && !anyAccepted && more {
+		w.Lasting = true
+	}
 }
 
 // delivery turns an attempt into the status page's form of it.

@@ -1,0 +1,261 @@
+package status
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Level is how bad a problem is: an error stops PullCue working for
+// everyone, or makes it unsafe, and a warning stops part of it, or soon
+// will. It is written as it is shown.
+type Level string
+
+// The levels.
+const (
+	LevelError   Level = "Error"
+	LevelWarning Level = "Warning"
+)
+
+// The keys of the problems, each naming one kind.
+const (
+	KeyGitHubPublic        = "github-public"
+	KeyGitHubCredentials   = "github-credentials"
+	KeyGitHubRegistration  = "github-registration"
+	KeyGitHubInstallations = "github-installations"
+	KeyGitHubSuspended     = "github-suspended"
+	KeyGitHubIgnored       = "github-ignored"
+	KeyWebhooks            = "webhooks"
+	KeySlackInstall        = "slack-install"
+	KeySlackWorkspaces     = "slack-workspaces"
+	KeyCatchUp             = "catchup"
+	KeySocket              = "socket"
+)
+
+const (
+	// CatchUpStale is how long may go by without a finished catch-up pass
+	// before that is a problem. It is four of catch-up's intervals.
+	CatchUpStale = time.Hour
+	// SocketDownFor is how long a copy's socket must have been without a
+	// connection before that is a problem.
+	SocketDownFor = 10 * time.Minute
+
+	// UsualWait is how long most problems must last, so that one that comes
+	// and goes is not told of.
+	UsualWait = 7*time.Minute + 30*time.Second
+	// WebhooksWait is how long webhooks must be failing. It is longer than
+	// one of catch-up's intervals, so that after a retry that failed, or
+	// webhooks missed while PullCue was stopped, the next pass has had its
+	// chance.
+	WebhooksWait = 17*time.Minute + 30*time.Second
+)
+
+// seeGuide ends the sentences of an alert that does not name the page
+// itself.
+const seeGuide = "See https://pullcue.dev/docs/installation/troubleshooting/."
+
+// suspendedShown is how many suspended installations an alert names.
+const suspendedShown = 10
+
+// Alert is a problem that whoever runs PullCue should be told of.
+type Alert struct {
+	Key   string
+	Level Level
+	Title string
+	// Sentences say what is wrong and what to do.
+	Sentences []string
+	// Wait is how long the problem must last before it is worth telling.
+	// It is zero for one that is urgent, or that has been timed already,
+	// from the times in the facts.
+	Wait time.Duration
+}
+
+// moment is what the deployment's problems are judged from: the facts, when
+// this copy started, and the time now.
+type moment struct {
+	Facts
+	started, now time.Time
+}
+
+// kind is one kind of problem.
+type kind struct {
+	key   string
+	level Level
+	title string
+	wait  time.Duration
+	// judge returns the sentences of a problem that is present, and none if
+	// it is absent. known is false when the facts do not say which.
+	judge func(m moment) (sentences []string, known bool)
+}
+
+// kinds are the deployment's problems, in the order the documents list them.
+// socketKind, which is each copy's own, comes after them.
+var kinds = []kind{
+	{KeyGitHubPublic, LevelError, "The GitHub App is public", 0, judgePublic},
+	{KeyGitHubCredentials, LevelError, "GitHub refuses the GitHub App's credentials", UsualWait, judgeCredentials},
+	{KeyGitHubRegistration, LevelWarning, "The GitHub App lacks something this release needs", UsualWait, judgeRegistration},
+	{KeyGitHubInstallations, LevelError, "The GitHub App is not installed", UsualWait, judgeInstallations},
+	{KeyGitHubSuspended, LevelWarning, "An installation of the GitHub App is suspended", UsualWait, judgeSuspended},
+	{KeyGitHubIgnored, LevelWarning, "Installations on other accounts are being ignored", UsualWait, judgeIgnored},
+	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
+	{KeySlackInstall, LevelWarning, "The Slack App is not as this release needs", UsualWait, judgeSlackInstall},
+	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},
+	{KeyCatchUp, LevelWarning, "Catch-up is not finishing", 0, judgeCatchUp},
+}
+
+// socketKind is the problem SocketAlert judges.
+var socketKind = kind{key: KeySocket, level: LevelError, title: "A copy of PullCue is not connected to Slack"}
+
+// alert is the alert for a problem of this kind with the sentences.
+func (k kind) alert(sentences []string) Alert {
+	if k.key != KeyGitHubPublic {
+		// Clipped, so that a slice of the facts is copied, not written to.
+		sentences = append(slices.Clip(sentences), seeGuide)
+	}
+	return Alert{Key: k.key, Level: k.level, Title: k.title, Sentences: sentences, Wait: k.wait}
+}
+
+// AlertKeys lists the key of every problem there is.
+func AlertKeys() []string {
+	keys := make([]string, 0, len(kinds)+1)
+	for _, k := range kinds {
+		keys = append(keys, k.key)
+	}
+	return append(keys, socketKind.key)
+}
+
+// Alerts judges the facts about the deployment. present are the problems
+// there are now, and unknown the keys of those the facts do not settle, such
+// as when they could not be read. Every other key is absent, except the
+// socket's, which is SocketAlert's. started is when this copy started.
+func Alerts(f Facts, started, now time.Time) (present []Alert, unknown []string) {
+	m := moment{Facts: f, started: started, now: now}
+	for _, k := range kinds {
+		sentences, known := k.judge(m)
+		switch {
+		case !known:
+			unknown = append(unknown, k.key)
+		case len(sentences) > 0:
+			present = append(present, k.alert(sentences))
+		}
+	}
+	return present, unknown
+}
+
+// SocketAlert judges this copy's socket. ok is false when there is no
+// problem: the socket is connected, or has been without a connection for
+// less than SocketDownFor, counted from the copy's start if it has never
+// reported.
+func SocketAlert(c Copy, now time.Time) (alert Alert, ok bool) {
+	since := c.Since
+	if since.IsZero() {
+		since = c.Started
+	}
+	if c.Connected || now.Sub(since) < SocketDownFor {
+		return Alert{}, false
+	}
+	return socketKind.alert([]string{fmt.Sprintf("The Slack socket of the copy %s has not been connected since %s, so /pullcue and the Home tab may not answer. "+
+		"Notifications are still sent. The log says why.", c.Name, at(since))}), true
+}
+
+func judgePublic(m moment) ([]string, bool) {
+	return m.App.Danger, m.App.Err == nil && m.App.PublicErr == nil
+}
+
+func judgeCredentials(m moment) ([]string, bool) {
+	if !m.App.Refused {
+		return nil, m.App.Err == nil
+	}
+	why := "The private key PullCue has is not the GitHub App's."
+	if m.App.NoSuchApp {
+		why = "GitHub knows no GitHub App with the app ID PullCue has. It was deleted, or the ID is wrong."
+	}
+	return []string{why, "PullCue can read nothing from GitHub until this is put right, so it sends no notifications."}, true
+}
+
+func judgeRegistration(m moment) ([]string, bool) {
+	if m.App.Err != nil || len(m.App.Differences) == 0 {
+		return nil, m.App.Err == nil
+	}
+	var s []string
+	for _, d := range m.App.Differences {
+		s = append(s, sentence(d))
+	}
+	return append(s, "An owner of the account approves a new permission in the GitHub App's settings."), true
+}
+
+func judgeInstallations(m moment) ([]string, bool) {
+	return some(notInstalled(m.Installations)), m.Installations.Err == nil
+}
+
+func judgeSuspended(m moment) ([]string, bool) {
+	var s []string
+	for _, i := range m.Installations.List {
+		if i.Suspended {
+			s = append(s, suspended(i))
+		}
+	}
+	if more := len(s) - suspendedShown; more > 0 {
+		s = append(s[:suspendedShown], fmt.Sprintf("And %d more.", more))
+	}
+	return s, m.Installations.Err == nil
+}
+
+func judgeIgnored(m moment) ([]string, bool) {
+	return some(ignored(m.Installations)), m.Installations.Err == nil
+}
+
+// judgeWebhooks finds a problem when webhooks are failing and the failures
+// are lasting (see Webhooks.Lasting). Failures that catch-up has not yet
+// tried to put right, such as those made while PullCue was stopped, settle
+// nothing: they neither raise an alert nor end one.
+func judgeWebhooks(m moment) ([]string, bool) {
+	w := m.Webhooks
+	if w.Err != nil || w.Failing == 0 {
+		return nil, w.Err == nil
+	}
+	if !w.Lasting {
+		return nil, false
+	}
+	first := fmt.Sprintf("GitHub's last %d webhooks were not accepted, the first at %s.", w.Failing, at(w.FailingSince))
+	if w.Failing == 1 {
+		first = "GitHub's last webhook was not accepted, at " + at(w.FailingSince) + "."
+	}
+	return append([]string{first, newestRefused(w.FailingNewest)}, some(webhookAdvice(w.FailingNewest.Code))...), true
+}
+
+// webhookAdvice says what is likely wrong when GitHub got the status code
+// for a webhook, or "" if the code does not tell.
+func webhookAdvice(code int) string {
+	switch code {
+	case 401:
+		return "The webhook secret PullCue has differs from the GitHub App's."
+	case 404:
+		return "Something in front of PullCue does not route /github/webhook to it."
+	case 500:
+		return "PullCue failed to handle them. The log says why."
+	case 0, 502, 503, 504:
+		return "GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook."
+	}
+	return ""
+}
+
+func judgeSlackInstall(m moment) ([]string, bool) {
+	return m.Slack.Problems, m.Slack.Err == nil
+}
+
+func judgeSlackWorkspaces(m moment) ([]string, bool) {
+	return some(noWorkspace(m.Slack)), m.Slack.Err == nil && m.Slack.WorkspacesErr == nil
+}
+
+func judgeCatchUp(m moment) ([]string, bool) {
+	return some(catchUpProblem(m.CatchUp, m.started, m.now)), m.CatchUp.Err == nil
+}
+
+// some is a list of the sentence, or of nothing if it is empty.
+func some(sentence string) []string {
+	if sentence == "" {
+		return nil
+	}
+	return []string{sentence}
+}

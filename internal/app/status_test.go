@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -201,8 +202,8 @@ func TestWebhookFacts(t *testing.T) {
 	}
 }
 
-// The failing webhooks are those from the newest back to the first accepted
-// one, without the ones catch-up would not ask for again.
+// The failing webhooks are those never accepted, with nothing accepted since
+// they were first sent, without the ones catch-up would not ask for again.
 func TestWebhookFactsFailing(t *testing.T) {
 	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	// attempt is one made the given number of minutes after t0.
@@ -230,6 +231,7 @@ func TestWebhookFactsFailing(t *testing.T) {
 		{name: "an empty log"},
 		{name: "none failing", attempts: []githubapp.Attempt{attempt("b", 2, 200), attempt("a", 1, 200)}},
 		{name: "only an older one failing", attempts: []githubapp.Attempt{attempt("b", 2, 200), attempt("a", 1, 502)}},
+		{name: "one failing between two accepted", attempts: []githubapp.Attempt{attempt("b", 3, 200), attempt("x", 2, 502), attempt("a", 1, 200)}},
 		{name: "the newest failing", attempts: []githubapp.Attempt{attempt("c", 3, 503), attempt("b", 2, 200), attempt("a", 1, 502)},
 			failing: 1, since: 3, newest: 3, code: 503},
 		{name: "a failure later redelivered and accepted", attempts: []githubapp.Attempt{attempt("a", 3, 200), attempt("b", 2, 200), attempt("a", 1, 502)}},
@@ -239,6 +241,9 @@ func TestWebhookFactsFailing(t *testing.T) {
 		{name: "a redelivery that failed too counts from the first attempt",
 			attempts: []githubapp.Attempt{attempt("b", 5, 500), attempt("c", 4, 502), attempt("b", 2, 502), attempt("a", 1, 200)},
 			failing:  2, since: 2, newest: 5, code: 500},
+		{name: "in the same second as an accepted one, after it", attempts: []githubapp.Attempt{attempt("b", 1, 502), attempt("a", 1, 200)},
+			failing: 1, since: 1, newest: 1, code: 502},
+		{name: "in the same second as an accepted one, before it", attempts: []githubapp.Attempt{attempt("b", 1, 200), attempt("a", 1, 502)}},
 		{name: "a failed ping alone", attempts: []githubapp.Attempt{event("ping", attempt("a", 1, 502))}},
 		{name: "an accepted ping does not end the run",
 			attempts: []githubapp.Attempt{attempt("c", 3, 502), event("ping", attempt("b", 2, 200)), attempt("a", 1, 502)},
@@ -283,13 +288,92 @@ func TestCatchUpStale(t *testing.T) {
 	}
 }
 
+// A retry that failed stays the newest until the next catch-up pass, so the
+// wait for failing webhooks is longer than the time between two.
+func TestWebhooksWait(t *testing.T) {
+	if status.WebhooksWait <= catchup.Interval {
+		t.Errorf("WebhooksWait = %v, want more than the interval of %v", status.WebhooksWait, catchup.Interval)
+	}
+}
+
+// Failures are lasting once a webhook was sent again and failed again, or
+// when nothing on a page that is not the log's last was accepted.
+func TestWebhookFactsLasting(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	// attempt is one made the given number of minutes after t0.
+	attempt := func(guid, event string, minutes, code int) githubapp.Attempt {
+		outcome := "OK"
+		if code != http.StatusOK {
+			outcome = http.StatusText(code)
+		}
+		return githubapp.Attempt{GUID: guid, DeliveredAt: t0.Add(time.Duration(minutes) * time.Minute), Status: outcome, StatusCode: code, Event: event}
+	}
+	again := func(a githubapp.Attempt) githubapp.Attempt {
+		a.Redelivery = true
+		return a
+	}
+	// Setup mode answers the installation webhook 503.
+	setup := attempt("setup", "installation", 0, 503)
+	full := make([]githubapp.Attempt, 100)
+	for i := range full {
+		full[i] = attempt(fmt.Sprintf("g%d", i), "pull_request", 200-i, 502)
+	}
+	tests := []struct {
+		name string
+		// attempts are newest first, as GitHub lists them.
+		attempts []githubapp.Attempt
+		next     string
+		failing  int
+		lasting  bool
+	}{
+		{"a fresh install", []githubapp.Attempt{setup}, "", 1, false},
+		{"a fresh install, and one missed later", []githubapp.Attempt{attempt("a", "pull_request", 60, 502), setup}, "", 2, false},
+		{"missed while stopped", []githubapp.Attempt{attempt("b", "pull_request", 170, 502), attempt("a", "pull_request", 10, 502), attempt("ok", "pull_request", 0, 200)}, "", 2, false},
+		{"sent again and failed", []githubapp.Attempt{again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502), attempt("ok", "pull_request", 0, 200)}, "", 1, true},
+		{"sent again and failed, with a newer failure", []githubapp.Attempt{attempt("b", "pull_request", 16, 502), again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 2, true},
+		{"sent again and failed, its first attempt off the page", []githubapp.Attempt{again(attempt("a", "pull_request", 15, 502)), attempt("ok", "pull_request", 14, 200)}, "more", 0, false},
+		{"the same, with nothing accepted on the page", []githubapp.Attempt{again(attempt("a", "pull_request", 15, 502))}, "", 1, true},
+		{"one that always fails, with others accepted since", []githubapp.Attempt{
+			again(attempt("x", "pull_request", 31, 500)), attempt("b", "pull_request", 20, 200), again(attempt("x", "pull_request", 16, 500)),
+			attempt("a", "pull_request", 10, 200), attempt("x", "pull_request", 1, 500)}, "", 0, false},
+		{"one that always fails, with another missed since the last accepted", []githubapp.Attempt{
+			again(attempt("x", "pull_request", 31, 500)), attempt("b", "pull_request", 25, 502), attempt("a", "pull_request", 20, 200), attempt("x", "pull_request", 1, 500)}, "", 1, false},
+		{"one that always fails, with nothing accepted since", []githubapp.Attempt{
+			again(attempt("x", "pull_request", 31, 500)), again(attempt("x", "pull_request", 16, 500)), attempt("x", "pull_request", 1, 500), attempt("ok", "pull_request", 0, 200)}, "", 1, true},
+		{"an outage after others were accepted", []githubapp.Attempt{
+			again(attempt("b", "pull_request", 17, 502)), again(attempt("a", "pull_request", 16, 502)), attempt("c", "pull_request", 12, 502),
+			attempt("b", "pull_request", 6, 502), attempt("a", "pull_request", 5, 502), attempt("ok2", "pull_request", 4, 200), attempt("ok1", "pull_request", 1, 200)}, "more", 3, true},
+		{"a fresh install with a wrong secret", []githubapp.Attempt{again(attempt("a", "pull_request", 75, 401)), attempt("a", "pull_request", 60, 401), setup}, "", 2, true},
+		{"sent again and accepted", []githubapp.Attempt{again(attempt("a", "pull_request", 15, 200)), attempt("a", "pull_request", 1, 502)}, "", 0, false},
+		{"one missed since another was sent again and accepted", []githubapp.Attempt{attempt("b", "pull_request", 16, 502), again(attempt("a", "pull_request", 15, 200)), attempt("a", "pull_request", 1, 502)}, "more", 1, false},
+		{"one missed since another was sent again and failed, then accepted", []githubapp.Attempt{
+			attempt("b", "pull_request", 31, 502), again(attempt("a", "pull_request", 30, 200)), again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, false},
+		{"a failed ping sent again by hand", []githubapp.Attempt{again(attempt("p", "ping", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, false},
+		{"a page of failures, with more after it", full, "more", 100, true},
+		{"a page of failures, the whole log", full, "", 100, false},
+		{"a page with nothing catch-up asks for, with more after it", []githubapp.Attempt{attempt("p", "ping", 1, 502)}, "more", 0, false},
+		// Catch-up stopped asking a day after the first time.
+		{"given up on by catch-up", []githubapp.Attempt{again(attempt("a", "pull_request", 24*60, 502)), again(attempt("a", "pull_request", 15, 502)), attempt("a", "pull_request", 1, 502)}, "", 1, true},
+		{"given up on, then another accepted", []githubapp.Attempt{attempt("b", "pull_request", 25*60, 200), again(attempt("a", "pull_request", 24*60, 502)), attempt("a", "pull_request", 1, 502)}, "", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := webhookFacts(tt.attempts, tt.next, nil); w.Failing != tt.failing || w.Lasting != tt.lasting {
+				t.Errorf("%d failing, lasting %v; want %d, %v", w.Failing, w.Lasting, tt.failing, tt.lasting)
+			}
+		})
+	}
+}
+
+// This copy's name is the hostname.
 func TestCopyName(t *testing.T) {
 	want, err := os.Hostname()
 	if err != nil || want == "" {
 		want = "unknown"
 	}
-	if got := copyName(); got != want {
-		t.Errorf("copyName() = %q, want %q", got, want)
+	gh, slack := statusStandIns(t, workspaceAuth, http.StatusOK)
+	if c := statusApp(t, gh, slack).Status.ThisCopy(); c.Name != want || c.Version != "1.2.3-test" {
+		t.Errorf("name %q and version %q, want %q and 1.2.3-test", c.Name, c.Version, want)
 	}
 }
 

@@ -1,4 +1,5 @@
-// Package status serves PullCue's status page and its health check. It uses
+// Package status serves PullCue's status page and its health check, and
+// judges from the same facts what is wrong with the deployment. It uses
 // no other PullCue package: app hands it a function that gathers the facts
 // each time the page is drawn, and tells it when this copy's socket connects
 // and loses its connection.
@@ -89,14 +90,19 @@ type Webhooks struct {
 	// Newest is the most recent attempt. It is the zero value when Sent is
 	// zero.
 	Newest Delivery
-	// Failing is how many webhooks, from the newest back to the first that
-	// was accepted, were never accepted. It counts only those catch-up asks
-	// for again, so not a ping. FailingSince is the earliest attempt among
-	// them, and FailingNewest the most recent. Both are zero when Failing
-	// is.
+	// Failing is how many webhooks were never accepted, with nothing
+	// accepted since they were first sent. It counts only those catch-up
+	// asks for again, so not a ping. FailingSince is the earliest attempt
+	// among them, and FailingNewest the most recent. Both are zero when
+	// Failing is.
 	Failing       int
 	FailingSince  time.Time
 	FailingNewest Delivery
+	// Lasting is whether the failures are more than catch-up is about to
+	// put right: one of the failing webhooks was sent again and failed
+	// again, or nothing on the page was accepted and the log goes on after
+	// it.
+	Lasting bool
 }
 
 // Delivery is one attempt GitHub made to send a webhook.
@@ -174,8 +180,8 @@ func (s *Status) SetSocket(connected bool) {
 	}
 }
 
-// thisCopy returns what belongs to this copy.
-func (s *Status) thisCopy() Copy {
+// ThisCopy returns what belongs to this copy.
+func (s *Status) ThisCopy() Copy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return Copy{Name: s.name, Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
@@ -196,7 +202,7 @@ type Copy struct {
 
 // Page serves the status page, gathering the facts afresh.
 func (s *Status) Page(w http.ResponseWriter, r *http.Request) {
-	p := view(s.gather(r.Context()), s.thisCopy(), s.now())
+	p := view(s.gather(r.Context()), s.ThisCopy(), s.now())
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")

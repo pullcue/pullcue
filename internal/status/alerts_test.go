@@ -1,0 +1,391 @@
+package status
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// judged is what Alerts found, by key.
+type judged struct {
+	present map[string]Alert
+	unknown []string
+}
+
+func judgeAt(f Facts, now time.Time) judged {
+	present, unknown := Alerts(f, started, now)
+	j := judged{present: map[string]Alert{}, unknown: unknown}
+	for _, a := range present {
+		j.present[a.Key] = a
+	}
+	return j
+}
+
+// state is "present", "unknown" or "absent" for a key.
+func (j judged) state(key string) string {
+	if _, ok := j.present[key]; ok {
+		return "present"
+	}
+	if slices.Contains(j.unknown, key) {
+		return "unknown"
+	}
+	return "absent"
+}
+
+var errRead = errors.New("context deadline exceeded")
+
+// failing are facts in which two webhooks are failing, and catch-up has not
+// put them right. The newest attempt of all is a ping, which is not among
+// them.
+func failing(f *Facts) {
+	f.Webhooks = Webhooks{Sent: 6, Accepted: 3,
+		Newest:  Delivery{At: drawn.Add(-time.Minute), Event: "ping", Outcome: "failed to connect to host", Code: 502},
+		Failing: 2, FailingSince: drawn.Add(-30 * time.Minute),
+		FailingNewest: Delivery{At: drawn.Add(-5 * time.Minute), Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503},
+		Lasting:       true}
+}
+
+func TestNothingWrong(t *testing.T) {
+	if present, unknown := Alerts(healthy(), started, drawn); len(present) > 0 || len(unknown) > 0 {
+		t.Errorf("present %+v, unknown %v", present, unknown)
+	}
+}
+
+// presentCases has, for each of the deployment's problems, facts in which it
+// is the only one, and what the alert says.
+var presentCases = []struct {
+	name      string
+	key       string
+	spoil     func(*Facts)
+	level     Level
+	title     string
+	wait      time.Duration
+	sentences []string
+}{
+	{"public", KeyGitHubPublic, func(f *Facts) { f.App.Danger = []string{"DANGER: public.", "Make it private."} },
+		LevelError, "The GitHub App is public", 0,
+		[]string{"DANGER: public.", "Make it private."}},
+	{"wrong key", KeyGitHubCredentials, func(f *Facts) { f.App = App{Err: errRead, Refused: true} },
+		LevelError, "GitHub refuses the GitHub App's credentials", UsualWait,
+		[]string{"The private key PullCue has is not the GitHub App's.",
+			"PullCue can read nothing from GitHub until this is put right, so it sends no notifications.", seeGuide}},
+	{"no such app", KeyGitHubCredentials, func(f *Facts) { f.App = App{Err: errRead, Refused: true, NoSuchApp: true} },
+		LevelError, "GitHub refuses the GitHub App's credentials", UsualWait,
+		[]string{"GitHub knows no GitHub App with the app ID PullCue has. It was deleted, or the ID is wrong.",
+			"PullCue can read nothing from GitHub until this is put right, so it sends no notifications.", seeGuide}},
+	{"differences", KeyGitHubRegistration, func(f *Facts) {
+		f.App.Differences = []string{"permission checks: this release needs read", "event status: this release needs it"}
+	},
+		LevelWarning, "The GitHub App lacks something this release needs", UsualWait,
+		[]string{"Permission checks: this release needs read.", "Event status: this release needs it.",
+			"An owner of the account approves a new permission in the GitHub App's settings.", seeGuide}},
+	{"installed nowhere", KeyGitHubInstallations, func(f *Facts) { f.Installations.List = nil },
+		LevelError, "The GitHub App is not installed", UsualWait,
+		[]string{"The app is installed nowhere. Open the app in GitHub and choose Install App.", seeGuide}},
+	{"suspended", KeyGitHubSuspended, func(f *Facts) { f.Installations.List[1].Suspended = true },
+		LevelWarning, "An installation of the GitHub App is suspended", UsualWait,
+		[]string{"octocat: suspended, so GitHub sends PullCue nothing from it.", seeGuide}},
+	{"ignored", KeyGitHubIgnored, func(f *Facts) { f.Installations.Ignored = []string{"stranger", "someone"} },
+		LevelWarning, "Installations on other accounts are being ignored", UsualWait,
+		[]string{"Ignored, because PullCue serves only the account that owns the app: stranger, someone.", seeGuide}},
+	{"webhooks", KeyWebhooks, failing,
+		LevelError, "Webhooks are failing", WebhooksWait,
+		[]string{"GitHub's last 2 webhooks were not accepted, the first at 2026-12-17 09:30:00 UTC.",
+			"The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted: 503 Service Unavailable.",
+			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
+	{"one webhook", KeyWebhooks, func(f *Facts) { failing(f); f.Webhooks.Failing = 1 },
+		LevelError, "Webhooks are failing", WebhooksWait,
+		[]string{"GitHub's last webhook was not accepted, at 2026-12-17 09:30:00 UTC.",
+			"The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted: 503 Service Unavailable.",
+			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
+	{"Slack install", KeySlackInstall, func(f *Facts) { f.Slack.Problems = []string{"The bot token lacks the scopes users:read."} },
+		LevelWarning, "The Slack App is not as this release needs", UsualWait,
+		[]string{"The bot token lacks the scopes users:read.", seeGuide}},
+	{"no workspace", KeySlackWorkspaces, func(f *Facts) { f.Slack = Slack{Model: "org-level install", OrgLevel: true, Bot: "PullCue"} },
+		LevelError, "The Slack App has been added to no workspace", UsualWait,
+		[]string{"It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it.", seeGuide}},
+	{"catch-up", KeyCatchUp, func(f *Facts) { f.CatchUp.FinishedAt = started.Add(-time.Hour) },
+		LevelWarning, "Catch-up is not finishing", 0,
+		[]string{"No catch-up pass has finished since 2026-12-17 08:00:00 UTC, so webhooks PullCue missed are not being asked for again. The log says why.", seeGuide}},
+	{"catch-up, no record", KeyCatchUp, func(f *Facts) { f.CatchUp = CatchUp{} },
+		LevelWarning, "Catch-up is not finishing", 0,
+		[]string{"No catch-up pass has finished since PullCue started at 2026-12-17 09:00:00 UTC, so webhooks PullCue missed are not being asked for again. The log says why.", seeGuide}},
+}
+
+func TestAlertsPresent(t *testing.T) {
+	covered := map[string]bool{KeySocket: true} // see TestSocketAlert
+	for _, tt := range presentCases {
+		covered[tt.key] = true
+		t.Run(tt.name, func(t *testing.T) {
+			now := drawn
+			if tt.key == KeyCatchUp {
+				now = now.Add(time.Second)
+			}
+			f := healthy()
+			tt.spoil(&f)
+			j := judgeAt(f, now)
+			want := Alert{Key: tt.key, Level: tt.level, Title: tt.title, Wait: tt.wait, Sentences: tt.sentences}
+			if got := j.present[tt.key]; fmt.Sprintf("%#v", got) != fmt.Sprintf("%#v", want) {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+			if len(j.present) != 1 {
+				t.Errorf("also present: %+v", j.present)
+			}
+		})
+	}
+	for _, key := range AlertKeys() {
+		if !covered[key] {
+			t.Errorf("no case makes %s present", key)
+		}
+	}
+}
+
+// The page and the alerts agree: what raises an alert is a problem on the
+// page too. The two with a clock of their own are left out, since the page
+// need not show them at the moment they are raised.
+func TestAlertsShowOnThePage(t *testing.T) {
+	for _, tt := range presentCases {
+		if tt.key == KeyCatchUp {
+			continue
+		}
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			tt.spoil(&f)
+			body := draw(t, f, true).Body.String()
+			// The warning that the app is public has a place of its own.
+			if len(problems(body)) == 0 && !strings.Contains(body, `class="danger"`) {
+				t.Errorf("the page shows no problem:\n%s", body)
+			}
+		})
+	}
+}
+
+// A fact that could not be read leaves its problems unknown, and no others.
+func TestAlertsUnknown(t *testing.T) {
+	tests := []struct {
+		name    string
+		spoil   func(*Facts)
+		unknown []string
+	}{
+		{"registration", func(f *Facts) { f.App = App{Err: errRead} },
+			[]string{KeyGitHubPublic, KeyGitHubCredentials, KeyGitHubRegistration}},
+		{"credentials refused", func(f *Facts) {
+			f.App = App{Err: errRead, Refused: true}
+			f.Installations = Installations{Err: errRead}
+		}, []string{KeyGitHubPublic, KeyGitHubRegistration, KeyGitHubInstallations, KeyGitHubSuspended, KeyGitHubIgnored}},
+		{"whether it is public", func(f *Facts) { f.App.PublicErr = errRead }, []string{KeyGitHubPublic}},
+		{"installations", func(f *Facts) { f.Installations = Installations{Err: errRead} },
+			[]string{KeyGitHubInstallations, KeyGitHubSuspended, KeyGitHubIgnored}},
+		{"delivery log", func(f *Facts) { f.Webhooks = Webhooks{Err: errRead} }, []string{KeyWebhooks}},
+		{"catch-up record", func(f *Facts) { f.CatchUp = CatchUp{Err: errRead} }, []string{KeyCatchUp}},
+		{"Slack", func(f *Facts) { f.Slack = Slack{Err: errRead} }, []string{KeySlackInstall, KeySlackWorkspaces}},
+		{"workspaces", func(f *Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, errRead }, []string{KeySlackWorkspaces}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			tt.spoil(&f)
+			// Late enough that a catch-up record read as empty would be stale.
+			j := judgeAt(f, started.Add(CatchUpStale+time.Minute))
+			if !slices.Equal(j.unknown, tt.unknown) {
+				t.Errorf("unknown %v, want %v", j.unknown, tt.unknown)
+			}
+			for key := range j.present {
+				if key != KeyGitHubCredentials || !f.App.Refused {
+					t.Errorf("%s is present", key)
+				}
+			}
+		})
+	}
+}
+
+// An alert's own last sentence is not written into the facts.
+func TestAlertsLeaveTheFacts(t *testing.T) {
+	backing := []string{"The bot token lacks the scopes users:read.", "spare"}
+	f := healthy()
+	f.Slack.Problems = backing[:1]
+	if s := judgeAt(f, drawn).present[KeySlackInstall].Sentences; len(s) != 2 || s[1] != seeGuide {
+		t.Errorf("sentences %q", s)
+	}
+	if backing[1] != "spare" {
+		t.Errorf("the facts' slice was written to: %q", backing)
+	}
+}
+
+// What the page shows as worth a look, but nobody need be told of.
+func TestAlertsAbsent(t *testing.T) {
+	tests := []struct {
+		name  string
+		spoil func(*Facts)
+	}{
+		{"an empty delivery log", func(f *Facts) { f.Webhooks = Webhooks{} }},
+		{"an installation with no repositories", func(f *Facts) { f.Installations.List[0].Repositories = 0 }},
+		{"repositories not counted", func(f *Facts) { f.Installations.List[0].RepositoriesErr = errRead }},
+		{"an org-level install in a workspace", func(f *Facts) { f.Slack.OrgLevel, f.Slack.Workspaces = true, []string{"Alpha"} }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			tt.spoil(&f)
+			if present, unknown := Alerts(f, started, drawn); len(present) > 0 || len(unknown) > 0 {
+				t.Errorf("present %+v, unknown %v", present, unknown)
+			}
+		})
+	}
+}
+
+// An app installed only on other accounts is both not installed and ignored.
+func TestAlertsOnlyIgnored(t *testing.T) {
+	f := healthy()
+	f.Installations = Installations{Ignored: []string{"stranger"}}
+	j := judgeAt(f, drawn)
+	if a := j.present[KeyGitHubInstallations]; len(a.Sentences) == 0 || !strings.Contains(a.Sentences[0], "not installed on the account that owns it") {
+		t.Errorf("%+v", a)
+	}
+	if j.state(KeyGitHubIgnored) != "present" {
+		t.Error("the ignored installations are not a problem")
+	}
+}
+
+func TestAlertsManySuspended(t *testing.T) {
+	for _, n := range []int{suspendedShown, suspendedShown + 2} {
+		f := healthy()
+		f.Installations.List = nil
+		for i := range n {
+			f.Installations.List = append(f.Installations.List, Installation{Account: fmt.Sprintf("org-%d", i), Suspended: true})
+		}
+		s := judgeAt(f, drawn).present[KeyGitHubSuspended].Sentences
+		if n == suspendedShown {
+			if len(s) != n+1 || s[n] != seeGuide {
+				t.Errorf("%d suspended: %q", n, s)
+			}
+			continue
+		}
+		if len(s) != suspendedShown+2 || !strings.HasPrefix(s[suspendedShown-1], "org-9: ") || s[suspendedShown] != "And 2 more." {
+			t.Errorf("%d suspended: %q", n, s)
+		}
+	}
+}
+
+// Failing webhooks are a problem once the failures are lasting, however
+// lately they began. Until then they settle nothing.
+func TestAlertsWebhooks(t *testing.T) {
+	tests := []struct {
+		name  string
+		spoil func(*Facts)
+		want  string
+	}{
+		{"failing and lasting", failing, "present"},
+		{"lasting since a moment ago", func(f *Facts) { failing(f); f.Webhooks.FailingSince = drawn }, "present"},
+		{"with the catch-up record unread", func(f *Facts) { failing(f); f.CatchUp = CatchUp{Err: errRead} }, "present"},
+		{"failing, not lasting", func(f *Facts) { failing(f); f.Webhooks.Lasting = false }, "unknown"},
+		{"failing for a day, not lasting", func(f *Facts) {
+			failing(f)
+			f.Webhooks.Lasting, f.Webhooks.FailingSince = false, drawn.Add(-24*time.Hour)
+		}, "unknown"},
+		{"none failing", func(*Facts) {}, "absent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			tt.spoil(&f)
+			if got := judgeAt(f, drawn).state(KeyWebhooks); got != tt.want {
+				t.Errorf("%s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWebhookAdvice(t *testing.T) {
+	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook."
+	for code, want := range map[int]string{
+		401: "The webhook secret PullCue has differs from the GitHub App's.",
+		404: "Something in front of PullCue does not route /github/webhook to it.",
+		500: "PullCue failed to handle them. The log says why.",
+		0:   unreachable, 502: unreachable, 503: unreachable, 504: unreachable,
+		403: "", 301: "",
+	} {
+		f := healthy()
+		failing(&f)
+		f.Webhooks.FailingNewest.Code = code
+		s := judgeAt(f, drawn).present[KeyWebhooks].Sentences
+		if want == "" {
+			if len(s) != 3 || s[2] != seeGuide {
+				t.Errorf("%d: %q", code, s)
+			}
+			continue
+		}
+		if len(s) != 4 || s[2] != want {
+			t.Errorf("%d: %q, want %q third", code, s, want)
+		}
+	}
+}
+
+func TestAlertsCatchUpClock(t *testing.T) {
+	pass := started.Add(10 * time.Minute)
+	tests := []struct {
+		name     string
+		finished time.Time
+		now      time.Time
+		want     string
+	}{
+		{"an hour after the last pass", pass, pass.Add(CatchUpStale), "absent"},
+		{"a second more", pass, pass.Add(CatchUpStale + time.Second), "present"},
+		{"an old pass, an hour after the start", started.Add(-48 * time.Hour), started.Add(CatchUpStale), "absent"},
+		{"an old pass, a second more", started.Add(-48 * time.Hour), started.Add(CatchUpStale + time.Second), "present"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.CatchUp.FinishedAt = tt.finished
+			if got := judgeAt(f, tt.now).state(KeyCatchUp); got != tt.want {
+				t.Errorf("%s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSocketAlert(t *testing.T) {
+	lost := started.Add(time.Hour)
+	tests := []struct {
+		name      string
+		connected bool
+		since     time.Time
+		now       time.Time
+		want      string
+	}{
+		{"connected", true, lost, lost.Add(time.Hour), ""},
+		{"lost for just under 10 minutes", false, lost, lost.Add(SocketDownFor - time.Second), ""},
+		{"lost for 10 minutes", false, lost, lost.Add(SocketDownFor), "2026-12-17 10:00:00 UTC"},
+		{"never reported, just under 10 minutes", false, time.Time{}, started.Add(SocketDownFor - time.Second), ""},
+		{"never reported, 10 minutes", false, time.Time{}, started.Add(SocketDownFor), "2026-12-17 09:00:00 UTC"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, ok := SocketAlert(Copy{Name: "pullcue-0", Started: started, Connected: tt.connected, Since: tt.since}, tt.now)
+			if ok != (tt.want != "") {
+				t.Fatalf("ok = %v: %+v", ok, a)
+			}
+			if !ok {
+				return
+			}
+			want := Alert{Key: KeySocket, Level: LevelError, Title: "A copy of PullCue is not connected to Slack", Sentences: []string{
+				"The Slack socket of the copy pullcue-0 has not been connected since " + tt.want +
+					", so /pullcue and the Home tab may not answer. Notifications are still sent. The log says why.", seeGuide}}
+			if fmt.Sprintf("%#v", a) != fmt.Sprintf("%#v", want) {
+				t.Errorf("got  %+v\nwant %+v", a, want)
+			}
+		})
+	}
+}
+
+func TestAlertKeys(t *testing.T) {
+	want := []string{"github-public", "github-credentials", "github-registration", "github-installations", "github-suspended",
+		"github-ignored", "webhooks", "slack-install", "slack-workspaces", "catchup", "socket"}
+	if got := AlertKeys(); !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}

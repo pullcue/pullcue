@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), suggested links, and posting the [alerts](#alerts) in Slack. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -899,6 +899,34 @@ What is held, and for how long:
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 
 `/healthz` answers 200 while PullCue is serving, in both modes, and checks nothing else.
+
+## Alerts
+
+From the facts behind the status page, PullCue judges what is wrong with the deployment that whoever runs it should be told of. Nothing tells them yet. Each kind of problem has a key and a level: an error stops PullCue working for everyone, or makes it unsafe, and a warning stops part of it, or soon will.
+
+| Key | Level | Present when | Not known when | Must last |
+|---|---|---|---|---|
+| `github-public` | Error | The GitHub App is public | The registration, or whether the app is public, could not be read | Nothing |
+| `github-credentials` | Error | GitHub refuses the app ID or the private key | The registration could not be read for another reason | 7 minutes 30 seconds |
+| `github-registration` | Warning | The registration lacks a permission or an event this release needs | The registration could not be read | 7 minutes 30 seconds |
+| `github-installations` | Error | PullCue serves no installation | The installations could not be read | 7 minutes 30 seconds |
+| `github-suspended` | Warning | An installation PullCue serves is suspended | The installations could not be read | 7 minutes 30 seconds |
+| `github-ignored` | Warning | PullCue ignores an installation, because it is on another account than the owner's | The installations could not be read | 7 minutes 30 seconds |
+| `webhooks` | Error | Webhooks are failing, and catch-up has not put it right | The delivery log could not be read, or webhooks are failing and catch-up has yet to send them again | 17 minutes 30 seconds |
+| `slack-install` | Warning | The bot token lacks a scope, or the two tokens are of different Slack Apps | Slack could not be asked, or refused the bot token | 7 minutes 30 seconds |
+| `slack-workspaces` | Error | An org-level install has been added to no workspace | The install or its workspaces could not be read | 7 minutes 30 seconds |
+| `catchup` | Warning | No catch-up pass has finished for more than an hour, counted as on the status page | The catch-up record could not be read | Its own time |
+| `socket` | Error | A copy's Slack socket has had no connection for 10 minutes (proposed), counted from its start if it never had one | Never | Its own time |
+
+- **Not known is not absent.** A problem that the facts do not settle is neither new nor over.
+- **Must last** is how long a problem has to be there before it is worth telling (proposed). A public app is told of at once. Those with their own time are already timed by the facts. Failing webhooks must last longer than the 15 minutes between two catch-up passes, so that the next pass has had its chance.
+- **Failing webhooks** are those on the first page of the delivery log that were never accepted, with nothing accepted since they were first sent. Each is counted once, by its GUID. One whose earliest attempt on the page is a redelivery was first sent before the page begins, so anything accepted on the page leaves it out. A webhook that PullCue can never handle is therefore no problem while others are accepted, however often it is sent again. Those catch-up does not ask for again, such as a `ping`, are left out, accepted or not.
+- **Catch-up has not put it right** when one of the failing webhooks was sent again and failed again, which GitHub marks on each attempt. On a deployment so busy that the attempts sent again have left the first page, it is enough that nothing on that page was accepted and the log goes on after it.
+- **Webhooks missed while PullCue was stopped** are not told of before catch-up has had its chance at them. Until one is sent again, it is not known whether there is a problem. If they fill the first page, the problem is there at once, but it ends as soon as one that the pass at startup asks for is accepted, well within the time it must last. The `installation` webhook that setup mode answered 503 long before the first normal start is never sent again, and is no problem by itself.
+- **A webhook catch-up gave up on** is still a problem, until one sent after it is accepted.
+- **`socket` is each copy's own.** The others are the deployment's.
+- **The sentences** are the status page's where it has them, from the same functions, so that the two cannot disagree.
+- **What is left out:** an empty delivery log, a webhook that failed once, an installation with no repositories, and anything that only could not be read.
 
 ## Timers
 
