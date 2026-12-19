@@ -71,7 +71,7 @@ The GitHub App asks for read access only, and never for your code.
 | Checks | Check runs on a pull request |
 | Commit statuses | Statuses on a pull request |
 | Actions | Workflow runs after a pull request merges |
-| Members (organisation) | Whether a person belongs to your organisation, and your teams, for rules that name a team |
+| Members (organisation) | Whether a person belongs to your organisation, and your teams, for rules that name a team. Also who may see the status page, if you have people [sign in to it](network.md#with-a-sign-in-with-github) |
 
 The GitHub App is private to your organisation. Nobody outside your organisation can install it.
 

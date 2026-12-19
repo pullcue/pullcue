@@ -78,7 +78,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 - **Nothing lands while it still needs human testing.** If any part of the work needs a person to try it, such as a sign-in on GitHub or a form in Slack, leave it on its branch until the developer has tested it, even when the tests pass and the review is clean. Say what to test and what they should see. Land it earlier only if the developer says so.
 - **Push only when the developer says.** Pushing `main` stays theirs unless they ask.
 - **Clean up after landing.** Remove the worktree and delete its branch, as the last step: `git -C /workspaces/pullcue worktree remove --force --force <path>`, then `git -C /workspaces/pullcue branch -d <branch>`. The worktree may be locked by the tool that made it, hence `--force` twice. Removing it deletes the links, not the files they point to.
-- **Say when you use something shared.** Worktrees share the machine: port 8080 and the tunnel, `pullcue.db`, the Firestore emulator on `127.0.0.1:8089`, the kind cluster, Docker containers and images, and the `pullcue/sandbox` repository and `#pullcue-dev` channel. Only one PullCue can run at a time. Before you start one of these, say so in your thread, and check that no other agent is using it, for example with `docker ps`, `kind get clusters` or `ss -ltnp`. Stop what you started when you finish.
+- **Say when you use something shared.** Worktrees share the machine: ports 8080 and 8081 and the tunnel, `pullcue.db`, the Firestore emulator on `127.0.0.1:8089`, the kind cluster, Docker containers and images, and the `pullcue/sandbox` repository and `#pullcue-dev` channel. Only one PullCue can run at a time. Before you start one of these, say so in your thread, and check that no other agent is using it, for example with `docker ps`, `kind get clusters` or `ss -ltnp`. Stop what you started when you finish.
 
 ### Configuration and secrets
 
@@ -91,7 +91,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 
 - **GitHub.** The `pullcue` organisation owns the development GitHub App, `PullCue`. It is installed on `pullcue/pullcue` and `pullcue/sandbox`.
 - **Slack.** The development Slack App is in the `pullcue` Slack workspace and uses Socket Mode. Its command is `/pullcue`.
-- **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run PullCue on its default `:8080`. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
+- **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run PullCue on its default `:8080`. It also takes `127.0.0.1:8081`, for its status page. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
 
 ### Testing against GitHub and Slack
 

@@ -252,7 +252,7 @@ The registration declares the permissions and the owner accepts or declines the 
 | Checks | Read | Check runs on a PR's head commit |
 | Commit statuses | Read | Statuses on a PR's head commit |
 | Actions | Read | Workflow runs after a PR merges |
-| Members (organisation) | Read | Org membership check when linking, and teams in channel rules |
+| Members (organisation) | Read | Org membership check when linking, teams in channel rules, and who may sign in to see the status page |
 
 Contents is deliberately absent; [implementation.md](implementation.md#api-calls) says how PRs on private repositories are read without it. The webhook events PullCue subscribes to are listed in [implementation.md](implementation.md#webhook-events).
 
