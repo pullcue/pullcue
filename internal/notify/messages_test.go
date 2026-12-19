@@ -20,6 +20,10 @@ var examplePR = records.PullRequest{
 	Approvers:  []string{"alice", "bob"},
 }
 
+// exampleReview is a review that requests changes on examplePR.
+var exampleReview = githubapp.Review{ID: "PRR_1", Login: "carol", State: githubapp.ReviewChangesRequested,
+	URL: "https://github.com/acme/api/pull/1423#pullrequestreview-1"}
+
 func TestMessagesMatchTheExamples(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -32,6 +36,12 @@ func TestMessagesMatchTheExamples(t *testing.T) {
 			ReviewsCompleteMessage(examplePR, "https://github.com"),
 			"PR 1423 is fully approved!\nacme/api\nAdd rate limiting to /search\nApproved by @alice, @bob",
 			chat.IconApproved,
+		},
+		{
+			"changes requested",
+			ChangesRequestedMessage(examplePR, exampleReview, "https://github.com"),
+			"Changes requested on PR 1423\nacme/api\nAdd rate limiting to /search\nRequested by @carol  ·  View review",
+			chat.IconChangesRequested,
 		},
 		{
 			"required checks failed",
@@ -85,6 +95,29 @@ func TestReviewsCompleteApprovers(t *testing.T) {
 	pr.Approvers = []string{}
 	if m := ReviewsCompleteMessage(pr, "https://github.com"); len(m.Lines) != 0 {
 		t.Errorf("with no approvers, lines %q", m.PlainText())
+	}
+}
+
+func TestChangesRequestedLinks(t *testing.T) {
+	line := ChangesRequestedMessage(examplePR, exampleReview, "https://github.example.com").Lines[0]
+	if got := line[1]; got != chat.Link("https://github.example.com/carol", "@carol") {
+		t.Errorf("reviewer = %+v, want a link to the profile", got)
+	}
+	if got := line[len(line)-1]; got != chat.Link(exampleReview.URL, "View review") {
+		t.Errorf("last span = %+v, want a link to the review", got)
+	}
+	if got := ChangesRequestedMessage(examplePR, exampleReview, "").Lines[0][1]; got != chat.Text("@carol") {
+		t.Errorf("with no site, reviewer = %+v, want text", got)
+	}
+
+	ghost := exampleReview
+	ghost.Login = ""
+	if got := lineText(ChangesRequestedMessage(examplePR, ghost, "https://github.com").Lines[0]); got != "View review" {
+		t.Errorf("with no reviewer, line %q", got)
+	}
+	ghost.URL = ""
+	if m := ChangesRequestedMessage(examplePR, ghost, "https://github.com"); len(m.Lines) != 0 {
+		t.Errorf("with no reviewer and no link, lines %q", m.PlainText())
 	}
 }
 

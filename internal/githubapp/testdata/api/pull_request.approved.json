@@ -40,6 +40,8 @@
         "latestOpinionatedReviews": {
           "nodes": [
             {
+              "id": "PRR_kwDOWWdht88AAAABfIBYiA",
+              "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
               "state": "APPROVED",
               "author": {
                 "login": "github-actions"

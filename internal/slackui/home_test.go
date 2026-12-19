@@ -141,7 +141,7 @@ func fifty() []subscriptions.Listed {
 		name := fmt.Sprintf("%s/%s%02d", strings.Repeat("o", 39), strings.Repeat("r", 98), i)
 		out = append(out, subscriptions.Listed{Available: i%2 == 0, Subscription: records.Subscription{
 			User: alice, Repository: records.RepositoryID(1000 + i), RepositoryName: name, State: records.SubscriptionSubscribed,
-			Settings: records.SubscriptionSettings{ReviewsComplete: true, ChecksFailed: true, WorkflowFailed: true,
+			Settings: records.SubscriptionSettings{ReviewsComplete: true, ChangesRequested: true, ChecksFailed: true, WorkflowFailed: true,
 				RequireLabels: []string{"a", "b"}, ExcludeLabels: []string{"c", "d"},
 				IgnoreChecks: []string{"e", "f"}, IgnoreWorkflows: []string{"g", "h"}},
 		}})
@@ -175,7 +175,8 @@ func TestSettingsText(t *testing.T) {
 		settings records.SubscriptionSettings
 		want     string
 	}{
-		{subscriptions.Defaults(), "*Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow"},
+		{subscriptions.Defaults(), "*Notify PRs when*\nReady to merge\nChanges requested\nFailed checks\nFailed workflow"},
+		{records.SubscriptionSettings{ChangesRequested: true}, "*Notify PRs when*\nChanges requested"},
 		{records.SubscriptionSettings{ChecksFailed: true}, "*Notify PRs when*\nFailed checks\nAll checks, not only required ones"},
 		{records.SubscriptionSettings{RequiredChecksOnly: true}, "*Notify PRs when*\nNever: every notification is switched off"},
 		// All checks says nothing when Checks failed is off.
@@ -443,7 +444,7 @@ func TestHomeOpenedWithSubscriptions(t *testing.T) {
 	v := f.onePublished(t, alice)
 	want := []string{
 		"*<https://github.com/acme/deleted|acme/deleted>* | *Not available*\nPullCue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
-		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow",
+		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReady to merge\nChanges requested\nFailed checks\nFailed workflow",
 	}
 	if listed := repoTexts(v); !slices.Equal(listed, want) {
 		t.Errorf("listed %q, want %q", listed, want)

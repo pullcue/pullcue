@@ -417,7 +417,7 @@ func TestSaveTyped(t *testing.T) {
 	fx.seed(t, records.Subscription{Repository: api, RepositoryName: "acme/api", State: records.SubscriptionDeclined, Settings: Defaults()})
 	got, err := fx.svc.Save(ctx, dev, Edit{
 		Repository:      "  ACME/Api ",
-		ReviewsComplete: true,
+		ReviewsComplete: true, ChangesRequested: true,
 		WorkflowFailed:  true,
 		RequireLabels:   " frontend,, Frontend , needs review ",
 		ExcludeLabels:   "wip",
@@ -428,7 +428,7 @@ func TestSaveTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := records.SubscriptionSettings{
-		ReviewsComplete: true,
+		ReviewsComplete: true, ChangesRequested: true,
 		WorkflowFailed:  true,
 		RequireLabels:   []string{"frontend", "needs review"},
 		ExcludeLabels:   []string{"wip"},
@@ -732,12 +732,12 @@ func TestList(t *testing.T) {
 
 func TestEditOf(t *testing.T) {
 	s := records.SubscriptionSettings{
-		ReviewsComplete: true, RequiredChecksOnly: true,
+		ReviewsComplete: true, ChangesRequested: true, RequiredChecksOnly: true,
 		RequireLabels: []string{"a", "b c"}, ExcludeLabels: []string{"wip"},
 		IgnoreChecks: []string{"test (ubuntu-latest, 1.27)", "lint"}, IgnoreWorkflows: []string{"deploy"},
 	}
 	e := EditOf(api, s)
-	want := Edit{RepositoryID: api, ReviewsComplete: true, RequiredChecksOnly: true, RequireLabels: "a, b c", ExcludeLabels: "wip",
+	want := Edit{RepositoryID: api, ReviewsComplete: true, ChangesRequested: true, RequiredChecksOnly: true, RequireLabels: "a, b c", ExcludeLabels: "wip",
 		IgnoreChecks: "test (ubuntu-latest, 1.27)\nlint", IgnoreWorkflows: "deploy"}
 	if e != want {
 		t.Errorf("EditOf = %+v", e)

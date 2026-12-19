@@ -16,9 +16,10 @@ type Event string
 
 // The personal notifications.
 const (
-	ReviewsComplete Event = "reviews_complete"
-	ChecksFailed    Event = "checks_failed"
-	WorkflowFailed  Event = "workflow_failed"
+	ReviewsComplete  Event = "reviews_complete"
+	ChangesRequested Event = "changes_requested"
+	ChecksFailed     Event = "checks_failed"
+	WorkflowFailed   Event = "workflow_failed"
 )
 
 // Defaults are the settings of a new subscription: every event, required
@@ -26,6 +27,7 @@ const (
 func Defaults() records.SubscriptionSettings {
 	return records.SubscriptionSettings{
 		ReviewsComplete:    true,
+		ChangesRequested:   true,
 		ChecksFailed:       true,
 		RequiredChecksOnly: true,
 		WorkflowFailed:     true,
@@ -47,6 +49,8 @@ func Wants(sub records.Subscription, event Event, pr records.PullRequest) bool {
 	switch event {
 	case ReviewsComplete:
 		on = sub.Settings.ReviewsComplete
+	case ChangesRequested:
+		on = sub.Settings.ChangesRequested
 	case ChecksFailed:
 		on = sub.Settings.ChecksFailed
 	case WorkflowFailed:

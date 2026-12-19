@@ -52,6 +52,14 @@
           {
             "text": {
               "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
+          },
+          {
+            "text": {
+              "type": "plain_text",
               "text": "Checks fail",
               "emoji": false
             },
@@ -74,6 +82,14 @@
               "emoji": false
             },
             "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
           }
         ]
       },

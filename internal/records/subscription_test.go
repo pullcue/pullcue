@@ -22,6 +22,7 @@ func sampleSubscription(u chat.User, repo RepositoryID) Subscription {
 		State:          SubscriptionSubscribed,
 		Settings: SubscriptionSettings{
 			ReviewsComplete:    true,
+			ChangesRequested:   true,
 			ChecksFailed:       true,
 			RequiredChecksOnly: false,
 			WorkflowFailed:     true,

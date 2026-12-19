@@ -24,6 +24,8 @@ func TestWants(t *testing.T) {
 			switch e {
 			case ReviewsComplete:
 				s.ReviewsComplete = false
+			case ChangesRequested:
+				s.ChangesRequested = false
 			case ChecksFailed:
 				s.ChecksFailed = false
 			case WorkflowFailed:
@@ -44,12 +46,15 @@ func TestWants(t *testing.T) {
 		want  bool
 	}{
 		{"subscribed, reviews complete", sub(records.SubscriptionSubscribed, nil), ReviewsComplete, pr(), true},
+		{"subscribed, changes requested", sub(records.SubscriptionSubscribed, nil), ChangesRequested, pr(), true},
 		{"subscribed, checks failed", sub(records.SubscriptionSubscribed, nil), ChecksFailed, pr(), true},
 		{"subscribed, workflow failed", sub(records.SubscriptionSubscribed, nil), WorkflowFailed, pr(), true},
 		{"offered", sub(records.SubscriptionOffered, nil), ReviewsComplete, pr(), false},
 		{"declined", sub(records.SubscriptionDeclined, nil), ChecksFailed, pr(), false},
 		{"no state", sub("", nil), WorkflowFailed, pr(), false},
 		{"reviews complete off", sub(records.SubscriptionSubscribed, off(ReviewsComplete)), ReviewsComplete, pr(), false},
+		{"changes requested off", sub(records.SubscriptionSubscribed, off(ChangesRequested)), ChangesRequested, pr(), false},
+		{"changes requested, a skip label", sub(records.SubscriptionSubscribed, labels(nil, []string{"wip"})), ChangesRequested, pr("wip"), false},
 		{"checks failed off", sub(records.SubscriptionSubscribed, off(ChecksFailed)), ChecksFailed, pr(), false},
 		{"workflow failed off", sub(records.SubscriptionSubscribed, off(WorkflowFailed)), WorkflowFailed, pr(), false},
 		{"another event off", sub(records.SubscriptionSubscribed, off(ChecksFailed)), ReviewsComplete, pr(), true},

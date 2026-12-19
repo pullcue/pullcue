@@ -82,6 +82,11 @@ type PullRequest struct {
 
 // Review is a reviewer's latest review.
 type Review struct {
+	// ID is GitHub's node ID for the review. A reviewer who reviews again
+	// makes a new review, with another ID.
+	ID string
+	// URL is the review's place on the pull request's page.
+	URL string
 	// Login is empty if the reviewer's account has been deleted.
 	Login string
 	// State is ReviewApproved or ReviewChangesRequested.
@@ -291,6 +296,8 @@ type gqlPullData struct {
 	} `json:"reviewRequests"`
 	LatestOpinionatedReviews struct {
 		Nodes []struct {
+			ID     string `json:"id"`
+			URL    string `json:"url"`
 			State  string `json:"state"`
 			Author *struct {
 				Login string `json:"login"`
@@ -337,7 +344,7 @@ func (p *gqlPullData) pullRequest() PullRequest {
 		}
 	}
 	for _, n := range p.LatestOpinionatedReviews.Nodes {
-		r := Review{State: n.State}
+		r := Review{ID: n.ID, URL: n.URL, State: n.State}
 		if n.Author != nil {
 			r.Login = n.Author.Login
 		}

@@ -73,7 +73,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 			WithURL(h.ConnectURL).WithStyle(slack.StylePrimary)
 		blocks = append(blocks,
 			section("", "PullCue sends you a direct message when one of your pull requests needs your attention: "+
-				"when it has every approval it needs, when its checks fail, and when a workflow fails after it merges."),
+				"when it has every approval it needs, when a reviewer requests changes, when its checks fail, and when a workflow fails after it merges."),
 			section("", "Link your GitHub account to start."),
 			slack.NewActionBlock("connect", connect),
 			slack.NewContextBlock("", plain(fmt.Sprintf(
@@ -179,6 +179,9 @@ func settingsText(s records.SubscriptionSettings) string {
 	lines := []string{"*Notify PRs when*"}
 	if s.ReviewsComplete {
 		lines = append(lines, "Ready to merge")
+	}
+	if s.ChangesRequested {
+		lines = append(lines, "Changes requested")
 	}
 	if s.ChecksFailed {
 		lines = append(lines, "Failed checks")

@@ -123,6 +123,7 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 		on    bool
 	}{
 		{subscriptions.ReviewsComplete, "Ready to merge", e.ReviewsComplete},
+		{subscriptions.ChangesRequested, "Changes requested", e.ChangesRequested},
 		{subscriptions.ChecksFailed, "Checks fail", e.ChecksFailed},
 		{subscriptions.WorkflowFailed, "A workflow fails after merge", e.WorkflowFailed},
 	} {
@@ -203,11 +204,13 @@ func ReadSubscriptionForm(values map[string]string, selected map[string][]string
 	text(inputIgnoreChecks, &e.IgnoreChecks)
 	text(inputIgnoreWorkflows, &e.IgnoreWorkflows)
 	if events, ok := selected[inputEvents]; ok {
-		e.ReviewsComplete, e.ChecksFailed, e.WorkflowFailed = false, false, false
+		e.ReviewsComplete, e.ChangesRequested, e.ChecksFailed, e.WorkflowFailed = false, false, false, false
 		for _, v := range events {
 			switch subscriptions.Event(v) {
 			case subscriptions.ReviewsComplete:
 				e.ReviewsComplete = true
+			case subscriptions.ChangesRequested:
+				e.ChangesRequested = true
 			case subscriptions.ChecksFailed:
 				e.ChecksFailed = true
 			case subscriptions.WorkflowFailed:

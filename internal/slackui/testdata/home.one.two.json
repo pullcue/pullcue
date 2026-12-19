@@ -98,7 +98,7 @@
                 "type": "section",
                 "text": {
                   "type": "mrkdwn",
-                  "text": "*Notify PRs when*\nReady to merge\nFailed checks\nFailed workflow"
+                  "text": "*Notify PRs when*\nReady to merge\nChanges requested\nFailed checks\nFailed workflow"
                 }
               },
               "width": "wide"

@@ -4,13 +4,13 @@ Notifications for you and your team in Slack when a GitHub pull request needs at
 
 <p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
 
-PullCue tells people in Slack when a pull request on GitHub needs them. Authors get a direct message when their pull request has every approval it needs, when its checks fail, or when a workflow fails after it merges. Teams get their review requests posted in their own channel, once per pull request, with a follow-up when it is approved, merged or closed. Each change sends one message, however many times GitHub reports it.
+PullCue tells people in Slack when a pull request on GitHub needs them. Authors get a direct message when their pull request has every approval it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Teams get their review requests posted in their own channel, once per pull request, with a follow-up when it is approved, merged or closed. Each change sends one message, however many times GitHub reports it.
 
 > **Status:** Early development. It functions as the website says, but it is still being polished and fixed. Refer to the [website](https://pullcue.dev/) for polished documentation.
 
 ## What it does
 
-- **Personal notifications.** A Slack DM to a PR's author when the PR has all the reviews it needs, when its checks fail, or when a workflow fails after it merges. Each user chooses which they want.
+- **Personal notifications.** A Slack DM to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Each user chooses which they want.
 - **Channel notifications.** Posts to a Slack channel for the PRs that match the channel's rules, for example "PRs in these repositories where this team is asked to review". PullCue posts once per PR, then reports approval, merge and close against that message.
 - **Account linking.** Each user links their GitHub account to their Slack account once, with `/pullcue connect`. Links are proven, never guessed from email.
 

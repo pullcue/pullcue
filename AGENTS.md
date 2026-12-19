@@ -9,7 +9,7 @@ PullCue watches pull requests on GitHub and tells people in Slack when something
 What it does for users:
 
 - **Account linking.** Each user links their GitHub account to their Slack account once: they run `/pullcue connect` in Slack and authorize with GitHub. Links are proven this way, never guessed from email or SSO.
-- **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when its checks fail, or when a workflow fails after it merges. Users choose which for each repository, on the App Home tab.
+- **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Users choose which for each repository, on the App Home tab.
 - **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. PullCue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
 
 How it runs:

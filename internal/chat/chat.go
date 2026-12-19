@@ -133,7 +133,6 @@ const (
 	// merged.
 	IconWorkflowFailed Icon = "workflow-failed"
 	// IconChangesRequested is a pull request a reviewer has asked to change.
-	// Nothing sends it yet.
 	IconChangesRequested Icon = "changes-requested"
 	// IconSubscribe is an offer to subscribe to a repository.
 	IconSubscribe Icon = "subscribe"

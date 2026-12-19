@@ -32,8 +32,9 @@ const (
 // SubscriptionSettings are what a subscription asks for, in its one
 // repository.
 type SubscriptionSettings struct {
-	ReviewsComplete bool
-	ChecksFailed    bool
+	ReviewsComplete  bool
+	ChangesRequested bool
+	ChecksFailed     bool
 	// RequiredChecksOnly limits checks failed to the checks the base branch
 	// requires.
 	RequiredChecksOnly bool
@@ -75,6 +76,7 @@ type subscriptionDoc struct {
 	RepositoryName     string            `json:"repository_name"`
 	State              SubscriptionState `json:"state"`
 	ReviewsComplete    bool              `json:"reviews_complete"`
+	ChangesRequested   bool              `json:"changes_requested"`
 	ChecksFailed       bool              `json:"checks_failed"`
 	RequiredChecksOnly bool              `json:"required_checks_only"`
 	WorkflowFailed     bool              `json:"workflow_failed"`
@@ -92,6 +94,7 @@ func (s Subscription) doc() subscriptionDoc {
 		RepositoryName:     s.RepositoryName,
 		State:              s.State,
 		ReviewsComplete:    s.Settings.ReviewsComplete,
+		ChangesRequested:   s.Settings.ChangesRequested,
 		ChecksFailed:       s.Settings.ChecksFailed,
 		RequiredChecksOnly: s.Settings.RequiredChecksOnly,
 		WorkflowFailed:     s.Settings.WorkflowFailed,
@@ -112,6 +115,7 @@ func (d subscriptionDoc) subscription(u chat.User, v Version) Subscription {
 		State:          d.State,
 		Settings: SubscriptionSettings{
 			ReviewsComplete:    d.ReviewsComplete,
+			ChangesRequested:   d.ChangesRequested,
 			ChecksFailed:       d.ChecksFailed,
 			RequiredChecksOnly: d.RequiredChecksOnly,
 			WorkflowFailed:     d.WorkflowFailed,

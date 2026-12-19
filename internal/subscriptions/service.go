@@ -92,6 +92,7 @@ type Edit struct {
 	RepositoryID records.RepositoryID
 
 	ReviewsComplete    bool
+	ChangesRequested   bool
 	ChecksFailed       bool
 	RequiredChecksOnly bool
 	WorkflowFailed     bool
@@ -108,6 +109,7 @@ func EditOf(repo records.RepositoryID, s records.SubscriptionSettings) Edit {
 	return Edit{
 		RepositoryID:       repo,
 		ReviewsComplete:    s.ReviewsComplete,
+		ChangesRequested:   s.ChangesRequested,
 		ChecksFailed:       s.ChecksFailed,
 		RequiredChecksOnly: s.RequiredChecksOnly,
 		WorkflowFailed:     s.WorkflowFailed,
@@ -124,6 +126,7 @@ func EditOf(repo records.RepositoryID, s records.SubscriptionSettings) Edit {
 func (e Edit) Settings() records.SubscriptionSettings {
 	return records.SubscriptionSettings{
 		ReviewsComplete:    e.ReviewsComplete,
+		ChangesRequested:   e.ChangesRequested,
 		ChecksFailed:       e.ChecksFailed,
 		RequiredChecksOnly: e.RequiredChecksOnly,
 		WorkflowFailed:     e.WorkflowFailed,

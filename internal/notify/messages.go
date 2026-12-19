@@ -71,6 +71,28 @@ func approverNames(logins []string, githubWeb string) chat.Line {
 	return line
 }
 
+// ChangesRequestedMessage is the DM telling an author that a reviewer
+// requested changes on their pull request. It names the reviewer, linked to
+// their GitHub profile on githubWeb unless that is empty, and links to the
+// review. A reviewer GitHub no longer names, a deleted account, is left out.
+func ChangesRequestedMessage(pr records.PullRequest, review githubapp.Review, githubWeb string) chat.Message {
+	var line chat.Line
+	if review.Login != "" {
+		line = append(chat.Line{chat.Text("Requested by ")}, approverNames([]string{review.Login}, githubWeb)...)
+	}
+	if review.URL != "" {
+		if len(line) > 0 {
+			line = append(line, chat.Text("  ·  "))
+		}
+		line = append(line, chat.Link(review.URL, "View review"))
+	}
+	m := chat.Message{Card: prCard(pr, "Changes requested on ", "", chat.IconChangesRequested)}
+	if len(line) > 0 {
+		m.Lines = append(m.Lines, line)
+	}
+	return m
+}
+
 // ChecksFailedMessage is the DM telling an author that checks failed on
 // their pull request's head commit, listing them in the card's body. The
 // title says required when any of the checks is required. Each check links

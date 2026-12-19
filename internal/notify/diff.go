@@ -33,6 +33,9 @@ const (
 	// ApprovalLost is an open pull request that no longer has every review
 	// it needs.
 	ApprovalLost Change = "approval_lost"
+	// ChangesRequested is an open pull request with a review that requests
+	// changes and that PullCue has not recorded.
+	ChangesRequested Change = "changes_requested"
 	// Merged is a pull request that has merged.
 	Merged Change = "merged"
 	// Closed is a pull request closed without merging.
@@ -94,11 +97,12 @@ func ReviewsComplete(pr githubapp.PullRequest) bool {
 //
 // old is nil when there is no record. The pull request is then compared with
 // an empty record, so a first sight also reports its head, its labels, its
-// review requests, and approval, merge or close as they are now.
+// review requests, and approval, changes requested, merge or close as they
+// are now.
 //
 // The new record keeps old's version and expiry, so that saving it is a
-// versioned write. Approval is reported only for an open pull request: one
-// that has merged or closed reports that instead.
+// versioned write. Approval and changes requested are reported only for an
+// open pull request: one that has merged or closed reports that instead.
 func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullRequest, hint Hint) (records.PullRequest, Changes) {
 	var prev records.PullRequest
 	if old != nil {
@@ -127,6 +131,7 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 		next.ApprovalSeq++
 	}
 	next.Approvers = approvers(current.Reviews)
+	next.ChangeRequests = changeRequestIDs(current.Reviews)
 
 	open := next.State == records.PROpen
 	var cs Changes
@@ -143,6 +148,7 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	add(NewHead, next.HeadSHA != "" && next.HeadSHA != prev.HeadSHA)
 	add(Approved, open && next.Approved && !prev.Approved)
 	add(ApprovalLost, open && !next.Approved && prev.Approved)
+	add(ChangesRequested, open && len(newChangeRequests(prev, current.Reviews)) > 0)
 	add(Merged, next.State == records.PRMerged && prev.State != records.PRMerged)
 	add(Closed, next.State == records.PRClosed && prev.State != records.PRClosed)
 	add(Reopened, open && prev.State == records.PRClosed)
@@ -188,6 +194,32 @@ func approvers(reviews []githubapp.Review) []string {
 	for _, r := range reviews {
 		if r.State == githubapp.ReviewApproved && r.Login != "" {
 			out = append(out, r.Login)
+		}
+	}
+	return out
+}
+
+// changeRequestIDs gives the IDs of the reviews that request changes, in
+// order, so that GitHub listing them in another order is not a change.
+func changeRequestIDs(reviews []githubapp.Review) []string {
+	out := []string{}
+	for _, r := range reviews {
+		if r.State == githubapp.ReviewChangesRequested {
+			out = append(out, r.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// newChangeRequests gives the reviews that request changes and that the
+// record prev does not hold, in GitHub's order. Each is a review of its own,
+// so a reviewer who requests changes again is in it again.
+func newChangeRequests(prev records.PullRequest, reviews []githubapp.Review) []githubapp.Review {
+	var out []githubapp.Review
+	for _, r := range reviews {
+		if r.State == githubapp.ReviewChangesRequested && !slices.Contains(prev.ChangeRequests, r.ID) {
+			out = append(out, r)
 		}
 	}
 	return out

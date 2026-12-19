@@ -73,6 +73,7 @@ func TestPRRoundTrip(t *testing.T) {
 	want.Approved = true
 	want.ApprovalSeq = 2
 	want.Approvers = []string{"alice", "github-actions"}
+	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
 	mustSavePR(t, db, want)
 
 	got := mustPR(t, db, pr5)
@@ -92,7 +93,7 @@ func TestPRRoundTrip(t *testing.T) {
 	for field, value := range map[string]any{
 		"installation_id": 7.0, "repository_id": 100.0, "number": 5.0, "repository": "acme/api",
 		"author_id": 42.0, "state": "merged", "merge_sha": "def456", "merged_at": "2026-12-17T12:00:00Z",
-		"approval_seq": 2.0, "teams": []any{9.0},
+		"approval_seq": 2.0, "change_requests": []any{"PRR_a", "PRR_b"}, "teams": []any{9.0},
 	} {
 		if !reflect.DeepEqual(doc[field], value) {
 			t.Errorf("%s = %#v, want %#v", field, doc[field], value)
@@ -104,7 +105,7 @@ func TestPRWithNothingSetReadsBackEmpty(t *testing.T) {
 	db, s := newDB(t)
 	mustSavePR(t, db, PullRequest{Ref: pr5, State: PROpen})
 	got := mustPR(t, db, pr5)
-	if got.Labels == nil || got.Teams == nil || got.Approvers == nil || !got.MergedAt.IsZero() || !got.ClosedAt.IsZero() {
+	if got.Labels == nil || got.Teams == nil || got.Approvers == nil || got.ChangeRequests == nil || !got.MergedAt.IsZero() || !got.ClosedAt.IsZero() {
 		t.Errorf("read back %+v", got)
 	}
 	r, _ := s.Get(testCtx, "prs/7/100/5")

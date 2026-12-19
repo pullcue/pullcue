@@ -1,10 +1,11 @@
 # Get notified about your pull requests
 
-PullCue sends you a direct message when one of your own pull requests needs you. There are three kinds. You get them for the repositories you have subscribed to, and only once you have [connected your GitHub account](connect.md).
+PullCue sends you a direct message when one of your own pull requests needs you. There are four kinds. You get them for the repositories you have subscribed to, and only once you have [connected your GitHub account](connect.md).
 
 | Notification | You get it when |
 |---|---|
 | [Ready to merge](#ready-to-merge) | Your pull request has every approval it needs |
+| [Changes requested](#changes-requested) | A reviewer requests changes on your pull request |
 | [Checks failed](#checks-failed) | A check fails on your pull request's latest commit |
 | [A workflow failed after merge](#a-workflow-failed-after-merge) | A GitHub Actions workflow fails on your pull request's commit after it merges |
 
@@ -18,7 +19,7 @@ You do not have to set anything up before your first notification. The first tim
 Shows: the offer in the direct message: the title "Subscribe to repository <org>/<repo>?", the text "You recently created a PR in <org>/<repo>. Would you like to receive notifications when your PRs in this repository need attention?", and the two buttons, Subscribe and Ignore repository.
 -->
 
-- **Subscribe** turns on all three notifications for that repository. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
+- **Subscribe** turns on all four notifications for that repository. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
 - **Ignore repository** means PullCue never asks about it again. You can still subscribe later from the App Home tab.
 - **The offer is sent once.** If you leave it unanswered, its buttons keep working.
 - **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "ready to merge" when you subscribe. Its next change does.
@@ -36,6 +37,17 @@ Shows: the direct message titled "PR <number> is fully approved!", with the repo
 - **You hear again after a new approval.** If a push dismisses the approvals and the pull request is approved again, you get another message.
 - **Drafts wait.** A draft with every approval sends the message when it is marked ready for review.
 - **It is about reviews only.** It does not wait for checks to pass.
+
+## Changes requested
+
+<!-- SCREENSHOT images/dm-changes-requested.png
+Shows: the direct message titled "Changes requested on PR <number>", with the repository, the pull request's title in bold, and "Requested by @<login> · View review" below.
+-->
+
+- **It comes when a reviewer chooses "Request changes"** as they submit their review on GitHub. Comments, and reviews that only comment, send nothing.
+- **It says who asked,** linked to their GitHub profile, with a link to the review.
+- **One message per review.** If a second reviewer requests changes, or the same one requests them again after your fixes, you get another message.
+- **Drafts are included.**
 
 ## Checks failed
 

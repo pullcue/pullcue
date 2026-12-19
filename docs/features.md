@@ -1,6 +1,6 @@
 # PullCue features: account linking and notifications
 
-Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack. The changes requested notification is newer still, and nobody has tried it in Slack yet.
 
 This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [installation/](installation/index.md).
 
@@ -8,7 +8,7 @@ This document describes what PullCue does for its users: how they link their acc
 
 Each user links their GitHub account to their Slack account once. PullCue then sends two kinds of notification.
 
-- **Personal notifications** are Slack DMs to the author of a pull request: their PR has all the reviews it needs, its checks have failed, or a workflow that ran after it merged has failed. Each user subscribes to the repositories they want to hear about, and chooses the events for each.
+- **Personal notifications** are Slack DMs to the author of a pull request: their PR has all the reviews it needs, a reviewer has requested changes, its checks have failed, or a workflow that ran after it merged has failed. Each user subscribes to the repositories they want to hear about, and chooses the events for each.
 - **Channel notifications** are posts to Slack channels, driven by a list of rules that users maintain. A rule names the repositories it covers and usually matches PRs where a GitHub team is requested as a reviewer, optionally narrowed by labels. PullCue posts one message per PR, then reports approval, merge and close against that message in the way the rule says.
 
 Both kinds are built from the same GitHub events and the same record of each PR's state. More events will be added to both. See [Ideas for later](#ideas-for-later).
@@ -74,6 +74,7 @@ The PR author receives them, if they have [linked their GitHub account](#linking
 | Event | Sent when | Options, in each subscription |
 |---|---|---|
 | [Reviews complete](#reviews-complete) | The PR has every approval it needs to merge | Labels |
+| [Changes requested](#changes-requested) | A reviewer submits a review that requests changes | Labels |
 | [Checks failed](#checks-failed) | A check on the PR's latest commit fails | Labels. All checks, or required checks only. Checks to ignore |
 | [Post-merge workflow failed](#post-merge-workflow-failed) | A workflow run on the merge commit fails after the PR merges | Labels. Workflows to ignore |
 
@@ -94,6 +95,15 @@ A draft never counts as reviewed. If a draft has every approval it needs, the ev
 The subscription's label filters are checked against the PR's labels when it becomes approved.
 
 This event says nothing about checks. A combined "ready to merge" event is listed in [Ideas for later](#ideas-for-later).
+
+#### Changes requested
+
+- The event fires when a reviewer submits a review with GitHub's "Request changes". A comment on the PR, or a review that only comments, sends nothing.
+- PullCue sends one DM per review. A second reviewer who requests changes sends another, and so does the same reviewer who requests them again after a push. Editing a review sends nothing.
+- Any reviewer counts, whether or not their review can block the PR.
+- Drafts are included. A draft's author hears like any other.
+- The DM describes the PR as it is now. If the reviewer has approved by the time PullCue reads the PR, or their review was dismissed, nothing is sent. Neither is anything sent for a PR that has closed or merged.
+- The subscription's label filters are checked against the PR's labels when the review is handled.
 
 #### Checks failed
 
@@ -157,6 +167,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 |---|---|---|
 | Repository | The repository, as `org/repo`. Typed when subscribing from the App Home tab, and fixed after that | |
 | Ready to merge | Send [Reviews complete](#reviews-complete) | On |
+| Changes requested | Send [Changes requested](#changes-requested) | On |
 | Checks fail | Send [Checks failed](#checks-failed) | On |
 | A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | On |
 | Must have labels | Labels that must all be on the PR, separated by commas | None |
@@ -165,7 +176,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 | Ignore checks | Check names, one per line. A failed check that matches is treated as not failed | None |
 | Ignore workflows | Workflow names, one per line. A failed post-merge run of a matching workflow sends nothing | None |
 
-- **Labels** work as a channel rule's do, and apply to all three events. They are checked against the PR's labels when the event happens, which for a post-merge failure means the labels it had when it merged. Case is ignored, and there are no wildcards.
+- **Labels** work as a channel rule's do, and apply to all four events. They are checked against the PR's labels when the event happens, which for a post-merge failure means the labels it had when it merged. Case is ignored, and there are no wildcards.
 - **Check names** are a check run's name or a commit status's context, as GitHub shows them on the PR, for example `test / integration` or `ci/circleci: build`.
 - **PullCue only sees whole checks.** A failing test inside a larger job fails that job's check, and PullCue cannot tell which test it was. To ignore one flaky test, run it as its own check.
 - **Workflow names** are the workflow's `name:`, as the Actions tab shows it. They are a separate list from check names, because the jobs in a workflow show up as checks under the job's name, not the workflow's.
@@ -177,7 +188,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
-- **Subscribed repositories.** Below the accounts, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Ready to merge", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
+- **Subscribed repositories.** Below the accounts, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Ready to merge", "Changes requested", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
 - **Subscribe to a repository.** A button that opens an empty subscription form with the default settings.
 - **No subscriptions.** Under the heading, the tab says that PullCue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
@@ -185,7 +196,7 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 
 #### The subscription form
 
-- It has the settings in the table above, in that order: the repository, "Notify me when" with a box for each of the three events, the two label fields, then the checks fields, Checks and Ignore checks, then Ignore workflows.
+- It has the settings in the table above, in that order: the repository, "Notify me when" with a box for each of the four events, the two label fields, then the checks fields, Checks and Ignore checks, then Ignore workflows.
 - **Only the fields that matter are shown.** Checks and Ignore checks are in the form only while "Checks fail" is ticked, and Ignore workflows only while "A workflow fails after merge" is. They appear and disappear as the user ticks and clears the boxes, before saving, and what the user has entered in the other fields stays. A form opened for a subscription with "Checks fail" off opens without the checks fields.
 - **A hidden field keeps its value.** Saving with a field hidden leaves that setting as the subscription has it, so clearing "Checks fail" does not lose the ignored checks. For a new subscription, a hidden field gets its default. A field shown again starts from the subscription's value, or the default, not from what was typed in it before it was hidden.
 - Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.
@@ -208,19 +219,27 @@ A user can subscribe to at most 50 repositories. That keeps the App Home tab wit
 - **Two linked GitHub accounts.** Subscriptions belong to the Slack user, so they cover PRs by either account.
 - **Unlinking.** Subscriptions stay. Nothing is sent without a link, and linking again brings them back.
 - **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
+- **A subscription older than a notification.** A notification added to PullCue later is off in the subscriptions saved before it, until the user ticks it. This is so for changes requested.
 - **Catching up.** An event caught up after a stop can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
 - **Bot accounts.** Ignored, as everywhere.
 
 ### What a DM contains
 
-Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for the kind of DM. Inside it is the PR's title in bold, then what failed, if something did. An approval names the approvers below a line, in smaller text. For example:
+Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for the kind of DM. Inside it is the PR's title in bold, then what failed, if something did. An approval names the approvers below a line, in smaller text, and a request for changes names the reviewer there, with a link to the review. For example:
 
 ```
 PR 1423 is fully approved!
 acme/api
 Add rate limiting to /search
 Approved by @alice, @bob
+```
+
+```
+Changes requested on PR 1423
+acme/api
+Add rate limiting to /search
+Requested by @carol  ·  View review
 ```
 
 ```
@@ -239,7 +258,7 @@ Add rate limiting to /search
 The deploy-staging workflow failed on main at a1b2c3d.
 ```
 
-Approvers link to their GitHub profiles, and failed checks and workflow runs to their GitHub pages. A title too long for the box is cut short. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that approved is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
+Approvers and reviewers link to their GitHub profiles, and failed checks and workflow runs to their GitHub pages. A title too long for the box is cut short. A checks failed DM lists at most 20 checks, fewer if their names are long, and then says how many more failed. A bot that reviewed is named as GitHub's API names it, without `[bot]`, for example `github-actions`.
 
 ## Channel notifications
 
@@ -435,7 +454,7 @@ When PullCue starts, it finds out from GitHub what it missed and sends the notif
 
 - **Late, not lost.** A notification that fell due while PullCue was stopped arrives after it starts.
 - **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two.
-- **A notification that no longer applies is not sent.** A PR that was opened and merged while PullCue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
+- **A notification that no longer applies is not sent.** A PR that was opened and merged while PullCue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete, changes requested and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure is still sent.
 - **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if PullCue was stopped for longer.
 - **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while PullCue is stopped fails, and the user does it again.
 
@@ -479,7 +498,6 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 ## Ideas for later
 
 - **Ready to merge.** One DM when reviews are complete and required checks pass, instead of two separate events.
-- **Changes requested** on the author's PR.
 - **Review requested** from the user, for reviewers rather than authors.
 - **Merge conflict** with the base branch.
 - **Post-merge success**, such as a deploy workflow finishing.

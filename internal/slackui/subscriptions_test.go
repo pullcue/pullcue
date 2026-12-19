@@ -38,7 +38,7 @@ func customSettings() records.SubscriptionSettings {
 // allOn is customSettings with every event switched on and all checks.
 func allOn() records.SubscriptionSettings {
 	s := customSettings()
-	s.ReviewsComplete, s.ChecksFailed, s.WorkflowFailed = true, true, true
+	s.ReviewsComplete, s.ChangesRequested, s.ChecksFailed, s.WorkflowFailed = true, true, true, true
 	return s
 }
 
@@ -174,11 +174,11 @@ func TestReadSubscriptionForm(t *testing.T) {
 				inputIgnoreChecks:    "test (ubuntu-latest, 1.27)\n\n   lint  \r\ntest (macos-latest, 1.27)\n",
 				inputIgnoreWorkflows: "  deploy  ",
 			},
-			selected: map[string][]string{inputEvents: {"checks_failed", "workflow_failed", "unknown"}},
+			selected: map[string][]string{inputEvents: {"changes_requested", "checks_failed", "workflow_failed", "unknown"}},
 			base:     subscriptions.EditOf(0, subscriptions.Defaults()),
 			repo:     "acme/api",
 			want: records.SubscriptionSettings{
-				ChecksFailed: true, WorkflowFailed: true,
+				ChangesRequested: true, ChecksFailed: true, WorkflowFailed: true,
 				RequireLabels:   []string{"frontend", "needs review"},
 				ExcludeLabels:   []string{},
 				IgnoreChecks:    []string{"test (ubuntu-latest, 1.27)", "lint", "test (macos-latest, 1.27)"},
@@ -241,7 +241,7 @@ func formValues(s records.SubscriptionSettings) (map[string]string, map[string][
 	for _, ev := range []struct {
 		on    bool
 		value subscriptions.Event
-	}{{s.ReviewsComplete, subscriptions.ReviewsComplete}, {s.ChecksFailed, subscriptions.ChecksFailed}, {s.WorkflowFailed, subscriptions.WorkflowFailed}} {
+	}{{s.ReviewsComplete, subscriptions.ReviewsComplete}, {s.ChangesRequested, subscriptions.ChangesRequested}, {s.ChecksFailed, subscriptions.ChecksFailed}, {s.WorkflowFailed, subscriptions.WorkflowFailed}} {
 		if ev.on {
 			events = append(events, string(ev.value))
 		}

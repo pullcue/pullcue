@@ -23,7 +23,12 @@ func approve(login string) githubapp.Review {
 }
 
 func requestChanges(login string) githubapp.Review {
-	return githubapp.Review{Login: login, State: githubapp.ReviewChangesRequested}
+	return changesReview(login, "PRR_"+login)
+}
+
+// changesReview is a review with the ID that requests changes.
+func changesReview(login, id string) githubapp.Review {
+	return githubapp.Review{ID: id, URL: "https://github.com/acme/api/pull/5#" + id, Login: login, State: githubapp.ReviewChangesRequested}
 }
 
 func TestReviewsComplete(t *testing.T) {
@@ -105,6 +110,8 @@ func recorded(f func(*records.PullRequest)) *records.PullRequest {
 		Labels:      []string{},
 		Teams:       []records.TeamID{},
 		Approvers:   []string{},
+
+		ChangeRequests: []string{},
 	}
 	if f != nil {
 		f(&r)
@@ -614,6 +621,48 @@ func TestDiffSequence(t *testing.T) {
 			t.Errorf("step %d: changes %v, seq %d; want %v, %d", i, changes, next.ApprovalSeq, s.changes, s.seq)
 		}
 		rec = &next
+	}
+}
+
+// TestDiffChangesRequested runs one pull request through a series of
+// reviews, each state diffed against the record the one before left.
+func TestDiffChangesRequested(t *testing.T) {
+	reviewed := func(state githubapp.PRState, reviews ...githubapp.Review) githubapp.PullRequest {
+		return with(func(pr *githubapp.PullRequest) { pr.State = state; pr.Reviews = reviews })
+	}
+	alice, alice2, bob := changesReview("alice", "R1"), changesReview("alice", "R3"), changesReview("bob", "R2")
+	steps := []struct {
+		name    string
+		current githubapp.PullRequest
+		changes Changes
+		ids     []string
+	}{
+		{"first seen", open(), Changes{FirstSeen, NewHead}, []string{}},
+		{"changes requested", reviewed(githubapp.PROpen, alice), Changes{ChangesRequested}, []string{"R1"}},
+		{"the same again", reviewed(githubapp.PROpen, alice), nil, []string{"R1"}},
+		{"by a second reviewer", reviewed(githubapp.PROpen, bob, alice), Changes{ChangesRequested}, []string{"R1", "R2"}},
+		{"in another order", reviewed(githubapp.PROpen, alice, bob), nil, []string{"R1", "R2"}},
+		{"by the first reviewer again", reviewed(githubapp.PROpen, alice2, bob), Changes{ChangesRequested}, []string{"R2", "R3"}},
+		{"one approves", reviewed(githubapp.PROpen, approve("alice"), bob), nil, []string{"R2"}},
+		{"the other is dismissed", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"}), nil, []string{}},
+		{"closed with a new request", reviewed(githubapp.PRClosed, changesReview("bob", "R4")), Changes{Closed}, []string{"R4"}},
+		{"reopened", reviewed(githubapp.PROpen, changesReview("bob", "R4")), Changes{Reopened}, []string{"R4"}},
+		{"merged with a new request", reviewed(githubapp.PRMerged, changesReview("bob", "R5")), Changes{Merged}, []string{"R5"}},
+	}
+	var rec *records.PullRequest
+	for _, s := range steps {
+		s.current.ReviewDecision = githubapp.ReviewRequired
+		next, changes := Diff(ref, rec, s.current, Hint{})
+		if !reflect.DeepEqual(changes, s.changes) || !reflect.DeepEqual(next.ChangeRequests, s.ids) {
+			t.Errorf("%s: changes %v, recorded %q; want %v, %q", s.name, changes, next.ChangeRequests, s.changes, s.ids)
+		}
+		rec = &next
+	}
+
+	draft := reviewed(githubapp.PROpen, alice)
+	draft.Draft = true
+	if _, changes := Diff(ref, nil, draft, Hint{}); !changes.Has(ChangesRequested) {
+		t.Errorf("first seen as a draft with changes requested: changes %v", changes)
 	}
 }
 

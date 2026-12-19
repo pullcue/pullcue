@@ -81,7 +81,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 | Event | Used for |
 |---|---|
 | `pull_request` | Opened, ready for review, reviewer requested, labelled, new push, closed, merged, reopened |
-| `pull_request_review` | Reviews submitted and dismissed, for reviews complete and for approval follow-ups |
+| `pull_request_review` | Reviews submitted and dismissed, for reviews complete, changes requested and approval follow-ups |
 | `check_run` | Check runs finishing on a PR's head commit |
 | `status` | Commit statuses on a PR's head commit |
 | `workflow_run` | Workflow runs finishing on a merge commit |
@@ -462,7 +462,7 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Subscription | `subscriptions/<tenant>/<chat_user>/<repository_id>` | One user's decision on one repository: offered, subscribed or declined. The settings: each event on or off, required checks only, the labels to require and to skip, and the checks and workflows to ignore. The repository's full name, for display. The offer's message reference, if an offer was sent. When it last changed |
 | Channel rule | `rules/<number>` | The rule's fields, with repositories, team and channel held as IDs, the card style, which is medium where a rule has none, the Slack user or user group it pings if any, and beside each repository and the team its name when the rule was saved. Plus who saved it and when |
 | Rule counter | `rule_counter` | The last number given to a channel rule |
-| Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: the repository's name, the PR's URL, title, author, base branch, labels, open, closed or merged, draft or not, head commit, the number of review requests outstanding, and the approvers. Also the merge commit, the merge and close times, every team ever requested, whether it is approved and how many times it has become approved. See [The pull request record](#the-pull-request-record) |
+| Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: the repository's name, the PR's URL, title, author, base branch, labels, open, closed or merged, draft or not, head commit, the number of review requests outstanding, the approvers, and the IDs of the reviews that request changes. Also the merge commit, the merge and close times, every team ever requested, whether it is approved and how many times it has become approved. See [The pull request record](#the-pull-request-record) |
 | Head pointer | `heads/<installation>/<repository>/<head_commit>/<number>` | Nothing. A List by commit finds the PRs whose head it is, so a check or status can be matched to its PR |
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and, once it is posted, the original message's reference and the state it shows: open, approved, merged, closed, or unknown. A post that names none shows open. Also whom the message mentions, if anyone, so that an edit mentions the same |
@@ -474,7 +474,7 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 - A subscription's key has no installation in it. Repository IDs are unique on a GitHub host, and a repository moved to another organization or installation keeps its subscriptions. One List of `subscriptions/<tenant>/<chat_user>/` gives a user's subscriptions, and the prefix ends in `/`, so that one user's never reach another's.
 - Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
-- The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. A follow-up in a channel names the channel: `ch/<channel>/approved/<approval count>`, `ch/<channel>/merged` and `ch/<channel>/closed/<close time>`, the close time in Unix seconds, so that closing a PR again after a reopen is a new follow-up. Reactions have no key.
+- The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/changes/<review ID>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. A follow-up in a channel names the channel: `ch/<channel>/approved/<approval count>`, `ch/<channel>/merged` and `ch/<channel>/closed/<close time>`, the close time in Unix seconds, so that closing a PR again after a reopen is a new follow-up. Reactions have no key.
 - A check run or a commit status names a commit, not a PR. The head pointer is what connects them. PullCue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
 
 ### Backends
@@ -535,12 +535,13 @@ PullCue keeps one record per open pull request. Comparing the PR's current state
 
 The record also remembers every team that was ever requested as a reviewer. GitHub removes a team's request when one of its members reviews, so the current request list is not enough to match a rule. PullCue adds a team when a webhook says it was requested, and when the PR's current state shows its request.
 
-The comparison yields a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, a new head commit, approved, approval lost, merged, closed and reopened.
+The comparison yields a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, a new head commit, approved, approval lost, changes requested, merged, closed and reopened.
 
 - **Approved means reviews complete and not a draft.** The record's approved flag follows the definition in [features.md](features.md#reviews-complete), and a draft is never approved. An approved draft therefore becomes approved when it is marked ready for review.
 - **Approval is counted.** The record counts each time the flag turns on, and the reviews complete DM's key holds the count. Approval, dismissal and approval again on one commit therefore sends twice, and a repeated webhook sends once.
 - **Approval is reported only for an open PR.** A PR that has merged or closed by the time it is read reports that instead, and approval lost is not reported for it either.
-- **A PR seen for the first time** is compared with an empty record. Its head commit, labels, review requests and teams all count as changes, as do approved, merged or closed if it already is. An open PR that is already approved therefore tells its author.
+- **A request for changes is a review, not a state.** GitHub's `latestOpinionatedReviews` gives each reviewer's latest review that approves or requests changes. The record holds the IDs of those that request changes, and one it does not hold is a change. Each new one sends a DM of its own, whose key holds the review's node ID. A reviewer who requests changes again has made a new review, so the author hears again. Like approval, it is reported only for an open PR, but a draft counts. A record saved before PullCue kept these IDs holds none, so the PR's next event reports a request that is still outstanding, once.
+- **A PR seen for the first time** is compared with an empty record. Its head commit, labels, review requests and teams all count as changes, as do approved, changes requested, merged or closed if it already is. An open PR that is already approved therefore tells its author.
 - **Labels are compared as a set,** so GitHub listing them in another order is not a change.
 
 Two things about saving the record keep it correct when webhooks for one PR overlap:
@@ -555,13 +556,13 @@ Before it sends, PullCue calls Create with the notification's key. If Create rep
 - **If Slack reports a failure,** PullCue deletes the key again and answers the webhook with an error. The redelivery sends the notification.
 - **A notification still being sent.** A webhook that finds the key but no message reference in it, less than a minute after it was claimed, waits 2 seconds and reads it again. If the message is there by then, the notification is skipped. If the key has been deleted, because the other webhook's send failed, or still has no message, the webhook fails without saving the PR record. Otherwise it would save the change, and the failed webhook's redelivery would find nothing left to send.
 - **If PullCue is killed between claiming the key and calling Slack,** that one notification is lost. The key stays, so the redelivery skips it. The alternative is to send again whenever a claim looks abandoned, which risks a duplicate. We chose the rare loss.
-- **Notifications that no longer apply are not sent.** A late webhook can find that a PR has since merged or closed. Reviews complete and checks failed are sent only for an open PR.
+- **Notifications that no longer apply are not sent.** A late webhook can find that a PR has since merged or closed. Reviews complete, changes requested and checks failed are sent only for an open PR.
 
 ### Subscriptions
 
 Each personal notification depends on the author's subscription to the PR's repository. The settings are described in [features.md](features.md#subscription-settings).
 
-- **One Get.** For a personal notification, PullCue reads the subscription record of the author's chat user for the PR's repository. A missing record, or any state but `subscribed`, sends nothing, and the log says `skipped: not subscribed`. Otherwise the event must be switched on, and the PR must have every label the subscription requires and none it skips, compared without regard to case. Reviews complete and checks failed use the labels just read from GitHub. A post-merge failure uses the labels in the PR record, which are the ones the PR had when it merged.
+- **One Get.** For a personal notification, PullCue reads the subscription record of the author's chat user for the PR's repository. A missing record, or any state but `subscribed`, sends nothing, and the log says `skipped: not subscribed`. Otherwise the event must be switched on, and the PR must have every label the subscription requires and none it skips, compared without regard to case. Reviews complete, changes requested and checks failed use the labels just read from GitHub. A post-merge failure uses the labels in the PR record, which are the ones the PR had when it merged.
 - **Names to ignore.** A check's or a workflow's name matches an entry of the subscription's ignore lists without regard to case, with `*` matching any run of characters, including none, and nothing else special.
 - **The stored name follows renames.** When the record's repository name differs from the repository's name now, PullCue writes the new name with the record's version, and ignores a conflict. The name now is the one GitHub just gave for a `pull_request` or `pull_request_review` webhook, and the webhook's own for a check, status or workflow run webhook, never the PR record's, which can be older than a name saved from the form.
 

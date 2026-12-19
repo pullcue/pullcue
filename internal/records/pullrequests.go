@@ -65,6 +65,9 @@ type PullRequest struct {
 	ApprovalSeq int
 	// Approvers are the logins whose latest review approves.
 	Approvers []string
+	// ChangeRequests are the IDs of the reviews that request changes, of
+	// those that are a reviewer's latest, sorted.
+	ChangeRequests []string
 
 	version store.Version
 	expires time.Time
@@ -93,6 +96,7 @@ type prDoc struct {
 	Approved       bool           `json:"approved"`
 	ApprovalSeq    int            `json:"approval_seq"`
 	Approvers      []string       `json:"approvers"`
+	ChangeRequests []string       `json:"change_requests"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
@@ -158,6 +162,7 @@ func (p PullRequest) doc() prDoc {
 		Approved:       p.Approved,
 		ApprovalSeq:    p.ApprovalSeq,
 		Approvers:      nonNil(p.Approvers),
+		ChangeRequests: nonNil(p.ChangeRequests),
 	}
 }
 
@@ -182,6 +187,7 @@ func (d prDoc) pullRequest() PullRequest {
 		Approved:       d.Approved,
 		ApprovalSeq:    d.ApprovalSeq,
 		Approvers:      nonNil(d.Approvers),
+		ChangeRequests: nonNil(d.ChangeRequests),
 	}
 }
 
@@ -481,6 +487,12 @@ func (k SentKey) String() string { return k.name }
 // ApprovedDM is the key of the reviews complete DM for the seq'th approval.
 func ApprovedDM(pr PRRef, seq int) SentKey {
 	return SentKey{PR: pr, name: "dm/approved/" + strconv.Itoa(seq)}
+}
+
+// ChangesDM is the key of the changes requested DM for a review, by the
+// review's ID.
+func ChangesDM(pr PRRef, review string) SentKey {
+	return SentKey{PR: pr, name: "dm/changes/" + segment(review)}
 }
 
 // ChecksDM is the key of the checks failed DM for a head commit.

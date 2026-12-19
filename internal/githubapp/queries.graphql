@@ -41,7 +41,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
           }
         }
       }
-      latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+      latestOpinionatedReviews(first: 100) { nodes { id url state author { login } } }
       statusCheckRollup @include(if: $withChecks) { contexts(first: 100) { ...Checks } }
     }
   }

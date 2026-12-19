@@ -164,7 +164,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 			}
 		}
 		if !offered {
-			ns = e.personal(next, changes, link, sub, found)
+			ns = e.personal(next, changes, newChangeRequests(old, current.Reviews), link, sub, found)
 		}
 	}
 	for _, n := range ns {
@@ -207,15 +207,25 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 
 // personal builds the DMs to a linked author that the changes call for, if
 // their subscription to the repository, found or not, asks for them.
-func (e *Engine) personal(pr records.PullRequest, changes Changes, author records.Link, sub records.Subscription, found bool) []Notification {
-	if !changes.Has(Approved) {
-		return nil
+// requests are the reviews that request changes and are new, and each gets a
+// DM of its own.
+func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []githubapp.Review, author records.Link, sub records.Subscription, found bool) []Notification {
+	var ns []Notification
+	if changes.Has(Approved) {
+		key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
+		if e.wanted(key, author.Chat, sub, found, subscriptions.ReviewsComplete, pr) {
+			ns = append(ns, Notification{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)})
+		}
 	}
-	key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
-	if !e.wanted(key, author.Chat, sub, found, subscriptions.ReviewsComplete, pr) {
-		return nil
+	if changes.Has(ChangesRequested) {
+		for _, r := range requests {
+			key := records.ChangesDM(pr.Ref, r.ID)
+			if e.wanted(key, author.Chat, sub, found, subscriptions.ChangesRequested, pr) {
+				ns = append(ns, Notification{Key: key, To: author.Chat, Message: ChangesRequestedMessage(pr, r, e.githubWeb)})
+			}
+		}
 	}
-	return []Notification{{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)}}
+	return ns
 }
 
 // keepFor sets the expiry of a closed or merged pull request's records, and

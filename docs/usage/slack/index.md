@@ -4,7 +4,7 @@ PullCue tells you in Slack when a pull request on GitHub needs your attention. T
 
 ## What PullCue does
 
-- **It messages you about your own pull requests.** You get a direct message when your pull request has every approval it needs, when its checks fail, and when a workflow fails after it merges. You choose which repositories you hear about, and which of the three.
+- **It messages you about your own pull requests.** You get a direct message when your pull request has every approval it needs, when a reviewer requests changes, when its checks fail, and when a workflow fails after it merges. You choose which repositories you hear about, and which of the four.
 - **It posts pull requests in channels.** A channel can have rules such as "post every pull request in `api` that asks for the payments team's review". PullCue posts each one once, then marks it when it is approved, merged or closed.
 - **It sends one message per change.** A re-run check or a repeated event never sends a second message.
 
