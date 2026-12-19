@@ -1,6 +1,7 @@
 // Package setup serves the setup page, which PullCue shows in setup mode,
-// where the GitHub App and the Slack App are created. It stores nothing: whoever runs PullCue stores each app's credentials, and PullCue
-// reads them when it starts.
+// where the GitHub App and the Slack App are created. It stores nothing:
+// whoever runs PullCue stores each app's credentials, and PullCue reads them
+// when it starts.
 package setup
 
 import (

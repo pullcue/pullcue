@@ -41,6 +41,8 @@ kubectl -n pullcue rollout restart deployment/pullcue
 
 The restart is needed, because a running pod keeps the token it started with.
 
+Then go on to [Read the log](verify.md#2-read-the-log).
+
 ## Replacing a block later
 
 To add a new value, for example after rotating a token, write the block to a file and replace the Secret:

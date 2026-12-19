@@ -177,7 +177,7 @@ func TestLoadFull(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %q", warnings)
 	}
-	if !cfg.HasCredentials() || len(cfg.Missing()) != 0 {
+	if len(cfg.Missing()) != 0 {
 		t.Errorf("missing = %q", cfg.Missing())
 	}
 	checks := []struct{ name, got, want string }{
@@ -410,9 +410,6 @@ func TestKeepInvalidCredentials(t *testing.T) {
 		if m := cfg.Missing(); len(m) != 0 {
 			t.Errorf("missing = %q", m)
 		}
-		if cfg.HasCredentials() {
-			t.Error("HasCredentials with a damaged key")
-		}
 		if cfg.GitHub.AppID != 12345 || cfg.Slack.BotToken.Reveal() != "xoxb-bot-token-value" || cfg.BaseURL != "https://pullcue.example.com" {
 			t.Errorf("the rest did not load: %+v", cfg)
 		}
@@ -461,7 +458,7 @@ func TestKeepInvalidCredentials(t *testing.T) {
 		writeFile(t, d, SettingsFile, fullSettings)
 		writeFile(t, d, SecretsFile, fullSecrets(t))
 		cfg, _, err := LoadWith(d, nil, Options{KeepInvalidCredentials: true})
-		if err != nil || cfg.Invalid != nil || !cfg.HasCredentials() {
+		if err != nil || cfg.Invalid != nil || len(cfg.Missing()) != 0 {
 			t.Errorf("invalid %v, err %v", cfg.Invalid, err)
 		}
 	})
@@ -486,9 +483,6 @@ func TestMissing(t *testing.T) {
 		if got := cfg.Missing(); !reflect.DeepEqual(got, want) {
 			t.Errorf("missing = %q", got)
 		}
-		if cfg.HasCredentials() {
-			t.Error("HasCredentials with nothing set")
-		}
 	})
 
 	t.Run("some set", func(t *testing.T) {
@@ -511,9 +505,6 @@ func TestMissing(t *testing.T) {
 		joined := strings.Join(got, " ")
 		if strings.Contains(joined, "secret-value") {
 			t.Errorf("missing list shows a value: %q", joined)
-		}
-		if cfg.HasCredentials() {
-			t.Error("HasCredentials with some missing")
 		}
 	})
 }

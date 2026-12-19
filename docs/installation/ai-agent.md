@@ -170,7 +170,7 @@ This is the order, and how you know each part is done.
 3. **Create the GitHub App and install it.** The user, or an organisation owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
 4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
 5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). PullCue stays in setup mode, which is normal, and the setup page says whether each half works. Go on when both say "Working".
-6. **Remove the setup token, then restart.** This is what starts PullCue. The page for their store has the commands. The log no longer has `in setup mode`, and the setup page answers "not found".
+6. **Remove the setup token, then restart.** This is what starts PullCue. The page for their store has the commands. The last start in the log, from the last `configuration loaded`, no longer has `in setup mode`, and the setup page answers "not found".
 7. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since PullCue checks neither the client secret nor the webhook secret when it starts. Signing in to the status page with GitHub, if they chose that, proves the client secret too. If alerts are on, their first message should be in the channel too.
 8. **Tidy up.** Delete every copy of the two block files, and delete Slack's configuration token if they used one.
 
@@ -197,7 +197,7 @@ Warn the user before they reach these.
 Read the evidence before you suggest a fix, in this order:
 
 1. **PullCue's log.** It names a missing variable or a refused credential.
-2. **The setup page or the status page.** While the setup token is set, `/setup` at the address gives each half's state and the reason. Without it, `/status` on port 8081 does. Only one of the two is ever served. A working PullCue can be [put back into setup mode](troubleshooting.md#opening-the-setup-page-again), and sends nothing until it is taken out again. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
+2. **The setup page or the status page.** While the setup token is set, `/setup` at the address gives each half's state and the reason. Without it, `/status` on port 8081 does. Only one of the two is ever served. A working PullCue can be [put back into setup mode](troubleshooting.md#opening-the-setup-page-again), and sends nothing until it is taken out again. Use the commands there, which add the token. The ones on the deploy pages write `secrets.env` from nothing, and would delete the credentials in it. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
 3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
 4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.
 

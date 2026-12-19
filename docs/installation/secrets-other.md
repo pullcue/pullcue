@@ -70,9 +70,11 @@ This is the step that starts PullCue. Once the setup page shows both halves as w
   kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
-- **On a server or a Docker host,** delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env` and restart PullCue. A container has to be [re-created](container.md#changing-the-configuration-later), because it keeps the token it was created with.
+- **On a server or a Docker host,** delete `PULLCUE_SETUP_TOKEN` from where you put it, your manager or `secrets.env`, and restart PullCue. If your manager writes `secrets.env`, delete it in the manager, or it comes back. A container has to be [re-created](container.md#changing-the-configuration-later), because it keeps the token it was created with.
 
 A token that is set to nothing, or whose file is empty, counts as removed.
+
+Then go on to [Read the log](verify.md#2-read-the-log).
 
 ## Next
 

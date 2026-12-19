@@ -102,7 +102,8 @@ type Config struct {
 	StoreURL string
 	// Firestore holds the settings of the Firestore store.
 	Firestore Firestore
-	// SetupToken gates the setup wizard.
+	// SetupToken puts PullCue in setup mode while it is set, and is what
+	// signing in to the setup page asks for.
 	SetupToken Secret[string]
 	GitHub     GitHub
 	Slack      Slack
@@ -200,11 +201,6 @@ func (c Config) MissingCredentials() []string {
 		}
 	}
 	return missing
-}
-
-// HasCredentials reports whether every credential is set and usable.
-func (c Config) HasCredentials() bool {
-	return len(c.MissingCredentials()) == 0 && len(c.Invalid) == 0
 }
 
 // IsCredential reports whether name is one of the credential variables: the

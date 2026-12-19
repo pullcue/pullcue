@@ -104,6 +104,8 @@ helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
   --namespace pullcue --values values.yaml
 ```
 
+Then go on to [Read the log](verify.md#2-read-the-log).
+
 ## Doppler without Kubernetes
 
 On a server, start PullCue through Doppler's command line, which sets the variables for it:

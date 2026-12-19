@@ -15,7 +15,7 @@ PullCue never writes a secret's value to its log.
 | What you see | Cause and fix |
 |---|---|
 | PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise add the values it names |
-| PullCue runs and sends nothing, `/pullcue` fails, and the log has `in setup mode` | The setup token is still set. `/healthz` answers 200 all the same. [Remove the token](verify.md#1-remove-the-setup-token) and restart PullCue. It then asks GitHub for the webhooks it missed, up to 3 days back. If you did remove it, PullCue has not restarted since. A container has to be [re-created](container.md#changing-the-configuration-later) |
+| PullCue runs and sends nothing, `/pullcue` fails, and the log has `in setup mode` | If that line comes after the last `configuration loaded`, the setup token is still set. `/healthz` answers 200 all the same. [Remove the token](verify.md#1-remove-the-setup-token) and restart PullCue. It then asks GitHub for the webhooks it missed, up to 3 days back. If you did remove it, PullCue has not restarted since. A container has to be [re-created](container.md#changing-the-configuration-later) |
 | The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
 | The log says `PULLCUE_STATUS_BEHIND_PROXY` and `PULLCUE_STATUS_GITHUB_TEAM` are both set | Keep one of the two. See [The status page](network.md#the-status-page) |
@@ -93,7 +93,34 @@ These are about creating the Slack App [from the setup page](slack-app.md#from-t
 
 ### Opening the setup page again
 
-A PullCue that is already working can go back into setup mode, for example to create a new GitHub App or Slack App. Set `PULLCUE_SETUP_TOKEN` to a new random value where your secrets are, as you did when you [deployed PullCue](index.md#step-1-deploy), and restart PullCue. Run one copy only.
+A PullCue that is already working can go back into setup mode, for example to create a new GitHub App or Slack App. Add a new setup token beside the secrets PullCue has, and restart it. Run one copy only.
+
+**Add the token. Do not repeat the command from the deploy page,** which writes `secrets.env` from nothing and would delete the credentials in it.
+
+For the package:
+
+```sh
+echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
+sudo systemctl restart pullcue
+```
+
+For the tarball or a container, in the directory holding the files:
+
+```sh
+echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
+```
+
+Then stop PullCue and start it again, or [re-create the container](container.md#changing-the-configuration-later).
+
+On Kubernetes:
+
+```sh
+kubectl -n pullcue create secret generic pullcue-setup \
+  --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+kubectl -n pullcue rollout restart deployment/pullcue
+```
+
+If your `values.yaml` has a `secretNames` list without `pullcue-setup`, as with [Doppler](secrets-doppler.md#remove-the-setup-token), add it to the list and run `helm upgrade` in place of the restart.
 
 While PullCue is in setup mode:
 

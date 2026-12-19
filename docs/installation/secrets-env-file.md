@@ -50,6 +50,8 @@ This is the step that starts PullCue. Once the setup page shows both halves as w
 - **Tarball:** stop PullCue and start it again.
 - **Container:** re-create it, as in [Deploy as a container](container.md#changing-the-configuration-later). `docker restart` is not enough, because the container keeps the token it was created with.
 
+Then go on to [Read the log](verify.md#2-read-the-log).
+
 ## Keep the file private
 
 `secrets.env` should be readable only by the user that runs PullCue:

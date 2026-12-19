@@ -1,8 +1,10 @@
 # Start and verify
 
-PullCue has the secrets of both halves, and is still in setup mode. This page takes it out of setup mode, checks that it starts work, and tries it in Slack.
+Once PullCue has the secrets of both halves, it is ready to start work. This page takes it out of setup mode, checks that it starts, and tries it in Slack.
 
 ## 1. Remove the setup token
+
+If you have already removed the token, as your store's page describes, go on to [step 2](#2-read-the-log).
 
 Open the setup page once more. Both cards should say "Working". If one does not, the card gives the reason. See [Troubleshooting](troubleshooting.md#the-setup-page).
 
@@ -23,7 +25,7 @@ PullCue then starts work, and the setup page answers "not found".
 | Container | `docker logs pullcue` |
 | Package | `journalctl -u pullcue` |
 
-A healthy start has these lines, in this order:
+The log may also hold earlier starts, from before you removed the token. The last start begins at the last `configuration loaded`. A healthy one has these lines, in this order:
 
 | Line | Meaning |
 |---|---|
@@ -33,7 +35,7 @@ A healthy start has these lines, in this order:
 | `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
-If the log has `in setup mode`, PullCue still has the setup token. Go back to step 1. If PullCue exits instead, the log says why, and [Troubleshooting](troubleshooting.md#starting) says what to do.
+If the last start has the line `in setup mode`, PullCue still has the setup token. Go back to step 1. If PullCue exits instead, the log says why, and [Troubleshooting](troubleshooting.md#starting) says what to do.
 
 ## 3. Open the status page
 
