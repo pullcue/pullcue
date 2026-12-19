@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Defaults",
+    "text": "Edit my defaults",
     "emoji": false
   },
   "blocks": [

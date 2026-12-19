@@ -7,19 +7,19 @@ A change takes effect at once.
 ## The App Home tab
 
 <!-- SCREENSHOT images/home.png
-Shows: the App Home tab of a linked user with two or three repositories. At the top, "Your Slack account is linked to GitHub @<login>." and the Disconnect button. Then the heading "Subscribed repositories", the line "You will receive notifications from these repositories.", one box per repository with its "Notify PRs when" lines and its Edit and Unsubscribe buttons, and the "Subscribe to a repository" and "Defaults" buttons.
+Shows: the App Home tab of a linked user with two or three repositories. At the top, "Your Slack account is linked to GitHub @<login>." and the Disconnect button. Then the heading "Subscribed repositories", the line "You will receive notifications from these repositories." with the "Edit my defaults" button beside it, one box per repository with its "Notify PRs when" lines and its Edit and Unsubscribe buttons, and the "Subscribe to a repository" button.
 Purpose: the main picture of this page. Include one repository with a box set for it and a label, so that the line "Set for this repository", the extra lines and the "Use my defaults" button show.
 -->
 
 - **Your account.** The tab names the GitHub accounts you have linked. If you have not linked one, it shows **Connect GitHub** instead.
+- **Edit my defaults** opens [your defaults](#your-defaults): the messages you want from every repository.
 - **Subscribed repositories.** Each repository is in a box of its own. Under "Notify PRs when" it lists what is switched on: "Reviews complete", "Changes requested", "Failed checks" and "Failed workflow". "Set for this repository" names any of them you have [set for that repository](#choose-differently-for-one-repository). It then lists any other setting you have changed, such as labels or ignored checks.
 - **Edit** opens the repository's settings.
 - **Use my defaults** makes the repository follow your defaults again. It is there only if something is set for that repository.
 - **Unsubscribe** stops the messages for that repository, after asking you to confirm. PullCue will not offer it to you again.
 - **Subscribe to a repository** adds one that PullCue has not offered you.
-- **Defaults** opens [your defaults](#your-defaults).
 
-**If you have connected more than one GitHub account,** each has a list of its own, headed "Subscribed repositories of @octocat", and its own **Subscribe to a repository** and **Defaults** buttons. A list covers the pull requests that account wrote. Subscribing with one account, or changing its defaults, changes nothing for another.
+**If you have connected more than one GitHub account,** each has a list of its own, headed "Subscribed repositories of @octocat", and its own **Edit my defaults** and **Subscribe to a repository** buttons. A list covers the pull requests that account wrote. Subscribing with one account, or changing its defaults, changes nothing for another.
 
 Slack limits how much the tab can hold. If your accounts have more than about 90 repositories between them, a line says how many are not shown. You still hear about those. To see or change the settings of one, press **Subscribe to a repository** and type its name. To unsubscribe from one, first unsubscribe from others to make room in the list, or untick all its boxes.
 
@@ -41,10 +41,10 @@ You can subscribe to at most 50 repositories with each GitHub account.
 ## Your defaults
 
 <!-- SCREENSHOT images/defaults-form.png
-Shows: the "Defaults" form: the line that begins "These apply to every repository", and the four boxes under "Notify me when", with one of them cleared.
+Shows: the "Edit my defaults" form: the line that begins "These apply to every repository", and the four boxes under "Notify me when", with one of them cleared.
 -->
 
-Press **Defaults** on the App Home tab to choose which of the four messages you want. All four are ticked to start with.
+Press **Edit my defaults** on the App Home tab, above your repositories, to choose which of the four messages you want. All four are ticked to start with.
 
 - **They apply to every repository you are subscribed to**, and to any you subscribe to later. Clear a box, and that kind of message stops for all of them at once.
 - **A repository where you have chosen differently stays as you set it.**

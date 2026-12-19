@@ -7,7 +7,7 @@ Check these in order.
 1. **Have you connected?** Open PullCue's App Home tab. It names your GitHub account if you have. If it shows **Connect GitHub**, see [Connect your GitHub account](connect.md).
 2. **Is it the right GitHub account?** The App Home tab names the account. If your pull requests are by another account, connect that one too.
 3. **Are you subscribed to the repository?** It must be listed on the App Home tab. If you have connected more than one GitHub account, it must be listed under the one that wrote the pull request. If it is not, press **Subscribe to a repository**. If the tab says that some repositories are not shown, type the name there too. If you are subscribed to it and PullCue still watches it, its settings open.
-4. **Is that notification switched on?** Under the repository, "Notify PRs when" lists what is on. Press **Edit** to change it for that repository, or **Defaults** to change it for every repository where you have not set it.
+4. **Is that notification switched on?** Under the repository, "Notify PRs when" lists what is on. Press **Edit** to change it for that repository, or **Edit my defaults** to change it for every repository where you have not set it.
 5. **Do your labels rule it out?** If the repository has "Must have labels" or "Skip if labelled", the pull request has to pass them.
 6. **For a failed check:** by default you hear only about checks the branch requires. Choose **All checks** in the repository's settings to hear about the rest. Check also that you are not ignoring it.
 7. **Did it happen before you subscribed?** You hear about what happens afterwards.

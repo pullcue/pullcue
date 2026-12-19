@@ -68,6 +68,16 @@
                   "type": "plain_text",
                   "text": "You will receive notifications from these repositories.",
                   "emoji": false
+                },
+                "accessory": {
+                  "type": "button",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Edit my defaults",
+                    "emoji": false
+                  },
+                  "action_id": "home_defaults",
+                  "value": "101"
                 }
               }
             }
@@ -459,16 +469,6 @@
           "action_id": "home_subscribe",
           "value": "101",
           "style": "primary"
-        },
-        {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Defaults",
-            "emoji": false
-          },
-          "action_id": "home_defaults",
-          "value": "101"
         }
       ]
     },
@@ -489,6 +489,16 @@
                   "type": "plain_text",
                   "text": "You will receive notifications from these repositories.",
                   "emoji": false
+                },
+                "accessory": {
+                  "type": "button",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Edit my defaults",
+                    "emoji": false
+                  },
+                  "action_id": "home_defaults",
+                  "value": "102"
                 }
               }
             }
@@ -601,16 +611,6 @@
           "action_id": "home_subscribe",
           "value": "102",
           "style": "primary"
-        },
-        {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Defaults",
-            "emoji": false
-          },
-          "action_id": "home_defaults",
-          "value": "102"
         }
       ]
     }

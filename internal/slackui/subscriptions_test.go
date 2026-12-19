@@ -1309,7 +1309,7 @@ func (s failingPut) Put(ctx context.Context, r store.Record) (store.Version, err
 	return s.Store.Put(ctx, r)
 }
 
-// When the store fails, the Defaults form says to try again, and "Use my
+// When the store fails, the form of the defaults says to try again, and "Use my
 // defaults" leaves the tab as it is.
 func TestDefaultsWhenTheStoreFails(t *testing.T) {
 	broken := false
@@ -1354,7 +1354,7 @@ func TestDefaultsFormView(t *testing.T) {
 	golden(t, "defaults.json", DefaultsFormView(newForm()))
 }
 
-// A default changed in the Defaults form changes every repository that has not
+// A default changed in the form of the defaults changes every repository that has not
 // set that box, and none that has, also where the box is as the default was.
 func TestDefaultsFromHome(t *testing.T) {
 	f := newFixture(t, store.NewMemory())

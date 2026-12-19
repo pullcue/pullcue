@@ -236,6 +236,11 @@ func TestHomeViewLeavesOutWhatDoesNotFit(t *testing.T) {
 	if s := mustJSON(t, v); !strings.Contains(s, `"50 repositories are`+rest) || strings.Count(s, "from these repositories.") != 2 {
 		t.Errorf("the tab of three accounts is %s", s)
 	}
+	for _, a := range three.Accounts {
+		if s := mustJSON(t, v); strings.Count(s, `"action_id":"home_defaults","value":"`+a.ID.String()+`"`) != 1 {
+			t.Errorf("no one button for the defaults of %d in %s", a.ID, s)
+		}
+	}
 	// With more accounts than there is room for, it still draws.
 	many := Home{Delivery: slackDelivery, GitHubWeb: web}
 	for i := range 30 {

@@ -32,8 +32,8 @@ type Views interface {
 }
 
 // The action IDs of the App Home tab's elements: Connect GitHub,
-// Disconnect, each account's "Subscribe to a repository" and Defaults, and
-// each repository's Edit, "Use my defaults" and Unsubscribe.
+// Disconnect, each account's "Edit my defaults" and "Subscribe to a
+// repository", and each repository's Edit, "Use my defaults" and Unsubscribe.
 const (
 	actionConnect     = "home_connect"
 	actionDisconnect  = "home_disconnect"
@@ -73,10 +73,10 @@ type HomeAccount struct {
 
 // HomeView builds the App Home tab. A user with no link sees what PullCue
 // does and a button that opens ConnectURL. A linked user sees their GitHub
-// accounts with a Disconnect button, then a section for each: its subscribed
-// repositories under their heading, each in a box of its own with its buttons,
-// or a line that says there are none, and buttons to subscribe to a repository
-// and to change the account's defaults. With more than one account, the heading
+// accounts with a Disconnect button, then a section for each: a heading, a
+// button to change the account's defaults, its subscribed repositories, each in
+// a box of its own with its buttons, or a line that says there are none, and a
+// button to subscribe to a repository. With more than one account, the heading
 // names the account.
 //
 // Each repository is one block, so one account's most subscriptions fit. Two
@@ -130,7 +130,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 
 // accountFrame is how many blocks accountBlocks takes beside its repositories,
 // at most: the divider, the heading, the line about those left out and the
-// buttons.
+// button to subscribe.
 const accountFrame = 4
 
 // notShown ends the line about the repositories left out of a full tab.
@@ -159,8 +159,10 @@ func accountBlocks(a HomeAccount, drawn int, several bool, d records.DeliveryNam
 	case left > 0:
 		leftOut = counted(left, "more repository is", "more repositories are")[0] + notShown
 	}
+	head := section("", intro)
+	head.Accessory = slack.NewAccessory(slack.NewButtonBlockElement(actionDefaults, id, plain("Edit my defaults")))
 	blocks := []slack.Block{slack.NewDividerBlock(), slack.NewLayoutBlock(title,
-		slack.NewLayoutRow(slack.NewLayoutItem(section("", intro)))).
+		slack.NewLayoutRow(slack.NewLayoutItem(head))).
 		WithBlockID("subscriptions_" + id).WithLabelVisible(true)}
 	for _, r := range a.Repositories[:drawn] {
 		blocks = append(blocks, subscriptionLayout(r, whose, d, web))
@@ -169,12 +171,11 @@ func accountBlocks(a HomeAccount, drawn int, several bool, d records.DeliveryNam
 		blocks = append(blocks, section("left_out_"+id, leftOut))
 	}
 	return append(blocks, slack.NewActionBlock("subscribe_"+id,
-		slack.NewButtonBlockElement(actionSubscribe, id, plain("Subscribe to a repository")).WithStyle(slack.StylePrimary),
-		slack.NewButtonBlockElement(actionDefaults, id, plain("Defaults"))))
+		slack.NewButtonBlockElement(actionSubscribe, id, plain("Subscribe to a repository")).WithStyle(slack.StylePrimary)))
 }
 
-// parseAccount reads the value of "Subscribe to a repository" and of Defaults,
-// which is the GitHub account the section is for.
+// parseAccount reads the value of "Edit my defaults" and of "Subscribe to a
+// repository", which is the GitHub account the section is for.
 func parseAccount(s string) (records.GitHubUserID, bool) {
 	n, err := strconv.ParseInt(s, 10, 64)
 	return records.GitHubUserID(n), err == nil && n > 0

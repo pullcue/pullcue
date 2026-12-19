@@ -382,14 +382,14 @@ func (u *UI) readForm(ctx context.Context, a slackapp.Action, id records.GitHubU
 }
 
 // homeSubscriptionAction handles "Subscribe to a repository", which opens an
-// empty form with the account's defaults, Defaults, which opens the form that
-// changes them, and each repository's buttons: Edit opens the form filled from
-// the subscription, "Use my defaults" returns its boxes to the defaults, and
-// Unsubscribe, which Slack has asked the user to confirm, unsubscribes. The
-// last two draw the tab again. If the tab is out of date, because the
-// repository is no longer subscribed, the account is no longer linked or the
-// button is one from before settings belonged to an account, the tab is drawn
-// again instead.
+// empty form with the account's defaults, "Edit my defaults", which opens the
+// form that changes them, and each repository's buttons: Edit opens the form
+// filled from the subscription, "Use my defaults" returns its boxes to the
+// defaults, and Unsubscribe, which Slack has asked the user to confirm,
+// unsubscribes. The last two draw the tab again. If the tab is out of date,
+// because the repository is no longer subscribed, the account is no longer
+// linked or the button is one from before settings belonged to an account, the
+// tab is drawn again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 	var id records.GitHubUserID
 	var repo records.RepositoryID
@@ -463,7 +463,7 @@ func DefaultsFormView(f SubscriptionForm) slack.ModalViewRequest {
 	}
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
-		Title:           plain("Defaults"),
+		Title:           plain("Edit my defaults"),
 		Submit:          plain("Save"),
 		Close:           plain("Cancel"),
 		CallbackID:      callbackDefaults,
