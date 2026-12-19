@@ -285,7 +285,7 @@ func servedOnly(gh *githubapp.App, next githubapp.HandlerFunc) githubapp.Handler
 // handleEvent receives every verified webhook of an event PullCue uses. It
 // notes a ping, passes events about a pull request, finished checks and
 // workflow runs, and a removed installation or repository to the engine,
-// and a member leaving an organization to the linker. The webhook's
+// and a member leaving an organisation to the linker. The webhook's
 // log line already names the event's fields.
 func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine) githubapp.HandlerFunc {
 	return func(ctx context.Context, d githubapp.Delivery) error {

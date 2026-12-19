@@ -248,7 +248,7 @@ func TestCreateAppFailures(t *testing.T) {
 		{"account_inactive", 200, refused("account_inactive"), revoked},
 		{"not_allowed_token_type", 200, refused("not_allowed_token_type"), kind},
 		{"missing_scope", 200, refused("missing_scope"), kind},
-		{"enterprise_is_restricted", 200, refused("enterprise_is_restricted"), "This token is for an Enterprise Grid organization. Create the Slack App by hand instead."},
+		{"enterprise_is_restricted", 200, refused("enterprise_is_restricted"), "This token is for an Enterprise Grid organisation. Create the Slack App by hand instead."},
 		{"ratelimited", 200, refused("ratelimited"), tooSoon},
 		{"HTTP 429", 429, "", tooSoon},
 		{"HTTP 429 with a code", 429, refused("ratelimited"), tooSoon},

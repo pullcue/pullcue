@@ -58,7 +58,7 @@ var levels = map[string]int{"read": 1, "write": 2, "admin": 3}
 
 // permissionNames are GitHub's own names, on an app's settings page and
 // registration form, for the permissions a Spec asks for, and whether each
-// is an organization permission rather than a repository one. A permission
+// is an organisation permission rather than a repository one. A permission
 // added to CurrentSpec needs a line here, which a test checks.
 var permissionNames = map[string]struct {
 	name         string
@@ -82,7 +82,7 @@ type Permission struct {
 	// and Level its name for the level, such as "Read-only".
 	Name  string
 	Level string
-	// Organization says it is an organization permission, not a
+	// Organization says it is an organisation permission, not a
 	// repository one.
 	Organization bool
 }

@@ -23,7 +23,7 @@ func NewRegistrar(apiURL string) *Registrar {
 	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: &http.Client{Timeout: callTimeout}}}
 }
 
-// Account reads a GitHub account by its login, to tell an organization from
+// Account reads a GitHub account by its login, to tell an organisation from
 // a personal account. ok is false if there is none.
 func (r *Registrar) Account(ctx context.Context, login string) (acct Account, ok bool, err error) {
 	_, err = r.app.do(ctx, http.MethodGet, r.app.api+"/users/"+url.PathEscape(login), "", nil, &acct)

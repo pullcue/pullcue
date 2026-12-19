@@ -20,7 +20,7 @@ import (
 )
 
 // The owners an app can have, as GitHub's registration gives them. The
-// fixtures' webhooks come from the organization.
+// fixtures' webhooks come from the organisation.
 const (
 	orgOwner        = `{"login":"pullcue","id":370073078,"type":"Organization"}`
 	otherOwner      = `{"login":"acme","id":99,"type":"Organization"}`
@@ -75,11 +75,11 @@ func TestServedOnly(t *testing.T) {
 	}{
 		{"the owner's", orgOwner, org, true},
 		{"the owner's installation removed", orgOwner, removed, true},
-		{"another organization's", otherOwner, org, false},
-		{"another organization's installation removed", otherOwner, removed, false},
+		{"another organisation's", otherOwner, org, false},
+		{"another organisation's installation removed", otherOwner, removed, false},
 		{"the owner's, for a personal app", personalOwner, githubapp.Delivery{From: githubapp.UserRef{ID: 98}, Event: githubapp.PullRequestEvent{}}, true},
-		{"an organization's, for a personal app", personalOwner, org, false},
-		{"an enterprise's organization's", enterpriseOwner, org, true},
+		{"an organisation's, for a personal app", personalOwner, org, false},
+		{"an enterprise's organisation's", enterpriseOwner, org, true},
 		{"no account", orgOwner, nobody, false},
 		{"a ping", orgOwner, ping, true},
 	} {
@@ -157,7 +157,7 @@ func TestInstallationsServed(t *testing.T) {
 		name, owner string
 		want        []int64
 	}{
-		{"an organization's app", orgOwner, []int64{7}},
+		{"an organisation's app", orgOwner, []int64{7}},
 		{"an enterprise's app", enterpriseOwner, []int64{8, 7}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestReportPublic(t *testing.T) {
 	}
 }
 
-// publicApp returns a client for an organization's app that anyone can
+// publicApp returns a client for an organisation's app that anyone can
 // install, or, with a failing check, one GitHub will not say that of.
 func publicApp(t *testing.T, checkFails bool) *githubapp.App {
 	t.Helper()

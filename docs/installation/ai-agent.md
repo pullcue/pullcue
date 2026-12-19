@@ -17,7 +17,7 @@ Help this user get PullCue running in their own environment. Find out what they 
 - **Read this page whole.** If your tool gave you a summary of it, fetch it again in full, for example with `curl`.
 - **Look before you ask.** If you can run commands, find out for yourself what you can, such as the Kubernetes context, the ingress classes or whether Docker is there. Then confirm it: the cluster you can reach may not be the one they mean.
 - **Ask a few questions at a time,** the ones that decide the most first. Skip any that their answers have already settled.
-- **Recommend, with a reason.** Offer alternatives only when the choice is close. Someone who wants a quick trial needs a different install from someone serving several GitHub organizations.
+- **Recommend, with a reason.** Offer alternatives only when the choice is close. Someone who wants a quick trial needs a different install from someone serving several GitHub organisations.
 - **Open the page before you give a command.** Take commands, names and values from the linked pages and not from memory, and put the user's own values in.
 - **Get a yes before you change anything,** such as a cluster, a server, DNS or a firewall. Say what the command does.
 - **Say when you are beyond the documentation.** Much of an install is the user's own proxy, cloud or policy. Help with it, but be clear about which advice is PullCue's and which is yours.
@@ -58,10 +58,10 @@ No paid GitHub or Slack plan is needed.
 | What hostname will it have, and who controls its DNS? | The GitHub App is registered with it, so it must be settled first. See [The address](#the-address) |
 | What serves HTTPS there today? | An ingress, a load balancer, a reverse proxy, a tunnel or nothing yet |
 | Can the internet reach that place? | github.com has to reach one path |
-| Who owns the repositories? One organization, a personal account, several organizations, a GitHub enterprise? On github.com or on a GitHub Enterprise Server? | It decides how the GitHub App is made, and sometimes whether one PullCue is enough. See [GitHub](#github) |
+| Who owns the repositories? One organisation, a personal account, several organisations, a GitHub enterprise? On github.com or on a GitHub Enterprise Server? | It decides how the GitHub App is made, and sometimes whether one PullCue is enough. See [GitHub](#github) |
 | Is it one Slack workspace, or Enterprise Grid? Do apps need an admin's approval? | It decides how the Slack App is made, and whether someone has to wait. See [Slack](#slack) |
 | Where do they keep secrets now? | PullCue fits in with it. See [Secrets storage](#secrets-storage) |
-| Is the user an owner of the GitHub organization? Can they install Slack Apps? | If not, other people have a part to do. Find out who early |
+| Is the user an owner of the GitHub organisation? Can they install Slack Apps? | If not, other people have a part to do. Find out who early |
 | Must it run as more than one copy, or without a disk? | Only then is the default data store the wrong one. See [Data](#data) |
 
 Once you know enough, tell the user the plan in a few lines: where it runs, its address, who makes each app, where the secrets go, and what you still need from them. Agree it before you deploy anything.
@@ -78,7 +78,7 @@ Once you know enough, tell the user the plan in a few lines: where it runs, its 
 | Only a laptop, for a trial | [The tarball](standalone.md#trying-it-on-your-own-machine) on Linux, or the container on macOS and Windows, which have no build of their own | A tunnel with an address that stays the same |
 | Another container platform, such as ECS | The container, if the platform meets the list below | There is no page for it, so say so |
 
-Don't suggest building a cluster for PullCue. One small VM is enough for any size of organization.
+Don't suggest building a cluster for PullCue. One small VM is enough for any size of organisation.
 
 On a platform with no page, the container needs all of these:
 
@@ -108,10 +108,10 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 
 | Who owns the repositories | How the GitHub App is made |
 |---|---|
-| One organization | [From the setup page](github-app.md), by an owner of the organization |
+| One organisation | [From the setup page](github-app.md), by an owner of the organisation |
 | A personal account | The same, by that person. There are no teams, so channel rules use repositories and labels |
-| Several organizations in one GitHub enterprise | [By hand](github-app-manual.md), owned by the enterprise. An owner of each organization then installs it |
-| Several organizations with no enterprise | One PullCue serves one of them. The GitHub App is private to its owner, and making it public is not a way round that. PullCue ignores installations elsewhere. A second PullCue needs a Slack App of its own, and two in one workspace would both have the `/pullcue` command |
+| Several organisations in one GitHub enterprise | [By hand](github-app-manual.md), owned by the enterprise. An owner of each organisation then installs it |
+| Several organisations with no enterprise | One PullCue serves one of them. The GitHub App is private to its owner, and making it public is not a way round that. PullCue ignores installations elsewhere. A second PullCue needs a Slack App of its own, and two in one workspace would both have the `/pullcue` command |
 
 - **`PULLCUE_GITHUB_OWNER`** is the owner's name as it appears in GitHub's URLs, not its display name.
 - **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` before PullCue starts. The server, not the internet, then has to reach the webhook path.
@@ -152,7 +152,7 @@ This is the order, and how you know each part is done.
 
 1. **Decide.** The plan is agreed, the hostname is final, and the people who own GitHub and Slack know they are needed.
 2. **Deploy.** PullCue runs with its address, the GitHub owner and a setup token, and no credentials. The log has the line `in setup mode`. The user opens `/setup` at the public address and signs in. Don't go on until that works from a browser, because GitHub sends them back there.
-3. **Create the GitHub App and install it.** The user, or an organization owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
+3. **Create the GitHub App and install it.** The user, or an organisation owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
 4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
 5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). With only one block PullCue stays in setup mode, which is normal, and the setup page says what it thinks of that half.
 6. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since nothing before that tests the client secret and the webhook secret.

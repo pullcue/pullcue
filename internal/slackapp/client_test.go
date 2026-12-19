@@ -385,7 +385,7 @@ func TestCheckInstall(t *testing.T) {
 			"workspace in Grid",
 			`{"ok":true,"team_id":"T1","user_id":"U0BOT","enterprise_id":"E1","is_enterprise_install":false}`,
 			Install{TeamID: "T1", EnterpriseID: "E1", BotUserID: "U0BOT"},
-			"workspace install in a Grid organization",
+			"workspace install in a Grid organisation",
 			"E1",
 		},
 		{
@@ -575,7 +575,7 @@ func TestCanceled(t *testing.T) {
 	cancel()
 	_, err := f.client().Post(ctx, chat.Channel{ID: "C1"}, testMessage)
 	if !errors.Is(err, context.Canceled) || chat.IsPermanent(err) {
-		t.Errorf("a canceled post: %v", err)
+		t.Errorf("a cancelled post: %v", err)
 	}
 }
 

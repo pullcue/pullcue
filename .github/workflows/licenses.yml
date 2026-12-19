@@ -1,7 +1,7 @@
 # Checks that THIRD_PARTY_LICENSES matches the modules linked into the
 # pullcue binary, and that every licence among them is allowed.
 # To fix a failure, run dev/licenses/generate.sh and commit the result.
-name: Licenses
+name: Licences
 
 on:
   push:

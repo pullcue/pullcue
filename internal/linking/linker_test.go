@@ -85,7 +85,7 @@ func (f *fakeOAuthServer) tokenUses(code string) int {
 // fakeGitHub answers the installation calls from maps.
 type fakeGitHub struct {
 	installations []githubapp.Installation
-	// members are the logins in each organization.
+	// members are the logins in each organisation.
 	members map[string][]string
 	repos   map[int64][]githubapp.Repository
 	// perms maps "owner/name login" to a permission. Missing is none.
@@ -118,7 +118,7 @@ var (
 	personalInstall = githubapp.Installation{ID: 3, Account: githubapp.Account{Login: "jane", Type: "User"}}
 )
 
-// orgGitHub has one organization installation, where octocat is a member.
+// orgGitHub has one organisation installation, where octocat is a member.
 func orgGitHub() *fakeGitHub {
 	return &fakeGitHub{
 		installations: []githubapp.Installation{orgInstall},
@@ -357,7 +357,7 @@ func TestCallbackRefusals(t *testing.T) {
 		}, http.StatusBadRequest, "expired"},
 		{"access denied", func(t *testing.T, h *harness) url.Values {
 			return url.Values{"error": {"access_denied"}, "state": {h.begin(t, alice)}}
-		}, http.StatusBadRequest, "did not authorize"},
+		}, http.StatusBadRequest, "did not authorise"},
 		{"failed exchange", func(t *testing.T, h *harness) url.Values {
 			return url.Values{"code": {"wrong"}, "state": {h.begin(t, alice)}}
 		}, http.StatusBadGateway, "could not confirm"},
@@ -513,7 +513,7 @@ func TestConfirmFinishesWhenTheBrowserLeaves(t *testing.T) {
 	if len(dms) != 1 {
 		t.Fatalf("%d DMs, want 1", len(dms))
 	}
-	if !strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organization") {
+	if !strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organisation") {
 		t.Errorf("the wrong-account check did not run: %q", dms[0].Message.PlainText())
 	}
 }
@@ -547,12 +547,12 @@ func TestWrongAccountWarning(t *testing.T) {
 		gh   *fakeGitHub
 		warn bool
 	}{
-		{"member of the organization", orgGitHub(), false},
-		{"member of the second organization", &fakeGitHub{
+		{"member of the organisation", orgGitHub(), false},
+		{"member of the second organisation", &fakeGitHub{
 			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
 			members:       map[string][]string{"globex": {"octocat"}},
 		}, false},
-		{"not a member of any organization", &fakeGitHub{
+		{"not a member of any organisation", &fakeGitHub{
 			installations: []githubapp.Installation{orgInstall},
 			members:       map[string][]string{"acme": {"someone"}},
 		}, true},
@@ -582,7 +582,7 @@ func TestWrongAccountWarning(t *testing.T) {
 			if len(dms) != 1 {
 				t.Fatalf("%d DMs", len(dms))
 			}
-			warned := strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organization")
+			warned := strings.Contains(dms[0].Message.PlainText(), "is not in any GitHub organisation")
 			if warned != tt.warn {
 				t.Errorf("warned %v, want %v: %q", warned, tt.warn, dms[0].Message.PlainText())
 			}
@@ -845,7 +845,7 @@ func TestMemberRemoved(t *testing.T) {
 		gh   *fakeGitHub
 		keep bool
 	}{
-		{"member of another installation's organization", &fakeGitHub{
+		{"member of another installation's organisation", &fakeGitHub{
 			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
 			members:       map[string][]string{"globex": {"octocat"}},
 		}, true},

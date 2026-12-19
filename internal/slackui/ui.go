@@ -100,7 +100,7 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 	expiry := fmt.Sprintf("It works once and expires in %d minutes.", int(linking.Expiry.Minutes()))
 	if len(links) == 0 {
 		return chat.NewMessage(
-			chat.Line{chat.Text("To link your GitHub account to PullCue, open this link and authorize on GitHub: "),
+			chat.Line{chat.Text("To link your GitHub account to PullCue, open this link and authorise on GitHub: "),
 				chat.Link(link, "Connect GitHub")},
 			chat.Line{chat.Text(expiry)},
 		)
@@ -111,7 +111,7 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 	}
 	return chat.NewMessage(
 		chat.Line{chat.Text("Your Slack account is already linked to GitHub " + named(logins) + ".")},
-		chat.Line{chat.Text("To link another GitHub account, open this link and authorize on GitHub as that account: "),
+		chat.Line{chat.Text("To link another GitHub account, open this link and authorise on GitHub as that account: "),
 			chat.Link(link, "Connect GitHub")},
 		chat.Line{chat.Text(expiry)},
 	)

@@ -569,7 +569,7 @@ func jitterWait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// emulatorTransport adds the emulator's authorization to every request.
+// emulatorTransport adds the emulator's authorisation to every request.
 type emulatorTransport struct{ next http.RoundTripper }
 
 func (e emulatorTransport) RoundTrip(r *http.Request) (*http.Response, error) {

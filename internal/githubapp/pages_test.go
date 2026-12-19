@@ -41,7 +41,7 @@ func TestGitHubAppPagePermissions(t *testing.T) {
 	for perm := range CurrentSpec().Permissions {
 		name, kind := specPermission(t, perm)
 		if kind == "organization" {
-			name += " (organization)"
+			name += " (organisation)"
 		}
 		want = append(want, name)
 	}

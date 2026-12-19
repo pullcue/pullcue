@@ -13,7 +13,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 
 | In the form | Meaning |
 |---|---|
-| **Organization** | The GitHub organization, or personal account, that owns the repositories |
+| **Organisation** | The GitHub organisation, or personal account, that owns the repositories |
 | **Repositories** | One or more repositories, separated by commas. Only their pull requests are posted |
 | **Team** | A GitHub team, by its slug, such as `payments`. The rule matches pull requests that ask for this team's review. Leave it empty to match every pull request in the repositories |
 | **Must have labels** | Labels that must all be on the pull request |
@@ -32,7 +32,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organization, Repositories, Team, Must have labels, Skip if labelled, Card, Ping and the three "When" menus, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping and the three "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** If something is wrong, the form stays open and says what, beside the field.
@@ -45,10 +45,10 @@ The rule posts to the channel you ran the command in. The form has no field for 
 Run `/pullcue list` in the channel.
 
 <!-- SCREENSHOT images/rule-list.png
-Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organization, Repositories, Team requested and its labels, then Card, Ping, When approved, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
+Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organisation, Repositories, Team requested and its labels, then Card, Ping, When approved, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
 -->
 
-- Each rule shows what it matches and what happens afterwards. Its organization, repositories and team link to GitHub.
+- Each rule shows what it matches and what happens afterwards. Its organisation, repositories and team link to GitHub.
 - The menu beside a rule has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
 - **Add a rule** is at the bottom.
 - To move a rule to another channel, delete it and add it there.
@@ -121,7 +121,7 @@ Shows: three posts in a channel, one for each style: one with a reaction only, o
 -->
 
 - **"Approved" means every approval it needs,** the same as the [Ready to merge](personal-notifications.md#ready-to-merge) message.
-- **Which reactions are used** is set for your whole organization by whoever installed PullCue.
+- **Which reactions are used** is set for your whole organisation by whoever installed PullCue.
 
 ## An example: splitting a team's pull requests
 
@@ -129,7 +129,7 @@ The payments team wants frontend pull requests in one channel and everything els
 
 | In the form | Added in `#payments-frontend` | Added in `#payments-reviews` |
 |---|---|---|
-| Organization | `acme` | `acme` |
+| Organisation | `acme` | `acme` |
 | Repositories | `api, web` | `api, web` |
 | Team | `payments` | `payments` |
 | Must have labels | `frontend` | |

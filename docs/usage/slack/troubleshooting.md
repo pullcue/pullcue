@@ -14,7 +14,7 @@ Check these in order.
 8. **Is the pull request a draft?** "Ready to merge" waits until it is marked ready for review.
 9. **Are you the author?** Direct messages go to the pull request's author only.
 
-If all of that is right, ask whoever looks after PullCue in your organization. They can see whether it is running and whether it watches the repository.
+If all of that is right, ask whoever looks after PullCue in your organisation. They can see whether it is running and whether it watches the repository.
 
 ## I never got an offer for a repository
 

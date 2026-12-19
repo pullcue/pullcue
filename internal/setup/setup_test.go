@@ -470,7 +470,7 @@ func TestSlackHalf(t *testing.T) {
 		{"working", allSlack, slackAccepted(), Working,
 			append(working, `<p>Connected to the Example workspace as <span class="pill">PullCue</span>.</p>`), []string{"Wrong", "class=\"button\""}},
 		{"working, org-level", allSlack, orgLevel, Working,
-			append(working, `<p>Connected to the Acme Grid organization as <span class="pill">PullCue</span>.</p>`), nil},
+			append(working, `<p>Connected to the Acme Grid organisation as <span class="pill">PullCue</span>.</p>`), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

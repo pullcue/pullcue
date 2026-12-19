@@ -1,4 +1,4 @@
-# Builds PullCue's release artifacts. See https://goreleaser.com.
+# Builds PullCue's release artefacts. See https://goreleaser.com.
 # "goreleaser release --snapshot --clean" builds everything locally and
 # publishes nothing.
 version: 2

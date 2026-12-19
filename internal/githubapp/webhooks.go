@@ -43,7 +43,7 @@ type Delivery struct {
 	Name string
 	// GUID identifies the delivery. A redelivery has the original's GUID.
 	GUID string
-	// From is the organization or personal account whose installation of the
+	// From is the organisation or personal account whose installation of the
 	// app the webhook comes from, and the zero value if it names none.
 	From UserRef
 	// Event is the decoded payload, one of the event types.

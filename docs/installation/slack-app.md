@@ -11,7 +11,7 @@ There are two ways to do it:
 - **[From the setup page](#from-the-setup-page).** This is the shorter way. PullCue creates the Slack App for you. PullCue must be deployed and in setup mode, and its address must be HTTPS.
 - **[By hand](#by-hand).** This way needs nothing from PullCue, so it can be done before PullCue is deployed, and it works without HTTPS.
 
-For a Slack Enterprise Grid organization, where the Slack App should work across several workspaces, create it by hand, and read [Enterprise Grid](#enterprise-grid) first.
+For a Slack Enterprise Grid organisation, where the Slack App should work across several workspaces, create it by hand, and read [Enterprise Grid](#enterprise-grid) first.
 
 Either way, PullCue connects out to Slack, and Slack never connects in to you.
 
@@ -93,7 +93,7 @@ PULLCUE_SLACK_APP_TOKEN=<the token starting xapp->
 
 [Add the secrets to PullCue](secrets.md), or pass them to the person who will. Use a secure channel, such as a shared vault in a password manager. Do not send them by email or chat.
 
-If you can reach your organization's secret manager yourself, you can type the two tokens straight into it and skip the handover. See [Doppler](secrets-doppler.md).
+If you can reach your organisation's secret manager yourself, you can type the two tokens straight into it and skip the handover. See [Doppler](secrets-doppler.md).
 
 ## What the Slack App can do
 
@@ -116,15 +116,15 @@ The Slack App reads no messages. Its bot has six permissions:
 
 ## Enterprise Grid
 
-On Enterprise Grid you can install the Slack App once for the whole organization, then choose which workspaces have it. This takes an Org Admin or Org Owner.
+On Enterprise Grid you can install the Slack App once for the whole organisation, then choose which workspaces have it. This takes an Org Admin or Org Owner.
 
-A Grid organization whose engineers are all in one workspace can ignore this section and follow the steps [by hand](#by-hand) for that workspace.
+A Grid organisation whose engineers are all in one workspace can ignore this section and follow the steps [by hand](#by-hand) for that workspace.
 
-1. **Create the Slack App** with **[Create the Slack App for an organization][create-org]**, and pick any workspace in the organization to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organization-wide install.
+1. **Create the Slack App** with **[Create the Slack App for an organisation][create-org]**, and pick any workspace in the organisation to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organisation-wide install.
 2. **Create the app-level token,** as in step 2 of [By hand](#by-hand).
 3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on it, or request the install and wait for an Org Admin to approve it.
-4. **Install to the organization.** This gives one bot token, starting `xoxb-`, for the whole organization.
-5. **Add the Slack App to workspaces.** The install starts in no workspaces. In the organization's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the Slack App to the workspaces that should have it. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
+4. **Install to the organisation.** This gives one bot token, starting `xoxb-`, for the whole organisation.
+5. **Add the Slack App to workspaces.** The install starts in no workspaces. In the organisation's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the Slack App to the workspaces that should have it. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
 6. **Check the tokens and save the block,** as in steps 5 and 6 of [By hand](#by-hand).
 
 The two lines of the block are the same for both kinds of install. PullCue asks Slack which kind it has.
@@ -183,7 +183,7 @@ The two lines of the block are the same for both kinds of install. PullCue asks 
 }
 ```
 
-For an Enterprise Grid organization, set `org_deploy_enabled` to `true`.
+For an Enterprise Grid organisation, set `org_deploy_enabled` to `true`.
 
 A Slack App created from the setup page has one more setting, a redirect address: your address followed by `/setup/slack/installed`. Slack sends you back there after the install, and nothing uses it after setup.
 

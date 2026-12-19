@@ -10,7 +10,7 @@ myself" shows, with no tabs. */}}
 <section class="card owner">
 <h2>Who will own the GitHub App?</h2>
 <form method="get" action="/setup/github/manual">
-<p><label><input type="radio" name="kind" value="organization"{{if ne .Kind "enterprise"}} checked{{end}}> Organization</label>
+<p><label><input type="radio" name="kind" value="organization"{{if ne .Kind "enterprise"}} checked{{end}}> Organisation</label>
 <label><input type="radio" name="kind" value="enterprise"{{if eq .Kind "enterprise"}} checked{{end}}> Enterprise</label></p>
 <p class="row"><input id="name" name="name" value="{{.Name}}" aria-label="Its name on GitHub" required>
 <button type="submit" class="secondary">Update</button></p>
@@ -39,7 +39,7 @@ myself" shows, with no tabs. */}}
 </ul>
 
 <h2 class="step">4. Install the GitHub App</h2>
-<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>
+<p>In the left sidebar click <strong>Install App</strong>, and install it on each organisation that will use PullCue. An owner of each organisation has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>
 
 <h2 class="step" id="make-the-block">5. Make the block of secrets</h2>
 <div class="tabbed">

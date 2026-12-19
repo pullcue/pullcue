@@ -2,7 +2,7 @@
 
 The pages in this directory's parent mark where each picture goes with a comment that starts `<!-- SCREENSHOT`. This is the full list. To add one, save it under the name given here, and replace the comment in the page with `![what it shows](images/<name>.png)`.
 
-Use made-up names in every picture: an organization such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
+Use made-up names in every picture: an organisation such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
 
 | File | Page | Shows |
 |---|---|---|

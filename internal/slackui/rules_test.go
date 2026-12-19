@@ -294,7 +294,7 @@ func TestListViewEscapes(t *testing.T) {
 		got = append(got, f.Text)
 	}
 	want := []string{
-		"*Organization*\n<https://github.com/acme|acme>",
+		"*Organisation*\n<https://github.com/acme|acme>",
 		"*Repositories*\n<https://github.com/acme/api|api>, <https://github.com/acme/web|web>, " +
 			"<https://github.com/other/a&amp;b|other/a&amp;b>",
 		"*Team requested*\n<https://github.com/orgs/acme/teams/payments|payments>",
@@ -867,7 +867,7 @@ func TestAddWithoutOrganizations(t *testing.T) {
 	}
 	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
 	f.slack.expect(t)
-	if n := strings.Count(f.log.String(), "could not list the organizations PullCue is installed on"); n != 2 {
+	if n := strings.Count(f.log.String(), "could not list the organisations PullCue is installed on"); n != 2 {
 		t.Errorf("logged %d failures: %s", n, f.log)
 	}
 }
@@ -911,7 +911,7 @@ func TestOrgSelect(t *testing.T) {
 	if len(values) != maxOrgs || values[0] != "org000" || values[maxOrgs-1] != "org099" || initial != "" {
 		t.Errorf("%d options from %s, initial %q", len(values), values[0], initial)
 	}
-	// A rule's organization past the first 100 is still shown, first.
+	// A rule's organisation past the first 100 is still shown, first.
 	values, initial = options(orgSelect("ORG140", many))
 	if len(values) != maxOrgs || values[0] != "org140" || values[1] != "org000" || initial != "org140" {
 		t.Errorf("chosen past 100: %d options from %s, initial %q", len(values), values[0], initial)
@@ -920,7 +920,7 @@ func TestOrgSelect(t *testing.T) {
 	if values[0] != "org000" || values[50] != "org050" {
 		t.Error("a chosen one within the first 100 was moved")
 	}
-	if want := "PullCue is installed on 150 organizations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
+	if want := "PullCue is installed on 150 organisations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
 		t.Errorf("hint %q", in.Hint.Text)
 	}
 }

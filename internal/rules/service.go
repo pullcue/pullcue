@@ -29,7 +29,7 @@ const postCheckLimit = time.Second
 // repository check asks, and the team and the installations.
 type GitHub interface {
 	access.GitHub
-	// Team reads a team by its organization and slug, asking as an
+	// Team reads a team by its organisation and slug, asking as an
 	// installation. ok is false if there is no such team.
 	Team(ctx context.Context, installation int64, org, slug string) (team githubapp.Team, ok bool, err error)
 	// Installations lists the app's installations, asking as the app.
@@ -44,7 +44,7 @@ type Edit struct {
 	// of it that was read.
 	Number  int
 	Version records.Version
-	// Org is the organization, or personal account, that owns the rule's
+	// Org is the organisation, or personal account, that owns the rule's
 	// repositories and team. A rule names one.
 	Org string
 	// Repositories are names in Org, separated by commas. One may also be
@@ -66,7 +66,7 @@ type Edit struct {
 }
 
 // EditOf gives a stored rule as a user would write it, with the names it was
-// saved with, for a form that changes it. Its organization is the first
+// saved with, for a form that changes it. Its organisation is the first
 // repository's owner, and names in it are written without it.
 func EditOf(r records.Rule) Edit {
 	var org string
@@ -225,7 +225,7 @@ func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
 	return ok
 }
 
-// Organizations lists the organizations and personal accounts PullCue is
+// Organizations lists the organisations and personal accounts PullCue is
 // installed on, which are those a rule can name, sorted by name.
 func (s *Service) Organizations(ctx context.Context) ([]string, error) {
 	insts, err := s.github.Installations(ctx)
@@ -392,13 +392,13 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	asking.Go(func() { canPost = s.CanPost(ctx, r.Channel) })
 	defer asking.Wait()
 
-	// The repositories and team are names in the organization, so they are
+	// The repositories and team are names in the organisation, so they are
 	// read only once it is known.
 	var repos []access.Repo
 	var team *access.Repo
 	org := strings.TrimSpace(e.Org)
 	if org == "" || strings.ContainsAny(org, "/ \t\r\n") {
-		bad[FieldOrg] = "Choose the organization that owns the repositories."
+		bad[FieldOrg] = "Choose the organisation that owns the repositories."
 	} else {
 		var msg string
 		if repos, msg = parseRepos(org, e.Repositories); msg != "" {
@@ -548,7 +548,7 @@ func missingNow(now []access.Result, old *records.Rule) string {
 }
 
 // teamOrg checks that a team can be requested on every repository: each is
-// owned by the team's organization, and not by a personal account.
+// owned by the team's organisation, and not by a personal account.
 func teamOrg(team access.Repo, repos []access.Result) string {
 	for _, c := range repos {
 		if c.Repository.Owner.Type == "User" {
@@ -562,7 +562,7 @@ func teamOrg(team access.Repo, repos []access.Result) string {
 		}
 	}
 	if len(others) > 0 {
-		return fmt.Sprintf("The team must be in the same organization as the repositories. It is in %s, which does not own %s.",
+		return fmt.Sprintf("The team must be in the same organisation as the repositories. It is in %s, which does not own %s.",
 			team.Owner, joinOr(others))
 	}
 	return ""
@@ -597,7 +597,7 @@ func parseName(org, s, what string) (n access.Repo, msg string) {
 	name := s
 	if owner, rest, ok := strings.Cut(s, "/"); ok {
 		if !strings.EqualFold(owner, org) {
-			return access.Repo{}, fmt.Sprintf("%s is not in %s. A rule names one organization's repositories and team; add another rule for %s.",
+			return access.Repo{}, fmt.Sprintf("%s is not in %s. A rule names one organisation's repositories and team; add another rule for %s.",
 				s, org, owner)
 		}
 		name = rest

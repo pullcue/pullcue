@@ -60,7 +60,7 @@ func (c AppCheck) Refused() bool { return IsUnauthorized(c.Err) || c.NoSuchApp()
 func (c AppCheck) NoSuchApp() bool { return IsNotFound(c.Err) }
 
 // countsAtOnce is how many installations Check counts at the same time. An
-// app installed on dozens of organizations, as an enterprise's app may be,
+// app installed on dozens of organisations, as an enterprise's app may be,
 // is then counted within a few seconds, and GitHub is never sent more than
 // a handful of requests at once.
 const countsAtOnce = 8

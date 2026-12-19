@@ -7,7 +7,7 @@ An install has five steps. Three people are usually involved, and each has one s
 | Step | Who | Ends with |
 |---|---|---|
 | 1. Deploy PullCue | Whoever runs your infrastructure | PullCue running in setup mode |
-| 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organization | Five lines of secrets to add to PullCue |
+| 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organisation | Five lines of secrets to add to PullCue |
 | 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace | Two lines of secrets to add to PullCue |
 | 4. [Add the secrets to PullCue](secrets.md) | Whoever runs your infrastructure | PullCue has both sets of secrets |
 | 5. [Start and verify](verify.md) | Whoever runs your infrastructure | PullCue working in Slack |
@@ -20,7 +20,7 @@ If you use an AI agent such as Claude Code, it can guide you through these steps
 
 - **Somewhere to run it.** A Kubernetes cluster, a Docker host or a Linux server.
 - **An address.** For example `https://pullcue.example.com`. GitHub sends webhooks there, so GitHub must be able to reach it. Choose it before you start, because the GitHub App is registered with it.
-- **A GitHub organization owner.** For a personal account, the account's owner.
+- **A GitHub organisation owner.** For a personal account, the account's owner.
 - **Someone who can install a Slack App.** In many workspaces any member can create one and an admin approves it.
 - **Somewhere to keep secrets.** Kubernetes Secrets, a secret manager such as Doppler, or a file on the server.
 
@@ -83,7 +83,7 @@ Each ends with a short block of `KEY=value` lines. Step 4 adds those lines to Pu
 
 The setup page shows the secrets of a GitHub App or a Slack App that it created until you save them, for an hour at most. It can also check the tokens of a Slack App made by hand. [Add the secrets to PullCue](secrets.md) then puts both where PullCue reads them, on the page for the option you chose.
 
-If the person who created the GitHub App or the Slack App is not the person who adds the secrets, they pass them on by whatever secure means your organization already uses, such as a shared vault in a password manager.
+If the person who created the GitHub App or the Slack App is not the person who adds the secrets, they pass them on by whatever secure means your organisation already uses, such as a shared vault in a password manager.
 
 ### Step 5: start and verify
 

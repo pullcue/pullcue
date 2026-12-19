@@ -26,7 +26,7 @@ chmod 600 secrets.env
 ```
 
 - **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
-- **`PULLCUE_GITHUB_OWNER`** is the organization, or personal account, that will own the GitHub App.
+- **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App.
 - **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
 
 ## 2. Start the container
@@ -73,4 +73,4 @@ The data in the volume is kept.
 - [Create the GitHub App](github-app.md).
 - [Create the Slack App](slack-app.md).
 
-Send the setup page's address and the setup token to the GitHub organization owner, and to the person who sets up the Slack App.
+Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.

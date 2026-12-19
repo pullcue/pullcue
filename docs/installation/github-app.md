@@ -1,12 +1,12 @@
 # Create the GitHub App
 
-PullCue reads pull requests through a GitHub App that belongs to your organization. This page creates it from PullCue's setup page. It takes a few minutes, and nothing is typed into GitHub.
+PullCue reads pull requests through a GitHub App that belongs to your organisation. This page creates it from PullCue's setup page. It takes a few minutes, and nothing is typed into GitHub.
 
-**Who does this:** an owner of the GitHub organization. For a personal account, the account's owner.
+**Who does this:** an owner of the GitHub organisation. For a personal account, the account's owner.
 
 **It ends with:** a block of five lines to [add to PullCue](secrets.md).
 
-If the GitHub App is to be owned by a GitHub enterprise and installed on several organizations, GitHub does not allow this short path. Use [Registering the GitHub App by hand](github-app-manual.md).
+If the GitHub App is to be owned by a GitHub enterprise and installed on several organisations, GitHub does not allow this short path. Use [Registering the GitHub App by hand](github-app-manual.md).
 
 ## Before you start
 
@@ -21,7 +21,7 @@ Open the setup page and enter the setup token. The page shows two cards, GitHub 
 
 Click **Set up the GitHub App**. The page says what happens next, and has one button: **Create the GitHub App**. Click it.
 
-GitHub opens and asks you to confirm the GitHub App's name. The suggested name is PullCue followed by your organization's name, because the name must be unique across all of GitHub. Change it if you like, then confirm.
+GitHub opens and asks you to confirm the GitHub App's name. The suggested name is PullCue followed by your organisation's name, because the name must be unique across all of GitHub. Change it if you like, then confirm.
 
 GitHub creates it and sends you back to PullCue, to save its secrets.
 
@@ -71,9 +71,9 @@ The GitHub App asks for read access only, and never for your code.
 | Checks | Check runs on a pull request |
 | Commit statuses | Statuses on a pull request |
 | Actions | Workflow runs after a pull request merges |
-| Members (organization) | Whether a person belongs to your organization, and your teams, for rules that name a team |
+| Members (organisation) | Whether a person belongs to your organisation, and your teams, for rules that name a team |
 
-The GitHub App is private to your organization. Nobody outside your organization can install it.
+The GitHub App is private to your organisation. Nobody outside your organisation can install it.
 
 ## If something goes wrong
 
@@ -81,10 +81,10 @@ The setup page's GitHub screens have a link, **Help, something went wrong**, whi
 
 - **You got some values wrong on the GitHub App.** You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-github-app). A secret you lost or mistyped can be replaced there too: generate a new client secret or private key under **Credentials**, or type a new webhook secret, and put the new value in the secrets you saved, and in PullCue if it has them.
 - **You closed the page, or PullCue restarted, before you saved the block.** The quickest fix is to delete the GitHub App, as below, and start again from step 2. Or keep it, generate a new client secret, private key and webhook secret in its settings, and write the block yourself, as in [Registering the GitHub App by hand](github-app-manual.md#5-make-the-block). The App ID and Client ID are near the top of the first settings page.
-- **You want to delete the GitHub App and start over.** In GitHub, open your organization's settings, then Developer settings, then GitHub Apps, then its name. Choose **Advanced**, click **Delete GitHub App**, type its name and confirm. This also uninstalls it everywhere. Start again from step 2, and if you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.
+- **You want to delete the GitHub App and start over.** In GitHub, open your organisation's settings, then Developer settings, then GitHub Apps, then its name. Choose **Advanced**, click **Delete GitHub App**, type its name and confirm. This also uninstalls it everywhere. Start again from step 2, and if you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.
 - **GitHub says the name is taken.** Choose another name on GitHub's confirmation page. The name is only a label.
 - **GitHub did not send you back to PullCue.** Your browser must be able to open PullCue's address, which comes from `PULLCUE_BASE_URL`. Check it with whoever deployed it.
-- **You are not an owner.** GitHub will not offer to create the GitHub App for the organization. Ask an owner to do this page.
+- **You are not an owner.** GitHub will not offer to create the GitHub App for the organisation. Ask an owner to do this page.
 
 More in [Troubleshooting](troubleshooting.md).
 

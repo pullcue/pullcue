@@ -54,7 +54,7 @@ For the GitHub App, the setup page has the same answers as below, with your inst
 | You want to delete the GitHub App and start again | In GitHub, open the owner's Settings, then Developer settings, then GitHub Apps, then its name. Choose **Advanced**, click **Delete GitHub App**, type its name and confirm. This also uninstalls it everywhere. Then create it again, and if you had added the old secrets to PullCue, replace them with the new ones and restart PullCue |
 | GitHub says the name is taken | Choose another name on GitHub's page. The name is only a label |
 | GitHub did not send you back after creating the GitHub App | Your browser cannot open PullCue's address. The address in `PULLCUE_BASE_URL` must be the one you reach PullCue at. Check it with whoever deployed PullCue |
-| GitHub does not offer to create the GitHub App for your organization | Only an owner of the organization can create its GitHub App. Ask an owner to do it |
+| GitHub does not offer to create the GitHub App for your organisation | Only an owner of the organisation can create its GitHub App. Ask an owner to do it |
 
 ### Creating the Slack App
 
@@ -83,7 +83,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the GitHub App's. Set a new one in the GitHub App's settings and add the same value to PullCue. See [Rotating credentials](maintenance.md#rotating-credentials) |
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The status page shows no installations, or no repositories | The GitHub App was created but not installed, or was installed on a selection that is empty. Open its settings on GitHub and choose **Install App** |
-| The status page says an installation is ignored | The GitHub App is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the GitHub App private, as in the next row. To use PullCue in several organizations of an enterprise, the enterprise has to own the GitHub App. See [Registering the GitHub App by hand](github-app-manual.md) |
+| The status page says an installation is ignored | The GitHub App is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the GitHub App private, as in the next row. To use PullCue in several organisations of an enterprise, the enterprise has to own the GitHub App. See [Registering the GitHub App by hand](github-app-manual.md) |
 | A warning that begins with `DANGER` says the GitHub App is public | Anyone on GitHub, or on your GitHub Enterprise Server, can install your GitHub App and send you their webhooks, and your private key gives access to their data. Never leave it so. Open its settings on GitHub, choose **Advanced**, and under "Danger zone" click **Make private**. GitHub refuses while another account has it installed. Ask that account's owner to uninstall it, or [delete the GitHub App and create it again](#the-setup-page), which uninstalls it everywhere |
 | Linking an account ends with GitHub complaining about the redirect address | The callback address in the GitHub App's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
 

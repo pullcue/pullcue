@@ -23,7 +23,7 @@ type Kind string
 
 // The kinds of signed value.
 const (
-	// KindState is the state carried through GitHub's authorize page.
+	// KindState is the state carried through GitHub's authorisation page.
 	KindState Kind = "state"
 	// KindConfirm is the value the confirmation page's form posts.
 	KindConfirm Kind = "confirm"

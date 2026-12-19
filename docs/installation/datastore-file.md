@@ -22,7 +22,7 @@ The other store is [Cloud Firestore](datastore-firestore.md). [Choose a data sto
 
 Only one PullCue process can have the file open. A second one started on the same file exits, and its log says that another PullCue process has the file open.
 
-One copy is enough for any size of organization. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Stopping and restarting](maintenance.md#stopping-and-restarting).
+One copy is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Stopping and restarting](maintenance.md#stopping-and-restarting).
 
 To run more than one copy, [keep the data in Firestore](datastore-firestore.md).
 

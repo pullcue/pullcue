@@ -80,7 +80,7 @@ gcloud iam service-accounts keys create pullcue-key.json \
   --iam-account=pullcue@my-project.iam.gserviceaccount.com
 ```
 
-Your organization may block the creation of service account keys with an organization policy. There are ways to give PullCue an identity without a key file, but they are outside the scope of this documentation.
+Your organisation may block the creation of service account keys with an organisation policy. There are ways to give PullCue an identity without a key file, but they are outside the scope of this documentation.
 
 The key is a secret. Put it where PullCue can read it, set `PULLCUE_FIRESTORE_CREDENTIALS_FILE` to its path, and delete the downloaded copy.
 

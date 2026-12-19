@@ -28,7 +28,7 @@ var helpQuestions = []struct{ id, summary string }{
 	{"not-saved", "I closed the page, or PullCue restarted, before I saved the secrets"},
 	{"name-taken", "GitHub says the name is taken"},
 	{"not-sent-back", "GitHub did not send me back to PullCue"},
-	{"not-offered", "GitHub does not offer to create the GitHub App for my organization"},
+	{"not-offered", "GitHub does not offer to create the GitHub App for my organisation"},
 }
 
 // The help screen: six questions that open in place, the values the app
@@ -71,7 +71,7 @@ func TestHelp(t *testing.T) {
 		`<tr><th scope="row">Events</th><td>Check run, Organization, Pull request, Pull request review, Status, Workflow run</td></tr>`,
 		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the GitHub App's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>",
 		`<p class="note">After a restart, PullCue compares the GitHub App with this list and names any difference on the setup home page.</p>`,
-		"<li>Open the GitHub App's settings.<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
+		"<li>Open the GitHub App's settings.<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
 		"<li>In the left sidebar, click <strong>Advanced</strong>.</li>",
 		"<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>",
 		`<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>`,
@@ -80,7 +80,7 @@ func TestHelp(t *testing.T) {
 		`<a href="/setup/github/manual#make-the-block">Make the block of secrets</a>`,
 		"<p>Choose another name on GitHub's page. The name is only a label.</p>",
 		"<p>Your browser must be able to open PullCue's address, which is <code>https://pullcue.example.com</code>. It comes from <code>PULLCUE_BASE_URL</code>. Check it with whoever deployed PullCue.</p>",
-		"<p>Only an owner of the organization can create its GitHub App. Ask an owner to do this half.</p>",
+		"<p>Only an owner of the organisation can create its GitHub App. Ask an owner to do this half.</p>",
 		`<p class="note">More in the install guide: <a href="https://pullcue.dev/docs/installation/troubleshooting/" target="_blank" rel="noopener">Troubleshooting</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -129,7 +129,7 @@ func TestHelpSettings(t *testing.T) {
 		link := `<a href="` + testWeb + path + `" target="_blank" rel="noopener">Open the GitHub App's settings</a>`
 		return []string{
 			"<p><strong>You do not need to delete it.</strong> " + link + " and make sure these are set:</p>",
-			"<li>" + link + ".<br><span class=\"note\">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
+			"<li>" + link + ".<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
 		}
 	}
 	for _, tt := range []struct {
@@ -138,7 +138,7 @@ func TestHelpSettings(t *testing.T) {
 		chk  *githubapp.AppCheck
 		want []string
 	}{
-		{"stored, an organization's app", allGitHub, accepted(inst("acme", 1)), settings("/organizations/acme/settings/apps/pullcue-acme")},
+		{"stored, an organisation's app", allGitHub, accepted(inst("acme", 1)), settings("/organizations/acme/settings/apps/pullcue-acme")},
 		{"stored, GitHub unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, nil},
 		{"stored, no app with the ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, nil},
 		{"not set up", noGitHub, nil, nil},

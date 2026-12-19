@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// OAuth sends a user to GitHub to authorize the app, and turns the code
-// GitHub sends back into the GitHub account that authorized. The user's
+// OAuth sends a user to GitHub to authorise the app, and turns the code
+// GitHub sends back into the GitHub account that authorised. The user's
 // token is used once, inside Exchange, and never leaves it.
 type OAuth struct {
 	clientID     string
@@ -36,7 +36,7 @@ func NewOAuth(clientID, clientSecret, webURL, apiURL, callbackURL string) *OAuth
 	}
 }
 
-// AuthorizeURL is GitHub's page where the user authorizes the app. GitHub
+// AuthorizeURL is GitHub's page where the user authorises the app. GitHub
 // sends state back unchanged.
 func (o *OAuth) AuthorizeURL(state string) string {
 	q := url.Values{

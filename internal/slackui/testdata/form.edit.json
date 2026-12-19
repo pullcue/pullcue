@@ -18,7 +18,7 @@
       "block_id": "org",
       "label": {
         "type": "plain_text",
-        "text": "Organization",
+        "text": "Organisation",
         "emoji": false
       },
       "element": {
@@ -58,7 +58,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "The GitHub organization, or personal account, that owns the rule's repositories and team.",
+        "text": "The GitHub organisation, or personal account, that owns the rule's repositories and team.",
         "emoji": false
       }
     },
@@ -82,7 +82,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "One or more repositories in the organization, separated by commas. You must be able to read each on GitHub.",
+        "text": "One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
         "emoji": false
       }
     },
@@ -105,7 +105,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "A team in the organization, by its slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
+        "text": "A team in the organisation, by its slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
         "emoji": false
       },
       "optional": true

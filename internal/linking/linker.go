@@ -15,20 +15,20 @@ import (
 )
 
 // Expiry is how long a link from Begin works, and so how long the user has to
-// authorize and confirm.
+// authorise and confirm.
 const Expiry = 10 * time.Minute
 
 // OAuth is what the linker needs of GitHub's OAuth flow. githubapp.OAuth is
 // one.
 type OAuth interface {
-	// AuthorizeURL is GitHub's page where the user authorizes the app.
+	// AuthorizeURL is GitHub's page where the user authorises the app.
 	AuthorizeURL(state string) string
-	// Exchange turns a code into the GitHub account that authorized.
+	// Exchange turns a code into the GitHub account that authorised.
 	Exchange(ctx context.Context, code string) (githubapp.Account, error)
 }
 
 // GitHub is what the linker asks GitHub as the app's installations, for the
-// wrong-account warning and when a member leaves an organization.
+// wrong-account warning and when a member leaves an organisation.
 type GitHub interface {
 	// Installations lists the installations of the app that PullCue serves.
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
@@ -84,7 +84,7 @@ func NewLinker(d Deps) *Linker {
 	}
 }
 
-// stateValue is what the state carried through GitHub's authorize page
+// stateValue is what the state carried through GitHub's authorisation page
 // holds. Expires repeats the token's own expiry, so that the confirmation
 // value can be given the same one.
 type stateValue struct {
@@ -104,7 +104,7 @@ type confirmValue struct {
 }
 
 // Begin returns the link that starts linking for a chat user: GitHub's
-// authorize page, with a signed state that names the user, has an ID of its
+// authorisation page, with a signed state that names the user, has an ID of its
 // own and expires after Expiry.
 func (l *Linker) Begin(user chat.User) (string, error) {
 	if user.Tenant == "" || user.ID == "" {
@@ -149,8 +149,8 @@ func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 	return l.db.DeleteUserSubscriptions(ctx, user)
 }
 
-// MemberRemoved is called when a GitHub user leaves an organization. Their
-// link is removed if they are now a member of no organization the app is
+// MemberRemoved is called when a GitHub user leaves an organisation. Their
+// link is removed if they are now a member of no organisation the app is
 // installed on. If one of the installations is on a personal account, the
 // link is kept, because membership cannot be checked there.
 func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
@@ -168,7 +168,7 @@ func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, log
 	if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
 		return err
 	}
-	l.log.Info("link removed for a GitHub user in no installed organization", "github_login", login, "chat_user", link.Chat.ID)
+	l.log.Info("link removed for a GitHub user in no installed organisation", "github_login", login, "chat_user", link.Chat.ID)
 	return nil
 }
 
@@ -249,7 +249,7 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 }
 
 // belongs reports whether login belongs to an account the app is installed
-// on: a member of an organization with an installation, or, with
+// on: a member of an organisation with an installation, or, with
 // checkPersonal, a user who can read a repository of a personal-account
 // installation. Without checkPersonal, any personal-account installation
 // counts as belonging.
@@ -295,7 +295,7 @@ func (l *Linker) belongs(ctx context.Context, login string, checkPersonal bool) 
 func linkedMessage(login string, warn bool) chat.Message {
 	lines := []chat.Line{{chat.Text("Your GitHub account @" + login + " is now linked to PullCue.")}}
 	if warn {
-		lines = append(lines, chat.Line{chat.Text("@" + login + " is not in any GitHub organization or account that PullCue is installed on, " +
+		lines = append(lines, chat.Line{chat.Text("@" + login + " is not in any GitHub organisation or account that PullCue is installed on, " +
 			"so PullCue will not see its pull requests. If you meant to link another account, sign in to GitHub as that account " +
 			"and run /pullcue connect again.")})
 	}

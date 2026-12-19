@@ -36,7 +36,7 @@ These two are the block from [Create the Slack App](slack-app.md).
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set and credentials are missing, PullCue runs in setup mode. It must be at least 20 characters long, or PullCue names it and exits. Remove it after setup |
-| `PULLCUE_GITHUB_OWNER` | No | The organization or personal account that will own the GitHub App. Used only by the setup page |
+| `PULLCUE_GITHUB_OWNER` | No | The organisation or personal account that will own the GitHub App. Used only by the setup page |
 
 If credentials are missing and no setup token is set, PullCue names the missing variables and exits.
 
@@ -103,7 +103,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 ### More than one copy
 
-One copy of PullCue is enough for any size of organization. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
+One copy of PullCue is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
 
 To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination and never send a notification twice. On Kubernetes:
 

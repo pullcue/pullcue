@@ -22,7 +22,7 @@ kubectl -n pullcue create secret generic pullcue-setup \
 
 ## 2. Write your values
 
-Save this as `values.yaml`, with your own address and GitHub organization:
+Save this as `values.yaml`, with your own address and GitHub organisation:
 
 ```yaml
 baseURL: https://pullcue.example.com
@@ -40,7 +40,7 @@ ingress:
 ```
 
 - **`baseURL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
-- **`github.owner`** is the organization, or personal account, that will own the GitHub App.
+- **`github.owner`** is the organisation, or personal account, that will own the GitHub App.
 
 Every value is listed in [Configuration](configuration.md#helm-values).
 
@@ -120,4 +120,4 @@ Leave `/status` and `/healthz` unrouted. [Network access](network.md) explains w
 - [Create the GitHub App](github-app.md).
 - [Create the Slack App](slack-app.md).
 
-Send the setup page's address and the setup token to the GitHub organization owner, and to the person who sets up the Slack App.
+Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.

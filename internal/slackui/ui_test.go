@@ -125,7 +125,7 @@ func command(user chat.User, text string) slackapp.Command {
 	return slackapp.Command{User: user, Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: text, Trigger: "trigger"}
 }
 
-// connectLink checks that the message's one link is GitHub's authorize page
+// connectLink checks that the message's one link is GitHub's authorisation page
 // with a state that names user, and returns the message's text without it.
 func (f fixture) connectLink(t *testing.T, msg chat.Message, user chat.User) string {
 	t.Helper()
@@ -173,7 +173,7 @@ func TestHelp(t *testing.T) {
 
 func TestConnect(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
-	want := "To link your GitHub account to PullCue, open this link and authorize on GitHub: Connect GitHub\n" +
+	want := "To link your GitHub account to PullCue, open this link and authorise on GitHub: Connect GitHub\n" +
 		"It works once and expires in 10 minutes."
 	for _, text := range []string{"connect", "  Connect  ", "CONNECT now", "\tconnect"} {
 		msg := f.ui.Command(ctx, command(alice, text))
@@ -190,7 +190,7 @@ func TestConnectNamesLinks(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	want := "Your Slack account is already linked to GitHub @octocat.\n" +
-		"To link another GitHub account, open this link and authorize on GitHub as that account: Connect GitHub\n" +
+		"To link another GitHub account, open this link and authorise on GitHub as that account: Connect GitHub\n" +
 		"It works once and expires in 10 minutes."
 	if got := f.connectLink(t, f.ui.Command(ctx, command(alice, "connect")), alice); got != want {
 		t.Errorf("one link: %q, want %q", got, want)

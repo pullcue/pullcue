@@ -62,7 +62,7 @@ type Installations struct {
 
 // Installation is one installation of the GitHub App.
 type Installation struct {
-	// Account is the organization's or user's login.
+	// Account is the organisation's or user's login.
 	Account   string
 	Suspended bool
 	// Repositories is how many repositories the installation covers.

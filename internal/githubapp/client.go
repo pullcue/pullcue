@@ -17,11 +17,11 @@ type Repository struct {
 	Owner    Account `json:"owner"`
 }
 
-// Team is a team in an organization.
+// Team is a team in an organisation.
 type Team struct {
 	ID   int64
 	Slug string
-	// Org is the login of the organization the team belongs to.
+	// Org is the login of the organisation the team belongs to.
 	Org string
 }
 
@@ -59,7 +59,7 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	return all, nil
 }
 
-// Team reads a team by its organization and slug. ok is false if there is
+// Team reads a team by its organisation and slug. ok is false if there is
 // no such team.
 func (c *Client) Team(ctx context.Context, org, slug string) (team Team, ok bool, err error) {
 	var body struct {
@@ -72,7 +72,7 @@ func (c *Client) Team(ctx context.Context, org, slug string) (team Team, ok bool
 	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login}, err)
 }
 
-// IsMember reports whether a user is a member of an organization.
+// IsMember reports whether a user is a member of an organisation.
 func (c *Client) IsMember(ctx context.Context, org, login string) (bool, error) {
 	path := "/orgs/" + url.PathEscape(org) + "/members/" + url.PathEscape(login)
 	_, err := c.call(ctx, http.MethodGet, path, nil, nil)

@@ -115,7 +115,7 @@ func installLines(web string, insts []githubapp.InstallationCheck) []installLine
 		l := installLine{Account: accountLink(web, inst.Account.Login)}
 		switch {
 		case inst.Suspended():
-			l.Rest = ", suspended. Unsuspend it in GitHub, in the organization's settings under GitHub Apps."
+			l.Rest = ", suspended. Unsuspend it in GitHub, in the organisation's settings under GitHub Apps."
 		case inst.RepositoriesErr != nil:
 			l.Rest = fmt.Sprintf(". Its repositories could not be counted: %v.", inst.RepositoriesErr)
 		case inst.Repositories == 1:
@@ -188,11 +188,11 @@ func tokenReasons(name string, t slackapp.TokenCheck) []string {
 }
 
 // connection is where the bot token connects and as which bot: the
-// workspace or organization Slack named, and the bot's name, which a page
+// workspace or organisation Slack named, and the bot's name, which a page
 // shows as a pill. It holds nothing of either token, so it is what the
 // wizard keeps of a check that passed.
 type connection struct {
-	// Workspace is the workspace's or organization's name, or "" when Slack
+	// Workspace is the workspace's or organisation's name, or "" when Slack
 	// did not give one, and Kind says which of the two it is.
 	Workspace string
 	Kind      string
@@ -203,7 +203,7 @@ type connection struct {
 func connectedTo(c slackapp.Check) connection {
 	conn := connection{Workspace: c.Workspace, Kind: "workspace"}
 	if c.Install.OrgLevel {
-		conn.Kind = "organization"
+		conn.Kind = "organisation"
 	}
 	if c.BotName != "" {
 		conn.Bot = &link{Text: c.BotName}

@@ -24,7 +24,7 @@ func TestSlackAppPageManifest(t *testing.T) {
 }
 
 // The page's two Create links are the addresses PullCue makes, for a
-// workspace and for an organization. When one is not, the differences
+// workspace and for an organisation. When one is not, the differences
 // between the two manifests are named.
 func TestSlackAppPageCreateLinks(t *testing.T) {
 	page := installpages.Read(t, "slack-app.md")

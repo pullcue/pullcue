@@ -290,13 +290,13 @@ func TestAddRefusals(t *testing.T) {
 		field Field
 		msg   string
 	}{
-		{"no organization", func(e *Edit) { e.Org = " " }, nil,
-			FieldOrg, "Choose the organization that owns the repositories."},
-		{"an organization with a slash", func(e *Edit) { e.Org = "acme/api" }, nil,
-			FieldOrg, "Choose the organization that owns the repositories."},
+		{"no organisation", func(e *Edit) { e.Org = " " }, nil,
+			FieldOrg, "Choose the organisation that owns the repositories."},
+		{"an organisation with a slash", func(e *Edit) { e.Org = "acme/api" }, nil,
+			FieldOrg, "Choose the organisation that owns the repositories."},
 		{"no repositories", func(e *Edit) { e.Repositories = " , " }, nil,
 			FieldRepositories, "Name at least one repository."},
-		{"the organization written too", func(e *Edit) { e.Repositories = "ACME/api, web"; e.Team = "Acme/payments" }, nil,
+		{"the organisation written too", func(e *Edit) { e.Repositories = "ACME/api, web"; e.Team = "Acme/payments" }, nil,
 			"", ""},
 		{"a repository with two slashes", func(e *Edit) { e.Repositories = "acme/api/x" }, nil,
 			FieldRepositories, `"acme/api/x" is not a repository name.`},
@@ -310,10 +310,10 @@ func TestAddRefusals(t *testing.T) {
 			FieldRepositories, cannotFind("acme/secret")},
 		{"two repositories", func(e *Edit) { e.Repositories = "secret, api, lib" }, nil,
 			FieldRepositories, "PullCue cannot find acme/secret or acme/lib. Check the name, that PullCue is installed on it, and that you can read it on GitHub."},
-		{"a repository in another organization", func(e *Edit) { e.Repositories = "api, solo/tool"; e.Team = "" }, nil,
-			FieldRepositories, "solo/tool is not in acme. A rule names one organization's repositories and team; add another rule for solo."},
-		{"a team in another organization", func(e *Edit) { e.Team = "other/payments" }, nil,
-			FieldTeam, "other/payments is not in acme. A rule names one organization's repositories and team; add another rule for other."},
+		{"a repository in another organisation", func(e *Edit) { e.Repositories = "api, solo/tool"; e.Team = "" }, nil,
+			FieldRepositories, "solo/tool is not in acme. A rule names one organisation's repositories and team; add another rule for solo."},
+		{"a team in another organisation", func(e *Edit) { e.Team = "other/payments" }, nil,
+			FieldTeam, "other/payments is not in acme. A rule names one organisation's repositories and team; add another rule for other."},
 		{"a team with two slashes", func(e *Edit) { e.Team = "acme/pay/ments" }, nil,
 			FieldTeam, `"acme/pay/ments" is not a team name.`},
 		{"a team for a personal account", func(e *Edit) { e.Org = "solo"; e.Repositories = "tool"; e.Team = "x" }, nil,
@@ -345,7 +345,7 @@ func TestAddRefusals(t *testing.T) {
 			}
 			_, err := fx.svc.Add(ctx, dev, e)
 			if tt.field == "" && tt.msg == "" {
-				// The organization may be written before a name too.
+				// The organisation may be written before a name too.
 				if err != nil {
 					t.Fatalf("refused: %v", err)
 				}
@@ -513,7 +513,7 @@ func TestOrganizations(t *testing.T) {
 	)
 	orgs, err := fx.svc.Organizations(ctx)
 	if want := []string{"acme", "Beta", "solo"}; err != nil || !slices.Equal(orgs, want) {
-		t.Errorf("organizations %q, err %v, want %q", orgs, err, want)
+		t.Errorf("organisations %q, err %v, want %q", orgs, err, want)
 	}
 	fx.gh.err = errors.New("boom")
 	if _, err := fx.svc.Organizations(ctx); err == nil {
@@ -521,8 +521,8 @@ func TestOrganizations(t *testing.T) {
 	}
 }
 
-// EditOf writes names outside the rule's organization in full, as a rule
-// saved before rules named one organization may hold.
+// EditOf writes names outside the rule's organisation in full, as a rule
+// saved before rules named one organisation may hold.
 func TestEditOfTwoOrganizations(t *testing.T) {
 	r := records.Rule{
 		Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 200, Name: "solo/tool"}},

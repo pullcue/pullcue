@@ -12,7 +12,7 @@ import (
 )
 
 // The payloads below are built from Slack's documentation of each request
-// type, with and without a Grid organization. Real ones are not recorded,
+// type, with and without a Grid organisation. Real ones are not recorded,
 // because they carry triggers and response URLs.
 
 func commandPayload(extra string) string {

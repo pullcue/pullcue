@@ -13,18 +13,18 @@ import (
 // startup check, the status page and the setup pages.
 const publicTimeout = 3 * time.Second
 
-// ownedByAccount reports whether an organization or a personal account owns
+// ownedByAccount reports whether an organisation or a personal account owns
 // the app. Otherwise an enterprise does, whose owner GitHub gives no type.
 func (r Registration) ownedByAccount() bool {
 	return r.Owner.Type == "Organization" || r.Owner.Type == "User"
 }
 
 // Serves reports whether PullCue serves an installation of the app on the
-// account with the given ID. An app owned by an organization or a personal
+// account with the given ID. An app owned by an organisation or a personal
 // account is for that account alone. GitHub enforces that while the app is
 // private, but a public app can be installed by anyone, and what comes from
 // anyone else's installation is ignored. An enterprise's app can be
-// installed only on that enterprise's organizations, so GitHub's limit is
+// installed only on that enterprise's organisations, so GitHub's limit is
 // enough.
 func (r Registration) Serves(account int64) bool {
 	return !r.ownedByAccount() || account == r.Owner.ID

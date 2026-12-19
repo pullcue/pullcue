@@ -100,7 +100,7 @@ type Config struct {
 
 // GitHub holds the GitHub host's URLs and the GitHub App's credentials.
 type GitHub struct {
-	// Owner is the organization or personal account that owns the app.
+	// Owner is the organisation or personal account that owns the app.
 	Owner string
 	// APIURL is the REST API's root, GraphQLURL the GraphQL endpoint, and
 	// WebURL the site users visit. None has a trailing slash.
@@ -140,7 +140,7 @@ type Reactions struct {
 // WebhookURL is where GitHub sends webhooks.
 func (c Config) WebhookURL() string { return c.BaseURL + "/github/webhook" }
 
-// CallbackURL is where GitHub sends a user back after authorizing.
+// CallbackURL is where GitHub sends a user back after authorising.
 func (c Config) CallbackURL() string { return c.BaseURL + "/github/callback" }
 
 // MissingCredentials returns the names of the credential variables that are

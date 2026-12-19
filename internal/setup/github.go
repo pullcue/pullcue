@@ -275,7 +275,7 @@ func (w *Wizard) existing(ctx context.Context) *existingApp {
 // page's content security policy.
 func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen) string {
 	if w.d.Owner == "" {
-		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the GitHub App, then restart PullCue. The button to create it appears here once that is set."
+		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organisation or personal account that will own the GitHub App, then restart PullCue. The button to create it appears here once that is set."
 		return ""
 	}
 	owner, problem := w.ownerAccount(ctx)
@@ -286,7 +286,7 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 	state := rand.Text()
 	form, err := githubapp.ManifestFormURL(w.d.GitHubWeb, owner, state)
 	if err != nil {
-		st.NoCreate = sentence(err.Error()) + " Set PULLCUE_GITHUB_OWNER to an organization or a personal account, then restart PullCue."
+		st.NoCreate = sentence(err.Error()) + " Set PULLCUE_GITHUB_OWNER to an organisation or a personal account, then restart PullCue."
 		return ""
 	}
 	u, err := url.Parse(form)
@@ -305,7 +305,7 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 }
 
 // ownerAccount reads the owner's account from GitHub, to tell an
-// organization from a personal account, or says why it could not. The
+// organisation from a personal account, or says why it could not. The
 // lookup is unauthenticated, and GitHub allows few of those, so the answer
 // is kept once GitHub has given it: the owner does not change until a
 // restart, and an account does not change type. The caller bounds ctx.
@@ -320,10 +320,10 @@ func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
 	switch {
 	case err != nil:
 		w.d.Log.Warn("the GitHub App's owner could not be read", "owner", w.d.Owner, "err", err)
-		return acct, fmt.Sprintf("GitHub could not be asked whether %s is an organization or a personal account: %v. This page asks again when it is reloaded.", w.d.Owner, err)
+		return acct, fmt.Sprintf("GitHub could not be asked whether %s is an organisation or a personal account: %v. This page asks again when it is reloaded.", w.d.Owner, err)
 	case !ok:
 		w.d.Log.Warn("the GitHub App's owner does not exist", "owner", w.d.Owner)
-		return acct, fmt.Sprintf("GitHub has no account named %s. Set PULLCUE_GITHUB_OWNER to the organization or personal account that will own the GitHub App, then restart PullCue.", w.d.Owner)
+		return acct, fmt.Sprintf("GitHub has no account named %s. Set PULLCUE_GITHUB_OWNER to the organisation or personal account that will own the GitHub App, then restart PullCue.", w.d.Owner)
 	}
 	w.mu.Lock()
 	w.owner = &acct
@@ -661,7 +661,7 @@ func createdFailed(what, appPage string) screen {
 		Title: "The GitHub App was not set up",
 		Lines: []string{
 			what,
-			"If a GitHub App was created, delete it: in GitHub, open the organization's settings, then Developer settings, then GitHub Apps. Open it, choose Advanced, and delete it.",
+			"If a GitHub App was created, delete it: in GitHub, open the organisation's settings, then Developer settings, then GitHub Apps. Open it, choose Advanced, and delete it.",
 			"Then click Create the GitHub App again.",
 		},
 		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},
@@ -731,8 +731,8 @@ var manualTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text
 
 // Manual serves GET /setup/github/manual, the screen that leads through
 // registering the app by hand, with a link to GitHub's registration form
-// filled in for the organization or enterprise in its kind and name
-// parameters. Without them it is filled in for the organization named by
+// filled in for the organisation or enterprise in its kind and name
+// parameters. Without them it is filled in for the organisation named by
 // PULLCUE_GITHUB_OWNER. They are all that reaches PullCue from the screen:
 // the block of secrets is made in the browser, by the script. The screen
 // holds no secret.
@@ -751,7 +751,7 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	}
 	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, p.Kind, p.Name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
-		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organization or Enterprise above, enter its name, and click Update."
+		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update."
 	} else {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
 	}
@@ -775,7 +775,7 @@ type helpScreen struct {
 	Setup    string
 	Webhook  string
 	BaseURL  string
-	// Repository and Organization are the permissions of each kind, as
+	// Repository and Organisation are the permissions of each kind, as
 	// GitHub names them, grouped by level. Events are the events.
 	Repository   []string
 	Organization []string
@@ -812,7 +812,7 @@ func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, http.StatusOK, screen{file: "github-help", data: p, trail: helpTrail})
 }
 
-// permissionLines writes the repository and the organization permissions
+// permissionLines writes the repository and the organisation permissions
 // each as one line for each level, such as "Read-only: Actions, Checks",
 // with the levels in the order their permissions first come.
 func permissionLines(perms []githubapp.Permission) (repository, organization []string) {

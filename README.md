@@ -28,7 +28,7 @@ It is one small program, and you can run it:
 
 Only GitHub needs to reach PullCue. Slack is reached over an outgoing connection, so nothing else is exposed. One copy is enough for most teams. With Cloud Firestore as its data store, several copies can run side by side.
 
-It works the same for one personal repository on a free Slack workspace as for several GitHub organizations on Slack Enterprise Grid. No paid plan is needed.
+It works the same for one personal repository on a free Slack workspace as for several GitHub organisations on Slack Enterprise Grid. No paid plan is needed.
 
 ## Getting started
 
@@ -40,7 +40,7 @@ There is no one-line install, because PullCue needs a GitHub App and a Slack App
 4. Store the credentials both apps give you, wherever you keep secrets.
 5. Restart PullCue and check that it works.
 
-In a small team one person does all five. In a larger one, an infrastructure owner, a GitHub organization owner and a Slack admin each do a short part.
+In a small team one person does all five. In a larger one, an infrastructure owner, a GitHub organisation owner and a Slack admin each do a short part.
 
 Once it is running, people link their accounts with `/pullcue connect` in Slack. The [Slack user guide](https://pullcue.dev/docs/usage/slack/) covers what they can do from there.
 
@@ -53,7 +53,7 @@ Once it is running, people link their accounts with `/pullcue connect` in Slack.
 
 - Copyright © 2026 Nick Clifford, trading as PullCue
 - Copyright © their respective authors for accepted third-party contributions.
-- [Dependency third party licenses](THIRD_PARTY_LICENSES)
+- [Dependency third-party licences](THIRD_PARTY_LICENSES)
 
 PullCue Community Edition is licensed under the GNU Affero General Public License,
 version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).

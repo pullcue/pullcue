@@ -1,6 +1,6 @@
 # PullCue features: account linking and notifications
 
-Status: built, 2026-12-17, apart from what is noted here. Account linking, the personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack. The changes requested notification is newer still, and nobody has tried it in Slack yet.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorisation page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack. The changes requested notification is newer still, and nobody has tried it in Slack yet.
 
 This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [installation/](installation/index.md).
 
@@ -21,7 +21,7 @@ Goals:
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
 - One notification per change of state. A repeated webhook or a re-run check must not send a second message.
 - Nothing lost across a restart. A notification that fell due while PullCue was stopped is sent when it starts again. See [After PullCue has been stopped](#after-pullcue-has-been-stopped).
-- The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organizations and a Slack Enterprise Grid organization. See [Small and large installations](#small-and-large-installations).
+- The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organisations and a Slack Enterprise Grid organisation. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
 Non-goals:
@@ -32,7 +32,7 @@ Non-goals:
 
 ## Linking accounts
 
-PullCue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorize with GitHub, so nobody can link an account they do not control. The principles are in [design.md](design.md#identity).
+PullCue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorise with GitHub, so nobody can link an account they do not control. The principles are in [design.md](design.md#identity).
 
 ### How a user links
 
@@ -46,16 +46,16 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Cases PullCue handles
 
-- **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, PullCue warns the user if the account they linked does not belong to any organization PullCue is installed on.
+- **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, PullCue warns the user if the account they linked does not belong to any organisation PullCue is installed on.
 - **Forwarded link.** If a user sends their link to someone else, that person's GitHub account would be tied to the sender's Slack account. The confirmation page in step 4 guards against this.
-- **An account linked by someone else.** A user who authorizes as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorizing as that account takes the link back.
+- **An account linked by someone else.** A user who authorises as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorising as that account takes the link back.
 - **People who have not linked.** They receive no personal notifications and cannot manage channel rules. Channel posts about their PRs name their GitHub login.
 - **Bot accounts.** Ignored.
 
 ### Unlinking
 
 - `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab does the same, after asking to confirm.
-- PullCue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organization PullCue is installed on.
+- PullCue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organisation PullCue is installed on.
 
 ### Links supplied by the customer
 
@@ -269,9 +269,9 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 
 | Field | In the form | Meaning |
 |---|---|---|
-| `org` | Organization | The GitHub organization, or personal account, that owns the rule's repositories and team. Chosen from the organizations and accounts PullCue is installed on. Required. |
-| `repositories` | Repositories | One or more repositories in the organization, by name, separated by commas. The rule only matches PRs in these. Required. |
-| `team` | Team | A GitHub team in the organization, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
+| `org` | Organisation | The GitHub organisation, or personal account, that owns the rule's repositories and team. Chosen from the organisations and accounts PullCue is installed on. Required. |
+| `repositories` | Repositories | One or more repositories in the organisation, by name, separated by commas. The rule only matches PRs in these. Required. |
+| `team` | Team | A GitHub team in the organisation, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
@@ -289,7 +289,7 @@ Example: a payments team sends frontend PRs to one channel and everything else t
 
 | In the form | Added from `#payments-frontend` | Added from `#payments-reviews` |
 |---|---|---|
-| Organization | `acme` | `acme` |
+| Organisation | `acme` | `acme` |
 | Repositories | `api, web` | `api, web` |
 | Team | `payments` | `payments` |
 | Must have labels | `frontend` | |
@@ -304,10 +304,10 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 
 | Command | What it does |
 |---|---|
-| `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organization, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
+| `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organisation, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen by typing `@`, as in a Slack message. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen by typing `@`, as in a Slack message. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** PullCue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
@@ -338,7 +338,7 @@ When a rule is saved, PullCue checks that:
 
 - The user can read every repository the rule names, as above.
 - Every repository is one PullCue is installed on.
-- Every repository, and the team if there is one, is in the rule's organization. A name may be written with the organization in front, as `acme/api`, but only that organization's. The team exists. Repositories owned by a personal account cannot have a team.
+- Every repository, and the team if there is one, is in the rule's organisation. A name may be written with the organisation in front, as `acme/api`, but only that organisation's. The team exists. Repositories owned by a personal account cannot have a team.
 - PullCue is a member of the channel.
 
 If a check fails, the form says which, beside each field at fault, and says the same about a repository whether it does not exist, PullCue is not installed on it, or the user cannot read it, so that a private repository's existence is not revealed. A rule whose repository is later deleted or removed from PullCue stays, and matches nothing in that repository. Nobody can show they can read such a repository, so when a rule is changed or deleted, PullCue does not check access to a repository the rule names if GitHub says it no longer exists or that PullCue is not installed on it. Any linked user who can read the rule's other repositories can then delete the rule, or change it to leave that repository out. A change that keeps it is refused, with a message that it is no longer available and should be removed. If PullCue cannot ask GitHub, or GitHub gives no clear answer, the rule cannot be changed or deleted until it can. A repository PullCue is still installed on is always checked, even a private one the user cannot read.
@@ -461,40 +461,40 @@ When PullCue starts, it finds out from GitHub what it missed and sends the notif
 
 ## Small and large installations
 
-PullCue may be installed on one person's repositories, on one GitHub organization or on several. Its Slack App may cover one workspace or several workspaces of an Enterprise Grid organization. Everything above works the same in each case. This section says how.
+PullCue may be installed on one person's repositories, on one GitHub organisation or on several. Its Slack App may cover one workspace or several workspaces of an Enterprise Grid organisation. Everything above works the same in each case. This section says how.
 
 ### A personal GitHub account
 
-PullCue can be installed on repositories owned by a personal account, with no GitHub organization involved.
+PullCue can be installed on repositories owned by a personal account, with no GitHub organisation involved.
 
 - **No teams.** A personal account has no teams, so a rule there cannot name one. Rules use repositories and labels.
 - **Linking is the same.** The owner and their collaborators each link their own account.
-- **The wrong-account warning looks at repositories.** With no organization to be a member of, PullCue warns if the linked account cannot read any repository PullCue is installed on.
+- **The wrong-account warning looks at repositories.** With no organisation to be a member of, PullCue warns if the linked account cannot read any repository PullCue is installed on.
 - **Links are not removed when a collaborator is removed.** GitHub does not tell PullCue about that on a personal account. The link stays until the user disconnects or their Slack account is deactivated. It does no harm, because a removed collaborator has no PRs to be notified about and cannot manage rules.
 - **Managing rules is the same.** The condition is still read access to the rule's repositories.
 
-### Several GitHub organizations
+### Several GitHub organisations
 
-- **Names carry the organization.** A rule's form and its entry in the list name the organization once, and its repositories and team within it. Messages always write `org/repo` and `org/team-slug`. Two organizations can each have a `payments` team and they are different teams.
-- **One link covers every organization.** A GitHub account is the same account in each organization, so a user links once.
-- **Personal notifications are per repository.** A user subscribes to each repository they want to hear about, in any organization PullCue is installed on, and is offered each one the first time PullCue sees one of their PRs there.
-- **A rule names one organization.** A team can only be requested on its own organization's repositories, and the form names the organization first, so every rule names repositories from one organization. A channel that follows several organizations has a rule for each.
-- **The form lists up to 100 organizations.** Slack's select holds 100 options, so a deployment installed on more lists the first 100 by name and says so. A rule's own organization is always listed.
-- **Access is checked per repository.** The condition for managing a rule needs no special handling across organizations.
-- **One list of rules.** All organizations share it.
+- **Names carry the organisation.** A rule's form and its entry in the list name the organisation once, and its repositories and team within it. Messages always write `org/repo` and `org/team-slug`. Two organisations can each have a `payments` team and they are different teams.
+- **One link covers every organisation.** A GitHub account is the same account in each organisation, so a user links once.
+- **Personal notifications are per repository.** A user subscribes to each repository they want to hear about, in any organisation PullCue is installed on, and is offered each one the first time PullCue sees one of their PRs there.
+- **A rule names one organisation.** A team can only be requested on its own organisation's repositories, and the form names the organisation first, so every rule names repositories from one organisation. A channel that follows several organisations has a rule for each.
+- **The form lists up to 100 organisations.** Slack's select holds 100 options, so a deployment installed on more lists the first 100 by name and says so. A rule's own organisation is always listed.
+- **Access is checked per repository.** The condition for managing a rule needs no special handling across organisations.
+- **One list of rules.** All organisations share it.
 
 ### Slack Enterprise Grid
 
-- **One app.** The customer still has one PullCue Slack App. It is installed once for the Grid organization and then added to the workspaces that should have it.
-- **One identity.** On Grid a person has one Slack identity across the whole organization. They link once, from any workspace, and their link and subscriptions follow them everywhere.
-- **One DM conversation.** On Grid, direct messages belong to the organization, not to a workspace. A user has one conversation with PullCue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
+- **One app.** The customer still has one PullCue Slack App. It is installed once for the Grid organisation and then added to the workspaces that should have it.
+- **One identity.** On Grid a person has one Slack identity across the whole organisation. They link once, from any workspace, and their link and subscriptions follow them everywhere.
+- **One DM conversation.** On Grid, direct messages belong to the organisation, not to a workspace. A user has one conversation with PullCue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
 - **Where PullCue is available.** `/pullcue` and the App Home tab work in every workspace the app has been added to, and show the same settings in each.
 - **People PullCue cannot reach.** Someone who is only in workspaces the app has not been added to cannot use PullCue. PullCue treats a DM it cannot deliver to them as it treats an author who has not linked.
-- **Channels are identified, not named.** A channel belongs to a workspace, and two workspaces can each have a `#reviews` channel. Slack gives every channel an ID that is unique across the organization, and that is what a rule holds. A rule posts to the channel its command was run in, so a user never types a channel or a workspace.
+- **Channels are identified, not named.** A channel belongs to a workspace, and two workspaces can each have a `#reviews` channel. Slack gives every channel an ID that is unique across the organisation, and that is what a rule holds. A rule posts to the channel its command was run in, so a user never types a channel or a workspace.
 - **Where a rule can post.** The channel must be in a workspace the app has been added to. A channel shared between workspaces works as one channel.
 - **One list of rules.** All workspaces share it.
-- **Reactions.** A custom emoji used as a reaction must exist in every workspace where a rule posts. An emoji added for the whole Grid organization is the simple way to ensure that.
-- **A workspace install inside a Grid organization.** If the customer installed the app on one workspace only, PullCue serves that workspace's members and channels and nobody else.
+- **Reactions.** A custom emoji used as a reaction must exist in every workspace where a rule posts. An emoji added for the whole Grid organisation is the simple way to ensure that.
+- **A workspace install inside a Grid organisation.** If the customer installed the app on one workspace only, PullCue serves that workspace's members and channels and nobody else.
 
 ## Ideas for later
 
@@ -506,7 +506,7 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 - **Checks on the original message.** Show the state of the PR's checks on the channel post, as its icon shows the state of its reviews.
 - **Pickers in the rule form.** Choosing repositories, the team and labels from lists instead of typing them.
 - **Editing rules by conversation.** A small chatbot in Slack that turns a plain request, such as "send payments PRs labelled frontend to this channel", into the same operations as the form. It would use Claude through the Messages API, with a Haiku model and a fixed set of tools, and an API key that the customer supplies. With no key the feature is off, so nothing else depends on it.
-- **Suggested links.** For organizations with SAML single sign-on, PullCue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
+- **Suggested links.** For organisations with SAML single sign-on, PullCue could match a member's GitHub identity to their Slack account by email and DM them a "confirm your link" prompt. This only helps customers on GitHub Enterprise Cloud with SAML. The mechanics are in [implementation.md](implementation.md#suggested-links-later).
 
 ## Open questions
 
@@ -517,5 +517,5 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 - **Undoing reactions.** Should PullCue remove the approval reaction when approval is lost, or the close reaction when a PR is reopened?
 - **More than one mode.** Should a setting accept a list, such as `[thread, emoji]`?
 - **A list of every rule.** `/pullcue list` shows one channel's rules. Nothing shows every rule in the deployment, for example to find all the channels a repository's PRs are posted to. If that is added, should it leave out rules for repositories the user cannot read?
-- **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organization, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.
+- **Rules that cover many repositories.** A team that reviews across dozens of repositories has to list them all. A rule could instead accept every repository in an organisation, but the read-access condition would then have to be applied to each PR as it arrives, not once when the rule is saved.
 - **Profiles across workspaces.** On Grid, a channel post may name a linked author who is not in the channel's workspace. With an org-level install the name is not a link, since there is no one workspace to link to.

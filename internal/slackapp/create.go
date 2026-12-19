@@ -309,7 +309,7 @@ const (
 	expiredConfigToken = "This configuration token has expired. One lasts 12 hours. Generate a new one and paste its access token."
 	revokedConfigToken = "This configuration token no longer works: it was deleted. Generate a new one and paste its access token."
 	notConfigToken     = "Slack does not accept this kind of token for creating a Slack App. Copy the access token under Your App Configuration Tokens, which starts with xoxe.xoxp-."
-	gridConfigToken    = "This token is for an Enterprise Grid organization. Create the Slack App by hand instead."
+	gridConfigToken    = "This token is for an Enterprise Grid organisation. Create the Slack App by hand instead."
 	createdTooSoon     = "Slack lets a configuration token create a Slack App about once a minute. Wait a minute, then paste the token again. If api.slack.com/apps already lists a new Slack App named PullCue, an earlier click created it: delete it first."
 	manifestRefused    = "Slack refused PullCue's settings for the Slack App: %s. Nothing was created. Create the Slack App by hand instead."
 	slackFault         = "Slack reported a fault of its own: %s. A Slack App may have been created all the same. If api.slack.com/apps lists a new one named PullCue, delete it, then try again."

@@ -2,10 +2,10 @@
 
 Most installs create the GitHub App with [one button on the setup page](github-app.md). Register it by hand in two cases:
 
-- **A GitHub enterprise owns it,** so that it can be installed on several of the enterprise's organizations. GitHub does not offer the one-button path for that.
+- **A GitHub enterprise owns it,** so that it can be installed on several of the enterprise's organisations. GitHub does not offer the one-button path for that.
 - **Your policy says the private key must never pass through a service.** By hand, the key goes from GitHub straight to you.
 
-**Who does this:** an enterprise owner if the enterprise will own the GitHub App, or an organization owner if the organization will.
+**Who does this:** an enterprise owner if the enterprise will own the GitHub App, or an organisation owner if the organisation will.
 
 **It ends with:** a block of five lines to [add to PullCue](secrets.md).
 
@@ -21,13 +21,13 @@ Keep the output for steps 2 and 5.
 
 ## 2. Register the GitHub App
 
-On PullCue's setup page, click **Set up the GitHub App**, then **Register the GitHub App by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the GitHub App?", it starts with the organization named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise, choose **Organization** or **Enterprise**, enter its name and click **Update**.
+On PullCue's setup page, click **Set up the GitHub App**, then **Register the GitHub App by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the GitHub App?", it starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise, choose **Organisation** or **Enterprise**, enter its name and click **Update**.
 
 Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
 
 If you would sooner not use the setup page, open the form yourself and fill it in from the table:
 
-- An organization: `https://github.com/organizations/<organization>/settings/apps/new`
+- An organisation: `https://github.com/organizations/<organization>/settings/apps/new`
 - An enterprise: `https://github.com/enterprises/<enterprise>/settings/apps/new`
 
 | Field | Value |
@@ -36,7 +36,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Description | `Tells you in Slack when a pull request needs your attention.` |
 | Homepage URL | `https://pullcue.dev/` |
 | Callback URL | Your address followed by `/github/callback`, such as `https://pullcue.example.com/github/callback` |
-| Request user authorization (OAuth) during installation | Not selected |
+| Request user authorisation (OAuth) during installation | Not selected |
 | Enable Device Flow | Not selected |
 | Setup URL | Your address followed by `/github/installed` |
 | Webhook, Active | Selected |
@@ -45,7 +45,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Repository permissions | Read-only for each of: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests |
 | Organization permissions | Read-only for Members |
 | Subscribe to events | Check run, Organization, Pull request, Pull request review, Status, Workflow run |
-| Where can this GitHub App be installed? | **Only on this account**. Never **Any account**: anyone on GitHub could then install your GitHub App and send you their webhooks. For a GitHub App owned by an enterprise, the enterprise's organizations |
+| Where can this GitHub App be installed? | **Only on this account**. Never **Any account**: anyone on GitHub could then install your GitHub App and send you their webhooks. For a GitHub App owned by an enterprise, the enterprise's organisations |
 
 Leave every other field as GitHub sets it.
 
@@ -62,9 +62,9 @@ If your GitHub Enterprise Server has no **Credentials** page, both are on the Gi
 
 ## 4. Install the GitHub App
 
-In the left sidebar click **Install App**, and install it on each organization that will use PullCue, choosing all repositories or a selection.
+In the left sidebar click **Install App**, and install it on each organisation that will use PullCue, choosing all repositories or a selection.
 
-An owner of each organization has to do this. Being an enterprise owner is not enough to install on an organization.
+An owner of each organisation has to do this. Being an enterprise owner is not enough to install on an organisation.
 
 GitHub then sends you to a PullCue page. Come back to the tab with the setup page. The setup home's GitHub App card now says "Installed, not checked": PullCue cannot check the GitHub App until it has its secrets and has restarted.
 

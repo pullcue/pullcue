@@ -220,7 +220,7 @@ func ParseEvent(name string, body []byte) (Event, error) {
 // installed on. The installation events name it. Any other event names only
 // the installation's ID, but an installation covers only its own account's
 // repositories, so the account is the repository's owner, or for an
-// organization event the organization. It is the zero value if the webhook
+// organization event the organisation. It is the zero value if the webhook
 // names none, as a ping does not.
 func parseFrom(body []byte) (UserRef, error) {
 	var p wireFrom

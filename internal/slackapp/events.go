@@ -170,7 +170,7 @@ func (u UserChange) LogValue() slog.Value {
 }
 
 // tenant is the tenant rule: the enterprise ID when the workspace belongs to
-// a Grid organization, and the team ID otherwise. It is the only place the
+// a Grid organisation, and the team ID otherwise. It is the only place the
 // rule is written.
 func tenant(enterpriseID, teamID string) string {
 	if enterpriseID != "" {

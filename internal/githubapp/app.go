@@ -30,7 +30,7 @@ const (
 	tokenRenewal = 5 * time.Minute
 )
 
-// Account is a GitHub user, bot or organization, or the enterprise that
+// Account is a GitHub user, bot or organisation, or the enterprise that
 // owns an app.
 type Account struct {
 	ID    int64  `json:"id"`
@@ -55,7 +55,7 @@ type Registration struct {
 	Events []string `json:"events"`
 }
 
-// Installation is the app installed on one organization or personal account.
+// Installation is the app installed on one organisation or personal account.
 type Installation struct {
 	ID      int64   `json:"id"`
 	Account Account `json:"account"`

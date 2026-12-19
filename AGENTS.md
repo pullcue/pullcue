@@ -8,7 +8,7 @@ PullCue watches pull requests on GitHub and tells people in Slack when something
 
 What it does for users:
 
-- **Account linking.** Each user links their GitHub account to their Slack account once: they run `/pullcue connect` in Slack and authorize with GitHub. Links are proven this way, never guessed from email or SSO.
+- **Account linking.** Each user links their GitHub account to their Slack account once: they run `/pullcue connect` in Slack and authorise with GitHub. Links are proven this way, never guessed from email or SSO.
 - **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Users choose which for each repository, on the App Home tab.
 - **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. PullCue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
 
@@ -22,7 +22,7 @@ How it runs:
 Principles to respect in any change:
 
 - **One notification per change of state.** Repeated webhooks, re-run checks, catch-up and several running copies must never send a message twice.
-- **One product for every size.** The same binary and variables serve one personal repository on a free Slack workspace and several GitHub organizations on Slack Enterprise Grid. Nothing is configured by size, GitHub installations and Slack workspaces are always lists, and no paid plan is required.
+- **One product for every size.** The same binary and variables serve one personal repository on a free Slack workspace and several GitHub organisations on Slack Enterprise Grid. Nothing is configured by size, GitHub installations and Slack workspaces are always lists, and no paid plan is required.
 - **Small permissions.** PullCue never reads repository contents and never writes app credentials.
 - **Slack stays at the edges.** Features send through the neutral `chat` package, and Slack's own screens live in one package that calls the same operations as anything else would. Another chat platform can then be added later. See [docs/layout.md](docs/layout.md#the-chat-platform).
 - **The simplest mechanism that works.** Prefer a restart to live reloading, and don't add features nobody asked for.
@@ -84,7 +84,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 
 ### Development apps
 
-- **GitHub.** The `pullcue` organization owns the development GitHub App, `PullCue`. It is installed on `pullcue/pullcue` and `pullcue/sandbox`.
+- **GitHub.** The `pullcue` organisation owns the development GitHub App, `PullCue`. It is installed on `pullcue/pullcue` and `pullcue/sandbox`.
 - **Slack.** The development Slack App is in the `pullcue` Slack workspace and uses Socket Mode. Its command is `/pullcue`.
 - **Webhooks.** GitHub sends webhooks to `PULLCUE_BASE_URL`, which is a tunnel to port 8080 in the container. Run PullCue on its default `:8080`. Only the two paths under `/github/` are public. See [HTTP paths](docs/implementation.md#http-paths).
 
@@ -92,10 +92,10 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 
 - **Test PRs go in `pullcue/sandbox`**, a public repository for that purpose. Open branches, PRs and workflows there freely, and close what you open. Never use `pullcue/pullcue` for test PRs.
 - **The sandbox's `main` is protected.** It needs one approving review and the `required` check. Its [README](https://github.com/pullcue/sandbox) lists the files that make a check fail: a required check, an optional one, or a workflow after merge. If your account can bypass the protection, do not, except to clean up, because the protection is what the tests exercise.
-- **The `testers` team** in the `pullcue` organization is for rules that name a team.
+- **The `testers` team** in the `pullcue` organisation is for rules that name a team.
 - **GitHub does not let an author approve their own PR.** When a test needs a second person, such as an approval, ask the developer.
 - **Slack channel `#pullcue-dev`** is for test posts. The bot is a member.
-- **Some steps need the developer.** No tool here can run a slash command, submit a Slack form or click through GitHub's authorization page. At those points, say exactly what to do and what you expect to see.
+- **Some steps need the developer.** No tool here can run a slash command, submit a Slack form or click through GitHub's authorisation page. At those points, say exactly what to do and what you expect to see.
 
 ## Conventions
 
@@ -107,6 +107,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 - After every major feature change, update [docs/installation/ai-agent.md](docs/installation/ai-agent.md) in the same piece of work. AI agents read it to help people install PullCue, so a fact there that is out of date becomes wrong advice. Check what it says about setup, configuration, the data store, the two apps and the paths, even when the change seems to be elsewhere.
 - [docs/nav.json](docs/nav.json) gives the sidebar of the docs folders that pullcue.dev publishes, `docs/installation` and `docs/usage/slack`: their groups and the order of the pages. The guide for each place PullCue sends notifications has its own folder under `docs/usage`, and `docs/usage/slack` is the only one so far. A page added to, removed from or renamed in either folder is changed there too. A test in `installpages` fails when the two differ.
 - Naming: write "PullCue", as one word, for the product and for the Slack and GitHub app names. Use "pullcue" only for the command, the binary, paths, URLs and variables.
+- Spelling: prose is British English, with "-ise" endings: "colour", "organisation", "authorise", and "licence" as a noun but "license" as a verb. Prose is the docs, the text users see in Slack and on web pages, log and error messages, and comments. Code keeps its usual American spellings: identifiers, variables, CSS, file names and URLs. So does anything another service names, such as GitHub's `organization` event, its **Authorize** button or its "Badge background color" setting.
 - Do not refer to the project's author by name in code, docs, commit messages, or PRs. Call them "the developer", as in "in discussion with the developer" or "Approved: developer". There are two exceptions: a required `Co-Authored-By` trailer on commits and PRs, and the copyright, licence, trademark and security contact notices (`COPYRIGHT`, the Licence section of `README.md`, `CLA.md`, `TRADEMARKS.md` and `SECURITY.md`), which name the copyright holder.
 
 ### Releases

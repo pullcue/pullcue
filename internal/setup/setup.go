@@ -47,7 +47,7 @@ func (h Half) Complete() bool { return len(h.Invalid) == 0 && len(h.Missing) == 
 type Deps struct {
 	// BaseURL is PullCue's address, with no trailing slash.
 	BaseURL string
-	// Owner is the organization or account that will own the GitHub App.
+	// Owner is the organisation or account that will own the GitHub App.
 	Owner string
 	// GitHubWeb and GitHubAPI are the GitHub host's site and REST API.
 	GitHubWeb string

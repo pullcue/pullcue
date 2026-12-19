@@ -100,7 +100,7 @@ type manifestCommand struct {
 }
 
 // Manifest renders the spec as a Slack App manifest in JSON. With orgLevel
-// the app can be installed on a whole Enterprise Grid organization. That
+// the app can be installed on a whole Enterprise Grid organisation. That
 // is the only difference between the two.
 func (s Spec) Manifest(orgLevel bool) ([]byte, error) {
 	return json.MarshalIndent(s.manifest(orgLevel), "", "  ")

@@ -43,7 +43,7 @@ var (
 		Lines: []string{"Nothing was changed. Run /pullcue connect again to get a new link."},
 	}
 	pageDenied = page{
-		Title: "GitHub did not authorize PullCue",
+		Title: "GitHub did not authorise PullCue",
 		Lines: []string{"Nothing was linked. To try again, run /pullcue connect and approve PullCue on GitHub."},
 	}
 	pageBot = page{
@@ -60,7 +60,7 @@ var (
 	}
 )
 
-// Callback serves GitHub's redirect after the user authorizes: it checks the
+// Callback serves GitHub's redirect after the user authorises: it checks the
 // state, exchanges the code for the GitHub account, and shows the
 // confirmation page. It writes nothing.
 func (l *Linker) Callback(w http.ResponseWriter, r *http.Request) {

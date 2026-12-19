@@ -87,7 +87,7 @@ type fakeGitHub struct {
 	apps        map[string]fakeApp
 	conversions int
 	// installations are the created app's installations, by account, with
-	// their repository counts. Each is an organization's, of all its
+	// their repository counts. Each is an organisation's, of all its
 	// repositories, unless types, selections or suspended say otherwise.
 	installations map[string]int
 	types         map[string]string
@@ -372,7 +372,7 @@ func TestGitHubFlow(t *testing.T) {
 		t.Errorf("card:\n%s", body)
 	}
 
-	// The button: GitHub's form for the organization, with a state, and the
+	// The button: GitHub's form for the organisation, with a state, and the
 	// manifest for this deployment.
 	rec := githubGet(w, c)
 	checkHeaders(t, rec)
@@ -922,7 +922,7 @@ func TestCreateButtonOwner(t *testing.T) {
 		c := signIn(t, w)
 		rec := githubGet(w, c)
 		body := rec.Body.String()
-		if !strings.Contains(body, "GitHub could not be asked whether acme is an organization") || createFormRE.MatchString(body) {
+		if !strings.Contains(body, "GitHub could not be asked whether acme is an organisation") || createFormRE.MatchString(body) {
 			t.Errorf("screen:\n%s", body)
 		}
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
@@ -1121,7 +1121,7 @@ func TestGitHubRunCard(t *testing.T) {
 // When an app already exists, the GitHub screen says to delete it first,
 // and links to its settings when it knows where they are.
 func TestStartAgainNotice(t *testing.T) {
-	byHand := "By hand: the organization's Settings, Developer settings, GitHub Apps, then its name."
+	byHand := "By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name."
 	owned := func(owner githubapp.Account) *githubapp.AppCheck {
 		c := accepted()
 		c.Registration.Owner = owner
@@ -1135,7 +1135,7 @@ func TestStartAgainNotice(t *testing.T) {
 		settings string
 	}{
 		{"not set up", noGitHub, nil, "", ""},
-		{"an organization's app", allGitHub, accepted(inst("acme", 1)), "A GitHub App already exists: PullCue acme", "/organizations/acme/settings/apps/pullcue-acme"},
+		{"an organisation's app", allGitHub, accepted(inst("acme", 1)), "A GitHub App already exists: PullCue acme", "/organizations/acme/settings/apps/pullcue-acme"},
 		{"a personal account's app", allGitHub, owned(githubapp.Account{Login: "someone", Type: "User"}), "A GitHub App already exists: PullCue acme", "/settings/apps/pullcue-acme"},
 		{"an enterprise's app", allGitHub, owned(githubapp.Account{Slug: "acme-ent"}), "A GitHub App already exists: PullCue acme", "/enterprises/acme-ent/settings/apps/pullcue-acme"},
 		{"an owner of no known kind", allGitHub, owned(githubapp.Account{Login: "acme", Type: "Bot"}), "A GitHub App already exists: PullCue acme", ""},
@@ -1189,12 +1189,12 @@ func manualGet(w *Wizard, q string, c *http.Cookie) *httptest.ResponseRecorder {
 }
 
 // onlyThisAccount is what the screen says of the form's last question, for
-// an organization's app.
+// an organisation's app.
 const onlyThisAccount = "<p>The answer to <strong>Where can this GitHub App be installed?</strong> should be <strong>Only on this account</strong>.</p>\n"
 
 // Register by hand: one screen, with the owner's box, the five steps, and
 // the link to GitHub's form filled in for the owner in the box, which is
-// the organization named by PULLCUE_GITHUB_OWNER until another is chosen.
+// the organisation named by PULLCUE_GITHUB_OWNER until another is chosen.
 func TestManual(t *testing.T) {
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
@@ -1240,7 +1240,7 @@ func TestManual(t *testing.T) {
 			`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / Register by hand</p>`,
 			"<p>For a GitHub App owned by a GitHub enterprise, or when the private key must never pass through a service. <strong>Nothing you type on this page is sent to PullCue.</strong></p>",
 			"<h2>Who will own the GitHub App?</h2>",
-			`<input type="radio" name="kind" value="organization"` + checked[!tt.enterprise] + `> Organization</label>`,
+			`<input type="radio" name="kind" value="organization"` + checked[!tt.enterprise] + `> Organisation</label>`,
 			`<input type="radio" name="kind" value="enterprise"` + checked[tt.enterprise] + `> Enterprise</label>`,
 			`<input id="name" name="name" value="` + tt.name + `" aria-label="Its name on GitHub" required>`,
 			`<button type="submit" class="secondary">Update</button>`,
@@ -1254,7 +1254,7 @@ func TestManual(t *testing.T) {
 				`<li>Optional: under "Display information", upload its icon, then set <strong>Badge background color</strong> to <code>#1F1B2D</code>. <a href="/setup/assets/github-icon.png" download="github-icon.png">Download github-icon.png</a></li>` + "\n" +
 				"<li>In the left sidebar click <strong>Credentials</strong>. Under <strong>Client secrets</strong>, generate a new client secret and copy it. GitHub shows it once.</li>\n" +
 				"<li>Under <strong>Key pairs</strong>, click <strong>New key</strong>. GitHub downloads a <code>.pem</code> file.</li>\n",
-			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
+			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organisation that will use PullCue. An owner of each organisation has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
 			`<label for="tab-generate" data-needs-script hidden>Generate env file</label>`,
 			`<label for="tab-write" data-needs-script hidden>I'll write it myself</label>`,
 			`<a class="button secondary" data-generate download="pullcue-github-secrets.env">Download</a> <span class="note">The file is made in your browser.</span>`,
@@ -1269,7 +1269,7 @@ func TestManual(t *testing.T) {
 				t.Errorf("%q: the screen lacks %q:\n%s", tt.query, want, body)
 			}
 		}
-		// Where the app can be installed is said for an organization's app,
+		// Where the app can be installed is said for an organisation's app,
 		// straight after the form's other fields, and not for an
 		// enterprise's.
 		if said := strings.Contains(body, "</strong> at the bottom.</p>\n"+onlyThisAccount); said == tt.enterprise || strings.Contains(body, "Where can this") == tt.enterprise {
@@ -1300,13 +1300,13 @@ func TestManual(t *testing.T) {
 		why   string
 	}{
 		{w, "kind=organization&name=+", "the owner&#39;s name is empty"},
-		{w, "kind=user&name=acme", "a GitHub App is registered by hand for an organization or an enterprise, not &#34;user&#34;"},
+		{w, "kind=user&name=acme", "a GitHub App is registered by hand for an organisation or an enterprise, not &#34;user&#34;"},
 		{noOwner, "", "the owner&#39;s name is empty"},
 	} {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") || strings.Contains(body, "Where can this") ||
-			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organization or Enterprise above, enter its name, and click Update.</p>") ||
+			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organisation or Enterprise above, enter its name, and click Update.</p>") ||
 			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
 			t.Errorf("%q: %d\n%s", tt.query, rec.Code, body)
 		}
@@ -1509,7 +1509,7 @@ func TestInstalledScreenInstallations(t *testing.T) {
 		})
 		body := installedGet(w, c).Body.String()
 		want := "<p>" + installedOn("acme", " with 2 repositories available.") + "</p>\n" + reposBox("acme", 2, 2) + selectionLine("all", 1, "acme") + "\n" +
-			"<p>" + installedOn("globex", ", suspended. Unsuspend it in GitHub, in the organization&#39;s settings under GitHub Apps.") + "</p>\n" + whatIsLeft
+			"<p>" + installedOn("globex", ", suspended. Unsuspend it in GitHub, in the organisation&#39;s settings under GitHub Apps.") + "</p>\n" + whatIsLeft
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks\n%s\n%s", want, body)
 		}
@@ -1999,7 +1999,7 @@ const unnamedNotice = `<div class="notice warning">
 <h2>A GitHub App already exists</h2>
 <p>Delete it first, or you will have two.</p>
 <ol>
-<li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>
+<li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>
 <li>Come back and click <strong>Create the GitHub App</strong>.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
 </ol>

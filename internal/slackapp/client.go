@@ -63,9 +63,9 @@ func (c *Client) APIURL() string { return c.apiURL }
 type Install struct {
 	// TeamID is the workspace the token belongs to.
 	TeamID string
-	// EnterpriseID is the Grid organization, if the workspace is in one.
+	// EnterpriseID is the Grid organisation, if the workspace is in one.
 	EnterpriseID string
-	// OrgLevel is true for an org-level install on a Grid organization.
+	// OrgLevel is true for an org-level install on a Grid organisation.
 	OrgLevel bool
 	// BotUserID is the bot's own user.
 	BotUserID string
@@ -79,7 +79,7 @@ func (i Install) Model() string {
 	case i.OrgLevel:
 		return "org-level install"
 	case i.EnterpriseID != "":
-		return "workspace install in a Grid organization"
+		return "workspace install in a Grid organisation"
 	default:
 		return "workspace install"
 	}
@@ -237,7 +237,7 @@ func (c *Client) checkBot(ctx context.Context) (slack.Bot, error) {
 	}
 	p := slack.GetBotInfoParameters{Bot: inst.BotID}
 	if inst.OrgLevel {
-		// An org-level token must name the organization the bot is in.
+		// An org-level token must name the organisation the bot is in.
 		p.TeamID = inst.EnterpriseID
 	}
 	bot, err := c.api.GetBotInfoContext(ctx, p)

@@ -57,11 +57,11 @@ const maxListed = 30
 // maxField is the most characters a section's field may hold.
 const maxField = 2000
 
-// maxOrgs is how many organizations the form's select lists, which is as
+// maxOrgs is how many organisations the form's select lists, which is as
 // many options as Slack allows in one.
 const maxOrgs = 100
 
-// orgsLimit is how long listing the organizations may take before a view
+// orgsLimit is how long listing the organisations may take before a view
 // opens. The view must open within 3 seconds of the trigger.
 const orgsLimit = time.Second
 
@@ -200,11 +200,11 @@ func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 
 // ruleBlocks shows a rule by the names it was saved with, in two sections of
 // labelled fields: what it matches, with the accessory if there is one, and
-// how it posts and what follows. The organization, repositories and team link to their pages
+// how it posts and what follows. The organisation, repositories and team link to their pages
 // on web, the GitHub site, unless it is empty. The rule's number is not
 // shown: it is only how the rule is stored.
 func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
-	// The names as the form would show them: the organization, and the
+	// The names as the form would show them: the organisation, and the
 	// repositories and team within it.
 	org := rules.EditOf(r).Org
 	repos := make([]string, len(r.Repositories))
@@ -216,7 +216,7 @@ func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElemen
 		label = "Repository"
 	}
 	matches := []*slack.TextBlockObject{
-		field(bold("Organization"), link(web, org, org)),
+		field(bold("Organisation"), link(web, org, org)),
 		field(bold(label), repos...),
 	}
 	if t := r.Team; t != nil {
@@ -346,10 +346,10 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"> once, and then follows it up as you choose below."),
 		orgSelect(e.Org, f.Organizations),
 		textInput(rules.FieldRepositories, "Repositories", "api, web",
-			"One or more repositories in the organization, separated by commas. You must be able to read each on GitHub.",
+			"One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
 			e.Repositories, false),
 		textInput(rules.FieldTeam, "Team", "payments",
-			"A team in the organization, by its slug. The rule matches pull requests that request its review. "+
+			"A team in the organisation, by its slug. The rule matches pull requests that request its review. "+
 				"Leave it empty to match every pull request.",
 			e.Team, true),
 		textInput(rules.FieldRequireLabels, "Must have labels", "frontend",
@@ -388,9 +388,9 @@ func textInput(f rules.Field, label, placeholder, hint, value string, optional b
 	return slack.NewInputBlock(string(f), plain(label), plain(hint), el).WithOptional(optional)
 }
 
-// orgSelect is a select of the organizations, with the given one chosen, or
+// orgSelect is a select of the organisations, with the given one chosen, or
 // the only one if there is one. A chosen one that would not be listed, such
-// as an organization PullCue was removed from or one past maxOrgs, is listed
+// as an organisation PullCue was removed from or one past maxOrgs, is listed
 // first, so that the form shows the rule as it is. Past maxOrgs, the hint
 // says that some are left out.
 func orgSelect(chosen string, orgs []string) *slack.InputBlock {
@@ -404,9 +404,9 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 			listed = append([]string{orgs[i]}, slices.Delete(slices.Clone(orgs), i, i+1)...)
 		}
 	}
-	hint := "The GitHub organization, or personal account, that owns the rule's repositories and team."
+	hint := "The GitHub organisation, or personal account, that owns the rule's repositories and team."
 	if len(listed) > maxOrgs {
-		hint = fmt.Sprintf("PullCue is installed on %d organizations and accounts, and only the first %d can be listed here.",
+		hint = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
 			len(listed), maxOrgs)
 		listed = listed[:maxOrgs]
 	}
@@ -418,11 +418,11 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organization"), plain(hint), el)
+	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organisation"), plain(hint), el)
 }
 
 // NoOrgsView is pushed in place of the form when PullCue is installed on no
-// organization or account, so that no rule could name a repository.
+// organisation or account, so that no rule could name a repository.
 func NoOrgsView() slack.ModalViewRequest {
 	return slack.ModalViewRequest{
 		Type:       slack.VTModal,
@@ -434,17 +434,17 @@ func NoOrgsView() slack.ModalViewRequest {
 }
 
 // msgNoOrgs says that PullCue is installed nowhere yet.
-const msgNoOrgs = "PullCue is not installed on any GitHub organization or account yet, so a rule cannot name any repositories. " +
+const msgNoOrgs = "PullCue is not installed on any GitHub organisation or account yet, so a rule cannot name any repositories. " +
 	"Install the GitHub App, then try again."
 
-// organizations lists the organizations a rule can name, within orgsLimit.
+// organisations lists the organisations a rule can name, within orgsLimit.
 // It logs a failure.
 func (u *UI) organizations(ctx context.Context, user chat.User) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, orgsLimit)
 	defer cancel()
 	orgs, err := u.rules.Organizations(ctx)
 	if err != nil {
-		u.log.Error("could not list the organizations PullCue is installed on", "chat_user", user.ID, "err", err)
+		u.log.Error("could not list the organisations PullCue is installed on", "chat_user", user.ID, "err", err)
 	}
 	return orgs, err
 }

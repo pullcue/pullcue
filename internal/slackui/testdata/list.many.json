@@ -31,7 +31,7 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
+          "text": "*Organisation*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
@@ -99,7 +99,7 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
+          "text": "*Organisation*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",
@@ -171,7 +171,7 @@
       "fields": [
         {
           "type": "mrkdwn",
-          "text": "*Organization*\n\u003chttps://github.com/acme|acme\u003e"
+          "text": "*Organisation*\n\u003chttps://github.com/acme|acme\u003e"
         },
         {
           "type": "mrkdwn",

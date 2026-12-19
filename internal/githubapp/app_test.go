@@ -324,7 +324,7 @@ func TestErrors(t *testing.T) {
 		t.Errorf("error = %+v", e)
 	}
 	if IsNotFound(err) || IsUnauthorized(err) {
-		t.Error("a rate limit is reported as not found or unauthorized")
+		t.Error("a rate limit is reported as not found or unauthorised")
 	}
 	if got, want := err.Error(), "GitHub GET /app: 403 Forbidden: API rate limit exceeded"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)

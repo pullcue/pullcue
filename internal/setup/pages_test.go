@@ -126,7 +126,7 @@ func TestScreensDraw(t *testing.T) {
 		{Title: "Slack App", Look: "done", Label: "Working", Connected: &connection{}, StartAgain: SlackPath},
 		{Title: "Slack App", Look: "progress", Label: "In progress", Note: "A note.", Left: "save its secrets.", Button: &link{URL: SlackSecretsPath, Text: "Continue"}},
 		{Title: "Slack App", Look: "unchecked", Label: "Installed, not checked", Note: "A note.", NoteLink: &link{URL: SlackManualPath, Text: "A link"}, Left: "store it.", LeftLink: &howToStore, StartAgain: SlackPath},
-		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organization"},
+		{Title: "Slack App", Look: "done", Label: "Checked", Connected: &connection{Workspace: "Acme Grid", Kind: "organisation"},
 			Left: "add its secrets to PullCue, then restart it.", LeftLink: &howToStore, Stored: []string{"A reason."}, StartAgain: SlackPath},
 	}
 	slackPill := &link{URL: slackSettingsURL("A1"), Text: "PullCue", Away: true}
@@ -237,7 +237,7 @@ func TestScreensDraw(t *testing.T) {
 	// hand.
 	body := draw(t, screen{file: "github-install", data: installScreens[2]})
 	if !strings.Contains(body, "<li>Open the GitHub App's settings. Under \"Display information\", click <strong>Upload a logo</strong>, choose github-icon.png, then click <strong>Set new avatar</strong>.<br>"+
-		`<span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>`) {
+		`<span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>`) {
 		t.Errorf("the install screen without the app's settings:\n%s", body)
 	}
 	// Saved, then the hour passed: still saved.
@@ -367,7 +367,7 @@ func TestAssets(t *testing.T) {
 }
 
 // The image to upload as the GitHub App's logo is square, under GitHub's limit
-// of 1 MB and opaque, and its edge has the badge background color that both
+// of 1 MB and opaque, and its edge has the badge background colour that both
 // pages offering it name, so that it blends into the circle around it.
 func TestGitHubAppIcon(t *testing.T) {
 	data := assetFiles["github-icon.png"].body
@@ -392,7 +392,7 @@ func TestGitHubAppIcon(t *testing.T) {
 	want := fmt.Sprintf(">#%02X%02X%02X</code>", edge.R, edge.G, edge.B)
 	for _, page := range []string{"github-install", "github-manual"} {
 		if !strings.Contains(string(mustRead(pageFS, "pages/"+page+".html")), want) {
-			t.Errorf("%s does not name the color %s", page, want)
+			t.Errorf("%s does not name the colour %s", page, want)
 		}
 	}
 }

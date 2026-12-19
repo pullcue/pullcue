@@ -11,7 +11,7 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
    You can also open PullCue's App Home tab and press **Connect GitHub** there.
 
    <!-- SCREENSHOT images/connect-reply.png
-   Shows: the answer to /pullcue connect in a channel: "To link your GitHub account to PullCue, open this link and authorize on GitHub: Connect GitHub", with "It works once and expires in 10 minutes." and Slack's "Only visible to you" above it.
+   Shows: the answer to /pullcue connect in a channel: "To link your GitHub account to PullCue, open this link and authorise on GitHub: Connect GitHub", with "It works once and expires in 10 minutes." and Slack's "Only visible to you" above it.
    -->
 
 2. **Open the link.** It works once and expires after 10 minutes. If it has expired, run the command again.
@@ -46,7 +46,7 @@ Do not use it. The link ties whoever opens it to the Slack account of whoever as
 
 ## If you linked the wrong account
 
-It is easy to be signed in to a personal GitHub account in your browser. If the account you linked is not in any organization PullCue watches, the confirming message warns you that PullCue will not see its pull requests.
+It is easy to be signed in to a personal GitHub account in your browser. If the account you linked is not in any organisation PullCue watches, the confirming message warns you that PullCue will not see its pull requests.
 
 To fix it, sign in to GitHub as the right account and run `/pullcue connect` again. To remove the wrong one, disconnect first.
 
@@ -54,7 +54,7 @@ To fix it, sign in to GitHub as the right account and run `/pullcue connect` aga
 
 - Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab. PullCue names the accounts it removed.
 - Your repositories and their settings are kept. Nothing is sent while you are disconnected, and connecting again brings them back.
-- PullCue also removes your link by itself if you leave the GitHub organization.
+- PullCue also removes your link by itself if you leave the GitHub organisation.
 
 ## Next
 

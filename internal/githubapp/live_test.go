@@ -103,7 +103,7 @@ func TestLiveApp(t *testing.T) {
 		t.Errorf("delivery %d: guid %q, %d bytes of payload, %d headers", d.ID, d.GUID, len(d.Payload), len(d.Headers))
 	}
 
-	// A key GitHub does not know is refused as unauthorized.
+	// A key GitHub does not know is refused as unauthorised.
 	other, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestLiveClient(t *testing.T) {
 		t.Errorf("the optional check: %+v", ch)
 	}
 
-	// The author is a member of the organization, and can be looked up.
+	// The author is a member of the organisation, and can be looked up.
 	if member, err := c.IsMember(ctx, "pullcue", pr.Author.Login); err != nil || !member {
 		t.Errorf("the author %s a member: %v, err %v", pr.Author.Login, member, err)
 	}

@@ -1,6 +1,6 @@
 # PullCue design: hosting, apps and configuration
 
-Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organizations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations, and a way to supply account links. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
 
 This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
@@ -17,8 +17,8 @@ PullCue watches pull requests on GitHub and tells people in Slack when something
 - PullCue is self-hosted. We ship one binary as a tarball, as OS packages and as a container image. The customer runs it on a single machine or on Kubernetes. We run no service on the customer's behalf.
 - All configuration is environment variables. They come from the process environment or from two files, `settings.env` and `secrets.env`, and are the same wherever PullCue runs.
 - Each customer registers their own GitHub App and their own Slack App, both pointing at their deployment.
-- The same binary serves every size of customer, from one repository and a free Slack workspace up to a GitHub enterprise and a Slack Enterprise Grid organization. Only the app registration and install steps differ.
-- Each user links their GitHub account to their Slack account once, by authorizing with GitHub from inside Slack.
+- The same binary serves every size of customer, from one repository and a free Slack workspace up to a GitHub enterprise and a Slack Enterprise Grid organisation. Only the app registration and install steps differ.
+- Each user links their GitHub account to their Slack account once, by authorising with GitHub from inside Slack.
 - PullCue never writes app credentials anywhere. The customer keeps them in `secrets.env` or in their secret store, and PullCue reads them at startup.
 
 ## Goals and non-goals
@@ -28,15 +28,15 @@ Goals:
 - One product for every size of deployment. See [Range of deployments](#range-of-deployments).
 - Runs anywhere: on a Kubernetes cluster, on one small server, or on a laptop for testing. Configuration is the same in each.
 - A verified mapping from GitHub user to Slack user, with no dependency on the customer's identity provider.
-- Support for a GitHub App owned by a personal account, by one organization, or by an enterprise and installed on several of its organizations.
-- Support for a Slack App installed on one workspace, and for one installed across an Enterprise Grid organization.
+- Support for a GitHub App owned by a personal account, by one organisation, or by an enterprise and installed on several of its organisations.
+- Support for a Slack App installed on one workspace, and for one installed across an Enterprise Grid organisation.
 - An install that a GitHub org owner and a Slack admin can finish in minutes. The smallest install must not include any enterprise step.
 - A permission set small enough to pass an enterprise security review. PullCue does not need read access to source code.
 
 Non-goals:
 
 - A hosted or multi-tenant version of PullCue.
-- Public GitHub Apps. A PullCue GitHub App cannot be installed outside the account, organization or enterprise that owns it.
+- Public GitHub Apps. A PullCue GitHub App cannot be installed outside the account, organisation or enterprise that owns it.
 - Direct integration with Okta or any other identity provider.
 - Issuing or renewing TLS certificates. PullCue reads certificate files that something else maintains.
 - A chat platform other than Slack, in the first version. See [Other chat platforms](#other-chat-platforms).
@@ -44,7 +44,7 @@ Non-goals:
 
 ## Deployment model
 
-PullCue is a single static binary with no runtime dependencies but the system's CA certificates. One deployment serves one customer: one GitHub App registration and one Slack App installation. The GitHub registration may have several installations. The Slack installation covers either a single workspace or an Enterprise Grid organization.
+PullCue is a single static binary with no runtime dependencies but the system's CA certificates. One deployment serves one customer: one GitHub App registration and one Slack App installation. The GitHub registration may have several installations. The Slack installation covers either a single workspace or an Enterprise Grid organisation.
 
 ### Ways to run it
 
@@ -58,9 +58,9 @@ The image contains the same binary as the tarball. PullCue has no code that depe
 
 ### Packaging
 
-GoReleaser builds every artifact from one build of the binary, for Linux on amd64 and arm64. The release workflow runs it when a tag starting `v` is pushed, and then packages and pushes the Helm chart.
+GoReleaser builds every artefact from one build of the binary, for Linux on amd64 and arm64. The release workflow runs it when a tag starting `v` is pushed, and then packages and pushes the Helm chart.
 
-| Artifact | Name, for version `1.0.0` |
+| Artefact | Name, for version `1.0.0` |
 |---|---|
 | Tarball | `pullcue_1.0.0_linux_amd64.tar.gz`, unpacking to a directory of the same name |
 | Debian package | `pullcue_1.0.0_amd64.deb` |
@@ -141,7 +141,7 @@ The same binary and the same configuration cover every size of customer.
 
 | | Smallest | Typical | Largest |
 |---|---|---|---|
-| GitHub | App owned by a personal account, installed on one repository | Org-owned app installed on one organization | Enterprise-owned app installed on several organizations |
+| GitHub | App owned by a personal account, installed on one repository | Org-owned app installed on one organisation | Enterprise-owned app installed on several organisations |
 | Slack | Workspace install on the free plan | Workspace install on a paid plan | Org-level install on Enterprise Grid |
 | Hosting | Standalone on one machine, embedded file store | Container or Kubernetes | Kubernetes with a secret manager and a managed store |
 
@@ -149,7 +149,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 
 - **Nothing at runtime is configured by size.** The binary and the variables are the same in every column. PullCue reads what it has been installed on from GitHub and Slack and adapts.
 - **Lists from the start.** GitHub installations and Slack workspaces are both lists. The smallest deployment has one entry in each.
-- **Enterprise steps are opt-in.** The setup page's button registers a GitHub App owned by one account or organization, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
+- **Enterprise steps are opt-in.** The setup page's button registers a GitHub App owned by one account or organisation, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
 - **No paid plan is required.** The first version must not depend on a paid Slack or GitHub plan. Features that do are optional additions.
 
 ## Connectivity
@@ -201,28 +201,28 @@ The customer chooses how the GitHub App is registered. We support three models.
 | Model | Visibility | Where it can be installed | Registration |
 |---|---|---|---|
 | Personal account | Private | The owning account only | The setup page, using GitHub's manifest flow |
-| Org-owned | Private | The owning organization only | The setup page, using GitHub's manifest flow |
-| Enterprise-owned | Internal | Any organization in the owning enterprise | By hand, with a registration form that the setup page's link fills in |
+| Org-owned | Private | The owning organisation only | The setup page, using GitHub's manifest flow |
+| Enterprise-owned | Internal | Any organisation in the owning enterprise | By hand, with a registration form that the setup page's link fills in |
 
-The first two are the same path on the setup page. The customer names the account or organization in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organization, for a customer whose policy says the private key must never pass through a service.
+The first two are the same path on the setup page. The customer names the account or organisation in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organisation, for a customer whose policy says the private key must never pass through a service.
 
 We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue ignores every installation that is not on the account that owns the app, and says in its log, on the setup page and on the status page, in strong words, that the app must be made private. Approved: developer.
 
 ### Personal accounts
 
-A personal account has repositories and collaborators, but no organization, no members and no teams. PullCue works there with a few differences:
+A personal account has repositories and collaborators, but no organisation, no members and no teams. PullCue works there with a few differences:
 
-- **Organization permissions do not apply.** GitHub only applies them when an app is installed on an organization. The Members permission is therefore unused, and the account's owner installs the app.
+- **Organisation permissions do not apply.** GitHub only applies them when an app is installed on an organisation. The Members permission is therefore unused, and the account's owner installs the app.
 - **No teams.** Channel rules cannot name a team. They use repositories and labels.
-- **No membership.** Where PullCue would check that a user belongs to an organization, it checks that they can read a repository instead.
+- **No membership.** Where PullCue would check that a user belongs to an organisation, it checks that they can read a repository instead.
 
 The effect on features is described in [features.md](features.md#a-personal-github-account).
 
 ### Installations
 
-- An installation is on one organization or one personal account. Its owner chooses all repositories or a selected subset, and can change that at any time. PullCue follows the change without a restart.
-- An enterprise-owned app can be installed on several organizations. PullCue then serves all of them from one deployment.
-- PullCue serves an installation only if it is on the account that owns the app. Any other is ignored, as if the app were not installed there. An enterprise-owned app is the exception: PullCue accepts every installation of it, because GitHub allows it only on the enterprise's own organizations. For such an app, a configuration option can restrict PullCue to named organizations.
+- An installation is on one organisation or one personal account. Its owner chooses all repositories or a selected subset, and can change that at any time. PullCue follows the change without a restart.
+- An enterprise-owned app can be installed on several organisations. PullCue then serves all of them from one deployment.
+- PullCue serves an installation only if it is on the account that owns the app. Any other is ignored, as if the app were not installed there. An enterprise-owned app is the exception: PullCue accepts every installation of it, because GitHub allows it only on the enterprise's own organisations. For such an app, a configuration option can restrict PullCue to named organisations.
 - PullCue acts as the app, not as the person who installed it. Nothing depends on that person's account continuing to exist.
 
 ### Permissions
@@ -237,13 +237,13 @@ The registration declares the permissions and the owner accepts or declines the 
 | Checks | Read | Check runs on a PR's head commit |
 | Commit statuses | Read | Statuses on a PR's head commit |
 | Actions | Read | Workflow runs after a PR merges |
-| Members (organization) | Read | Org membership check when linking, and teams in channel rules |
+| Members (organisation) | Read | Org membership check when linking, and teams in channel rules |
 
 Contents is deliberately absent; [implementation.md](implementation.md#api-calls) says how PRs on private repositories are read without it. The webhook events PullCue subscribes to are listed in [implementation.md](implementation.md#webhook-events).
 
 Two consequences of this set:
 
-- Members is an organization permission, so on an organization only an org owner can install the app. A repository admin can only request it.
+- Members is an organisation permission, so on an organisation only an org owner can install the app. A repository admin can only request it.
 - If a later release adds a permission, org owners must approve it before it takes effect. Until then the app keeps running with the old set.
 
 ### Visibility of repository data in Slack
@@ -284,7 +284,7 @@ The customer chooses how the Slack App is installed. We support two models.
 
 | Model | Where it works | Who installs | Reach |
 |---|---|---|---|
-| Workspace | Any workspace on any plan, including one inside a Grid organization | A workspace admin | Members of that workspace |
+| Workspace | Any workspace on any plan, including one inside a Grid organisation | A workspace admin | Members of that workspace |
 | Org-level | Enterprise Grid only | An Org Admin or Org Owner | Every workspace the Org Admin adds the app to |
 
 - The install page leads with a workspace install. A Grid customer whose engineers all sit in one workspace can use it too.
@@ -296,7 +296,7 @@ The customer chooses how the Slack App is installed. We support two models.
 
 - Installing at org level does not add the app to any workspace. The Org Admin adds it to workspaces afterwards from the admin dashboard, and can change the selection at any time. PullCue follows the change without a restart.
 - People in workspaces the app has not been added to cannot use PullCue.
-- On Grid a person has one Slack identity across the whole organization, so they link their GitHub account once, whichever workspace they do it from.
+- On Grid a person has one Slack identity across the whole organisation, so they link their GitHub account once, whichever workspace they do it from.
 
 ## Other chat platforms
 
@@ -320,7 +320,7 @@ Slack does three things for PullCue:
 
 PullCue has to know which Slack user a GitHub user is. Three things hold however the link is made:
 
-- **Links are proven.** Each user links their own accounts. They start in Slack, which proves their Slack identity, and authorize with GitHub, which proves their GitHub identity. Nobody can link an account they do not control.
+- **Links are proven.** Each user links their own accounts. They start in Slack, which proves their Slack identity, and authorise with GitHub, which proves their GitHub identity. Nobody can link an account they do not control.
 - **No identity provider is involved.** The customer's SSO system is not consulted and needs no integration.
 - **No user tokens are kept.** PullCue uses the GitHub user token once, to read who the user is, and then discards it.
 
@@ -369,7 +369,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 |---|---|---|
 | `PULLCUE_BASE_URL` | No | Hostname PullCue is served at; webhook and callback URLs derive from it |
 | `PULLCUE_GITHUB_HOST` | No | Set only for GitHub Enterprise Server |
-| `PULLCUE_GITHUB_OWNER` | No | Organization or personal account that will own the app. Used only by the setup page |
+| `PULLCUE_GITHUB_OWNER` | No | Organisation or personal account that will own the app. Used only by the setup page |
 | `PULLCUE_STORE_URL` | No | Storage backend. Unset means an embedded file, `pullcue.db`, in the working directory |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
@@ -390,10 +390,10 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 
 - **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability.
 - **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
-- **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organization. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
+- **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organisation. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
 - **Issues permission.** No feature in [features.md](features.md) reads PR conversation comments yet. If none will, Issues: read can be dropped from the set.
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
-- **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organization permission registers and installs cleanly on a personal account.
+- **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organisation permission registers and installs cleanly on a personal account.
 
 ## References
 

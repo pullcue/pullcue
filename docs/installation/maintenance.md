@@ -31,7 +31,7 @@ After an upgrade, look at the [status page](verify.md#2-open-the-status-page). I
 
 A release may need a permission the GitHub App or the Slack App did not have before. The release notes say so. Until the permission is granted, PullCue keeps working with the old set, and the status page names what is missing.
 
-- **GitHub.** GitHub asks the organization's owners to approve the new permission. An owner opens the request in the organization's settings and accepts it. For a GitHub App [registered by hand](github-app-manual.md), an owner first adds the permission to its registration.
+- **GitHub.** GitHub asks the organisation's owners to approve the new permission. An owner opens the request in the organisation's settings and accepts it. For a GitHub App [registered by hand](github-app-manual.md), an owner first adds the permission to its registration.
 - **Slack.** Someone who manages the Slack App adds the new scope on its **OAuth & permissions** page and installs the Slack App again. If Slack shows a different bot token afterwards, add the new one to PullCue.
 
 ## Rotating credentials
@@ -63,12 +63,12 @@ The GitHub App is registered with PullCue's address. To move PullCue to a new on
 
 The Slack App needs no change.
 
-## More repositories, organizations and workspaces
+## More repositories, organisations and workspaces
 
 None of these needs a restart.
 
 - **Repositories.** An owner changes the GitHub App's repository selection in GitHub.
-- **Organizations.** A GitHub App owned by an enterprise can be installed on more of its organizations. One owned by one organization cannot be installed on another.
+- **Organisations.** A GitHub App owned by an enterprise can be installed on more of its organisations. One owned by one organisation cannot be installed on another.
 - **Slack workspaces.** On Enterprise Grid, an Org Admin adds the Slack App to more workspaces.
 
 ## Backing up

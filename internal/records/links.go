@@ -17,7 +17,7 @@ type LinkSource string
 
 // The sources of a link.
 const (
-	// SourceSelf is a link its owner proved by authorizing with GitHub.
+	// SourceSelf is a link its owner proved by authorising with GitHub.
 	SourceSelf LinkSource = "self_oauth"
 	// SourceAdmin is a link supplied by whoever runs the deployment.
 	SourceAdmin LinkSource = "admin"

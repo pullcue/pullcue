@@ -235,18 +235,18 @@ func TestSlackCheckAccepted(t *testing.T) {
 }
 
 // For an org-level install, the last screen and the card name the
-// organization.
+// organisation.
 func TestSlackCheckOrgLevel(t *testing.T) {
 	f := newFakeSlack(t)
 	f.auth[goodBot] = `{"ok":true,"team":"Acme Grid","user":"pull_cue","team_id":"E1","enterprise_id":"E1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":true}`
 	w, _ := slackWizard(t, f)
 	c := signIn(t, w)
 	body := checkTokens(w, c, testOrigin, goodBot, goodApp).Body.String()
-	if !strings.Contains(body, `<p>Connected to the <strong>Acme Grid</strong> organization as <span class="pill">PullCue</span>.</p>`) {
-		t.Errorf("the result does not name the organization:\n%s", body)
+	if !strings.Contains(body, `<p>Connected to the <strong>Acme Grid</strong> organisation as <span class="pill">PullCue</span>.</p>`) {
+		t.Errorf("the result does not name the organisation:\n%s", body)
 	}
-	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, `<p>Connected to the Acme Grid organization as <span class="pill">PullCue</span>.</p>`) {
-		t.Errorf("the card does not name the organization:\n%s", card)
+	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, `<p>Connected to the Acme Grid organisation as <span class="pill">PullCue</span>.</p>`) {
+		t.Errorf("the card does not name the organisation:\n%s", card)
 	}
 }
 
@@ -536,7 +536,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/slack">Slack App</a> / By hand</p>`,
 		"<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>",
 		`<h2 class="step">1. Create the Slack App</h2>`,
-		`<p class="note">Setting up for a Slack Enterprise Grid organization? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
+		`<p class="note">Setting up for a Slack Enterprise Grid organisation? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
 		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App</a>`,
 		"<p>Pick your workspace, review the summary and click <strong>Create</strong>.</p>",
 		`<details class="how">` + "\n<summary><span>Already have one?</span></summary>\n" + `<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
