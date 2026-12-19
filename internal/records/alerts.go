@@ -38,10 +38,14 @@ type Alert struct {
 	Title     string
 	Sentences []string
 	Footer    string
+	// Resolution is the last line of the message once the problem is over,
+	// and is empty until that is settled. From then on the message is edited
+	// to say so, whatever becomes of the problem, and the alert is cleared.
+	Resolution string
 	// Owner is the copy of PullCue whose problem this is, and is empty for a
 	// problem of the whole deployment.
 	Owner AlertOwner
-	// OwnerSeen is when the owner last saw the problem.
+	// OwnerSeen is when the owner last looked at the problem.
 	OwnerSeen time.Time
 	Version   Version
 }
@@ -69,6 +73,7 @@ type alertDoc struct {
 	Title        string          `json:"title,omitempty"`
 	Sentences    []string        `json:"sentences,omitempty"`
 	Footer       string          `json:"footer,omitempty"`
+	Resolution   string          `json:"resolution,omitempty"`
 	OwnerName    string          `json:"owner_name,omitempty"`
 	OwnerStarted *time.Time      `json:"owner_started,omitempty"`
 	OwnerSeen    *time.Time      `json:"owner_seen,omitempty"`
@@ -84,6 +89,7 @@ func (a Alert) doc() alertDoc {
 		Title:        a.Title,
 		Sentences:    a.Sentences,
 		Footer:       a.Footer,
+		Resolution:   a.Resolution,
 		OwnerName:    a.Owner.Name,
 		OwnerStarted: timePtr(a.Owner.Started),
 		OwnerSeen:    timePtr(a.OwnerSeen),
@@ -92,18 +98,19 @@ func (a Alert) doc() alertDoc {
 
 func (d alertDoc) alert(key string, v Version) Alert {
 	return Alert{
-		Key:       key,
-		FirstSeen: d.FirstSeen,
-		GoneSince: timeVal(d.GoneSince),
-		ClaimedAt: timeVal(d.ClaimedAt),
-		Ref:       d.Ref,
-		Level:     d.Level,
-		Title:     d.Title,
-		Sentences: d.Sentences,
-		Footer:    d.Footer,
-		Owner:     AlertOwner{Name: d.OwnerName, Started: timeVal(d.OwnerStarted)},
-		OwnerSeen: timeVal(d.OwnerSeen),
-		Version:   v,
+		Key:        key,
+		FirstSeen:  d.FirstSeen,
+		GoneSince:  timeVal(d.GoneSince),
+		ClaimedAt:  timeVal(d.ClaimedAt),
+		Ref:        d.Ref,
+		Level:      d.Level,
+		Title:      d.Title,
+		Sentences:  d.Sentences,
+		Footer:     d.Footer,
+		Resolution: d.Resolution,
+		Owner:      AlertOwner{Name: d.OwnerName, Started: timeVal(d.OwnerStarted)},
+		OwnerSeen:  timeVal(d.OwnerSeen),
+		Version:    v,
 	}
 }
 
@@ -242,26 +249,35 @@ func (db *DB) ClearAlert(ctx context.Context, a Alert) error {
 	return err
 }
 
-// alertCheck is the document of the alert-check record.
-type alertCheck struct {
+// AlertCheck is the alert-check record: the last time any copy of PullCue read
+// the deployment's problems.
+type AlertCheck struct {
+	// FinishedAt is when that reading finished.
 	FinishedAt time.Time `json:"finished_at"`
+	// Complete is whether no other copy has to read them again soon: it read
+	// everything, in a check that could act on all of it, which a copy's first
+	// check cannot.
+	Complete bool `json:"complete"`
+	// Since is when the copy started that was the first to check after
+	// PullCue had been stopped, or had never run. Some copy has checked at
+	// short intervals ever since.
+	Since time.Time `json:"since,omitzero"`
 }
 
-// AlertCheck returns when any copy of PullCue last finished reading the
-// deployment's problems. found is false if none ever has.
-func (db *DB) AlertCheck(ctx context.Context) (finishedAt time.Time, found bool, err error) {
-	var c alertCheck
+// AlertCheck reads the alert-check record. found is false if there is none,
+// which means no copy has ever checked.
+func (db *DB) AlertCheck(ctx context.Context) (c AlertCheck, found bool, err error) {
 	found, err = db.get(ctx, alertCheckKey, &c)
-	return c.FinishedAt, found, err
+	return c, found, err
 }
 
-// PutAlertCheck records when a reading of the deployment's problems finished,
-// replacing the time of the one before.
-func (db *DB) PutAlertCheck(ctx context.Context, finishedAt time.Time) error {
-	if finishedAt.IsZero() {
+// PutAlertCheck writes the alert-check record, replacing any there.
+func (db *DB) PutAlertCheck(ctx context.Context, c AlertCheck) error {
+	if c.FinishedAt.IsZero() {
 		return errors.New("the alert-check record needs the time the reading finished")
 	}
-	return db.put(ctx, alertCheckKey, alertCheck{FinishedAt: finishedAt.UTC()})
+	c.FinishedAt, c.Since = c.FinishedAt.UTC(), c.Since.UTC()
+	return db.put(ctx, alertCheckKey, c)
 }
 
 // ClaimAlertHello claims the first message to a destination of alerts, a

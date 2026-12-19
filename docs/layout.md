@@ -34,6 +34,7 @@ internal/
   access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
   linking/       account linking and unlinking
   catchup/       the pass over GitHub's delivery log
+  alerts/        telling whoever runs PullCue, on the chat platform, what is wrong with the deployment, and when it is over
   slackui/       Slack's screens: the /pullcue command, the rule forms, the App Home tab, the subscription form and the offer's buttons
   setup/         setup mode's pages: signing in, the setup home with a card for each half, creating the GitHub App from a manifest, saving its block and installing it, the screen for registering it by hand, its help screen, creating the Slack App from a configuration token, installing it and saving its block, and the screen for a Slack App made by hand, which checks its tokens. Each page is an HTML file in pages/, drawn inside layout.html with the pieces in partials.html, setup.css is its stylesheet, and setup.js its one script
   status/        the status page, the health check, and the judgement of what is wrong with the deployment
@@ -59,13 +60,13 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `catchup` | `records` |
 | `access` | `records` |
 | `rules`, `subscriptions` | `records`, `chat`, `access` |
-| `linking` | `records`, `chat` |
+| `linking`, `alerts` | `records`, `chat` |
 | `notify` | `records`, `rules`, `subscriptions`, `chat` |
 | `slackui` | `slackapp`, `records`, `rules`, `subscriptions`, `linking`, `chat` |
 | `setup` | `githubapp`, `slackapp`, `assets` |
 | `app` | Everything |
 
-Feature packages, `catchup` among them, also use `githubapp`, but only for its types, such as an event or a pull request's state. For the GitHub calls they make, each feature package declares a small interface of its own. The real client satisfies it, and tests supply a fake.
+Feature packages, `catchup` among them but not `alerts`, also use `githubapp`, but only for its types, such as an event or a pull request's state. For the GitHub calls they make, each feature package declares a small interface of its own. The real client satisfies it, and tests supply a fake.
 
 Feature packages do not use `slackapp` or `slackui` at all. They are handed the `chat` interfaces they need, as [The chat platform](#the-chat-platform) describes.
 
@@ -153,6 +154,8 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a signer, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
 | `linking.Signer` | A key derived from the GitHub client secret | Signs a value with an expiry, and verifies one |
 | `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
+| `alerts.Runner` | `records.DB`, a `chat.Sender`, a `chat.Directory`, the channel or user alerts go to, a function that reads the deployment's problems and one that judges this copy's socket, this copy's name and start time, the version and host that the messages name, a clock and a logger. In memory: whether it has seen the bot in the channel and the first message sent, and its last failure to join or post. The times are constants | The check for startup, and the check a timer is to run, which leaves the deployment's problems alone if another copy has just read them. Joins the channel, sends the first message, and sends and resolves alerts. Takes a problem as its own `alerts.Problem`, so that it does not use `status`. `LastFailure` gives the last failure. Nothing builds it yet |
+| `alerts`' decision and message builders | Nothing. They are functions | Say, from one kind of problem, its record and the time, what to do and what the record becomes. Build the first message, and an alert, open or resolved, from its record |
 
 ### Surfaces and wiring
 
@@ -202,7 +205,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 
 ## Testing
 
-- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders and the private key parser.
+- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders, the decision in `alerts` and the private key parser.
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore runs it against Google's emulator, through `dev/firestore/test.sh`, and against a real database in a live test.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.

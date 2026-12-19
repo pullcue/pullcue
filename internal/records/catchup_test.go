@@ -44,7 +44,7 @@ func TestExpiringPrefixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCreateAlert(t, db, sampleAlert("webhooks"))
-	if err := db.PutAlertCheck(testCtx, linked); err != nil {
+	if err := db.PutAlertCheck(testCtx, AlertCheck{FinishedAt: linked}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ClaimAlertHello(testCtx, "C1"); err != nil {

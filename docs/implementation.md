@@ -472,8 +472,8 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again |
-| Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the sentences and the line that says which PullCue posted it. For `socket`, the name and start time of the copy whose problem it is, and when that copy last saw it |
-| Alert check | `alert_check` | When the last reading of the deployment's problems finished |
+| Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the sentences and the line that says which PullCue posted it. Once the problem is taken to be over, the line that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
+| Alert check | `alert_check` | When the last reading of the deployment's problems finished, and whether it was complete, so that no other copy has to read them again soon. When PullCue last started after a stop: the start time of the first copy to check after 15 minutes or more without a check |
 | First message of alerts | `alert_hello/<destination>` | Nothing. The key says that the channel or user with this ID has had the message that says alerts will come there |
 
 - Repositories, teams, channels and users are held by ID, never by name.
@@ -682,8 +682,8 @@ Four rules make that safe, and each is described where it applies:
 
 | Rule | Where |
 |---|---|
-| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer | [Sending once](#sending-once), [Channel rules](#channel-rules) |
-| A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a subscription | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules) |
+| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
+| A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a subscription, an alert, whose message is claimed this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | Nothing learned from an event is kept only in memory. PullCue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |
@@ -694,6 +694,7 @@ Timers need no coordination either:
 
 - **The catch-up pass.** A replica skips a pass on its timer if the catch-up record shows that a pass finished less than half the interval ago. Half, so that the replica's own previous pass, one interval ago, never counts, while replicas whose timers fall in the same half of an interval run one pass between them. The pass at startup always runs. If two replicas do run it together, GitHub redelivers some webhooks twice, and the second handling finds nothing to do.
 - **The sweep.** Two replicas deleting the same expired record is harmless.
+- **The check for alerts.** Every replica checks. One on its timer leaves the deployment's problems alone if another's check on its timer read them all less than half an interval ago, which only saves calls. One that cannot reach GitHub, or that has only just started, does not stop the others from reading. Two that find the same problem together make one message, since one of them claims it. Two that resolve the same alert together write the same text.
 
 Two things still need a single replica:
 
@@ -911,7 +912,7 @@ The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
 
 ## Alerts
 
-From the facts behind the status page, PullCue judges what is wrong with the deployment that whoever runs it should be told of. Nothing tells them yet. Each kind of problem has a key and a level: an error stops PullCue working for everyone, or makes it unsafe, and a warning stops part of it, or soon will.
+From the facts behind the status page, PullCue judges what is wrong with the deployment that whoever runs it should be told of. A check posts an alert for each in one channel, or sends it to one user as a DM, and edits the alert when its problem is over. The check is written, and nothing runs it yet: see [What a check does](#what-a-check-does). Each kind of problem has a key and a level: an error stops PullCue working for everyone, or makes it unsafe, and a warning stops part of it, or soon will.
 
 | Key | Level | Present when | Not known when | Must last |
 |---|---|---|---|---|
@@ -924,7 +925,7 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 | `webhooks` | Error | Webhooks are failing, and catch-up has not put it right | The delivery log could not be read, or webhooks are failing and catch-up has yet to send them again | 17 minutes 30 seconds |
 | `slack-install` | Warning | The bot token lacks a scope, or the two tokens are of different Slack Apps | Slack could not be asked, or refused the bot token | 7 minutes 30 seconds |
 | `slack-workspaces` | Error | An org-level install has been added to no workspace | The install or its workspaces could not be read | 7 minutes 30 seconds |
-| `catchup` | Warning | No catch-up pass has finished for more than an hour, counted as on the status page | The catch-up record could not be read | Its own time |
+| `catchup` | Warning | No catch-up pass has finished for more than an hour, counted as on the status page | The catch-up record could not be read, or this copy started less than an hour ago and no pass has finished within the hour | Its own time |
 | `socket` | Error | A copy's Slack socket has had no connection for 10 minutes (proposed), counted from its start if it never had one | Never | Its own time |
 
 - **Not known is not absent.** A problem that the facts do not settle is neither new nor over.
@@ -933,9 +934,39 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 - **Catch-up has not put it right** when one of the failing webhooks was sent again and failed again, which GitHub marks on each attempt. On a deployment so busy that the attempts sent again have left the first page, it is enough that nothing on that page was accepted and the log goes on after it.
 - **Webhooks missed while PullCue was stopped** are not told of before catch-up has had its chance at them. Until one is sent again, it is not known whether there is a problem. If they fill the first page, the problem is there at once, but it ends as soon as one that the pass at startup asks for is accepted, well within the time it must last. The `installation` webhook that setup mode answered 503 long before the first normal start is never sent again, and is no problem by itself.
 - **A webhook catch-up gave up on** is still a problem, until one sent after it is accepted.
+- **A copy that has just started cannot judge `catchup`** until a pass finishes or an hour has gone by. Passes may have been failing since before it started, so a restart does not end that alert.
 - **`socket` is each copy's own.** The others are the deployment's.
 - **The sentences** are the status page's where it has them, from the same functions, so that the two cannot disagree.
 - **What is left out:** an empty delivery log, a webhook that failed once, an installation with no repositories, and anything that only could not be read.
+
+### What a check does
+
+A check is to run at startup and then every 5 minutes (proposed).
+
+1. **Joins the channel,** unless this copy of PullCue has seen the bot in it. If Slack cannot say whether it is in, PullCue goes on as if it is. A user as the destination needs none of this.
+2. **Sends the first message,** which says that alerts will come here, unless the destination has had it.
+3. **Reads the problems.** This copy's own, `socket`, needs no call. The others are the deployment's. A check on the timer leaves those alone if another check on a timer read them less than half an interval ago and learned all there was to learn. A copy's first check never counts, since it does not tell of a problem that has to last: a copy that keeps crashing would otherwise silence the others.
+4. **Reads the alert records,** with one List, and compares the two.
+
+A failure in the first two steps does not stop the rest. If the records cannot be read, nothing is sent, since PullCue cannot know what it sent before.
+
+What happens to each kind of problem:
+
+| Record | The problem is there | The problem is gone |
+|---|---|---|
+| None | A record is made, with the time. One that need not last is told of at once | Nothing |
+| Not told of yet | It is told of once it has lasted, but not by the check at startup unless it need not last. If it was first seen before PullCue was stopped, its time starts again | The record is emptied |
+| Told of | Nothing. An open alert is not edited, even if its sentences change | The time is written. After 7 minutes 30 seconds (proposed) the alert is resolved. If the problem is back before that, the time is removed |
+| Claimed, with no message, for under a minute | Nothing. A copy is sending it | Nothing |
+| Claimed, with no message, for longer | Nothing. It may have been sent | The record is emptied |
+
+- **After a start.** A problem that has to last is not told of by a copy's first check, because catch-up has not yet had its chance to put it right. After a stop, when no copy had checked for 15 minutes (proposed), a problem seen before it also has to last again from when it is next found, since it may have been put right meanwhile. The alert-check record holds when the stop ended, so every copy knows. The restart of one copy among several is no stop, so a copy that keeps crashing does not keep the others from telling.
+- **An alert** has the level and the title in bold, the sentences, and a line that says which PullCue posted it. It mentions nobody.
+- **Telling** claims the message by writing the record with its version, sends it, and then writes the message's reference. If Slack reports a failure, the claim is given up and the next check tries again. If PullCue is killed between the claim and the sending, that alert is lost until the problem ends and comes back, the rare loss that [Sending once](#sending-once) accepts too. If it is killed before the reference is written, the alert is never edited.
+- **Resolving** first writes into the record the line that the alert will end with: when, and after how long. It then edits the message, whose first line becomes "Resolved", and empties the record. Every later try, by any copy, writes that same line. If the problem comes back in between, the edit is finished first, and the problem is then a new one. Otherwise a message could say that a problem is over while it is open, and nobody would be told again.
+- **An edit that fails** is tried at the next check, unless trying again cannot help, as when someone deleted the message. The record is then emptied.
+- **A shutdown does not cut a message off.** Claiming and sending may take 15 seconds, and writing down the result 5 more, whatever Slack does (both proposed). Together that is less than the 30 seconds Kubernetes gives a pod to stop. The first message works the same way. No other alert is begun.
+- **`socket` belongs to the copy that made the record.** That copy writes the time into it at each check. Another copy leaves the record alone until that time is 15 minutes old (proposed). The owner has then stopped, its problem counts as gone, and the resolved alert says that the copy has stopped. Two copies without a connection therefore make one alert. If the first gets its connection back, the other makes its own.
 
 ## Timers
 

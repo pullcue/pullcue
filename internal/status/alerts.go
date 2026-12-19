@@ -248,8 +248,19 @@ func judgeSlackWorkspaces(m moment) ([]string, bool) {
 	return some(noWorkspace(m.Slack)), m.Slack.Err == nil && m.Slack.WorkspacesErr == nil
 }
 
+// judgeCatchUp finds no problem only when a pass has finished lately. A copy
+// that started less than CatchUpStale ago, with no such pass, cannot tell: the
+// passes may have been failing since before it started, and an alert about
+// that is not over because PullCue was restarted.
 func judgeCatchUp(m moment) ([]string, bool) {
-	return some(catchUpProblem(m.CatchUp, m.started, m.now)), m.CatchUp.Err == nil
+	c := m.CatchUp
+	if c.Err != nil {
+		return nil, false
+	}
+	if p := catchUpProblem(c, m.started, m.now); p != "" {
+		return some(p), true
+	}
+	return nil, c.Found && m.now.Sub(c.FinishedAt) <= CatchUpStale
 }
 
 // some is a list of the sentence, or of nothing if it is empty.

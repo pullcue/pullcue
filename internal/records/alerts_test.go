@@ -17,17 +17,18 @@ import (
 // sampleAlert is an alert with every field set.
 func sampleAlert(key string) Alert {
 	return Alert{
-		Key:       key,
-		FirstSeen: linked,
-		GoneSince: linked.Add(time.Hour),
-		ClaimedAt: linked.Add(10 * time.Minute),
-		Ref:       "C1/1.2",
-		Level:     "Error",
-		Title:     "Webhooks are failing",
-		Sentences: []string{"One.", "Two."},
-		Footer:    "PullCue 1.0.0 at pullcue.example.com",
-		Owner:     AlertOwner{Name: "copy-1", Started: linked.Add(-time.Hour)},
-		OwnerSeen: linked.Add(30 * time.Minute),
+		Key:        key,
+		FirstSeen:  linked,
+		GoneSince:  linked.Add(time.Hour),
+		ClaimedAt:  linked.Add(10 * time.Minute),
+		Ref:        "C1/1.2",
+		Level:      "Error",
+		Title:      "Webhooks are failing",
+		Sentences:  []string{"One.", "Two."},
+		Footer:     "PullCue 1.0.0 at pullcue.example.com",
+		Resolution: "Resolved at noon.",
+		Owner:      AlertOwner{Name: "copy-1", Started: linked.Add(-time.Hour)},
+		OwnerSeen:  linked.Add(30 * time.Minute),
 	}
 }
 
@@ -59,7 +60,7 @@ func TestAlertRoundTrip(t *testing.T) {
 	}
 
 	// The other records about alerts are not listed with them.
-	if err := db.PutAlertCheck(testCtx, linked); err != nil {
+	if err := db.PutAlertCheck(testCtx, AlertCheck{FinishedAt: linked}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ClaimAlertHello(testCtx, "C1"); err != nil {
@@ -92,6 +93,7 @@ func TestAlertDocument(t *testing.T) {
 			"claimed_at": "2026-12-17T10:10:00Z", "message_ref": "C1/1.2",
 			"level": "Error", "title": "Webhooks are failing", "sentences": []any{"One.", "Two."},
 			"footer":     "PullCue 1.0.0 at pullcue.example.com",
+			"resolution": "Resolved at noon.",
 			"owner_name": "copy-1", "owner_started": "2026-12-17T09:00:00Z", "owner_seen": "2026-12-17T10:30:00Z",
 		},
 		"alerts/catchup": {"first_seen": "2026-12-17T10:00:00Z"},
@@ -162,6 +164,20 @@ func TestCreateAlertTwice(t *testing.T) {
 	}
 	if got := mustAlerts(t, db); !reflect.DeepEqual(got, []Alert{first}) {
 		t.Errorf("Alerts = %+v, want the first", got)
+	}
+}
+
+// A record that cannot be read may hold a claim, so it is not written over.
+func TestCreateAlertOverADamagedRecord(t *testing.T) {
+	db, s := newDB(t)
+	if _, err := s.Create(testCtx, store.Record{Key: "alerts/webhooks", Value: json.RawMessage(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateAlert(testCtx, sampleAlert("webhooks")); err == nil || errors.Is(err, ErrConflict) {
+		t.Errorf("CreateAlert over a damaged record: %v, want an error that says so", err)
+	}
+	if r, err := s.Get(testCtx, "alerts/webhooks"); err != nil || string(r.Value) != "[]" {
+		t.Errorf("the record is now %s, %v; want it as it was", r.Value, err)
 	}
 }
 
@@ -347,29 +363,32 @@ func TestAlertCheck(t *testing.T) {
 	if _, found, err := db.AlertCheck(testCtx); found || err != nil {
 		t.Fatalf("AlertCheck on an empty store: found %v, %v", found, err)
 	}
-	if err := db.PutAlertCheck(testCtx, time.Time{}); err == nil {
+	if err := db.PutAlertCheck(testCtx, AlertCheck{Complete: true, Since: linked}); err == nil {
 		t.Error("PutAlertCheck took no time")
 	}
-	for _, at := range []time.Time{linked, linked.Add(5 * time.Minute)} {
-		if err := db.PutAlertCheck(testCtx, at); err != nil {
+	for _, want := range []AlertCheck{
+		{FinishedAt: linked, Since: linked.Add(-time.Hour)},
+		{FinishedAt: linked.Add(5 * time.Minute), Complete: true, Since: linked.Add(-time.Hour)},
+	} {
+		if err := db.PutAlertCheck(testCtx, want); err != nil {
 			t.Fatal(err)
 		}
-		if got, found, err := db.AlertCheck(testCtx); err != nil || !found || !got.Equal(at) {
-			t.Errorf("AlertCheck = %v, %v, %v; want %v", got, found, err, at)
+		if got, found, err := db.AlertCheck(testCtx); err != nil || !found || got != want {
+			t.Errorf("AlertCheck = %+v, %v, %v; want %+v", got, found, err, want)
 		}
 	}
-	if got := keys(t, s, ""); !slices.Equal(got, []string{"alert_check"}) {
-		t.Errorf("keys = %v", got)
-	}
-	if err := db.PutAlertCheck(testCtx, linked.In(abroad)); err != nil {
+	if err := db.PutAlertCheck(testCtx, AlertCheck{FinishedAt: linked.In(abroad), Since: linked.In(abroad)}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := s.Get(testCtx, "alert_check")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(r.Value), `{"finished_at":"2026-12-17T10:00:00Z"}`; got != want {
+	if got, want := string(r.Value), `{"finished_at":"2026-12-17T10:00:00Z","complete":false,"since":"2026-12-17T10:00:00Z"}`; got != want {
 		t.Errorf("alert_check = %s, want %s", got, want)
+	}
+	if got := keys(t, s, ""); !slices.Equal(got, []string{"alert_check"}) {
+		t.Errorf("keys = %v", got)
 	}
 }
 

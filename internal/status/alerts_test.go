@@ -334,7 +334,9 @@ func TestAlertsCatchUpClock(t *testing.T) {
 	}{
 		{"an hour after the last pass", pass, pass.Add(CatchUpStale), "absent"},
 		{"a second more", pass, pass.Add(CatchUpStale + time.Second), "present"},
-		{"an old pass, an hour after the start", started.Add(-48 * time.Hour), started.Add(CatchUpStale), "absent"},
+		{"an old pass, an hour after the start", started.Add(-48 * time.Hour), started.Add(CatchUpStale), "unknown"},
+		{"an old pass, at the start", started.Add(-48 * time.Hour), started, "unknown"},
+		{"a pass an hour before, at the start", started.Add(-CatchUpStale), started, "absent"},
 		{"an old pass, a second more", started.Add(-48 * time.Hour), started.Add(CatchUpStale + time.Second), "present"},
 	}
 	for _, tt := range tests {
