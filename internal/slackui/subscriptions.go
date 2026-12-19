@@ -15,8 +15,12 @@ import (
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
-// callbackSubscription is the callback ID of the subscription form.
-const callbackSubscription = "subscription_form"
+// The callback IDs of the subscription form and of the form of an account's
+// defaults.
+const (
+	callbackSubscription = "subscription_form"
+	callbackDefaults     = "defaults_form"
+)
 
 // The block IDs of the subscription form's inputs, which are also their
 // action IDs.
@@ -30,6 +34,10 @@ const (
 	inputIgnoreWorkflows = "ignore_workflows"
 )
 
+// inputDefaults is the block ID of the boxes in the form of an account's
+// defaults, and their action ID.
+const inputDefaults = "defaults"
+
 // The values of the form's choice of checks.
 const (
 	checksRequired = "required"
@@ -37,7 +45,8 @@ const (
 )
 
 // subMetadata is what the subscription form carries in its private
-// metadata, so that nothing is kept in memory between requests.
+// metadata, so that nothing is kept in memory between requests. The form of an
+// account's defaults carries the account and the boxes.
 type subMetadata struct {
 	// Account is the GitHub account whose settings the form changes. It comes
 	// back from the client, so it is checked against the user's links.
@@ -48,6 +57,8 @@ type subMetadata struct {
 	// Shown is what each box was when the form was opened, so that saving it
 	// names only the boxes the user changed.
 	Shown records.Boxes `json:"shown,omitempty"`
+	// New are the boxes that the form of an account's defaults marked as new.
+	New []records.Kind `json:"new,omitempty"`
 	// Already is true for the form that replaced a new one because the user
 	// was subscribed to its repository already, so that a redraw keeps the
 	// line that says so.
@@ -57,7 +68,7 @@ type subMetadata struct {
 func (m subMetadata) encode() string {
 	b, err := json.Marshal(m)
 	if err != nil {
-		panic(err) // Numbers and booleans always encode.
+		panic(err) // Numbers, booleans and strings always encode.
 	}
 	return string(b)
 }
@@ -102,6 +113,8 @@ type SubscriptionForm struct {
 	// opened.
 	Ticks records.Boxes
 	Shown records.Boxes
+	// Marks are what is said below a box's label.
+	Marks map[records.Kind]string
 	// The filters, as the fields hold them: labels separated by commas, and
 	// names one per line.
 	RequireLabels      string
@@ -132,12 +145,54 @@ func formOf(a settings.Account, repo records.RepositoryID, s settings.Settings, 
 	for _, b := range boxes {
 		f.Ticks[b.Kind], f.Shown[b.Kind] = b.On, b.On
 	}
+	f.Marks = marksOf(boxes)
 	f.RequireLabels = strings.Join(filters.RequireLabels, ", ")
 	f.ExcludeLabels = strings.Join(filters.ExcludeLabels, ", ")
 	f.RequiredChecksOnly = filters.RequiredChecksOnly
 	f.IgnoreChecks = strings.Join(filters.IgnoreChecks, "\n")
 	f.IgnoreWorkflows = strings.Join(filters.IgnoreWorkflows, "\n")
 	return f
+}
+
+// marksOf gives a mark to each box that is set for the repository, and to each
+// that came with a later release than the person's defaults.
+func marksOf(boxes []settings.Box) map[records.Kind]string {
+	marks := map[records.Kind]string{}
+	for _, b := range boxes {
+		switch {
+		case b.Set:
+			marks[b.Kind] = "Set for this repository"
+		case b.New:
+			marks[b.Kind] = "New"
+		}
+	}
+	return marks
+}
+
+// kindBoxes are the checkboxes of both forms, one for each kind, with its mark.
+func kindBoxes(id string, ticks records.Boxes, marks map[records.Kind]string) *slack.CheckboxGroupsBlockElement {
+	boxes := slack.NewCheckboxGroupsBlockElement(id)
+	for _, k := range kindLabels {
+		opt := slack.NewOptionBlockObject(string(k.kind), plain(k.form), nil)
+		if m := marks[k.kind]; m != "" {
+			opt.Description = plain(m)
+		}
+		boxes.Options = append(boxes.Options, opt)
+		if ticks[k.kind] {
+			boxes.InitialOptions = append(boxes.InitialOptions, opt)
+		}
+	}
+	return boxes
+}
+
+// ticked are the boxes ticked, from the values a form's checkboxes were
+// submitted with.
+func ticked(values []string) records.Boxes {
+	ticks := records.Boxes{}
+	for _, k := range kindLabels {
+		ticks[k.kind] = slices.Contains(values, string(k.kind))
+	}
+	return ticks
 }
 
 // SubscriptionFormView builds the subscription form: the repository, typed
@@ -169,16 +224,10 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 		blocks = append(blocks, mrkdwnSection("*Repository*\n"+mrkdwnEscaper.Replace(name)))
 	}
 
-	events := slack.NewCheckboxGroupsBlockElement(inputEvents)
-	for _, k := range kindLabels {
-		opt := slack.NewOptionBlockObject(string(k.kind), plain(k.form), nil)
-		events.Options = append(events.Options, opt)
-		if f.Ticks[k.kind] {
-			events.InitialOptions = append(events.InitialOptions, opt)
-		}
-	}
 	blocks = append(blocks,
-		slack.NewInputBlock(inputEvents, plain("Notify me when"), nil, events).WithOptional(true).WithDispatchAction(true),
+		slack.NewInputBlock(inputEvents, plain("Notify me when"),
+			plain("A box follows your defaults until you change it here. One you change is set for this repository."),
+			kindBoxes(inputEvents, f.Ticks, f.Marks)).WithOptional(true).WithDispatchAction(true),
 		subTextInput(inputRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", f.RequireLabels, false),
 		subTextInput(inputExcludeLabels, "Skip if labelled", "wip",
@@ -245,10 +294,7 @@ func ReadSubscriptionForm(values map[string]string, selected map[string][]string
 	text(inputIgnoreChecks, &f.IgnoreChecks)
 	text(inputIgnoreWorkflows, &f.IgnoreWorkflows)
 	if events, ok := selected[inputEvents]; ok {
-		f.Ticks = records.Boxes{}
-		for _, k := range kindLabels {
-			f.Ticks[k.kind] = slices.Contains(events, string(k.kind))
-		}
+		f.Ticks = ticked(events)
 	}
 	return f
 }
@@ -336,17 +382,19 @@ func (u *UI) readForm(ctx context.Context, a slackapp.Action, id records.GitHubU
 }
 
 // homeSubscriptionAction handles "Subscribe to a repository", which opens an
-// empty form with the account's defaults, and each repository's buttons: Edit
-// opens the form filled from the subscription, and Unsubscribe, which Slack
-// has asked the user to confirm, unsubscribes and draws the tab again. If the
-// tab is out of date, because the repository is no longer subscribed, the
-// account is no longer linked or the button is one from before settings
-// belonged to an account, the tab is drawn again instead.
+// empty form with the account's defaults, Defaults, which opens the form that
+// changes them, and each repository's buttons: Edit opens the form filled from
+// the subscription, "Use my defaults" returns its boxes to the defaults, and
+// Unsubscribe, which Slack has asked the user to confirm, unsubscribes. The
+// last two draw the tab again. If the tab is out of date, because the
+// repository is no longer subscribed, the account is no longer linked or the
+// button is one from before settings belonged to an account, the tab is drawn
+// again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 	var id records.GitHubUserID
 	var repo records.RepositoryID
 	var ok bool
-	if a.ActionID == actionSubscribe {
+	if a.ActionID == actionSubscribe || a.ActionID == actionDefaults {
 		id, ok = parseAccount(a.Value)
 	} else {
 		id, repo, ok = settings.ParseButtonValue(a.Value)
@@ -362,10 +410,17 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		return
 	}
 	if err != nil {
-		u.log.Error("could not read a subscription", "chat_user", a.User.ID, "github_user", id, "repository", repo, "err", err)
+		u.log.Error("could not read the settings for a press", "button", a.ActionID, "chat_user", a.User.ID, "github_user", id, "repository", repo, "err", err)
 		return
 	}
-	if a.ActionID == actionUnsubscribe {
+	view := SubscriptionFormView(f)
+	switch a.ActionID {
+	case actionDefaults:
+		view = DefaultsFormView(f)
+	case actionFollow:
+		u.followDefaults(ctx, a, f)
+		return
+	case actionUnsubscribe:
 		// Nothing is checked first, so a repository that has gone can still
 		// be unsubscribed from.
 		if _, err := u.settings.Ignore(ctx, f.Account, repo); err != nil {
@@ -376,9 +431,97 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		u.publishHome(ctx, a.User)
 		return
 	}
-	if err := u.views.OpenView(ctx, a.Trigger, SubscriptionFormView(f)); err != nil {
-		u.log.Error("could not open the subscription form", "chat_user", a.User.ID, "err", err)
+	if err := u.views.OpenView(ctx, a.Trigger, view); err != nil {
+		u.log.Error("could not open the form", "button", a.ActionID, "chat_user", a.User.ID, "err", err)
 	}
+}
+
+// followDefaults returns every box of a repository to the account's defaults,
+// and draws the tab again. A repository unsubscribed from since the button was
+// pressed stays so: the tab then shows what is so.
+func (u *UI) followDefaults(ctx context.Context, a slackapp.Action, f SubscriptionForm) {
+	_, err := u.settings.UseDefaults(ctx, f.Account, f.Repository, u.delivery)
+	if err != nil && !errors.Is(err, settings.ErrNotOn) {
+		u.log.Error("could not return a repository to the defaults", "chat_user", a.User.ID, "github_user", f.Account.ID, "repository", f.Repository, "err", err)
+		return
+	}
+	if err == nil {
+		u.log.Info("repository returned to the defaults", "chat_user", a.User.ID, "github_user", f.Account.ID, "repository", f.Repository)
+	}
+	u.publishHome(ctx, a.User)
+}
+
+// DefaultsFormView builds the form of an account's defaults from the form for
+// a typed repository, whose boxes they are: a line that says what they are for,
+// and a checkbox for each kind.
+func DefaultsFormView(f SubscriptionForm) slack.ModalViewRequest {
+	var added []records.Kind
+	for _, k := range kindLabels {
+		if f.Marks[k.kind] != "" {
+			added = append(added, k.kind)
+		}
+	}
+	return slack.ModalViewRequest{
+		Type:            slack.VTModal,
+		Title:           plain("Defaults"),
+		Submit:          plain("Save"),
+		Close:           plain("Cancel"),
+		CallbackID:      callbackDefaults,
+		PrivateMetadata: subMetadata{Account: f.Account.ID, Shown: f.Shown, New: added}.encode(),
+		Blocks: slack.Blocks{BlockSet: []slack.Block{
+			section("about", "These apply to every repository @"+f.Account.Login+" is subscribed to. "+
+				"A box you have set for one repository stays as you set it."),
+			slack.NewInputBlock(inputDefaults, plain("Notify me when"), nil, kindBoxes(inputDefaults, f.Ticks, f.Marks)).WithOptional(true),
+		}},
+	}
+}
+
+// submitDefaults saves the form of an account's defaults. It names only the
+// boxes that are not what they were when the form was opened, and those it
+// marked as new, ticked or not, so that they are new no more. Once it is saved,
+// the App Home tab is drawn again before the form closes.
+func (u *UI) submitDefaults(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
+	ctx, cancel := context.WithTimeout(ctx, answerLimit)
+	defer cancel()
+	refuse := func(msg string) slackapp.SubmissionReply {
+		return slackapp.SubmissionReply{Errors: map[string]string{inputDefaults: msg}}
+	}
+	m, err := readSubMetadata(s.PrivateMetadata)
+	if err != nil {
+		u.log.Warn("could not read the defaults form's state", "chat_user", s.User.ID, "err", err)
+		return refuse("Something went wrong. Close the form and open it again.")
+	}
+	values, ok := s.Selected[inputDefaults]
+	if !ok {
+		u.log.Warn("the defaults form came back with no boxes", "chat_user", s.User.ID)
+		return refuse("Something went wrong. Close the form and open it again.")
+	}
+	set := records.Boxes{}
+	for k, on := range ticked(values) {
+		if on != m.Shown[k] || slices.Contains(m.New, k) {
+			set[k] = on
+		}
+	}
+	change := map[records.DeliveryName]records.Boxes{}
+	if len(set) > 0 {
+		change[u.delivery] = set
+	}
+	account, err := u.settings.AccountOf(ctx, s.User, m.Account)
+	if err == nil {
+		_, err = u.settings.ChangeDefaults(ctx, account, change)
+	}
+	refusal, refused := errors.AsType[*settings.Refusal](err)
+	switch {
+	case refused:
+		u.log.Info("defaults refused", "chat_user", s.User.ID, "github_user", m.Account, "reason", refusal.Reason)
+		return refuse("This GitHub account is not linked to your Slack account any more. Run " + u.command + " connect to link it, then try again.")
+	case err != nil:
+		u.log.Error("could not save the defaults", "chat_user", s.User.ID, "github_user", m.Account, "err", err)
+		return refuse("Something went wrong. Try again in a minute.")
+	}
+	u.log.Info("defaults saved", "chat_user", s.User.ID, "github_user", m.Account)
+	u.publishHome(ctx, s.User)
+	return slackapp.SubmissionReply{}
 }
 
 // offerAction handles a subscription offer's buttons, Subscribe and Ignore

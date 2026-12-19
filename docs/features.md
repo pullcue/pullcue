@@ -130,11 +130,11 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 ### Subscribing
 
-A user subscribes to personal notifications one repository at a time. They get DMs about their PRs in a repository only after they have subscribed to it, and each subscription has its own settings. With no subscription they get nothing from that repository.
+A user subscribes to personal notifications one repository at a time. They get DMs about their PRs in a repository only after they have subscribed to it. With no subscription they get nothing from that repository.
 
 Subscriptions belong to the user's GitHub account, not to their Slack account. A user who has linked two GitHub accounts has two sets of them, and each covers the PRs that account wrote.
 
-There are no settings for every repository, with exceptions for some. The settings that apply to a PR are its repository's subscription, or there are none, so there is never a question of which setting wins.
+Which notifications a user gets is set once, as their [defaults](#defaults), and can be set differently for any one repository. The labels, checks and workflows to look for or ignore are set for each repository alone.
 
 #### The subscription offer
 
@@ -148,7 +148,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 
 - **When it is sent.** Something happens to an open PR that is not a draft, its author is linked, and the author has not subscribed to its repository, turned it down or been offered it. This covers a new PR, and a user who has just linked and already has open PRs: the next event on any of them sends the offer. There is no separate offer when a user links.
 - **Drafts.** A draft never sends an offer. A PR opened as a draft sends one when it is marked ready for review, if nothing has been decided for its repository by then.
-- **Subscribe** subscribes with the default settings. They can be changed afterwards on the App Home tab.
+- **Subscribe** subscribes with the user's defaults, and no labels, checks or workflows set. All of it can be changed afterwards on the App Home tab.
 - **Ignore repository** turns the repository down. PullCue does not offer it again. The user can still subscribe from the App Home tab.
 - **After an answer**, PullCue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens PullCue's App Home tab:
 
@@ -166,15 +166,24 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 - **Once per repository.** An offer is sent once, like any notification. One the user leaves unanswered is not sent again, and its buttons keep working. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
 - **Not retroactive.** The event that sends the offer sends no notification, because the user was not subscribed when it happened. A PR approved before its author subscribed does not send "Reviews complete" afterwards. Its next change of state sends as usual.
 
+#### Defaults
+
+Each linked GitHub account has a default for each of the four notifications, on or off. They all start on. The user changes them with **Defaults** on the App Home tab.
+
+- **A repository follows the defaults** for every notification the user has not set for that repository. Changing a default changes all those repositories at once, and the ones subscribed to later.
+- **A notification set for one repository stays as it is set**, whatever the default becomes, also where the two are the same. It is set when the user changes its box in that repository's subscription form.
+- **Use my defaults**, on the repository's entry on the App Home tab, makes the repository follow the defaults again for all four. Its labels, checks and workflows stay as they are.
+- **A notification that a later release of PullCue adds** is off for a user who had defaults before it, until they tick it. The form marks it "New" until they next save their defaults.
+
 #### Subscription settings
 
 | Setting | Meaning | Default |
 |---|---|---|
 | Repository | The repository, as `org/repo`. Typed when subscribing from the App Home tab, and fixed after that | |
-| Reviews complete | Send [Reviews complete](#reviews-complete) | On |
-| Changes requested | Send [Changes requested](#changes-requested) | On |
-| Checks fail | Send [Checks failed](#checks-failed) | On |
-| A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | On |
+| Reviews complete | Send [Reviews complete](#reviews-complete) | The user's default |
+| Changes requested | Send [Changes requested](#changes-requested) | The user's default |
+| Checks fail | Send [Checks failed](#checks-failed) | The user's default |
+| A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | The user's default |
 | Must have labels | Labels that must all be on the PR, separated by commas | None |
 | Skip if labelled | If any of these labels is on the PR, nothing is sent | None |
 | Checks | Required checks only, or all checks | Required only |
@@ -193,16 +202,20 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
-- **A section for each account.** A user with one linked GitHub account sees one section, with the repositories and the button below. With more than one, each account has a section of its own, and its heading names the account, such as "Subscribed repositories of @octocat".
-- **Subscribed repositories.** In the section, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Reviews complete", "Changes requested", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
-- **Subscribe to a repository.** A button that opens an empty subscription form with the default settings, for the section's account.
+- **A section for each account.** A user with one linked GitHub account sees one section, with the repositories and the buttons below. With more than one, each account has a section of its own, and its heading names the account, such as "Subscribed repositories of @octocat".
+- **Subscribed repositories.** In the section, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Reviews complete", "Changes requested", "Failed checks" and "Failed workflow", or "Never" when none is. If any is set for this repository, a line names those that are, such as "Set for this repository: Reviews complete, Failed checks (off)". After them is a line for each other setting that is not as it starts: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are its buttons: Edit, which opens the subscription form, "Use my defaults", only if a notification is set for this repository, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
+- **Subscribe to a repository.** A button that opens an empty subscription form, with the account's defaults ticked.
+- **Defaults.** A button beside it that opens a form with a box for each of the four notifications, for the section's account. Saving it changes the [defaults](#defaults).
 - **No subscriptions.** Under the heading, the tab says that PullCue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
-- **A repository that has gone.** A repository PullCue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
+- **A repository that has gone.** A repository PullCue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
+- **A full tab.** Slack limits how much the tab can hold. One account's repositories always fit. With two accounts, the tab lists the first 90 repositories, and a little fewer with more accounts. A line in the account's section says how many are not shown, and that typing the name of one under "Subscribe to a repository" opens its settings. PullCue still sends notifications about those repositories. To unsubscribe from one, the user first makes room by unsubscribing from others, or clears its boxes.
 
 #### The subscription form
 
 - It has the settings in the table above, in that order: the repository, "Notify me when" with a box for each of the four events, the two label fields, then the checks fields, Checks and Ignore checks, then Ignore workflows.
+- **Each box shows what is in force.** For a notification the user has not set for the repository, that is their default. One they have set for it is marked "Set for this repository".
+- **Saving sets only the boxes the user changed.** A box follows their default until they change it here, and then stays as they set it. The hint below the boxes says so.
 - **Only the fields that matter are shown.** Checks and Ignore checks are in the form only while "Checks fail" is ticked, and Ignore workflows only while "A workflow fails after merge" is. They appear and disappear as the user ticks and clears the boxes, before saving, and what the user has entered in the other fields stays. A form opened for a subscription with "Checks fail" off opens without the checks fields.
 - **A hidden field keeps its value.** Saving with a field hidden leaves that setting as the subscription has it, so clearing "Checks fail" does not lose the ignored checks. For a new subscription, a hidden field gets its default. A field shown again starts from the subscription's value, or the default, not from what was typed in it before it was hidden.
 - Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.

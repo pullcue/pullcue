@@ -1,7 +1,9 @@
 package slackui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -109,6 +111,9 @@ func TestSubscriptionFormView(t *testing.T) {
 			golden(t, "subscription."+name+c.suffix+".json", SubscriptionFormView(f))
 		}
 	}
+	// A box set for the repository is marked, ticked or not.
+	golden(t, "subscription.edit.own.json", SubscriptionFormView(editForm(chosen(apiRepo, "acme/api",
+		records.Boxes{settings.ReviewsComplete: true, settings.ChecksFailed: false}, settings.DefaultFilters()))))
 }
 
 // inputIDs lists a view's input blocks by block ID, in order.
@@ -155,6 +160,15 @@ func TestSubscriptionFormFields(t *testing.T) {
 // The boxes a form ticks are those of its own delivery, from the repository's
 // record or, for one with none, from the person's defaults.
 func TestFormOf(t *testing.T) {
+	both := marksOf([]settings.Box{{Kind: settings.ReviewsComplete, Set: true, New: true}, {Kind: settings.ChecksFailed, New: true}, {Kind: settings.WorkflowFailed}})
+	if want := map[records.Kind]string{settings.ReviewsComplete: "Set for this repository", settings.ChecksFailed: "New"}; !maps.Equal(both, want) {
+		t.Errorf("marks %v, want %v", both, want)
+	}
+	own := editForm(chosen(apiRepo, "acme/api", records.Boxes{settings.ChecksFailed: true}, settings.DefaultFilters()))
+	if want := map[records.Kind]string{settings.ChecksFailed: "Set for this repository"}; !maps.Equal(own.Marks, want) || !maps.Equal(own.Ticks, ticks(true, true, true, true)) {
+		t.Errorf("a form with one box set marks %v and ticks %v", own.Marks, own.Ticks)
+	}
+
 	if f := editForm(customRepo()); !maps.Equal(f.Ticks, ticks(false, false, true, false)) || !maps.Equal(f.Shown, f.Ticks) ||
 		f.Name != "acme/api" || f.RequiredChecksOnly || f.IgnoreChecks != "test (ubuntu-latest, 1.27)\nlint" || f.RequireLabels != "frontend, needs review" {
 		t.Errorf("a repository's form is %+v", f)
@@ -306,6 +320,17 @@ func customTyped(repository string) map[string]string {
 	return map[string]string{inputRepository: repository, inputChecks: checksAll,
 		inputRequireLabels: "frontend, needs review", inputExcludeLabels: "wip",
 		inputIgnoreChecks: "test (ubuntu-latest, 1.27)\nlint", inputIgnoreWorkflows: "deploy"}
+}
+
+// savingDefaults is a form of defaults submitted with the kinds ticked.
+func savingDefaults(user chat.User, v slack.ModalViewRequest, kinds ...records.Kind) slackapp.Submission {
+	s := submitted(user, v, nil)
+	s.CallbackID = v.CallbackID
+	s.Selected[inputDefaults] = []string{}
+	for _, k := range kinds {
+		s.Selected[inputDefaults] = append(s.Selected[inputDefaults], string(k))
+	}
+	return s
 }
 
 // typing is the empty form of octocat's, submitted by user with a repository
@@ -653,6 +678,8 @@ func (f fixture) homeNow(t *testing.T) slack.HomeTabViewRequest {
 func TestHomeButtonsWithAnotherValue(t *testing.T) {
 	values := map[string][]string{
 		actionSubscribe:   {"", "x", "0", "-1", "103", "101/100"},
+		actionDefaults:    {"", "x", "0", "-1", "103", "101/100"},
+		actionFollow:      {"", "x", "100", "101/", "/100", "101/0", "-1/100", "101/100/1", "103/100"},
 		actionEdit:        {"", "x", "100", "101/", "/100", "101/0", "-1/100", "101/100/1", "103/100"},
 		actionUnsubscribe: {"", "x", "100", "101/", "/100", "101/0", "-1/100", "101/100/1", "103/100"},
 	}
@@ -876,7 +903,8 @@ func TestSubscriptionFlowsLogNoValues(t *testing.T) {
 }
 
 func TestSubMetadata(t *testing.T) {
-	for _, m := range []subMetadata{{Account: 101}, {Account: 101, Repository: 100, Shown: ticks(true, false, true, false), Already: true}} {
+	for _, m := range []subMetadata{{Account: 101}, {Account: 101, Repository: 100, Shown: ticks(true, false, true, false), Already: true},
+		{Account: 101, Shown: ticks(true, false, true, false), New: []records.Kind{settings.ChecksFailed}}} {
 		got, err := readSubMetadata(m.encode())
 		if err != nil || !reflect.DeepEqual(got, m) {
 			t.Errorf("round trip of %+v gave %+v, %v", m, got, err)
@@ -1210,4 +1238,311 @@ func TestSubscriptionFormAfterUnlinking(t *testing.T) {
 	if msg := reply.Errors[inputEvents]; !strings.HasPrefix(msg, "Link your GitHub account first") {
 		t.Errorf("reply %+v", reply)
 	}
+}
+
+// A form drawn again marks the boxes that are set for the repository in the
+// store, not those only ticked or cleared in the form.
+func TestRedrawKeepsTheMarks(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, chosen(apiRepo, "acme/api", records.Boxes{settings.ReviewsComplete: false}, settings.DefaultFilters()))
+	marks := func(v slack.ModalViewRequest) map[string]string {
+		out := map[string]string{}
+		for _, b := range v.Blocks.BlockSet {
+			if in, ok := b.(*slack.InputBlock); ok && in.BlockID == inputEvents {
+				for _, o := range in.Element.(*slack.CheckboxGroupsBlockElement).Options {
+					if o.Description != nil {
+						out[o.Value] = o.Description.Text
+					}
+				}
+			}
+		}
+		return out
+	}
+	want := map[string]string{"reviews_complete": "Set for this repository"}
+	v := f.opened(t, actionEdit, "101/100")
+	if got := marks(v); !maps.Equal(got, want) {
+		t.Errorf("opened with the marks %v, want %v", got, want)
+	}
+	v = f.redrawn(t, tick(alice, v, nil, settings.ReviewsComplete, settings.ChangesRequested))
+	if got := marks(v); !maps.Equal(got, want) {
+		t.Errorf("drawn again with the marks %v, want %v", got, want)
+	}
+}
+
+// beforePut runs a step just before a record of a repository is first written.
+type beforePut struct {
+	store.Store
+	step *func()
+}
+
+func (s beforePut) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if step := *s.step; step != nil && strings.HasPrefix(r.Key, "people_repos/") {
+		*s.step = nil
+		step()
+	}
+	return s.Store.Put(ctx, r)
+}
+
+// An Unsubscribe that lands while "Use my defaults" is handled wins.
+func TestUseMyDefaultsWhileUnsubscribing(t *testing.T) {
+	var step func()
+	f := newFixture(t, beforePut{store.NewMemory(), &step})
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, customRepo())
+	step = func() { f.ui.Action(ctx, press(alice, actionUnsubscribe, "101/100")) }
+	f.ui.Action(ctx, press(alice, actionFollow, "101/100"))
+	hasChosen(t, f.repo(t, apiRepo), records.RepoIgnored, ticks(false, false, true, false), customFilters())
+	f.logIsQuiet(t)
+}
+
+// failingPut fails every write of a person's settings once broken.
+type failingPut struct {
+	store.Store
+	broken *bool
+}
+
+func (s failingPut) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if *s.broken && strings.HasPrefix(r.Key, "people") {
+		return "", errors.New("the store is down")
+	}
+	return s.Store.Put(ctx, r)
+}
+
+// When the store fails, the Defaults form says to try again, and "Use my
+// defaults" leaves the tab as it is.
+func TestDefaultsWhenTheStoreFails(t *testing.T) {
+	broken := false
+	f := newFixture(t, failingPut{store.NewMemory(), &broken})
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, customRepo())
+	v := f.opened(t, actionDefaults, "101")
+	broken = true
+	reply := f.ui.Submission(ctx, savingDefaults(alice, v))
+	if reply.Errors[inputDefaults] != "Something went wrong. Try again in a minute." {
+		t.Errorf("reply %+v", reply)
+	}
+	f.ui.Action(ctx, press(alice, actionFollow, "101/100"))
+	f.nonePublished(t)
+	if n := strings.Count(f.log.String(), "the store is down"); n != 2 {
+		t.Errorf("%d failures logged, want 2: %s", n, f.log)
+	}
+	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, ticks(false, false, true, false), customFilters())
+}
+
+// defaults returns the default boxes stored for an account on Slack.
+func (f fixture) defaults(t *testing.T, id records.GitHubUserID) records.Boxes {
+	t.Helper()
+	p, found, err := f.db.Person(ctx, id)
+	if err != nil || !found {
+		t.Fatalf("person %d: %v, %v", id, found, err)
+	}
+	return p.Deliveries[slackDelivery].Defaults
+}
+
+// shownFor returns what the tab says for acme/api and acme/web.
+func (f fixture) shownFor(t *testing.T) (api, web string) {
+	t.Helper()
+	texts := repoTexts(f.homeNow(t))
+	if len(texts) != 2 {
+		t.Fatalf("the tab lists %q", texts)
+	}
+	return texts[0], texts[1]
+}
+
+func TestDefaultsFormView(t *testing.T) {
+	golden(t, "defaults.json", DefaultsFormView(newForm()))
+}
+
+// A default changed in the Defaults form changes every repository that has not
+// set that box, and none that has, also where the box is as the default was.
+func TestDefaultsFromHome(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, chosen(apiRepo, "acme/api", ticks(true, true, true, true), settings.DefaultFilters()),
+		chosen(webRepo, "acme/web", nil, settings.DefaultFilters()))
+	v := f.opened(t, actionDefaults, "101")
+	if got, want := mustJSON(t, v), mustJSON(t, DefaultsFormView(newForm())); got != want {
+		t.Errorf("opened %s, want %s", got, want)
+	}
+
+	s := savingDefaults(alice, v, settings.ChangesRequested, settings.ChecksFailed, settings.WorkflowFailed)
+	if reply := f.ui.Submission(ctx, s); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
+		t.Fatalf("reply %+v, want the form closed", reply)
+	}
+	f.onePublished(t, alice)
+	if got, want := f.defaults(t, 101), ticks(false, true, true, true); !maps.Equal(got, want) {
+		t.Errorf("stored the defaults %v, want %v", got, want)
+	}
+	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, ticks(true, true, true, true), settings.DefaultFilters())
+	hasChosen(t, f.repo(t, webRepo), records.RepoOn, nil, settings.DefaultFilters())
+	api, web := f.shownFor(t)
+	if !strings.Contains(api, "*Notify PRs when*\nReviews complete\nChanges requested\n") {
+		t.Errorf("acme/api, which set the box, is %q", api)
+	}
+	if !strings.Contains(web, "*Notify PRs when*\nChanges requested\n") {
+		t.Errorf("acme/web, which did not, is %q", web)
+	}
+
+	// "Use my defaults" returns acme/api to them.
+	f.ui.Action(ctx, press(alice, actionFollow, "101/100"))
+	f.onePublished(t, alice)
+	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, nil, settings.DefaultFilters())
+	if api, _ := f.shownFor(t); !strings.Contains(api, "*Notify PRs when*\nChanges requested\n") {
+		t.Errorf("acme/api, returned to the defaults, is %q", api)
+	}
+	f.slack.expect(t)
+	f.logIsQuiet(t)
+}
+
+// Saving the defaults names only the boxes changed, so a default changed
+// elsewhere while the form was open is kept.
+func TestDefaultsSaveOnlyWhatChanged(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	v := f.opened(t, actionDefaults, "101")
+	if _, err := f.ui.settings.ChangeDefaults(ctx, octocat, map[records.DeliveryName]records.Boxes{slackDelivery: {settings.WorkflowFailed: false}}); err != nil {
+		t.Fatal(err)
+	}
+	f.ui.Submission(ctx, savingDefaults(alice, v, settings.ReviewsComplete, settings.ChangesRequested, settings.WorkflowFailed))
+	if got, want := f.defaults(t, 101), ticks(true, true, false, false); !maps.Equal(got, want) {
+		t.Errorf("stored %v, want %v", got, want)
+	}
+	f.onePublished(t, alice)
+
+	// Nothing changed writes nothing.
+	v = f.opened(t, actionDefaults, "101")
+	before, _, _ := f.db.Person(ctx, 101)
+	if reply := f.ui.Submission(ctx, savingDefaults(alice, v, settings.ReviewsComplete, settings.ChangesRequested)); reply.Errors != nil {
+		t.Errorf("reply %+v", reply)
+	}
+	if after, _, _ := f.db.Person(ctx, 101); !reflect.DeepEqual(after, before) {
+		t.Errorf("stored %+v, want %+v", after, before)
+	}
+}
+
+// A kind the person's defaults do not hold is off and marked as new, and
+// saving the form stores it, so that the mark goes.
+func TestDefaultsWithANewKind(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	old := ticks(true, true, true, true)
+	delete(old, settings.ChangesRequested)
+	if _, err := f.db.CreatePerson(ctx, records.Person{ID: 101, Login: "octocat",
+		Deliveries: map[records.DeliveryName]records.PersonDelivery{slackDelivery: {ConnectedAt: now, Defaults: old}}}); err != nil {
+		t.Fatal(err)
+	}
+	v := f.opened(t, actionDefaults, "101")
+	if n := strings.Count(mustJSON(t, v.Blocks), `"New"`); n != 1 {
+		t.Errorf("%d boxes are marked as new in %s", n, mustJSON(t, v))
+	}
+	f.ui.Submission(ctx, savingDefaults(alice, v, settings.ReviewsComplete, settings.ChecksFailed, settings.WorkflowFailed))
+	if got, want := f.defaults(t, 101), ticks(true, false, true, true); !maps.Equal(got, want) {
+		t.Errorf("stored %v, want %v", got, want)
+	}
+	if v := f.opened(t, actionDefaults, "101"); strings.Contains(mustJSON(t, v), `"New"`) {
+		t.Errorf("still marked as new: %s", mustJSON(t, v))
+	}
+}
+
+// A kind that came with an upgrade while the form was open is not in it, so
+// saving the form does not store it, and it is still new.
+func TestDefaultsFormFromBeforeANewKind(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	old := ticks(true, true, true, true)
+	delete(old, settings.ChangesRequested)
+	if _, err := f.db.CreatePerson(ctx, records.Person{ID: 101, Login: "octocat",
+		Deliveries: map[records.DeliveryName]records.PersonDelivery{slackDelivery: {ConnectedAt: now, Defaults: old}}}); err != nil {
+		t.Fatal(err)
+	}
+	form := newForm()
+	delete(form.Shown, settings.ChangesRequested)
+	f.ui.Submission(ctx, savingDefaults(alice, DefaultsFormView(form), settings.ReviewsComplete, settings.ChecksFailed))
+	want := records.Boxes{settings.ReviewsComplete: true, settings.ChecksFailed: true, settings.WorkflowFailed: false}
+	if got := f.defaults(t, 101); !maps.Equal(got, want) {
+		t.Errorf("stored %v, want %v", got, want)
+	}
+}
+
+// Each account has its own defaults.
+func TestDefaultsOfTheSecondAccount(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.link(t, alice, 102, "octocat-work")
+	f.homeNow(t)
+	v := f.opened(t, actionDefaults, "102")
+	if !strings.Contains(mustJSON(t, v), "every repository @octocat-work is subscribed to") {
+		t.Errorf("opened %s", mustJSON(t, v))
+	}
+	f.ui.Submission(ctx, savingDefaults(alice, v))
+	f.onePublished(t, alice)
+	if got := f.defaults(t, 102); !maps.Equal(got, ticks(false, false, false, false)) {
+		t.Errorf("octocat-work's defaults are %v", got)
+	}
+	if got := f.defaults(t, 101); !maps.Equal(got, ticks(true, true, true, true)) {
+		t.Errorf("octocat's defaults are %v", got)
+	}
+}
+
+func TestDefaultsRefused(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.homeNow(t)
+	v := DefaultsFormView(newForm())
+	reply := f.ui.Submission(ctx, savingDefaults(bob, v))
+	if want := "This GitHub account is not linked to your Slack account any more. Run /pullcue connect to link it, then try again."; reply.Errors[inputDefaults] != want {
+		t.Errorf("another person's account: reply %+v", reply)
+	}
+	v.PrivateMetadata = "{not json"
+	if reply := f.ui.Submission(ctx, savingDefaults(alice, v)); reply.Errors[inputDefaults] != "Something went wrong. Close the form and open it again." {
+		t.Errorf("bad metadata: reply %+v", reply)
+	}
+	// A form whose boxes are not in what came back changes nothing.
+	s := savingDefaults(alice, DefaultsFormView(newForm()))
+	delete(s.Selected, inputDefaults)
+	if reply := f.ui.Submission(ctx, s); reply.Errors[inputDefaults] != "Something went wrong. Close the form and open it again." {
+		t.Errorf("no boxes: reply %+v", reply)
+	}
+	if got := f.defaults(t, 101); !maps.Equal(got, ticks(true, true, true, true)) {
+		t.Errorf("the defaults are %v", got)
+	}
+	f.nonePublished(t)
+}
+
+// "Use my defaults" is there only for a repository with a box set on Slack
+// that is available. Pressed on a tab that is out of date, it returns the boxes
+// of one that has gone since, and leaves one that is not on any more.
+func TestUseMyDefaults(t *testing.T) {
+	other := chosen(apiRepo, "acme/api", nil, settings.DefaultFilters())
+	other.Boxes = map[records.DeliveryName]records.Boxes{"other": {settings.ChecksFailed: false}}
+	for _, tt := range []struct {
+		name string
+		r    settings.Repository
+		want bool
+	}{
+		{"a box set", shownAs(customRepo(), true), true},
+		{"a box set as the default is", shownAs(chosen(apiRepo, "acme/api", records.Boxes{settings.ChecksFailed: true}, settings.DefaultFilters()), true), true},
+		{"none set", shownAs(chosen(apiRepo, "acme/api", nil, customFilters()), true), false},
+		{"set on another delivery", shownAs(other, true), false},
+		{"not available", shownAs(customRepo(), false), false},
+	} {
+		if got := strings.Contains(mustJSON(t, subscriptionLayout(tt.r, slackDelivery, web)), `"Use my defaults"`); got != tt.want {
+			t.Errorf("%s: the button is there: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	gone, ignored := customRepo(), customRepo()
+	gone.Repository, gone.RepositoryName = 999, "acme/deleted"
+	ignored.State = records.RepoIgnored
+	f.choose(t, gone, ignored)
+	for _, value := range []string{"101/999", "101/100"} {
+		f.ui.Action(ctx, press(alice, actionFollow, value))
+		f.onePublished(t, alice)
+	}
+	hasChosen(t, f.repo(t, 999), records.RepoOn, nil, customFilters())
+	hasChosen(t, f.repo(t, apiRepo), records.RepoIgnored, ticks(false, false, true, false), customFilters())
+	f.logIsQuiet(t)
 }

@@ -90,6 +90,16 @@
           "action_id": "home_subscribe",
           "value": "101",
           "style": "primary"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Defaults",
+            "emoji": false
+          },
+          "action_id": "home_defaults",
+          "value": "101"
         }
       ]
     }

@@ -137,8 +137,8 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 		". Run " + u.command + " connect to link again.")
 }
 
-// Submission handles a submitted rule form, a confirmed delete or a
-// submitted subscription form. Any other form is closed.
+// Submission handles a submitted rule form, a confirmed delete, or a submitted
+// subscription form or form of an account's defaults. Any other form is closed.
 func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
 	switch s.CallbackID {
 	case callbackForm:
@@ -147,6 +147,8 @@ func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.Sub
 		return u.submitDelete(ctx, s)
 	case callbackSubscription:
 		return u.submitSubscription(ctx, s)
+	case callbackDefaults:
+		return u.submitDefaults(ctx, s)
 	}
 	return slackapp.SubmissionReply{}
 }

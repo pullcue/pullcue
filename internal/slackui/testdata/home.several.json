@@ -98,7 +98,7 @@
                 "type": "section",
                 "text": {
                   "type": "mrkdwn",
-                  "text": "*Notify PRs when*\nFailed checks\nAll checks, not only required ones\nMust have labels: frontend, needs review\nSkip if labelled: wip\n2 ignored checks\n1 ignored workflow"
+                  "text": "*Notify PRs when*\nFailed checks\nSet for this repository: Reviews complete (off), Changes requested (off), Failed checks, Failed workflow (off)\nAll checks, not only required ones\nMust have labels: frontend, needs review\nSkip if labelled: wip\n2 ignored checks\n1 ignored workflow"
                 }
               },
               "width": "wide"
@@ -121,6 +121,16 @@
                     "action_id": "home_edit",
                     "value": "101/100",
                     "style": "primary"
+                  },
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Use my defaults",
+                      "emoji": false
+                    },
+                    "action_id": "home_follow",
+                    "value": "101/100"
                   },
                   {
                     "type": "button",
@@ -267,7 +277,7 @@
                 "type": "section",
                 "text": {
                   "type": "mrkdwn",
-                  "text": "*Notify PRs when*\nNever: every notification is switched off"
+                  "text": "*Notify PRs when*\nNever: every notification is switched off\nSet for this repository: Reviews complete (off), Changes requested (off), Failed checks (off), Failed workflow (off)"
                 }
               },
               "width": "wide"
@@ -290,6 +300,16 @@
                     "action_id": "home_edit",
                     "value": "101/104",
                     "style": "primary"
+                  },
+                  {
+                    "type": "button",
+                    "text": {
+                      "type": "plain_text",
+                      "text": "Use my defaults",
+                      "emoji": false
+                    },
+                    "action_id": "home_follow",
+                    "value": "101/104"
                   },
                   {
                     "type": "button",
@@ -439,6 +459,16 @@
           "action_id": "home_subscribe",
           "value": "101",
           "style": "primary"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Defaults",
+            "emoji": false
+          },
+          "action_id": "home_defaults",
+          "value": "101"
         }
       ]
     }

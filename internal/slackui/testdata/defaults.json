@@ -1,0 +1,113 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Defaults",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "These apply to every repository @octocat is subscribed to. A box you have set for one repository stays as you set it.",
+        "emoji": false
+      },
+      "block_id": "about"
+    },
+    {
+      "type": "input",
+      "block_id": "defaults",
+      "label": {
+        "type": "plain_text",
+        "text": "Notify me when",
+        "emoji": false
+      },
+      "element": {
+        "type": "checkboxes",
+        "action_id": "defaults",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Checks fail",
+              "emoji": false
+            },
+            "value": "checks_failed"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ],
+        "initial_options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Checks fail",
+              "emoji": false
+            },
+            "value": "checks_failed"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ]
+      },
+      "optional": true
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Cancel",
+    "emoji": false
+  },
+  "submit": {
+    "type": "plain_text",
+    "text": "Save",
+    "emoji": false
+  },
+  "private_metadata": "{\"account\":101,\"shown\":{\"changes_requested\":true,\"checks_failed\":true,\"reviews_complete\":true,\"workflow_failed\":true}}",
+  "callback_id": "defaults_form"
+}

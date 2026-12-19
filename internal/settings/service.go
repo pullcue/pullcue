@@ -477,6 +477,20 @@ func (s *Service) ChangeRepository(ctx context.Context, a Account, repo records.
 	})
 }
 
+// UseDefaults returns every box of a repository that is on to the person's
+// defaults, on one delivery. The filters and the other deliveries' boxes stay.
+// Nothing is checked on GitHub, since it only undoes a choice. If the
+// repository is not on, UseDefaults returns ErrNotOn.
+func (s *Service) UseDefaults(ctx context.Context, a Account, repo records.RepositoryID, d records.DeliveryName) (records.PersonRepo, error) {
+	return s.apply(ctx, a, repo, func(r *records.PersonRepo, was records.RepoState) error {
+		if was != records.RepoOn {
+			return ErrNotOn
+		}
+		delete(r.Boxes, d)
+		return nil
+	})
+}
+
 // Ignore sets an account's record for a repository to ignored, whatever it
 // was, so that nothing is sent about it and it is not offered again. This is
 // both turning an offer down and removing a repository. Nothing is checked, so

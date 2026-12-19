@@ -174,6 +174,82 @@ func TestHomeViewFifty(t *testing.T) {
 	}
 }
 
+// The tab draws as many repositories as Slack has room for, 90 with two
+// accounts, and says how many each account has that it left out.
+func TestHomeViewLeavesOutWhatDoesNotFit(t *testing.T) {
+	const rest = " not shown, because this tab is full. To see or change the settings of one, press Subscribe to a repository and type its name."
+	for _, tt := range []struct {
+		name  string
+		repos [][]settings.Repository
+		drawn []int
+		lines []string
+	}{
+		{"two full accounts", [][]settings.Repository{fifty(), ofWork(fifty())}, []int{50, 40}, []string{"", "10 more repositories are" + rest}},
+		{"one too many", [][]settings.Repository{fifty(), ofWork(fifty()[:41])}, []int{50, 40}, []string{"", "1 more repository is" + rest}},
+		{"just fits", [][]settings.Repository{fifty(), ofWork(fifty()[:40])}, []int{50, 40}, []string{"", ""}},
+		// Two subscriptions saved at once can make 51, which is nothing here.
+		{"one account", [][]settings.Repository{append(fifty(), sandbox())}, []int{51}, []string{""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			v := HomeView(home(tt.repos...))
+			if n := len(v.Blocks.BlockSet); n > maxHomeBlocks {
+				t.Errorf("%d blocks, Slack allows %d", n, maxHomeBlocks)
+			}
+			drawn, lines, buttons := map[string]int{}, map[string]string{}, 0
+			for _, b := range v.Blocks.BlockSet {
+				id := b.ID()
+				switch b := b.(type) {
+				case *slack.LayoutBlock:
+					if account, _, ok := strings.Cut(strings.TrimPrefix(id, subscriptionBlock), "/"); ok {
+						drawn[account]++
+					}
+				case *slack.SectionBlock:
+					if account, ok := strings.CutPrefix(id, "left_out_"); ok {
+						lines[account] = b.Text.Text
+					}
+				case *slack.ActionBlock:
+					buttons++
+				}
+			}
+			for i := range tt.repos {
+				id := []settings.Account{octocat, work}[i].ID.String()
+				if drawn[id] != tt.drawn[i] {
+					t.Errorf("%d repositories of %s drawn, want %d", drawn[id], id, tt.drawn[i])
+				}
+				if got := lines[id]; got != tt.lines[i] {
+					t.Errorf("the line of %s is %q, want %q", id, got, tt.lines[i])
+				}
+			}
+			if buttons != len(tt.repos) {
+				t.Errorf("%d rows of buttons, want one for each account", buttons)
+			}
+		})
+	}
+	// Three accounts have less room for repositories.
+	three := home(fifty(), ofWork(fifty()))
+	three.Accounts = append(three.Accounts, HomeAccount{Account: settings.Account{ID: 104, Login: "third"}, Repositories: fifty()})
+	v := HomeView(three)
+	if n := len(v.Blocks.BlockSet); n > maxHomeBlocks {
+		t.Errorf("%d blocks with three accounts, Slack allows %d", n, maxHomeBlocks)
+	}
+	// The third has none drawn, so its heading does not say there is a list.
+	if s := mustJSON(t, v); !strings.Contains(s, `"50 repositories are`+rest) || strings.Count(s, "from these repositories.") != 2 {
+		t.Errorf("the tab of three accounts is %s", s)
+	}
+	// With more accounts than there is room for, it still draws.
+	many := Home{Delivery: slackDelivery, GitHubWeb: web}
+	for i := range 30 {
+		many.Accounts = append(many.Accounts, HomeAccount{Account: settings.Account{ID: records.GitHubUserID(200 + i), Login: "many"}, Repositories: fifty()})
+	}
+	v = HomeView(many)
+	if n := len(v.Blocks.BlockSet); n > maxHomeBlocks {
+		t.Errorf("%d blocks with 30 accounts, Slack allows %d", n, maxHomeBlocks)
+	}
+	if s := mustJSON(t, v); strings.Contains(s, `"block_id":"`+subscriptionBlock+"2") {
+		t.Error("a repository was drawn in a tab with no room")
+	}
+}
+
 // Every block ID in a view must differ, also when two accounts have the same
 // repository.
 func TestHomeViewBlockIDs(t *testing.T) {
@@ -192,21 +268,27 @@ func TestHomeViewBlockIDs(t *testing.T) {
 }
 
 func TestSettingsText(t *testing.T) {
+	const allOff = "Set for this repository: Reviews complete (off), Changes requested (off), Failed checks (off), Failed workflow (off)"
 	tests := []struct {
 		boxes   records.Boxes
 		filters records.RepoFilters
 		want    string
 	}{
 		{nil, settings.DefaultFilters(), "*Notify PRs when*\nReviews complete\nChanges requested\nFailed checks\nFailed workflow"},
-		{ticks(false, true, false, false), records.RepoFilters{}, "*Notify PRs when*\nChanges requested"},
-		{ticks(false, false, true, false), records.RepoFilters{}, "*Notify PRs when*\nFailed checks\nAll checks, not only required ones"},
-		{ticks(false, false, false, false), settings.DefaultFilters(), "*Notify PRs when*\nNever: every notification is switched off"},
+		// A box that is set is named, also when it is as the default is.
+		{records.Boxes{settings.ChangesRequested: true}, settings.DefaultFilters(),
+			"*Notify PRs when*\nReviews complete\nChanges requested\nFailed checks\nFailed workflow\nSet for this repository: Changes requested"},
+		{records.Boxes{settings.ReviewsComplete: false, settings.WorkflowFailed: true}, settings.DefaultFilters(),
+			"*Notify PRs when*\nChanges requested\nFailed checks\nFailed workflow\nSet for this repository: Reviews complete (off), Failed workflow"},
+		{ticks(false, false, true, false), records.RepoFilters{}, "*Notify PRs when*\nFailed checks\n" +
+			"Set for this repository: Reviews complete (off), Changes requested (off), Failed checks, Failed workflow (off)\nAll checks, not only required ones"},
+		{ticks(false, false, false, false), settings.DefaultFilters(), "*Notify PRs when*\nNever: every notification is switched off\n" + allOff},
 		// All checks says nothing when Checks failed is off.
 		{ticks(true, false, false, true), records.RepoFilters{
 			RequireLabels: []string{"a<b"}, ExcludeLabels: []string{"b", "c"}, IgnoreChecks: []string{"d", "e"}, IgnoreWorkflows: []string{"f"}},
-			"*Notify PRs when*\nReviews complete\nFailed workflow\nMust have labels: a&lt;b\nSkip if labelled: b, c\n2 ignored checks\n1 ignored workflow"},
+			"*Notify PRs when*\nReviews complete\nFailed workflow\nSet for this repository: Reviews complete, Changes requested (off), Failed checks (off), Failed workflow\nMust have labels: a&lt;b\nSkip if labelled: b, c\n2 ignored checks\n1 ignored workflow"},
 		{ticks(false, false, false, false), records.RepoFilters{IgnoreChecks: []string{"d"}, IgnoreWorkflows: []string{"e", "f"}},
-			"*Notify PRs when*\nNever: every notification is switched off\n1 ignored check\n2 ignored workflows"},
+			"*Notify PRs when*\nNever: every notification is switched off\n" + allOff + "\n1 ignored check\n2 ignored workflows"},
 	}
 	for _, tt := range tests {
 		r := shownAs(chosen(apiRepo, "acme/api", tt.boxes, tt.filters), true)
@@ -253,6 +335,7 @@ func TestHomeViewLimits(t *testing.T) {
 		{ConnectURL: link},
 		long(home(nil, nil)),
 		long(home(subs, nil)),
+		long(home(subs, ofWork(subs))),
 	} {
 		v := HomeView(h)
 		if n := len(v.Blocks.BlockSet); n > 100 {

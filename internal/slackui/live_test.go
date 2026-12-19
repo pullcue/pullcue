@@ -41,17 +41,17 @@ func liveHome(t *testing.T) (*slackapp.Client, chat.User) {
 	return slackapp.NewClient(cfg.Slack.BotToken.Reveal(), ""), chat.User{ID: userID}
 }
 
-// TestLiveHomeFifty publishes the tab of a user with two accounts and the
-// most subscriptions, with the longest names, half of them not available.
-// Each repository is a layout of four blocks, which Slack does not count
-// against its 100 blocks: only those at the top count. The test checks that
-// too, since the tab relies on it: 100 layouts of 15 blocks each are
-// accepted, and 101 blocks are not.
+// TestLiveHomeFifty publishes the tab of a user with two accounts, each with
+// the most subscriptions, with the longest names, half of them not available.
+// The tab draws the 90 that fit. Each is a layout of four blocks, which Slack
+// does not count against its 100 blocks: only those at the top count. The test
+// checks that too, since the tab relies on it: 100 layouts of 15 blocks each
+// are accepted, and 101 blocks are not.
 func TestLiveHomeFifty(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v := HomeView(home(fifty(), nil))
+	v := HomeView(home(fifty(), ofWork(fifty())))
 	t.Logf("%d blocks", len(v.Blocks.BlockSet))
 	if err := c.PublishHome(ctx, user, v); err != nil {
 		t.Fatalf("views.publish: %v", err)
@@ -94,8 +94,9 @@ func TestLiveHomeSeveral(t *testing.T) {
 
 // TestLiveSubscriptionViews publishes the blocks of the subscription form,
 // each once as the tab: new with every field, edited with a notice and every
-// field, edited with the workflow field hidden, and new with both the checks
-// and workflow fields hidden.
+// field, edited with the workflow field hidden and its boxes marked as set for
+// the repository, and new with both the checks and workflow fields hidden.
+// Then the form of an account's defaults.
 func TestLiveSubscriptionViews(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -109,6 +110,7 @@ func TestLiveSubscriptionViews(t *testing.T) {
 		"edit":                            SubscriptionFormView(already),
 		"edit, workflow hidden":           SubscriptionFormView(editForm(customRepo())),
 		"new, checks and workflow hidden": SubscriptionFormView(neither),
+		"defaults":                        DefaultsFormView(newForm()),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := c.PublishHome(ctx, user, slack.HomeTabViewRequest{Blocks: v.Blocks}); err != nil {

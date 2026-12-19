@@ -93,6 +93,11 @@
           }
         ]
       },
+      "hint": {
+        "type": "plain_text",
+        "text": "A box follows your defaults until you change it here. One you change is set for this repository.",
+        "emoji": false
+      },
       "optional": true,
       "dispatch_action": true
     },

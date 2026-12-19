@@ -709,6 +709,43 @@ func TestSilence(t *testing.T) {
 	}
 }
 
+func TestUseDefaults(t *testing.T) {
+	fx := newFixture(t)
+	fx.conn.on[pocket] = true
+	fx.seed(t, records.PersonRepo{Repository: api, RepositoryName: "acme/api", State: records.RepoOn,
+		Filters: records.RepoFilters{RequireLabels: []string{"frontend"}},
+		Boxes:   map[records.DeliveryName]records.Boxes{desk: boxes(true, false, true, false), pocket: {ChecksFailed: false}}})
+	for range 2 {
+		got, err := fx.svc.UseDefaults(ctx, alice, api, desk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := fx.record(t, alice, api)
+		if !reflect.DeepEqual(got, rec) || rec.State != records.RepoOn || !slices.Equal(rec.Filters.RequireLabels, []string{"frontend"}) ||
+			!reflect.DeepEqual(rec.Boxes, map[records.DeliveryName]records.Boxes{pocket: {ChecksFailed: false}}) {
+			t.Errorf("returned %+v, stored %+v", got, rec)
+		}
+	}
+}
+
+// One that is not on is left as it is, so that the press of a button on a tab
+// that is out of date does not turn it on.
+func TestUseDefaultsNotOn(t *testing.T) {
+	for _, state := range []records.RepoState{"", records.RepoOffered, records.RepoIgnored} {
+		fx := newFixture(t)
+		if state != "" {
+			fx.seed(t, chosen(state))
+		}
+		before, _ := fx.record(t, alice, api)
+		if _, err := fx.svc.UseDefaults(ctx, alice, api, desk); !errors.Is(err, ErrNotOn) {
+			t.Errorf("from %q: err = %v", state, err)
+		}
+		if after, _ := fx.record(t, alice, api); !reflect.DeepEqual(after, before) {
+			t.Errorf("from %q: stored %+v", state, after)
+		}
+	}
+}
+
 func TestSilenceNotOn(t *testing.T) {
 	for _, state := range []records.RepoState{"", records.RepoOffered, records.RepoIgnored} {
 		fx := newFixture(t)

@@ -19,7 +19,7 @@ You do not have to set anything up before your first notification. The first tim
 Shows: the offer in the direct message: the title "Subscribe to repository <org>/<repo>?", the text "You recently created a PR in <org>/<repo>. Would you like to receive notifications when your PRs in this repository need attention?", and the two buttons, Subscribe and Ignore repository.
 -->
 
-- **Subscribe** turns on all four notifications for that repository. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
+- **Subscribe** subscribes you to that repository, with the notifications that are on in [your defaults](subscriptions.md#your-defaults). That is all four unless you have changed them. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
 - **Ignore repository** means PullCue never asks about it again. You can still subscribe later from the App Home tab.
 - **The offer is sent once.** If you leave it unanswered, its buttons keep working.
 - **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "reviews complete" when you subscribe. Its next change does.

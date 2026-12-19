@@ -17,8 +17,10 @@ Use made-up names in every picture: an organisation such as `acme`, repositories
 | `dm-changes-requested.png` | personal-notifications.md | The "Changes requested" message, with the reviewer and the link to the review |
 | `dm-checks-failed.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
 | `dm-workflow-failed.png` | personal-notifications.md | The "A workflow failed after … merged" message |
-| `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with changed settings |
+| `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with a box set for it and a label |
 | `home-empty.png` | subscriptions.md | The App Home tab of a linked user with no repositories |
+| `defaults-form.png` | subscriptions.md | The Defaults form with one box cleared |
+| `subscription-form-set.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
 | `subscription-form.png` | subscriptions.md | The Edit subscription form with every field showing |
 | `channel-post.png` | channels.md | A channel post with a thread reply and a reaction |
 | `rule-form.png` | channels.md | The Add a rule form, filled in |

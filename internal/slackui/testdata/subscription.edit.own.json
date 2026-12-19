@@ -1,0 +1,197 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Edit subscription",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Repository*\nacme/api"
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "events",
+      "label": {
+        "type": "plain_text",
+        "text": "Notify me when",
+        "emoji": false
+      },
+      "element": {
+        "type": "checkboxes",
+        "action_id": "events",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete",
+            "description": {
+              "type": "plain_text",
+              "text": "Set for this repository",
+              "emoji": false
+            }
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Checks fail",
+              "emoji": false
+            },
+            "value": "checks_failed",
+            "description": {
+              "type": "plain_text",
+              "text": "Set for this repository",
+              "emoji": false
+            }
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ],
+        "initial_options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reviews complete",
+              "emoji": false
+            },
+            "value": "reviews_complete",
+            "description": {
+              "type": "plain_text",
+              "text": "Set for this repository",
+              "emoji": false
+            }
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Changes requested",
+              "emoji": false
+            },
+            "value": "changes_requested"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "A workflow fails after merge",
+              "emoji": false
+            },
+            "value": "workflow_failed"
+          }
+        ]
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "A box follows your defaults until you change it here. One you change is set for this repository.",
+        "emoji": false
+      },
+      "optional": true,
+      "dispatch_action": true
+    },
+    {
+      "type": "input",
+      "block_id": "require_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Must have labels",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "require_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "frontend",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Labels that must all be on the pull request, separated by commas.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "exclude_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Skip if labelled",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "exclude_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "wip",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "If any of these labels is on the pull request, nothing is sent.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "ignore_workflows",
+      "label": {
+        "type": "plain_text",
+        "text": "Ignore workflows",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "ignore_workflows",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "deploy",
+          "emoji": false
+        },
+        "multiline": true
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Workflow names, one per line, as the Actions tab shows them. * matches any run of characters. A failed run after merge of a matching workflow sends nothing.",
+        "emoji": false
+      },
+      "optional": true
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Cancel",
+    "emoji": false
+  },
+  "submit": {
+    "type": "plain_text",
+    "text": "Save",
+    "emoji": false
+  },
+  "private_metadata": "{\"account\":101,\"repository\":100,\"shown\":{\"changes_requested\":true,\"checks_failed\":false,\"reviews_complete\":true,\"workflow_failed\":true}}",
+  "callback_id": "subscription_form"
+}
