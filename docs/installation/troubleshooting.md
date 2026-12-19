@@ -112,6 +112,8 @@ echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
 
 Then stop PullCue and start it again, or [re-create the container](container.md#changing-the-configuration-later).
 
+If a secret manager writes `secrets.env`, add `PULLCUE_SETUP_TOKEN` in the manager instead, or it is overwritten.
+
 On Kubernetes:
 
 ```sh

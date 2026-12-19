@@ -35,7 +35,7 @@ The log may also hold earlier starts, from before you removed the token. The las
 | `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
-If the last start has the line `in setup mode`, PullCue still has the setup token. Go back to step 1. If PullCue exits instead, the log says why, and [Troubleshooting](troubleshooting.md#starting) says what to do.
+If the log ends with an error, PullCue exited. The error says why, and [Troubleshooting](troubleshooting.md#starting) says what to do. Otherwise, if the last start has the line `in setup mode`, PullCue still has the setup token. Go back to step 1.
 
 ## 3. Open the status page
 
