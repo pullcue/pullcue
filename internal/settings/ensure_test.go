@@ -177,7 +177,7 @@ func TestEnsureFails(t *testing.T) {
 
 // hookStore runs a function before the nth call, counting from 1, that writes
 // the record at key or lists that prefix, and fails the call if the function
-// says so.
+// says so. With "get " before the key, it is the calls that read it.
 type hookStore struct {
 	store.Store
 	key  string
@@ -195,6 +195,13 @@ func (h *hookStore) at(key string) error {
 	hook := h.hook
 	h.hook = nil
 	return hook()
+}
+
+func (h *hookStore) Get(ctx context.Context, key string) (store.Record, error) {
+	if err := h.at("get " + key); err != nil {
+		return store.Record{}, err
+	}
+	return h.Store.Get(ctx, key)
 }
 
 func (h *hookStore) Put(ctx context.Context, r store.Record) (store.Version, error) {
