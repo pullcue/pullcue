@@ -25,7 +25,7 @@ For the package, install the new package. The service restarts if it is running.
 
 For the tarball, stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
 
-After an upgrade, look at the [status page](verify.md#2-open-the-status-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow.
+After an upgrade, look at the [status page](verify.md#2-open-the-status-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow. With [alerts](alerts.md) on, PullCue posts that in Slack too.
 
 ## New permissions after an upgrade
 
@@ -73,7 +73,7 @@ None of these needs a restart.
 
 ## Backing up
 
-PullCue's data is account links, each person's notification settings, channel rules and a record of notifications sent. It holds no credentials.
+PullCue's data is account links, each person's notification settings, channel rules and a record of the notifications and alerts sent. It holds no credentials.
 
 - **[The built-in file](datastore-file.md)** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
 - **[Firestore](datastore-firestore.md)** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:

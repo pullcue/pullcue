@@ -1,6 +1,6 @@
 # Choose a data store
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests and the notifications sent for them. It keeps no credentials there.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. It keeps no credentials there.
 
 It can keep that data in one of two stores. The built-in file is the default, so if you do nothing here, PullCue uses it.
 

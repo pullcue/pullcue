@@ -107,7 +107,7 @@ The Slack App reads no messages. Its bot has seven permissions:
 | `users:read` | Showing a person's name when they link their GitHub account and in channel posts about their pull requests, and learning when an account is deactivated |
 | `channels:read` | Knowing whether the bot is in a public channel, so that it offers rules only where it can post, and whether it has to join the one that alerts are posted to |
 | `groups:read` | The same for a private channel |
-| `channels:join` | Joining the public channel that alerts are posted to. PullCue joins no other |
+| `channels:join` | Joining the public channel that [alerts](alerts.md) are posted to. PullCue joins no other |
 
 ## Things to know
 

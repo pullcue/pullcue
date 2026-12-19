@@ -53,7 +53,7 @@ If credentials are missing and no setup token is set, PullCue names the missing 
 | `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel rule's reaction mode adds when a pull request is approved. Names without colons, separated by commas |
 | `PULLCUE_REACTIONS_MERGED` | `tada` | The same, when a pull request is merged |
 | `PULLCUE_REACTIONS_CLOSED` | `x` | The same, when a pull request is closed without merging |
-| `PULLCUE_ALERTS_TO` | None | Where PullCue posts when something is wrong with the deployment: a Slack channel ID, such as `C0123456789`, or a user ID, such as `U0123456789`, for direct messages. A channel is better, because more than one person sees it. Unset, alerts are off |
+| `PULLCUE_ALERTS_TO` | None | Where PullCue posts when something is wrong with the deployment: a Slack channel ID, such as `C0123456789`, or a user ID, such as `U0123456789`, for direct messages. A channel is better, because more than one person sees it. Unset, alerts are off. See [Alerts in Slack](alerts.md) |
 
 ## Secrets from files
 
@@ -95,7 +95,7 @@ On Kubernetes there are usually no files, and everything comes from the environm
 
 ## Data
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests and the notifications sent for them. It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|

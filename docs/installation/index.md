@@ -93,6 +93,7 @@ PullCue reads its configuration when it starts. Once it has both sets of secrets
 
 - [Network access](network.md): which paths must be reachable, and by whom
 - [Configuration](configuration.md): every variable and every Helm value
+- [Alerts in Slack](alerts.md): being told when something is wrong with your deployment
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
 - [Registering the GitHub App by hand](github-app-manual.md), for one owned by a GitHub enterprise

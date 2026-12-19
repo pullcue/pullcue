@@ -1,6 +1,6 @@
 # PullCue design: hosting, apps and configuration
 
-Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations and a way to supply account links. The alerts that `PULLCUE_ALERTS_TO` turns on have been sent only to stand-ins for Slack, not yet to a real channel. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
+Status: built, 2026-12-18, apart from what is noted here. PullCue runs as described here with a Slack workspace install and GitHub on github.com: the configuration files and variables, the embedded store and the Firestore store, the webhook and callback endpoints, the GitHub App's permissions and events, the Slack App's scopes and Socket Mode, the checks at startup, setup mode and its setup page, the status page, the packaging, and `pullcue copy-store`. Not built yet: the option that restricts PullCue to named organisations and a way to supply account links. The alerts that `PULLCUE_ALERTS_TO` turns on have been tried in a real public channel with one problem, failing webhooks. Not yet in a private channel, as a DM, or with the other problems. No release has been made yet, so nothing described under [Packaging](#packaging) has been published, and the workflows that test and release PullCue have not yet run on GitHub. Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code as described but have not been tested, and an org-level install's workspaces are listed on the status page but not yet at startup.
 
 This document describes PullCue from the outside: how it is hosted, how it connects to GitHub and Slack, what it asks of them, and how it is configured. Other documents cover the rest:
 
@@ -97,7 +97,7 @@ The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` i
 
 ### Storage
 
-PullCue keeps a small amount of data: account links, users' settings, channel rules, and a record of open pull requests and the notifications sent for them. It holds no app credentials.
+PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests and the notifications sent for them, and a record of alerts. It holds no app credentials.
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
@@ -134,6 +134,19 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 - **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
+
+### Alerts
+
+The status page says what is wrong with a deployment, but only to someone who opens it. PullCue can also post it in Slack, for whoever runs it.
+
+- **Off unless asked for.** `PULLCUE_ALERTS_TO` names one Slack channel, or one user who gets DMs. Nothing else is configured: not the level, the times or which problems.
+- **PullCue joins the channel itself** if it is public. A member has to invite it to a private one.
+- **One message for each problem.** It is posted once the problem has lasted a while, or at once if the GitHub App is public. It mentions nobody, is not repeated, and is edited when the problem is over. Several copies of PullCue post it once between them.
+- **The same facts as the status page.** The problems are judged from what the page shows, so the two cannot disagree.
+- **They do not replace monitoring from outside.** PullCue cannot post when it is stopped or in setup mode, when Slack is down or refuses the bot token, or when it cannot read its store. A quiet channel is therefore no proof of health. Something else has to watch that PullCue runs, through `/healthz` or the orchestrator. `/healthz` answers in setup mode too.
+- **Partial failures are not told of.** Webhooks count as failing only when none is accepted any more, so that one PullCue can never handle does not raise an alert.
+
+The problems, and what to do about each, are on the [install page](installation/alerts.md). How PullCue judges them and sends each alert once is in [implementation.md](implementation.md#alerts).
 
 ### Range of deployments
 
@@ -372,6 +385,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_GITHUB_HOST` | No | Set only for GitHub Enterprise Server |
 | `PULLCUE_GITHUB_OWNER` | No | Organisation or personal account that will own the app. Used only by the setup page |
 | `PULLCUE_STORE_URL` | No | Storage backend. Unset means an embedded file, `pullcue.db`, in the working directory |
+| `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for a Firestore store off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
@@ -386,7 +400,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel rule's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
 | `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
-| `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off |
+| `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off. See [Alerts](#alerts) |
 
 ## Open questions
 

@@ -84,6 +84,8 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The status page shows no installations, or no repositories | The GitHub App was created but not installed, or was installed on a selection that is empty. Open its settings on GitHub and choose **Install App** |
 | The status page says an installation is ignored | The GitHub App is installed on an account that does not own it, so it is not private. PullCue ignores everything from there. Make the GitHub App private, as in the next row. To use PullCue in several organisations of an enterprise, the enterprise has to own the GitHub App. See [Registering the GitHub App by hand](github-app-manual.md) |
+| An installation is suspended | Someone suspended the GitHub App on that account, so GitHub sends nothing from it. An owner of the account opens **Installed GitHub Apps** in its settings on GitHub, then the GitHub App, and unsuspends it |
+| The status page or an alert says no catch-up pass has finished | PullCue could not read GitHub's record of webhooks, or could not ask for one again. The log gives the reason. The usual one is that PullCue cannot connect out to GitHub's API. See [Network access](network.md#outbound-connections) |
 | A warning that begins with `DANGER` says the GitHub App is public | Anyone on GitHub, or on your GitHub Enterprise Server, can install your GitHub App and send you their webhooks, and your private key gives access to their data. Never leave it so. Open its settings on GitHub, choose **Advanced**, and under "Danger zone" click **Make private**. GitHub refuses while another account has it installed. Ask that account's owner to uninstall it, or [delete the GitHub App and create it again](#the-setup-page), which uninstalls it everywhere |
 | Linking an account ends with GitHub complaining about the redirect address | The callback address in the GitHub App's settings is not your base URL followed by `/github/callback`. This follows a change of address. See [Changing the address](maintenance.md#changing-the-address) |
 
@@ -94,10 +96,24 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | `/pullcue` fails with `dispatch_failed`, or Slack says the Slack App did not respond | PullCue is not connected to Slack. It is stopped, still in setup mode, or its app-level token is wrong. Check the log for `Slack socket connected` |
 | The log shows the socket failing to connect | The app-level token lacks the `connections:write` scope, or Socket Mode has been turned off in the Slack App's settings |
 | Slack does not know the `/pullcue` command | The Slack App is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
+| The status page reports a missing scope | Someone who manages the Slack App adds it and installs the Slack App again. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
+| The setup page says the two tokens belong to different Slack Apps, or the log at startup does, after `the Slack App's tokens are not as this release needs` | Copy both tokens again from the settings of the same Slack App, and replace them in PullCue |
 | Commands work only some of the time | Another PullCue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
 | `/pullcue add` says PullCue is not in the channel | Type `/invite @PullCue` in the channel first |
 | A pull request was not posted to a channel | Check the channel's rules with `/pullcue list`. The pull request has to match one: its repository, and the team or labels if the rule names any |
 | A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on PullCue's Home tab |
+
+## Alerts
+
+[Alerts in Slack](alerts.md) says how to turn alerts on, and lists every problem they report. The fix for most of those is in the tables above.
+
+| What you see | Cause and fix |
+|---|---|
+| PullCue exits saying `PULLCUE_ALERTS_TO must be a Slack channel ID` | The variable holds a name, a link or more than one ID. Give it [one ID](alerts.md#2-copy-its-id) |
+| The status page says PullCue is not in the channel, or the log says `could not join the alerts channel` | PullCue joins only a public channel by itself. In a private one, type `/invite @PullCue`. If the log gives `missing_scope`, add the `channels:join` scope to the Slack App and install it again, or invite PullCue by hand. Otherwise the ID is wrong, or the channel has been archived |
+| The first message never came | If the status page says alerts are off, PullCue does not have the variable. With Docker, [re-create the container](container.md#changing-the-configuration-later). If it says the last post failed, the reason follows. Each channel gets the first message only once, so look further back too |
+| Something was wrong and no alert came | It may not have lasted [long enough](alerts.md#what-an-alert-looks-like), or be something [alerts cannot tell you](alerts.md#what-alerts-cannot-tell-you). An alert for the same problem may also be open already, further back or in the channel you used before. PullCue does not repeat it |
+| A problem is fixed and its alert is still open | PullCue waits 10 to 15 minutes before it marks an alert as resolved. "Webhooks are failing" ends only after GitHub has sent a webhook that PullCue accepted. A `ping` does not count |
 
 ## Still stuck
 

@@ -12,11 +12,15 @@ What it does for users:
 - **Personal notifications.** Slack DMs to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Users choose which for each repository, on the App Home tab.
 - **Channel notifications.** Posts to Slack channels, driven by rules that users manage from the channel itself: `/pullcue list` and `/pullcue add` open forms there. A rule names repositories, and usually a GitHub team requested as reviewer, optionally narrowed by labels. PullCue posts once per PR per channel, then reports approval, merge and close as a thread reply, a new message or a reaction. There is no admin role: anyone whose linked GitHub account can read a rule's repositories can manage it.
 
+For whoever runs it:
+
+- **Alerts about the deployment.** When something is wrong with PullCue itself, such as failing webhooks, a post in the one Slack channel, or a DM to the one user, that `PULLCUE_ALERTS_TO` names. The post is edited when the problem is over. Off unless the variable is set.
+
 How it runs:
 
 - GitHub sends webhooks to PullCue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
 - All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. On first install, a setup mode serves a setup page that creates the GitHub App and the Slack App, or checks the tokens of a Slack App made by hand, and the person installing stores the credentials it shows.
-- State lives in a key-value store: account links, user settings, channel rules, and a record of each PR and the notifications sent for it. The backends are an embedded bbolt file, the default, and Cloud Firestore.
+- State lives in a key-value store: account links, user settings, channel rules, a record of each PR and the notifications sent for it, and a record of alerts. The backends are an embedded bbolt file, the default, and Cloud Firestore.
 - When it starts, and after a failure, PullCue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
 
 Principles to respect in any change:

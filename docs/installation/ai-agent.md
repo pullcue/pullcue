@@ -146,6 +146,16 @@ PullCue does not open its store in setup mode. A mistake with Firestore shows on
 | A server or a Docker host | [An env file](secrets-env-file.md) |
 | Vault, External Secrets, a cloud's secret manager or anything else | [Another secret manager](secrets-other.md). PullCue has no code for any of them. It reads environment variables, or files named by variables ending `_FILE` |
 
+### Alerts
+
+PullCue can post in Slack when something is wrong with the deployment itself, such as failing webhooks. The messages are for whoever runs it. They are off until `PULLCUE_ALERTS_TO` is set. See [Alerts in Slack](alerts.md).
+
+- **Suggest them for a real install.** Nobody looks at a status page every day. A trial does not need them.
+- **The variable takes one Slack ID, not a name:** a channel's, such as `C0123456789`, or a person's, such as `U0123456789`. A name stops PullCue when it starts. The ID is not a secret, so the user can paste it into the chat.
+- **PullCue joins a public channel by itself.** For a private one, which suits alerts better, the user types `/invite @PullCue` there.
+- **They need no step of their own in the install.** Set the variable with the other settings when you deploy, or add it at the end and restart.
+- **A quiet channel is not proof of health.** PullCue posts nothing while it is stopped or in setup mode, or when Slack refuses its token. If the user depends on PullCue, suggest that something they already run also watches `/healthz`.
+
 ## How an install goes
 
 This is the order, and how you know each part is done.
@@ -155,12 +165,12 @@ This is the order, and how you know each part is done.
 3. **Create the GitHub App and install it.** The user, or an organisation owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
 4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
 5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). With only one block PullCue stays in setup mode, which is normal, and the setup page says what it thinks of that half.
-6. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since nothing before that tests the client secret and the webhook secret.
+6. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since nothing before that tests the client secret and the webhook secret. If alerts are on, their first message should be in the channel too.
 7. **Tidy up.** Remove the setup token, delete every copy of the two block files, and delete Slack's configuration token if they used one.
 
 When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message.
 
-Finish by telling the user how to [look after it](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [Slack user guide](../usage/slack/index.md) has the rest.
+Finish by offering [alerts](#alerts), if they are not on yet. Tell the user how to [look after PullCue](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [Slack user guide](../usage/slack/index.md) has the rest.
 
 ## Mistakes that cost the most
 
@@ -180,7 +190,7 @@ Warn the user before they reach these.
 Read the evidence before you suggest a fix, in this order:
 
 1. **PullCue's log.** It names a missing variable or a refused credential.
-2. **The setup page or the status page.** During setup, `/setup` gives each half's state and the reason. Afterwards `/status` does. Only one of the two is ever served.
+2. **The setup page or the status page.** During setup, `/setup` gives each half's state and the reason. Afterwards `/status` does. Only one of the two is ever served. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
 3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
 4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.
 
