@@ -111,6 +111,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Now:       time.Now,
 		Log:       log,
 		Platform:  "Slack",
+		GitHubWeb: cfg.GitHub.WebURL,
 	})
 	places := deliveries(db)
 	engine := notify.NewEngine(notify.Deps{

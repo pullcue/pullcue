@@ -1,6 +1,6 @@
 # Connect your GitHub account
 
-PullCue needs to know which Slack user you are on GitHub. You tell it once, by signing in to GitHub from Slack. Nobody else can link your account, and PullCue never guesses from your name or email address.
+PullCue needs to know which Slack user you are on GitHub. You tell it once, by signing in to GitHub from Slack. Nobody can link your GitHub account unless you sign in and confirm, and PullCue never guesses from your name or email address.
 
 Until you connect, PullCue sends you no direct messages, and you cannot add or change a channel's rules.
 
@@ -23,10 +23,12 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
    Purpose: the place to notice you are signed in as the wrong account. Mark the account name.
    -->
 
-4. **Confirm.** PullCue shows a page that names both sides, such as "Link GitHub @octocat to Slack user Jane Doe?". If both are you, confirm.
+4. **Confirm.** PullCue shows a page that names both sides, such as "Link your Slack account (@jane) to the GitHub account github.com/octocat?". If you asked for the link yourself, with the command or the button, and both accounts are yours, choose **Link accounts**.
+
+   The page shows your Slack user name, which can differ from the name Slack shows beside your messages. If Slack gives PullCue no user name for you, the page shows your Slack user ID instead, such as U012ABCDEF.
 
    <!-- SCREENSHOT images/connect-confirm.png
-   Shows: PullCue's confirmation page: the title "Link GitHub @<login> to Slack user <name>?", the line "PullCue will send <name> notifications about pull requests by @<login>.", the confirm button, and the note "If you did not run /pullcue connect yourself, or this is not you, close this page."
+   Shows: PullCue's confirmation page: the title "Link your Slack account (@<user name>) to the GitHub account github.com/<login>?", the line "This links your Slack account (@<user name>) to GitHub account github.com/<login> so PullCue can send you notifications about pull requests and review requests.", the yellow warning "Close this page unless you asked for this link yourself in Slack, with /pullcue connect or the Connect GitHub button.", and the **Link accounts** button below it.
    -->
 
 5. **Done.** The page says your account is linked, and PullCue sends you a message in Slack: "Your GitHub account @octocat is now linked to PullCue."
@@ -46,7 +48,15 @@ If PullCue watches the repositories of a personal account and not an organisatio
 
 ## If you were sent a link by someone else
 
-Do not use it. The link ties whoever opens it to the Slack account of whoever asked for it. The confirmation page names the Slack user for this reason: if it is not you, close the page.
+Do not use it. The link ties the GitHub account of whoever opens it to the Slack account of whoever asked for it. That person would get the notifications about your pull requests, and could have pull requests from any repository that PullCue watches and you can read posted in Slack channels.
+
+If you have opened the link, close the page without choosing **Link accounts**. Nothing is linked until you do. A user name that looks like yours is not proof that the account is yours. Go on only if you asked for the link yourself, with the command or the button.
+
+If you have already confirmed, run `/pullcue connect` yourself and approve on GitHub again. The link then moves to your own Slack account.
+
+Channel rules the other person added stay, and keep posting. `/pullcue list` shows the rules of one channel, and the other person may have used a private channel that you cannot see. Ask whoever runs PullCue to look in its log. A `linking callback` line with the outcome `linked` has your GitHub login and the other person's Slack user ID. Each `rule saved` line has the rule's number, the channel's ID and the Slack user ID of whoever saved it.
+
+To delete a rule, run `/pullcue list` in its channel. You have to be in the channel, and your GitHub account has to be able to read the repositories the rule names. If you are not in the channel, ask someone who is to add you, or to remove PullCue from it, which stops the posts.
 
 ## More than one GitHub account
 

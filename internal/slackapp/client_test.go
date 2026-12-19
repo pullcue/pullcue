@@ -467,6 +467,32 @@ func TestDisplayName(t *testing.T) {
 	}
 }
 
+func TestHandle(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer string
+		// want is empty when there must be an error.
+		want string
+	}{
+		{"user name", `{"ok":true,"user":{"name":"dev","real_name":"Dev Eloper","profile":{"display_name":"Bob Smith","real_name":"Dev Eloper"}}}`, "@dev"},
+		{"no user name", `{"ok":true,"user":{"name":"","real_name":"Bob Smith","profile":{"display_name":"bob","real_name":"Bob Smith"}}}`, "U0DEV"},
+		{"a user name that reverses text", `{"ok":true,"user":{"name":"dev\u202ebob"}}`, "U0DEV"},
+		{"a user name with hidden text", `{"ok":true,"user":{"name":"dev\u200b"}}`, "U0DEV"},
+		{"the user cannot be read", `{"ok":false,"error":"internal_error"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("users.info", tt.answer)
+			got, err := f.client().Handle(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"})
+			if got != tt.want || (err != nil) != (tt.want == "") {
+				t.Errorf("Handle = %q, %v, want %q", got, err, tt.want)
+			}
+			f.expect("users.info", map[string]string{"user": "U0DEV"})
+		})
+	}
+}
+
 func TestPublishHome(t *testing.T) {
 	f := newFakeSlack(t)
 	view := slack.HomeTabViewRequest{Blocks: slack.Blocks{BlockSet: []slack.Block{

@@ -40,7 +40,11 @@ A link from `/pullcue connect` works once and lasts 10 minutes. Run `/pullcue co
 
 ## "GitHub @octocat is now linked to another Slack user"
 
-Someone signed in to GitHub as that account and linked it to their own Slack user. If that was you, on another Slack account, nothing needs doing. If it was not, run `/pullcue connect` and approve as that account to take it back, and consider changing your GitHub password.
+That account was linked to another Slack user. There are three ways this happens:
+
+- **You linked it to another Slack account of your own.** Nothing needs doing.
+- **You confirmed a link that came from someone else.** Follow [If you were sent a link by someone else](connect.md#if-you-were-sent-a-link-by-someone-else), which says how to take the account back and what else to check.
+- **Someone else signed in to GitHub as you.** Run `/pullcue connect` and approve as that account to take it back, and change your GitHub password.
 
 ## The channel is not getting posts
 

@@ -32,14 +32,14 @@ Non-goals:
 
 ## Linking accounts
 
-PullCue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorise with GitHub, so nobody can link an account they do not control. The principles are in [design.md](design.md#identity).
+PullCue has to know which Slack user a GitHub user is. Each user makes that link themselves, and it is proven rather than guessed: they start in Slack and authorise with GitHub, so nobody can link a GitHub account without its owner signing in to it. A person can be tricked into doing that for somebody else: see "Forwarded link" below. The principles are in [design.md](design.md#identity).
 
 ### How a user links
 
 1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab.
 2. PullCue replies, visible only to them, with a link to GitHub. The button on the App Home tab is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
 3. The user approves on GitHub.
-4. PullCue shows a confirmation page naming both identities, for example "Link GitHub @octocat to Slack user Jane Doe?".
+4. PullCue shows a confirmation page naming both identities, for example "Link your Slack account (@jane) to the GitHub account github.com/octocat?". It says to close the page unless the user asked for the link themselves.
 5. When the user confirms, PullCue stores the link and confirms with a Slack DM.
 
 A person with two GitHub accounts can link both to their one Slack account. A GitHub account can be linked to only one Slack user.
@@ -48,7 +48,9 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 - **People outside the organisation.** They cannot link, because GitHub lets only members of the organisation that owns the GitHub App authorise it. Anyone else gets GitHub's "page not found" page, which does not mention PullCue. An outside collaborator has to become a member first. A line beside the link, in the reply and on the App Home tab, says so: "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation." The rule for each kind of owner is in [design.md](design.md#who-can-link).
 - **Wrong GitHub account.** People are often signed into a personal account in their browser. GitHub usually refuses it, as above. If GitHub allows it, PullCue warns the user after linking if the account they linked does not belong to any organisation PullCue is installed on. That can happen when an enterprise owns the GitHub App.
-- **Forwarded link.** If a user sends their link to someone else, that person's GitHub account would be tied to the sender's Slack account. The confirmation page in step 4 guards against this.
+- **Forwarded link.** If a user sends their link to someone else, and that person authorises and confirms, their GitHub account is tied to the sender's Slack account. The sender then gets the notifications about that person's pull requests, and can add channel rules for any repository that PullCue covers and that person can read. The confirmation page in step 4 is the only guard:
+  - **What the page does.** It names the Slack user by their Slack user name. It never shows the display name, which the sender could set to the other person's name. A user whose user name cannot be shown is named by their Slack user ID. Above the button, a warning says to close the page unless the reader asked for the link themselves in Slack.
+  - **What it does not protect against.** A person who confirms without reading the page is linked. The page says "your Slack account" whoever opens it, and does not say what the sender gains. Slack rarely shows user names, so a person may not recognise their own. A user name can change, and the sender's may resemble the other person's. The page cannot tell who opened the link. The Slack DM that confirms the link goes to the sender. If the GitHub account had no link before, its owner is told nothing more. If it had one, the Slack user who held it gets the DM described next.
 - **An account linked by someone else.** A user who authorises as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorising as that account takes the link back.
 - **People who have not linked.** They receive no personal notifications and cannot manage channel rules. Channel posts about their PRs name their GitHub login.
 - **Bot accounts.** Ignored.

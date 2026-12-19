@@ -6,19 +6,19 @@
 <meta name="referrer" content="no-referrer">
 <title>{{.Title}} - PullCue</title>
 <style>
-body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
+body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; background: #fff; overflow-wrap: anywhere; }
 h1 { font-size: 1.4rem; }
 button { font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; }
-.note { color: #59636e; font-size: 0.9rem; }
+.warning { margin: 1.5rem 0; padding: 0.75rem 1rem; border: 2px solid #9a6700; border-radius: 6px; background: #fff8c5; font-weight: 600; }
 </style>
 </head>
 <body>
 <h1>{{.Title}}</h1>
 {{range .Lines}}<p>{{.}}</p>
+{{end}}{{with .Warning}}<p class="warning">{{.}}</p>
 {{end}}{{with .Confirm}}<form method="post" action="callback">
 <input type="hidden" name="confirm" value="{{.}}">
 <p><button type="submit">Link accounts</button></p>
 </form>
-{{end}}{{with .Note}}<p class="note">{{.}}</p>
 {{end}}</body>
 </html>

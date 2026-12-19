@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/records"
@@ -18,12 +19,13 @@ var pageFS embed.FS
 var pageTemplate = template.Must(template.ParseFS(pageFS, "pages/page.html"))
 
 // page is what one page shows. Confirm, if set, is the signed value the
-// confirmation form posts.
+// confirmation form posts. Warning, if set, stands out and comes before the
+// form.
 type page struct {
 	Title   string
 	Lines   []string
+	Warning string
 	Confirm string
-	Note    string
 }
 
 // maxFormBody bounds the confirmation form's body.
@@ -96,9 +98,11 @@ func (l *Linker) Callback(w http.ResponseWriter, r *http.Request) {
 		l.result(w, "authorize", "bot", http.StatusBadRequest, pageBot)
 		return
 	}
-	name, err := l.dir.DisplayName(ctx, st.User)
+	// If the platform cannot be asked, the page could not say what is being
+	// linked, so it is not shown.
+	handle, err := l.dir.Handle(ctx, st.User)
 	if err != nil {
-		l.log.Warn("could not read the chat user's name", "chat_user", st.User.ID, "err", err)
+		l.log.Warn("could not read the chat user's handle", "chat_user", st.User.ID, "err", err)
 		l.result(w, "authorize", "failed", http.StatusBadGateway, pageFailed)
 		return
 	}
@@ -110,12 +114,22 @@ func (l *Linker) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l.log.Info("linking callback", "step", "authorize", "outcome", "confirm", "chat_user", st.User.ID, "github_login", acct.Login)
-	l.render(w, http.StatusOK, page{
-		Title:   "Link GitHub @" + acct.Login + " to " + l.platform + " user " + name + "?",
-		Lines:   []string{"PullCue will send " + name + " notifications about pull requests by @" + acct.Login + "."},
-		Confirm: token,
-		Note:    "If you did not run /pullcue connect yourself, or this is not you, close this page.",
-	})
+	p := l.confirmPage(handle, acct.Login)
+	p.Confirm = token
+	l.render(w, http.StatusOK, p)
+}
+
+// confirmPage is the confirmation page without its form. Whoever opens a link
+// another person made sees it too, so it names the chat user by their handle
+// and not by the name they show, which they could set to the reader's.
+func (l *Linker) confirmPage(handle, login string) page {
+	_, host, _ := strings.Cut(l.githubWeb, "://")
+	from, to := "your "+l.platform+" account ("+handle+")", "GitHub account "+host+"/"+login
+	return page{
+		Title:   "Link " + from + " to the " + to + "?",
+		Lines:   []string{"This links " + from + " to " + to + " so PullCue can send you notifications about pull requests and review requests."},
+		Warning: "Close this page unless you asked for this link yourself in " + l.platform + ", with /pullcue connect or the Connect GitHub button.",
+	}
 }
 
 // Confirm serves the confirmation form: it checks the posted value, claims

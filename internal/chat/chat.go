@@ -56,7 +56,14 @@ type Sender interface {
 // into a channel.
 type Directory interface {
 	// DisplayName gives the name the platform shows for a user.
+	// Users choose it themselves, and two can have the same one, so it does
+	// not say which account a user is.
 	DisplayName(ctx context.Context, u User) (string, error)
+	// Handle gives the platform's own name for a user's account, written as
+	// the platform writes it, such as @dev, or the user's ID if there is no
+	// such name. It is never the display name. An error means the platform
+	// could not be asked.
+	Handle(ctx context.Context, u User) (string, error)
 	// CanPost says whether the bot can post in a channel: whether it is a
 	// member. An error means the platform could not tell.
 	CanPost(ctx context.Context, c Channel) (bool, error)

@@ -163,7 +163,8 @@ Slack is the only chat platform PullCue supports. The code that sends notificati
 | Reply to a message, optionally also in its channel | The `thread` and `thread_channel` modes |
 | Edit a message | A checks-failed DM when more checks fail, a subscription offer once it is answered, a channel post when its PR's state changes, and an alert once its problem is over |
 | Add a reaction to a message | The `emoji` mode |
-| Give a user's display name | The linking confirmation page, and a channel post that names its author |
+| Give a user's display name | A channel post that names its author |
+| Give a user's handle, which is the platform's own name for the account | The linking confirmation page |
 | Say whether the bot can post in a channel | Listing, adding and changing rules, and the channel that [alerts](#alerts) are posted to |
 | Join a channel | The channel that [alerts](#alerts) are posted to. On a platform where a bot needs no membership, there is nothing to do |
 
@@ -316,7 +317,7 @@ The offer's buttons:
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
 | `views.open` | Also the subscription form and the form of an account's defaults, from the App Home tab. See [App Home tab](#app-home-tab) |
-| `users.info` | A user's name, for the linking confirmation page and for a channel post that names its author |
+| `users.info` | A user's user name, for the linking confirmation page, and their display name, for a channel post that names its author |
 
 | Event | Used for |
 |---|---|
@@ -392,6 +393,11 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 
 - **The DM to the previous holder** goes when the link record the write replaced named a different chat user: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." It does not name the new holder. The previous holder is read from the link record just before it is written, never from the pointers, which a failed write can leave behind. Nothing goes on a first link, when the same chat user links the same account again, or when a supplied link is written. Each state is claimed once, so one takeover sends one such DM.
 - **Someone GitHub does not let authorise** never comes back. GitHub answers the authorisation URL with a 404, so PullCue hears nothing and logs nothing. The text beside the link is the only place PullCue can explain it. See [Who can link](design.md#who-can-link).
+- **The names on the confirmation page** are the Slack user name and the GitHub account's address.
+  - The user name is the `name` field of `users.info`, shown with an @. The display name and the real name are never used, since a user can set theirs to another person's. If `name` is empty, or holds a character that does not print, such as one that hides or reverses text, the page shows the user ID.
+  - Slack calls `name` deprecated. [Its changelog](https://docs.slack.dev/changelog/2017-09-the-one-about-usernames) says the field has always been mutable and that Slack cannot guarantee that it is unique, especially when several workspaces work together. The name on the page helps a person recognise their account, and is not proof of it.
+  - The GitHub account is named by the GitHub site's address without its scheme, then the login, such as `github.com/octocat`. On GitHub Enterprise Server it has that server's host. It is text, not a link.
+  - If `users.info` fails, the page is not shown and nothing can be linked, because the person could not tell what they were agreeing to. They see the page for a failure, with status 502.
 - **The wrong-account check** passes if the GitHub user is a member of any organisation with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning. If GitHub cannot be asked, the link stands and no warning is sent.
 - **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches the callback whatever the base URL.
 - **Every failure has a page that says what to do**, usually to run `/pullcue connect` again. A missing, malformed, expired or already used value, a denied authorisation and a bot account are answered 400. A failed exchange with GitHub or call to Slack is answered 502, and a failure of the store 500. A refusal writes nothing.

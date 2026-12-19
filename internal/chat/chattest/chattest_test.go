@@ -76,6 +76,17 @@ func TestFake(t *testing.T) {
 	if name, _ := f.DisplayName(ctx, user); name != "Dev" {
 		t.Errorf("name %q", name)
 	}
+	if h, _ := f.Handle(ctx, user); h != user.ID {
+		t.Errorf("handle %q, want the ID", h)
+	}
+	f.Handles = map[chat.User]string{user: "@dev"}
+	if h, _ := f.Handle(ctx, user); h != "@dev" {
+		t.Errorf("handle %q", h)
+	}
+	f.HandleErr = ErrRetryable
+	if _, err := f.Handle(ctx, user); !errors.Is(err, ErrRetryable) {
+		t.Errorf("Handle with HandleErr set: %v", err)
+	}
 	if ok, _ := f.CanPost(ctx, channel); !ok {
 		t.Error("cannot post in C1")
 	}

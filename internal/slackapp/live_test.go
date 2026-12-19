@@ -61,6 +61,11 @@ func TestLiveSender(t *testing.T) {
 		t.Errorf("display name: %q, %v", name, err)
 	}
 	t.Logf("display name of %s: %q", userID, name)
+	handle, err := c.Handle(ctx, user)
+	if err != nil || handle == "" {
+		t.Errorf("handle: %q, %v", handle, err)
+	}
+	t.Logf("handle of %s: %q", userID, handle)
 	if ok, err := c.CanPost(ctx, channel); !ok || err != nil {
 		t.Errorf("CanPost: %v, %v", ok, err)
 	}

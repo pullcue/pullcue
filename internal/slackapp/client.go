@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/slack-go/slack"
@@ -471,6 +472,24 @@ func (c *Client) DisplayName(ctx context.Context, u chat.User) (string, error) {
 		}
 	}
 	return u.ID, nil
+}
+
+// Handle gives the user's Slack user name, with an @. It is the name field of
+// users.info. Slack says it can change, and does not guarantee that it is
+// unique. The display name and the real name are never used, since anyone can
+// set theirs to another person's. Without a user name, or with one that holds
+// characters that do not print, which could hide or reverse the text around
+// it, the handle is the user's ID.
+func (c *Client) Handle(ctx context.Context, u chat.User) (string, error) {
+	info, err := c.api.GetUserInfoContext(ctx, u.ID)
+	if err != nil {
+		return "", wrap("users.info", err)
+	}
+	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
+	if info.Name == "" || strings.ContainsFunc(info.Name, unprintable) {
+		return u.ID, nil
+	}
+	return "@" + info.Name, nil
 }
 
 // membershipScopes are the bot scopes CanPost needs: channels:read for public

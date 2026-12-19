@@ -333,7 +333,8 @@ func TestLinkingBesideSignIn(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := browser(t, addr)
-			body := visit(t, c, link, "/github/callback", 200, "Link GitHub @octocat to Slack user U1?")
+			body := visit(t, c, link, "/github/callback", 200,
+				"Link your Slack account (U1) to the GitHub account "+strings.TrimPrefix(site.URL, "http://")+"/octocat?")
 			m := confirmField.FindStringSubmatch(body)
 			if m == nil {
 				t.Fatalf("no confirmation form:\n%s", body)

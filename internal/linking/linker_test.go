@@ -141,7 +141,10 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{
 		store: store.NewMemory(),
-		chat:  &chattest.Fake{Names: map[chat.User]string{alice: "Alice Example", bob: "Bob Example"}},
+		chat: &chattest.Fake{
+			Names:   map[chat.User]string{alice: "Alice Example", bob: "Bob Example"},
+			Handles: map[chat.User]string{alice: "@alice", bob: "@bob"},
+		},
 		oauth: newOAuthServer(t),
 		gh:    orgGitHub(),
 		now:   start,
@@ -161,6 +164,7 @@ func newHarness(t *testing.T) *harness {
 		Now:       func() time.Time { return h.now },
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Platform:  "Slack",
+		GitHubWeb: "https://github.com",
 	})
 	return h
 }
@@ -279,7 +283,7 @@ func TestWholeFlow(t *testing.T) {
 	state := h.begin(t, alice)
 	page := h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})
 	body := page.Body.String()
-	if !strings.Contains(body, "Link GitHub @octocat to Slack user Alice Example?") {
+	if !strings.Contains(body, "Link your Slack account (@alice) to the GitHub account github.com/octocat?") {
 		t.Errorf("confirmation page does not name both identities:\n%s", body)
 	}
 	for _, header := range []string{"Cache-Control", "Referrer-Policy", "Content-Security-Policy"} {
@@ -975,16 +979,81 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func TestPageEscapesDisplayName(t *testing.T) {
+// The page names the chat user by their handle, and never by the name they
+// show, which they can set to the victim's.
+func TestConfirmationPage(t *testing.T) {
+	tests := []struct {
+		name string
+		// shown is the display name the chat user has set.
+		shown, handle, web string
+		// from and to are the two accounts as the page names them.
+		from, to string
+	}{
+		{"the victim's name", "Bob Smith", "@mallory", "https://github.com", "(@mallory)", "github.com/octocat"},
+		{"the victim's GitHub login", "octocat", "@mallory", "https://github.com", "(@mallory)", "github.com/octocat"},
+		{"an ID for want of a user name", "Bob Smith", "U0MALLORY", "https://github.com", "(U0MALLORY)", "github.com/octocat"},
+		{"GitHub Enterprise Server", "Bob Smith", "@mallory", "https://ghe.example.com:8443", "(@mallory)", "ghe.example.com:8443/octocat"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.chat.Names[alice], h.chat.Handles[alice] = tt.shown, tt.handle
+			h.linker.githubWeb = tt.web
+			w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+			confirmFrom(t, w)
+			body := html.UnescapeString(w.Body.String())
+			title := "Link your Slack account " + tt.from + " to the GitHub account " + tt.to + "?"
+			if !strings.Contains(body, "<title>"+title+" - PullCue</title>") {
+				t.Errorf("the title is not %q:\n%s", title, body)
+			}
+			// All the page says, with the warning before the button.
+			_, main, _ := strings.Cut(body, "<body>\n")
+			main, form, _ := strings.Cut(main, "<form")
+			want := "<h1>" + title + "</h1>\n" +
+				"<p>This links your Slack account " + tt.from + " to GitHub account " + tt.to +
+				" so PullCue can send you notifications about pull requests and review requests.</p>\n" +
+				`<p class="warning">Close this page unless you asked for this link yourself in Slack, with /pullcue connect or the Connect GitHub button.</p>` + "\n"
+			if main != want {
+				t.Errorf("the page says\n%s\nwant\n%s", main, want)
+			}
+			if _, after, _ := strings.Cut(form, "</form>\n"); !strings.Contains(form, ">Link accounts</button>") || strings.TrimSpace(after) != "</body>\n</html>" {
+				t.Errorf("the page does not end with the button:\n%s", form)
+			}
+			// The login is on the page as part of the account's address. A
+			// display name equal to it must not be there besides.
+			if strings.Contains(strings.ReplaceAll(body, tt.to, ""), tt.shown) {
+				t.Errorf("the page shows the display name %q:\n%s", tt.shown, body)
+			}
+		})
+	}
+}
+
+// When the chat platform cannot say who the user is, there is nothing to ask
+// the person about, so there is no form.
+func TestCallbackWhenTheChatUserCannotBeRead(t *testing.T) {
 	h := newHarness(t)
-	h.chat.Names[alice] = `<script>alert("x")</script> & Co`
+	h.chat.HandleErr = chattest.ErrRetryable
+	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+	body := w.Body.String()
+	if w.Code != http.StatusBadGateway || !strings.Contains(body, "Something went wrong") || !strings.Contains(body, "/pullcue connect") {
+		t.Errorf("got %d:\n%s", w.Code, body)
+	}
+	if strings.Contains(body, `name="confirm"`) || strings.Contains(body, "Alice Example") {
+		t.Errorf("the page has a form or the display name:\n%s", body)
+	}
+	h.wantNothingWritten(t)
+}
+
+func TestPageEscapesHandle(t *testing.T) {
+	h := newHarness(t)
+	h.chat.Handles[alice] = `@<script>alert("x")</script> & Co`
 	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
 	body := w.Body.String()
 	if strings.Contains(body, "<script>") {
-		t.Errorf("the name is not escaped:\n%s", body)
+		t.Errorf("the handle is not escaped:\n%s", body)
 	}
-	if !strings.Contains(body, "&lt;script&gt;") {
-		t.Errorf("the escaped name is missing:\n%s", body)
+	if !strings.Contains(body, "&lt;script&gt;") || !strings.Contains(body, "&amp; Co") {
+		t.Errorf("the escaped handle is missing:\n%s", body)
 	}
 }
 

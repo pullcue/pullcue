@@ -54,6 +54,11 @@ type Fake struct {
 	// Names are the display names DisplayName gives. A user not in it is
 	// named by their ID.
 	Names map[chat.User]string
+	// Handles are what Handle gives. A user not in it has their ID as the
+	// handle.
+	Handles map[chat.User]string
+	// HandleErr, if set, is the error Handle gives for every user.
+	HandleErr error
 	// NoPost are the channels CanPost answers no for. Join takes a channel
 	// out of it.
 	NoPost map[chat.Channel]bool
@@ -208,6 +213,20 @@ func (f *Fake) DisplayName(_ context.Context, u chat.User) (string, error) {
 	defer f.mu.Unlock()
 	if name, ok := f.Names[u]; ok {
 		return name, nil
+	}
+	return u.ID, nil
+}
+
+// Handle gives the user's handle from Handles, or their ID, or fails with
+// HandleErr if it is set.
+func (f *Fake) Handle(_ context.Context, u chat.User) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.HandleErr != nil {
+		return "", f.HandleErr
+	}
+	if h, ok := f.Handles[u]; ok {
+		return h, nil
 	}
 	return u.ID, nil
 }

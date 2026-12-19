@@ -74,6 +74,8 @@ type Linker struct {
 	now      func() time.Time
 	log      *slog.Logger
 	platform string
+	// githubWeb is the GitHub site's root, with its scheme.
+	githubWeb string
 }
 
 // Deps is what a Linker is built from.
@@ -88,20 +90,25 @@ type Deps struct {
 	Log       *slog.Logger
 	// Platform is the chat platform's name, as the pages show it.
 	Platform string
+	// GitHubWeb is the address of the GitHub site, such as
+	// https://github.com, without a trailing slash. The confirmation page
+	// names the GitHub account by it.
+	GitHubWeb string
 }
 
 // NewLinker returns a Linker.
 func NewLinker(d Deps) *Linker {
 	return &Linker{
-		db:       d.Records,
-		oauth:    d.OAuth,
-		signer:   d.Signer,
-		sender:   d.Sender,
-		dir:      d.Directory,
-		github:   d.GitHub,
-		now:      d.Now,
-		log:      d.Log,
-		platform: d.Platform,
+		db:        d.Records,
+		oauth:     d.OAuth,
+		signer:    d.Signer,
+		sender:    d.Sender,
+		dir:       d.Directory,
+		github:    d.GitHub,
+		now:       d.Now,
+		log:       d.Log,
+		platform:  d.Platform,
+		githubWeb: d.GitHubWeb,
 	}
 }
 
