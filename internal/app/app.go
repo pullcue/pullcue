@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/alerts"
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -56,6 +57,9 @@ type App struct {
 	CatchUp *catchup.Runner
 	// Status serves the status page.
 	Status *status.Status
+	// Alerts tells whoever runs PullCue what is wrong with the deployment.
+	// It is nil if alerts are off.
+	Alerts *alerts.Runner
 	// Handler serves every HTTP path.
 	Handler http.Handler
 
@@ -64,13 +68,14 @@ type App struct {
 }
 
 // Build constructs every object from the configuration. Close releases what
-// it opened. Its status page names the version "dev".
+// it opened. Its status page and alerts name the version "dev".
 func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
 	return build(ctx, cfg, log, "dev", NewGitHubApp(cfg), NewSlackClient(cfg))
 }
 
 // build constructs every object around the two clients, which Run has
-// already used for the startup checks. version is shown on the status page.
+// already used for the startup checks. version is shown on the status page
+// and in alerts.
 func build(ctx context.Context, cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
@@ -142,6 +147,8 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
 	a.Socket.OnConnection = a.Status.SetSocket
+	a.Alerts = a.newAlerts(version)
+	a.Status.AlertFailure = a.alertFailure
 	a.Handler = normalMux(a)
 	return a, nil
 }
@@ -415,7 +422,7 @@ func (g installations) Permission(ctx context.Context, installation int64, owner
 
 // Run loads the configuration from configDir and environ and runs PullCue
 // until ctx is done or something fails. version is PullCue's own, which is
-// logged at start and shown on the status page.
+// logged at start and shown on the status page and in alerts.
 func Run(ctx context.Context, log *slog.Logger, version, configDir string, environ []string) error {
 	cfg, warnings, err := loadConfig(configDir, environ)
 	if err != nil {

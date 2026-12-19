@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), suggested links, and posting the [alerts](#alerts) in Slack. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page reads them), and suggested links. The [alerts](#alerts) have been sent only to stand-ins for Slack, not yet to a real channel. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -67,7 +67,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 ### Installations
 
 - Installations are a list, and PullCue keeps no copy of it. Every webhook carries an installation ID, and API tokens are minted per installation. When PullCue needs the whole list, or the installation that covers a repository, it asks GitHub.
-- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, and drawing the status page. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
+- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, drawing the status page, and the [check for alerts](#what-a-check-does) every 5 minutes. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
 - The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
 - PullCue serves an installation only if its account is the app's owner, compared by ID. A private app can be installed nowhere else, but a public one can be installed by anyone. An enterprise-owned app, which GitHub allows only on the enterprise's organisations, has all its installations served. Its owner in `GET /app` has no `type`, which is how PullCue tells.
@@ -101,16 +101,16 @@ The webhook path accepts only a POST of `application/json` up to 25 MB, GitHub's
 
 ### API calls
 
-PullCue calls the GitHub API in response to an event or a user's action. The one exception is the delivery log, which it reads on a timer.
+PullCue calls the GitHub API in response to an event or a user's action. There are two exceptions, both on a timer: the delivery log, and, unless alerts are off, what the [check for alerts](#what-a-check-does) reads.
 
 | Call | When | Permission |
 |---|---|---|
-| The app's own registration | At startup, for validation, and for the status page. Also when the owner is first needed, if it could not be read at startup | None beyond being the app |
-| The app as anyone sees it, `GET /apps/{slug}` without authentication | Whenever the app is checked: at startup, for the status page and for the setup page, to find out whether the app is public. Not for an enterprise-owned app. See [Startup validation](#startup-validation) | None |
-| The app's installations | At startup while the setup token is set, for the setup page, for the membership checks and for the status page | None beyond being the app |
+| The app's own registration | At startup, for validation, for the status page and for the check for alerts. Also when the owner is first needed, if it could not be read at startup | None beyond being the app |
+| The app as anyone sees it, `GET /apps/{slug}` without authentication | Whenever the app is checked: at startup, for the status page, for the check for alerts and for the setup page, to find out whether the app is public. Not for an enterprise-owned app. See [Startup validation](#startup-validation) | None |
+| The app's installations | At startup while the setup token is set, for the setup page, for the membership checks, for the status page and for the check for alerts | None beyond being the app |
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
-| The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page reads the first page of deliveries | None beyond being the app |
+| The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page and the check for alerts read the first page of deliveries | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, description, author, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
@@ -148,14 +148,14 @@ Slack is the only chat platform PullCue supports. The code that sends notificati
 
 | Operation | Used for |
 |---|---|
-| Send a DM to a user | Personal notifications, the subscription offer and the linking confirmation |
-| Post in a channel | A PR's original message, and the `message` mode |
+| Send a DM to a user | Personal notifications, the subscription offer, the linking confirmation, and [alerts](#alerts) that go to a user |
+| Post in a channel | A PR's original message, the `message` mode, and [alerts](#alerts) |
 | Reply to a message, optionally also in its channel | The `thread` and `thread_channel` modes |
-| Edit a message | A checks-failed DM when more checks fail, a subscription offer once it is answered, and a channel post when its PR's state changes |
+| Edit a message | A checks-failed DM when more checks fail, a subscription offer once it is answered, a channel post when its PR's state changes, and an alert once its problem is over |
 | Add a reaction to a message | The `emoji` mode |
 | Give a user's display name | The linking confirmation page, and a channel post that names its author |
-| Say whether the bot can post in a channel | Saving a rule |
-| Join a channel | The channel that [alerts](#alerts) are posted to. Nothing asks for it yet. On a platform where a bot needs no membership, there is nothing to do |
+| Say whether the bot can post in a channel | Listing, adding and changing rules, and the channel that [alerts](#alerts) are posted to |
+| Join a channel | The channel that [alerts](#alerts) are posted to. On a platform where a bot needs no membership, there is nothing to do |
 
 How Slack does each of these is in [Methods and events](#methods-and-events).
 
@@ -284,16 +284,16 @@ The offer's buttons:
 
 | Method | Used for |
 |---|---|
-| `auth.test` | Working out the install model at startup and for the status page, with the bot token. Its `X-OAuth-Scopes` header, which Slack does not document, lists the bot token's scopes, which are compared with what this release needs. Called with the app-level token, it names only the token's app, in `app_id`, which is compared with the bot's |
-| `bots.info` | Reading the app's own ID at startup and for the status page, for links to its App Home tab. See [Sending messages](#sending-messages) |
+| `auth.test` | Working out the install model at startup, for the status page and for the [check for alerts](#what-a-check-does), with the bot token. Its `X-OAuth-Scopes` header, which Slack does not document, lists the bot token's scopes, which are compared with what this release needs. Called with the app-level token, it names only the token's app, in `app_id`, which is compared with the bot's |
+| `bots.info` | Reading the app's own ID in the same three places, for links to its App Home tab. See [Sending messages](#sending-messages) |
 | `apps.connections.open` | Checking the app-level token at startup, before the socket starts. The connection it offers is not used. The socket calls it again each time it connects |
 | `apps.manifest.create` | Creating the Slack App from the setup page, with a configuration token. See [Creating the Slack App](#creating-the-slack-app) |
 | `oauth.v2.access` | Exchanging the code from installing that Slack App for its bot token |
-| `auth.teams.list` | Listing the workspaces of an org-level install, for the status page |
-| `chat.postMessage` | DMs, channel posts and thread replies. `reply_broadcast` gives the `thread_channel` mode |
-| `chat.update` | Editing a checks-failed DM when more checks fail, a subscription offer once it is answered, and a channel post when its PR's state changes |
-| `conversations.info` | Whether the bot is a member of a channel, for `/pullcue list`, `/pullcue add` and saving a rule |
-| `conversations.join` | Joining the public channel that [alerts](#alerts) are posted to. Nothing calls it yet |
+| `auth.teams.list` | Listing the workspaces of an org-level install, for the status page and the check for alerts |
+| `chat.postMessage` | DMs, channel posts, thread replies and alerts. `reply_broadcast` gives the `thread_channel` mode |
+| `chat.update` | Editing a checks-failed DM when more checks fail, a subscription offer once it is answered, a channel post when its PR's state changes, and an alert once its problem is over |
+| `conversations.info` | Whether the bot is a member of a channel: for `/pullcue list`, `/pullcue add` and saving a rule, and, for the channel that alerts are posted to, before the first alert and on the status page |
+| `conversations.join` | Joining the public channel that [alerts](#alerts) are posted to, if the bot is not in it |
 | `reactions.add` | The `emoji` mode |
 | `views.publish` | The App Home tab |
 | `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
@@ -329,7 +329,7 @@ The offer's buttons:
 - **Length.** `chat.postMessage` takes up to 40,000 characters of text, but `chat.update` only 4,000. An edit of a message with a card, such as a channel post with a long description, has its `text` cut to that. Its blocks, which are what people see, are whole.
 - **Whether the bot can post in a channel** is `is_member` in the answer to `conversations.info`, which needs `channels:read` for a public channel and `groups:read` for a private one. `channel_not_found` means no: Slack hides a private channel from a bot that is not in it. Any other failure means PullCue cannot tell. `missing_scope`, which an app not reinstalled after an upgrade gives, becomes an error that names the two scopes to add.
 - **When PullCue cannot tell**, or Slack has not answered within a second, the error is logged as a warning with the channel's ID, and PullCue goes on as if the bot were in the channel, as it did before it asked: the list and the form open and a rule is saved. A user is never told the bot is missing when that is not known. A rule saved that way in a channel the bot is not in behaves like one whose channel removed the bot later.
-- **A bot removed from a channel after a rule was saved** is found out when a post fails with `not_in_channel`, which cannot be retried. The post is dropped, as [Channel rules](#channel-rules) describes.
+- **A bot removed from a channel after a rule was saved** is found out when a post fails with `not_in_channel`, which cannot be retried. The post is dropped, as [Channel rules](#channel-rules) describes. An alert is not: the next check joins the channel again if it can, and tries again.
 - **Joining a channel** is `conversations.join`, which needs `channels:join` and joins public channels only. Joining a channel the bot is already in succeeds. An archived one fails with `is_archived`. Only a member can bring the bot into a private channel, with `/invite @PullCue`. Slack's documentation does not say how joining one fails, and it has not been tried: `channel_not_found` and `method_not_supported_for_channel_type` are the likely answers. None of the three can be retried. `missing_scope` becomes an error that names the scope to add.
 
 ### Telling the install models apart
@@ -344,7 +344,7 @@ Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the
 
 ### Org-level installs
 
-- Workspaces are a list, in the same way as GitHub installations, and PullCue keeps no copy of it either. It reads the list with `auth.teams.list` when the status page is drawn. Startup does not read it yet, so an org-level install in no workspace is reported only on the status page.
+- Workspaces are a list, in the same way as GitHub installations, and PullCue keeps no copy of it either. It reads the list with `auth.teams.list` when the status page is drawn and in each [check for alerts](#what-a-check-does). Startup does not read it yet, so an org-level install in no workspace is reported on the status page and by an alert, but not in the log.
 - Because nothing holds the list, an Org Admin's change to it needs nothing from PullCue. PullCue does not subscribe to the `team_access_granted` and `team_access_revoked` events.
 - The bot token covers every workspace the app has been added to. The methods in the table above do not need to name a workspace.
 - Methods that enumerate, such as `users.list` and `conversations.list`, need a `team_id` argument with an org-level token. If PullCue comes to use one, it loops over the list from `auth.teams.list` and always passes `team_id`. A workspace token accepts the argument and ignores it, so there is one code path.
@@ -688,7 +688,7 @@ Four rules make that safe, and each is described where it applies:
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |
 
-What a replica does keep in memory is its own to keep: the configuration, the installation tokens, the GitHub App's registration and the Slack install model. Each replica works these out for itself. The status page also shows the replica's start time and whether its own socket is connected, under a heading that says they are this copy's.
+What a replica does keep in memory is its own to keep: the configuration, the installation tokens, the GitHub App's registration and the Slack install model. Each replica works these out for itself. With alerts on, it also remembers that it has seen the bot in their channel and their first message sent, and its last failure to post. The status page shows the replica's start time, whether its own socket is connected and that failure, under a heading that says they are this copy's.
 
 Timers need no coordination either:
 
@@ -715,11 +715,12 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 
 - **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
+- **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
 - **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
 
 ### Startup validation
 
-PullCue checks both apps before it opens the store or listens, each check limited to 30 seconds. A check is a function in `githubapp` or `slackapp` that returns what it found as a value rather than logging it. Normal startup logs the value, the setup page shows it as a half's state, and the status page draws its own each time. A half is checked only when all its variables are set and usable.
+PullCue checks both apps before it opens the store or listens, each check limited to 30 seconds. A check is a function in `githubapp` or `slackapp` that returns what it found as a value rather than logging it. Normal startup logs the value, the setup page shows it as a half's state, the status page draws its own each time, and the [check for alerts](#what-a-check-does) makes its own. A half is checked only when all its variables are set and usable.
 
 - **GitHub.** PullCue authenticates as the app and reads back its registration. It compares the permissions and events against what this release expects and reports any mismatch on the status page and in logs. This catches hand-edited registrations and permissions that a newer release needs but that have not been granted. A higher level than needed, or an extra permission or event, is not reported. The webhook and callback addresses are not compared, because GitHub's answer does not hold the webhook's. If GitHub refuses the app's credentials, PullCue exits with an error, or starts in setup mode while the setup token is set. GitHub refuses them with 401 when the private key is not the app's, and with 404 when the app ID names no app, mistyped or deleted, and the error says which. Any other failure, such as no answer, a server error or a rate limit, is not a refusal: PullCue logs a warning and starts anyway.
 - **A public app.** `GET /app` does not say whether an app is public, so PullCue asks for it by its slug without credentials. GitHub answers 404 for a private app and shows a public one, as checked on 2026-12-18 with PullCue's development app and a well-known public app. An app that has been switched from one to the other has not been tried, nor has GitHub Enterprise Server. If the app is public, PullCue logs a warning that begins with `DANGER`, in setup mode too, and starts. The status page and [the setup home](#the-state-of-each-half) show the same warning. Any other answer, or none within 3 seconds, is logged as information and is not a warning: GitHub allows few calls without credentials. An enterprise-owned app is not checked.
@@ -904,7 +905,8 @@ What is held, and for how long:
 - **Installations,** each with its repository count, or a problem if it is suspended or has none. None at all is a problem. So are those PullCue ignores because they are not on the owner's account: the first 10 accounts are named, with how many more there are, and their repositories are not counted.
 - **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
 - **Catch-up:** when the last pass finished, from the catch-up record. It is a problem when no pass has finished for more than an hour, four of its intervals (proposed). The hour counts from the last finished pass or from when this copy started, whichever is later, so a PullCue that was stopped for a day has an hour to catch up.
-- **This copy:** its version, when it started, and whether its socket is connected, and since when. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
+- **Alerts:** whether [alerts](#alerts) are off, or the channel or user they go to. For a channel, Slack is asked whether the bot is in it, and it is a problem if it is not. The page does not list the alerts that are open.
+- **This copy:** its version, when it started, and whether its socket is connected, and since when. If its last attempt to post an alert, or to join their channel, failed, a problem says when and why, until a later one succeeds. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
 
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 
@@ -912,7 +914,7 @@ The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
 
 ## Alerts
 
-From the facts behind the status page, PullCue judges what is wrong with the deployment that whoever runs it should be told of. A check posts an alert for each in one channel, or sends it to one user as a DM, and edits the alert when its problem is over. The check is written, and nothing runs it yet: see [What a check does](#what-a-check-does). Each kind of problem has a key and a level: an error stops PullCue working for everyone, or makes it unsafe, and a warning stops part of it, or soon will.
+From the facts behind the status page, PullCue judges what is wrong with the deployment that whoever runs it should be told of. A check posts an alert for each in one channel, or sends it to one user as a DM, and edits the alert when its problem is over: see [What a check does](#what-a-check-does). `PULLCUE_ALERTS_TO` names the channel or the user. While it is unset, alerts are off: nothing is checked, stored or sent. Each kind of problem has a key and a level: an error stops PullCue working for everyone, or makes it unsafe, and a warning stops part of it, or soon will.
 
 | Key | Level | Present when | Not known when | Must last |
 |---|---|---|---|---|
@@ -941,7 +943,7 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 
 ### What a check does
 
-A check is to run at startup and then every 5 minutes (proposed).
+A check runs at startup and then every 5 minutes (proposed).
 
 1. **Joins the channel,** unless this copy of PullCue has seen the bot in it. If Slack cannot say whether it is in, PullCue goes on as if it is. A user as the destination needs none of this.
 2. **Sends the first message,** which says that alerts will come here, unless the destination has had it.
@@ -949,6 +951,8 @@ A check is to run at startup and then every 5 minutes (proposed).
 4. **Reads the alert records,** with one List, and compares the two.
 
 A failure in the first two steps does not stop the rest. If the records cannot be read, nothing is sent, since PullCue cannot know what it sent before.
+
+The deployment's problems are judged from the facts the [status page](#the-status-page) shows, read in the same way, each within 5 seconds. Only the installations' repositories are not counted, since that takes a call for each installation. A check makes the same few calls in every deployment, and one more for every 100 installations, or workspaces of an org-level install, after the first 100. A check has learned all there was to learn when every fact could be read and `catchup` is known. Failing webhooks that catch-up has yet to send again do not matter here, since every copy sees the same log.
 
 What happens to each kind of problem:
 
@@ -970,11 +974,12 @@ What happens to each kind of problem:
 
 ## Timers
 
-PullCue polls one thing, GitHub's delivery log. It never polls pull requests. These are the only things that run without an event:
+PullCue polls GitHub's delivery log and, unless alerts are off, the state of its own two apps. It never polls pull requests. These are the only things that run without an event:
 
 | What | How often |
 |---|---|
 | The [catch-up pass](#catching-up) | At startup, then every 15 minutes (proposed) |
+| The [check for alerts](#what-a-check-does), unless alerts are off | At startup, then every 5 minutes (proposed) |
 | The sweep of expired records | At startup, then once a day. Not needed on a backend that expires records itself |
 | Renewing an installation token | When a call finds the cached token close to its one-hour expiry |
 | Reconnecting the Slack websocket | When Slack closes it |

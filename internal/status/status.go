@@ -33,6 +33,7 @@ type Facts struct {
 	Webhooks      Webhooks
 	Slack         Slack
 	CatchUp       CatchUp
+	Alerts        AlertsTo
 }
 
 // App is the GitHub App's registration.
@@ -145,11 +146,27 @@ type CatchUp struct {
 	FinishedAt time.Time
 }
 
+// AlertsTo is where alerts go: to a channel or to a user, by ID. With
+// neither, alerts are off.
+type AlertsTo struct {
+	ChannelID string
+	UserID    string
+	// InChannel is whether the bot is in the channel. Err is why that could
+	// not be found out.
+	InChannel bool
+	Err       error
+}
+
 // Status serves the status page. The facts about the whole deployment are
 // gathered each time the page is drawn, with nothing cached. It keeps only
 // what belongs to this copy of PullCue: its name, its version, when it
 // started, and its socket's state. It is safe for concurrent use.
 type Status struct {
+	// AlertFailure, if set, returns what kept this copy from posting an
+	// alert the last time it tried, and false if nothing did. It is set
+	// before the Status is used.
+	AlertFailure func() (f AlertFailure, failed bool)
+
 	gather  func(context.Context) Facts
 	now     func() time.Time
 	version string
@@ -183,8 +200,12 @@ func (s *Status) SetSocket(connected bool) {
 // ThisCopy returns what belongs to this copy.
 func (s *Status) ThisCopy() Copy {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return Copy{Name: s.name, Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
+	c := Copy{Name: s.name, Version: s.version, Started: s.started, Connected: s.connected, Since: s.since}
+	s.mu.Unlock()
+	if s.AlertFailure != nil {
+		c.AlertFailure, c.AlertFailed = s.AlertFailure()
+	}
+	return c
 }
 
 // Copy is what belongs to this copy of PullCue.
@@ -198,6 +219,17 @@ type Copy struct {
 	// reported.
 	Connected bool
 	Since     time.Time
+	// AlertFailed is whether the copy's last attempt to post an alert
+	// failed, and AlertFailure when and why.
+	AlertFailed  bool
+	AlertFailure AlertFailure
+}
+
+// AlertFailure is a failure to post an alert, with the reason as it is
+// shown.
+type AlertFailure struct {
+	At     time.Time
+	Reason string
 }
 
 // Page serves the status page, gathering the facts afresh.

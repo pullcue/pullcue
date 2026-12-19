@@ -791,6 +791,11 @@ func TestATimedCheckLeavesTheReadingToAnotherCopy(t *testing.T) {
 		t.Errorf("read %d times; alerts %+v", b.reads, w.alerts())
 	}
 
+	// The check at startup reads, however lately another copy did.
+	if c := w.start("c").first(); c.reads != 1 {
+		t.Errorf("a copy that has just started read %d times, want 1", c.reads)
+	}
+
 	// One that could not read everything leaves the reading to the others,
 	// and its own not knowing changes nothing.
 	a.Deployment = func(context.Context) Reading { return Reading{Unknown: []string{"github-public"}} }

@@ -196,8 +196,8 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour {
-		t.Fatalf("intervals %v and %v", ts[0].interval, ts[1].interval)
+	if len(ts) != 2 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour {
+		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)

@@ -14,13 +14,26 @@ import (
 	"github.com/pullcue/pullcue/internal/status"
 )
 
-// statusLimit bounds the reading of each fact on the status page.
+// statusLimit bounds the reading of each fact, for the status page and for a
+// check for alerts.
 const statusLimit = 5 * time.Second
 
-// statusFacts reads what the status page shows of the whole deployment from
-// GitHub, Slack and the store. The facts are read at once, each with its own
-// limit, and one that fails leaves the others whole.
-func (a *App) statusFacts(ctx context.Context) status.Facts {
+// statusFacts reads what the status page shows of the whole deployment.
+func (a *App) statusFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, true) }
+
+// alertFacts reads what problems are judged from. It leaves out the numbers
+// of repositories, which take a call for each installation, and where alerts
+// go.
+func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, false) }
+
+// readFacts reads the facts from GitHub, Slack and the store, with those only
+// the status page shows if forPage is set. They are read at once, each with
+// its own limit, and one that fails leaves the others whole.
+func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
+	checkGitHub := a.GitHub.CheckUncounted
+	if forPage {
+		checkGitHub = a.GitHub.Check
+	}
 	var f status.Facts
 	var wg sync.WaitGroup
 	read := func(fn func(ctx context.Context)) {
@@ -31,11 +44,14 @@ func (a *App) statusFacts(ctx context.Context) status.Facts {
 		})
 	}
 	read(func(ctx context.Context) {
-		f.App, f.Installations = githubFacts(a.GitHub.Check(ctx, githubapp.CurrentSpec()), a.Config.GitHub.WebURL)
+		f.App, f.Installations = githubFacts(checkGitHub(ctx, githubapp.CurrentSpec()), a.Config.GitHub.WebURL)
 	})
 	read(func(ctx context.Context) { f.Webhooks = webhookFacts(a.GitHub.Deliveries(ctx, "")) })
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
 	read(func(ctx context.Context) { f.CatchUp = catchUpFacts(a.Records.CatchUp(ctx)) })
+	if forPage {
+		read(func(ctx context.Context) { f.Alerts = a.alertsTo(ctx) })
+	}
 	wg.Wait()
 	return f
 }

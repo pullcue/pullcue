@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/alerts"
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -288,11 +289,16 @@ func TestCatchUpStale(t *testing.T) {
 	}
 }
 
-// A retry that failed stays the newest until the next catch-up pass, so the
-// wait for failing webhooks is longer than the time between two.
-func TestWebhooksWait(t *testing.T) {
-	if status.WebhooksWait <= catchup.Interval {
-		t.Errorf("WebhooksWait = %v, want more than the interval of %v", status.WebhooksWait, catchup.Interval)
+// A problem is told of by the second check after the one that found it. The
+// wait is half an interval short of that, so that the check is never a hair
+// too early. A retry that failed stays the newest until the next catch-up
+// pass, so failing webhooks wait for that pass and half a check's interval.
+func TestWaits(t *testing.T) {
+	if want := alerts.Interval * 3 / 2; status.UsualWait != want {
+		t.Errorf("UsualWait = %v, want %v", status.UsualWait, want)
+	}
+	if want := catchup.Interval + alerts.Interval/2; status.WebhooksWait != want {
+		t.Errorf("WebhooksWait = %v, want %v", status.WebhooksWait, want)
 	}
 }
 

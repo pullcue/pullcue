@@ -27,11 +27,10 @@ type AppCheck struct {
 	// could not be found out.
 	Public    bool
 	PublicErr error
-	// Installations are the app's installations that PullCue serves, with
-	// their repositories counted. Ignored are those it does not, since they
-	// are on other accounts than the app's owner (see Registration.Serves):
-	// nothing is read from them. InstallationsErr is why they could not be
-	// listed.
+	// Installations are the app's installations that PullCue serves. Ignored
+	// are those it does not, since they are on other accounts than the app's
+	// owner (see Registration.Serves): nothing is read from them.
+	// InstallationsErr is why they could not be listed.
 	Installations    []InstallationCheck
 	Ignored          []Installation
 	InstallationsErr error
@@ -41,8 +40,9 @@ type AppCheck struct {
 type InstallationCheck struct {
 	Installation
 	// Repositories is how many repositories the installation covers. It is
-	// not counted for a suspended installation, for which GitHub gives no
-	// token. RepositoriesErr is why it could not be counted.
+	// not counted by CheckUncounted, nor for a suspended installation, for
+	// which GitHub gives no token. RepositoriesErr is why it could not be
+	// counted.
 	Repositories    int
 	RepositoriesErr error
 }
@@ -71,7 +71,15 @@ const countsAtOnce = 8
 // several at a time. It stops after the registration if GitHub does not
 // accept the app's credentials. Any other failure is kept in the value, and
 // the rest is still checked.
-func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
+func (a *App) Check(ctx context.Context, spec Spec) AppCheck { return a.check(ctx, spec, true) }
+
+// CheckUncounted is Check without the counting. It makes no call for each
+// installation, and only one more for every 100 there are, to list them.
+func (a *App) CheckUncounted(ctx context.Context, spec Spec) AppCheck {
+	return a.check(ctx, spec, false)
+}
+
+func (a *App) check(ctx context.Context, spec Spec, count bool) AppCheck {
 	c := a.compareRegistration(ctx, spec)
 	if c.Err != nil {
 		return c
@@ -80,15 +88,15 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck {
 	var public bool
 	var publicErr error
 	wg.Go(func() { public, publicErr = a.public(ctx, c.Registration) })
-	a.checkInstallations(ctx, &c)
+	a.checkInstallations(ctx, &c, count)
 	wg.Wait()
 	c.Public, c.PublicErr = public, publicErr
 	return c
 }
 
-// checkInstallations is the part of Check about the installations. It sets
-// nothing else of c.
-func (a *App) checkInstallations(ctx context.Context, c *AppCheck) {
+// checkInstallations is the part of Check about the installations. It counts
+// their repositories if count is set. It sets nothing else of c.
+func (a *App) checkInstallations(ctx context.Context, c *AppCheck, count bool) {
 	all, err := a.Installations(ctx)
 	if err != nil {
 		c.InstallationsErr = err
@@ -105,6 +113,9 @@ func (a *App) checkInstallations(ctx context.Context, c *AppCheck) {
 	c.Installations = make([]InstallationCheck, len(insts))
 	for n, inst := range insts {
 		c.Installations[n].Installation = inst
+	}
+	if !count {
+		return
 	}
 	eachActive(insts, func(n int, inst Installation) {
 		ic := &c.Installations[n]

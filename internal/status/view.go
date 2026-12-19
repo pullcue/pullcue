@@ -46,6 +46,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			installationsSection(f.Installations),
 			slackSection(f.Slack),
 			catchUpSection(f.CatchUp, c.Started, now),
+			alertsSection(f.Alerts),
 			copySection(c),
 		},
 	}
@@ -279,6 +280,26 @@ func catchUpSection(c CatchUp, started, now time.Time) section {
 	return s
 }
 
+func alertsSection(a AlertsTo) section {
+	s := section{Name: "Alerts"}
+	switch {
+	case a.UserID != "":
+		s.line("Problems are sent to the user " + a.UserID + ".")
+		return s
+	case a.ChannelID == "":
+		s.line("Alerts are off. PullCue posts in Slack when something here needs attention, once PULLCUE_ALERTS_TO names a channel or a user.")
+		return s
+	}
+	s.line("Problems are posted to the channel " + a.ChannelID + ".")
+	switch {
+	case a.Err != nil:
+		s.problem(unread(a.Err))
+	case !a.InChannel:
+		s.problem("PullCue is not in the channel. It joins a public channel by itself. If the channel is private, type /invite @PullCue there.")
+	}
+	return s
+}
+
 func copySection(c Copy) section {
 	s := section{Name: "This copy", Note: "Each running copy of PullCue has its own connection to Slack. This is the copy that drew this page."}
 	s.line("Version " + c.Version + ", started at " + at(c.Started) + ".")
@@ -289,6 +310,9 @@ func copySection(c Copy) section {
 		s.line("Slack socket: connected since " + at(c.Since) + ".")
 	default:
 		s.problem("Slack socket: not connected since " + at(c.Since) + ". The log says why.")
+	}
+	if c.AlertFailed {
+		s.problem("Alerts: the last post failed at " + at(c.AlertFailure.At) + ": " + c.AlertFailure.Reason)
 	}
 	return s
 }

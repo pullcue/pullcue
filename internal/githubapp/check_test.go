@@ -239,6 +239,45 @@ func TestCheckCountsAtOnce(t *testing.T) {
 	}
 }
 
+// CheckUncounted finds what Check does, but for the numbers of repositories,
+// and asks for nothing as an installation.
+func TestCheckUncounted(t *testing.T) {
+	reg := strings.Replace(checkRegistration, `"owner":{`, `"owner":{"id":5,`, 1)
+	reg = strings.Replace(reg, `"members":"read"`, `"administration":"read"`, 1)
+	f := newFake(t)
+	for path, body := range map[string]string{
+		"GET /app":               reg,
+		"GET /apps/pullcue-acme": reg,
+		"GET /app/installations": `[
+			{"id":1,"account":{"id":5,"login":"acme","type":"Organization"}},
+			{"id":2,"account":{"id":5,"login":"acme","type":"Organization"},"suspended_at":"2026-12-01T10:00:00Z"},
+			{"id":3,"account":{"id":6,"login":"stranger","type":"User"}}]`,
+	} {
+		f.handle(path, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) })
+	}
+	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {
+		t.Error("the repositories were counted")
+	})
+	c := f.app().CheckUncounted(context.Background(), CurrentSpec())
+	if !c.Accepted() || !c.Public || c.PublicErr != nil || len(c.Differences) != 1 || c.InstallationsErr != nil {
+		t.Errorf("check %+v", c)
+	}
+	if len(c.Installations) != 2 || c.Installations[0].Suspended() || !c.Installations[1].Suspended() {
+		t.Errorf("installations %+v", c.Installations)
+	}
+	for _, ic := range c.Installations {
+		if ic.Repositories != 0 || ic.RepositoriesErr != nil {
+			t.Errorf("installation %+v", ic)
+		}
+	}
+	if len(c.Ignored) != 1 || c.Ignored[0].Account.Login != "stranger" {
+		t.Errorf("ignored %+v", c.Ignored)
+	}
+	if n := f.tokenCount("1"); n != 0 {
+		t.Errorf("%d tokens asked for", n)
+	}
+}
+
 func TestCheckInstallationsFail(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) {

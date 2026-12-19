@@ -42,6 +42,7 @@ The page shows:
 | Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right |
 | Installations | Each organisation the GitHub App is installed on, and how many repositories PullCue can see. None reported as ignored |
 | Slack | Whether the Slack App is installed to one workspace or to an organisation. For an organisation, the workspaces it has been added to |
+| Alerts | That they are off, unless you set `PULLCUE_ALERTS_TO`. Then, where they go and, for a channel, no problem reported |
 | This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
 
 ## 3. Try it in Slack

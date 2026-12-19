@@ -334,6 +334,61 @@ func TestOrgLevelInstall(t *testing.T) {
 	}
 }
 
+func TestAlertsSection(t *testing.T) {
+	const posted = "Problems are posted to the channel C1."
+	tests := []struct {
+		name     string
+		to       AlertsTo
+		line     string
+		problems []string
+	}{
+		{"off", AlertsTo{}, "Alerts are off. PullCue posts in Slack when something here needs attention, once PULLCUE_ALERTS_TO names a channel or a user.", nil},
+		{"a user", AlertsTo{UserID: "U1"}, "Problems are sent to the user U1.", nil},
+		{"a channel", AlertsTo{ChannelID: "C1", InChannel: true}, posted, nil},
+		{"a channel the bot is not in", AlertsTo{ChannelID: "C1"}, posted,
+			[]string{"PullCue is not in the channel. It joins a public channel by itself. If the channel is private, type /invite @PullCue there."}},
+		{"a channel Slack does not say it of", AlertsTo{ChannelID: "C1", Err: errors.New("ratelimited")}, posted,
+			[]string{"Could not be read: ratelimited"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Alerts = tt.to
+			body := draw(t, f, true).Body.String()
+			sec := sectionOf(t, body, "Alerts")
+			expectIn(t, "Alerts", sec, "<p>"+tt.line+"</p>")
+			if got := problems(sec); strings.Join(got, "|") != strings.Join(tt.problems, "|") {
+				t.Errorf("problems %q, want %q", got, tt.problems)
+			}
+			if c, a := strings.Index(body, "<h2>Catch-up</h2>"), strings.Index(body, "<h2>Alerts</h2>"); a < c {
+				t.Error("the section is not after Catch-up")
+			}
+		})
+	}
+}
+
+// A copy that could not post an alert says so until it can.
+func TestAlertFailure(t *testing.T) {
+	failed := true
+	s := New(func(context.Context) Facts { return healthy() }, func() time.Time { return started }, "1.2.3", "pullcue-0")
+	s.SetSocket(true)
+	s.AlertFailure = func() (AlertFailure, bool) {
+		if !failed {
+			return AlertFailure{}, false
+		}
+		return AlertFailure{At: drawn, Reason: "slack chat.postMessage: not_in_channel"}, true
+	}
+	want := "Alerts: the last post failed at 2026-12-17 10:00:00 UTC: slack chat.postMessage: not_in_channel"
+	for range 2 {
+		w := httptest.NewRecorder()
+		s.Page(w, httptest.NewRequest(http.MethodGet, Path, nil))
+		if got := strings.Join(problems(sectionOf(t, w.Body.String(), "This copy")), "|"); got != want {
+			t.Errorf("problems %q, want %q", got, want)
+		}
+		failed, want = false, ""
+	}
+}
+
 func TestCatchUpNeverRun(t *testing.T) {
 	f := healthy()
 	f.CatchUp = CatchUp{}

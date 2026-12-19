@@ -229,9 +229,21 @@ func standIns(t *testing.T, githubStatus int) (*githubapp.App, *slackapp.Client,
 		_, _ = io.WriteString(w, fullRegistration)
 	}))
 	t.Cleanup(gh.Close)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return githubapp.NewApp(1, key, gh.URL, gh.URL+"/graphql", time.Now), slackStandIn(t, nil), key
+}
+
+// slackStandIn is the Slack half of standIns. more, if set, answers the
+// calls it returns true for.
+func slackStandIn(t *testing.T, more func(w http.ResponseWriter, r *http.Request) bool) *slackapp.Client {
+	t.Helper()
 	socket := socketStandIn(t)
 	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case more != nil && more(w, r):
 		case r.URL.Path == "/api/apps.connections.open":
 			_, _ = io.WriteString(w, `{"ok":true,"url":"`+socket+`"}`)
 		case r.URL.Path == "/api/auth.test" && r.Header.Get("Authorization") == "Bearer xoxb-test":
@@ -245,11 +257,7 @@ func standIns(t *testing.T, githubStatus int) (*githubapp.App, *slackapp.Client,
 		}
 	}))
 	t.Cleanup(slack.Close)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return githubapp.NewApp(1, key, gh.URL, gh.URL+"/graphql", time.Now), slackapp.NewClient("xoxb-test", slack.URL+"/api/"), key
+	return slackapp.NewClient("xoxb-test", slack.URL+"/api/")
 }
 
 // With the setup token, a credential GitHub refuses keeps PullCue in setup

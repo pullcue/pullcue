@@ -1,0 +1,92 @@
+package app
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/alerts"
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/status"
+)
+
+// newAlerts returns what checks for problems and tells of them, or nil if
+// alerts are off.
+func (a *App) newAlerts(version string) *alerts.Runner {
+	to := a.Config.AlertsTo
+	if to.ChannelID == "" && to.UserID == "" {
+		return nil
+	}
+	dest := alerts.Destination{Channel: chat.Channel{ID: to.ChannelID}}
+	if to.UserID != "" {
+		dest = alerts.Destination{User: chat.User{Tenant: a.Slack.Install().Tenant(), ID: to.UserID}}
+	}
+	host := ""
+	if u, err := url.Parse(a.Config.BaseURL); err == nil {
+		host = u.Host
+	}
+	me := a.Status.ThisCopy()
+	return alerts.NewRunner(alerts.Deps{
+		Records:   a.Records,
+		Sender:    a.Slack,
+		Directory: a.Slack,
+		To:        dest,
+		Deployment: func(ctx context.Context) alerts.Reading {
+			f := a.alertFacts(ctx)
+			return reading(f, me.Started, a.now())
+		},
+		Socket: func() (alerts.Problem, bool) {
+			p, ok := status.SocketAlert(a.Status.ThisCopy(), a.now())
+			return problem(p), ok
+		},
+		Name:    me.Name,
+		Started: me.Started,
+		Version: version,
+		Host:    host,
+		Now:     a.now,
+		Log:     a.log,
+	})
+}
+
+// reading judges the facts for a check. started is when this copy started.
+//
+// Every fact that could not be read leaves a key unknown, and then another
+// copy may learn more. So it may when catch-up is unknown only because this
+// copy is young. Webhooks that were read and are still unknown are not
+// settled for any copy, since all of them see the same log.
+func reading(f status.Facts, started, now time.Time) alerts.Reading {
+	present, unknown := status.Alerts(f, started, now)
+	r := alerts.Reading{Unknown: unknown, Whole: !slices.ContainsFunc(unknown, func(key string) bool {
+		return key != status.KeyWebhooks || f.Webhooks.Err != nil
+	})}
+	for _, p := range present {
+		r.Present = append(r.Present, problem(p))
+	}
+	return r
+}
+
+// problem turns a judged problem into the form the checks take.
+func problem(p status.Alert) alerts.Problem {
+	return alerts.Problem{Key: p.Key, Level: string(p.Level), Title: p.Title, Sentences: p.Sentences, Wait: p.Wait}
+}
+
+// alertFailure gives the status page this copy's last failure to post an
+// alert.
+func (a *App) alertFailure() (status.AlertFailure, bool) {
+	if a.Alerts == nil {
+		return status.AlertFailure{}, false
+	}
+	f, failed := a.Alerts.LastFailure()
+	return status.AlertFailure{At: f.At, Reason: f.Reason}, failed
+}
+
+// alertsTo says where alerts go and, for a channel, asks Slack whether the
+// bot is in it.
+func (a *App) alertsTo(ctx context.Context) status.AlertsTo {
+	to := status.AlertsTo{ChannelID: a.Config.AlertsTo.ChannelID, UserID: a.Config.AlertsTo.UserID}
+	if to.ChannelID != "" {
+		to.InChannel, to.Err = a.Slack.CanPost(ctx, chat.Channel{ID: to.ChannelID})
+	}
+	return to
+}
