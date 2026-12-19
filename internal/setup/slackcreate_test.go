@@ -1221,7 +1221,10 @@ func TestSlackRunCard(t *testing.T) {
 	slackSaved(w, c, testOrigin)
 	check("not checked, saved", grey("Installed, not checked")+
 		`<p>Slack could not be reached to check its tokens. <a href="/setup/slack/manual">Check them on the page for a Slack App made by hand</a></p>`+"\n"+next)
-	f.down, f.scopes = nil, "commands,chat:write"
+	// A new stand-in, because nothing orders a change to the last one after
+	// what it read for the requests it dropped.
+	f = newFakeSlack(t)
+	f.scopes = "commands,chat:write"
 	w, _, _, c = installedWizard(t, f)
 	check("not passed", amber+pill+"\n<p>The check of its tokens did not pass.</p>\n"+left("save its secrets.")+"<p>"+save+"</p>\n")
 	slackSaved(w, c, testOrigin)
