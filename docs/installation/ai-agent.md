@@ -1,0 +1,187 @@
+# Install PullCue with an AI agent
+
+An AI agent, such as Claude Code, Codex or Cursor, can guide you through installing PullCue. It asks about your setup, then helps with the parts of this guide that apply to you. Give it this:
+
+```
+Read https://pullcue.dev/docs/installation/ai-agent/ in full, then help me install PullCue.
+```
+
+You still click through GitHub and Slack yourself, and you keep the secrets. The agent should never ask you to paste one into the chat.
+
+**The rest of this page is written for the agent.**
+
+## Your job
+
+Help this user get PullCue running in their own environment. Find out what they have, recommend one way to install it, and take them through it. No two installs are quite alike, so this page is not a script. It gives you what to find out, the facts to advise from, and the mistakes that are expensive to undo. The exact commands are on the pages it links to.
+
+- **Read this page whole.** If your tool gave you a summary of it, fetch it again in full, for example with `curl`.
+- **Look before you ask.** If you can run commands, find out for yourself what you can, such as the Kubernetes context, the ingress classes or whether Docker is there. Then confirm it: the cluster you can reach may not be the one they mean.
+- **Ask a few questions at a time,** the ones that decide the most first. Skip any that their answers have already settled.
+- **Recommend, with a reason.** Offer alternatives only when the choice is close. Someone who wants a quick trial needs a different install from someone serving several GitHub organizations.
+- **Open the page before you give a command.** Take commands, names and values from the linked pages and not from memory, and put the user's own values in.
+- **Get a yes before you change anything,** such as a cluster, a server, DNS or a firewall. Say what the command does.
+- **Say when you are beyond the documentation.** Much of an install is the user's own proxy, cloud or policy. Help with it, but be clear about which advice is PullCue's and which is yours.
+
+### Secrets
+
+Assume that everything in the chat, and all output you read, is kept somewhere.
+
+- **Never ask for a secret in the chat,** and never print one or open a file that holds one. That covers the setup token, the two blocks of secrets, the GitHub App's `.pem` file, Slack's tokens and `secrets.env`.
+- **Move secrets by file.** The setup page downloads each block as a file. Commands such as `kubectl create secret --from-env-file` and `cat block >> secrets.env` use the file without showing it.
+- **Generate the setup token straight into its place,** as the deploy pages do. When the user needs to read it, give them the command to run in their own terminal.
+- **To check a file, list its names only:** `grep -oE '^[A-Z_]+=' secrets.env`.
+- **Leave the setup page to the user,** even if you can control a browser. Its screens show secrets.
+- **If a secret does reach the chat,** say so, and help them [replace it](maintenance.md#rotating-credentials).
+
+PullCue's log and its status page hold no secrets, so you can read both.
+
+## What PullCue is
+
+PullCue watches pull requests on GitHub and tells people in Slack when one needs them. The user runs it themselves. There is no hosted version and no account to sign up for.
+
+- **It is one Linux program,** for amd64 and arm64, published as a container image, a Helm chart, deb and rpm packages and a tarball. It uses little CPU and memory.
+- **It needs two apps that belong to the user:** a GitHub App and a Slack App. PullCue's own setup page creates both.
+- **GitHub connects in to it,** by webhook. **It connects out to Slack,** over a websocket, so Slack needs no way in.
+- **Its configuration is environment variables,** read once when it starts. Every change needs a restart. The same variables can come from two files, `settings.env` and `secrets.env`.
+- **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets.
+- **It starts in setup mode** when it has a setup token and lacks the credentials. It then serves the setup page at `/setup` and does nothing else. With both sets of credentials, the next start is a normal one.
+- **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice.
+
+No paid GitHub or Slack plan is needed.
+
+## What to find out
+
+| Find out | Why it matters |
+|---|---|
+| Is this a trial or the real install? | A trial can use one machine, a tunnel and throwaway apps |
+| Where can it run? A cluster, a Docker host, a server or VM, a cloud account? | It decides the deploy page. See [Where to run it](#where-to-run-it) |
+| What hostname will it have, and who controls its DNS? | The GitHub App is registered with it, so it must be settled first. See [The address](#the-address) |
+| What serves HTTPS there today? | An ingress, a load balancer, a reverse proxy, a tunnel or nothing yet |
+| Can the internet reach that place? | github.com has to reach one path |
+| Who owns the repositories? One organization, a personal account, several organizations, a GitHub enterprise? On github.com or on a GitHub Enterprise Server? | It decides how the GitHub App is made, and sometimes whether one PullCue is enough. See [GitHub](#github) |
+| Is it one Slack workspace, or Enterprise Grid? Do apps need an admin's approval? | It decides how the Slack App is made, and whether someone has to wait. See [Slack](#slack) |
+| Where do they keep secrets now? | PullCue fits in with it. See [Secrets storage](#secrets-storage) |
+| Is the user an owner of the GitHub organization? Can they install Slack Apps? | If not, other people have a part to do. Find out who early |
+| Must it run as more than one copy, or without a disk? | Only then is the default data store the wrong one. See [Data](#data) |
+
+Once you know enough, tell the user the plan in a few lines: where it runs, its address, who makes each app, where the secrets go, and what you still need from them. Agree it before you deploy anything.
+
+## Facts to advise from
+
+### Where to run it
+
+| They have | Recommend | Check |
+|---|---|---|
+| A Kubernetes cluster they already run | [The Helm chart](kubernetes.md) | Helm 3.8 or later, an ingress controller serving HTTPS, and a default storage class, which `kubectl get storageclass` shows |
+| A Linux server or VM, such as EC2 | [The deb or rpm package](standalone.md), which adds a systemd service. Use [Docker](container.md) if that is how they run everything else | The CPU, amd64 or arm64, and what will serve HTTPS |
+| A Docker or Podman host | [The container](container.md) | A volume for `/data`, and a reverse proxy |
+| Only a laptop, for a trial | [The tarball](standalone.md#trying-it-on-your-own-machine) on Linux, or the container on macOS and Windows, which have no build of their own | A tunnel with an address that stays the same |
+| Another container platform, such as ECS | The container, if the platform meets the list below | There is no page for it, so say so |
+
+Don't suggest building a cluster for PullCue. One small VM is enough for any size of organization.
+
+On a platform with no page, the container needs all of these:
+
+- **It is always running,** with CPU between requests. Scaling to zero, or CPU only during a request, cuts the connection to Slack. A platform that only runs functions cannot host it.
+- **One copy at a time, with a disk at `/data` that outlives it,** when the built-in data file is used. Only one process can have the file open, so an update has to stop the old copy before it starts the new one. Many platforms do the opposite by default. With Firestore neither applies.
+- **The disk is writable by user 65532,** which the image runs as.
+- **Environment variables** for the settings and secrets, and HTTPS in front of port 8080.
+- **`/healthz` as the health check,** allowing up to two minutes for a start, since PullCue checks GitHub and Slack before it listens.
+
+Take the version number from the [releases page](https://github.com/pullcue/pullcue/releases). The `1.0.0` in the commands is an example. If there is no release there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
+
+### The address
+
+The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://pullcue.example.com`. Give PullCue a hostname of its own, because its paths start at the root.
+
+- **It must be final before the GitHub App is created.** Changing it later means [editing the GitHub App by hand](maintenance.md#changing-the-address).
+- **It should be HTTPS from the start.** The setup page shows secrets, and it can create the Slack App only over HTTPS.
+- **Route two path prefixes to PullCue,** `/github/` and `/setup`, and nothing else. The chart's ingress does this.
+- **Keep `/status` private.** The status page has no sign-in. A proxy that forwards every path publishes it.
+- **Port 8080 must not be open to the internet,** for the same reason. On a server, close it in the firewall or security group, or have PullCue listen on `127.0.0.1:8080` when the proxy is on the same machine. With Docker, publish it as `-p 127.0.0.1:8080:8080`.
+- **PullCue can serve HTTPS itself** from a certificate and key, but then every path is on the open port, `/status` included. Prefer a proxy. PullCue does not obtain or renew certificates.
+- **Only `/github/webhook` has to be reachable by GitHub.** The other paths are opened by people's browsers, so they can stay on a VPN. Nothing in front of the webhook path may ask for a sign-in.
+
+[Network access](network.md) has every path and every outbound connection.
+
+### GitHub
+
+| Who owns the repositories | How the GitHub App is made |
+|---|---|
+| One organization | [From the setup page](github-app.md), by an owner of the organization |
+| A personal account | The same, by that person. There are no teams, so channel rules use repositories and labels |
+| Several organizations in one GitHub enterprise | [By hand](github-app-manual.md), owned by the enterprise. An owner of each organization then installs it |
+| Several organizations with no enterprise | One PullCue serves one of them. The GitHub App is private to its owner, and making it public is not a way round that. PullCue ignores installations elsewhere. A second PullCue needs a Slack App of its own, and two in one workspace would both have the `/pullcue` command |
+
+- **`PULLCUE_GITHUB_OWNER`** is the owner's name as it appears in GitHub's URLs, not its display name.
+- **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` before PullCue starts. The server, not the internet, then has to reach the webhook path.
+- **If a policy says the private key must not pass through a service,** register the GitHub App by hand.
+- **It never reads code.** [What the GitHub App can see](github-app.md#what-the-github-app-can-see) lists its permissions, for an owner who asks.
+
+### Slack
+
+- **One workspace:** [from the setup page](slack-app.md#from-the-setup-page). The user pastes a configuration token from Slack into the setup page, then clicks **Allow**. The token can change any of their Slack Apps in that workspace for 12 hours, so they delete it afterwards.
+- **Enterprise Grid, for several workspaces:** [by hand](slack-app.md#enterprise-grid), with an Org Admin. If everyone who needs PullCue is in one workspace, treat it as one workspace, and make the Slack App by hand there.
+- **No HTTPS, or the user would rather not hand over a configuration token:** [by hand](slack-app.md#by-hand). This way needs nothing from PullCue, so it can also start before PullCue is deployed.
+- **If an admin has to approve apps,** ask for that early. The setup page waits one hour.
+- **One Slack App for each PullCue.** Two that share one take each other's events. A trial needs its own.
+
+### Data
+
+PullCue keeps account links, channel rules and a record of what it has sent. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
+
+- **[The built-in file](datastore-file.md)** is the default, and right for nearly everyone. It needs a disk that outlives PullCue, and allows one copy.
+- **[Cloud Firestore](datastore-firestore.md)** is for running several copies, or with no disk. It needs a Google Cloud project, though PullCue can run anywhere.
+
+One copy is not a risk to argue about: a restart loses nothing. The data can be moved to the other store later.
+
+PullCue does not open its store in setup mode. A mistake with Firestore shows only at the first normal start.
+
+### Secrets storage
+
+| They use | Page |
+|---|---|
+| Kubernetes, and no secret manager | [Kubernetes Secrets](secrets-kubectl.md). It also covers Sealed Secrets and SOPS |
+| Doppler | [Doppler](secrets-doppler.md) |
+| A server or a Docker host | [An env file](secrets-env-file.md) |
+| Vault, External Secrets, a cloud's secret manager or anything else | [Another secret manager](secrets-other.md). PullCue has no code for any of them. It reads environment variables, or files named by variables ending `_FILE` |
+
+## How an install goes
+
+This is the order, and how you know each part is done.
+
+1. **Decide.** The plan is agreed, the hostname is final, and the people who own GitHub and Slack know they are needed.
+2. **Deploy.** PullCue runs with its address, the GitHub owner and a setup token, and no credentials. The log has the line `in setup mode`. The user opens `/setup` at the public address and signs in. Don't go on until that works from a browser, because GitHub sends them back there.
+3. **Create the GitHub App and install it.** The user, or an organization owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
+4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
+5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). With only one block PullCue stays in setup mode, which is normal, and the setup page says what it thinks of that half.
+6. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since nothing before that tests the client secret and the webhook secret.
+7. **Tidy up.** Remove the setup token, delete every copy of the two block files, and delete Slack's configuration token if they used one.
+
+When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message.
+
+Finish by telling the user how to [look after it](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [user guide](../usage/index.md) has the rest.
+
+## Mistakes that cost the most
+
+Warn the user before they reach these.
+
+- **Not saving the GitHub block.** GitHub gives the private key once, and PullCue shows the block for an hour at most.
+- **Restarting PullCue while a block is unsaved.** The block is in memory, so a restart loses it. Two people may be working at once: check that both have saved theirs before you restart, upgrade or change a value.
+- **`docker restart` after editing an env file.** Docker reads env files when it creates a container. Remove it and run it again. With Compose, use `docker compose up -d --force-recreate`.
+- **Quotes in an env file.** The value is everything after the first `=`, so quotes become part of it.
+- **A tunnel address that changes.** The GitHub App keeps the old one, and webhooks stop.
+- **More than one copy during setup.** The setup page's state is in one copy's memory. Scale up afterwards.
+- **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume.
+- **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
+
+## When something goes wrong
+
+Read the evidence before you suggest a fix, in this order:
+
+1. **PullCue's log.** It names a missing variable or a refused credential.
+2. **The setup page or the status page.** During setup, `/setup` gives each half's state and the reason. Afterwards `/status` does. Only one of the two is ever served.
+3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
+4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.
+
+Then look the symptom up in [Troubleshooting](troubleshooting.md). Every variable and every Helm value is in [Configuration](configuration.md). If neither explains it, say that you don't know, and suggest [an issue](https://github.com/pullcue/pullcue/issues) with the log attached.

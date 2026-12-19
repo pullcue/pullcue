@@ -14,6 +14,8 @@ An install has five steps. Three people are usually involved, and each has one s
 
 In a small team one person does all five.
 
+If you use an AI agent such as Claude Code, it can guide you through these steps. See [Install PullCue with an AI agent](ai-agent.md).
+
 ## What you need
 
 - **Somewhere to run it.** A Kubernetes cluster, a Docker host or a Linux server.

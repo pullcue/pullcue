@@ -2,7 +2,7 @@
   "installation": {
     "title": "Install guide",
     "groups": [
-      { "title": "Overview", "pages": ["index"] },
+      { "title": "Overview", "pages": ["index", "ai-agent"] },
       { "title": "Deploy", "pages": ["kubernetes", "container", "standalone"] },
       { "title": "Data store", "pages": ["datastore", "datastore-file", "datastore-firestore"] },
       { "title": "Create the apps", "pages": ["github-app", "github-app-manual", "slack-app"] },
