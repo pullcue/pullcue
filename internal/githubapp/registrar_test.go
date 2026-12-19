@@ -141,7 +141,8 @@ func TestConvertWithoutWebhookSecret(t *testing.T) {
 
 func TestConvertIncompleteOrUnreadable(t *testing.T) {
 	incomplete := strings.Replace(conversionAnswer(fmt.Sprintf("%q", testHook)), `"pem":`, `"pem_gone":`, 1)
-	for name, body := range map[string]string{"no key": incomplete, "not JSON": `{"id":42,`} {
+	noOwner := strings.Replace(conversionAnswer(fmt.Sprintf("%q", testHook)), `"owner":`, `"owner_gone":`, 1)
+	for name, body := range map[string]string{"no key": incomplete, "no owner": noOwner, "not JSON": `{"id":42,`} {
 		t.Run(name, func(t *testing.T) {
 			r := registrarFake(t, http.StatusCreated, body)
 			app, err := r.Convert(context.Background(), testCode)

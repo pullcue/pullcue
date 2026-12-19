@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -610,7 +611,9 @@ func sentence(s string) string {
 // only the signed-in page gave out, works once, and a lost sign-in must not
 // waste the code, which GitHub takes once. It exchanges the code for the
 // app's credentials, holds them, and sends the owner to the screen that
-// shows them, which does need the sign-in.
+// shows them, which does need the sign-in. The credentials of an app that
+// another account owns are dropped: GitHub's form for a personal account
+// creates the app under whoever is signed in there.
 func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
@@ -636,6 +639,14 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 		}
 		w.render(rw, http.StatusBadGateway, createdFailed(
 			fmt.Sprintf("GitHub did not hand over the new GitHub App's credentials: %v.", err), ""))
+		return
+	}
+	// The state was given out with the form, after the owner was read, so this
+	// is the answer kept then.
+	owner, problem := w.ownerAccount(ctx)
+	if problem != "" || app.Owner.ID != owner.ID {
+		w.d.Log.Warn("GitHub App creation", "outcome", "wrong owner", "app", app, "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
+		w.render(rw, http.StatusConflict, wrongOwner(app, cmp.Or(owner.Login, w.d.Owner), w.d.GitHubWeb))
 		return
 	}
 	c := &createdApp{app: app, at: now}
@@ -668,6 +679,27 @@ func createdFailed(what, appPage string) screen {
 	}
 	if appPage != "" {
 		p.Links = append([]link{{URL: appPage, Text: "The GitHub App's page", Away: true}}, p.Links...)
+	}
+	return screen{file: "message", data: p}
+}
+
+// wrongOwner is the page for an app that GitHub created under another
+// account than owner, the one PULLCUE_GITHUB_OWNER names. web is GitHub's web
+// address.
+func wrongOwner(app githubapp.CreatedApp, owner, web string) screen {
+	actual := app.Owner.Login
+	p := message{
+		Title: "The GitHub App belongs to the wrong account",
+		Lines: []string{
+			fmt.Sprintf("GitHub created %s under %s, but PULLCUE_GITHUB_OWNER is %s. GitHub creates a personal account's GitHub App under whichever account is signed in. PullCue has not kept this one's credentials.", app.Name, actual, owner),
+			fmt.Sprintf("First delete the GitHub App, while you are signed in to GitHub as %s: open its settings, choose Advanced, then Delete GitHub App.", actual),
+			fmt.Sprintf("Then sign in to GitHub as %s, go back to the setup page and click Create the GitHub App again.", owner),
+			fmt.Sprintf("If %s is the right account, delete the GitHub App all the same. Then set PULLCUE_GITHUB_OWNER to %s, restart PullCue, and create it again.", actual, actual),
+		},
+		Links: []link{{URL: GitHubPath, Text: "Back to the setup page"}, helpLink},
+	}
+	if settings := app.Owner.AppSettingsURL(web, app.Slug); settings != "" {
+		p.Links = append([]link{{URL: settings, Text: "The GitHub App's settings", Away: true}}, p.Links...)
 	}
 	return screen{file: "message", data: p}
 }

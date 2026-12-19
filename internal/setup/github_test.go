@@ -56,6 +56,9 @@ type fakeApp struct {
 	slug                                  string
 	clientID, clientSecret, webhookSecret string
 	noSecret                              bool
+	// owner is who GitHub creates the app under: the account it was asked
+	// about, unless set.
+	owner githubapp.Account
 }
 
 // secrets are the app's values that only the block may show.
@@ -155,7 +158,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": a.id, "slug": a.slug, "name": "PullCue acme", "owner": map[string]any{"login": "acme", "type": "Organization"},
+			"id": a.id, "slug": a.slug, "name": "PullCue acme", "owner": cmp.Or(a.owner, githubapp.Account{ID: 9, Login: "acme", Type: "Organization"}),
 			"html_url": testWeb + "/apps/" + a.slug, "client_id": a.clientID, "client_secret": a.clientSecret,
 			"webhook_secret": secret, "pem": f.pem,
 		})
@@ -854,6 +857,81 @@ func TestCreatedFails(t *testing.T) {
 	}
 	if v := holdsAny(logs.String(), append(noSecret.secrets(f.pem), "made-up-code", "code-2")); v != "" {
 		t.Errorf("the log holds %q:\n%s", v, logs)
+	}
+}
+
+// GitHub's form for a personal account creates the app under whoever is
+// signed in there. An app under another account than PULLCUE_GITHUB_OWNER
+// gets a page that names both, and its credentials are not held. An app held
+// already stays.
+func TestCreatedWrongOwner(t *testing.T) {
+	f := newFakeGitHub(t)
+	wrong := secondApp
+	wrong.owner = githubapp.Account{ID: 10, Login: "mallory", Type: "User"}
+	f.set(func() {
+		f.accountType = "User"
+		right := firstApp
+		right.owner = githubapp.Account{ID: 9, Login: "acme", Type: "User"}
+		f.apps = map[string]fakeApp{"code-1": right, "code-2": wrong, "code-3": wrong}
+	})
+	w, _, logs := flowWizard(t, f)
+	c := signIn(t, w)
+
+	refused := func(code string) {
+		t.Helper()
+		rec := created(w, code, stateOf(t, w, c), c)
+		checkHeaders(t, rec)
+		body := rec.Body.String()
+		if rec.Code != http.StatusConflict {
+			t.Errorf("%d\n%s", rec.Code, body)
+		}
+		for _, want := range []string{
+			"<title>The GitHub App belongs to the wrong account - PullCue</title>",
+			"<p>GitHub created PullCue acme under mallory, but PULLCUE_GITHUB_OWNER is acme. ",
+			"while you are signed in to GitHub as mallory: open its settings",
+			"<p>Then sign in to GitHub as acme, ",
+			"Then set PULLCUE_GITHUB_OWNER to mallory, restart PullCue",
+			`<a href="` + testWeb + `/settings/apps/pullcue-acme-2" target="_blank" rel="noopener">The GitHub App&#39;s settings</a>`,
+			`<a href="/setup/github">Back to the setup page</a>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the page lacks %q:\n%s", want, body)
+			}
+		}
+		if v := holdsAny(allOf(rec), wrong.secrets(f.pem)); v != "" {
+			t.Errorf("the page holds %q", v)
+		}
+	}
+
+	refused("code-2")
+	if body := secretsGet(w, c).Body.String(); !strings.Contains(body, noApp) {
+		t.Errorf("the app is held:\n%s", body)
+	}
+	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the right owner: %d\n%s", rec.Code, rec.Body)
+	}
+	refused("code-3")
+	if body := secretsGet(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) || strings.Contains(body, wrong.clientSecret) {
+		t.Errorf("the app held before is gone:\n%s", body)
+	}
+	if s := logs.String(); !strings.Contains(s, `outcome="wrong owner"`) || !strings.Contains(s, "owner=mallory want=acme") {
+		t.Errorf("the log:\n%s", s)
+	}
+	if v := holdsAny(logs.String(), append(wrong.secrets(f.pem), "code-2", "code-3")); v != "" {
+		t.Errorf("the log holds %q:\n%s", v, logs)
+	}
+}
+
+// The owner is compared by its ID, so neither the case of the configured
+// name nor a rename on GitHub matters.
+func TestCreatedOwnerByID(t *testing.T) {
+	f := newFakeGitHub(t)
+	renamed := firstApp
+	renamed.owner = githubapp.Account{ID: 9, Login: "Acme-Renamed", Type: "Organization"}
+	f.set(func() { f.apps["code-1"] = renamed })
+	w, _, _ := flowWizard(t, f)
+	if rec := created(w, "code-1", stateOf(t, w, signIn(t, w)), nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("%d\n%s", rec.Code, rec.Body)
 	}
 }
 
