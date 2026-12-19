@@ -472,12 +472,16 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again |
+| Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the sentences and the line that says which PullCue posted it. For `socket`, the name and start time of the copy whose problem it is, and when that copy last saw it |
+| Alert check | `alert_check` | When the last reading of the deployment's problems finished |
+| First message of alerts | `alert_hello/<destination>` | Nothing. The key says that the channel or user with this ID has had the message that says alerts will come there |
 
 - Repositories, teams, channels and users are held by ID, never by name.
 - A subscription's key has no installation in it. Repository IDs are unique on a GitHub host, and a repository moved to another organisation or installation keeps its subscriptions. One List of `subscriptions/<tenant>/<chat_user>/` gives a user's subscriptions, and the prefix ends in `/`, so that one user's never reach another's.
 - Chat users, channels and message references are stored as the chat platform gave them. Where one is part of a key, it is percent-escaped, so that it cannot contain a slash. Keys and fields say `chat`, not `slack`, so that a store would not need renaming for another platform.
 - Every record about a pull request starts with the installation and the repository after its first segment. One List by prefix therefore finds everything for a repository or an installation.
 - The event key of a sent notification says which notification it was. The personal ones are `dm/approved/<approval count>`, `dm/changes/<round>`, `dm/checks/<head commit>` and `dm/workflow/<run ID>`. A follow-up in a channel names the channel: `ch/<channel>/approved/<approval count>`, `ch/<channel>/merged` and `ch/<channel>/closed/<close time>`, the close time in Unix seconds, so that closing a PR again after a reopen is a new follow-up. Reactions have no key.
+- There is one alert record for each kind of problem, whichever copy of PullCue found it. Its message is claimed by writing the record with its version, not with Create, since the record is there before the message is due. Once the problem is over, the record is written empty, with its version, and not deleted. A Delete takes no version, so it could remove a claim that another copy has just made, and the message would be sent twice. An empty record counts as none, and a new alert is written over it with its version.
 - A check run or a commit status names a commit, not a PR. The head pointer is what connects them. PullCue writes it when it first sees a PR's head commit, and deletes it when the head moves on.
 
 ### Backends
@@ -520,6 +524,8 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Used linking state | None | Once its 10-minute life has passed |
 | Retried delivery | None | Once GitHub has dropped the delivery from its log. Proposed: 4 days |
 | Catch-up | None | Never |
+| Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
+| Alert check, and first message of alerts | None | Never |
 | Pull request, with its head and merge pointers, channel posts and sent notifications | Its repository leaves the installation, or the installation is deleted | A set time after the PR is closed or merged. Proposed: 30 days |
 
 - **Put and Create take an optional expiry time.** It marks when a record may be removed. Closing or merging a PR sets it on that PR's records, and reopening the PR clears it. Each record is written again with its version and its value unchanged, so a write that gets in between is kept, and PullCue starts again from reading the PR, as for any conflict on its record. The PR's own record is written last. A head or merge pointer that is already there is not written again, so a webhook still working on a PR that another webhook has just closed cannot clear the expiry the close gave it.

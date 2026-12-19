@@ -43,6 +43,13 @@ func TestExpiringPrefixes(t *testing.T) {
 	if err := db.PutCatchUp(testCtx, CatchUp{ReadTo: linked, FinishedAt: linked}); err != nil {
 		t.Fatal(err)
 	}
+	mustCreateAlert(t, db, sampleAlert("webhooks"))
+	if err := db.PutAlertCheck(testCtx, linked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ClaimAlertHello(testCtx, "C1"); err != nil {
+		t.Fatal(err)
+	}
 	// Records that expire.
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
