@@ -162,16 +162,18 @@ type PostDetails struct {
 	// is nil if they have not linked, and AuthorName empty if it is not known.
 	Author     *chat.User
 	AuthorName string
+	// Ping is who the post mentions. Zero means nobody.
+	Ping records.Ping
 }
 
-// PostMessage is a pull request's original message in a rule's channel: a
-// line with its number and title, which replies to the post are shown with,
-// and a card with its title, its repository, the team the rule matched on, as
-// much of its description as the rule's card style shows, and its author and
-// labels. The card's icon says whether the pull request is open, approved,
-// merged or closed. The author's chat user is named without a mention, so
-// that a post does not notify them. An author GitHub no longer names, a
-// deleted account, is left out.
+// PostMessage is a pull request's original message in a rule's channel: a line
+// with its number and title, which replies to the post are shown with, a line
+// that mentions whoever the rule pings, if anyone, and a card with its title,
+// its repository, the team the rule matched on, as much of its description as
+// the rule's card style shows, and its author and labels. The card's icon says
+// whether the pull request is open, approved, merged or closed. The author's
+// chat user is named without a mention, so that a post does not notify them.
+// An author GitHub no longer names, a deleted account, is left out.
 func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 	number := chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number))
 	number.Strong = true
@@ -194,6 +196,12 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 		card.Body = descriptionStart(d.Description, pr.URL)
 	}
 	m := chat.Message{Summary: chat.Line{number, chat.Text("  " + pr.Title)}, Card: card}
+	switch {
+	case d.Ping.Group != chat.Group{}:
+		m.Callout = chat.Line{chat.Text("For review: "), chat.MentionGroup(d.Ping.Group)}
+	case d.Ping.User != chat.User{}:
+		m.Callout = chat.Line{chat.Text("For review: "), chat.MentionUser(d.Ping.User)}
+	}
 	if line := postFooter(pr, d); len(line) > 0 {
 		m.Lines = append(m.Lines, line)
 	}

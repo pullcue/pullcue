@@ -19,10 +19,11 @@ var urlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "|"
 var codeEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "'")
 
 // render turns a message into Slack's markup: text escaped, bold text in
-// asterisks, code in backticks, links as <url|text>, mentions as <@U…> and
-// <#C…>, one line per line, the summary and a card's lines first. Images are
-// left out. It is the whole of a message without a card,
-// and the text Slack shows in notifications for one with a card.
+// asterisks, code in backticks, links as <url|text>, mentions as <@U…>,
+// <!subteam^S…> and <#C…>, one line per line, the summary, the callout and a
+// card's lines first. Images are left out. It is the whole of a message
+// without a card, and the text Slack shows in notifications for one with a
+// card.
 func render(m chat.Message) string {
 	lines := m.AllLines()
 	out := make([]string, len(lines))
@@ -44,7 +45,9 @@ func renderLine(line chat.Line) string {
 			}
 			b.WriteString(">")
 		case chat.SpanUser:
-			b.WriteString("<@" + escaper.Replace(s.User.ID) + ">")
+			b.WriteString(userMarkup(s.User.ID))
+		case chat.SpanGroup:
+			b.WriteString(groupMarkup(s.Group.ID))
 		case chat.SpanChannel:
 			b.WriteString("<#" + escaper.Replace(s.Channel.ID) + ">")
 		case chat.SpanCode:
@@ -62,6 +65,10 @@ func renderLine(line chat.Line) string {
 	}
 	return b.String()
 }
+
+// userMarkup and groupMarkup mention a user and a user group.
+func userMarkup(id string) string  { return "<@" + escaper.Replace(id) + ">" }
+func groupMarkup(id string) string { return "<!subteam^" + escaper.Replace(id) + ">" }
 
 // Slack's limits, in characters: on a container's title and subtitle, which
 // PullCue applies to a rich text title too, on a section's text and a
@@ -102,16 +109,22 @@ var iconAlt = map[chat.Icon]string{
 // blocks lays out a message as blocks. A card is one container block, as
 // cardBlock lays it out, with the message's summary, if it has one, in a rich
 // text block above it: Slack names a thread by the text of its first message
-// outside a container. Buttons are an actions block after the rest. Blocks
-// take the place of the text, so a message with no card has its lines in a
-// context block if it is small, and otherwise in a section if it has buttons.
-// Any other message has no blocks, and is its text.
+// outside a container. The callout, if there is one, is a section between
+// them, not rich text: Slack refuses a message whose rich text mentions a user
+// group it does not know, and a section's text it takes as it is. Buttons are
+// an actions block after the rest. Blocks take the place of the text, so a
+// message with no card has its lines in a context block if it is small, and
+// otherwise in a section if it has buttons. Any other message has no blocks,
+// and is its text.
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
 	case m.Card != nil:
 		if len(m.Summary) > 0 {
 			out = append(out, richText(m.Summary))
+		}
+		if len(m.Callout) > 0 {
+			out = append(out, slack.NewSectionBlock(markup(fit(m.Callout, maxCardBody)), nil, nil))
 		}
 		out = append(out, cardBlock(m))
 	case m.Small:
@@ -214,6 +227,8 @@ func richText(line chat.Line) *slack.RichTextBlock {
 			elements = append(elements, slack.NewRichTextSectionLinkElement(s.URL, s.Text, style))
 		case chat.SpanUser:
 			elements = append(elements, slack.NewRichTextSectionUserElement(s.User.ID, style))
+		case chat.SpanGroup:
+			elements = append(elements, slack.NewRichTextSectionUserGroupElement(s.Group.ID))
 		case chat.SpanChannel:
 			elements = append(elements, slack.NewRichTextSectionChannelElement(s.Channel.ID, style))
 		case chat.SpanImage, chat.SpanIcon:

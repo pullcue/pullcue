@@ -103,6 +103,48 @@ func TestRuleKeyAndDocument(t *testing.T) {
 	}
 }
 
+// A ping is stored by what it names, and a rule or a post without one has
+// none in its document.
+func TestPingIsStored(t *testing.T) {
+	db, m := newDB(t)
+	for i, tt := range []struct {
+		ping Ping
+		doc  string
+	}{
+		{Ping{}, ""},
+		{Ping{User: chat.User{Tenant: "T1", ID: "U7"}}, `"ping":{"user":{"tenant":"T1","id":"U7"}}`},
+		{Ping{Group: chat.Group{ID: "S7"}}, `"ping":{"group":{"id":"S7"}}`},
+	} {
+		r := sampleRule()
+		r.Ping = tt.ping
+		n := mustAddRule(t, db, r).Number
+		if got, _, err := db.Rule(testCtx, n); err != nil || got.Ping != tt.ping {
+			t.Errorf("rule %d: ping %+v, err %v; want %+v", n, got.Ping, err, tt.ping)
+		}
+		pr := PRRef{Installation: 1, Repository: 100, Number: i + 1}
+		p, _, err := db.ClaimPost(testCtx, pr, chat.Channel{ID: "C1"}, n, time.Now(), time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Ping = tt.ping
+		if _, err := db.PutPost(testCtx, p); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := db.Post(testCtx, pr, p.Channel); err != nil || got.Ping != tt.ping {
+			t.Errorf("post: ping %+v, err %v; want %+v", got.Ping, err, tt.ping)
+		}
+		for _, key := range []string{ruleKey(n), postKey(pr, p.Channel)} {
+			rec, err := m.Get(testCtx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc := string(rec.Value); !strings.Contains(doc, tt.doc) || (tt.doc == "" && strings.Contains(doc, "ping")) {
+				t.Errorf("%s is %s, want %q in it", key, doc, tt.doc)
+			}
+		}
+	}
+}
+
 // A rule saved before there were card styles has none in its document.
 func TestRuleSavedWithoutACardStyle(t *testing.T) {
 	db, m := newDB(t)

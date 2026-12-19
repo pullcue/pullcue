@@ -68,6 +68,13 @@ type RuleTeam struct {
 	Name string `json:"name"`
 }
 
+// Ping is who a rule's posts mention: a person or a group, or neither if it
+// is zero.
+type Ping struct {
+	User  chat.User  `json:"user,omitzero"`
+	Group chat.Group `json:"group,omitzero"`
+}
+
 // Rule is a channel rule: which pull requests to post in a channel, and what
 // to do when they are approved, merged or closed.
 //
@@ -85,7 +92,9 @@ type Rule struct {
 	RequireLabels []string
 	ExcludeLabels []string
 	// Card is the style of the rule's posts.
-	Card       CardStyle
+	Card CardStyle
+	// Ping is who the rule's posts mention. Zero means nobody.
+	Ping       Ping
 	OnApproval Mode
 	OnMerge    Mode
 	OnClose    Mode
@@ -105,6 +114,7 @@ type ruleDoc struct {
 	RequireLabels []string         `json:"require_labels"`
 	ExcludeLabels []string         `json:"exclude_labels"`
 	Card          CardStyle        `json:"card_style,omitempty"`
+	Ping          Ping             `json:"ping,omitzero"`
 	OnApproval    Mode             `json:"notify_on_approval"`
 	OnMerge       Mode             `json:"notify_on_merge"`
 	OnClose       Mode             `json:"notify_on_close"`
@@ -138,6 +148,7 @@ func (r Rule) doc() ruleDoc {
 		RequireLabels: nonNil(r.RequireLabels),
 		ExcludeLabels: nonNil(r.ExcludeLabels),
 		Card:          cardOrDefault(r.Card),
+		Ping:          r.Ping,
 		OnApproval:    modeOrNone(r.OnApproval),
 		OnMerge:       modeOrNone(r.OnMerge),
 		OnClose:       modeOrNone(r.OnClose),
@@ -156,6 +167,7 @@ func (d ruleDoc) rule(v Version) Rule {
 		RequireLabels: nonNil(d.RequireLabels),
 		ExcludeLabels: nonNil(d.ExcludeLabels),
 		Card:          cardOrDefault(d.Card),
+		Ping:          d.Ping,
 		OnApproval:    modeOrNone(d.OnApproval),
 		OnMerge:       modeOrNone(d.OnMerge),
 		OnClose:       modeOrNone(d.OnClose),
@@ -394,6 +406,9 @@ type Post struct {
 	// Shown is the state the message shows. A post that names none, as one
 	// made before posts showed a state does, shows PostOpen.
 	Shown PostState
+	// Ping is who the message mentions, which a later change of the rule does
+	// not change.
+	Ping Ping
 
 	version store.Version
 	expires time.Time
@@ -405,6 +420,7 @@ type postDoc struct {
 	ClaimedAt time.Time       `json:"claimed_at"`
 	Ref       chat.MessageRef `json:"message_ref,omitempty"`
 	Shown     PostState       `json:"shown,omitempty"`
+	Ping      Ping            `json:"ping,omitzero"`
 }
 
 // postsOf is the prefix of a pull request's channel posts.
@@ -498,19 +514,20 @@ func readPost(pr PRRef, rec store.Record) (Post, error) {
 		ClaimedAt: d.ClaimedAt,
 		Ref:       d.Ref,
 		Shown:     shown,
+		Ping:      d.Ping,
 		version:   rec.Version,
 		expires:   rec.Expires,
 	}, nil
 }
 
-// PutPost writes a claimed post's record back, with the message posted and
-// the state it shows. It returns ErrConflict if the record changed or went
-// since it was read.
+// PutPost writes a claimed post's record back, with the message posted, the
+// state it shows and who it mentions. It returns ErrConflict if the record
+// changed or went since it was read.
 func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
 	if p.version == "" {
 		return Post{}, errors.New("a channel post must be claimed or read before it is written")
 	}
-	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown})
+	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown, Ping: p.Ping})
 	if err != nil {
 		return Post{}, err
 	}

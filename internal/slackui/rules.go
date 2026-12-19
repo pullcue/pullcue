@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -234,10 +235,15 @@ func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElemen
 	}
 	follows := []*slack.TextBlockObject{
 		field(bold("Card"), cardName(r.Card)),
+	}
+	if m := pingMarkup(r.Ping); m != "" {
+		follows = append(follows, field(bold("Ping"), m))
+	}
+	follows = append(follows,
 		field(":white_check_mark: "+bold("When approved"), modeName(r.OnApproval)),
 		field(":tada: "+bold("When merged"), modeName(r.OnMerge)),
 		field(":x: "+bold("When closed"), modeName(r.OnClose)),
-	}
+	)
 	return []slack.Block{
 		slack.NewSectionBlock(nil, matches, acc, slack.SectionBlockOptionBlockID(blockID)),
 		slack.NewSectionBlock(nil, follows, nil),
@@ -326,8 +332,9 @@ type RuleForm struct {
 }
 
 // FormView builds the rule form: a text input for the repositories, the team
-// and each label field, and a select for the card and each follow-up. Each input's block
-// ID is the rules.Field it holds, so a refusal's fields name the inputs.
+// and each label field, a select for the card and each follow-up, and a rich
+// text input for the ping. Each input's block ID is the rules.Field it holds,
+// so a refusal's fields name the inputs.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	title := "Add a rule"
@@ -350,6 +357,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
 			"If any of these labels is on the pull request, the rule does not match it.", e.ExcludeLabels, true),
 		cardSelect(e.Card),
+		pingInput(e.Ping),
 		modeSelect(rules.FieldOnApproval, "When approved", e.OnApproval),
 		modeSelect(rules.FieldOnMerge, "When merged", e.OnMerge),
 		modeSelect(rules.FieldOnClose, "When closed", e.OnClose),
@@ -469,6 +477,64 @@ func cardSelect(chosen records.CardStyle) *slack.InputBlock {
 		plain("How much of a pull request's description each post shows."), el)
 }
 
+// pingInput is a rich text input for who the posts mention, with the given
+// one in it. A rich text input offers people and user groups as the user
+// types @, as Slack's message box does, and submits their IDs. No select
+// lists user groups, and listing them would take a scope of its own.
+func pingInput(p records.Ping) *slack.InputBlock {
+	el := slack.NewRichTextInputBlockElement(plain("@payments-duty"), string(rules.FieldPing))
+	var mention slack.RichTextSectionElement
+	switch {
+	case p.Group != chat.Group{}:
+		mention = slack.NewRichTextSectionUserGroupElement(p.Group.ID)
+	case p.User != chat.User{}:
+		mention = slack.NewRichTextSectionUserElement(p.User.ID, nil)
+	}
+	if mention != nil {
+		el.InitialValue = slack.NewRichTextBlock("", slack.NewRichTextSection(mention))
+	}
+	return slack.NewInputBlock(string(rules.FieldPing), plain("Ping"),
+		plain("One person or user group to mention in each post that needs a review. Type @ and choose from the list. "+
+			"Leave it empty to ping nobody."), el).WithOptional(true)
+}
+
+// pingMarkup mentions p in Slack's markup, as a view shows it, which notifies
+// nobody. It is empty if p is nobody.
+func pingMarkup(p records.Ping) string {
+	switch {
+	case p.Group != chat.Group{}:
+		return "<!subteam^" + mrkdwnEscaper.Replace(p.Group.ID) + ">"
+	case p.User != chat.User{}:
+		return "<@" + mrkdwnEscaper.Replace(p.User.ID) + ">"
+	}
+	return ""
+}
+
+// onePing matches the markup of one mention, of a user or of a user group.
+var onePing = regexp.MustCompile(`^<(?:@([A-Z0-9]+)|!subteam\^([A-Z0-9]+))>$`)
+
+// msgOnePing refuses a ping that is anything but one mention.
+const msgOnePing = "Type @ and choose one person or one user group from Slack's list, with no other text. " +
+	"@here, @channel and @everyone cannot be used."
+
+// readPing reads what the form's ping input holds. ok is false unless that
+// is one mention of a person or a user group, or nothing. tenant is the one
+// the form's user is in.
+func readPing(values map[string]string, tenant string) (p records.Ping, ok bool) {
+	v := strings.TrimSpace(values[string(rules.FieldPing)])
+	if v == "" {
+		return records.Ping{}, true
+	}
+	m := onePing.FindStringSubmatch(v)
+	switch {
+	case m == nil:
+		return records.Ping{}, false
+	case m[1] != "":
+		return records.Ping{User: chat.User{Tenant: tenant, ID: m[1]}}, true
+	}
+	return records.Ping{Group: chat.Group{ID: m[2]}}, true
+}
+
 // ConnectView is pushed in place of the form for a user with no link.
 func ConnectView(command string) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
@@ -484,9 +550,10 @@ func ConnectView(command string) slack.ModalViewRequest {
 	}
 }
 
-// ReadForm turns a submitted form's values, by block ID, into a rules.Edit.
-// The channel, number and version come from the form's private metadata,
-// not from here. The service checks and tidies the values.
+// ReadForm turns a submitted form's values, by block ID, into a rules.Edit,
+// but for the ping, which readPing reads. The channel, number and version come
+// from the form's private metadata, not from here. The service checks and
+// tidies the values.
 func ReadForm(values map[string]string) rules.Edit {
 	v := func(f rules.Field) string { return strings.TrimSpace(values[string(f)]) }
 	return rules.Edit{
@@ -718,6 +785,10 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission) slackapp.Sub
 	e := ReadForm(s.Values)
 	e.Channel = chat.Channel{ID: m.Channel}
 	e.Number, e.Version = m.Rule, m.Version
+	var ok bool
+	if e.Ping, ok = readPing(s.Values, s.User.Tenant); !ok {
+		return slackapp.SubmissionReply{Errors: map[string]string{string(rules.FieldPing): msgOnePing}}
+	}
 	var saved records.Rule
 	if e.Number == 0 {
 		saved, err = u.rules.Add(ctx, s.User, e)

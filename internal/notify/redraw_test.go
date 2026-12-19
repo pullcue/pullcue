@@ -371,7 +371,7 @@ func TestAPostSentWhileThePullRequestMergesIsKept(t *testing.T) {
 		hook.Store = s
 		return hook
 	})
-	e.addRule(t, rule(chan1, true))
+	e.addRule(t, pinging(rule(chan1, true), pingUser))
 	e.deliver(t, open())
 	want := closedAt.Add(Retention)
 	hook.f = func() {
@@ -393,6 +393,10 @@ func TestAPostSentWhileThePullRequestMergesIsKept(t *testing.T) {
 	if got := len(e.posts()); got != 1 {
 		t.Errorf("%d posts, want 1", got)
 	}
+	// The edit keeps the ping, which was written with the message.
+	p, _ := e.post(t, chan1)
+	m, _ := e.chat.Message(p.Ref)
+	wantMentions(t, "the post", m, pingUser)
 	// Writing the record again kept its expiry.
 	if r, err := e.mem.Get(ctx, key); err != nil || !r.Expires.Equal(want) {
 		t.Errorf("the post's record expires %v, err %v; want %v", r.Expires, err, want)

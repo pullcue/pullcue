@@ -57,6 +57,8 @@ type Edit struct {
 	ExcludeLabels string
 	// Card is the style of the rule's posts. Empty means the default.
 	Card records.CardStyle
+	// Ping is who the rule's posts mention. Zero means nobody.
+	Ping records.Ping
 	// The follow-up modes. Empty means none.
 	OnApproval records.Mode
 	OnMerge    records.Mode
@@ -84,6 +86,7 @@ func EditOf(r records.Rule) Edit {
 		RequireLabels: strings.Join(r.RequireLabels, ", "),
 		ExcludeLabels: strings.Join(r.ExcludeLabels, ", "),
 		Card:          r.Card,
+		Ping:          r.Ping,
 		OnApproval:    r.OnApproval,
 		OnMerge:       r.OnMerge,
 		OnClose:       r.OnClose,
@@ -115,6 +118,7 @@ const (
 	FieldRequireLabels Field = "require_labels"
 	FieldExcludeLabels Field = "exclude_labels"
 	FieldCard          Field = "card_style"
+	FieldPing          Field = "ping"
 	FieldOnApproval    Field = "notify_on_approval"
 	FieldOnMerge       Field = "notify_on_merge"
 	FieldOnClose       Field = "notify_on_close"
@@ -123,7 +127,7 @@ const (
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
 var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
-	FieldCard, FieldOnApproval, FieldOnMerge, FieldOnClose}
+	FieldCard, FieldPing, FieldOnApproval, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
 type Reason string
@@ -375,6 +379,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	bad := map[Field]string{}
 	r := records.Rule{
 		Channel: e.Channel,
+		Ping:    e.Ping,
 		SavedBy: user,
 		SavedAt: s.now(),
 	}

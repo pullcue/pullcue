@@ -1,6 +1,6 @@
 # PullCue features: account linking and notifications
 
-Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the three personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorization page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack.
 
 This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [installation/](installation/index.md).
 
@@ -255,6 +255,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
+| `ping` | Ping | One person or Slack user group to mention in each post that needs a review. Optional. See [The ping](#the-ping). |
 | `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
 | `notify_on_close` | When closed | What to do when the PR is closed without merging. |
@@ -286,7 +287,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organization, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organization is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen by typing `@`, as in a Slack message. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organization or account yet, no form opens, and PullCue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** PullCue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
@@ -331,7 +332,7 @@ If a check fails, the form says which, beside each field at fault, and says the 
 - **Drafts.** Draft PRs are not posted until they are marked ready for review. GitHub does not request code owner reviews on drafts either.
 - **Closed PRs.** A closed PR is never posted for the first time.
 - **Several rules.** Rules are evaluated independently. A PR that matches several rules is posted in each of their channels, once per channel. To split a team's PRs between channels, give the rules opposite labels, as in the example above.
-- **Several rules, one channel.** If two rules that post in the same channel match a PR, there is one original message, and the first rule in the channel's list decides it and its follow-ups.
+- **Several rules, one channel.** If two rules that post in the same channel match a PR, there is one original message, and the first rule in the channel's list decides it, its ping and its follow-ups.
 - **Rules added later.** A new rule posts the PRs that match it from then on. An open PR that already matched is posted at its next change of the kinds above, such as a label added.
 - **No longer matching.** Once a PR has been posted, the post stays even if the PR stops matching, for example because a label was removed. Follow-up notifications still go to it.
 
@@ -375,7 +376,20 @@ alice (@Alice)   ·   🏷️ backend
 
 A follow-up reply says what happened in one line, such as "Approved by @alice, @bob", with the approvers linked to GitHub, "Merged into main" or "Closed without merging". It is in small print, and starts with the event's icon. A follow-up posted as a new message goes on with the PR's repository, number and title.
 
-PullCue remembers that message, so later notifications can reply in its thread or react to it.
+#### The ping
+
+A rule can name one person or one Slack user group to mention in its posts, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
+
+- **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @payments-duty".
+- **Once per PR.** Only the original message mentions them, so each PR pings once in a channel. Follow-ups and changes of the card do not, and nor does a review requested again later.
+- **Only a PR that needs a review pings.** A PR that already has every review it needs when it is first posted is posted without the line.
+- **A post keeps the ping it was posted with.** Changing a rule's ping affects the posts after it, so that a change to an old post never mentions anyone new.
+- **One mention, and nothing else.** The form refuses other text, several mentions, and `@here`, `@channel` and `@everyone`.
+- **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person, or the group's members, should be in the channel, and PullCue does not check that they are.
+- **User groups need a paid Slack plan.** A person can be pinged on any plan.
+- **It is a Slack user group, not a GitHub team.** The rule's team says which PRs match, and the ping who is told. Neither follows from the other, and the person pinged need not have linked an account.
+
+PullCue remembers the original message, so later notifications can reply in its thread or react to it.
 
 ### Follow-up notifications
 

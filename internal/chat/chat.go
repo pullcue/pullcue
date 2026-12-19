@@ -19,6 +19,12 @@ type User struct {
 	ID string `json:"id"`
 }
 
+// Group names a group of people on the chat platform who can be mentioned
+// together.
+type Group struct {
+	ID string `json:"id"`
+}
+
 // Channel names a channel on the chat platform.
 type Channel struct {
 	ID string `json:"id"`
@@ -63,6 +69,9 @@ type Message struct {
 	// that. Where the card is shown as lines, it takes the place of the
 	// card's title, which says the same.
 	Summary Line
+	// Callout, if not empty, is one line shown under the summary, above the
+	// card and outside it, that calls on someone to look.
+	Callout Line
 	// Card, if there is one, is what the message is about, shown first. A
 	// platform with cards shows it as one, and Lines below it as details. One
 	// without shows its lines first, as more lines.
@@ -144,8 +153,8 @@ func (c *Card) lines() []Line {
 	return out
 }
 
-// AllLines gives the message as lines alone: the summary, the card's, then
-// the rest. It is how a platform with no cards shows the message.
+// AllLines gives the message as lines alone: the summary, the callout, the
+// card's, then the rest. It is how a platform with no cards shows the message.
 func (m Message) AllLines() []Line {
 	var out []Line
 	card := m.Card
@@ -156,6 +165,9 @@ func (m Message) AllLines() []Line {
 			untitled.Title = nil
 			card = &untitled
 		}
+	}
+	if len(m.Callout) > 0 {
+		out = append(out, m.Callout)
 	}
 	out = append(out, card.lines()...)
 	return append(out, m.Lines...)
@@ -175,6 +187,8 @@ const (
 	SpanLink
 	// SpanUser mentions a user.
 	SpanUser
+	// SpanGroup mentions a group of people.
+	SpanGroup
 	// SpanChannel mentions a channel.
 	SpanChannel
 	// SpanSettings is a link to the user's own settings page in the chat
@@ -195,7 +209,7 @@ const (
 )
 
 // Span is one piece of a line. Build one with Text, Strong, Link,
-// MentionUser, MentionChannel, SettingsLink, Profile, Code, Image or
+// MentionUser, MentionGroup, MentionChannel, SettingsLink, Profile, Code, Image or
 // IconImage.
 type Span struct {
 	Kind SpanKind
@@ -210,6 +224,8 @@ type Span struct {
 	Icon Icon
 	// User is the user a mention or a profile link names.
 	User User
+	// Group is the group a mention names.
+	Group Group
 	// Channel is the channel a mention names.
 	Channel Channel
 }
@@ -225,6 +241,9 @@ func Link(url, text string) Span { return Span{Kind: SpanLink, URL: url, Text: t
 
 // MentionUser is a mention of a user.
 func MentionUser(u User) Span { return Span{Kind: SpanUser, User: u} }
+
+// MentionGroup is a mention of a group of people.
+func MentionGroup(g Group) Span { return Span{Kind: SpanGroup, Group: g} }
 
 // MentionChannel is a mention of a channel.
 func MentionChannel(c Channel) Span { return Span{Kind: SpanChannel, Channel: c} }
@@ -269,6 +288,8 @@ func (m Message) PlainText() string {
 				}
 			case SpanUser:
 				b.WriteString("@" + s.User.ID)
+			case SpanGroup:
+				b.WriteString("@" + s.Group.ID)
 			case SpanChannel:
 				b.WriteString("#" + s.Channel.ID)
 			case SpanImage, SpanIcon:

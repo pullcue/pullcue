@@ -28,6 +28,7 @@ func TestRender(t *testing.T) {
 		{"link that needs escaping", chat.NewMessage(chat.Line{chat.Link("https://example.com/?a=1&b=<2>|3", "x | <y> & z")}),
 			"<https://example.com/?a=1&amp;b=&lt;2&gt;%7C3|x | &lt;y&gt; &amp; z>"},
 		{"user", chat.NewMessage(chat.Line{chat.MentionUser(chat.User{Tenant: "T1", ID: "U0DEV"})}), "<@U0DEV>"},
+		{"group", chat.NewMessage(chat.Line{chat.MentionGroup(chat.Group{ID: "S0DEV"})}), "<!subteam^S0DEV>"},
 		{"channel", chat.NewMessage(chat.Line{chat.MentionChannel(chat.Channel{ID: "C0DEV"})}), "<#C0DEV>"},
 		{"a mention cannot break out", chat.NewMessage(chat.Line{chat.MentionUser(chat.User{ID: "U1><!here"})}), "<@U1&gt;&lt;!here>"},
 		{
@@ -324,5 +325,33 @@ func TestEveryIconHasAPicture(t *testing.T) {
 	}
 	if len(iconURLs) != len(iconAlt) {
 		t.Errorf("%d pictures and %d alternative texts", len(iconURLs), len(iconAlt))
+	}
+}
+
+// A callout is a block of its own between the summary and the card, and a
+// line between theirs in the text.
+func TestBlocksOfACallout(t *testing.T) {
+	for _, tt := range []struct {
+		mention chat.Span
+		escaped string // in JSON
+		markup  string
+	}{
+		{chat.MentionUser(chat.User{ID: "U1"}), `\u003c@U1\u003e`, "<@U1>"},
+		{chat.MentionGroup(chat.Group{ID: "S1"}), `\u003c!subteam^S1\u003e`, "<!subteam^S1>"},
+	} {
+		m := postMessage
+		plain := blocks(m)
+		m.Callout = chat.Line{chat.Text("For review: "), tt.mention}
+		got := blocks(m)
+		if len(got) != 3 || mustMarshal(t, got[:1]) != mustMarshal(t, plain[:1]) || mustMarshal(t, got[2:]) != mustMarshal(t, plain[1:]) {
+			t.Fatalf("blocks %s, want one more between %s", mustMarshal(t, got), mustMarshal(t, plain))
+		}
+		want := `[{"type":"section","text":{"type":"mrkdwn","text":"For review: ` + tt.escaped + `","verbatim":true}}]`
+		if b := mustMarshal(t, got[1:2]); b != want {
+			t.Errorf("callout\n%s\nwant\n%s", b, want)
+		}
+		if lines := strings.Split(render(m), "\n"); lines[1] != "For review: "+tt.markup || lines[2] != "acme/api" {
+			t.Errorf("text %q", lines)
+		}
 	}
 }

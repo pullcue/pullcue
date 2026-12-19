@@ -74,6 +74,10 @@
         },
         {
           "type": "mrkdwn",
+          "text": "*Ping*\n\u003c@U7\u003e"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":white_check_mark: *When approved*\nReply in thread"
         },
         {
@@ -139,6 +143,10 @@
         {
           "type": "mrkdwn",
           "text": "*Card*\nMedium"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Ping*\n\u003c!subteam^S7\u003e"
         },
         {
           "type": "mrkdwn",

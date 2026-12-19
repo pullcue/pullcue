@@ -219,6 +219,8 @@ func TestPostMessage(t *testing.T) {
 			top + start + "\ncarol   ·   🏷️ backend  needs docs", false},
 		{"an author whose name is not known", pr, with(func(d *PostDetails) { d.AuthorName = "" }),
 			top + start + "\ncarol   ·   🏷️ backend  needs docs", false},
+		{"a ping", pr, with(func(d *PostDetails) { d.Ping.Group.ID = "S1" }),
+			"PR 1423  Add rate limiting to /search\nFor review: @S1\nacme/api  ·  for acme/payments\n" + start + footer, false},
 		{"nothing but the pull request", bare, PostDetails{}, "PR 1423  Add rate limiting to /search\nacme/api", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -321,7 +321,7 @@ func (c *Client) withDeepLinks(msg chat.Message) chat.Message {
 		card.Title, card.Subtitle, card.Body = resolve(card.Title), resolve(card.Subtitle), lines(card.Body)
 		msg.Card = &card
 	}
-	msg.Summary, msg.Lines = resolve(msg.Summary), lines(msg.Lines)
+	msg.Summary, msg.Callout, msg.Lines = resolve(msg.Summary), resolve(msg.Callout), lines(msg.Lines)
 	return msg
 }
 

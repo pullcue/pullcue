@@ -28,8 +28,8 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // channels posts a pull request in the channels of the rules it now
 // matches, shows its state on the posts it has, and follows them up on
 // approval, merge and close. d is what a post shows beside the record; its
-// card style, team and author's name are each post's own, and are filled in
-// here. It goes on past a failure, so that one channel does not hold up
+// card style, ping, team and author's name are each post's own, and are filled
+// in here. It goes on past a failure, so that one channel does not hold up
 // another, and returns every error that trying again could fix.
 func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && slices.ContainsFunc(evaluateOn, changes.Has)
@@ -92,7 +92,12 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		e.logPost(pr.Ref, r.Channel, "skipped: already posted")
 		return nil
 	}
-	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, d))
+	// The ping asks for a review, so a pull request that has every review it
+	// needs already is posted without one.
+	if postState(pr) == records.PostOpen {
+		p.Ping = r.Ping
+	}
+	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, p.Ping, d))
 	if err != nil {
 		outcome := "failed"
 		if chat.IsPermanent(err) {
@@ -114,7 +119,7 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		// The pull request closed meanwhile, which set the record's expiry.
 		// Without the message in it, the post could never be edited or
 		// followed up.
-		return e.updatePost(ctx, p, func(now *records.Post) { now.Ref, now.Shown = p.Ref, p.Shown })
+		return e.updatePost(ctx, p, func(now *records.Post) { now.Ref, now.Shown, now.Ping = p.Ref, p.Shown, p.Ping })
 	}
 	return err
 }
@@ -142,10 +147,10 @@ func (e *Engine) updatePost(ctx context.Context, p records.Post, change func(*re
 	return err
 }
 
-// postMessage builds a rule's post, filling in the details that are the
-// post's own.
-func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, d PostDetails) chat.Message {
-	d.Card = r.Card
+// postMessage builds a rule's post, mentioning ping, and fills in the details
+// that are the post's own.
+func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, ping records.Ping, d PostDetails) chat.Message {
+	d.Card, d.Ping = r.Card, ping
 	if r.Team != nil {
 		d.Team = r.Team.Name
 	}
@@ -161,18 +166,19 @@ func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r reco
 }
 
 // redraw edits a post to show the pull request as it is now, if the state it
-// shows is another. If the edit may or may not have been made, or another
-// webhook wrote the record while it was, what the post shows is not known. The
-// record then says so, and the next webhook or pass edits the post again. An
-// edit that cannot be made, such as of a deleted message, is logged and not
-// tried again for the same state.
+// shows is another. It goes on mentioning whoever it mentioned when it was
+// posted, so that an edit never mentions anyone new. If the edit may or may
+// not have been made, or another webhook wrote the record while it was, what
+// the post shows is not known. The record then says so, and the next webhook
+// or pass edits the post again. An edit that cannot be made, such as of a
+// deleted message, is logged and not tried again for the same state.
 func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, d PostDetails) error {
 	state := postState(pr)
 	if p.Shown == state {
 		return nil
 	}
 	unknown := func(now *records.Post) { now.Shown = records.PostUnknown }
-	err := e.sender.Edit(ctx, p.Ref, e.postMessage(ctx, pr, r, d))
+	err := e.sender.Edit(ctx, p.Ref, e.postMessage(ctx, pr, r, p.Ping, d))
 	switch {
 	case err == nil:
 		e.logPost(pr.Ref, p.Channel, "edited to show "+string(state))

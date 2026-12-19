@@ -79,3 +79,15 @@ func TestPermanent(t *testing.T) {
 		t.Error("an unmarked error is permanent")
 	}
 }
+
+// A callout is read after the summary and before the card's subtitle.
+func TestPlainTextOfACallout(t *testing.T) {
+	m := Message{
+		Summary: Line{Text("PR 7")},
+		Callout: Line{Text("For review: "), MentionGroup(Group{ID: "S1"})},
+		Card:    &Card{Title: Line{Text("Title")}, Subtitle: Line{Text("acme/api")}},
+	}
+	if got, want := m.PlainText(), "PR 7\nFor review: @S1\nacme/api"; got != want {
+		t.Errorf("PlainText() = %q, want %q", got, want)
+	}
+}

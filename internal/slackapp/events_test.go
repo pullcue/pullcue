@@ -275,3 +275,33 @@ func TestTenant(t *testing.T) {
 		}
 	}
 }
+
+func TestRichTextInputValue(t *testing.T) {
+	section := func(elements string) string {
+		return `{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` + elements + `]}]}`
+	}
+	for _, tt := range []struct{ name, value, want string }{
+		{"null", `null`, ""},
+		{"empty", section(""), ""},
+		{"a user", section(`{"type":"user","user_id":"U7"}`), "<@U7>"},
+		{"a user group", section(`{"type":"usergroup","usergroup_id":"S7"},{"type":"text","text":" "}`), "<!subteam^S7> "},
+		{"everyone", section(`{"type":"broadcast","range":"here"}`), "<!here>"},
+		{"text that looks like a mention", section(`{"type":"text","text":"<@U7>","style":{"bold":true}}`), "&lt;@U7&gt;"},
+		{"another element", section(`{"type":"user","user_id":"U7"},{"type":"emoji","name":"wave"}`), "<@U7>[emoji]"},
+		{"an element nobody knows", section(`{"type":"new_thing"}`), "[new_thing]"},
+		{"a list", `{"type":"rich_text","elements":[{"type":"rich_text_list","style":"bullet","elements":[]}]}`, "[rich_text_list]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			payload := strings.Replace(submissionPayload(`{"id":"T1"}`, "null"), `"team":{"team":`,
+				`"ping":{"ping":{"type":"rich_text_input","rich_text_value":`+tt.value+`}},"team":{"team":`, 1)
+			got, err := decode(request("interactive", payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, ok := got.(Submission).Values["ping"]
+			if !ok || v != tt.want {
+				t.Errorf("value %q, %v; want %q", v, ok, tt.want)
+			}
+		})
+	}
+}

@@ -19,6 +19,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | If any of these labels is on the pull request, the rule does not match |
 | **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
+| **Ping** | One person or Slack user group to mention in each post that needs a review, such as `@payments-duty`. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
 | **When approved**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
@@ -31,7 +32,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organization, Repositories, Team, Must have labels, Skip if labelled, Card and the three "When" menus, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organization, Repositories, Team, Must have labels, Skip if labelled, Card, Ping and the three "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** If something is wrong, the form stays open and says what, beside the field.
@@ -44,7 +45,7 @@ The rule posts to the channel you ran the command in. The form has no field for 
 Run `/pullcue list` in the channel.
 
 <!-- SCREENSHOT images/rule-list.png
-Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organization, Repositories, Team requested and its labels, then Card, When approved, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
+Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organization, Repositories, Team requested and its labels, then Card, Ping, When approved, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
 -->
 
 - Each rule shows what it matches and what happens afterwards. Its organization, repositories and team link to GitHub.
@@ -65,7 +66,7 @@ This is because a post shows a pull request's title, description, author and lab
 - **The post names the author,** and their Slack user if they have connected, without notifying them.
 - **The post stays** if the pull request stops matching later, for example when a label is removed.
 - **A new rule looks forward.** It posts pull requests that match from now on. One that is already open is posted the next time something about it changes, such as a label being added.
-- **Two rules in one channel** that match the same pull request post it once. The first rule in the list decides what follows.
+- **Two rules in one channel** that match the same pull request post it once. The first rule in the list decides who is pinged and what follows.
 - **Rules in different channels** each post it, once in each channel.
 
 ## The card
@@ -90,6 +91,18 @@ The card's icon shows where the pull request is, and changes by itself:
 | Grey pull request with a cross | Was closed without merging |
 
 The title, description and labels on the card are brought up to date at the same time. Between those changes, editing the pull request does not change the post.
+
+## Ping someone
+
+To catch the eye of whoever is on review duty, give the rule a **Ping**. In the form, type `@` in the field and choose one person or one user group from Slack's list, as you would in a message. Each post then has a line above the card, such as "For review: @payments-duty".
+
+- **Each pull request pings once in a channel,** when it is posted. Replies in the thread and changes of the card's icon do not ping again.
+- **A pull request that is already approved** when it is posted does not ping.
+- **Invite them to the channel.** Slack may not notify people who are not in it. Their own Slack notification settings apply too.
+- **User groups** are a feature of Slack's paid plans. On a free workspace, choose a person.
+- **If the person on duty changes,** ping a user group and change its members in Slack, so that the rule stays as it is.
+- **Changing a rule's ping** affects new posts only.
+- `@here`, `@channel` and `@everyone` cannot be used.
 
 ## Following up
 

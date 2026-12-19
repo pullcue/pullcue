@@ -208,6 +208,30 @@
     },
     {
       "type": "input",
+      "block_id": "ping",
+      "label": {
+        "type": "plain_text",
+        "text": "Ping",
+        "emoji": false
+      },
+      "element": {
+        "type": "rich_text_input",
+        "action_id": "ping",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "@payments-duty",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "One person or user group to mention in each post that needs a review. Type @ and choose from the list. Leave it empty to ping nobody.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
       "block_id": "notify_on_approval",
       "label": {
         "type": "plain_text",

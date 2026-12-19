@@ -229,6 +229,7 @@ func sampleRules() []records.Rule {
 			Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}, {ID: 101, Name: "acme/web"}},
 			Team:         &records.RuleTeam{ID: 9, Name: "acme/payments"},
 			Card:         records.CardSmall,
+			Ping:         records.Ping{User: chat.User{Tenant: "T1", ID: "U7"}},
 			OnApproval:   records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 			Channel: devChannel,
 			Version: "11",
@@ -238,6 +239,7 @@ func sampleRules() []records.Rule {
 			Repositories:  []records.RuleRepository{{ID: 100, Name: "acme/api"}},
 			RequireLabels: []string{"frontend", "needs review"},
 			ExcludeLabels: []string{"wip"},
+			Ping:          records.Ping{Group: chat.Group{ID: "S7"}},
 			OnApproval:    records.ModeMessage, OnMerge: records.ModeNone, OnClose: records.ModeNone,
 			Channel: devChannel,
 			Version: "12",
@@ -555,6 +557,8 @@ func TestRuleViewLimits(t *testing.T) {
 						if len([]rune(e.InitialValue)) > 3000 {
 							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
 						}
+					case *slack.RichTextInputBlockElement:
+						check("placeholder", e.Placeholder.Text, 150)
 					case *slack.SelectBlockElement:
 						check("placeholder", e.Placeholder.Text, 150)
 						if len(e.Options) > 100 {
@@ -609,6 +613,73 @@ func TestReadForm(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestReadPing(t *testing.T) {
+	user, group := records.Ping{User: chat.User{Tenant: "T1", ID: "U7"}}, records.Ping{Group: chat.Group{ID: "S7"}}
+	for _, tt := range []struct {
+		value string
+		want  records.Ping
+		ok    bool
+	}{
+		{"", records.Ping{}, true},
+		{" \n", records.Ping{}, true},
+		{"<@U7>", user, true},
+		{"<@U7> \n", user, true},
+		{"<!subteam^S7>", group, true},
+		{" <!subteam^S7> ", group, true},
+		{"@payments-duty", records.Ping{}, false},
+		{"&lt;@U7&gt;", records.Ping{}, false},
+		{"<@U7> please", records.Ping{}, false},
+		{"<@U7> <@U8>", records.Ping{}, false},
+		{"<@U7><!subteam^S7>", records.Ping{}, false},
+		{"<!here>", records.Ping{}, false},
+		{"<!channel>", records.Ping{}, false},
+		{"[rich_text_list]", records.Ping{}, false},
+		{"<@U7>[emoji]", records.Ping{}, false},
+	} {
+		if got, ok := readPing(map[string]string{"ping": tt.value}, "T1"); got != tt.want || ok != tt.ok {
+			t.Errorf("readPing(%q) = %+v, %v; want %+v, %v", tt.value, got, ok, tt.want, tt.ok)
+		}
+	}
+	if got, ok := readPing(nil, "T1"); got != (records.Ping{}) || !ok {
+		t.Errorf("a form with no ping input reads as %+v, %v", got, ok)
+	}
+}
+
+// TestSubmitPing saves a rule with a ping, changes it, takes it away, and is
+// refused one that is not a mention.
+func TestSubmitPing(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	m := metadata{Channel: "C1"}
+	v := goodValues()
+	v["ping"] = "@payments-duty"
+	r := f.ui.Submission(ctx, formSubmission(alice, m, v))
+	if want := map[string]string{"ping": msgOnePing}; !maps.Equal(r.Errors, want) {
+		t.Errorf("typed text: %v, want %v", r.Errors, want)
+	}
+	if got := f.ruleNumbers(t); len(got) != 0 {
+		t.Fatalf("rules saved: %v", got)
+	}
+	for _, step := range []struct {
+		value string
+		want  records.Ping
+	}{
+		{"<!subteam^S7>", records.Ping{Group: chat.Group{ID: "S7"}}},
+		{"<@U7>", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U7"}}},
+		{"", records.Ping{}},
+	} {
+		v["ping"] = step.value
+		if r := f.ui.Submission(ctx, formSubmission(alice, m, v)); r.Errors != nil {
+			t.Fatalf("%q was refused: %v", step.value, r.Errors)
+		}
+		saved, found, err := f.db.Rule(ctx, 1)
+		if err != nil || !found || saved.Ping != step.want {
+			t.Errorf("%q saved as %+v (found %v, err %v), want %+v", step.value, saved.Ping, found, err, step.want)
+		}
+		m.Rule, m.Version = 1, saved.Version
 	}
 }
 
