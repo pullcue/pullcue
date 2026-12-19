@@ -36,4 +36,4 @@ One variable, `PULLCUE_STORE_URL`, names the store. PullCue reads it when it sta
 
 ## If the data is lost
 
-PullCue still starts. People link their accounts again and channel rules are added again. See [Backing up](maintenance.md#backing-up).
+PullCue still starts. People link their accounts again, subscribe to their repositories again, and channel rules are added again. See [Backing up](maintenance.md#backing-up).

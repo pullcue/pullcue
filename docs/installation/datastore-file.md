@@ -40,7 +40,7 @@ The chart creates the volume and runs one pod.
 
 Stop PullCue, copy `pullcue.db`, and start PullCue again. On Kubernetes, snapshot the volume.
 
-If the file is lost, PullCue still starts with an empty one. People link their accounts again and channel rules are added again. See [Backing up](maintenance.md#backing-up).
+If the file is lost, PullCue still starts with an empty one. People link their accounts again, subscribe to their repositories again, and channel rules are added again. See [Backing up](maintenance.md#backing-up).
 
 ## Moving to Firestore
 

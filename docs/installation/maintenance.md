@@ -86,7 +86,7 @@ PullCue's data is account links, each person's notification settings, channel ru
 
   Name your database in place of `(default)`, and pass `--database` to the export, if it has a name of its own.
 
-If the data is lost, PullCue still starts. People link their accounts again and channel rules are added again.
+If the data is lost, PullCue still starts. People link their accounts again, subscribe to their repositories again, and channel rules are added again.
 
 ## Uninstalling
 

@@ -35,7 +35,7 @@ chmod 600 secrets.env
 
 ```sh
 docker run -d --name pullcue --restart unless-stopped \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \
@@ -44,7 +44,10 @@ docker run -d --name pullcue --restart unless-stopped \
 
 Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `1.0.0`.
 
-Keep the `127.0.0.1:` in front of port 8081. The status page there has no sign-in, and without that address Docker offers the page to every machine that can reach the host.
+`127.0.0.1:` in front of a port lets only this host reach it.
+
+- **Port 8080** is plain HTTP, and the setup page shows secrets, so only a reverse proxy on this host should reach it. If the proxy runs on another machine, publish it as `-p 8080:8080` and close the port in your firewall to everything but the proxy. If PullCue [serves HTTPS itself](network.md#https), publish it as `-p 8080:8080`.
+- **Port 8081** always keeps the `127.0.0.1:`. The status page there has no sign-in, and without that address Docker offers the page to every machine that can reach the host.
 
 The volume at `/data` holds `pullcue.db`, PullCue's [data](datastore-file.md). Keep it when you replace the container. With [Firestore](datastore-firestore.md) no volume is needed.
 
@@ -65,7 +68,7 @@ Docker reads the env files when it creates a container, not when it restarts one
 ```sh
 docker rm -f pullcue
 docker run -d --name pullcue --restart unless-stopped \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \

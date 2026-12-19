@@ -93,6 +93,7 @@ PullCue looks for `settings.env` and `secrets.env` in its configuration director
 - **Order of precedence:** the process environment, then `secrets.env`, then `settings.env`.
 - **Either file may hold any variable.** The split exists so that the two can be handled differently.
 - **An empty value counts as not set.** Variables PullCue does not know are ignored.
+- **Relative paths.** A path in a `_FILE` variable, `PULLCUE_TLS_CERT_FILE`, `PULLCUE_TLS_KEY_FILE` or `PULLCUE_FIRESTORE_CREDENTIALS_FILE` is relative to the configuration directory. The path in `PULLCUE_STORE_URL` is relative to the directory PullCue is started in.
 
 On Kubernetes there are usually no files, and everything comes from the environment.
 
