@@ -2,12 +2,14 @@ package setup
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/pullcue/pullcue/assets"
 )
@@ -195,23 +197,31 @@ const AssetsPath = Path + "/assets/"
 type asset struct {
 	body        []byte
 	contentType string
+	// etag names the content, so that a browser can ask whether its copy is
+	// still the one served.
+	etag string
+}
+
+func newAsset(body []byte, contentType string) asset {
+	return asset{body, contentType, fmt.Sprintf(`"%x"`, sha256.Sum256(body))}
 }
 
 // assetFiles are the assets by the name they are served at. No other name
 // is served.
 var assetFiles = map[string]asset{
-	"favicon.svg":         {mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"},
-	"favicon-32x32.png":   {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
-	"icon.svg":            {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
-	"github-icon.png":     {mustRead(assets.FS, "github-icon.png"), "image/png"},
-	"slack-app-token.png": {mustRead(assets.FS, "screenshots/slack-app-token.png"), "image/png"},
-	"slack-bot-token.png": {mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"},
-	"setup.js":            {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},
+	"favicon.svg":         newAsset(mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"),
+	"favicon-32x32.png":   newAsset(mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"),
+	"icon.svg":            newAsset(mustRead(assets.FS, "icon.svg"), "image/svg+xml"),
+	"github-icon.png":     newAsset(mustRead(assets.FS, "github-icon.png"), "image/png"),
+	"slack-app-token.png": newAsset(mustRead(assets.FS, "screenshots/slack-app-token.png"), "image/png"),
+	"slack-bot-token.png": newAsset(mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"),
+	"setup.js":            newAsset(mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"),
 }
 
 // Asset serves GET /setup/assets/{name}: one of the assets, to anyone, since
-// the sign-in form uses them and none is a secret. A browser may keep one
-// for an hour.
+// the sign-in form uses them and none is a secret. A browser may keep one,
+// but asks each time whether it has changed, and gets a 304 if not: a page of
+// a new version of PullCue must never run the script of the old one.
 func Asset(rw http.ResponseWriter, r *http.Request) {
 	a, ok := assetFiles[r.PathValue("name")]
 	if !ok {
@@ -220,10 +230,11 @@ func Asset(rw http.ResponseWriter, r *http.Request) {
 	}
 	h := rw.Header()
 	h.Set("Content-Type", a.contentType)
-	h.Set("Cache-Control", "max-age=3600")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("ETag", a.etag)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-	_, _ = rw.Write(a.body)
+	http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(a.body))
 }
 
 // ToPage serves GET /setup/, which leads to the setup page.

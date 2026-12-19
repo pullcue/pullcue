@@ -299,6 +299,28 @@ func getAsset(target string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// A browser that kept an asset gets a 304 for as long as it is the one served,
+// and the whole asset once it is another, as after PullCue is replaced by a
+// new version.
+func TestAssetsKeptByABrowser(t *testing.T) {
+	ask := func(etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, AssetsPath+"setup.js", nil)
+		r.Header.Set("If-None-Match", etag)
+		rec := httptest.NewRecorder()
+		assetMux().ServeHTTP(rec, r)
+		return rec
+	}
+	script := assetFiles["setup.js"]
+	current := getAsset(AssetsPath + "setup.js").Header().Get("ETag")
+	if rec := ask(current); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("unchanged: %d, %d bytes, %v", rec.Code, rec.Body.Len(), rec.Header())
+	}
+	old := newAsset(append([]byte("// An older version.\n"), script.body...), script.contentType)
+	if rec := ask(old.etag); rec.Code != http.StatusOK || rec.Body.String() != string(script.body) {
+		t.Errorf("changed: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+}
+
 func TestAssets(t *testing.T) {
 	for name, want := range map[string]struct {
 		fsys              fs.FS
@@ -323,7 +345,7 @@ func TestAssets(t *testing.T) {
 		for header, value := range map[string]string{
 			"Content-Type":            want.contentType,
 			"X-Content-Type-Options":  "nosniff",
-			"Cache-Control":           "max-age=3600",
+			"Cache-Control":           "no-cache",
 			"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 		} {
 			if got := rec.Header().Get(header); got != value {
