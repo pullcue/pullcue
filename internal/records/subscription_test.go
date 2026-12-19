@@ -6,13 +6,10 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
-
-var changedAt = time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
 
 func sampleSubscription(u chat.User, repo RepositoryID) Subscription {
 	return Subscription{
