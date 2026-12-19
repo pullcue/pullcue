@@ -36,7 +36,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Description | `Tells you in Slack when a pull request needs your attention.` |
 | Homepage URL | `https://pullcue.dev/` |
 | Callback URL | Your address followed by `/github/callback`, such as `https://pullcue.example.com/github/callback` |
-| Request user authorisation (OAuth) during installation | Not selected |
+| Request user authorization (OAuth) during installation | Not selected |
 | Enable Device Flow | Not selected |
 | Setup URL | Your address followed by `/github/installed` |
 | Webhook, Active | Selected |

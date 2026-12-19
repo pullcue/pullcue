@@ -362,7 +362,7 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 ### The flow
 
 1. `/pullcue connect` arrives from Slack, or the user opens the App Home tab. The signed payload gives the Slack user ID and the tenant ID.
-2. PullCue replies with an ephemeral link to GitHub's authorize URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by PullCue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
+2. PullCue replies with an ephemeral link to GitHub's authorisation URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by PullCue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
 3. GitHub redirects the user's browser to PullCue's callback with a code and the `state`.
 4. PullCue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
 5. PullCue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.

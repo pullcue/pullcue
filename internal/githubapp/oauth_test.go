@@ -90,7 +90,7 @@ func TestAuthorizeURL(t *testing.T) {
 		t.Errorf("query %v", q)
 	}
 	if strings.Contains(u.String(), oauthSecret) {
-		t.Error("the authorize URL holds the client secret")
+		t.Error("the authorisation URL holds the client secret")
 	}
 }
 
