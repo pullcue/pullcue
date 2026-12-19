@@ -58,6 +58,7 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 - **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` or `PULLCUE_STATUS_GITHUB_TEAM` set, so with neither every method on the path answers 404 there. `/status/signin` has one only with the second. A test compares the table with [network.md](installation/network.md#paths).
 - The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
 - The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
+- **Headers are limited to 64 KB** on every path and both ports. A request with larger ones is answered 431. PullCue holds a request's headers while it waits for the body, and anyone can send them.
 
 ## GitHub
 

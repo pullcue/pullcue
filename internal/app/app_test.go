@@ -193,6 +193,43 @@ func TestShutdownWaitsForHandler(t *testing.T) {
 	}
 }
 
+// A request whose headers are too large is refused before any handler sees it.
+func TestServerLimitsHeaders(t *testing.T) {
+	var served atomic.Int32
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served.Add(1) })
+	ln := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute) }()
+
+	for _, tt := range []struct {
+		size, want int
+		served     int32
+	}{
+		{80 << 10, http.StatusRequestHeaderFieldsTooLarge, 0},
+		{32 << 10, http.StatusOK, 1},
+	} {
+		r, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("X-Filler", strings.Repeat("x", tt.size))
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tt.want || served.Load() != tt.served {
+			t.Errorf("a header of %d bytes: status = %d, handler called %d times, want %d and %d",
+				tt.size, resp.StatusCode, served.Load(), tt.want, tt.served)
+		}
+	}
+	cancel()
+	if err := <-serveDone; err != nil {
+		t.Errorf("serve: %v", err)
+	}
+}
+
 func TestServeHTTPS(t *testing.T) {
 	cert, pool := selfSigned(t)
 	ln := listen(t)

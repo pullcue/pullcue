@@ -691,7 +691,10 @@ func newServer(h http.Handler, cert *tls.Certificate, log *slog.Logger) *http.Se
 		ReadTimeout:       time.Minute,
 		WriteTimeout:      githubapp.HandlerTimeout + 30*time.Second,
 		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		// A request's headers are held while its body is waited for, and
+		// anyone can send them. Go's default is 1 MB.
+		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	if cert != nil {
 		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12}
