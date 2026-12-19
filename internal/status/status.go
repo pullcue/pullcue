@@ -172,6 +172,28 @@ type Access struct {
 	// BehindProxy is whether the main port serves the page too, without
 	// sign-in, because something in front of PullCue protects it.
 	BehindProxy bool
+	// SignIn is who can see the page on the main port by signing in with
+	// GitHub. It is nil if the main port does not ask for that.
+	SignIn *SignIn
+}
+
+// SignIn is who can sign in with GitHub to see the status page: the members of
+// a team, or everyone in the accounts PullCue serves.
+type SignIn struct {
+	// Err is why it could not be read.
+	Err error
+	// Org and Team name the team, and are empty for everyone. Installed is
+	// whether PullCue serves an installation on Org, and Found whether it can
+	// see the team there.
+	Org       string
+	Team      string
+	Installed bool
+	Found     bool
+	// Accounts are, for everyone, the accounts of the installations PullCue
+	// serves. Personal is whether that is one personal account, whose owner
+	// alone can sign in.
+	Accounts []string
+	Personal bool
 }
 
 // Status serves the status page. The facts about the whole deployment are

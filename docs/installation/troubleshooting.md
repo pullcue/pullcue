@@ -17,6 +17,7 @@ PullCue never writes a secret's value to its log.
 | PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise add the values it names |
 | The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
+| The log says `PULLCUE_STATUS_BEHIND_PROXY` and `PULLCUE_STATUS_GITHUB_TEAM` are both set | Keep one of the two. See [The status page](network.md#the-status-page) |
 | The log says the private key cannot be read | The key was damaged on the way. Add it again from the original block. Do not add quotes or line breaks |
 | PullCue exits saying GitHub refused the GitHub App's credentials | The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials) |
 | PullCue exits saying GitHub knows no GitHub App with the ID | The App ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the **App ID** shown on the GitHub App's settings page. One that was deleted must be [created again](github-app.md) |
@@ -24,8 +25,21 @@ PullCue never writes a secret's value to its log.
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the [built-in data file](datastore-file.md#one-copy-only). When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 | PullCue exits, and the log has `listening for the status page` | Something else on the machine uses port 8081, or the address in `PULLCUE_STATUS_LISTEN_ADDR` is not one of the machine's. Set the variable to a free port, such as `127.0.0.1:8082` |
 | A warning that the status page has no sign-in and its address is not loopback, or a red line on the page that says so | `PULLCUE_STATUS_LISTEN_ADDR` lets other machines reach the [status page](network.md#the-status-page). In a container this is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081`. Otherwise remove the variable |
-| `/status` answers "not found" | Your address does not serve the status page unless `PULLCUE_STATUS_BEHIND_PROXY` is `true` and what is in front of PullCue routes `/status` to it, which the chart's Ingress does not. The page is always on port 8081 of the machine PullCue runs on. See [Start and verify](verify.md#2-open-the-status-page) |
+| `/status` answers "not found" | Your address does not serve the status page unless `PULLCUE_STATUS_GITHUB_TEAM` is set or `PULLCUE_STATUS_BEHIND_PROXY` is `true`, and what is in front of PullCue routes `/status` to it, which the chart's Ingress does not. The page is always on port 8081 of the machine PullCue runs on. See [Start and verify](verify.md#2-open-the-status-page) |
 | Nothing answers on port 8081 | PullCue is still in setup mode, which has no status page. Or it runs in a container without `PULLCUE_STATUS_LISTEN_ADDR=:8081`, or without the port published. See [Deploy as a container](container.md#1-write-the-two-configuration-files) |
+
+## Signing in to the status page
+
+These are about the [sign-in with GitHub](network.md#with-a-sign-in-with-github) that `PULLCUE_STATUS_GITHUB_TEAM` turns on. Whatever is wrong with it, the page on [port 8081](verify.md#2-open-the-status-page) needs no sign-in. Its section "This page" says who can sign in, or why nobody can. The log has a line `status sign-in` for each attempt.
+
+| What you see | Cause and fix |
+|---|---|
+| "@name may not see this page" | GitHub says that account is not in the team. Check which account the browser is signed in to GitHub with, and that the person has accepted the invitation to the team. GitHub gives the same answer when there is no such team, so look at the page on port 8081 too |
+| The page on port 8081 says that the organization has no such team, or that the GitHub App is not installed on it | `PULLCUE_STATUS_GITHUB_TEAM` is mistyped, or names an organization PullCue does not serve. Use the two names in the team's address on GitHub, such as `acme/platform` for `https://github.com/orgs/acme/teams/platform`, and restart PullCue. A personal account has no teams: use `*` |
+| "PullCue could not confirm your GitHub account" | GitHub could not be reached, or refused the sign-in. `incorrect_client_credentials` in the log means that the GitHub App's client secret is wrong, which stops account linking too. [Replace it](maintenance.md#rotating-credentials). Until then, use port 8081 |
+| "PullCue could not check whether @name may see this page" | GitHub knows the person, but could not say whether they are in the team. The log has the reason. The GitHub App may not be installed on the organization, or the organization may have suspended it, which the page on port 8081 shows. Otherwise GitHub is probably having trouble: try again |
+| "GitHub did not sign you in", or GitHub complains about the redirect address | The person clicked **Cancel** on GitHub, or the callback address in the GitHub App's settings is not your base URL followed by `/github/callback`. See [Changing the address](maintenance.md#changing-the-address) |
+| "This sign-in has expired, or was started in another browser" each time | Open the page at the address in `PULLCUE_BASE_URL` and no other, since GitHub sends people back there. That address must have no path after its hostname, and the browser must accept cookies. If it begins with `https://`, open the page over HTTPS |
 
 ## Firestore
 

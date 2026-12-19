@@ -24,7 +24,7 @@ If the log says PullCue is still in setup mode, a half is missing or wrong. Open
 
 ## 2. Open the status page
 
-The status page is for whoever runs PullCue. It is at `/status` on a port of its own, 8081, which only the machine PullCue runs on can reach. It asks for no sign-in. Your address does not serve it, unless you have put it [behind a sign-in of your own](network.md#behind-a-sign-in-of-your-own). See [Network access](network.md#the-status-page).
+The status page is for whoever runs PullCue. It is at `/status` on a port of its own, 8081, which only the machine PullCue runs on can reach. It asks for no sign-in. Your address does not serve it, unless you chose one of the [two ways to have it there](network.md#the-status-page).
 
 On Kubernetes, forward the port and open `http://localhost:8081/status`:
 
@@ -38,6 +38,8 @@ On a container host or a server, open `http://localhost:8081/status` from that m
 ssh -L 8081:127.0.0.1:8081 pullcue.example.com
 ```
 
+If you set `PULLCUE_STATUS_GITHUB_TEAM`, and `/status` on your address is routed to PullCue, open it there instead, such as `https://pullcue.example.com/status`, and sign in with GitHub. Getting in also proves that the GitHub App's client secret is right. If you cannot get in, open the page on port 8081 as above. It needs no sign-in, and says who can sign in.
+
 The page shows:
 
 | Item | What you want to see |
@@ -47,7 +49,7 @@ The page shows:
 | Installations | Each organisation the GitHub App is installed on, and how many repositories PullCue can see. None reported as ignored |
 | Slack | Whether the Slack App is installed to one workspace or to an organisation. For an organisation, the workspaces it has been added to |
 | Alerts | That they are off, unless you have turned on [alerts in Slack](alerts.md). Then, where they go and, for a channel, no problem reported |
-| This page | Who can read the page. Not served on the main port, unless you chose that. In a container the local port is in red, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
+| This page | Who can read the page. Not served on the main port, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the local port is in red, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 | This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
 
 ## 3. Try it in Slack

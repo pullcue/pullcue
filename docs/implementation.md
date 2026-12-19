@@ -1,6 +1,6 @@
 # PullCue implementation: how it works inside
 
-Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page and the check for alerts read them), and suggested links. The [alerts](#alerts) have been tried in a real public channel with one problem, failing webhooks: the join, the first message, the alert, a restart that repeated nothing, and the edit once it was over. Not yet in a private channel, as a DM, or with the other problems. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
+Status: built, 2026-12-18, apart from what is noted here. Not built yet: the option that restricts an enterprise-owned app to named organisations (all its installations are accepted), reading an org-level install's workspaces at startup with `auth.teams.list` (the status page and the check for alerts read them), and suggested links. The [alerts](#alerts) have been tried in a real public channel with one problem, failing webhooks: the join, the first message, the alert, a restart that repeated nothing, and the edit once it was over. Not yet in a private channel, as a DM, or with the other problems. The paths for Slack org-level installs, an enterprise-owned GitHub App and GitHub Enterprise Server are in the code but have not been tested. A GitHub App has been created in a browser with an earlier form of the setup page, but the setup screens as they now are, and their script, have been driven only with `curl` and against stand-ins for GitHub and Slack: see [Open questions](#open-questions). The status page's sign-in with GitHub has been run only against a stand-in for GitHub. A person has tried in Slack linking, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and the offer's buttons. Not yet the rule forms, the ping, the subscription form drawn again as its boxes change, links to the App Home tab, or Slack's confirmation dialog on Unsubscribe: see [Open questions](#open-questions).
 
 This document describes how PullCue does what the other documents promise: the GitHub events it listens for, the API calls it makes, what it stores, how it catches up after being stopped and what runs on a timer. What PullCue looks like from the outside is in [design.md](design.md). What it does for users is in [features.md](features.md). How the code is organised is in [layout.md](layout.md).
 
@@ -28,7 +28,7 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 | Path | Method | Used for | Reached by |
 |---|---|---|---|
 | `/github/webhook` | POST | GitHub webhooks. In setup mode, answered 503. See [What setup mode serves](#what-setup-mode-serves) | GitHub |
-| `/github/callback` | GET | GitHub's redirect after a user authorises, which shows the confirmation page. See [The flow](#the-flow). In setup mode, a page saying PullCue is being set up, answered 503 | Your users' browsers |
+| `/github/callback` | GET | GitHub's redirect after a user authorises. For linking it shows the confirmation page: see [The flow](#the-flow). For the status page's sign-in it ends the sign-in: see [Signing in](#signing-in). In setup mode, a page saying PullCue is being set up, answered 503 | Your users' browsers |
 | `/github/callback` | POST | The confirmation page's form. In setup mode, as for GET | Your users' browsers |
 | `/github/installed` | GET | GitHub's redirect after the owner installs the app, the app's setup URL. In setup mode, a redirect to `/setup/github/installed`. Otherwise a page saying PullCue is installed and the tab can be closed | The browsers of the people doing the install |
 | `/setup` | GET | The setup home, or the sign-in form. Setup mode only | The browsers of the people doing the install |
@@ -51,10 +51,11 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 | `/setup/slack/saved` | POST | "I have saved it", under the new Slack App's block. Setup mode only | The browsers of the people doing the install |
 | `/setup/slack/manual` | GET | The screen for creating the Slack App by hand, which takes its two tokens, or the sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/slack/check` | POST | The Slack tokens' check. Setup mode only | The browsers of the people doing the install |
-| `/status` | GET | The status page. Normal mode only, and on the main port only with `PULLCUE_STATUS_BEHIND_PROXY`. See [The status page](#the-status-page) | Whoever runs PullCue |
+| `/status` | GET | The status page. Normal mode only, and on the main port only with `PULLCUE_STATUS_BEHIND_PROXY` or `PULLCUE_STATUS_GITHUB_TEAM`. See [The status page](#the-status-page) | Whoever runs PullCue |
+| `/status/signin` | GET | The start of the status page's sign-in, a redirect to GitHub. Normal mode only, on the main port only, and only with `PULLCUE_STATUS_GITHUB_TEAM`. See [Signing in](#signing-in) | Whoever runs PullCue |
 | `/healthz` | GET | The health check, 200 while PullCue is serving. Both modes | Your orchestrator or load balancer |
 
-- **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` set, so without it every method on the path answers 404 there. A test compares the table with [network.md](installation/network.md#paths).
+- **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` or `PULLCUE_STATUS_GITHUB_TEAM` set, so with neither every method on the path answers 404 there. `/status/signin` has one only with the second. A test compares the table with [network.md](installation/network.md#paths).
 - The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
 - The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
 
@@ -67,7 +68,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 ### Installations
 
 - Installations are a list, and PullCue keeps no copy of it. Every webhook carries an installation ID, and API tokens are minted per installation. When PullCue needs the whole list, or the installation that covers a repository, it asks GitHub.
-- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, drawing the status page, and the [check for alerts](#what-a-check-does) every 5 minutes. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
+- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, drawing the status page, signing in to see it, and the [check for alerts](#what-a-check-does) every 5 minutes. Each costs one extra API call. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
 - The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
 - PullCue serves an installation only if its account is the app's owner, compared by ID. A private app can be installed nowhere else, but a public one can be installed by anyone. An enterprise-owned app, which GitHub allows only on the enterprise's organisations, has all its installations served. Its owner in `GET /app` has no `type`, which is how PullCue tells.
@@ -107,7 +108,7 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 |---|---|---|
 | The app's own registration | At startup, for validation, for the status page and for the check for alerts. Also when the owner is first needed, if it could not be read at startup | None beyond being the app |
 | The app as anyone sees it, `GET /apps/{slug}` without authentication | Whenever the app is checked: at startup, for the status page, for the check for alerts and for the setup page, to find out whether the app is public. Not for an enterprise-owned app. See [Startup validation](#startup-validation) | None |
-| The app's installations | At startup while the setup token is set, for the setup page, for the membership checks, for the status page and for the check for alerts | None beyond being the app |
+| The app's installations | At startup while the setup token is set, for the setup page, for the membership checks, for the status page, when someone signs in to see it, and for the check for alerts | None beyond being the app |
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page and the check for alerts read the first page of deliveries | None beyond being the app |
@@ -115,14 +116,15 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
 | A repository: its ID, current name, visibility and owner | When a rule is saved or deleted, or a subscription is saved | Metadata |
-| A team by its slug | When a rule naming a team is saved | Members |
-| Organisation membership of a user | After a user links, for the wrong-account warning, and after a member leaves an organisation | Members |
+| A team by its slug | When a rule naming a team is saved, and for the status page when `PULLCUE_STATUS_GITHUB_TEAM` names a team | Members |
+| Organisation membership of a user | After a user links, for the wrong-account warning, after a member leaves an organisation, and when someone signs in to see the status page and `PULLCUE_STATUS_GITHUB_TEAM` is `*` | Members |
+| Team membership of a user, `GET /orgs/{org}/teams/{team}/memberships/{login}`. The answer's `state` is `active` for a member, a child team's members included, and `pending` for someone invited. A 404 means no member, or no such team | When someone signs in to see the status page and `PULLCUE_STATUS_GITHUB_TEAM` names a team | Members |
 | The owner account's type, `GET /users/{owner}` without authentication | When `/setup/github` is drawn, to tell a personal account from an organisation, until GitHub first names the account. See [The manifest flow](#the-manifest-flow) | None |
 | Turning a manifest code into the new app and its credentials, `POST /app-manifests/{code}/conversions` | Once, when GitHub sends the owner back to the setup page after creating the app | None: the one-time code is the authority |
 | A user's permission on a repository | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | The repositories an installation covers | For the wrong-account warning on a personal account, and the first page of 100 names with the total when `/setup/github/installed` is drawn | None beyond being the installation |
 | A user by login, for the numeric ID | When links are supplied rather than made by linking | None |
-| The authenticated user | Once during linking, with the user's own token | None |
+| The authenticated user | Once during linking, and once when someone signs in to see the status page, with the user's own token | None |
 
 The installation that covers a repository is `GET /repos/{owner}/{repo}/installation`, or `GET /repositories/{id}/installation` for one named by its ID. A 404 means no installation covers it: the repository does not exist, or every installation that could cover it is on selected repositories and does not select it. The second was confirmed on 2026-12-17 with a public repository of an organisation whose installation does not select it.
 
@@ -380,12 +382,12 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 
 ### Signed values
 
-The `state` and the confirmation form's value are signed in the same way.
+Linking's `state` and its confirmation form's value are signed in the same way. So are the `state` and the session of [the status page's sign-in](#signing-in).
 
-- **The signature is an HMAC-SHA256.** Its key is derived from the GitHub client secret with HKDF and a fixed label, so there is no extra variable to configure.
-- **A signed value is two base64url parts joined by a dot:** a JSON payload and the signature over the encoded payload. The payload holds the value's kind, its expiry to the second, and the value. The kind is either a state or a confirmation, and a value is refused as the other kind, so a state cannot be posted as a confirmation.
-- **PullCue keeps nothing between the steps.** There is no session. Each step carries what the next one needs, so any replica can serve any step.
-- **A new client secret ends links in progress.** A user who was part-way through runs `/pullcue connect` again.
+- **The signature is an HMAC-SHA256.** Its key is derived from the GitHub client secret with HKDF and a fixed label, so there is no extra variable to configure. Linking and the sign-in have a label each, so neither accepts a value the other signed.
+- **A signed value is two base64url parts joined by a dot:** a JSON payload and the signature over the encoded payload. The payload holds the value's kind, its expiry to the second, and the value. Linking's kinds are `state` and `confirm`, and the sign-in's are `status-state` and `status-session`. A value is refused as any other kind, so a state cannot be posted as a confirmation or used as a session.
+- **PullCue keeps nothing between the steps.** Each step carries what the next one needs, so any replica can serve any step. Linking has no session. The sign-in's session is a signed value in the browser's cookie, and PullCue stores nothing of it.
+- **A new client secret ends links in progress,** and signs everyone out of the status page. A user who was part-way through linking runs `/pullcue connect` again.
 
 ### The link record
 
@@ -717,6 +719,7 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 - **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
 - **The status page's address,** `PULLCUE_STATUS_LISTEN_ADDR`, must name a port. Its default is `127.0.0.1:8081`.
 - **`PULLCUE_STATUS_BEHIND_PROXY`** is `true` or `false`, the default. Anything else is an invalid value.
+- **`PULLCUE_STATUS_GITHUB_TEAM`** is `*`, or an organization and a team's slug around one slash, without spaces. PullCue refuses to start if it is set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. Whether the team exists is not checked at startup. The status page shows it.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
 - **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
 - **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
@@ -900,12 +903,20 @@ What is held, and for how long:
 
 ## The status page
 
-`/status` is served in normal mode, with no sign-in, on a port of its own, the local port. The main port serves it too only when the customer says that something in front of PullCue protects it.
+`/status` is served in normal mode, with no sign-in, on a port of its own, the local port. The main port serves it too only when the customer says how it is protected there: by something in front of PullCue, or by a sign-in with GitHub.
+
+| `PULLCUE_STATUS_BEHIND_PROXY` | `PULLCUE_STATUS_GITHUB_TEAM` | `/status` on the main port | `/status` on the local port |
+|---|---|---|---|
+| Not set, or `false` | Not set | 404, and `/status/signin` too | The page |
+| `true` | Not set | The page. `/status/signin` is 404 | The page |
+| Not set, or `false` | Set | The page with a session, and the sign-in page without | The page |
+| `true` | Set | PullCue does not start | |
 
 - **The local port** is `PULLCUE_STATUS_LISTEN_ADDR`, by default `127.0.0.1:8081`, so only the same machine or pod can reach it. It serves `GET /status` and nothing else, and always over plain HTTP, whatever the main port serves.
-- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `local`, and `main_port` as `not served` or `behind a proxy`.
+- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `local`, and `main_port` as `not served`, `behind a proxy` or `sign in with GitHub`.
 - **An address that is not loopback** is allowed, because Docker cannot publish a port that listens on the container's loopback. PullCue logs a warning, since anyone who can reach the port can read the page.
-- **The main port** serves the page when `PULLCUE_STATUS_BEHIND_PROXY` is `true`. PullCue then checks nothing: it asks for no sign-in, sets no cookie and reads no header that the proxy adds. Otherwise the route does not exist, and `/status` answers 404 as any unknown path does.
+- **Behind a proxy,** PullCue checks nothing: it asks for no sign-in, sets no cookie and reads no header that the proxy adds.
+- **With neither variable set,** the main port has no such route, and `/status` answers 404 as any unknown path does. PullCue makes no call to GitHub for the sign-in.
 
 The page itself:
 
@@ -916,8 +927,35 @@ The page itself:
 - **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
 - **Catch-up:** when the last pass finished, from the catch-up record. It is a problem when no pass has finished for more than an hour, four of its intervals (proposed). The hour counts from the last finished pass or from when this copy started, whichever is later, so a PullCue that was stopped for a day has an hour to catch up.
 - **Alerts:** whether [alerts](#alerts) are off, or the channel or user they go to. For a channel, Slack is asked whether the bot is in it, and it is a problem if it is not. The page does not list the alerts that are open.
-- **This page:** who can read it, on the local port and on the main port. A local port whose address is not loopback is a problem. The address is shown as configured, and whether it is loopback comes from the address PullCue listens on. The section is the same on both ports.
+- **This page:** who can read it, on the local port and on the main port. A local port whose address is not loopback is a problem. The address is shown as configured, and whether it is loopback comes from the address PullCue listens on. The section is the same on both ports. With `PULLCUE_STATUS_GITHUB_TEAM` set, it says who can sign in: the team, or the accounts of the installations PullCue serves. The installations are those the page has just read. A team is looked up with one more call, after the other facts, with the same limit of 5 seconds. It is a problem if the app is not installed on the team's organisation, if GitHub shows PullCue no such team, if there is no installation, or if this could not be read.
 - **This copy:** its version, when it started, and whether its socket is connected, and since when. If its last attempt to post an alert, or to join their channel, failed, a problem says when and why, until a later one succeeds. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
+
+### Signing in
+
+With `PULLCUE_STATUS_GITHUB_TEAM` set, the main port shows the page to people who sign in with GitHub and may see it.
+
+1. `GET /status` without a session is answered 401 with the sign-in page, whose one link goes to `/status/signin`. The page sets no cookie.
+2. `GET /status/signin` makes a random value, puts it in a cookie, and redirects to GitHub's authorize page with a signed `state` that holds the same value and expires in 10 minutes.
+3. GitHub redirects the browser to `/github/callback` with a code and the `state`.
+4. PullCue checks that GitHub sent no error, that the state has not expired, and that its value is the cookie's, so that nobody can be signed in by a link another person made. Then it exchanges the code for the account, as linking does, and discards the user's token. It refuses a bot, and asks GitHub whether the account may see the page.
+5. On success it sets the session's cookie, clears the other one, and redirects to `/status`. The way back is always `/status`, so there is no address for anyone to forge.
+
+The two cookies:
+
+| Cookie | Holds | Path | Lasts |
+|---|---|---|---|
+| `pullcue_status_state` | The random value | `/github/callback` | 10 minutes |
+| `pullcue_status` | A [signed value](#signed-values) with the GitHub user ID and login | `/status` | 12 hours |
+
+Both are `HttpOnly` and `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
+
+- **The callback is shared with linking,** because it is the app's one callback address. The sign-in takes the requests whose `state` is one of its own, expired or not. Linking takes every other request, and every request when the sign-in is off.
+- **Who may see the page** is asked as the installations PullCue serves. For a team, that is its membership call on the installation whose account is the team's organization, compared without case. For `*`, it is whether the account is a member of any organization with an installation, or is itself the personal account with one, compared by ID. The first yes is enough. If there is none and a call failed, PullCue does not know, and lets nobody in.
+- **It is asked at sign-in only.** Someone who leaves the team can see the page until their session ends. There is no way to sign out sooner, other than a new client secret, which signs everyone out.
+- **Nothing is stored,** in memory or in the store. Any replica can serve any step, and a restart signs nobody out.
+- **Every failure has a page,** and none of them names the team or the organization. A denied sign-in, an expired or foreign state and a bot are answered 400, an account that may not see the page 403, and a failed call to GitHub 502. The last says that the local port needs no sign-in.
+- **The base URL must have no path.** The cookies and the pages' links use the paths above as they are, so the sign-in does not work below another path.
+- **The log** has one line for each callback, `status sign-in`, with its outcome and, once known, the GitHub login. It never holds the code, the user's token, a cookie or a signed value.
 
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 
@@ -963,7 +1001,7 @@ A check runs at startup and then every 5 minutes (proposed).
 
 A failure in the first two steps does not stop the rest. If the records cannot be read, nothing is sent, since PullCue cannot know what it sent before.
 
-The deployment's problems are judged from the facts the [status page](#the-status-page) shows, read in the same way, each within 5 seconds. Only the installations' repositories are not counted, since that takes a call for each installation. A check makes the same few calls in every deployment, and one more for every 100 installations, or workspaces of an org-level install, after the first 100. A check has learned all there was to learn when every fact could be read and `catchup` is known. It does not matter here if the log was read and `webhooks` is still not known, since every copy sees the same log.
+The deployment's problems are judged from the facts the [status page](#the-status-page) shows, read in the same way, each within 5 seconds. Three things only the page shows are left out: the number of repositories, which takes a call for each installation, where alerts go, and who can sign in to see the page, which can take a call for the team. A check makes the same few calls in every deployment, and one more for every 100 installations, or workspaces of an org-level install, after the first 100. A check has learned all there was to learn when every fact could be read and `catchup` is known. It does not matter here if the log was read and `webhooks` is still not known, since every copy sees the same log.
 
 What happens to each kind of problem:
 

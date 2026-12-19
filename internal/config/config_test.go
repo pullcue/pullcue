@@ -685,6 +685,40 @@ func TestStatusBehindProxy(t *testing.T) {
 	}
 }
 
+func TestStatusTeam(t *testing.T) {
+	for in, want := range map[string]StatusTeam{
+		"":              {},
+		"acme/platform": {Org: "acme", Slug: "platform"},
+		"*":             {Everyone: true},
+	} {
+		cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_GITHUB_TEAM=" + in, "PULLCUE_STATUS_BEHIND_PROXY=false"})
+		if err != nil || cfg.StatusTeam != want || cfg.StatusTeam.IsSet() != (in != "") {
+			t.Errorf("%q: got %+v, %v; want %+v", in, cfg.StatusTeam, err, want)
+		}
+	}
+	if cfg, _, err := Load(t.TempDir(), nil); err != nil || cfg.StatusTeam.IsSet() {
+		t.Errorf("not set: got %+v, %v", cfg.StatusTeam, err)
+	}
+
+	// The whole error is compared, so it holds nothing of the value.
+	const want = "PULLCUE_STATUS_GITHUB_TEAM must be a team, such as acme/platform, or * for everyone in the organization"
+	for _, v := range []string{"acme", "platform/", "/platform", "/", "acme/platform/x", "acme//platform", "ac me/platform", "acme/plat form",
+		" acme/platform", "acme/platform ", "acme/\tplatform", "**", " *"} {
+		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_GITHUB_TEAM=" + v}); err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %s", v, err, want)
+		}
+	}
+
+	// The page is protected in one way or the other, never both.
+	const both = "PULLCUE_STATUS_BEHIND_PROXY and PULLCUE_STATUS_GITHUB_TEAM are both set: set one of them"
+	for _, v := range []string{"acme/platform", "*"} {
+		_, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_GITHUB_TEAM=" + v, "PULLCUE_STATUS_BEHIND_PROXY=true"})
+		if err == nil || err.Error() != both {
+			t.Errorf("%q and behind a proxy: error = %v, want %s", v, err, both)
+		}
+	}
+}
+
 func TestSetupToken(t *testing.T) {
 	const short = "nineteen-characters"
 	_, _, err := Load(t.TempDir(), []string{"PULLCUE_SETUP_TOKEN=" + short})

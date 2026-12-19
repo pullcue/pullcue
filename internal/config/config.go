@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -28,6 +29,7 @@ const (
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
 	VarStatusBehindProxy  = "PULLCUE_STATUS_BEHIND_PROXY"
+	VarStatusGitHubTeam   = "PULLCUE_STATUS_GITHUB_TEAM"
 	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
 	VarTLSKeyFile         = "PULLCUE_TLS_KEY_FILE"
 	VarSetupToken         = "PULLCUE_SETUP_TOKEN"
@@ -89,6 +91,10 @@ type Config struct {
 	// StatusBehindProxy says that something in front of PullCue protects the
 	// status page, so the main port serves it too, without sign-in.
 	StatusBehindProxy bool
+	// StatusTeam says who can sign in with GitHub to see the status page on
+	// the main port. Unset, nobody can. It is never set together with
+	// StatusBehindProxy.
+	StatusTeam StatusTeam
 	// TLS is the certificate and key to serve HTTPS with. Unset means plain
 	// HTTP.
 	TLS Secret[*tls.Certificate]
@@ -109,6 +115,18 @@ type Config struct {
 	// any part of the value.
 	Invalid map[string]error
 }
+
+// StatusTeam is who can sign in with GitHub to see the status page: the
+// members of one team, or everyone in the organizations PullCue serves.
+type StatusTeam struct {
+	// Org and Slug name the team. Both are empty with Everyone.
+	Org      string
+	Slug     string
+	Everyone bool
+}
+
+// IsSet reports whether anyone can sign in.
+func (t StatusTeam) IsSet() bool { return t != StatusTeam{} }
 
 // GitHub holds the GitHub host's URLs and the GitHub App's credentials.
 type GitHub struct {
@@ -370,6 +388,7 @@ func (l *loader) load() Config {
 	}
 	cfg.StatusListenAddr = l.statusListenAddr()
 	cfg.StatusBehindProxy = l.statusBehindProxy()
+	cfg.StatusTeam = l.statusTeam(cfg.StatusBehindProxy)
 
 	gh := GitHub{
 		Owner:         l.get(VarGitHubOwner),
@@ -450,6 +469,29 @@ func (l *loader) statusBehindProxy() bool {
 	}
 	l.fail("%s must be true or false", VarStatusBehindProxy)
 	return false
+}
+
+// statusTeam reads who can sign in with GitHub to see the status page.
+// behindProxy is whether something in front of PullCue protects the page
+// instead: the main port serves it in one way only.
+func (l *loader) statusTeam(behindProxy bool) StatusTeam {
+	v := l.get(VarStatusGitHubTeam)
+	if v == "" {
+		return StatusTeam{}
+	}
+	if behindProxy {
+		l.fail("%s and %s are both set: set one of them", VarStatusBehindProxy, VarStatusGitHubTeam)
+		return StatusTeam{}
+	}
+	if v == "*" {
+		return StatusTeam{Everyone: true}
+	}
+	org, slug, _ := strings.Cut(v, "/")
+	if org == "" || slug == "" || strings.Contains(slug, "/") || strings.ContainsFunc(v, unicode.IsSpace) {
+		l.fail("%s must be a team, such as acme/platform, or * for everyone in the organization", VarStatusGitHubTeam)
+		return StatusTeam{}
+	}
+	return StatusTeam{Org: org, Slug: slug}
 }
 
 func (l *loader) baseURL() string {

@@ -231,6 +231,31 @@ func TestLiveClient(t *testing.T) {
 	}
 }
 
+// TestLiveTeamMember asks, as the sandbox's installation, who is in the testers
+// team: vibesquirrel is, and octocat is not. It only reads.
+func TestLiveTeamMember(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "sandbox")
+	if err != nil || !ok {
+		t.Fatalf("the sandbox's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+	for _, tt := range []struct {
+		slug, login string
+		want        bool
+	}{
+		{"testers", "vibesquirrel", true},
+		{"testers", "octocat", false},
+		{"no-such-team-here", "vibesquirrel", false},
+	} {
+		if got, err := c.TeamMember(ctx, "pullcue", tt.slug, tt.login); err != nil || got != tt.want {
+			t.Errorf("%s in pullcue/%s: member %v, err %v", tt.login, tt.slug, got, err)
+		}
+	}
+}
+
 // TestLiveCheck checks the development app: GitHub accepts it, its
 // registration is as this release needs, and it is installed once, on two
 // repositories.

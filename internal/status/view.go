@@ -312,12 +312,45 @@ func accessSection(a Access) section {
 		s.problem("Served without sign-in on " + a.LocalAddr +
 			", which is not a loopback address, so anyone who can reach that port can read this page.")
 	}
-	if a.BehindProxy {
+	switch {
+	case a.BehindProxy:
 		s.line("Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set. What is in front of PullCue must protect it.")
-	} else {
+	case a.SignIn != nil:
+		s.Lines = append(s.Lines, signInLine(*a.SignIn))
+	default:
 		s.line("Not served on the main port.")
 	}
 	return s
+}
+
+// signInLine says who can sign in to see the page on the main port, or why
+// nobody can.
+func signInLine(in SignIn) line {
+	const check = ", so nobody can sign in. Check PULLCUE_STATUS_GITHUB_TEAM."
+	switch {
+	case in.Err != nil:
+		return line{"Who can sign in could not be read: " + in.Err.Error(), true}
+	case in.Team != "" && !in.Installed:
+		return line{"The GitHub App is not installed on " + in.Org + check, true}
+	case in.Team != "" && !in.Found:
+		return line{in.Org + " has no team " + in.Team + " that PullCue can see" + check, true}
+	case in.Team != "":
+		return line{"Served on the main port to members of the GitHub team " + in.Org + "/" + in.Team + ", who sign in with GitHub.", false}
+	case len(in.Accounts) == 0:
+		return line{"PullCue serves no installation, so nobody can sign in.", true}
+	case in.Personal:
+		return line{"Served on the main port to " + in.Accounts[0] + ", who signs in with GitHub.", false}
+	}
+	return line{"Served on the main port to members of " + and(in.Accounts) + ", who sign in with GitHub.", false}
+}
+
+// and joins names as a sentence does: "a", "a and b", "a, b and c".
+func and(names []string) string {
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func copySection(c Copy) section {

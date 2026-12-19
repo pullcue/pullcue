@@ -5,6 +5,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/setup"
+	"github.com/pullcue/pullcue/internal/signin"
 	"github.com/pullcue/pullcue/internal/status"
 )
 
@@ -30,16 +31,17 @@ type route struct {
 }
 
 // routes is every path PullCue serves, in both modes. Only the paths under
-// /github/ and /setup are meant to be reachable from outside without anything
-// in front that asks for a sign-in. The handlers are the main port's, which has
-// the status page only when something in front protects it. statusMux always
-// serves it, on the local port.
+// /github/ and /setup, and the status page's when PullCue itself asks for a
+// sign-in, are meant to be reachable from outside without anything in front
+// that asks for one. The handlers are the main port's, which has the status
+// page only behind that sign-in or when something in front protects it.
+// statusMux always serves it, on the local port.
 var routes = []route{
 	{"POST " + githubapp.WebhookPath, byGitHub,
 		func(a *App) http.HandlerFunc { return a.Webhooks.ServeHTTP },
 		func(w *setup.Wizard) http.HandlerFunc { return w.Webhook }},
 	{"GET " + githubapp.CallbackPath, byUsers,
-		func(a *App) http.HandlerFunc { return a.Linker.Callback },
+		(*App).callback,
 		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
 	{"POST " + githubapp.CallbackPath, byUsers,
 		func(a *App) http.HandlerFunc { return a.Linker.Confirm },
@@ -108,16 +110,48 @@ var routes = []route{
 		nil,
 		func(w *setup.Wizard) http.HandlerFunc { return w.CheckSlack }},
 	{"GET " + status.Path, byOperator,
+		(*App).mainStatusPage,
+		nil},
+	{"GET " + signin.StartPath, byOperator,
 		func(a *App) http.HandlerFunc {
-			if !a.Config.StatusBehindProxy {
+			if a.SignIn == nil {
 				return nil
 			}
-			return a.Status.Page
+			return a.SignIn.Start
 		},
 		nil},
 	{"GET /healthz", byOrchestrator,
 		func(*App) http.HandlerFunc { return status.Healthz },
 		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},
+}
+
+// callback serves GitHub's redirect after someone authorizes there. The
+// sign-in and the linker share the path, since it is the only callback address a
+// GitHub App is registered with. The state says whose it is: the sign-in takes
+// only a state of its own, and the linker everything else.
+func (a *App) callback() http.HandlerFunc {
+	if a.SignIn == nil {
+		return a.Linker.Callback
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.SignIn.Owns(r.URL.Query().Get("state")) {
+			a.SignIn.Callback(w, r)
+			return
+		}
+		a.Linker.Callback(w, r)
+	}
+}
+
+// mainStatusPage serves the status page on the main port, or is nil if the
+// configuration does not say how the page is protected there.
+func (a *App) mainStatusPage() http.HandlerFunc {
+	switch {
+	case a.Config.StatusBehindProxy:
+		return a.Status.Page
+	case a.SignIn != nil:
+		return a.SignIn.Protect(a.Status.Page)
+	}
+	return nil
 }
 
 // normalMux serves the main port's paths in normal mode.

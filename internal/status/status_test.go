@@ -449,6 +449,7 @@ func TestAccess(t *testing.T) {
 		mainNone = "<p>Not served on the main port.</p>"
 		proxy    = "<p>Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set. What is in front of PullCue must protect it.</p>"
 	)
+	signIn := func(in SignIn) Access { return Access{LocalAddr: "127.0.0.1:8081", Loopback: true, SignIn: &in} }
 	for _, tt := range []struct {
 		name   string
 		access Access
@@ -458,6 +459,28 @@ func TestAccess(t *testing.T) {
 		{"not loopback", Access{LocalAddr: ":8081"}, open + "\n" + mainNone},
 		{"loopback, and behind a proxy", Access{LocalAddr: "127.0.0.1:8081", Loopback: true, BehindProxy: true}, local + "\n" + proxy},
 		{"not loopback, and behind a proxy", Access{LocalAddr: ":8081", BehindProxy: true}, open + "\n" + proxy},
+		{"a team", signIn(SignIn{Org: "acme", Team: "platform", Installed: true, Found: true}),
+			local + "\n<p>Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.</p>"},
+		{"not loopback, and a team", Access{LocalAddr: ":8081", SignIn: &SignIn{Org: "acme", Team: "platform", Installed: true, Found: true}},
+			open + "\n<p>Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.</p>"},
+		{"everyone in one organization", signIn(SignIn{Accounts: []string{"acme"}}),
+			local + "\n<p>Served on the main port to members of acme, who sign in with GitHub.</p>"},
+		{"everyone in two organizations", signIn(SignIn{Accounts: []string{"acme", "globex"}}),
+			local + "\n<p>Served on the main port to members of acme and globex, who sign in with GitHub.</p>"},
+		{"everyone in three organizations", signIn(SignIn{Accounts: []string{"acme", "globex", "initech"}}),
+			local + "\n<p>Served on the main port to members of acme, globex and initech, who sign in with GitHub.</p>"},
+		{"everyone, on a personal account", signIn(SignIn{Accounts: []string{"hubot"}, Personal: true}),
+			local + "\n<p>Served on the main port to hubot, who signs in with GitHub.</p>"},
+		{"a team whose organization is not installed", signIn(SignIn{Org: "acme", Team: "platform"}),
+			local + "\n" + `<p class="problem">The GitHub App is not installed on acme, so nobody can sign in. Check PULLCUE_STATUS_GITHUB_TEAM.</p>`},
+		{"a team GitHub does not know", signIn(SignIn{Org: "acme", Team: "platform", Installed: true}),
+			local + "\n" + `<p class="problem">acme has no team platform that PullCue can see, so nobody can sign in. Check PULLCUE_STATUS_GITHUB_TEAM.</p>`},
+		{"everyone, with no installation", signIn(SignIn{}),
+			local + "\n" + `<p class="problem">PullCue serves no installation, so nobody can sign in.</p>`},
+		{"a team that could not be read", signIn(SignIn{Org: "acme", Team: "platform", Installed: true, Err: errors.New("GitHub is down")}),
+			local + "\n" + `<p class="problem">Who can sign in could not be read: GitHub is down</p>`},
+		{"everyone, when the installations could not be read", signIn(SignIn{Err: errors.New("GitHub is down")}),
+			local + "\n" + `<p class="problem">Who can sign in could not be read: GitHub is down</p>`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := healthy()

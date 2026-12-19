@@ -22,19 +22,21 @@ const statusLimit = 5 * time.Second
 func (a *App) statusFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, true) }
 
 // alertFacts reads what problems are judged from. It leaves out the numbers
-// of repositories, which take a call for each installation, and where alerts
-// go.
+// of repositories, which take a call for each installation, where alerts go,
+// and who can sign in to see the page.
 func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, false) }
 
 // readFacts reads the facts from GitHub, Slack and the store, with those only
 // the status page shows if forPage is set. They are read at once, each with
-// its own limit, and one that fails leaves the others whole.
+// its own limit, and one that fails leaves the others whole. Who can sign in
+// comes last, since it is worked out from the installations.
 func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 	checkGitHub := a.GitHub.CheckUncounted
 	if forPage {
 		checkGitHub = a.GitHub.Check
 	}
 	var f status.Facts
+	var check githubapp.AppCheck
 	var wg sync.WaitGroup
 	read := func(fn func(ctx context.Context)) {
 		wg.Go(func() {
@@ -44,16 +46,19 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 		})
 	}
 	read(func(ctx context.Context) {
-		f.App, f.Installations = githubFacts(checkGitHub(ctx, githubapp.CurrentSpec()), a.Config.GitHub.WebURL)
+		check = checkGitHub(ctx, githubapp.CurrentSpec())
+		f.App, f.Installations = githubFacts(check, a.Config.GitHub.WebURL)
 	})
 	read(func(ctx context.Context) { f.Webhooks = webhookFacts(a.GitHub.Deliveries(ctx, "")) })
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
 	read(func(ctx context.Context) { f.CatchUp = catchUpFacts(a.Records.CatchUp(ctx)) })
 	if forPage {
-		f.Access = a.access()
 		read(func(ctx context.Context) { f.Alerts = a.alertsTo(ctx) })
 	}
 	wg.Wait()
+	if forPage {
+		f.Access = a.access(ctx, check)
+	}
 	return f
 }
 

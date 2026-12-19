@@ -46,7 +46,7 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 | Slack app-level token | The Slack App's **Basic information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
 | Slack bot token | The Slack App's **OAuth & permissions** page. Revoke its tokens there, then install the Slack App again | `PULLCUE_SLACK_BOT_TOKEN` |
 
-- **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one.
+- **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one. A new client secret signs everyone out of the [status page](network.md#with-a-sign-in-with-github), if they sign in to see it.
 - **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
 - **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
 - **Revoking the bot token stops PullCue** until it has the new one. Do it at a quiet time.

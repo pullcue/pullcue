@@ -418,6 +418,49 @@ func TestIsMember(t *testing.T) {
 	}
 }
 
+func TestTeamMember(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /orgs/{org}/teams/{slug}/memberships/{login}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("org") != "pullcue" || r.PathValue("slug") != "testers" && r.PathValue("slug") != "a/b?c" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		switch r.PathValue("login") {
+		case "vibesquirrel", "d/e?f":
+			_, _ = io.WriteString(w, `{"state":"active","role":"member"}`)
+		case "invited":
+			_, _ = io.WriteString(w, `{"state":"pending","role":"member"}`)
+		case "odd":
+			_, _ = io.WriteString(w, `{"role":"member"}`)
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "refused":
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c := f.app().Client(7)
+	for _, tt := range []struct {
+		slug, login  string
+		want, failed bool
+	}{
+		{"testers", "vibesquirrel", true, false},
+		{"testers", "invited", false, false},
+		{"testers", "octocat", false, false},
+		{"no-such-team", "vibesquirrel", false, false},
+		{"a/b?c", "d/e?f", true, false}, // neither part of the path escapes its place
+		{"testers", "odd", false, true},
+		{"testers", "broken", false, true},
+		{"testers", "refused", false, true},
+	} {
+		got, err := c.TeamMember(context.Background(), "pullcue", tt.slug, tt.login)
+		if got != tt.want || (err != nil) != tt.failed {
+			t.Errorf("%s in %s: member %v, err %v", tt.login, tt.slug, got, err)
+		}
+	}
+}
+
 func TestPermission(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /repos/{owner}/{name}/collaborators/{login}/permission", func(w http.ResponseWriter, r *http.Request) {

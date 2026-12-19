@@ -2,6 +2,7 @@ package githubapp
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -80,6 +81,27 @@ func (c *Client) IsMember(ctx context.Context, org, login string) (bool, error) 
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// TeamMember reports whether a user is a member of a team, or of one of its
+// child teams. Someone who has been invited and has not accepted yet is not.
+// GitHub answers not found both for a user who is no member and for a team
+// that does not exist, and neither is an error.
+func (c *Client) TeamMember(ctx context.Context, org, slug, login string) (bool, error) {
+	var body struct {
+		State string `json:"state"`
+	}
+	path := "/orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(slug) + "/memberships/" + url.PathEscape(login)
+	_, err := c.call(ctx, http.MethodGet, path, nil, &body)
+	switch {
+	case IsNotFound(err):
+		return false, nil
+	case err != nil:
+		return false, err
+	case body.State != "active" && body.State != "pending":
+		return false, fmt.Errorf("GitHub GET %s: unknown membership state %q", path, body.State)
+	}
+	return body.State == "active", nil
 }
 
 // Permission levels, as Permission returns them. Anything but PermissionNone

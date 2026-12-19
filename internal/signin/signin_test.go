@@ -19,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/signed"
+	"github.com/pullcue/pullcue/internal/status"
 )
 
 const (
@@ -325,6 +327,14 @@ func wantCookie(t *testing.T, resp answer, name, path string, maxAge int, secure
 	return ""
 }
 
+// The paths the cookies and the links use are those PullCue serves the status
+// page and GitHub's redirect at.
+func TestPaths(t *testing.T) {
+	if pagePath != status.Path || callbackPath != githubapp.CallbackPath {
+		t.Errorf("the page is at %s and the callback at %s, want %s and %s", pagePath, callbackPath, status.Path, githubapp.CallbackPath)
+	}
+}
+
 func TestWholeFlow(t *testing.T) {
 	h := newHarness(t)
 	resp := h.get(t, "/status")
@@ -447,6 +457,11 @@ func TestCallbackRefuses(t *testing.T) {
 	}{
 		{
 			name: "GitHub sent an error", query: "&error=access_denied",
+			status: 400, title: "GitHub did not sign you in", lines: nothing, link: again,
+			log: `level=INFO msg="status sign-in" outcome=denied`,
+		},
+		{
+			name: "GitHub sent an error that is not the person's doing", query: "&error=redirect_uri_mismatch&error_description=The+redirect_uri+MUST+match",
 			status: 400, title: "GitHub did not sign you in", lines: nothing, link: again,
 			log: `level=INFO msg="status sign-in" outcome=denied`,
 		},

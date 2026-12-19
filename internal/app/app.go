@@ -23,6 +23,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/setup"
+	"github.com/pullcue/pullcue/internal/signin"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
 	"github.com/pullcue/pullcue/internal/status"
@@ -60,6 +61,9 @@ type App struct {
 	// Alerts tells whoever runs PullCue what is wrong with the deployment.
 	// It is nil if alerts are off.
 	Alerts *alerts.Runner
+	// SignIn asks for a sign-in with GitHub in front of the status page on the
+	// main port. It is nil unless the configuration says who can sign in.
+	SignIn *signin.Gate
 	// Handler serves the main port, and StatusHandler the local port, which
 	// has the status page alone.
 	Handler       http.Handler
@@ -86,15 +90,20 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
 	}
+	signInSigner, err := signin.NewSigner(cfg.GitHub.ClientSecret.Reveal())
+	if err != nil {
+		return nil, fmt.Errorf("the sign-in's signer needs %s: %w", config.VarGitHubClientSecret, err)
+	}
 	st, err := store.Open(ctx, cfg.StoreURL, store.Options{GoogleCredentialsFile: cfg.Firestore.CredentialsFile, Log: log})
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
 	db := records.New(st)
+	oauth := githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
+		cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.CallbackURL())
 	linker := linking.NewLinker(linking.Deps{
-		Records: db,
-		OAuth: githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
-			cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.CallbackURL()),
+		Records:   db,
+		OAuth:     oauth,
 		Signer:    signer,
 		Sender:    slack,
 		Directory: slack,
@@ -154,6 +163,18 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	a.Socket.OnConnection = a.Status.SetSocket
 	a.Alerts = a.newAlerts(version)
 	a.Status.AlertFailure = a.alertFailure
+	if cfg.StatusTeam.IsSet() {
+		a.SignIn = signin.NewGate(signin.Deps{
+			OAuth:  signInOAuth{oauth},
+			Signer: signInSigner,
+			May: func(ctx context.Context, acct signin.Account) (bool, error) {
+				return installations{gh}.maySeeStatus(ctx, cfg.StatusTeam, acct)
+			},
+			Secure: isHTTPS(cfg.BaseURL),
+			Now:    time.Now,
+			Log:    log,
+		})
+	}
 	a.Handler = normalMux(a)
 	a.StatusHandler = statusMux(a)
 	return a, nil
@@ -353,9 +374,9 @@ func pullRequestChanged(ctx context.Context, engine *notify.Engine, inst int64, 
 	}, hint)
 }
 
-// installations makes the GitHub calls of the linker, the engine and the rule
-// service, each as the installation it names, or as the app. An installation
-// PullCue does not serve is to them one that does not exist.
+// installations makes the GitHub calls of the linker, the engine, the rule
+// service and the sign-in, each as the installation it names, or as the app. An
+// installation PullCue does not serve is to them one that does not exist.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
@@ -420,6 +441,10 @@ func (g installations) RepositoryByID(ctx context.Context, installation, id int6
 
 func (g installations) Team(ctx context.Context, installation int64, org, slug string) (githubapp.Team, bool, error) {
 	return g.app.Client(installation).Team(ctx, org, slug)
+}
+
+func (g installations) TeamMember(ctx context.Context, installation int64, org, slug, login string) (bool, error) {
+	return g.app.Client(installation).TeamMember(ctx, org, slug, login)
 }
 
 func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {
@@ -658,8 +683,11 @@ func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*h
 	}
 	addr := ln.Addr().String()
 	mainPort := "not served"
-	if cfg.StatusBehindProxy {
+	switch {
+	case cfg.StatusBehindProxy:
 		mainPort = "behind a proxy"
+	case cfg.StatusTeam.IsSet():
+		mainPort = "sign in with GitHub"
 	}
 	log.Info("status page", "local", addr, "main_port", mainPort)
 	if !isLoopback(ln.Addr()) {

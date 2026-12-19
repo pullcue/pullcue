@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/status"
 )
 
@@ -180,7 +181,7 @@ func TestAccess(t *testing.T) {
 		{&net.TCPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 8081}, false},
 	} {
 		a := &App{Config: config.Config{StatusListenAddr: "as configured"}, statusAddr: tt.addr}
-		if got, want := a.access(), (status.Access{LocalAddr: "as configured", Loopback: tt.loopback}); got != want {
+		if got, want := a.access(t.Context(), githubapp.AppCheck{}), (status.Access{LocalAddr: "as configured", Loopback: tt.loopback}); got != want {
 			t.Errorf("%s: %+v, want %+v", tt.addr, got, want)
 		}
 	}
