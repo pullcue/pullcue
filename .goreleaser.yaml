@@ -42,6 +42,11 @@ archives:
           owner: root
           group: root
           mode: 0644
+      - src: COPYRIGHT
+        info:
+          owner: root
+          group: root
+          mode: 0644
       - src: THIRD_PARTY_LICENSES
         info:
           owner: root
@@ -100,6 +105,10 @@ nfpms:
         dst: /usr/share/doc/pullcue/LICENSE
         file_info:
           mode: 0644
+      - src: COPYRIGHT
+        dst: /usr/share/doc/pullcue/COPYRIGHT
+        file_info:
+          mode: 0644
       - src: THIRD_PARTY_LICENSES
         dst: /usr/share/doc/pullcue/THIRD_PARTY_LICENSES
         file_info:
@@ -127,6 +136,7 @@ dockers_v2:
       - linux/arm64
     extra_files:
       - LICENSE
+      - COPYRIGHT
       - THIRD_PARTY_LICENSES
     # GoReleaser attaches an SBOM to a pushed image unless told not to, and
     # buildx a provenance record. PullCue publishes neither.

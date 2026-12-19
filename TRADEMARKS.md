@@ -1,6 +1,6 @@
 # Trademarks and artwork
 
-The PullCue name and logos are trademarks of the PullCue project owner.
+The PullCue name and logos are trademarks of Nick Clifford, trading as PullCue.
 You may use them to identify or refer to PullCue. Do not use them to brand
 another project or imply that PullCue endorses it.
 

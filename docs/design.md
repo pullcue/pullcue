@@ -75,7 +75,7 @@ GoReleaser builds every artifact from one build of the binary, for Linux on amd6
 The image:
 
 - **Its base is distroless,** `gcr.io/distroless/static-debian12:nonroot`, for its CA certificates and its unprivileged user. It has no shell.
-- **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080.
+- **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080.
 
 The Helm chart:
 
@@ -93,7 +93,7 @@ The deb and rpm packages:
 - **The service.** Installing neither enables nor starts it, because it has no configuration yet. An upgrade restarts it if it is running. Removing the package stops and disables it, and leaves the user, `/etc/pullcue` and the data.
 - **The unit** runs `/usr/bin/pullcue --config-dir /etc/pullcue` as `pullcue`, in `/var/lib/pullcue`, and restarts it after a failure. It may bind a port below 1024 and has no other capability. Everything is read-only to it but `/var/lib/pullcue`.
 
-The tarball holds `pullcue`, `LICENSE` and `THIRD_PARTY_LICENSES` in one directory. It needs the system's CA certificates, which nearly every system has.
+The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` in one directory. It needs the system's CA certificates, which nearly every system has.
 
 ### Storage
 
