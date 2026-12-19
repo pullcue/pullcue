@@ -11,8 +11,8 @@
       { "title": "Reference", "pages": ["network", "configuration", "troubleshooting", "maintenance"] }
     ]
   },
-  "usage": {
-    "title": "User guide",
+  "usage/slack": {
+    "title": "Slack user guide",
     "groups": [
       { "title": "Overview", "pages": ["index"] },
       { "title": "Your pull requests", "pages": ["connect", "personal-notifications", "subscriptions"] },

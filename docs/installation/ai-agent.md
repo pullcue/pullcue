@@ -160,7 +160,7 @@ This is the order, and how you know each part is done.
 
 When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message.
 
-Finish by telling the user how to [look after it](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [user guide](../usage/index.md) has the rest.
+Finish by telling the user how to [look after it](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [Slack user guide](../usage/slack/index.md) has the rest.
 
 ## Mistakes that cost the most
 

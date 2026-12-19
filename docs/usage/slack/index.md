@@ -1,6 +1,6 @@
-# Using PullCue
+# Using PullCue in Slack
 
-PullCue tells you in Slack when a pull request on GitHub needs your attention. This guide is for the people who use it. If you are installing PullCue for your organization, see the [installation guide](../installation/index.md).
+PullCue tells you in Slack when a pull request on GitHub needs your attention. This is the Slack user guide, for the people who get those messages. If you are installing PullCue for your organization, see the [installation guide](../../installation/index.md).
 
 ## What PullCue does
 

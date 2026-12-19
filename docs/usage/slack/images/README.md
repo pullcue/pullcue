@@ -1,4 +1,4 @@
-# Screenshots for the usage guide
+# Screenshots for the Slack user guide
 
 The pages in this directory's parent mark where each picture goes with a comment that starts `<!-- SCREENSHOT`. This is the full list. To add one, save it under the name given here, and replace the comment in the page with `![what it shows](images/<name>.png)`.
 

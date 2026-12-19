@@ -42,12 +42,12 @@ There is no one-line install, because PullCue needs a GitHub App and a Slack App
 
 In a small team one person does all five. In a larger one, an infrastructure owner, a GitHub organization owner and a Slack admin each do a short part.
 
-Once it is running, people link their accounts with `/pullcue connect` in Slack. The [user guide](https://pullcue.dev/docs/usage/) covers what they can do from there.
+Once it is running, people link their accounts with `/pullcue connect` in Slack. The [Slack user guide](https://pullcue.dev/docs/usage/slack/) covers what they can do from there.
 
 ## Documentation
 
 - [Installation guide](https://pullcue.dev/docs/installation/): installing, configuring and running PullCue
-- [User guide](https://pullcue.dev/docs/usage/): using PullCue from Slack
+- [Slack user guide](https://pullcue.dev/docs/usage/slack/): using PullCue from Slack
 
 ## Licence
 
