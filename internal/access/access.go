@@ -1,7 +1,7 @@
 // Package access says whether a user may act on a repository: whether an
 // installation of the GitHub App covers it, and whether one of the user's
-// linked GitHub accounts can read it. Channel rules, subscriptions and settings
-// all ask it, so that the check is written once.
+// linked GitHub accounts can read it. Channel rules and people's settings both
+// ask it, so that the check is written once.
 package access
 
 import (

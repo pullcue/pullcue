@@ -12,7 +12,6 @@ import (
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // readsPR records the engine's reads and answers each with an open pull
@@ -34,7 +33,8 @@ func (g *readsPR) PullRequest(_ context.Context, inst int64, owner, name string,
 func TestPullRequestEventsReachTheEngine(t *testing.T) {
 	db := records.New(store.NewMemory())
 	gh := &readsPR{}
-	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog()})
+	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog(),
+		Deliveries: deliveries(db), Delivery: SlackDelivery})
 	handle := handleEvent(quietLog(), nil, engine)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
@@ -64,7 +64,8 @@ func TestPullRequestEventsReachTheEngine(t *testing.T) {
 func TestFinishedChecksReachTheEngine(t *testing.T) {
 	db := records.New(store.NewMemory())
 	gh := &readsPR{}
-	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog()})
+	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog(),
+		Deliveries: deliveries(db), Delivery: SlackDelivery})
 	handle := handleEvent(quietLog(), nil, engine)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
@@ -95,7 +96,8 @@ func TestFinishedChecksReachTheEngine(t *testing.T) {
 func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	db := records.New(store.NewMemory())
 	sender := &chattest.Fake{}
-	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: &readsPR{}, Sender: sender, Now: time.Now, Log: quietLog()})
+	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: &readsPR{}, Sender: sender, Now: time.Now, Log: quietLog(),
+		Deliveries: deliveries(db), Delivery: SlackDelivery})
 	handle := handleEvent(quietLog(), nil, engine)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
@@ -155,8 +157,8 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	}
 }
 
-// subscribe links the author of readsPR's pull requests to a chat user,
-// subscribed to repository 100 with the default settings.
+// subscribe links the author of readsPR's pull requests to a chat user, and
+// turns repository 100 on for them.
 func subscribe(t *testing.T, db *records.DB) {
 	t.Helper()
 	ctx := context.Background()
@@ -164,8 +166,7 @@ func subscribe(t *testing.T, db *records.DB) {
 	if _, _, err := db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: u, Source: records.SourceAdmin}); err != nil {
 		t.Fatal(err)
 	}
-	sub := records.Subscription{User: u, Repository: 100, State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()}
-	if _, err := db.CreateSubscription(ctx, sub); err != nil {
+	if _, err := db.CreatePersonRepo(ctx, records.PersonRepo{Person: 42, Repository: 100, State: records.RepoOn}); err != nil {
 		t.Fatal(err)
 	}
 }

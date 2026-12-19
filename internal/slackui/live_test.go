@@ -14,8 +14,8 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/slackapp"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // These tests publish made-up views to PULLCUE_LIVE_USER's App Home tab, so
@@ -51,7 +51,7 @@ func TestLiveHomeFifty(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v := HomeView(Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: fifty(), GitHubWeb: "https://github.com"})
+	v := HomeView(home(fifty(), nil))
 	t.Logf("%d blocks", len(v.Blocks.BlockSet))
 	if err := c.PublishHome(ctx, user, v); err != nil {
 		t.Fatalf("views.publish: %v", err)
@@ -86,7 +86,7 @@ func TestLiveHomeSeveral(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v := HomeView(Home{Logins: []string{"octocat"}, Subscriptions: several(), GitHubWeb: "https://github.com"})
+	v := HomeView(home(several()))
 	if err := c.PublishHome(ctx, user, v); err != nil {
 		t.Fatalf("views.publish: %v", err)
 	}
@@ -100,15 +100,15 @@ func TestLiveSubscriptionViews(t *testing.T) {
 	c, user := liveHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	neither := subscriptions.Defaults()
-	neither.ChecksFailed, neither.WorkflowFailed = false, false
+	already := editForm(chosen(apiRepo, "acme/api", nil, customFilters()))
+	already.Already = true
+	neither := newForm()
+	neither.Ticks = ticks(true, true, false, false)
 	for name, v := range map[string]slack.ModalViewRequest{
-		"new": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, subscriptions.Defaults())}),
-		"edit": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, allOn()), Name: "acme/api",
-			Subscribed: true, Already: true}),
-		"edit, workflow hidden": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(apiRepo, customSettings()),
-			Name: "acme/api", Subscribed: true}),
-		"new, checks and workflow hidden": SubscriptionFormView(SubscriptionForm{Edit: subscriptions.EditOf(0, neither)}),
+		"new":                             SubscriptionFormView(newForm()),
+		"edit":                            SubscriptionFormView(already),
+		"edit, workflow hidden":           SubscriptionFormView(editForm(customRepo())),
+		"new, checks and workflow hidden": SubscriptionFormView(neither),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := c.PublishHome(ctx, user, slack.HomeTabViewRequest{Blocks: v.Blocks}); err != nil {
@@ -138,7 +138,7 @@ func TestLiveOfferCards(t *testing.T) {
 		m.Lines = append(m.Lines, chat.Line{chat.Text("Sent by TestLiveOfferCards: " + what)})
 		return m
 	}
-	ref, err := c.DM(ctx, user, signed(subscriptions.OfferMessage(records.PullRequest{Repository: name,
+	ref, err := c.DM(ctx, user, signed(settings.OfferMessage(octocat.ID, records.PullRequest{Repository: name,
 		Ref: records.PRRef{Repository: apiRepo, Number: 1}}, web), "the offer"))
 	if err != nil {
 		t.Fatalf("the offer: %v", err)
@@ -147,12 +147,12 @@ func TestLiveOfferCards(t *testing.T) {
 		what string
 		msg  chat.Message
 	}{
-		{"ignored", subscriptions.OfferAnswered(records.Subscription{Repository: apiRepo, RepositoryName: name,
-			State: records.SubscriptionDeclined}, web)},
-		{"subscribed", subscriptions.OfferAnswered(records.Subscription{Repository: apiRepo, RepositoryName: name,
-			State: records.SubscriptionSubscribed}, web)},
-		{"refused", subscriptions.OfferRefused(name, apiRepo,
-			&subscriptions.Refusal{Reason: subscriptions.ReasonLimit, Message: subscriptions.MsgLimit}, web)},
+		{"ignored", settings.OfferAnswered(records.PersonRepo{Repository: apiRepo, RepositoryName: name,
+			State: records.RepoIgnored}, web)},
+		{"subscribed", settings.OfferAnswered(records.PersonRepo{Repository: apiRepo, RepositoryName: name,
+			State: records.RepoOn}, web)},
+		{"refused", settings.OfferRefused(name, octocat.ID, apiRepo,
+			&settings.Refusal{Reason: settings.ReasonLimit, Message: settings.MsgLimit}, web)},
 	} {
 		if err := c.Edit(ctx, ref, signed(step.msg, "edited to "+step.what)); err != nil {
 			t.Fatalf("editing to %s: %v", step.what, err)

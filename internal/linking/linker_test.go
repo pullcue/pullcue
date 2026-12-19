@@ -811,32 +811,59 @@ func TestDisconnect(t *testing.T) {
 	}
 }
 
+// choose stores settings for a GitHub user, with one repository that is on and
+// one that is not.
+func (h *harness) choose(t *testing.T, id records.GitHubUserID) {
+	t.Helper()
+	if _, err := h.db.CreatePerson(ctx, records.Person{ID: id, Login: "someone"}); err != nil {
+		t.Fatal(err)
+	}
+	for repo, state := range map[records.RepositoryID]records.RepoState{100: records.RepoOn, 200: records.RepoIgnored} {
+		if _, err := h.db.CreatePersonRepo(ctx, records.PersonRepo{Person: id, Repository: repo, State: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// chosen says whether everything choose stored for a GitHub user is there,
+// and fails if only some of it is.
+func (h *harness) chosen(t *testing.T, id records.GitHubUserID) bool {
+	t.Helper()
+	p := len(h.keys(t, "people/"+id.String()))
+	repos := len(h.keys(t, "people_repos/"+id.String()+"/"))
+	pointers := 0
+	for _, k := range h.keys(t, "repo_people/") {
+		if strings.HasSuffix(k, "/"+id.String()) {
+			pointers++
+		}
+	}
+	if p+repos+pointers == 0 {
+		return false
+	}
+	if p != 1 || repos != 2 || pointers != 1 {
+		t.Errorf("user %d has %d people, %d repositories and %d pointers, want all or none", id, p, repos, pointers)
+	}
+	return true
+}
+
 func TestUserDeactivated(t *testing.T) {
 	h := newHarness(t)
 	h.link(t, alice, "code-octocat")
 	h.link(t, bob, "code-second")
-	for _, u := range []chat.User{alice, bob} {
-		for _, repo := range []records.RepositoryID{100, 200} {
-			sub := records.Subscription{User: u, Repository: repo, State: records.SubscriptionSubscribed}
-			if _, err := h.db.CreateSubscription(ctx, sub); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	h.choose(t, 101)
+	h.choose(t, 103)
 	if err := h.linker.UserDeactivated(ctx, alice); err != nil {
 		t.Fatal(err)
 	}
 	if _, found, _ := h.db.Link(ctx, 101); found {
 		t.Error("alice's link is left")
 	}
-	if k := h.keys(t, "subscriptions/T1/U1/"); len(k) != 0 {
-		t.Errorf("alice's subscriptions are left: %v", k)
-	}
 	if _, found, _ := h.db.Link(ctx, 103); !found {
 		t.Error("bob's link was removed")
 	}
-	if subs, err := h.db.UserSubscriptions(ctx, bob); err != nil || len(subs) != 2 {
-		t.Errorf("bob's subscriptions = %+v, %v, want both kept", subs, err)
+	// The settings belong to the GitHub accounts, and wait for a new link.
+	if !h.chosen(t, 101) || !h.chosen(t, 103) {
+		t.Error("the settings were removed")
 	}
 }
 
@@ -861,6 +888,8 @@ func TestMemberRemoved(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.link(t, alice, "code-octocat")
+			h.choose(t, 101)
+			h.choose(t, 103)
 			h.linker.github = tt.gh
 			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
 				t.Fatal(err)
@@ -872,9 +901,39 @@ func TestMemberRemoved(t *testing.T) {
 			if links, _ := h.db.LinksFor(ctx, alice); (len(links) == 1) != tt.keep {
 				t.Errorf("pointer: %v", links)
 			}
+			if got := h.chosen(t, 101); got != tt.keep {
+				t.Errorf("settings kept %v, want %v", got, tt.keep)
+			}
+			if !h.chosen(t, 103) {
+				t.Error("another user's settings were removed")
+			}
+		})
+		t.Run(tt.name+", not linked", func(t *testing.T) {
+			h := newHarness(t)
+			h.choose(t, 101)
+			h.linker.github = tt.gh
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+				t.Fatal(err)
+			}
+			if got := h.chosen(t, 101); got != tt.keep {
+				t.Errorf("settings kept %v, want %v", got, tt.keep)
+			}
 		})
 	}
-	t.Run("not linked", func(t *testing.T) {
+	t.Run("only a repository is left of the settings", func(t *testing.T) {
+		h := newHarness(t)
+		h.linker.github = &fakeGitHub{installations: []githubapp.Installation{orgInstall}}
+		if _, err := h.db.CreatePersonRepo(ctx, records.PersonRepo{Person: 101, Repository: 100, State: records.RepoOn}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+			t.Fatal(err)
+		}
+		if h.chosen(t, 101) {
+			t.Error("the repository is left")
+		}
+	})
+	t.Run("neither linked nor with settings", func(t *testing.T) {
 		h := newHarness(t)
 		h.linker.github = &fakeGitHub{err: errors.New("must not be called")}
 		if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
@@ -884,12 +943,13 @@ func TestMemberRemoved(t *testing.T) {
 	t.Run("GitHub cannot be asked", func(t *testing.T) {
 		h := newHarness(t)
 		h.link(t, alice, "code-octocat")
+		h.choose(t, 101)
 		h.linker.github = &fakeGitHub{err: errors.New("down")}
 		if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err == nil {
 			t.Error("no error")
 		}
-		if _, found, _ := h.db.Link(ctx, 101); !found {
-			t.Error("the link was removed")
+		if _, found, _ := h.db.Link(ctx, 101); !found || !h.chosen(t, 101) {
+			t.Error("the link or the settings were removed")
 		}
 	})
 }
@@ -918,5 +978,70 @@ func TestPageEscapesDisplayName(t *testing.T) {
 	}
 	if !strings.Contains(body, "&lt;script&gt;") {
 		t.Errorf("the escaped name is missing:\n%s", body)
+	}
+}
+
+// failDelete fails the delete of one key, once.
+type failDelete struct {
+	store.Store
+	key string
+}
+
+func (f *failDelete) Delete(ctx context.Context, key string) error {
+	if key == f.key {
+		f.key = ""
+		return errors.New("the store is down")
+	}
+	return f.Store.Delete(ctx, key)
+}
+
+// failDeleteOf makes the linker's store fail the next delete of a key.
+func (h *harness) failDeleteOf(key string) {
+	h.linker.db = records.New(&failDelete{Store: h.store, key: key})
+}
+
+// A failure part way is returned, so that GitHub's webhook is redelivered, and
+// the next call finishes the job.
+func TestMemberRemovedFailsPartWay(t *testing.T) {
+	for _, tc := range []struct {
+		key string
+		// linked says whether the link is left by the failure.
+		linked bool
+	}{
+		{"links/101", true},
+		{"people_repos/101/100", false},
+		{"people/101", false},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			h := newHarness(t)
+			h.link(t, alice, "code-octocat")
+			h.choose(t, 101)
+			h.linker.github = &fakeGitHub{installations: []githubapp.Installation{orgInstall}}
+			h.failDeleteOf(tc.key)
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err == nil {
+				t.Fatal("MemberRemoved = nil, want the store's error")
+			}
+			if _, found, _ := h.db.Link(ctx, 101); found != tc.linked {
+				t.Errorf("the link is there: %v, want %v", found, tc.linked)
+			}
+			if n := len(h.keys(t, "people")); n == 0 || tc.linked && n != 3 {
+				t.Errorf("%d records of the settings are left", n)
+			}
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+				t.Fatal(err)
+			}
+			if _, found, _ := h.db.Link(ctx, 101); found || h.chosen(t, 101) {
+				t.Error("the second call did not finish the job")
+			}
+		})
+	}
+}
+
+func TestUserDeactivatedFails(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	h.failDeleteOf("links/101")
+	if err := h.linker.UserDeactivated(ctx, alice); err == nil {
+		t.Error("UserDeactivated = nil, want the store's error")
 	}
 }

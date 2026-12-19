@@ -14,8 +14,8 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/store"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 var (
@@ -133,49 +133,77 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 			Merged:   []string{"tada", "merged"},
 			Closed:   []string{"x"},
 		},
-		Now:  func() time.Time { return clock },
-		Wait: e.wait,
-		Log:  slog.New(slog.DiscardHandler),
+		Deliveries: testDeliveries(e.db),
+		Delivery:   desk,
+		Now:        func() time.Time { return clock },
+		Wait:       e.wait,
+		Log:        slog.New(slog.DiscardHandler),
 	})
 	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.CreateSubscription(ctx, records.Subscription{
-		User: author, Repository: ref.Repository, RepositoryName: "acme/api",
-		State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults(), ChangedAt: clock,
+	if _, err := e.db.CreatePersonRepo(ctx, records.PersonRepo{
+		Person: 42, Repository: ref.Repository, RepositoryName: "acme/api",
+		State: records.RepoOn, Filters: settings.DefaultFilters(), ChangedAt: clock,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return e
 }
 
-// setSubs changes the author's subscription to the repository, which
-// newEnv makes with the default settings.
-func (e *env) setSubs(t *testing.T, f func(*records.SubscriptionSettings)) {
+// choose changes the author's record for the repository, which newEnv turns on
+// with the defaults.
+func (e *env) choose(t *testing.T, f func(*records.PersonRepo)) {
 	t.Helper()
-	e.changeSub(t, func(s *records.Subscription) { f(&s.Settings) })
-}
-
-// changeSub changes the author's record for the repository.
-func (e *env) changeSub(t *testing.T, f func(*records.Subscription)) {
-	t.Helper()
-	s, found, err := e.db.Subscription(ctx, author, ref.Repository)
+	r, found, err := e.db.PersonRepo(ctx, 42, ref.Repository)
 	if err != nil || !found {
-		t.Fatalf("subscription: found %v, err %v", found, err)
+		t.Fatalf("the author's repository: found %v, err %v", found, err)
 	}
-	f(&s)
-	if _, err := e.db.PutSubscription(ctx, s); err != nil {
+	f(&r)
+	if _, err := e.db.PutPersonRepo(ctx, r); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// noSub removes the author's record for the repository, so that nothing has
+// setBox sets the box of a kind for a repository, on the delivery the engine
+// sends to.
+func setBox(r *records.PersonRepo, k records.Kind, on bool) {
+	if r.Boxes[desk] == nil {
+		r.Boxes = map[records.DeliveryName]records.Boxes{desk: {}}
+	}
+	r.Boxes[desk][k] = on
+}
+
+// noRecord removes the author's record for the repository, so that nothing has
 // been offered or decided.
-func (e *env) noSub(t *testing.T) {
+func (e *env) noRecord(t *testing.T) {
 	t.Helper()
-	if err := e.db.DeleteSubscription(ctx, author, ref.Repository); err != nil {
+	if err := e.db.DeletePersonRepo(ctx, 42, ref.Repository); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// desk is the delivery the engine sends to, and pocket another, which nobody
+// has connected.
+const (
+	desk   records.DeliveryName = "desk"
+	pocket records.DeliveryName = "pocket"
+)
+
+// testDeliveries are the two. The desk is connected by a link, as Slack is,
+// and starts with every box ticked.
+func testDeliveries(db *records.DB) settings.Deliveries {
+	first := records.Boxes{}
+	for _, k := range settings.Kinds() {
+		first[k] = true
+	}
+	return settings.Deliveries{First: first, All: []settings.Delivery{
+		{Name: pocket, Connected: func(context.Context, records.GitHubUserID) (bool, error) { return false, nil }},
+		{Name: desk, Connected: func(ctx context.Context, id records.GitHubUserID) (bool, error) {
+			_, found, err := db.Link(ctx, id)
+			return found, err
+		}},
+	}}
 }
 
 // deliver hands the engine an event about the pull request as GitHub now
@@ -512,19 +540,19 @@ func TestNoDM(t *testing.T) {
 			}
 		}, approvedPR},
 		{"reviews complete switched off", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ReviewsComplete = false })
+			e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ReviewsComplete, false) })
 		}, approvedPR},
 		{"author offered", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoOffered })
 		}, approvedPR},
 		{"author declined", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 		}, approvedPR},
 		{"a required label missing", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"Frontend"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"Frontend"} })
 		}, approvedPR},
 		{"a skip label", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"WontFix"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.ExcludeLabels = []string{"WontFix"} })
 		}, func() githubapp.PullRequest {
 			pr := approvedPR()
 			pr.Labels = []string{"wontfix"}
@@ -743,8 +771,8 @@ func TestNotFoundIsHandled(t *testing.T) {
 	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err != nil {
 		t.Errorf("PullRequestChanged = %v, want nil", err)
 	}
-	if got := e.keys(t, ""); !slices.Equal(got, []string{"links/42", "links_by_chat/T1/U42/42", "subscriptions/T1/U42/100"}) {
-		t.Errorf("store = %q, want only the link and the subscription", got)
+	if got := e.keys(t, ""); !slices.Equal(got, []string{"links/42", "links_by_chat/T1/U42/42", "people_repos/42/100", "repo_people/100/42"}) {
+		t.Errorf("store = %q, want only the link and what the author chose", got)
 	}
 }
 

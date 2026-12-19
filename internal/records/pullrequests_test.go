@@ -491,7 +491,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	if _, _, err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
-	mustCreateSubscription(t, db, sampleSubscription(alice, 100))
+	mustCreatePersonRepo(t, db, samplePersonRepo(42, 100))
 
 	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
 		t.Fatal(err)
@@ -513,8 +513,8 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	}
 	want := []string{
 		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
-		"merges/8/300/merge-300-5", "posts/8/300/5/C1", "prs/8/300/5", "sent/8/300/5/dm/approved/1",
-		"subscriptions/T1/U1/100",
+		"merges/8/300/merge-300-5", "people_repos/42/100", "posts/8/300/5/C1", "prs/8/300/5", "repo_people/100/42",
+		"sent/8/300/5/dm/approved/1",
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, want) {
 		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
@@ -648,5 +648,31 @@ func TestPutSentWithAStaleVersion(t *testing.T) {
 
 	if _, err := db.PutSent(testCtx, Sent{Key: key}); err == nil {
 		t.Error("wrote a sent record that was neither claimed nor read")
+	}
+}
+
+func TestLabelsMatch(t *testing.T) {
+	pr := PullRequest{Labels: []string{"backend", "Urgent"}}
+	tests := []struct {
+		name             string
+		require, exclude []string
+		want             bool
+	}{
+		{"no filters", nil, nil, true},
+		{"required present", []string{"backend"}, nil, true},
+		{"required in another case", []string{"URGENT", "Backend"}, nil, true},
+		{"required missing", []string{"backend", "frontend"}, nil, false},
+		{"excluded absent", nil, []string{"wontfix"}, true},
+		{"excluded present", nil, []string{"urgent"}, false},
+		{"both", []string{"backend"}, []string{"wontfix"}, true},
+		{"both, excluded present", []string{"backend"}, []string{"BACKEND"}, false},
+	}
+	for _, tt := range tests {
+		if got := pr.LabelsMatch(tt.require, tt.exclude); got != tt.want {
+			t.Errorf("%s: LabelsMatch = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if (PullRequest{}).LabelsMatch([]string{"backend"}, nil) {
+		t.Error("a PR with no labels has a required one")
 	}
 }

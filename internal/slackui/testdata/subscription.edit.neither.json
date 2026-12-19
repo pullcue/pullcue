@@ -28,7 +28,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Ready to merge",
+              "text": "Reviews complete",
               "emoji": false
             },
             "value": "reviews_complete"
@@ -62,7 +62,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Ready to merge",
+              "text": "Reviews complete",
               "emoji": false
             },
             "value": "reviews_complete"
@@ -141,6 +141,6 @@
     "text": "Save",
     "emoji": false
   },
-  "private_metadata": "{\"repository\":100}",
+  "private_metadata": "{\"account\":101,\"repository\":100,\"shown\":{\"changes_requested\":true,\"checks_failed\":true,\"reviews_complete\":true,\"workflow_failed\":true}}",
   "callback_id": "subscription_form"
 }

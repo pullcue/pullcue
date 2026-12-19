@@ -14,18 +14,19 @@ import (
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/slackapp"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // UI is the handler for slackapp.Socket.
 type UI struct {
-	linker *linking.Linker
-	db     *records.DB
-	rules  *rules.Service
-	subs   *subscriptions.Service
-	views  Views
-	log    *slog.Logger
+	linker   *linking.Linker
+	db       *records.DB
+	rules    *rules.Service
+	settings *settings.Service
+	delivery records.DeliveryName
+	views    Views
+	log      *slog.Logger
 	// command is the slash command, as the replies name it.
 	command string
 	// githubWeb is the GitHub site the rule views link to.
@@ -37,17 +38,19 @@ type Deps struct {
 	Linker  *linking.Linker
 	Records *records.DB
 	Rules   *rules.Service
-	// Subscriptions lists and changes the users' subscriptions.
-	Subscriptions *subscriptions.Service
-	Views         Views
-	Log           *slog.Logger
+	// Settings reads and changes what people have chosen, and Delivery is what
+	// it calls Slack.
+	Settings *settings.Service
+	Delivery records.DeliveryName
+	Views    Views
+	Log      *slog.Logger
 	// GitHubWeb is the GitHub site users visit, with no trailing slash.
 	GitHubWeb string
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, subs: d.Subscriptions, views: d.Views, log: d.Log,
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, settings: d.Settings, delivery: d.Delivery, views: d.Views, log: d.Log,
 		command: slackapp.CurrentSpec().Command, githubWeb: d.GitHubWeb}
 }
 
@@ -148,14 +151,14 @@ func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.Sub
 	return slackapp.SubmissionReply{}
 }
 
-// UserChanged removes the links and subscriptions of a user whose account
-// was deactivated. Any other change is ignored.
+// UserChanged removes the links of a user whose account was deactivated. Any
+// other change is ignored.
 func (u *UI) UserChanged(ctx context.Context, c slackapp.UserChange) {
 	if !c.Deactivated {
 		return
 	}
 	if err := u.linker.UserDeactivated(ctx, c.User); err != nil {
-		u.log.Error("could not remove a deactivated chat user's links and subscriptions", "chat_user", c.User.ID, "err", err)
+		u.log.Error("could not remove a deactivated chat user's links", "chat_user", c.User.ID, "err", err)
 	}
 }
 

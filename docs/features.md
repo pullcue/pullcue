@@ -55,7 +55,8 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 ### Unlinking
 
 - `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab does the same, after asking to confirm.
-- PullCue removes a link itself when the Slack user is deactivated, with the user's subscriptions, or when the GitHub user is no longer a member of any organisation PullCue is installed on.
+- PullCue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organisation PullCue is installed on.
+- What the user chose to be notified about belongs to their GitHub account, so it stays when a link is removed, and applies again once that account is linked. It is deleted only when the GitHub user is no longer a member of any organisation PullCue is installed on.
 
 ### Links supplied by the customer
 
@@ -131,6 +132,8 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 A user subscribes to personal notifications one repository at a time. They get DMs about their PRs in a repository only after they have subscribed to it, and each subscription has its own settings. With no subscription they get nothing from that repository.
 
+Subscriptions belong to the user's GitHub account, not to their Slack account. A user who has linked two GitHub accounts has two sets of them, and each covers the PRs that account wrote.
+
 There are no settings for every repository, with exceptions for some. The settings that apply to a PR are its repository's subscription, or there are none, so there is never a question of which setting wins.
 
 #### The subscription offer
@@ -168,7 +171,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 | Setting | Meaning | Default |
 |---|---|---|
 | Repository | The repository, as `org/repo`. Typed when subscribing from the App Home tab, and fixed after that | |
-| Ready to merge | Send [Reviews complete](#reviews-complete) | On |
+| Reviews complete | Send [Reviews complete](#reviews-complete) | On |
 | Changes requested | Send [Changes requested](#changes-requested) | On |
 | Checks fail | Send [Checks failed](#checks-failed) | On |
 | A workflow fails after merge | Send [Post-merge workflow failed](#post-merge-workflow-failed) | On |
@@ -190,8 +193,9 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
-- **Subscribed repositories.** Below the accounts, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Ready to merge", "Changes requested", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
-- **Subscribe to a repository.** A button that opens an empty subscription form with the default settings.
+- **A section for each account.** A user with one linked GitHub account sees one section, with the repositories and the button below. With more than one, each account has a section of its own, and its heading names the account, such as "Subscribed repositories of @octocat".
+- **Subscribed repositories.** In the section, under that heading and the line "You will receive notifications from these repositories.", each repository the user has subscribed to is in a box of its own. Its name, linked to GitHub, is beside what it notifies about: under "Notify PRs when", a line for each notification that is on, "Reviews complete", "Changes requested", "Failed checks" and "Failed workflow", or "Never" when none is. After them is a line for each setting that is not the default: all checks rather than required ones, the labels it must have and those that skip it, and how many checks and workflows it ignores. Below them are two buttons, Edit, which opens the subscription form, and Unsubscribe, which asks to confirm first. Unsubscribing counts as turning the repository down, so it is not offered again.
+- **Subscribe to a repository.** A button that opens an empty subscription form with the default settings, for the section's account.
 - **No subscriptions.** Under the heading, the tab says that PullCue sends no DMs until the user subscribes to a repository, and that it offers a subscription the first time it sees one of their PRs.
 - **Offered or turned down.** A repository that has been offered and not answered, or turned down, is not listed. To subscribe to it, the user presses its offer's button or uses "Subscribe to a repository".
 - **A repository that has gone.** A repository PullCue is no longer installed on, or that was deleted, is listed as not available, with only the Unsubscribe button. Unsubscribe still works. If the repository comes back, the subscription works again. If GitHub cannot be asked when the tab is drawn, every repository is listed as usual.
@@ -202,24 +206,26 @@ Users manage their subscriptions on the App Home tab. There is no command for th
 - **Only the fields that matter are shown.** Checks and Ignore checks are in the form only while "Checks fail" is ticked, and Ignore workflows only while "A workflow fails after merge" is. They appear and disappear as the user ticks and clears the boxes, before saving, and what the user has entered in the other fields stays. A form opened for a subscription with "Checks fail" off opens without the checks fields.
 - **A hidden field keeps its value.** Saving with a field hidden leaves that setting as the subscription has it, so clearing "Checks fail" does not lose the ignored checks. For a new subscription, a hidden field gets its default. A field shown again starts from the subscription's value, or the default, not from what was typed in it before it was hidden.
 - Labels are separated by commas, as in the rule form. Check and workflow names are one per line, because matrix check names often contain commas, such as `test (ubuntu-latest, 1.27)`.
-- When it is saved, PullCue checks that the repository is one it is installed on, and that one of the user's linked GitHub accounts can read it. That is the same check that channel rules use. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
+- When it is saved, PullCue checks that the repository is one it is installed on, and that the GitHub account the form is for can read it. Its hint names that account. Channel rules use the same check, but there any of the user's linked accounts will do. A subscription only ever sends the user DMs about their own PRs, but without the check, anyone could use the form to find out whether a private repository exists.
 - Both failures give the same message beside the repository, "PullCue can't find acme/x, or your GitHub account can't read it", so the form does not say which it was.
 - A repository the user has already subscribed to opens its existing settings instead.
 - The repository is fixed once the subscription exists. A refusal is then shown beside the first setting.
 
 #### At most 50 subscriptions
 
-A user can subscribe to at most 50 repositories. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
+A user can subscribe to at most 50 repositories with each GitHub account. That keeps the App Home tab within Slack's limit on its size. It is fixed, not a setting. A better way to handle more repositories can come later, if anyone needs it.
 
 - **Subscribing past the limit is refused**, from an offer's Subscribe button or from "Subscribe to a repository". The form says "You have 50 subscriptions, the most PullCue allows. Unsubscribe from one on the App Home tab first." An offer says, below its question and after a blank line, "However, you have 50 subscriptions, the most PullCue allows. You will need to remove one in App Home before you can subscribe to this one.", with App Home a link to the tab. The offer keeps its buttons, so the user can press Subscribe again once they have freed a place.
-- **An offer's other refusals** take the same place, after the question. A repository that does not exist any more, that PullCue is no longer installed on or that the user can no longer read gets one message, "However, PullCue can't find this repository, or your GitHub account can't read it.", so the offer does not say which. A user with no linked account is told "However, you will need to link your GitHub account first, so that PullCue can check that you can read this repository."
+- **An offer's other refusals** take the same place, after the question. A repository that does not exist any more, that PullCue is no longer installed on or that the user can no longer read gets one message, "However, PullCue can't find this repository, or your GitHub account can't read it.", so the offer does not say which. A user who has unlinked the account the offer was for is told "However, you will need to link your GitHub account first, so that PullCue can check that you can read this repository."
 - **Offers are still sent at the limit.** Otherwise the user would never find out about the repository they are missing.
 - **Only subscriptions count**, not repositories offered or turned down.
 
 #### Cases PullCue handles
 
-- **Two linked GitHub accounts.** Subscriptions belong to the Slack user, so they cover PRs by either account.
-- **Unlinking.** Subscriptions stay. Nothing is sent without a link, and linking again brings them back.
+- **Two linked GitHub accounts.** Each has its own subscriptions and is offered repositories for its own PRs. Unsubscribing one account changes nothing for the other.
+- **Unlinking.** Subscriptions stay. Nothing is sent without a link, and linking again brings them back, from another Slack account too. An offer left unanswered is the exception: it stays in the Slack account it was sent to, and is not sent again, so after linking from another Slack account the user subscribes to that repository from the App Home tab.
+- **A deactivated Slack user.** Their links are removed and their subscriptions stay, as after unlinking.
+- **Leaving.** A GitHub user who is no longer a member of any organisation PullCue is installed on loses their link and their subscriptions. If they come back, they are offered each repository afresh.
 - **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
 - **Catching up.** An event caught up after a stop can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
@@ -486,7 +492,7 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 ### Slack Enterprise Grid
 
 - **One app.** The customer still has one PullCue Slack App. It is installed once for the Grid organisation and then added to the workspaces that should have it.
-- **One identity.** On Grid a person has one Slack identity across the whole organisation. They link once, from any workspace, and their link and subscriptions follow them everywhere.
+- **One identity.** On Grid a person has one Slack identity across the whole organisation. They link once, from any workspace, and their link, and with it their subscriptions, follow them everywhere.
 - **One DM conversation.** On Grid, direct messages belong to the organisation, not to a workspace. A user has one conversation with PullCue and receives each notification once, whichever workspace they are looking at. There is no per-workspace choice for personal notifications.
 - **Where PullCue is available.** `/pullcue` and the App Home tab work in every workspace the app has been added to, and show the same settings in each.
 - **People PullCue cannot reach.** Someone who is only in workspaces the app has not been added to cannot use PullCue. PullCue treats a DM it cannot deliver to them as it treats an author who has not linked.

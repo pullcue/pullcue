@@ -114,7 +114,7 @@ func (p PullRequest) Expires() time.Time { return p.expires }
 
 // LabelsMatch reports whether every label in require is on the pull request
 // and none in exclude. Labels compare without regard to case. Channel rules
-// and subscriptions both filter by labels this way.
+// and personal notifications both filter by labels this way.
 func (p PullRequest) LabelsMatch(require, exclude []string) bool {
 	for _, l := range require {
 		if !p.hasLabel(l) {

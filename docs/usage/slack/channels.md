@@ -120,7 +120,7 @@ For each of approved, merged and closed, a rule says what else PullCue does, bes
 Shows: three posts in a channel, one for each style: one with a reaction only, one with a thread reply "Merged into main", and one followed by a new message "Closed without merging" that names the pull request.
 -->
 
-- **"Approved" means every approval it needs,** the same as the [Ready to merge](personal-notifications.md#ready-to-merge) message.
+- **"Approved" means every approval it needs,** the same as the [Reviews complete](personal-notifications.md#reviews-complete) message.
 - **Which reactions are used** is set for your whole organisation by whoever installed PullCue.
 
 ## An example: splitting a team's pull requests

@@ -10,7 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/subscriptions"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 // Retention is how long the records of a pull request are kept after it
@@ -33,15 +33,17 @@ type GitHub interface {
 // Engine turns GitHub events into notifications. It keeps nothing between
 // calls: everything it must remember is in the store.
 type Engine struct {
-	db        *records.DB
-	github    GitHub
-	sender    chat.Sender
-	dir       chat.Directory
-	reactions Reactions
-	githubWeb string
-	now       func() time.Time
-	wait      func(context.Context, time.Duration) error
-	log       *slog.Logger
+	db         *records.DB
+	github     GitHub
+	sender     chat.Sender
+	dir        chat.Directory
+	reactions  Reactions
+	githubWeb  string
+	deliveries settings.Deliveries
+	delivery   records.DeliveryName
+	now        func() time.Time
+	wait       func(context.Context, time.Duration) error
+	log        *slog.Logger
 }
 
 // Deps is what an Engine is built from.
@@ -56,7 +58,11 @@ type Deps struct {
 	// GitHubWeb is the GitHub site users visit, with no trailing slash, which
 	// messages link approvers' names to. Empty, names are not links.
 	GitHubWeb string
-	Now       func() time.Time
+	// Deliveries are the places a person's notifications can go, and
+	// Delivery is the one of them that Sender sends to.
+	Deliveries settings.Deliveries
+	Delivery   records.DeliveryName
+	Now        func() time.Time
 	// Wait pauses for a duration, or until ctx is done. Nil means a real
 	// timer; tests pass their own.
 	Wait func(ctx context.Context, d time.Duration) error
@@ -70,6 +76,7 @@ func NewEngine(d Deps) *Engine {
 		wait = sleep
 	}
 	return &Engine{db: d.Records, github: d.GitHub, sender: d.Sender, dir: d.Directory, reactions: d.Reactions, githubWeb: d.GitHubWeb,
+		deliveries: d.Deliveries, delivery: d.Delivery,
 		now: d.Now, wait: wait, log: d.Log}
 }
 
@@ -95,8 +102,8 @@ type PR struct {
 
 // PullRequestChanged handles any event about a pull request. It reads the
 // pull request's current state, works out what changed since its record,
-// offers the author a subscription to the repository if they have not been
-// offered one or decided, sends the DMs, channel posts and follow-ups that
+// offers the author notifications about the repository if they have not been
+// offered it or decided, sends the DMs, channel posts and follow-ups that
 // follow, and saves the record last. It returns an error if anything failed
 // that trying again could fix.
 func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error {
@@ -153,18 +160,18 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	}
 	var ns []Notification
 	if linked {
-		sub, found, err := e.subscription(ctx, link.Chat, ref.Repository, next.Repository)
+		a, err := e.settingsOf(ctx, link, ref.Repository, next.Repository)
 		if err != nil {
 			return err
 		}
 		offered := false
-		if !found && next.State == records.PROpen && !next.Draft {
-			if offered, err = e.offer(ctx, next, link.Chat); err != nil {
+		if !a.found && next.State == records.PROpen && !next.Draft {
+			if offered, err = e.offer(ctx, next, link); err != nil {
 				return err
 			}
 		}
 		if !offered {
-			ns = e.personal(next, changes, newChangeRequests(old, current.Reviews), link, sub, found)
+			ns = e.personal(next, changes, newChangeRequests(old, current.Reviews), a)
 		}
 	}
 	for _, n := range ns {
@@ -206,22 +213,22 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 }
 
 // personal builds the DMs to a linked author that the changes call for, if
-// their subscription to the repository, found or not, asks for them.
+// their settings ask for them.
 // requests are the reviews that request changes and are new. A round of them
 // shares one key, so a review that joins a round sends nothing if the round's
 // DM has gone.
-func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []githubapp.Review, author records.Link, sub records.Subscription, found bool) []Notification {
+func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []githubapp.Review, a recipient) []Notification {
 	var ns []Notification
 	if changes.Has(Approved) {
 		key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
-		if e.wanted(key, author.Chat, sub, found, subscriptions.ReviewsComplete, pr) {
-			ns = append(ns, Notification{Key: key, To: author.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)})
+		if e.wanted(key, a, settings.ReviewsComplete, pr) {
+			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)})
 		}
 	}
 	if changes.Has(ChangesRequested) {
 		key := records.ChangesDM(pr.Ref, pr.ChangesSeq)
-		if e.wanted(key, author.Chat, sub, found, subscriptions.ChangesRequested, pr) {
-			ns = append(ns, Notification{Key: key, To: author.Chat, Message: ChangesRequestedMessage(pr, requests, e.githubWeb)})
+		if e.wanted(key, a, settings.ChangesRequested, pr) {
+			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ChangesRequestedMessage(pr, requests, e.githubWeb)})
 		}
 	}
 	return ns

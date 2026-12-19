@@ -56,7 +56,7 @@
     },
     {
       "type": "layout",
-      "block_id": "subscriptions",
+      "block_id": "subscriptions_101",
       "label": "Subscribed repositories",
       "rows": [
         {
@@ -78,7 +78,7 @@
     },
     {
       "type": "layout",
-      "block_id": "subscription_103",
+      "block_id": "subscription_101/103",
       "label": "acme/\u003cgone\u003e",
       "rows": [
         {
@@ -119,7 +119,7 @@
                       "emoji": false
                     },
                     "action_id": "home_unsubscribe",
-                    "value": "103",
+                    "value": "101/103",
                     "confirm": {
                       "title": {
                         "type": "plain_text",
@@ -157,7 +157,7 @@
     },
     {
       "type": "actions",
-      "block_id": "subscribe",
+      "block_id": "subscribe_101",
       "elements": [
         {
           "type": "button",
@@ -167,6 +167,7 @@
             "emoji": false
           },
           "action_id": "home_subscribe",
+          "value": "101",
           "style": "primary"
         }
       ]

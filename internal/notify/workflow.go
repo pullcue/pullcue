@@ -7,7 +7,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/subscriptions"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 // PostMergeWindow is how long after a pull request merges a workflow run on
@@ -49,33 +49,33 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		// be delivered again, and so will this one.
 		return fmt.Errorf("pull request #%d has a merge pointer but its record is not merged yet", ref.Number)
 	}
-	author, linked, err := e.authorLink(ctx, pr)
+	link, linked, err := e.authorLink(ctx, pr)
 	if err != nil || !linked {
 		return err
 	}
 	key := records.WorkflowDM(ref, run.RunID)
 	switch {
 	case pr.MergeSHA != run.HeadSHA:
-		e.logNotification(key, author.Chat.ID, "skipped: not the merge commit")
+		e.logNotification(key, link.Chat.ID, "skipped: not the merge commit")
 		return nil
 	case run.HeadBranch != pr.BaseBranch:
-		e.logNotification(key, author.Chat.ID, "skipped: not the base branch")
+		e.logNotification(key, link.Chat.ID, "skipped: not the base branch")
 		return nil
 	case pr.MergedAt.IsZero() || run.StartedAt.IsZero() || run.StartedAt.Sub(pr.MergedAt) > PostMergeWindow:
-		e.logNotification(key, author.Chat.ID, "skipped: outside the window")
+		e.logNotification(key, link.Chat.ID, "skipped: outside the window")
 		return nil
 	}
 	// The record's labels are the ones the pull request had when it merged.
 	// The webhook's name for the repository is newer than the record's.
-	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, webhookName(run.Repository.Owner, run.Repository.Name))
+	author, err := e.settingsOf(ctx, link, ref.Repository, webhookName(run.Repository.Owner, run.Repository.Name))
 	if err != nil {
 		return err
 	}
-	if !e.wanted(key, author.Chat, sub, found, subscriptions.WorkflowFailed, pr) {
+	if !e.wanted(key, author, settings.WorkflowFailed, pr) {
 		return nil
 	}
-	if subscriptions.IgnoresWorkflow(sub.Settings, run.Name) {
-		e.logNotification(key, author.Chat.ID, "skipped: workflow ignored")
+	if settings.IgnoresWorkflow(author.repo.Filters, run.Name) {
+		e.logNotification(key, link.Chat.ID, "skipped: workflow ignored")
 		return nil
 	}
 	// The pull request has merged, so its records already expire, or will
@@ -86,10 +86,10 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		return err
 	}
 	if !claimed {
-		e.logNotification(key, author.Chat.ID, "skipped: already sent")
+		e.logNotification(key, link.Chat.ID, "skipped: already sent")
 		return nil
 	}
-	return e.deliver(ctx, Notification{Key: key, To: author.Chat, Message: WorkflowFailedMessage(pr, run)}, s)
+	return e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: WorkflowFailedMessage(pr, run)}, s)
 }
 
 // mergedExpiry is when the records of a merged pull request may be removed:

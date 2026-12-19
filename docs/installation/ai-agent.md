@@ -132,7 +132,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 
 ### Data
 
-PullCue keeps account links, channel rules and a record of what it has sent. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
+PullCue keeps account links, what each person has chosen to be notified about, channel rules and a record of what it has sent. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
 
 - **[The built-in file](datastore-file.md)** is the default, and right for nearly everyone. It needs a disk that outlives PullCue, and allows one copy.
 - **[Cloud Firestore](datastore-firestore.md)** is for running several copies, or with no disk. It needs a Google Cloud project, though PullCue can run anywhere.

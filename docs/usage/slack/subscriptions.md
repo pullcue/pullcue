@@ -12,10 +12,12 @@ Purpose: the main picture of this page. Include one repository with non-default 
 -->
 
 - **Your account.** The tab names the GitHub accounts you have linked. If you have not linked one, it shows **Connect GitHub** instead.
-- **Subscribed repositories.** Each repository is in a box of its own. Under "Notify PRs when" it lists what is switched on: "Ready to merge", "Changes requested", "Failed checks" and "Failed workflow". It then lists any setting you have changed, such as labels or ignored checks.
+- **Subscribed repositories.** Each repository is in a box of its own. Under "Notify PRs when" it lists what is switched on: "Reviews complete", "Changes requested", "Failed checks" and "Failed workflow". It then lists any setting you have changed, such as labels or ignored checks.
 - **Edit** opens the repository's settings.
 - **Unsubscribe** stops the messages for that repository, after asking you to confirm. PullCue will not offer it to you again.
 - **Subscribe to a repository** adds one that PullCue has not offered you.
+
+**If you have connected more than one GitHub account,** each has a list of its own, headed "Subscribed repositories of @octocat", and its own **Subscribe to a repository** button. A list covers the pull requests that account wrote. Subscribing with one account changes nothing for another.
 
 <!-- SCREENSHOT images/home-empty.png
 Shows: the App Home tab of a linked user with no repositories: the heading "Subscribed repositories" and the text that begins "PullCue sends you no direct messages until you subscribe to a repository."
@@ -30,7 +32,7 @@ There are two ways.
 
 You can subscribe to a repository if your GitHub account can read it and PullCue watches it. Otherwise the form says "PullCue can't find acme/api, or your GitHub account can't read it". Ask whoever looks after PullCue whether it is installed on that repository.
 
-You can subscribe to at most 50 repositories.
+You can subscribe to at most 50 repositories with each GitHub account.
 
 ## The settings
 
@@ -40,7 +42,7 @@ Shows: the "Edit subscription" form with all four boxes under "Notify me when" t
 
 | Setting | What it does | To start with |
 |---|---|---|
-| **Notify me when: Ready to merge** | Sends [Ready to merge](personal-notifications.md#ready-to-merge) | On |
+| **Notify me when: Reviews complete** | Sends [Reviews complete](personal-notifications.md#reviews-complete) | On |
 | **Notify me when: Changes requested** | Sends [Changes requested](personal-notifications.md#changes-requested) | On |
 | **Notify me when: Checks fail** | Sends [Checks failed](personal-notifications.md#checks-failed) | On |
 | **Notify me when: A workflow fails after merge** | Sends [A workflow failed after merge](personal-notifications.md#a-workflow-failed-after-merge) | On |

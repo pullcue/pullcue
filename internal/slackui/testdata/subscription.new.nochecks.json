@@ -25,7 +25,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "The repository, as owner/name. One of your linked GitHub accounts must be able to read it.",
+        "text": "The repository, as owner/name. Your GitHub account @octocat must be able to read it.",
         "emoji": false
       }
     },
@@ -44,7 +44,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Ready to merge",
+              "text": "Reviews complete",
               "emoji": false
             },
             "value": "reviews_complete"
@@ -78,7 +78,7 @@
           {
             "text": {
               "type": "plain_text",
-              "text": "Ready to merge",
+              "text": "Reviews complete",
               "emoji": false
             },
             "value": "reviews_complete"
@@ -188,6 +188,6 @@
     "text": "Subscribe",
     "emoji": false
   },
-  "private_metadata": "{}",
+  "private_metadata": "{\"account\":101,\"shown\":{\"changes_requested\":true,\"checks_failed\":true,\"reviews_complete\":true,\"workflow_failed\":true}}",
   "callback_id": "subscription_form"
 }

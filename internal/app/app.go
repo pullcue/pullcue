@@ -22,13 +22,13 @@ import (
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/setup"
 	"github.com/pullcue/pullcue/internal/signin"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/slackui"
 	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // shutdownWait is how long a shutdown waits for requests in flight.
@@ -48,8 +48,8 @@ type App struct {
 	Engine *notify.Engine
 	// Rules lists, adds, changes and deletes channel rules.
 	Rules *rules.Service
-	// Subscriptions lists and changes the users' subscriptions.
-	Subscriptions *subscriptions.Service
+	// Settings reads and changes what people have chosen to be told.
+	Settings *settings.Service
 	// UI handles Slack's commands, interactions and events.
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
@@ -112,6 +112,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Log:       log,
 		Platform:  "Slack",
 	})
+	places := deliveries(db)
 	engine := notify.NewEngine(notify.Deps{
 		Records:   db,
 		GitHub:    installations{gh},
@@ -122,9 +123,11 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 			Merged:   cfg.Reactions.Merged,
 			Closed:   cfg.Reactions.Closed,
 		},
-		GitHubWeb: cfg.GitHub.WebURL,
-		Now:       time.Now,
-		Log:       log,
+		GitHubWeb:  cfg.GitHub.WebURL,
+		Deliveries: places,
+		Delivery:   SlackDelivery,
+		Now:        time.Now,
+		Log:        log,
 	})
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,
@@ -133,31 +136,32 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Now:       time.Now,
 		Log:       log,
 	})
-	subscriptionService := subscriptions.NewService(subscriptions.Deps{
-		Records:   db,
-		GitHub:    installations{gh},
-		Sender:    slack,
-		Now:       time.Now,
-		Log:       log,
-		GitHubWeb: cfg.GitHub.WebURL,
+	settingsService := settings.NewService(settings.Deps{
+		Records:    db,
+		GitHub:     installations{gh},
+		Sender:     slack,
+		Deliveries: places,
+		Now:        time.Now,
+		Log:        log,
+		GitHubWeb:  cfg.GitHub.WebURL,
 	})
 	a := &App{
-		Config:        cfg,
-		Store:         st,
-		Records:       db,
-		GitHub:        gh,
-		Webhooks:      githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, linker, engine)), log),
-		Slack:         slack,
-		Linker:        linker,
-		Engine:        engine,
-		Rules:         ruleService,
-		Subscriptions: subscriptionService,
-		CatchUp:       catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
-		now:           time.Now,
-		log:           log,
+		Config:   cfg,
+		Store:    st,
+		Records:  db,
+		GitHub:   gh,
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, linker, engine)), log),
+		Slack:    slack,
+		Linker:   linker,
+		Engine:   engine,
+		Rules:    ruleService,
+		Settings: settingsService,
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
+		now:      time.Now,
+		log:      log,
 	}
-	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Subscriptions: subscriptionService,
-		Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
+	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
+		Delivery: SlackDelivery, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
 	a.Socket.OnConnection = a.Status.SetSocket

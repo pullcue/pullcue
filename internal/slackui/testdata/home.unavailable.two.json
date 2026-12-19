@@ -56,8 +56,50 @@
     },
     {
       "type": "layout",
-      "block_id": "subscriptions",
-      "label": "Subscribed repositories",
+      "block_id": "subscriptions_101",
+      "label": "Subscribed repositories of @octocat",
+      "rows": [
+        {
+          "items": [
+            {
+              "block": {
+                "type": "section",
+                "text": {
+                  "type": "plain_text",
+                  "text": "PullCue sends you no direct messages about @octocat's pull requests until you subscribe to a repository. The first time it sees one of your pull requests in a repository you haven't decided on, it offers you a subscription.",
+                  "emoji": false
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "is_label_visible": true
+    },
+    {
+      "type": "actions",
+      "block_id": "subscribe_101",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Subscribe to a repository",
+            "emoji": false
+          },
+          "action_id": "home_subscribe",
+          "value": "101",
+          "style": "primary"
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "layout",
+      "block_id": "subscriptions_102",
+      "label": "Subscribed repositories of @octocat-work",
       "rows": [
         {
           "items": [
@@ -78,7 +120,7 @@
     },
     {
       "type": "layout",
-      "block_id": "subscription_103",
+      "block_id": "subscription_102/103",
       "label": "acme/\u003cgone\u003e",
       "rows": [
         {
@@ -119,7 +161,7 @@
                       "emoji": false
                     },
                     "action_id": "home_unsubscribe",
-                    "value": "103",
+                    "value": "102/103",
                     "confirm": {
                       "title": {
                         "type": "plain_text",
@@ -157,7 +199,7 @@
     },
     {
       "type": "actions",
-      "block_id": "subscribe",
+      "block_id": "subscribe_102",
       "elements": [
         {
           "type": "button",
@@ -167,6 +209,7 @@
             "emoji": false
           },
           "action_id": "home_subscribe",
+          "value": "102",
           "style": "primary"
         }
       ]

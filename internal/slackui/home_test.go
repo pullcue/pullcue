@@ -18,9 +18,9 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 // fakeViews records the views published, and fails with err if it is set.
@@ -72,20 +72,40 @@ func (f *fakeViews) take() []publishedView {
 
 const testConnectURL = "https://github.example/login/oauth/authorize?client_id=client-id&state=STATE"
 
+// home is the tab of a user whose accounts have the repositories given, the
+// first octocat's and the second octocat-work's.
+func home(repos ...[]settings.Repository) Home {
+	h := Home{Delivery: slackDelivery, GitHubWeb: web}
+	for i, r := range repos {
+		h.Accounts = append(h.Accounts, HomeAccount{Account: []settings.Account{octocat, work}[i], Repositories: r})
+	}
+	return h
+}
+
+// ofWork are repositories as octocat-work's.
+func ofWork(repos []settings.Repository) []settings.Repository {
+	out := slices.Clone(repos)
+	for i := range out {
+		out[i].Person = work.ID
+	}
+	return out
+}
+
 func TestHomeView(t *testing.T) {
+	one, gone := []settings.Repository{sandbox()}, []settings.Repository{unavailable()}
 	tests := []struct {
 		file string
 		home Home
 	}{
 		{"home.unlinked.json", Home{ConnectURL: testConnectURL}},
-		{"home.linked.json", Home{Logins: []string{"octocat"}}},
-		{"home.linked.two.json", Home{Logins: []string{"octocat", "octocat-work"}}},
-		{"home.one.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{sandbox()}, GitHubWeb: web}},
-		{"home.one.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{sandbox()}, GitHubWeb: web}},
-		{"home.several.json", Home{Logins: []string{"octocat"}, Subscriptions: several(), GitHubWeb: web}},
-		{"home.several.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: several(), GitHubWeb: web}},
-		{"home.unavailable.json", Home{Logins: []string{"octocat"}, Subscriptions: []subscriptions.Listed{unavailable()}, GitHubWeb: web}},
-		{"home.unavailable.two.json", Home{Logins: []string{"octocat", "octocat-work"}, Subscriptions: []subscriptions.Listed{unavailable()}, GitHubWeb: web}},
+		{"home.linked.json", home(nil)},
+		{"home.linked.two.json", home(nil, nil)},
+		{"home.one.json", home(one)},
+		{"home.one.two.json", home(one, nil)},
+		{"home.several.json", home(several())},
+		{"home.several.two.json", home(several(), ofWork(one))},
+		{"home.unavailable.json", home(gone)},
+		{"home.unavailable.two.json", home(nil, ofWork(gone))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -104,98 +124,101 @@ func TestHomeView(t *testing.T) {
 	}
 }
 
-// sandbox is a subscription with the default settings, as listed.
-func sandbox() subscriptions.Listed {
-	return subscriptions.Listed{Available: true, Subscription: records.Subscription{
-		User: alice, Repository: 1499947447, RepositoryName: "pullcue/sandbox", State: records.SubscriptionSubscribed,
-		Settings: subscriptions.Defaults(),
-	}}
+// sandbox is a repository with the default settings, as listed.
+func sandbox() settings.Repository {
+	return shownAs(chosen(1499947447, "pullcue/sandbox", nil, settings.DefaultFilters()), true)
 }
 
-// unavailable is a subscription whose repository no installation covers.
-func unavailable() subscriptions.Listed {
-	return subscriptions.Listed{Subscription: records.Subscription{
-		User: alice, Repository: 103, RepositoryName: "acme/<gone>", State: records.SubscriptionSubscribed,
-		Settings: records.SubscriptionSettings{ChecksFailed: true, IgnoreChecks: []string{"lint"}},
-	}}
+// unavailable is a repository no installation covers.
+func unavailable() settings.Repository {
+	return shownAs(chosen(103, "acme/<gone>", ticks(false, false, true, false), records.RepoFilters{IgnoreChecks: []string{"lint"}}), false)
 }
 
-// several are subscriptions as listed, each with different settings, and
-// one not available.
-func several() []subscriptions.Listed {
-	return []subscriptions.Listed{
-		{Available: true, Subscription: records.Subscription{User: alice, Repository: apiRepo, RepositoryName: "acme/api",
-			State: records.SubscriptionSubscribed, Settings: customSettings()}},
+// several are repositories as listed, each with different settings, and one
+// not available.
+func several() []settings.Repository {
+	return []settings.Repository{
+		shownAs(customRepo(), true),
 		unavailable(),
-		{Available: true, Subscription: records.Subscription{User: alice, Repository: 104, RepositoryName: "acme/quiet",
-			State: records.SubscriptionSubscribed, Settings: records.SubscriptionSettings{RequiredChecksOnly: true}}},
+		shownAs(chosen(104, "acme/quiet", ticks(false, false, false, false), settings.DefaultFilters()), true),
 		sandbox(),
 	}
 }
 
-// fifty are subscriptions.Limit subscriptions with the longest names GitHub
+// fifty are settings.Limit repositories with the longest names GitHub
 // allows, every other one not available.
-func fifty() []subscriptions.Listed {
-	var out []subscriptions.Listed
-	for i := range subscriptions.Limit {
+func fifty() []settings.Repository {
+	var out []settings.Repository
+	for i := range settings.Limit {
 		name := fmt.Sprintf("%s/%s%02d", strings.Repeat("o", 39), strings.Repeat("r", 98), i)
-		out = append(out, subscriptions.Listed{Available: i%2 == 0, Subscription: records.Subscription{
-			User: alice, Repository: records.RepositoryID(1000 + i), RepositoryName: name, State: records.SubscriptionSubscribed,
-			Settings: records.SubscriptionSettings{ReviewsComplete: true, ChangesRequested: true, ChecksFailed: true, WorkflowFailed: true,
-				RequireLabels: []string{"a", "b"}, ExcludeLabels: []string{"c", "d"},
-				IgnoreChecks: []string{"e", "f"}, IgnoreWorkflows: []string{"g", "h"}},
-		}})
+		out = append(out, shownAs(chosen(records.RepositoryID(1000+i), name, nil, records.RepoFilters{
+			RequireLabels: []string{"a", "b"}, ExcludeLabels: []string{"c", "d"},
+			IgnoreChecks: []string{"e", "f"}, IgnoreWorkflows: []string{"g", "h"}}), i%2 == 0))
 	}
 	return out
 }
 
 func TestHomeViewFifty(t *testing.T) {
-	for _, logins := range [][]string{{"octocat"}, {"octocat", "octocat-work"}} {
-		v := HomeView(Home{Logins: logins, Subscriptions: fifty(), GitHubWeb: web})
-		blocks := v.Blocks.BlockSet
-		// The header, the accounts, a divider, the heading, one block for
-		// each repository and the button to subscribe.
-		if n := len(blocks); n != subscriptions.Limit+5 {
-			t.Errorf("%d blocks, want %d", n, subscriptions.Limit+5)
+	v := HomeView(home(fifty()))
+	blocks := v.Blocks.BlockSet
+	// The header, the account, a divider, the heading, one block for each
+	// repository and the button to subscribe.
+	if n := len(blocks); n != settings.Limit+5 {
+		t.Errorf("%d blocks, want %d", n, settings.Limit+5)
+	}
+	for i, r := range fifty() {
+		got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(r, slackDelivery, web))
+		if got != want {
+			t.Errorf("block %d is %s, want %s", 4+i, got, want)
 		}
-		for i, l := range fifty() {
-			got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(l, web))
-			if got != want {
-				t.Errorf("block %d is %s, want %s", 4+i, got, want)
+	}
+}
+
+// Every block ID in a view must differ, also when two accounts have the same
+// repository.
+func TestHomeViewBlockIDs(t *testing.T) {
+	seen := map[string]bool{}
+	for _, b := range HomeView(home(several(), ofWork(several()))).Blocks.BlockSet {
+		if id := b.ID(); id != "" {
+			if seen[id] {
+				t.Errorf("two blocks have the ID %s", id)
 			}
+			seen[id] = true
 		}
-		if got := accountText(v); !strings.Contains(got, "@"+logins[len(logins)-1]) {
-			t.Errorf("accounts: %q", got)
-		}
+	}
+	if !seen["subscription_101/100"] || !seen["subscription_102/100"] {
+		t.Errorf("the block IDs are %v", seen)
 	}
 }
 
 func TestSettingsText(t *testing.T) {
 	tests := []struct {
-		settings records.SubscriptionSettings
-		want     string
+		boxes   records.Boxes
+		filters records.RepoFilters
+		want    string
 	}{
-		{subscriptions.Defaults(), "*Notify PRs when*\nReady to merge\nChanges requested\nFailed checks\nFailed workflow"},
-		{records.SubscriptionSettings{ChangesRequested: true}, "*Notify PRs when*\nChanges requested"},
-		{records.SubscriptionSettings{ChecksFailed: true}, "*Notify PRs when*\nFailed checks\nAll checks, not only required ones"},
-		{records.SubscriptionSettings{RequiredChecksOnly: true}, "*Notify PRs when*\nNever: every notification is switched off"},
+		{nil, settings.DefaultFilters(), "*Notify PRs when*\nReviews complete\nChanges requested\nFailed checks\nFailed workflow"},
+		{ticks(false, true, false, false), records.RepoFilters{}, "*Notify PRs when*\nChanges requested"},
+		{ticks(false, false, true, false), records.RepoFilters{}, "*Notify PRs when*\nFailed checks\nAll checks, not only required ones"},
+		{ticks(false, false, false, false), settings.DefaultFilters(), "*Notify PRs when*\nNever: every notification is switched off"},
 		// All checks says nothing when Checks failed is off.
-		{records.SubscriptionSettings{ReviewsComplete: true, WorkflowFailed: true,
+		{ticks(true, false, false, true), records.RepoFilters{
 			RequireLabels: []string{"a<b"}, ExcludeLabels: []string{"b", "c"}, IgnoreChecks: []string{"d", "e"}, IgnoreWorkflows: []string{"f"}},
-			"*Notify PRs when*\nReady to merge\nFailed workflow\nMust have labels: a&lt;b\nSkip if labelled: b, c\n2 ignored checks\n1 ignored workflow"},
-		{records.SubscriptionSettings{IgnoreChecks: []string{"d"}, IgnoreWorkflows: []string{"e", "f"}},
+			"*Notify PRs when*\nReviews complete\nFailed workflow\nMust have labels: a&lt;b\nSkip if labelled: b, c\n2 ignored checks\n1 ignored workflow"},
+		{ticks(false, false, false, false), records.RepoFilters{IgnoreChecks: []string{"d"}, IgnoreWorkflows: []string{"e", "f"}},
 			"*Notify PRs when*\nNever: every notification is switched off\n1 ignored check\n2 ignored workflows"},
 	}
 	for _, tt := range tests {
-		if got := settingsText(tt.settings); got != tt.want {
-			t.Errorf("settingsText(%+v) = %q, want %q", tt.settings, got, tt.want)
+		r := shownAs(chosen(apiRepo, "acme/api", tt.boxes, tt.filters), true)
+		if got := settingsText(r.Results[slackDelivery], r.Filters); got != tt.want {
+			t.Errorf("settingsText(%v, %+v) = %q, want %q", tt.boxes, tt.filters, got, tt.want)
 		}
 	}
 	var many []string
 	for range 100 {
 		many = append(many, "label")
 	}
-	for _, line := range strings.Split(settingsText(records.SubscriptionSettings{RequireLabels: many, ExcludeLabels: many}), "\n") {
+	for _, line := range strings.Split(settingsText(nil, records.RepoFilters{RequireLabels: many, ExcludeLabels: many}), "\n") {
 		if n := len([]rune(line)); n > maxLabelsShown {
 			t.Errorf("a line of %d characters", n)
 		}
@@ -209,7 +232,12 @@ func TestSettingsText(t *testing.T) {
 // 100 layouts of 15 blocks each, and refuses 101 blocks.
 func TestHomeViewLimits(t *testing.T) {
 	// GitHub's logins are at most 39 characters.
-	logins := []string{strings.Repeat("a", 39), strings.Repeat("b", 39)}
+	long := func(h Home) Home {
+		for i := range h.Accounts {
+			h.Accounts[i].Login = strings.Repeat(string(rune('a'+i)), 39)
+		}
+		return h
+	}
 	f := newFixture(t, store.NewMemory())
 	link, err := f.ui.linker.Begin(alice)
 	if err != nil {
@@ -218,13 +246,13 @@ func TestHomeViewLimits(t *testing.T) {
 	subs := fifty()
 	for i := range subs {
 		for range 50 {
-			subs[i].Settings.RequireLabels = append(subs[i].Settings.RequireLabels, strings.Repeat("l", 50))
+			subs[i].Filters.RequireLabels = append(subs[i].Filters.RequireLabels, strings.Repeat("l", 50))
 		}
 	}
 	for _, h := range []Home{
 		{ConnectURL: link},
-		{Logins: logins},
-		{Logins: logins, Subscriptions: subs, GitHubWeb: web},
+		long(home(nil, nil)),
+		long(home(subs, nil)),
 	} {
 		v := HomeView(h)
 		if n := len(v.Blocks.BlockSet); n > 100 {
@@ -354,26 +382,6 @@ func (f fixture) nonePublished(t *testing.T) {
 	}
 }
 
-// seedSubs stores subscription records as they are.
-func (f fixture) seedSubs(t *testing.T, subs ...records.Subscription) {
-	t.Helper()
-	for _, s := range subs {
-		if _, err := f.db.CreateSubscription(ctx, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// subs returns a user's subscription records.
-func (f fixture) subs(t *testing.T, user chat.User) []records.Subscription {
-	t.Helper()
-	s, err := f.db.UserSubscriptions(ctx, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func TestHomeOpenedUnlinked(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
@@ -422,11 +430,16 @@ func TestHomeOpenedLinked(t *testing.T) {
 	if connectURL(v) != "" {
 		t.Error("a linked user's tab offers to connect")
 	}
-	if got := mustJSON(t, v); !strings.Contains(got, "PullCue sends you no direct messages until you subscribe") ||
-		!strings.Contains(got, `"action_id":"home_subscribe"`) {
-		t.Errorf("the tab is not the empty one with the button to subscribe: %s", got)
+	// Each account has its own section and button.
+	got := mustJSON(t, v)
+	for _, want := range []string{"PullCue sends you no direct messages about @octocat's pull requests until you subscribe",
+		"PullCue sends you no direct messages about @octocat-work's pull requests until you subscribe",
+		`"block_id":"subscribe_101"`, `"block_id":"subscribe_102"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the tab has no %s: %s", want, got)
+		}
 	}
-	if got := f.subs(t, alice); len(got) != 0 {
+	if got := append(f.repos(t, 101), f.repos(t, 102)...); len(got) != 0 {
 		t.Errorf("opening the tab wrote %+v", got)
 	}
 }
@@ -434,17 +447,15 @@ func TestHomeOpenedLinked(t *testing.T) {
 func TestHomeOpenedWithSubscriptions(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	f.seedSubs(t,
-		records.Subscription{User: alice, Repository: 101, RepositoryName: "acme/web", State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()},
-		records.Subscription{User: alice, Repository: 999, RepositoryName: "acme/deleted", State: records.SubscriptionSubscribed, Settings: subscriptions.Defaults()},
-		records.Subscription{User: alice, Repository: 100, RepositoryName: "acme/api", State: records.SubscriptionOffered},
-		records.Subscription{User: alice, Repository: 102, RepositoryName: "acme/secret", State: records.SubscriptionDeclined},
-	)
+	offered, ignored := customRepo(), chosen(secretRepo, "acme/secret", nil, settings.DefaultFilters())
+	offered.State, ignored.State = records.RepoOffered, records.RepoIgnored
+	f.choose(t, chosen(webRepo, "acme/web", nil, settings.DefaultFilters()),
+		chosen(999, "acme/deleted", nil, settings.DefaultFilters()), offered, ignored)
 	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
 	v := f.onePublished(t, alice)
 	want := []string{
 		"*<https://github.com/acme/deleted|acme/deleted>* | *Not available*\nPullCue is no longer installed on this repository, or it was deleted. Nothing is sent about it until it comes back.",
-		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReady to merge\nChanges requested\nFailed checks\nFailed workflow",
+		"*<https://github.com/acme/web|acme/web>* | *Notify PRs when*\nReviews complete\nChanges requested\nFailed checks\nFailed workflow",
 	}
 	if listed := repoTexts(v); !slices.Equal(listed, want) {
 		t.Errorf("listed %q, want %q", listed, want)
@@ -483,7 +494,7 @@ func TestHomeActionsThatDoNothing(t *testing.T) {
 			f.link(t, alice, 101, "octocat")
 			f.ui.Action(ctx, slackapp.Action{User: alice, ActionID: id, Value: "100", Message: "D1/1.1"})
 			f.nonePublished(t)
-			if got := f.subs(t, alice); len(got) != 0 {
+			if got := f.repos(t, octocat.ID); len(got) != 0 {
 				t.Errorf("the press wrote %+v", got)
 			}
 			if got := f.logins(t, alice); len(got) != 1 {
@@ -520,6 +531,16 @@ func TestHomeDisconnect(t *testing.T) {
 	}
 }
 
+// noSettings fails every List of a person's repositories.
+type noSettings struct{ store.Store }
+
+func (s noSettings) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if strings.HasPrefix(prefix, "people_repos/") {
+		return nil, errors.New("the store is down")
+	}
+	return s.Store.List(ctx, prefix)
+}
+
 func TestHomeFailures(t *testing.T) {
 	t.Run("store", func(t *testing.T) {
 		f := newFixture(t, failingStore{store.NewMemory()})
@@ -528,6 +549,15 @@ func TestHomeFailures(t *testing.T) {
 		f.nonePublished(t)
 		if n := strings.Count(f.log.String(), "the store is down"); n != 2 {
 			t.Errorf("%d failures logged, want 2: %s", n, f.log)
+		}
+	})
+	t.Run("the settings", func(t *testing.T) {
+		f := newFixture(t, noSettings{store.NewMemory()})
+		f.link(t, alice, 101, "octocat")
+		f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
+		f.nonePublished(t)
+		if !strings.Contains(f.log.String(), "the store is down") {
+			t.Errorf("the failure was not logged: %s", f.log)
 		}
 	})
 	t.Run("publish", func(t *testing.T) {

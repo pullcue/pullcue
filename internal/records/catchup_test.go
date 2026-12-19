@@ -36,7 +36,10 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, _, err := db.PutLink(testCtx, link(1, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
-	mustCreateSubscription(t, db, sampleSubscription(alice, 100))
+	if _, err := db.CreatePerson(testCtx, samplePerson(1)); err != nil {
+		t.Fatal(err)
+	}
+	mustCreatePersonRepo(t, db, samplePersonRepo(1, 100))
 	if _, err := db.AddRule(testCtx, sampleRule()); err != nil {
 		t.Fatal(err)
 	}

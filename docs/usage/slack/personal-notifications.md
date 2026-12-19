@@ -4,7 +4,7 @@ PullCue sends you a direct message when one of your own pull requests needs you.
 
 | Notification | You get it when |
 |---|---|
-| [Ready to merge](#ready-to-merge) | Your pull request has every approval it needs |
+| [Reviews complete](#reviews-complete) | Your pull request has every approval it needs |
 | [Changes requested](#changes-requested) | A reviewer requests changes on your pull request |
 | [Checks failed](#checks-failed) | A check fails on your pull request's latest commit |
 | [A workflow failed after merge](#a-workflow-failed-after-merge) | A GitHub Actions workflow fails on your pull request's commit after it merges |
@@ -22,10 +22,10 @@ Shows: the offer in the direct message: the title "Subscribe to repository <org>
 - **Subscribe** turns on all four notifications for that repository. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
 - **Ignore repository** means PullCue never asks about it again. You can still subscribe later from the App Home tab.
 - **The offer is sent once.** If you leave it unanswered, its buttons keep working.
-- **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "ready to merge" when you subscribe. Its next change does.
+- **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "reviews complete" when you subscribe. Its next change does.
 - **Drafts do not prompt an offer.** It comes when the draft is marked ready for review.
 
-## Ready to merge
+## Reviews complete
 
 <!-- SCREENSHOT images/dm-approved.png
 Shows: the direct message titled "PR <number> is fully approved!", with the repository, the pull request's title in bold, and "Approved by @<login>, @<login>" below.
@@ -81,7 +81,7 @@ Shows: the direct message titled "A workflow failed after PR <number> merged", w
 
 ## If PullCue was stopped for a while
 
-Notifications that fell due while PullCue was not running arrive when it starts again, late but not lost, for up to 3 days. A message that no longer applies is dropped: you are not told that a pull request is ready to merge after it has merged.
+Notifications that fell due while PullCue was not running arrive when it starts again, late but not lost, for up to 3 days. A message that no longer applies is dropped: you are not told that a pull request's reviews are complete after it has merged.
 
 ## Next
 

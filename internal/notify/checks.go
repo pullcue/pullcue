@@ -10,7 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/subscriptions"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 // pendingWait is how long a check failure waits for a checks failed DM that
@@ -95,24 +95,19 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	if err != nil || !found || pr.State != records.PROpen {
 		return err
 	}
-	author, linked, err := e.authorLink(ctx, pr)
+	link, linked, err := e.authorLink(ctx, pr)
 	if err != nil || !linked {
 		return err
 	}
 	key := records.ChecksDM(ref, c.SHA)
 	// The webhook's name for the repository is newer than the record's,
 	// which is the name when the pull request last changed.
-	sub, found, err := e.subscription(ctx, author.Chat, ref.Repository, webhookName(c.Owner, c.Name))
+	author, err := e.settingsOf(ctx, link, ref.Repository, webhookName(c.Owner, c.Name))
 	if err != nil {
 		return err
 	}
 	// The labels are checked once they have been read from GitHub, below.
-	switch {
-	case !found || sub.State != records.SubscriptionSubscribed:
-		e.logNotification(key, author.Chat.ID, "skipped: not subscribed")
-		return nil
-	case !sub.Settings.ChecksFailed:
-		e.logNotification(key, author.Chat.ID, "skipped: not wanted by the subscription")
+	if !e.wantedBeforeLabels(key, author, settings.ChecksFailed, pr) {
 		return nil
 	}
 
@@ -122,22 +117,23 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	}
 	switch {
 	case !ok || current.RepositoryID != int64(ref.Repository):
-		e.logNotification(key, author.Chat.ID, "skipped: pull request not found")
+		e.logNotification(key, link.Chat.ID, "skipped: pull request not found")
 		return nil
 	case current.State != githubapp.PROpen:
-		e.logNotification(key, author.Chat.ID, "skipped: pull request closed")
+		e.logNotification(key, link.Chat.ID, "skipped: pull request closed")
 		return nil
 	case current.HeadSHA != c.SHA:
-		e.logNotification(key, author.Chat.ID, "skipped: not the head commit")
+		e.logNotification(key, link.Chat.ID, "skipped: not the head commit")
 		return nil
 	}
 	pr.Title, pr.URL, pr.Labels = current.Title, current.URL, sortedLabels(current.Labels)
-	if !e.wanted(key, author.Chat, sub, found, subscriptions.ChecksFailed, pr) {
+	if !e.wanted(key, author, settings.ChecksFailed, pr) {
 		return nil
 	}
-	failed := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, sub.Settings.IgnoreChecks)
+	filters := author.repo.Filters
+	failed := settings.FailedChecks(current.Checks, filters.RequiredChecksOnly, filters.IgnoreChecks)
 	if len(failed) == 0 {
-		e.logNotification(key, author.Chat.ID, "skipped: no failed check")
+		e.logNotification(key, link.Chat.ID, "skipped: no failed check")
 		return nil
 	}
 
@@ -146,13 +142,13 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		return err
 	}
 	if claimed {
-		return e.deliver(ctx, Notification{Key: key, To: author.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}, s)
+		return e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}, s)
 	}
 	// A check the DM lists already stays listed if the user has ignored it
 	// since, so the edit is made from the failed checks before the ignore
 	// list is applied.
-	unignored := subscriptions.FailedChecks(current.Checks, sub.Settings.RequiredChecksOnly, nil)
-	return e.editChecks(ctx, key, author.Chat, pr, failed, unignored)
+	unignored := settings.FailedChecks(current.Checks, filters.RequiredChecksOnly, nil)
+	return e.editChecks(ctx, key, link.Chat, pr, failed, unignored)
 }
 
 // editChecks edits a checks failed DM sent already, if checks in failed

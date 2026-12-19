@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -16,10 +17,10 @@ import (
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/signed"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
-	"github.com/pullcue/pullcue/internal/subscriptions"
 )
 
 var (
@@ -54,7 +55,7 @@ type fixture struct {
 	slack  *fakeSlack
 	github *fakeGitHub
 	dir    *chattest.Fake
-	// sender is where the subscription service edits offers.
+	// sender is where the settings service edits offers.
 	sender *chattest.Fake
 	log    *bytes.Buffer
 }
@@ -85,10 +86,15 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	dir := &chattest.Fake{}
 	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }, Log: log})
 	sender := &chattest.Fake{}
-	subs := subscriptions.NewService(subscriptions.Deps{Records: db, GitHub: gh, Sender: sender, Now: func() time.Time { return now }, Log: log,
-		GitHubWeb: "https://github.com"})
+	places := settings.Deliveries{First: ticks(true, true, true, true), All: []settings.Delivery{{Name: slackDelivery,
+		Connected: func(ctx context.Context, id records.GitHubUserID) (bool, error) {
+			_, found, err := db.Link(ctx, id)
+			return found, err
+		}}}}
+	choices := settings.NewService(settings.Deps{Records: db, GitHub: gh, Sender: sender, Deliveries: places,
+		Now: func() time.Time { return now }, Log: log, GitHubWeb: "https://github.com"})
 	return fixture{
-		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Subscriptions: subs, Views: views, Log: log,
+		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Settings: choices, Delivery: slackDelivery, Views: views, Log: log,
 			GitHubWeb: "https://github.com"}),
 		db:     db,
 		signer: signer,
@@ -273,21 +279,15 @@ func TestUserDeactivated(t *testing.T) {
 		t.Fatalf("an ordinary change left %v, want both links", got)
 	}
 
-	for _, u := range []chat.User{alice, bob} {
-		sub := records.Subscription{User: u, Repository: 100, State: records.SubscriptionSubscribed}
-		if _, err := f.db.CreateSubscription(ctx, sub); err != nil {
-			t.Fatal(err)
-		}
-	}
+	f.choose(t, customRepo())
+	before := f.repo(t, apiRepo)
 	f.ui.UserChanged(ctx, slackapp.UserChange{User: alice, Deactivated: true})
 	if got := f.logins(t, alice); len(got) != 0 {
 		t.Errorf("deactivated user still has %v", got)
 	}
-	if got, err := f.db.UserSubscriptions(ctx, alice); err != nil || len(got) != 0 {
-		t.Errorf("deactivated user's subscriptions = %+v, %v, want them gone", got, err)
-	}
-	if got, err := f.db.UserSubscriptions(ctx, bob); err != nil || len(got) != 1 {
-		t.Errorf("bob's subscriptions = %+v, %v, want his kept", got, err)
+	// The settings are the GitHub account's, so they stay.
+	if got := f.repo(t, apiRepo); !reflect.DeepEqual(got, before) {
+		t.Errorf("deactivated user's settings = %+v, want %+v", got, before)
 	}
 	if got := f.logins(t, bob); len(got) != 1 {
 		t.Errorf("bob has %v, want his one link kept", got)

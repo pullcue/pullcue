@@ -157,27 +157,32 @@ func (l *Linker) Disconnect(ctx context.Context, user chat.User) ([]string, erro
 	return logins, nil
 }
 
-// UserDeactivated removes the links and the subscriptions, for every
-// repository, of a chat user whose account was deactivated.
+// UserDeactivated removes the links of a chat user whose account was
+// deactivated. What they have chosen belongs to their GitHub account, and
+// waits for a new link.
 func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 	logins, err := l.Disconnect(ctx, user)
 	if len(logins) > 0 {
 		l.log.Info("links removed for a deactivated chat user", "chat_user", user.ID, "github_logins", logins)
 	}
+	return err
+}
+
+// MemberRemoved is called when a GitHub user leaves an organisation. If they
+// are now a member of no organisation the app is installed on, their link is
+// removed, and everything they have chosen, whether or not they have a link. If
+// one of the installations is on a personal account, both are kept, because
+// membership cannot be checked there.
+func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
+	link, linked, err := l.db.Link(ctx, id)
 	if err != nil {
 		return err
 	}
-	return l.db.DeleteUserSubscriptions(ctx, user)
-}
-
-// MemberRemoved is called when a GitHub user leaves an organisation. Their
-// link is removed if they are now a member of no organisation the app is
-// installed on. If one of the installations is on a personal account, the
-// link is kept, because membership cannot be checked there.
-func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
-	link, found, err := l.db.Link(ctx, id)
-	if err != nil || !found {
-		return err
+	if !linked {
+		known, err := l.hasSettings(ctx, id)
+		if err != nil || !known {
+			return err
+		}
 	}
 	belongs, err := l.belongs(ctx, login, false)
 	if err != nil {
@@ -186,11 +191,28 @@ func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, log
 	if belongs {
 		return nil
 	}
-	if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
+	// The link goes first, so that nothing is offered or chosen for them once
+	// their settings have gone.
+	if linked {
+		if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
+			return err
+		}
+		l.log.Info("link removed for a GitHub user in no installed organisation", "github_login", login, "chat_user", link.Chat.ID)
+	}
+	if err := l.db.DeletePerson(ctx, id); err != nil {
 		return err
 	}
-	l.log.Info("link removed for a GitHub user in no installed organisation", "github_login", login, "chat_user", link.Chat.ID)
+	l.log.Info("settings removed for a GitHub user in no installed organisation", "github_login", login)
 	return nil
+}
+
+// hasSettings says whether anything is stored that a GitHub user has chosen.
+func (l *Linker) hasSettings(ctx context.Context, id records.GitHubUserID) (bool, error) {
+	if _, found, err := l.db.Person(ctx, id); err != nil || found {
+		return found, err
+	}
+	repos, err := l.db.PersonRepos(ctx, id)
+	return len(repos) > 0, err
 }
 
 // Pair is a link supplied by whoever runs the deployment.

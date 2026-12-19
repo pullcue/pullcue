@@ -41,8 +41,8 @@ Do not use it. The link ties whoever opens it to the Slack account of whoever as
 
 ## More than one GitHub account
 
-- **You can link several.** Run `/pullcue connect` again and approve as the other account. PullCue first tells you which accounts are already linked. Your notifications then cover pull requests by either account.
-- **A GitHub account belongs to one Slack user.** If you link an account that another Slack user had linked, it becomes yours, and they are told that it moved.
+- **You can link several.** Run `/pullcue connect` again and approve as the other account. PullCue first tells you which accounts are already linked. Each account has its own repositories and settings on [the App Home tab](subscriptions.md#the-app-home-tab), and you hear about the pull requests of both.
+- **A GitHub account belongs to one Slack user.** If you link an account that another Slack user had linked, it becomes yours, and they are told that it moved. Its repositories and their settings come with it.
 
 ## If you linked the wrong account
 
@@ -54,7 +54,7 @@ To fix it, sign in to GitHub as the right account and run `/pullcue connect` aga
 
 - Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab. PullCue names the accounts it removed.
 - Your repositories and their settings are kept. Nothing is sent while you are disconnected, and connecting again brings them back.
-- PullCue also removes your link by itself if you leave the GitHub organisation.
+- PullCue also removes your link by itself if you leave the GitHub organisation. Your repositories and their settings are then deleted too.
 
 ## Next
 

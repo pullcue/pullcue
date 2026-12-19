@@ -154,16 +154,16 @@ func TestOfferRefused(t *testing.T) {
 	}
 }
 
-func TestParseOfferValue(t *testing.T) {
-	id, repo, ok := ParseOfferValue(offerButtonsWant[0].Value)
+func TestParseButtonValue(t *testing.T) {
+	id, repo, ok := ParseButtonValue(offerButtonsWant[0].Value)
 	if !ok || id != 42 || repo != 100 {
 		t.Errorf("read %d, %d, %v", id, repo, ok)
 	}
 	// An offer sent before settings belonged to an account names only the
 	// repository.
 	for _, s := range []string{"100", "", "/", "42/", "/100", "a/100", "42/b", "42/100/7", "0/100", "42/-1"} {
-		if id, repo, ok := ParseOfferValue(s); ok || id != 0 || repo != 0 {
-			t.Errorf("ParseOfferValue(%q) = %d, %d, %v", s, id, repo, ok)
+		if id, repo, ok := ParseButtonValue(s); ok || id != 0 || repo != 0 {
+			t.Errorf("ParseButtonValue(%q) = %d, %d, %v", s, id, repo, ok)
 		}
 	}
 }

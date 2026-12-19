@@ -11,22 +11,21 @@ import (
 )
 
 // The IDs of the offer's buttons. Each button's value is one that
-// ParseOfferValue reads.
+// ParseButtonValue reads.
 const (
 	ButtonSubscribe = "offer_subscribe"
 	ButtonDecline   = "offer_decline"
 )
 
-// offerValue is the value of an offer's buttons: the GitHub account it is for
-// and the repository.
-func offerValue(id records.GitHubUserID, repo records.RepositoryID) string {
+// ButtonValue is the value of a button about a repository: the GitHub account
+// whose it is, and the repository.
+func ButtonValue(id records.GitHubUserID, repo records.RepositoryID) string {
 	return id.String() + "/" + repo.String()
 }
 
-// ParseOfferValue reads the value of an offer's button. ok is false for one
-// that names no account, as offers did before settings belonged to one, or
-// that is no offer's value at all.
-func ParseOfferValue(s string) (id records.GitHubUserID, repo records.RepositoryID, ok bool) {
+// ParseButtonValue reads a value that ButtonValue gave. ok is false for any
+// other, which may be one from before settings belonged to a GitHub account.
+func ParseButtonValue(s string) (id records.GitHubUserID, repo records.RepositoryID, ok bool) {
 	account, repository, _ := strings.Cut(s, "/")
 	a, errA := strconv.ParseInt(account, 10, 64)
 	r, errR := strconv.ParseInt(repository, 10, 64)
@@ -64,7 +63,7 @@ func offer(name string, id records.GitHubUserID, repo records.RepositoryID, gith
 
 // offerButtons are the offer's two buttons for a repository.
 func offerButtons(id records.GitHubUserID, repo records.RepositoryID) []chat.Button {
-	value := offerValue(id, repo)
+	value := ButtonValue(id, repo)
 	return []chat.Button{
 		{ID: ButtonSubscribe, Label: "Subscribe", Value: value, Primary: true},
 		{ID: ButtonDecline, Label: "Ignore repository", Value: value},

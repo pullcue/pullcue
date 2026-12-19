@@ -8,6 +8,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 const (
@@ -177,17 +178,17 @@ func TestFailedRunWithNoDM(t *testing.T) {
 		setup func(*testing.T, *env)
 	}{
 		{"switched off", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.WorkflowFailed = false })
+			e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.WorkflowFailed, false) })
 		}},
 		{"offered", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoOffered })
 		}},
 		{"declined", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 		}},
-		{"no record", func(t *testing.T, e *env) { e.noSub(t) }},
+		{"no record", func(t *testing.T, e *env) { e.noRecord(t) }},
 		{"a required label missing", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"release"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"release"} })
 		}},
 		{"not linked", func(t *testing.T, e *env) {
 			if err := e.db.DeleteLink(ctx, author, 42); err != nil {
@@ -195,13 +196,13 @@ func TestFailedRunWithNoDM(t *testing.T) {
 			}
 		}},
 		{"the workflow ignored", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"post-merge"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreWorkflows = []string{"post-merge"} })
 		}},
 		{"the workflow ignored in another case", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"deploy", "POST-Merge"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreWorkflows = []string{"deploy", "POST-Merge"} })
 		}},
 		{"the workflow ignored by a pattern", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = []string{"post-*"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreWorkflows = []string{"post-*"} })
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -349,17 +350,17 @@ func TestFailedRunUsesTheLabelsAtMerge(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		subs func(*records.SubscriptionSettings)
+		subs func(*records.PersonRepo)
 		want int
 	}{
-		{"a skip label at merge", func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"wontfix"} }, 0},
-		{"a required label at merge", func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"wontfix"} }, 1},
+		{"a skip label at merge", func(r *records.PersonRepo) { r.Filters.ExcludeLabels = []string{"wontfix"} }, 0},
+		{"a required label at merge", func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"wontfix"} }, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.deliver(t, labelled(open()))
 			e.deliver(t, labelled(mergedPR()))
-			e.setSubs(t, tc.subs)
+			e.choose(t, tc.subs)
 			// GitHub has the label removed now, which changes nothing.
 			e.gh.set(mergedPR())
 			e.run(t, failedRun(time.Minute))
@@ -375,7 +376,7 @@ func TestFailedRunUsesTheLabelsAtMerge(t *testing.T) {
 func TestFailedRunOfAWorkflowNotIgnored(t *testing.T) {
 	for _, ignored := range [][]string{{"deploy"}, {"post"}, {"post-merge-*"}} {
 		e := merged(t)
-		e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreWorkflows = ignored })
+		e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreWorkflows = ignored })
 		e.run(t, failedRun(time.Minute))
 		if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
 			t.Errorf("ignoring %q: DMs = %q, want the run's DM", ignored, got)

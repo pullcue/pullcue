@@ -11,6 +11,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 var (
@@ -52,7 +53,7 @@ func (e *env) edits() []string {
 	return out
 }
 
-func allChecks(s *records.SubscriptionSettings) { s.RequiredChecksOnly = false }
+func allChecks(r *records.PersonRepo) { r.Filters.RequiredChecksOnly = false }
 
 const (
 	prLineText  = "acme/api #5  Add rate limiting"
@@ -94,16 +95,19 @@ func TestFailedRequiredCheckSendsOneDM(t *testing.T) {
 func TestFailedOptionalCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		subs func(*records.SubscriptionSettings)
+		subs func(*records.PersonRepo)
 		want []string
 	}{
-		{"required only", func(*records.SubscriptionSettings) {}, nil},
+		{"required only", func(*records.PersonRepo) {}, nil},
 		{"all checks", allChecks, []string{optionalDM}},
-		{"checks failed off", func(s *records.SubscriptionSettings) { s.ChecksFailed = false; s.RequiredChecksOnly = false }, nil},
+		{"checks failed off", func(r *records.PersonRepo) {
+			setBox(r, settings.ChecksFailed, false)
+			r.Filters.RequiredChecksOnly = false
+		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			e.setSubs(t, tc.subs)
+			e.choose(t, tc.subs)
 			e.deliver(t, open())
 			e.check(t, withChecks(buildPassed, optionalFailed), failedOn("aaa"))
 			if got := e.dms(); !slices.Equal(got, tc.want) {
@@ -125,16 +129,16 @@ func TestFailedCheckWithNoDM(t *testing.T) {
 		pr    githubapp.PullRequest
 	}{
 		{"offered", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionOffered })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoOffered })
 		}, withChecks(requiredFailed)},
 		{"declined", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 		}, withChecks(requiredFailed)},
 		{"a required label missing", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"frontend"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"frontend"} })
 		}, withChecks(requiredFailed)},
 		{"a skip label, read from GitHub", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ExcludeLabels = []string{"wontfix"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.ExcludeLabels = []string{"wontfix"} })
 		}, func() githubapp.PullRequest {
 			pr := withChecks(requiredFailed)
 			pr.Labels = []string{"WontFix"}
@@ -159,7 +163,7 @@ func TestFailedCheckWithNoDM(t *testing.T) {
 // The labels GitHub gives now decide, not those in the record.
 func TestFailedCheckWithARequiredLabelAddedSince(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"frontend"} })
+	e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"frontend"} })
 	e.deliver(t, open())
 	pr := withChecks(requiredFailed)
 	pr.Labels = []string{"frontend"}
@@ -171,7 +175,7 @@ func TestFailedCheckWithARequiredLabelAddedSince(t *testing.T) {
 
 func TestUnsubscribedAuthorCostsNoGitHubCall(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.ChecksFailed = false })
+	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChecksFailed, false) })
 	e.deliver(t, open())
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 	if _, checkReads := e.gh.counts(); checkReads != 0 {
@@ -181,7 +185,7 @@ func TestUnsubscribedAuthorCostsNoGitHubCall(t *testing.T) {
 
 func TestASecondFailureEditsTheDM(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, allChecks)
+	e.choose(t, allChecks)
 	e.deliver(t, open())
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
@@ -228,7 +232,7 @@ func TestTheSameFailureTwiceSendsOnce(t *testing.T) {
 
 func TestFailuresAtOnceSendOnce(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, allChecks)
+	e.choose(t, allChecks)
 	e.deliver(t, open())
 	e.gh.set(withChecks(requiredFailed, optionalFailed))
 
@@ -328,7 +332,7 @@ func TestNoChecksDM(t *testing.T) {
 
 func TestFailedStatusWithAllChecks(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, allChecks)
+	e.choose(t, allChecks)
 	e.deliver(t, open())
 	e.check(t, withChecks(buildPassed, statusError), Status(githubapp.StatusEvent{
 		InstallationID: 7, Repository: repoRef, SHA: "aaa", Context: "test/status", State: "error",
@@ -365,7 +369,7 @@ func TestTwoPullRequestsWithTheSameHead(t *testing.T) {
 func TestEditFailures(t *testing.T) {
 	t.Run("permanent", func(t *testing.T) {
 		e := newEnv(t)
-		e.setSubs(t, allChecks)
+		e.choose(t, allChecks)
 		e.deliver(t, open())
 		e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 		e.chat.Fail(chattest.ErrPermanent)
@@ -383,7 +387,7 @@ func TestEditFailures(t *testing.T) {
 	})
 	t.Run("retryable", func(t *testing.T) {
 		e := newEnv(t)
-		e.setSubs(t, allChecks)
+		e.choose(t, allChecks)
 		e.deliver(t, open())
 		e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 		e.chat.Fail(chattest.ErrRetryable)
@@ -437,7 +441,7 @@ func TestADMStillBeingSent(t *testing.T) {
 
 	t.Run("sent during the wait", func(t *testing.T) {
 		e := newEnv(t)
-		e.setSubs(t, allChecks)
+		e.choose(t, allChecks)
 		e.deliver(t, open())
 		s := claimPending(t, e, clock.Add(-time.Second))
 		e.onWait = func() {
@@ -571,31 +575,31 @@ var (
 func TestIgnoredChecks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		subs   func(*records.SubscriptionSettings)
+		subs   func(*records.PersonRepo)
 		checks []githubapp.Check
 		want   []string
 	}{
-		{"a matrix ignored by a pattern", func(s *records.SubscriptionSettings) {
-			s.RequiredChecksOnly = false
-			s.IgnoreChecks = []string{"test (*)"}
+		{"a matrix ignored by a pattern", func(r *records.PersonRepo) {
+			r.Filters.RequiredChecksOnly = false
+			r.Filters.IgnoreChecks = []string{"test (*)"}
 		}, []githubapp.Check{matrixLinux, matrixMac}, nil},
-		{"the only failure ignored", func(s *records.SubscriptionSettings) {
-			s.IgnoreChecks = []string{"REQUIRED"}
+		{"the only failure ignored", func(r *records.PersonRepo) {
+			r.Filters.IgnoreChecks = []string{"REQUIRED"}
 		}, []githubapp.Check{requiredFailed}, nil},
-		{"required only, the required one ignored", func(s *records.SubscriptionSettings) {
-			s.IgnoreChecks = []string{"req*"}
+		{"required only, the required one ignored", func(r *records.PersonRepo) {
+			r.Filters.IgnoreChecks = []string{"req*"}
 		}, []githubapp.Check{requiredFailed, optionalFailed}, nil},
-		{"all checks, the required one ignored", func(s *records.SubscriptionSettings) {
-			s.RequiredChecksOnly = false
-			s.IgnoreChecks = []string{"req*"}
+		{"all checks, the required one ignored", func(r *records.PersonRepo) {
+			r.Filters.RequiredChecksOnly = false
+			r.Filters.IgnoreChecks = []string{"req*"}
 		}, []githubapp.Check{requiredFailed, optionalFailed}, []string{optionalDM}},
-		{"required only, an optional one ignored", func(s *records.SubscriptionSettings) {
-			s.IgnoreChecks = []string{"optional"}
+		{"required only, an optional one ignored", func(r *records.PersonRepo) {
+			r.Filters.IgnoreChecks = []string{"optional"}
 		}, []githubapp.Check{requiredFailed, optionalFailed}, []string{requiredDM}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			e.setSubs(t, tc.subs)
+			e.choose(t, tc.subs)
 			e.deliver(t, open())
 			e.check(t, withChecks(tc.checks...), failedOn("aaa"))
 			if got := e.dms(); !slices.Equal(got, tc.want) {
@@ -613,9 +617,9 @@ func TestIgnoredChecks(t *testing.T) {
 // A check that is ignored and fails after the DM was sent adds no line to it.
 func TestAnIgnoredCheckDoesNotEditTheDM(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, func(s *records.SubscriptionSettings) {
-		s.RequiredChecksOnly = false
-		s.IgnoreChecks = []string{"opt*"}
+	e.choose(t, func(r *records.PersonRepo) {
+		r.Filters.RequiredChecksOnly = false
+		r.Filters.IgnoreChecks = []string{"opt*"}
 	})
 	e.deliver(t, open())
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
@@ -637,11 +641,11 @@ func TestAnIgnoredCheckDoesNotEditTheDM(t *testing.T) {
 // stays when a later failure edits the DM.
 func TestACheckIgnoredAfterItWasListedStaysListed(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, allChecks)
+	e.choose(t, allChecks)
 	e.deliver(t, open())
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreChecks = []string{"required"} })
+	e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = []string{"required"} })
 	// Nothing new: the DM is left as it is.
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 	if got := e.edits(); len(got) != 0 {
@@ -663,9 +667,24 @@ func TestACheckIgnoredAfterItWasListedStaysListed(t *testing.T) {
 
 	// Another ignored check fails after the edit: nothing.
 	other := githubapp.Check{Name: "required-too", Result: "FAILURE", Required: true}
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.IgnoreChecks = []string{"required*"} })
+	e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = []string{"required*"} })
 	e.check(t, withChecks(requiredFailed, optionalFailed, other), failedOn("aaa"))
 	if got := len(e.edits()); got != 1 {
 		t.Errorf("%d edits, want still 1", got)
+	}
+}
+
+// Checks failed goes by its own box, before the checks are read and after.
+func TestFailedCheckWithOnlyItsBoxTicked(t *testing.T) {
+	e := newEnv(t)
+	e.choose(t, func(r *records.PersonRepo) {
+		for _, k := range settings.Kinds() {
+			setBox(r, k, k == settings.ChecksFailed)
+		}
+	})
+	e.deliver(t, open())
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want the checks failed DM", got)
 	}
 }

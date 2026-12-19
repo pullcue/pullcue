@@ -10,6 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
 )
 
 // reviewed is an open pull request with the reviews, as GitHub gives it on a
@@ -194,13 +195,13 @@ func TestNoChangesRequestedDM(t *testing.T) {
 		pr    func(*githubapp.PullRequest)
 	}{
 		{"switched off", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.ChangesRequested = false })
+			e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChangesRequested, false) })
 		}, nil},
 		{"author declined", func(t *testing.T, e *env) {
-			e.changeSub(t, func(s *records.Subscription) { s.State = records.SubscriptionDeclined })
+			e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 		}, nil},
 		{"a required label missing", func(t *testing.T, e *env) {
-			e.setSubs(t, func(s *records.SubscriptionSettings) { s.RequireLabels = []string{"frontend"} })
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"frontend"} })
 		}, nil},
 		{"author not linked", func(t *testing.T, e *env) {
 			if err := e.db.DeleteLink(ctx, author, 42); err != nil {
@@ -236,9 +237,9 @@ func TestNoChangesRequestedDM(t *testing.T) {
 // A review the author was not subscribed for is not sent once they are.
 func TestChangesRequestedIsNotRetroactive(t *testing.T) {
 	e := newEnv(t)
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.ChangesRequested = false })
+	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChangesRequested, false) })
 	e.deliver(t, reviewed(changesReview("bob", "R1")))
-	e.setSubs(t, func(s *records.SubscriptionSettings) { s.ChangesRequested = true })
+	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChangesRequested, true) })
 	e.deliver(t, reviewed(changesReview("bob", "R1")))
 	if got := e.dms(); len(got) != 0 {
 		t.Errorf("DMs = %q, want none", got)
