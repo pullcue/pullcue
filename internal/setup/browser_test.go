@@ -316,6 +316,8 @@ func testCopy(t *testing.T, s *site, p *page) {
 	browserSignIn(p)
 	browserGitHubBlock(p)
 	check("pullcue-github-secrets", s.wantGitHubBlock())
+	p.open(InstallPath, onGitHubInstall)
+	check("badge-color", "#1F1B2D")
 	browserSlackBlock(p)
 	check("pullcue-slack-secrets", slackBlock(goodBot, goodApp))
 	// A command is copied from an element that is not a box.

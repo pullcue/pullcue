@@ -1,7 +1,12 @@
 package setup
 
 import (
+	"bytes"
+	"fmt"
 	"html"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"io/fs"
 	"net/http"
@@ -225,7 +230,7 @@ func TestScreensDraw(t *testing.T) {
 	// With no settings page known, the install screen gives the way there by
 	// hand.
 	body := draw(t, screen{file: "github-install", data: installScreens[2]})
-	if !strings.Contains(body, "<li>Open the GitHub App's settings. Under \"Display information\", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.<br>"+
+	if !strings.Contains(body, "<li>Open the GitHub App's settings. Under \"Display information\", click <strong>Upload a logo</strong>, choose github-icon.png, then click <strong>Set new avatar</strong>.<br>"+
 		`<span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span></li>`) {
 		t.Errorf("the install screen without the app's settings:\n%s", body)
 	}
@@ -302,7 +307,7 @@ func TestAssets(t *testing.T) {
 		"favicon.svg":         {assets.FS, "favicons/favicon.svg", "image/svg+xml"},
 		"favicon-32x32.png":   {assets.FS, "favicons/favicon-32x32.png", "image/png"},
 		"icon.svg":            {assets.FS, "icon.svg", "image/svg+xml"},
-		"icon.png":            {assets.FS, "icon.png", "image/png"},
+		"github-icon.png":     {assets.FS, "github-icon.png", "image/png"},
 		"slack-app-token.png": {assets.FS, "screenshots/slack-app-token.png", "image/png"},
 		"slack-bot-token.png": {assets.FS, "screenshots/slack-bot-token.png", "image/png"},
 		"setup.js":            {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
@@ -333,6 +338,37 @@ func TestAssets(t *testing.T) {
 	}
 }
 
+// The image to upload as the GitHub App's logo is square, under GitHub's limit
+// of 1 MB and opaque, and its edge has the badge background color that both
+// pages offering it name, so that it blends into the circle around it.
+func TestGitHubAppIcon(t *testing.T) {
+	data := assetFiles["github-icon.png"].body
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := img.Bounds().Size(); size != image.Pt(512, 512) || len(data) >= 1<<20 {
+		t.Errorf("the image is %v, in %d bytes", size, len(data))
+	}
+	edge := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA)
+	for i := range 512 {
+		for _, at := range []image.Point{{X: i}, {Y: i}, {X: i, Y: 511}, {X: 511, Y: i}} {
+			if got := color.NRGBAModel.Convert(img.At(at.X, at.Y)); got != edge {
+				t.Fatalf("%v is %v, and the corner %v", at, got, edge)
+			}
+		}
+	}
+	if edge.A != 255 {
+		t.Errorf("the edge is %v, which is not opaque", edge)
+	}
+	want := fmt.Sprintf(">#%02X%02X%02X</code>", edge.R, edge.G, edge.B)
+	for _, page := range []string{"github-install", "github-manual"} {
+		if !strings.Contains(string(mustRead(pageFS, "pages/"+page+".html")), want) {
+			t.Errorf("%s does not name the color %s", page, want)
+		}
+	}
+}
+
 // testIcon is the icon GitHub generates for the app the tests create, the
 // one thing a page loads from outside PullCue.
 const testIcon = testWeb + "/identicons/app/app/pullcue-acme"
@@ -348,7 +384,7 @@ func TestInstallScreenIcons(t *testing.T) {
 	const (
 		heading = `<h2>Give the GitHub App its icon <span class="label">Optional</span></h2>` + "\n"
 		now     = `<img src="` + testIcon + `" alt="GitHub's default icon" width="64" height="64"> <span aria-hidden="true">&rarr;</span> `
-		after   = `<img src="/setup/assets/icon.png" alt="The PullCue icon" width="64" height="64">`
+		after   = `<img src="/setup/assets/github-icon.png" alt="The PullCue icon" width="64" height="64">`
 	)
 	f := newFakeGitHub(t)
 	w, _, _ := flowWizard(t, f)
@@ -444,9 +480,9 @@ func TestPagesUseServedAssets(t *testing.T) {
 		want := layout
 		switch name {
 		case "the install screen":
-			want = append(slices.Clone(layout), "/setup/assets/icon.png", "/setup/assets/icon.png")
+			want = append(slices.Clone(layout), "/setup/assets/github-icon.png", "/setup/assets/github-icon.png")
 		case "register by hand":
-			want = append(slices.Clone(layout), "/setup/assets/icon.png")
+			want = append(slices.Clone(layout), "/setup/assets/github-icon.png")
 		case "Slack by hand":
 			want = append(slices.Clone(layout), "/setup/assets/slack-app-token.png", "/setup/assets/slack-bot-token.png")
 		}
@@ -796,7 +832,7 @@ func TestPagesWithoutScript(t *testing.T) {
 		t.Fatalf("saved: %d", rec.Code)
 	}
 	page("saved", do(http.MethodGet, SecretsPath, nil), http.StatusOK, "have been saved")
-	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="icon.png">Download icon.png</a>`, "Install the GitHub App</a>")
+	page("install the app", do(http.MethodGet, InstallPath, nil), http.StatusOK, `download="github-icon.png">Download github-icon.png</a>`, "Install the GitHub App</a>")
 	page("in progress", do(http.MethodGet, Path, nil), http.StatusOK, "In progress")
 
 	page("Slack refused", do(http.MethodPost, CheckPath, url.Values{"bot": {"xoxb-cut-short"}, "app": {goodApp}}), http.StatusOK, "PullCue kept neither token",

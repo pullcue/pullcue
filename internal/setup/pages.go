@@ -203,7 +203,7 @@ var assetFiles = map[string]asset{
 	"favicon.svg":         {mustRead(assets.FS, "favicons/favicon.svg"), "image/svg+xml"},
 	"favicon-32x32.png":   {mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"},
 	"icon.svg":            {mustRead(assets.FS, "icon.svg"), "image/svg+xml"},
-	"icon.png":            {mustRead(assets.FS, "icon.png"), "image/png"},
+	"github-icon.png":     {mustRead(assets.FS, "github-icon.png"), "image/png"},
 	"slack-app-token.png": {mustRead(assets.FS, "screenshots/slack-app-token.png"), "image/png"},
 	"slack-bot-token.png": {mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"},
 	"setup.js":            {mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"},

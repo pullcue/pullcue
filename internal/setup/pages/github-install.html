@@ -6,11 +6,12 @@ GitHub, after an optional step that gives the app its icon. */}}
 {{define "body"}}{{with .Page}}{{if not .App}}{{template "no-app"}}{{else}}<p>{{template "pill" .App}} exists, but it sees no repositories until it is installed.</p>
 <section class="optional">
 <h2>Give the GitHub App its icon <span class="label">Optional</span></h2>
-<p class="icons">{{with .Icon}}<img src="{{.}}" alt="GitHub's default icon" width="64" height="64"> <span aria-hidden="true">&rarr;</span> {{end}}<img src="/setup/assets/icon.png" alt="The PullCue icon" width="64" height="64"></p>
+<p class="icons">{{with .Icon}}<img src="{{.}}" alt="GitHub's default icon" width="64" height="64"> <span aria-hidden="true">&rarr;</span> {{end}}<img src="/setup/assets/github-icon.png" alt="The PullCue icon" width="64" height="64"></p>
 <p>A new GitHub App has a plain default icon, and GitHub does not let PullCue set one. It takes a minute by hand, and GitHub's install page then shows it.</p>
 <ol>
-<li><a class="button secondary small" href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>
-<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>{{else}}Open the GitHub App's settings{{end}}. Under "Display information", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.{{if not .Settings}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
+<li><a class="button secondary small" href="/setup/assets/github-icon.png" download="github-icon.png">Download github-icon.png</a></li>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>{{else}}Open the GitHub App's settings{{end}}. Under "Display information", click <strong>Upload a logo</strong>, choose github-icon.png, then click <strong>Set new avatar</strong>.{{if not .Settings}}<br><span class="note">By hand: the organization's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
+<li>Set <strong>Badge background color</strong>, which appears after the upload, to <code id="badge-color">#1F1B2D</code>. <button type="button" class="secondary small" data-copy="badge-color" data-needs-script hidden>Copy</button> GitHub saves it by itself.</li>
 </ol>
 <p class="note">You can do this later, or skip it. Nothing depends on it.</p>
 </section>

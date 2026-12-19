@@ -45,7 +45,7 @@ Then tick **I have downloaded the block or copied it somewhere safe**, and click
 
 PullCue now leads you to install the GitHub App. It sees no repositories until it is installed.
 
-**Optional: give the GitHub App its icon.** A new GitHub App has a plain default icon, and GitHub does not let PullCue set one. Click **Download icon.png**, then click **Open the GitHub App's settings**. Under "Display information", click **Upload a logo**, choose icon.png, then click **Set new avatar**. GitHub's install page then shows the icon. You can do this later, or skip it. Nothing depends on it.
+**Optional: give the GitHub App its icon.** A new GitHub App has a plain default icon, and GitHub does not let PullCue set one. Click **Download github-icon.png**, then click **Open the GitHub App's settings**. Under "Display information", click **Upload a logo**, choose github-icon.png, then click **Set new avatar**. Then set **Badge background color**, which appears after the upload, to `#1F1B2D`. GitHub saves it by itself. GitHub's install page then shows the icon. You can do this later, or skip it. Nothing depends on it.
 
 Click **Install the GitHub App**. GitHub asks which repositories PullCue may see: all of them, or the ones you select. Choose, then click **Install**. You can change the selection later in GitHub, and PullCue follows the change without a restart.
 

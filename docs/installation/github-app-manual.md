@@ -54,7 +54,7 @@ Leave every other field as GitHub sets it.
 GitHub now shows the new GitHub App's settings page. On it:
 
 1. Note the **App ID** and the **Client ID**, near the top.
-2. Optional: under "Display information", upload its icon. The setup page offers it as **Download icon.png**.
+2. Optional: under "Display information", upload its icon, then set **Badge background color** to `#1F1B2D`. The setup page offers the icon as **Download github-icon.png**.
 3. In the left sidebar click **Credentials**. Under **Client secrets**, generate a new client secret and copy it. GitHub shows it once.
 4. Under **Key pairs**, click **New key**. GitHub downloads a `.pem` file.
 

@@ -563,8 +563,9 @@ func TestGitHubFlow(t *testing.T) {
 		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 3 of 4</p>`,
 		"<p>" + pill + " exists, but it sees no repositories until it is installed.</p>",
 		`<h2>Give the GitHub App its icon <span class="label">Optional</span></h2>`,
-		`<li><a class="button secondary small" href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>`,
-		`<li><a href="` + testWeb + `/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the GitHub App's settings</a>. Under "Display information", click <strong>Upload a logo</strong>, choose icon.png, then click <strong>Set new avatar</strong>.</li>`,
+		`<li><a class="button secondary small" href="/setup/assets/github-icon.png" download="github-icon.png">Download github-icon.png</a></li>`,
+		`<li><a href="` + testWeb + `/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the GitHub App's settings</a>. Under "Display information", click <strong>Upload a logo</strong>, choose github-icon.png, then click <strong>Set new avatar</strong>.</li>` + "\n" +
+			`<li>Set <strong>Badge background color</strong>, which appears after the upload, to <code id="badge-color">#1F1B2D</code>. <button type="button" class="secondary small" data-copy="badge-color" data-needs-script hidden>Copy</button> GitHub saves it by itself.</li>`,
 		`<p class="note">You can do this later, or skip it. Nothing depends on it.</p>`,
 		"<p>GitHub asks which repositories PullCue may see: all of them, or the ones you select. You can change the selection later in GitHub, and PullCue follows the change without a restart.</p>",
 		`<p><a class="button" href="` + testWeb + `/apps/pullcue-acme/installations/new">Install the GitHub App</a></p>`,
@@ -1243,7 +1244,7 @@ func TestManual(t *testing.T) {
 			// In the order GitHub's pages are gone through: the first settings
 			// page, then Credentials.
 			"<li>Note the <strong>App ID</strong> and the <strong>Client ID</strong>, near the top.</li>\n" +
-				`<li>Optional: under "Display information", upload its icon. <a href="/setup/assets/icon.png" download="icon.png">Download icon.png</a></li>` + "\n" +
+				`<li>Optional: under "Display information", upload its icon, then set <strong>Badge background color</strong> to <code>#1F1B2D</code>. <a href="/setup/assets/github-icon.png" download="github-icon.png">Download github-icon.png</a></li>` + "\n" +
 				"<li>In the left sidebar click <strong>Credentials</strong>. Under <strong>Client secrets</strong>, generate a new client secret and copy it. GitHub shows it once.</li>\n" +
 				"<li>Under <strong>Key pairs</strong>, click <strong>New key</strong>. GitHub downloads a <code>.pem</code> file.</li>\n",
 			"<p>In the left sidebar click <strong>Install App</strong>, and install it on each organization that will use PullCue. An owner of each organization has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>",
