@@ -24,7 +24,7 @@ func sampleAlert(key string) Alert {
 		Ref:        "C1/1.2",
 		Level:      "Error",
 		Title:      "Webhooks are failing",
-		Sentences:  []string{"One.", "Two."},
+		Lines:      []string{"One.", "Two."},
 		Footer:     "PullCue 1.0.0 at pullcue.example.com",
 		Resolution: "Resolved at noon.",
 		Owner:      AlertOwner{Name: "copy-1", Started: linked.Add(-time.Hour)},
@@ -91,7 +91,7 @@ func TestAlertDocument(t *testing.T) {
 		"alerts/socket": {
 			"first_seen": "2026-12-17T10:00:00Z", "gone_since": "2026-12-17T11:00:00Z",
 			"claimed_at": "2026-12-17T10:10:00Z", "message_ref": "C1/1.2",
-			"level": "Error", "title": "Webhooks are failing", "sentences": []any{"One.", "Two."},
+			"level": "Error", "title": "Webhooks are failing", "lines": []any{"One.", "Two."},
 			"footer":     "PullCue 1.0.0 at pullcue.example.com",
 			"resolution": "Resolved at noon.",
 			"owner_name": "copy-1", "owner_started": "2026-12-17T09:00:00Z", "owner_seen": "2026-12-17T10:30:00Z",

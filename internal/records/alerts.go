@@ -30,17 +30,17 @@ type Alert struct {
 	ClaimedAt time.Time
 	// Ref is the message. It is empty until the message has gone.
 	Ref chat.MessageRef
-	// Level, Title, Sentences and Footer are what the message shows, kept so
+	// Level, Title, Lines and Footer are what the message shows, kept so
 	// that it can be written again once the problem is over. They are set with
-	// the claim. Footer is the line that says which PullCue posted it, which
-	// may since have been upgraded.
-	Level     string
-	Title     string
-	Sentences []string
-	Footer    string
-	// Resolution is the last line of the message once the problem is over,
-	// and is empty until that is settled. From then on the message is edited
-	// to say so, whatever becomes of the problem, and the alert is cleared.
+	// the claim. Footer says which PullCue posted it, which may since have
+	// been upgraded.
+	Level  string
+	Title  string
+	Lines  []string
+	Footer string
+	// Resolution says when the problem was over, and is empty until that is
+	// settled. From then on the message is edited to say so, whatever
+	// becomes of the problem, and the alert is cleared.
 	Resolution string
 	// Owner is the copy of PullCue whose problem this is, and is empty for a
 	// problem of the whole deployment.
@@ -71,7 +71,7 @@ type alertDoc struct {
 	Ref          chat.MessageRef `json:"message_ref,omitempty"`
 	Level        string          `json:"level,omitempty"`
 	Title        string          `json:"title,omitempty"`
-	Sentences    []string        `json:"sentences,omitempty"`
+	Lines        []string        `json:"lines,omitempty"`
 	Footer       string          `json:"footer,omitempty"`
 	Resolution   string          `json:"resolution,omitempty"`
 	OwnerName    string          `json:"owner_name,omitempty"`
@@ -87,7 +87,7 @@ func (a Alert) doc() alertDoc {
 		Ref:          a.Ref,
 		Level:        a.Level,
 		Title:        a.Title,
-		Sentences:    a.Sentences,
+		Lines:        a.Lines,
 		Footer:       a.Footer,
 		Resolution:   a.Resolution,
 		OwnerName:    a.Owner.Name,
@@ -105,7 +105,7 @@ func (d alertDoc) alert(key string, v Version) Alert {
 		Ref:        d.Ref,
 		Level:      d.Level,
 		Title:      d.Title,
-		Sentences:  d.Sentences,
+		Lines:      d.Lines,
 		Footer:     d.Footer,
 		Resolution: d.Resolution,
 		Owner:      AlertOwner{Name: d.OwnerName, Started: timeVal(d.OwnerStarted)},

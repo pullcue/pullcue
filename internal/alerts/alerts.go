@@ -63,11 +63,12 @@ const helloName = "first-message"
 type Problem struct {
 	// Key names the kind of problem. There is at most one of each.
 	Key string
-	// Level is the first word of the alert.
+	// Level is the first word of the alert: Error or Warning.
 	Level string
 	Title string
-	// Sentences say what is wrong and what to do.
-	Sentences []string
+	// Lines say what is wrong and what to do. Text between backticks is
+	// shown as code.
+	Lines []string
 	// Wait is how long the problem must last before it is told of. Zero
 	// tells of it at once.
 	Wait time.Duration
@@ -302,7 +303,7 @@ func (r *Runner) raise(ctx context.Context, a records.Alert, p Problem) error {
 	defer cancel()
 	claim := a
 	claim.ClaimedAt = r.Now()
-	claim.Level, claim.Title, claim.Sentences, claim.Footer = p.Level, p.Title, p.Sentences, footer(r.Version, r.Host)
+	claim.Level, claim.Title, claim.Lines, claim.Footer = p.Level, p.Title, p.Lines, footer(r.Version, r.Host)
 	claim, err := r.Records.PutAlert(sendCtx, claim)
 	if err != nil {
 		return err

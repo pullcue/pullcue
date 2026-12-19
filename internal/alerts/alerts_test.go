@@ -21,9 +21,9 @@ import (
 
 var (
 	channel = Destination{Channel: chat.Channel{ID: "C1"}}
-	public  = Problem{Key: "github-public", Level: "Error", Title: "The GitHub App is public", Sentences: []string{"Danger."}}
-	failing = Problem{Key: "webhooks", Level: "Error", Title: "Webhooks are failing", Sentences: []string{"One.", "Two."}, Wait: 7*time.Minute + 30*time.Second}
-	offline = Problem{Key: SocketKey, Level: "Error", Title: "A copy of PullCue is not connected to Slack", Sentences: []string{"Down."}}
+	public  = Problem{Key: "github-public", Level: "Error", Title: "The GitHub App is public", Lines: []string{"Danger."}}
+	failing = Problem{Key: "webhooks", Level: "Error", Title: "Webhooks are failing", Lines: []string{"One.", "Two."}, Wait: 7*time.Minute + 30*time.Second}
+	offline = Problem{Key: SocketKey, Level: "Error", Title: "A copy of PullCue is not connected to Slack", Lines: []string{"Down."}}
 )
 
 // gate sees every call one copy makes to the store and the chat platform.
@@ -269,8 +269,8 @@ func (w *world) alerts() []records.Alert {
 }
 
 const (
-	openWebhooks     = "Error: Webhooks are failing"
-	resolvedWebhooks = "Resolved: Webhooks are failing"
+	openWebhooks     = "🚨 Error: Webhooks are failing"
+	resolvedWebhooks = "✅ Resolved: Webhooks are failing"
 )
 
 func TestAnAlertFromStartToEnd(t *testing.T) {
@@ -282,9 +282,9 @@ func TestAnAlertFromStartToEnd(t *testing.T) {
 	c.ticks(1)
 	w.want("10 minutes after it was found", openWebhooks)
 
-	// Its sentences change, which is no reason to edit it.
+	// Its lines change, which is no reason to edit it.
 	more := failing
-	more.Sentences = []string{"Three."}
+	more.Lines = []string{"Three."}
 	w.set(more)
 	c.ticks(3)
 	// It is not judged for a while, which changes nothing.
@@ -305,7 +305,7 @@ func TestAnAlertFromStartToEnd(t *testing.T) {
 	if len(edits) != 1 {
 		t.Fatalf("%d edits, want 1", len(edits))
 	}
-	want := resolvedWebhooks + "\nOne. Two.\nPullCue 1.0.0 at pullcue.example.com\nResolved at 2026-12-18 11:00 UTC, after 45 minutes."
+	want := resolvedWebhooks + "\n\nOne.\nTwo.\n\nServer: PullCue 1.0.0 at pullcue.example.com\nStatus: Resolved at 2026-12-18 11:00 UTC, after 45 minutes."
 	if got := edits[0].Message.PlainText(); got != want {
 		t.Errorf("resolved: %q\nwant %q", got, want)
 	}
@@ -337,7 +337,7 @@ func TestRaisedAtOnceWithItsLevel(t *testing.T) {
 	warning.Key, warning.Level, warning.Title = "other", "Warning", "Something"
 	w.set(public, warning)
 	w.start("a").first()
-	w.want("after the first check", "Error: The GitHub App is public", "Warning: Something")
+	w.want("after the first check", "🚨 Error: The GitHub App is public", "⚠️ Warning: Something")
 	// The first message comes before them.
 	if first := w.chat.Calls()[0].Message.PlainText(); !strings.HasPrefix(first, "PullCue will post here") {
 		t.Errorf("the first message is %q", first)
@@ -374,7 +374,7 @@ func TestARestartRepeatsNothing(t *testing.T) {
 	w := newWorld(t)
 	w.set(failing, public)
 	w.start("a").first().ticks(3)
-	want := []string{"Error: The GitHub App is public", openWebhooks}
+	want := []string{"🚨 Error: The GitHub App is public", openWebhooks}
 	w.want("before", want...)
 	for range 3 {
 		w.pass(time.Hour)
@@ -529,7 +529,7 @@ func TestAUserGetsADM(t *testing.T) {
 	}
 	w.set()
 	c.ticks(3)
-	w.want("once resolved", "Resolved: The GitHub App is public")
+	w.want("once resolved", "✅ Resolved: The GitHub App is public")
 }
 
 func TestJoin(t *testing.T) {
@@ -574,7 +574,7 @@ func TestAPrivateChannelUntilSomeoneInvitesIt(t *testing.T) {
 	w.chat.Fail(nil)
 	w.chat.NoPost = nil
 	c.ticks(2)
-	w.want("once invited", "Error: The GitHub App is public")
+	w.want("once invited", "🚨 Error: The GitHub App is public")
 	if w.hellos() != 1 {
 		t.Errorf("%d first messages, want 1", w.hellos())
 	}
@@ -605,7 +605,7 @@ func TestAFailedJoinIsForgotten(t *testing.T) {
 	c = w.start("a").first()
 	w.set(public)
 	c.ticks(1)
-	w.want("a post that works", "Error: The GitHub App is public")
+	w.want("a post that works", "🚨 Error: The GitHub App is public")
 	if f, failed := c.LastFailure(); failed {
 		t.Errorf("LastFailure after a post that worked = %+v", f)
 	}
@@ -641,7 +641,7 @@ func TestJoinsAgainAfterBeingRemoved(t *testing.T) {
 	if got := w.chat.Joins(); len(got) != 1 {
 		t.Errorf("joins %v, want one", got)
 	}
-	w.want("after joining again", "Error: The GitHub App is public")
+	w.want("after joining again", "🚨 Error: The GitHub App is public")
 }
 
 func TestThePlatformCannotTellWhetherItIsInTheChannel(t *testing.T) {
@@ -649,7 +649,7 @@ func TestThePlatformCannotTellWhetherItIsInTheChannel(t *testing.T) {
 	w.chat.CanPostErr = chattest.ErrRetryable
 	w.set(public)
 	c := w.start("a").first()
-	w.want("after the first check", "Error: The GitHub App is public")
+	w.want("after the first check", "🚨 Error: The GitHub App is public")
 	if got := w.chat.Joins(); len(got) != 0 {
 		t.Errorf("joined %v", got)
 	}
@@ -677,7 +677,7 @@ func TestAFailedPostIsTriedAgain(t *testing.T) {
 		}
 		w.chat.Fail(nil)
 		c.ticks(3)
-		w.want("after it works", "Error: The GitHub App is public")
+		w.want("after it works", "🚨 Error: The GitHub App is public")
 		if _, failed := c.LastFailure(); failed {
 			t.Error("LastFailure after a success")
 		}
@@ -708,10 +708,10 @@ func TestAFailedEdit(t *testing.T) {
 		w.chat.Fail(nil)
 		c.ticks(2)
 		if permanent {
-			w.want("after a failure for good", "Error: The GitHub App is public")
+			w.want("after a failure for good", "🚨 Error: The GitHub App is public")
 			continue
 		}
-		w.want("after it works", "Resolved: The GitHub App is public")
+		w.want("after it works", "✅ Resolved: The GitHub App is public")
 		edits := w.chat.CallsOf(chattest.OpEdit)
 		if len(edits) != 1 || !strings.Contains(edits[0].Message.PlainText(), settledAt.Format("15:04")+" UTC") {
 			t.Errorf("edits %+v, want one that gives the time it was settled", edits)
@@ -757,10 +757,10 @@ func TestTheStoreFails(t *testing.T) {
 	if err := c.Check(context.Background()); !errors.Is(err, broken) {
 		t.Errorf("Check: %v", err)
 	}
-	w.want("one fails", "Error: Other")
+	w.want("one fails", "🚨 Error: Other")
 	c.g.before = nil
 	c.ticks(1)
-	w.want("both work", "Error: Other", "Error: The GitHub App is public")
+	w.want("both work", "🚨 Error: Other", "🚨 Error: The GitHub App is public")
 	if w.hellos() != 1 {
 		t.Errorf("%d first messages", w.hellos())
 	}
@@ -836,7 +836,7 @@ func TestAShutdownWhileSending(t *testing.T) {
 			t.Errorf("the check ended with %v, want that it was cancelled", err)
 		}
 	}
-	const open = "Error: The GitHub App is public"
+	const open = "🚨 Error: The GitHub App is public"
 	other := public
 	other.Key = "other"
 
@@ -891,7 +891,7 @@ func TestAShutdownWhileSending(t *testing.T) {
 	if err := c.TimedCheck(stopAt(c, "edit", nil)); err != nil {
 		t.Error(err)
 	}
-	w.want("after a shutdown during the edit", "Resolved: The GitHub App is public")
+	w.want("after a shutdown during the edit", "✅ Resolved: The GitHub App is public")
 	if as := w.alerts(); len(as) != 0 {
 		t.Errorf("records left: %+v", as)
 	}
@@ -924,7 +924,7 @@ func TestAPlatformThatDoesNotAnswer(t *testing.T) {
 		}
 		c.Sender = w.chat
 		c.first()
-		w.want("once it answers", "Error: The GitHub App is public")
+		w.want("once it answers", "🚨 Error: The GitHub App is public")
 		if w.hellos() != 1 {
 			t.Errorf("%d first messages, want 1", w.hellos())
 		}
@@ -958,7 +958,7 @@ func TestASlowEdit(t *testing.T) {
 			return nil
 		}
 		c.ticks(1)
-		w.want("after the edit", "Resolved: The GitHub App is public")
+		w.want("after the edit", "✅ Resolved: The GitHub App is public")
 		if as := w.alerts(); len(as) != 0 {
 			t.Errorf("records left: %+v", as)
 		}
@@ -984,7 +984,7 @@ func TestAPlatformThatNeverSaysWhetherItIsInTheChannel(t *testing.T) {
 		if took := time.Since(start); took != sendLimit {
 			t.Errorf("the check took %v, want %v", took, sendLimit)
 		}
-		w.want("after it", "Error: The GitHub App is public")
+		w.want("after it", "🚨 Error: The GitHub App is public")
 	})
 }
 
@@ -1001,7 +1001,7 @@ func TestAReferenceThatCannotBeStored(t *testing.T) {
 	c.first()
 	c.g.before = nil
 	c.ticks(3)
-	w.want("it is not sent again", "Error: The GitHub App is public")
+	w.want("it is not sent again", "🚨 Error: The GitHub App is public")
 	if !strings.Contains(w.log.String(), "level=ERROR") {
 		t.Errorf("log:\n%s", w.log)
 	}
@@ -1009,11 +1009,11 @@ func TestAReferenceThatCannotBeStored(t *testing.T) {
 	c.ticks(1)
 	w.set(public)
 	c.ticks(1)
-	w.want("the next time", "Error: The GitHub App is public", "Error: The GitHub App is public")
+	w.want("the next time", "🚨 Error: The GitHub App is public", "🚨 Error: The GitHub App is public")
 }
 
 func TestTheSocket(t *testing.T) {
-	const open, resolved = "Error: A copy of PullCue is not connected to Slack", "Resolved: A copy of PullCue is not connected to Slack"
+	const open, resolved = "🚨 Error: A copy of PullCue is not connected to Slack", "✅ Resolved: A copy of PullCue is not connected to Slack"
 	last := func(w *world) string {
 		edits := w.chat.CallsOf(chattest.OpEdit)
 		return edits[len(edits)-1].Message.PlainText()
@@ -1056,7 +1056,7 @@ func TestTheSocket(t *testing.T) {
 	w.want("not yet", open)
 	b.ticks(1)
 	w.want("ended", resolved)
-	if !strings.Contains(last(w), "\nThe copy that reported this has stopped. Resolved at ") {
+	if !strings.HasSuffix(last(w), ". The copy that reported this has stopped.") {
 		t.Errorf("resolved: %q", last(w))
 	}
 
@@ -1142,7 +1142,7 @@ func TestACrashAtAnyCall(t *testing.T) {
 					messages := w.messages()
 					stillOpen := 0
 					for _, m := range messages {
-						if strings.HasPrefix(m, "Error: ") {
+						if strings.HasPrefix(m, "🚨 Error: ") {
 							stillOpen++
 						}
 					}
@@ -1244,7 +1244,7 @@ func TestASecondCopyAtAnyCall(t *testing.T) {
 						messages := w.messages()
 						open := 0
 						for _, m := range messages {
-							if strings.HasPrefix(m, "Error: ") {
+							if strings.HasPrefix(m, "🚨 Error: ") {
 								open++
 							}
 						}
@@ -1330,7 +1330,7 @@ func TestAProblemThatComesBackWhileItIsResolved(t *testing.T) {
 
 				open := 0
 				for _, m := range w.messages() {
-					if strings.HasPrefix(m, "Error: ") {
+					if strings.HasPrefix(m, "🚨 Error: ") {
 						open++
 					}
 				}
@@ -1370,7 +1370,7 @@ func TestTwoCopiesAtOnce(t *testing.T) {
 		}
 		got := w.messages()
 		slices.Sort(got)
-		if want := []string{"Error: The GitHub App is public", openWebhooks}; !slices.Equal(got, want) {
+		if want := []string{"🚨 Error: The GitHub App is public", openWebhooks}; !slices.Equal(got, want) {
 			t.Fatalf("messages %q, want %q", got, want)
 		}
 		w.set()
@@ -1380,7 +1380,7 @@ func TestTwoCopiesAtOnce(t *testing.T) {
 		}
 		got = w.messages()
 		slices.Sort(got)
-		if want := []string{"Resolved: The GitHub App is public", resolvedWebhooks}; !slices.Equal(got, want) {
+		if want := []string{"✅ Resolved: The GitHub App is public", resolvedWebhooks}; !slices.Equal(got, want) {
 			t.Fatalf("messages %q, want %q", got, want)
 		}
 		forms := map[chat.MessageRef]string{}

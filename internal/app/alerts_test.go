@@ -96,8 +96,8 @@ func TestReading(t *testing.T) {
 		})
 	}
 
-	a := status.Alert{Key: "k", Level: status.LevelWarning, Title: "T", Sentences: []string{"One.", "Two."}, Wait: time.Minute}
-	if got, want := problem(a), (alerts.Problem{Key: "k", Level: "Warning", Title: "T", Sentences: a.Sentences, Wait: time.Minute}); !reflect.DeepEqual(got, want) {
+	a := status.Alert{Key: "k", Level: status.LevelWarning, Title: "T", Lines: []string{"One.", "Two."}, Wait: time.Minute}
+	if got, want := problem(a), (alerts.Problem{Key: "k", Level: "Warning", Title: "T", Lines: a.Lines, Wait: time.Minute}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -257,8 +257,8 @@ func TestStartWithAlerts(t *testing.T) {
 				return
 			}
 			wantCalls(t, "on", calls, "conversations.info C1", "conversations.join C1",
-				"chat.postMessage C1 "+helloPost, "chat.postMessage C1 *Error: The GitHub App is public*\nDANGER: ")
-			if !strings.Contains(calls[len(calls)-1], "\nPullCue 1.2.3-test at pullcue.example.com") {
+				"chat.postMessage C1 "+helloPost, "chat.postMessage C1 🚨 *Error:* The GitHub App is public\n\nDANGER: ")
+			if !strings.Contains(calls[len(calls)-1], "\n*Server:* PullCue 1.2.3-test at pullcue.example.com\n") {
 				t.Errorf("the alert does not say which PullCue sent it: %q", calls[len(calls)-1])
 			}
 			if want := []string{"alert_check", "alert_hello/C1", "alerts/github-public"}; !slices.Equal(stored, want) {
@@ -438,7 +438,7 @@ func TestAlertForTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls(t, "after 10 minutes", slack.taken(),
-		"chat.postMessage U1 *Error: A copy of PullCue is not connected to Slack*\nThe Slack socket of the copy "+copyName()+" has not been connected since ")
+		"chat.postMessage U1 🚨 *Error:* A copy of PullCue is not connected to Slack\n\nThe Slack socket of the copy "+copyName()+" has not been connected since ")
 }
 
 // factsRunner is a copy that started at the given time, whose checks judge
@@ -520,7 +520,7 @@ func TestWebhooksAlertOutlivesTheLog(t *testing.T) {
 	const (
 		hour = time.Hour
 		day  = 24 * hour
-		open = "Error: Webhooks are failing"
+		open = "🚨 Error: Webhooks are failing"
 	)
 	at(0, "ok", "pull_request", http.StatusOK)
 	for d := time.Duration(0); d <= day; d += catchup.Interval {
@@ -553,7 +553,7 @@ func TestWebhooksAlertOutlivesTheLog(t *testing.T) {
 
 	at(5*day+5*hour, "c", "pull_request", http.StatusOK)
 	runTo(5*day + 6*hour)
-	wantAlerts(t, platform, "after an accepted webhook", "Resolved: Webhooks are failing")
+	wantAlerts(t, platform, "after an accepted webhook", "✅ Resolved: Webhooks are failing")
 }
 
 // Catch-up that is not finishing is judged partly from when a copy started,
@@ -585,7 +585,7 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 		wantAlerts(t, platform, when, messages...)
 	}
 
-	const open = "Warning: Catch-up is not finishing"
+	const open = "⚠️ Warning: Catch-up is not finishing"
 	run(2 * time.Hour)
 	want("after two hours with no pass", open)
 	for range 4 {
@@ -603,5 +603,5 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 	now = now.Add(catchup.Interval)
 	finished = now
 	run(15 * time.Minute)
-	want("after a pass", "Resolved: Catch-up is not finishing")
+	want("after a pass", "✅ Resolved: Catch-up is not finishing")
 }

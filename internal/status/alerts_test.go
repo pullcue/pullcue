@@ -57,13 +57,13 @@ func TestNothingWrong(t *testing.T) {
 // presentCases has, for each of the deployment's problems, facts in which it
 // is the only one, and what the alert says.
 var presentCases = []struct {
-	name      string
-	key       string
-	spoil     func(*Facts)
-	level     Level
-	title     string
-	wait      time.Duration
-	sentences []string
+	name  string
+	key   string
+	spoil func(*Facts)
+	level Level
+	title string
+	wait  time.Duration
+	lines []string
 }{
 	{"public", KeyGitHubPublic, func(f *Facts) { f.App.Danger = []string{"DANGER: public.", "Make it private."} },
 		LevelError, "The GitHub App is public", 0,
@@ -93,13 +93,13 @@ var presentCases = []struct {
 		[]string{"Ignored, because PullCue serves only the account that owns the app: stranger, someone.", seeGuide}},
 	{"webhooks", KeyWebhooks, failing,
 		LevelError, "Webhooks are failing", WebhooksWait,
-		[]string{"GitHub's last 2 webhooks were not accepted, the first at 2026-12-17 09:30:00 UTC.",
-			"The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted: 503 Service Unavailable.",
+		[]string{"GitHub's last 2 webhooks were not accepted, the first at 2026-12-17 09:30:00 UTC. The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted with:",
+			"`503 Service Unavailable`.",
 			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
 	{"one webhook", KeyWebhooks, func(f *Facts) { failing(f); f.Webhooks.Failing = 1 },
 		LevelError, "Webhooks are failing", WebhooksWait,
-		[]string{"GitHub's last webhook was not accepted, at 2026-12-17 09:30:00 UTC.",
-			"The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted: 503 Service Unavailable.",
+		[]string{"GitHub's last webhook was not accepted, at 2026-12-17 09:30:00 UTC. The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted with:",
+			"`503 Service Unavailable`.",
 			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
 	{"Slack install", KeySlackInstall, func(f *Facts) { f.Slack.Problems = []string{"The bot token lacks the scopes users:read."} },
 		LevelWarning, "The Slack App is not as this release needs", UsualWait,
@@ -127,7 +127,7 @@ func TestAlertsPresent(t *testing.T) {
 			f := healthy()
 			tt.spoil(&f)
 			j := judgeAt(f, now)
-			want := Alert{Key: tt.key, Level: tt.level, Title: tt.title, Wait: tt.wait, Sentences: tt.sentences}
+			want := Alert{Key: tt.key, Level: tt.level, Title: tt.title, Wait: tt.wait, Lines: tt.lines}
 			if got := j.present[tt.key]; fmt.Sprintf("%#v", got) != fmt.Sprintf("%#v", want) {
 				t.Errorf("got  %+v\nwant %+v", got, want)
 			}
@@ -202,13 +202,13 @@ func TestAlertsUnknown(t *testing.T) {
 	}
 }
 
-// An alert's own last sentence is not written into the facts.
+// An alert's own last line is not written into the facts.
 func TestAlertsLeaveTheFacts(t *testing.T) {
 	backing := []string{"The bot token lacks the scopes users:read.", "spare"}
 	f := healthy()
 	f.Slack.Problems = backing[:1]
-	if s := judgeAt(f, drawn).present[KeySlackInstall].Sentences; len(s) != 2 || s[1] != seeGuide {
-		t.Errorf("sentences %q", s)
+	if s := judgeAt(f, drawn).present[KeySlackInstall].Lines; len(s) != 2 || s[1] != seeGuide {
+		t.Errorf("lines %q", s)
 	}
 	if backing[1] != "spare" {
 		t.Errorf("the facts' slice was written to: %q", backing)
@@ -241,7 +241,7 @@ func TestAlertsOnlyIgnored(t *testing.T) {
 	f := healthy()
 	f.Installations = Installations{Ignored: []string{"stranger"}}
 	j := judgeAt(f, drawn)
-	if a := j.present[KeyGitHubInstallations]; len(a.Sentences) == 0 || !strings.Contains(a.Sentences[0], "not installed on the account that owns it") {
+	if a := j.present[KeyGitHubInstallations]; len(a.Lines) == 0 || !strings.Contains(a.Lines[0], "not installed on the account that owns it") {
 		t.Errorf("%+v", a)
 	}
 	if j.state(KeyGitHubIgnored) != "present" {
@@ -256,7 +256,7 @@ func TestAlertsManySuspended(t *testing.T) {
 		for i := range n {
 			f.Installations.List = append(f.Installations.List, Installation{Account: fmt.Sprintf("org-%d", i), Suspended: true})
 		}
-		s := judgeAt(f, drawn).present[KeyGitHubSuspended].Sentences
+		s := judgeAt(f, drawn).present[KeyGitHubSuspended].Lines
 		if n == suspendedShown {
 			if len(s) != n+1 || s[n] != seeGuide {
 				t.Errorf("%d suspended: %q", n, s)
@@ -305,7 +305,7 @@ func TestAlertsWebhooks(t *testing.T) {
 func TestWebhookAdvice(t *testing.T) {
 	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook."
 	for code, want := range map[int]string{
-		401: "The webhook secret PullCue has differs from the GitHub App's.",
+		401: "The webhook secret that PullCue has differs from the one set in the PullCue GitHub App.",
 		404: "Something in front of PullCue does not route /github/webhook to it.",
 		500: "PullCue failed to handle them. The log says why.",
 		0:   unreachable, 502: unreachable, 503: unreachable, 504: unreachable,
@@ -314,7 +314,7 @@ func TestWebhookAdvice(t *testing.T) {
 		f := healthy()
 		failing(&f)
 		f.Webhooks.FailingNewest.Code = code
-		s := judgeAt(f, drawn).present[KeyWebhooks].Sentences
+		s := judgeAt(f, drawn).present[KeyWebhooks].Lines
 		if want == "" {
 			if len(s) != 3 || s[2] != seeGuide {
 				t.Errorf("%d: %q", code, s)
@@ -324,6 +324,16 @@ func TestWebhookAdvice(t *testing.T) {
 		if len(s) != 4 || s[2] != want {
 			t.Errorf("%d: %q, want %q third", code, s, want)
 		}
+	}
+}
+
+// A backtick in GitHub's answer does not end the code it is shown as.
+func TestWebhookAnswerIsOnePieceOfCode(t *testing.T) {
+	f := healthy()
+	failing(&f)
+	f.Webhooks.FailingNewest.Outcome = "Bad `quoted` answer"
+	if s, want := judgeAt(f, drawn).present[KeyWebhooks].Lines, "`503 Bad 'quoted' answer`."; len(s) != 4 || s[1] != want {
+		t.Errorf("%q, want %q second", s, want)
 	}
 }
 
@@ -377,7 +387,7 @@ func TestSocketAlert(t *testing.T) {
 			if !ok {
 				return
 			}
-			want := Alert{Key: KeySocket, Level: LevelError, Title: "A copy of PullCue is not connected to Slack", Sentences: []string{
+			want := Alert{Key: KeySocket, Level: LevelError, Title: "A copy of PullCue is not connected to Slack", Lines: []string{
 				"The Slack socket of the copy pullcue-0 has not been connected since " + tt.want +
 					", so /pullcue and the Home tab may not answer. Notifications are still sent. The log says why.", seeGuide}}
 			if fmt.Sprintf("%#v", a) != fmt.Sprintf("%#v", want) {

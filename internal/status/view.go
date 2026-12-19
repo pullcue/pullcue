@@ -93,14 +93,15 @@ func webhooksSection(w Webhooks) section {
 	if d.Accepted {
 		s.line(fmt.Sprintf("The newest, %s at %s, was accepted.", event(d), at(d.At)))
 	} else {
-		s.problem(newestRefused(d))
+		s.problem(refused(d) + ": " + answer(d) + ".")
 	}
 	return s
 }
 
-// newestRefused is the sentence for a newest webhook that was not accepted.
-func newestRefused(d Delivery) string {
-	return fmt.Sprintf("The newest, %s at %s, was not accepted: %s.", event(d), at(d.At), answer(d))
+// refused starts the sentence for a newest webhook that was not accepted. How
+// it was answered comes after it.
+func refused(d Delivery) string {
+	return fmt.Sprintf("The newest, %s at %s, was not accepted", event(d), at(d.At))
 }
 
 // recent names the number of recent webhooks.

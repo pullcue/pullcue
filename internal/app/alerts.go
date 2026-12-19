@@ -68,7 +68,7 @@ func reading(f status.Facts, started, now time.Time) alerts.Reading {
 
 // problem turns a judged problem into the form the checks take.
 func problem(p status.Alert) alerts.Problem {
-	return alerts.Problem{Key: p.Key, Level: string(p.Level), Title: p.Title, Sentences: p.Sentences, Wait: p.Wait}
+	return alerts.Problem{Key: p.Key, Level: string(p.Level), Title: p.Title, Lines: p.Lines, Wait: p.Wait}
 }
 
 // alertFailure gives the status page this copy's last failure to post an

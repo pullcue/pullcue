@@ -11,19 +11,36 @@ import (
 
 func TestAlertMessage(t *testing.T) {
 	a := records.Alert{
-		Level:     "Error",
-		Title:     "Webhooks are failing",
-		Sentences: []string{"One.", "Two."},
-		Footer:    footer("1.0.0", "pullcue.example.com"),
+		Level:  "Error",
+		Title:  "Webhooks are failing",
+		Lines:  []string{"One, with:", "`401 Two`."},
+		Footer: footer("1.0.0", "pullcue.example.com"),
 	}
-	rest := []chat.Line{{chat.Text("One. Two.")}, {chat.Text("PullCue 1.0.0 at pullcue.example.com")}}
-	if got, want := alertMessage(a), (chat.Message{Lines: append([]chat.Line{{chat.Strong("Error: Webhooks are failing")}}, rest...)}); !reflect.DeepEqual(got, want) {
-		t.Errorf("open: %+v\nwant %+v", got, want)
-	}
-	a.Resolution = "Resolved at T, after D."
-	want := chat.Message{Lines: append(append([]chat.Line{{chat.Strong("Resolved: Webhooks are failing")}}, rest...), chat.Line{chat.Text("Resolved at T, after D.")})}
-	if got := alertMessage(a); !reflect.DeepEqual(got, want) {
-		t.Errorf("resolved: %+v\nwant %+v", got, want)
+	for _, tc := range []struct {
+		level, resolution string
+		icon, word        string
+		status            chat.Line
+	}{
+		{"Error", "", "🚨 ", "Error:", chat.Line{chat.Text("Open")}},
+		{"Warning", "", "⚠️ ", "Warning:", chat.Line{chat.Text("Open")}},
+		{"Error", "Resolved at `T`, after D.", "✅ ", "Resolved:",
+			chat.Line{chat.Text("Resolved at "), chat.Code("T"), chat.Text(", after D.")}},
+		{"Warning", "Resolved at `T`, after D.", "✅ ", "Resolved:",
+			chat.Line{chat.Text("Resolved at "), chat.Code("T"), chat.Text(", after D.")}},
+	} {
+		a.Level, a.Resolution = tc.level, tc.resolution
+		want := chat.NewMessage(
+			chat.Line{chat.Text(tc.icon), chat.Strong(tc.word), chat.Text(" Webhooks are failing")},
+			chat.Line{},
+			chat.Line{chat.Text("One, with:")},
+			chat.Line{chat.Code("401 Two"), chat.Text(".")},
+			chat.Line{},
+			chat.Line{chat.Strong("Server:"), chat.Text(" PullCue 1.0.0 at pullcue.example.com")},
+			append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, tc.status...),
+		)
+		if got := alertMessage(a); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s, %q: %+v\nwant %+v", tc.level, tc.resolution, got, want)
+		}
 	}
 }
 
@@ -41,12 +58,12 @@ func TestResolution(t *testing.T) {
 		stopped bool
 		want    string
 	}{
-		{claimed.Add(81 * time.Minute), false, "Resolved at 2026-12-18 11:21 UTC, after 1 hour 21 minutes."},
+		{claimed.Add(81 * time.Minute), false, "Resolved at `2026-12-18 11:21 UTC`, after 1 hour 21 minutes."},
 		// Two copies, seconds apart in one minute, write the same.
-		{claimed.Add(81*time.Minute + 9*time.Second), false, "Resolved at 2026-12-18 11:21 UTC, after 1 hour 21 minutes."},
-		{claimed.Add(81*time.Minute - 50*time.Second), false, "Resolved at 2026-12-18 11:21 UTC, after 1 hour 21 minutes."},
-		{claimed.Add(81 * time.Minute).In(time.FixedZone("", 3600)), false, "Resolved at 2026-12-18 11:21 UTC, after 1 hour 21 minutes."},
-		{claimed.Add(9 * time.Minute), true, "The copy that reported this has stopped. Resolved at 2026-12-18 10:09 UTC, after 9 minutes."},
+		{claimed.Add(81*time.Minute + 9*time.Second), false, "Resolved at `2026-12-18 11:21 UTC`, after 1 hour 21 minutes."},
+		{claimed.Add(81*time.Minute - 50*time.Second), false, "Resolved at `2026-12-18 11:21 UTC`, after 1 hour 21 minutes."},
+		{claimed.Add(81 * time.Minute).In(time.FixedZone("", 3600)), false, "Resolved at `2026-12-18 11:21 UTC`, after 1 hour 21 minutes."},
+		{claimed.Add(9 * time.Minute), true, "Resolved at `2026-12-18 10:09 UTC`, after 9 minutes. The copy that reported this has stopped."},
 	} {
 		if got := resolution(claimed, tc.now, tc.stopped); got != tc.want {
 			t.Errorf("resolution at %v = %q, want %q", tc.now, got, tc.want)

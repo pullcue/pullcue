@@ -9,7 +9,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// footer is the line of an alert that says which PullCue posted it.
+// footer says which PullCue posted an alert.
 func footer(version, host string) string {
 	return fmt.Sprintf("PullCue %s at %s", version, host)
 }
@@ -22,32 +22,49 @@ func helloMessage(version, host string) chat.Message {
 
 // alertMessage is the message of an alert, from what its record holds: that
 // of an open problem, or, once the record says how it ended, of one that is
-// over. It mentions nobody.
+// over. Empty lines set its three parts apart. It mentions nobody.
 func alertMessage(a records.Alert) chat.Message {
-	first := a.Level + ": " + a.Title
-	if a.Resolution != "" {
-		first = "Resolved: " + a.Title
+	icon, word, state := "🚨", a.Level, "Open"
+	switch {
+	case a.Resolution != "":
+		icon, word, state = "✅", "Resolved", a.Resolution
+	case a.Level == "Warning":
+		icon = "⚠️"
 	}
-	lines := []chat.Line{
-		{chat.Strong(first)},
-		{chat.Text(strings.Join(a.Sentences, " "))},
-		{chat.Text(a.Footer)},
+	lines := []chat.Line{{chat.Text(icon + " "), chat.Strong(word + ":"), chat.Text(" " + a.Title)}, {}}
+	for _, l := range a.Lines {
+		lines = append(lines, withCode(l))
 	}
-	if a.Resolution != "" {
-		lines = append(lines, chat.Line{chat.Text(a.Resolution)})
-	}
-	return chat.NewMessage(lines...)
+	return chat.NewMessage(append(lines, chat.Line{},
+		chat.Line{chat.Strong("Server:"), chat.Text(" " + a.Footer)},
+		append(chat.Line{chat.Strong("Status:"), chat.Text(" ")}, withCode(state)...))...)
 }
 
-// resolution is the last line of an alert that is over: when, in UTC, and
-// how long after its message was claimed. copyStopped is for a problem of
-// one copy of PullCue that is taken to be over because the copy has stopped.
-// It is written to the minute.
+// withCode is a line of text, with what is between two backticks shown as
+// code.
+func withCode(s string) chat.Line {
+	var l chat.Line
+	for i, part := range strings.Split(s, "`") {
+		switch {
+		case part == "":
+		case i%2 == 1:
+			l = append(l, chat.Code(part))
+		default:
+			l = append(l, chat.Text(part))
+		}
+	}
+	return l
+}
+
+// resolution is the status of an alert that is over: when, in UTC, and how
+// long after its message was claimed. copyStopped is for a problem of one
+// copy of PullCue that is taken to be over because the copy has stopped. It
+// is written to the minute.
 func resolution(claimed, now time.Time, copyStopped bool) string {
 	claimed, now = claimed.UTC().Truncate(time.Minute), now.UTC().Truncate(time.Minute)
-	s := fmt.Sprintf("Resolved at %s, after %s.", now.Format("2006-01-02 15:04 UTC"), duration(now.Sub(claimed)))
+	s := fmt.Sprintf("Resolved at `%s`, after %s.", now.Format("2006-01-02 15:04 UTC"), duration(now.Sub(claimed)))
 	if copyStopped {
-		s = "The copy that reported this has stopped. " + s
+		s += " The copy that reported this has stopped."
 	}
 	return s
 }

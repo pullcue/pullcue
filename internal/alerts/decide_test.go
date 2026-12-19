@@ -27,7 +27,7 @@ func TestDecide(t *testing.T) {
 	gone := func(d time.Duration) records.Alert {
 		return with(posted, func(a *records.Alert) { a.GoneSince = ago(d) })
 	}
-	settled := with(gone(wait), func(a *records.Alert) { a.Resolution = "Resolved at 2026-12-18 20:00 UTC, after 50 minutes." })
+	settled := with(gone(wait), func(a *records.Alert) { a.Resolution = "Resolved at `2026-12-18 20:00 UTC`, after 50 minutes." })
 	socket := func(a records.Alert, o records.AlertOwner, seen time.Duration) records.Alert {
 		a.Key, a.Owner, a.OwnerSeen = SocketKey, o, ago(seen)
 		return a
@@ -89,7 +89,7 @@ func TestDecide(t *testing.T) {
 		{"socket: of one that stopped, present here", socket(posted, other, 15*time.Minute), present, 0, false, socket(gone(0), other, 15*time.Minute), write},
 		{"socket: of one that stopped, gone for the wait", socket(gone(wait), other, 30*time.Minute), absent, 0, false,
 			with(socket(settled, other, 30*time.Minute), func(a *records.Alert) {
-				a.Resolution = "The copy that reported this has stopped. " + a.Resolution
+				a.Resolution += " The copy that reported this has stopped."
 			}), settle},
 		{"socket: of this copy's last run", socket(posted, records.AlertOwner{Name: "me", Started: t0.Add(-time.Hour)}, 15*time.Minute), present, 0, true,
 			socket(gone(0), records.AlertOwner{Name: "me", Started: t0.Add(-time.Hour)}, 15*time.Minute), write},

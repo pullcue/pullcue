@@ -3,6 +3,7 @@ package status
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -50,8 +51,7 @@ const (
 	WebhooksWait = 17*time.Minute + 30*time.Second
 )
 
-// seeGuide ends the sentences of an alert that does not name the page
-// itself.
+// seeGuide is the last line of an alert that does not name the page itself.
 const seeGuide = "See https://pullcue.dev/docs/installation/troubleshooting/."
 
 // suspendedShown is how many suspended installations an alert names.
@@ -62,8 +62,9 @@ type Alert struct {
 	Key   string
 	Level Level
 	Title string
-	// Sentences say what is wrong and what to do.
-	Sentences []string
+	// Lines say what is wrong and what to do. Text between backticks is to
+	// be shown as code.
+	Lines []string
 	// Wait is how long the problem must last before it is worth telling.
 	// It is zero for one that is urgent, or that has been timed already,
 	// from the times in the facts.
@@ -83,9 +84,9 @@ type kind struct {
 	level Level
 	title string
 	wait  time.Duration
-	// judge returns the sentences of a problem that is present, and none if
-	// it is absent. known is false when the facts do not say which.
-	judge func(m moment) (sentences []string, known bool)
+	// judge returns the alert's lines for a problem that is present, and none
+	// if it is absent. known is false when the facts do not say which.
+	judge func(m moment) (lines []string, known bool)
 }
 
 // kinds are the deployment's problems, in the order the documents list them.
@@ -106,13 +107,13 @@ var kinds = []kind{
 // socketKind is the problem SocketAlert judges.
 var socketKind = kind{key: KeySocket, level: LevelError, title: "A copy of PullCue is not connected to Slack"}
 
-// alert is the alert for a problem of this kind with the sentences.
-func (k kind) alert(sentences []string) Alert {
+// alert is the alert for a problem of this kind with the lines.
+func (k kind) alert(lines []string) Alert {
 	if k.key != KeyGitHubPublic {
 		// Clipped, so that a slice of the facts is copied, not written to.
-		sentences = append(slices.Clip(sentences), seeGuide)
+		lines = append(slices.Clip(lines), seeGuide)
 	}
-	return Alert{Key: k.key, Level: k.level, Title: k.title, Sentences: sentences, Wait: k.wait}
+	return Alert{Key: k.key, Level: k.level, Title: k.title, Lines: lines, Wait: k.wait}
 }
 
 // AlertKeys lists the key of every problem there is.
@@ -131,12 +132,12 @@ func AlertKeys() []string {
 func Alerts(f Facts, started, now time.Time) (present []Alert, unknown []string) {
 	m := moment{Facts: f, started: started, now: now}
 	for _, k := range kinds {
-		sentences, known := k.judge(m)
+		lines, known := k.judge(m)
 		switch {
 		case !known:
 			unknown = append(unknown, k.key)
-		case len(sentences) > 0:
-			present = append(present, k.alert(sentences))
+		case len(lines) > 0:
+			present = append(present, k.alert(lines))
 		}
 	}
 	return present, unknown
@@ -226,15 +227,19 @@ func judgeWebhooks(m moment) ([]string, bool) {
 	if w.Failing == 1 {
 		first = "GitHub's last webhook was not accepted, at " + at(w.FailingSince) + "."
 	}
-	return append([]string{first, newestRefused(w.FailingNewest)}, some(webhookAdvice(w.FailingNewest.Code))...), true
+	d := w.FailingNewest
+	return append([]string{first + " " + refused(d) + " with:", code(answer(d)) + "."}, some(webhookAdvice(d.Code))...), true
 }
+
+// code marks text that an alert shows as code.
+func code(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" }
 
 // webhookAdvice says what is likely wrong when GitHub got the status code
 // for a webhook, or "" if the code does not tell.
 func webhookAdvice(code int) string {
 	switch code {
 	case 401:
-		return "The webhook secret PullCue has differs from the GitHub App's."
+		return "The webhook secret that PullCue has differs from the one set in the PullCue GitHub App."
 	case 404:
 		return "Something in front of PullCue does not route /github/webhook to it."
 	case 500:
