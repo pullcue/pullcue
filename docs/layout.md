@@ -31,6 +31,7 @@ internal/
   notify/        pull request changes, personal and channel notifications
   rules/         channel rule operations and matching
   subscriptions/ a user's subscriptions to repositories: what each asks for, and the operations on them
+  settings/      what a person has chosen to be told, under their GitHub account: the kinds of notification, the deliveries they go to, and whether one is sent. Nothing uses it yet. It is to replace subscriptions
   access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
   signed/        signing a value with an expiry, and verifying one
   linking/       account linking and unlinking
@@ -60,7 +61,7 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `slackapp` | `chat` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
-| `access` | `records` |
+| `access`, `settings` | `records` |
 | `rules`, `subscriptions` | `records`, `chat`, `access` |
 | `linking` | `records`, `chat`, `signed` |
 | `alerts` | `records`, `chat` |
@@ -150,10 +151,13 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up. The subscription offer is built in `subscriptions`, by `subscriptions.OfferMessage`, and so are the messages that replace it once it is answered, `OfferAnswered` and `OfferRefused` |
 | `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository through `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Also says whether PullCue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
 | `rules.Edit` | The fields of a rule as the user wrote them, with names and not IDs. The channel. For a change, the version of the rule that was read | The input to add and change |
-| `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record. Its label test is `records.PullRequest.LabelsMatch`, which subscriptions use too |
+| `rules.Match` | Nothing. It is a function | Says whether a rule matches a PR record. Its label test is `records.PullRequest.LabelsMatch`, which subscriptions and `settings.Decide` use too |
 | `subscriptions.Service` | `records.DB`, `access`, a `chat.Sender`, a logger, and the GitHub site an offer links the repository to | List, which also asks `access` whether each repository is still available; Subscribe, as an offer's button does; Save, which subscribes or changes the settings from the form; Decline, which is both turning an offer down and unsubscribing; and AnswerOffer, which applies a press and edits the offer. Each takes the `chat.User` who asked. Checks the repository through `access`, and refuses a 51st subscription. The limit is a constant. A refusal says why, in a message for the user. Changes are written with the version read, and tried again on a conflict |
 | `subscriptions.Edit` | The settings as the user wrote them, labels separated by commas and names one per line. The repository typed, or its ID | The input to Save |
 | `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `subscriptions.IgnoresWorkflow` | Nothing. They are functions | Say whether a subscription asks for an event about a PR (its state, the event and the labels), whether a check's or a workflow's name matches an entry of an ignore list, which of a PR's checks a checks failed DM is about, and whether a subscription ignores a workflow's failed runs. `subscriptions.Defaults` gives a new subscription's settings |
+| `settings.Deliveries` | The deliveries this deployment has, each with the name it is stored as, its label, how to connect it and a function that says whether a person has it connected, and the boxes a person's first delivery starts with. `app` gives them all, and `settings` names no delivery | Reads a person. A delivery they have connected that their record lacks is added first: their first with the boxes given, and a later one as a copy of the one connected first, with the boxes set for each repository and without its silences |
+| `settings.Decide`, `settings.Boxes` | Nothing. They are functions | Say whether a person is sent a kind of notification about a PR on a delivery, and why not, from their record and their record for the repository; and give each kind's box on a delivery as a screen shows it: ticked or not, set for the repository or following the person's default, and new or not |
+| `settings.NameMatches`, `settings.FailedChecks`, `settings.IgnoresWorkflow` | Nothing. They are functions | As those of `subscriptions`, for a person's repository |
 | `access.Checker` | GitHub, through a small interface of its own that `rules` adds to | Says whether an installation covers a repository and one of a user's linked GitHub accounts can read it, for several repositories at once. A repository is found by its ID when it has one, so a rename changes nothing. Tells a repository no installation covers from one that cannot be read. `rules.Service` and `subscriptions.Service` both call it |
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a `signed.Signer`, a `chat.Sender`, a `chat.Directory`, GitHub | Begins a link and returns the URL. Serves the callback and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated or a GitHub user leaves. Imports supplied links, which only the development tool calls for now |
 | `signed.Signer` | A key derived from a secret and a label, which for linking and for the sign-in are the GitHub client secret and a label of their own | Signs a value of a named kind with an expiry, and verifies one. Refuses a value of another kind, or signed under another secret or label |
@@ -211,7 +215,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 
 ## Testing
 
-- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders, the decision in `alerts` and the private key parser.
+- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `subscriptions.Wants`, `subscriptions.NameMatches`, `subscriptions.FailedChecks`, `settings.Decide`, `settings.Boxes`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders, the decision in `alerts` and the private key parser.
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore runs it against Google's emulator, through `dev/firestore/test.sh`, and against a real database in a live test.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.
