@@ -34,6 +34,7 @@ type Facts struct {
 	Slack         Slack
 	CatchUp       CatchUp
 	Alerts        AlertsTo
+	Access        Access
 }
 
 // App is the GitHub App's registration.
@@ -159,6 +160,18 @@ type AlertsTo struct {
 	// not be found out.
 	InChannel bool
 	Err       error
+}
+
+// Access is who can read the status page, on each of PullCue's two ports.
+type Access struct {
+	// LocalAddr is the local port's address, as configured, and Loopback
+	// whether only the same machine or pod can reach it. The page there has
+	// no sign-in.
+	LocalAddr string
+	Loopback  bool
+	// BehindProxy is whether the main port serves the page too, without
+	// sign-in, because something in front of PullCue protects it.
+	BehindProxy bool
 }
 
 // Status serves the status page. The facts about the whole deployment are

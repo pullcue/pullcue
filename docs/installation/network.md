@@ -1,6 +1,6 @@
 # Network access
 
-PullCue serves everything but its status page on one address, its base URL. Only one path has to be reachable from the internet. This page says who needs each path, what PullCue connects out to, and how HTTPS is served.
+PullCue serves everything on one address, its base URL, except its status page, which is there only if you choose. Only one path has to be reachable from the internet. This page says who needs each path, what PullCue connects out to, and how HTTPS is served.
 
 ## Paths
 
@@ -10,13 +10,13 @@ PullCue serves everything but its status page on one address, its base URL. Only
 | `/github/callback` | Your users' browsers | When a person links their GitHub account with `/pullcue connect` |
 | `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the GitHub App. Outside setup mode it says PullCue is installed |
 | `/setup` | The browsers of the people doing the install | During setup only. Outside setup mode it answers "not found" |
-| `/status` | Whoever runs PullCue | When checking on it. Served on a port of its own. See [The status page](#the-status-page) |
+| `/status` | Whoever runs PullCue | When checking on it. Served on a port of its own, and on your address only if you choose. See [The status page](#the-status-page) |
 | `/healthz` | Your orchestrator or load balancer | For health checks |
 
 In practice:
 
 - **Route `/github/` and `/setup`** on your address to PullCue. The Helm chart's ingress does exactly this.
-- **Keep `/healthz` internal,** and leave `/status` out, since your address does not serve it.
+- **Keep `/healthz` internal,** and leave `/status` out, unless you put it [behind a sign-in of your own](#behind-a-sign-in-of-your-own).
 - **The callback can be internal.** If your users reach PullCue's address only on your network or VPN, linking still works, because GitHub redirects the user's own browser there.
 - **The setup page is protected by the setup token** and by HTTPS. It shows the GitHub App's secrets, and the Slack App's, to the person setting each one up, and PullCue stores neither.
 
@@ -26,13 +26,23 @@ Once PullCue has left setup mode, it listens on two ports:
 
 | Port | What it serves | Who can reach it |
 |---|---|---|
-| The main port, 8080 | Every path above but `/status`, which answers "not found" there | Whoever you route to it |
+| The main port, 8080 | Every path above but `/status`, which answers "not found" there unless you set `PULLCUE_STATUS_BEHIND_PROXY` | Whoever you route to it |
 | The local port, 8081 | `/status` and nothing else, always over plain HTTP | Only the machine PullCue runs on, or its pod, because it listens on `127.0.0.1` |
 
 - **The local port asks for no sign-in.** Whoever can reach it can read the status page, so never route it from outside.
 - **To open the page,** use a browser on that machine, or forward the port to your own. On Kubernetes that is `kubectl port-forward`. See [Start and verify](verify.md#2-open-the-status-page).
 - **`PULLCUE_STATUS_LISTEN_ADDR` moves the local port.** Docker needs this, because it cannot publish a port that listens only inside the container. See [Deploy as a container](container.md#1-write-the-two-configuration-files). On Kubernetes, leave it unset: a port-forward works without it, and the rest of the cluster could reach the page with it.
-- **PullCue warns in its log** when the address is not a loopback one such as `127.0.0.1`. Other machines may then be able to reach the page, unless something else stops them.
+- **PullCue warns in its log,** and on the status page, when the address is not a loopback one such as `127.0.0.1`. Other machines may then be able to reach the page, unless something else stops them.
+
+### Behind a sign-in of your own
+
+If you already run something that makes people sign in, such as an identity-aware proxy, it can protect the status page. Set `PULLCUE_STATUS_BEHIND_PROXY=true`, and the main port serves `/status` too, so that people can open the page at your address. The local port stays as it is.
+
+- **PullCue then checks nothing.** It shows the page to every request for `/status`, and does not look for a sign that your proxy let the person in. Set the variable only once the page is protected.
+- **Nobody should be able to go round the proxy.** Whoever can reach port 8080 directly can read the page. On Kubernetes that is every pod in the cluster, unless a network policy stops them. With Docker, publish the port as `-p 127.0.0.1:8080:8080` when the proxy is on the same machine. Otherwise close the port to everything but the proxy.
+- **Let only `/github/` and `/setup` through without a sign-in.** GitHub cannot sign in, so `/github/webhook` has to stay open. Have the proxy refuse every other path, or ask for the sign-in there.
+- **Do not forward every path and ask for a sign-in only on `/status`.** The same path can be written in other ways, such as `/%73tatus`, which PullCue answers and a proxy may not recognize.
+- **On Kubernetes, the protected route is yours to make.** The chart's Ingress does not route `/status`, because the annotations that ask for a sign-in apply to every path of an Ingress, the webhook among them. Make a second Ingress, or a route of another kind, that asks for your sign-in and sends `/status` to the Service `pullcue`, port 8080.
 
 ## Restricting the webhook path
 

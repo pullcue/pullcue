@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,13 +80,14 @@ const workspaceAuth = `{"ok":true,"team":"Example","user":"pull_cue","team_id":"
 // recorded.
 func statusApp(t *testing.T, gh *githubapp.App, slack *slackapp.Client) *App {
 	t.Helper()
-	cfg := config.Config{StoreURL: "mem:"}
+	cfg := config.Config{StoreURL: "mem:", StatusListenAddr: "127.0.0.1:8081"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	a, err := build(t.Context(), cfg, quietLog(), "1.2.3-test", gh, slack)
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.statusAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}
 	t.Cleanup(func() { _ = a.Close() })
 	finished := time.Date(2026, 12, 17, 9, 55, 0, 0, time.UTC)
 	if err := a.Records.PutCatchUp(context.Background(), records.CatchUp{ReadTo: finished, FinishedAt: finished}); err != nil {
@@ -117,6 +119,8 @@ func TestStatusPage(t *testing.T) {
 		"pullcue: 2 repositories.",
 		"Workspace install, in the Example workspace, as PullCue.",
 		"The last pass finished at 2026-12-17 09:55:00 UTC.",
+		"Served without sign-in on the local port, 127.0.0.1:8081.",
+		"Not served on the main port.",
 		"Version 1.2.3-test, started at",
 		"Slack socket: connected since",
 	} {

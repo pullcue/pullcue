@@ -28,7 +28,7 @@ chmod 600 secrets.env
 
 - **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
 - **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App.
-- **`PULLCUE_STATUS_LISTEN_ADDR`** lets Docker publish the port of the [status page](network.md#the-status-page), which otherwise answers only inside the container. PullCue warns in its log that the address is not loopback. Here that is expected.
+- **`PULLCUE_STATUS_LISTEN_ADDR`** lets Docker publish the port of the [status page](network.md#the-status-page), which otherwise answers only inside the container. PullCue warns in its log, and on the status page, that the address is not loopback. Here that is expected.
 - **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
 
 ## 2. Start the container

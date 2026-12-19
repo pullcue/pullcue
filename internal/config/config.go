@@ -27,6 +27,7 @@ const (
 	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
+	VarStatusBehindProxy  = "PULLCUE_STATUS_BEHIND_PROXY"
 	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
 	VarTLSKeyFile         = "PULLCUE_TLS_KEY_FILE"
 	VarSetupToken         = "PULLCUE_SETUP_TOKEN"
@@ -85,6 +86,9 @@ type Config struct {
 	// StatusListenAddr is the address and port of the local port, which
 	// serves the status page and nothing else.
 	StatusListenAddr string
+	// StatusBehindProxy says that something in front of PullCue protects the
+	// status page, so the main port serves it too, without sign-in.
+	StatusBehindProxy bool
 	// TLS is the certificate and key to serve HTTPS with. Unset means plain
 	// HTTP.
 	TLS Secret[*tls.Certificate]
@@ -365,6 +369,7 @@ func (l *loader) load() Config {
 		cfg.ListenAddr = defaultListenAddr
 	}
 	cfg.StatusListenAddr = l.statusListenAddr()
+	cfg.StatusBehindProxy = l.statusBehindProxy()
 
 	gh := GitHub{
 		Owner:         l.get(VarGitHubOwner),
@@ -431,6 +436,20 @@ func (l *loader) statusListenAddr() string {
 		return ""
 	}
 	return v
+}
+
+// statusBehindProxy reads whether something in front of PullCue protects the
+// status page. Only the two words are taken, so that a slip does not decide
+// who can read the page.
+func (l *loader) statusBehindProxy() bool {
+	switch l.get(VarStatusBehindProxy) {
+	case "true":
+		return true
+	case "", "false":
+		return false
+	}
+	l.fail("%s must be true or false", VarStatusBehindProxy)
+	return false
 }
 
 func (l *loader) baseURL() string {

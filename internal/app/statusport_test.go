@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/status"
 )
 
 // logged returns what pattern's one group matches in the log.
@@ -27,15 +28,30 @@ func logged(t *testing.T, log, pattern string) string {
 
 // A running PullCue draws the status page on the local port, which has
 // nothing else and is plain HTTP whatever the main port serves. The main port
-// has no such path. Both close when PullCue stops.
+// has no such path, unless something in front of PullCue protects the page:
+// then it draws the same page, and asks for no sign-in. Both ports close when
+// PullCue stops.
 func TestStartStatusPort(t *testing.T) {
 	gh, slack, key := standIns(t, http.StatusOK)
 	cert, pool := selfSigned(t)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	for _, scheme := range []string{"http", "https"} {
-		t.Run("main port over "+scheme, func(t *testing.T) {
+	for _, mode := range []struct {
+		name, scheme string
+		behindProxy  bool
+		// mainPort is what the log says of the main port, and mainLine what
+		// the page does. get and post are what /status answers there.
+		mainPort, mainLine string
+		get, post          int
+	}{
+		{"main port over http", "http", false, "not served", "Not served on the main port.", 404, 404},
+		{"main port over https", "https", false, "not served", "Not served on the main port.", 404, 404},
+		{"behind a proxy", "http", true, "behind a proxy", "Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set.", 200, 405},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
 			cfg := fullConfig(t)
 			cfg.GitHub.PrivateKey = config.NewSecret(key)
+			cfg.StatusBehindProxy = mode.behindProxy
+			scheme := mode.scheme
 			if scheme == "https" {
 				cfg.TLS = config.NewSecret(cert)
 			}
@@ -52,7 +68,7 @@ func TestStartStatusPort(t *testing.T) {
 				t.Fatalf("no local port after 30 seconds:\n%s", logs)
 			}
 			mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
-			local := logged(t, logs.String(), `msg="status page" local=(\S+) main_port="not served"`)
+			local := logged(t, logs.String(), `msg="status page" local=(\S+) main_port="`+mode.mainPort+`"`)
 
 			for _, tt := range []struct {
 				method, url string
@@ -64,8 +80,9 @@ func TestStartStatusPort(t *testing.T) {
 				{http.MethodGet, "http://" + local + "/healthz", 404},
 				{http.MethodPost, "http://" + local + "/github/webhook", 404},
 				{http.MethodGet, scheme + "://" + mainPort + "/healthz", 200},
-				{http.MethodGet, scheme + "://" + mainPort + "/status", 404},
-				{http.MethodPost, scheme + "://" + mainPort + "/status", 404},
+				{http.MethodGet, scheme + "://" + mainPort + "/status", mode.get},
+				{http.MethodPost, scheme + "://" + mainPort + "/status", mode.post},
+				{http.MethodGet, scheme + "://" + mainPort + "/status/signin", 404},
 			} {
 				req, err := http.NewRequest(tt.method, tt.url, nil)
 				if err != nil {
@@ -83,6 +100,15 @@ func TestStartStatusPort(t *testing.T) {
 				}
 				if drawn := strings.Contains(string(body), "Slack socket:"); drawn != (tt.want == 200 && strings.HasSuffix(tt.url, "/status")) {
 					t.Errorf("%s %s: the status page drawn: %v", tt.method, tt.url, drawn)
+				} else if drawn {
+					for _, want := range []string{"Served without sign-in on the local port, 127.0.0.1:0.", mode.mainLine} {
+						if !strings.Contains(string(body), want) {
+							t.Errorf("%s: the page lacks %q:\n%s", tt.url, want, body)
+						}
+					}
+				}
+				if c := resp.Cookies(); len(c) != 0 {
+					t.Errorf("%s %s: sets the cookies %v", tt.method, tt.url, c)
 				}
 			}
 
@@ -139,5 +165,23 @@ func TestStartStatusPortNotLoopback(t *testing.T) {
 	})
 	if !regexp.MustCompile(`level=WARN msg="the status page has no sign-in .* variable=PULLCUE_STATUS_LISTEN_ADDR`).MatchString(log) {
 		t.Errorf("the log lacks the warning:\n%s", log)
+	}
+}
+
+// What the page says of the local port comes from the address it listens on.
+func TestAccess(t *testing.T) {
+	for _, tt := range []struct {
+		addr     net.Addr
+		loopback bool
+	}{
+		{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}, true},
+		{&net.TCPAddr{IP: net.IPv6loopback, Port: 8081}, true},
+		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 8081}, false},
+		{&net.TCPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 8081}, false},
+	} {
+		a := &App{Config: config.Config{StatusListenAddr: "as configured"}, statusAddr: tt.addr}
+		if got, want := a.access(), (status.Access{LocalAddr: "as configured", Loopback: tt.loopback}); got != want {
+			t.Errorf("%s: %+v, want %+v", tt.addr, got, want)
+		}
 	}
 }

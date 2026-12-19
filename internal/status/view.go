@@ -47,6 +47,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			slackSection(f.Slack),
 			catchUpSection(f.CatchUp, c.Started, now),
 			alertsSection(f.Alerts),
+			accessSection(f.Access),
 			copySection(c),
 		},
 	}
@@ -297,6 +298,24 @@ func alertsSection(a AlertsTo) section {
 		s.problem(unread(a.Err))
 	case !a.InChannel:
 		s.problem("PullCue is not in the channel. It joins a public channel by itself. If the channel is private, type /invite @PullCue there.")
+	}
+	return s
+}
+
+// accessSection says who can read the page, on the local port and then on the
+// main port.
+func accessSection(a Access) section {
+	s := section{Name: "This page"}
+	if a.Loopback {
+		s.line("Served without sign-in on the local port, " + a.LocalAddr + ".")
+	} else {
+		s.problem("Served without sign-in on " + a.LocalAddr +
+			", which is not a loopback address, so anyone who can reach that port can read this page.")
+	}
+	if a.BehindProxy {
+		s.line("Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set. What is in front of PullCue must protect it.")
+	} else {
+		s.line("Not served on the main port.")
 	}
 	return s
 }

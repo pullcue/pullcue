@@ -665,6 +665,26 @@ func TestStatusListenAddr(t *testing.T) {
 	}
 }
 
+func TestStatusBehindProxy(t *testing.T) {
+	for in, want := range map[string]bool{"": false, "false": false, "true": true} {
+		cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_BEHIND_PROXY=" + in})
+		if err != nil || cfg.StatusBehindProxy != want {
+			t.Errorf("%q: got %v, %v; want %v", in, cfg.StatusBehindProxy, err, want)
+		}
+	}
+	if cfg, _, err := Load(t.TempDir(), nil); err != nil || cfg.StatusBehindProxy {
+		t.Errorf("not set: got %v, %v", cfg.StatusBehindProxy, err)
+	}
+
+	// The whole error is compared, so it holds nothing of the value.
+	const want = "PULLCUE_STATUS_BEHIND_PROXY must be true or false"
+	for _, v := range []string{"1", "yes", "True", "TRUE", `"true"`, " true"} {
+		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_BEHIND_PROXY=" + v}); err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %s", v, err, want)
+		}
+	}
+}
+
 func TestSetupToken(t *testing.T) {
 	const short = "nineteen-characters"
 	_, _, err := Load(t.TempDir(), []string{"PULLCUE_SETUP_TOKEN=" + short})

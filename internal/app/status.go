@@ -50,6 +50,7 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
 	read(func(ctx context.Context) { f.CatchUp = catchUpFacts(a.Records.CatchUp(ctx)) })
 	if forPage {
+		f.Access = a.access()
 		read(func(ctx context.Context) { f.Alerts = a.alertsTo(ctx) })
 	}
 	wg.Wait()

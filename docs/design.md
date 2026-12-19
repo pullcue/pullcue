@@ -174,7 +174,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
 | GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
 | Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
-| Status page | Browser to PullCue, on a port of its own | None. It listens on loopback, and is reached from the same machine or through a forwarded port |
+| Status page | Browser to PullCue, on a port of its own | None. It listens on loopback, and is reached from the same machine or through a forwarded port. A customer who has a sign-in in front of PullCue can have it served on the main port too, behind that |
 | Health check | Orchestrator to PullCue | Internal only |
 
 The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress. Every path, and who must reach it, is in [network.md](installation/network.md).
@@ -390,6 +390,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for a Firestore store off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
+| `PULLCUE_STATUS_BEHIND_PROXY` | No | `true` serves the status page on the main port too, without sign-in, because what is in front of PullCue protects it. Defaults to `false` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
 | `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set, missing, unusable or refused credentials put PullCue in setup mode rather than stopping it. At least 20 characters |

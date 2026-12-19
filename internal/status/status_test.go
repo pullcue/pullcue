@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func healthy() Facts {
 			At: time.Date(2026, 12, 17, 9, 58, 7, 0, time.UTC), Event: "pull_request", Action: "closed", Accepted: true, Outcome: "OK", Code: 200}},
 		Slack:   Slack{Model: "workspace install", Workspace: "Example", Bot: "PullCue"},
 		CatchUp: CatchUp{Found: true, FinishedAt: time.Date(2026, 12, 17, 9, 50, 0, 0, time.UTC)},
+		Access:  Access{LocalAddr: "127.0.0.1:8081", Loopback: true},
 	}
 }
 
@@ -433,6 +435,43 @@ func TestCatchUpStale(t *testing.T) {
 			}
 			if tt.catchUp.Found {
 				expectIn(t, "Catch-up", sec, "<p>The last pass finished at "+at(tt.catchUp.FinishedAt)+".</p>")
+			}
+		})
+	}
+}
+
+// The page says who can read it on each port. It comes after the alerts and
+// before what belongs to this copy.
+func TestAccess(t *testing.T) {
+	const (
+		local    = "<p>Served without sign-in on the local port, 127.0.0.1:8081.</p>"
+		open     = `<p class="problem">Served without sign-in on :8081, which is not a loopback address, so anyone who can reach that port can read this page.</p>`
+		mainNone = "<p>Not served on the main port.</p>"
+		proxy    = "<p>Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set. What is in front of PullCue must protect it.</p>"
+	)
+	for _, tt := range []struct {
+		name   string
+		access Access
+		want   string
+	}{
+		{"loopback alone", Access{LocalAddr: "127.0.0.1:8081", Loopback: true}, local + "\n" + mainNone},
+		{"not loopback", Access{LocalAddr: ":8081"}, open + "\n" + mainNone},
+		{"loopback, and behind a proxy", Access{LocalAddr: "127.0.0.1:8081", Loopback: true, BehindProxy: true}, local + "\n" + proxy},
+		{"not loopback, and behind a proxy", Access{LocalAddr: ":8081", BehindProxy: true}, open + "\n" + proxy},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Access = tt.access
+			body := draw(t, f, true).Body.String()
+			if got := strings.TrimSpace(sectionOf(t, body, "This page")); got != tt.want {
+				t.Errorf("got\n%s\nwant\n%s", got, tt.want)
+			}
+			var names []string
+			for _, m := range regexp.MustCompile("<h2>(.*?)</h2>").FindAllStringSubmatch(body, -1) {
+				names = append(names, m[1])
+			}
+			if last := strings.Join(names[max(0, len(names)-3):], ", "); last != "Alerts, This page, This copy" {
+				t.Errorf("the last sections are %s", last)
 			}
 		})
 	}

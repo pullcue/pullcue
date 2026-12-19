@@ -30,8 +30,10 @@ type route struct {
 }
 
 // routes is every path PullCue serves, in both modes. Only the paths under
-// /github/ and /setup are meant to be reachable from outside. The handlers are
-// the main port's, which has none for the status page: statusMux serves it.
+// /github/ and /setup are meant to be reachable from outside without anything
+// in front that asks for a sign-in. The handlers are the main port's, which has
+// the status page only when something in front protects it. statusMux always
+// serves it, on the local port.
 var routes = []route{
 	{"POST " + githubapp.WebhookPath, byGitHub,
 		func(a *App) http.HandlerFunc { return a.Webhooks.ServeHTTP },
@@ -106,7 +108,12 @@ var routes = []route{
 		nil,
 		func(w *setup.Wizard) http.HandlerFunc { return w.CheckSlack }},
 	{"GET " + status.Path, byOperator,
-		func(*App) http.HandlerFunc { return nil },
+		func(a *App) http.HandlerFunc {
+			if !a.Config.StatusBehindProxy {
+				return nil
+			}
+			return a.Status.Page
+		},
 		nil},
 	{"GET /healthz", byOrchestrator,
 		func(*App) http.HandlerFunc { return status.Healthz },

@@ -23,7 +23,7 @@ Slack events and commands arrive on the Socket Mode websocket and are handled th
 
 ## HTTP paths
 
-PullCue serves these paths on its base URL, all but `/status`, which has a port of its own. Who must be able to reach each one is in [design.md](design.md#connectivity) and [network.md](installation/network.md#paths).
+PullCue serves these paths on its base URL, except `/status`, which has a port of its own and is on the base URL only when the configuration says so. Who must be able to reach each one is in [design.md](design.md#connectivity) and [network.md](installation/network.md#paths).
 
 | Path | Method | Used for | Reached by |
 |---|---|---|---|
@@ -51,10 +51,10 @@ PullCue serves these paths on its base URL, all but `/status`, which has a port 
 | `/setup/slack/saved` | POST | "I have saved it", under the new Slack App's block. Setup mode only | The browsers of the people doing the install |
 | `/setup/slack/manual` | GET | The screen for creating the Slack App by hand, which takes its two tokens, or the sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/slack/check` | POST | The Slack tokens' check. Setup mode only | The browsers of the people doing the install |
-| `/status` | GET | The status page. Normal mode only, and not on the main port. See [The status page](#the-status-page) | Whoever runs PullCue |
+| `/status` | GET | The status page. Normal mode only, and on the main port only with `PULLCUE_STATUS_BEHIND_PROXY`. See [The status page](#the-status-page) | Whoever runs PullCue |
 | `/healthz` | GET | The health check, 200 while PullCue is serving. Both modes | Your orchestrator or load balancer |
 
-- **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has no handler on the main port in either mode, so every method on it answers 404 there. A test compares the table with [network.md](installation/network.md#paths).
+- **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` set, so without it every method on the path answers 404 there. A test compares the table with [network.md](installation/network.md#paths).
 - The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
 - The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
 
@@ -716,6 +716,7 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 
 - **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
 - **The status page's address,** `PULLCUE_STATUS_LISTEN_ADDR`, must name a port. Its default is `127.0.0.1:8081`.
+- **`PULLCUE_STATUS_BEHIND_PROXY`** is `true` or `false`, the default. Anything else is an invalid value.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
 - **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
 - **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
@@ -899,11 +900,12 @@ What is held, and for how long:
 
 ## The status page
 
-`/status` is served in normal mode, with no sign-in, on a port of its own, the local port.
+`/status` is served in normal mode, with no sign-in, on a port of its own, the local port. The main port serves it too only when the customer says that something in front of PullCue protects it.
 
 - **The local port** is `PULLCUE_STATUS_LISTEN_ADDR`, by default `127.0.0.1:8081`, so only the same machine or pod can reach it. It serves `GET /status` and nothing else, and always over plain HTTP, whatever the main port serves.
-- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `local`, and `main_port` as `not served`.
+- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `local`, and `main_port` as `not served` or `behind a proxy`.
 - **An address that is not loopback** is allowed, because Docker cannot publish a port that listens on the container's loopback. PullCue logs a warning, since anyone who can reach the port can read the page.
+- **The main port** serves the page when `PULLCUE_STATUS_BEHIND_PROXY` is `true`. PullCue then checks nothing: it asks for no sign-in, sets no cookie and reads no header that the proxy adds. Otherwise the route does not exist, and `/status` answers 404 as any unknown path does.
 
 The page itself:
 
@@ -914,6 +916,7 @@ The page itself:
 - **Slack:** the install model, the workspace and the bot, from `auth.test` and `bots.info` with the bot token, and the check's problems. For an org-level install, the workspaces from `auth.teams.list`, and a problem if there are none. The app-level token is not checked here, since this copy's socket already shows it.
 - **Catch-up:** when the last pass finished, from the catch-up record. It is a problem when no pass has finished for more than an hour, four of its intervals (proposed). The hour counts from the last finished pass or from when this copy started, whichever is later, so a PullCue that was stopped for a day has an hour to catch up.
 - **Alerts:** whether [alerts](#alerts) are off, or the channel or user they go to. For a channel, Slack is asked whether the bot is in it, and it is a problem if it is not. The page does not list the alerts that are open.
+- **This page:** who can read it, on the local port and on the main port. A local port whose address is not loopback is a problem. The address is shown as configured, and whether it is loopback comes from the address PullCue listens on. The section is the same on both ports.
 - **This copy:** its version, when it started, and whether its socket is connected, and since when. If its last attempt to post an alert, or to join their channel, failed, a problem says when and why, until a later one succeeds. These are the only facts kept in memory, and the page says they are this copy's, since every replica has its own socket. The socket reports to the page when it connects and when it loses the connection.
 
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.

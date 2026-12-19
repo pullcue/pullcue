@@ -64,6 +64,9 @@ type App struct {
 	// has the status page alone.
 	Handler       http.Handler
 	StatusHandler http.Handler
+	// statusAddr is the address the local port listens on, set when it is
+	// opened and before anything is served.
+	statusAddr net.Addr
 
 	now func() time.Time
 	log *slog.Logger
@@ -581,6 +584,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		_ = ln.Close()
 		return err
 	}
+	a.statusAddr = statusLn.Addr()
 
 	// The local port, the socket and the timers run beside the HTTP server. If
 	// the local port fails, or Slack refuses the app-level token, everything
@@ -653,8 +657,12 @@ func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*h
 		return nil, nil, fmt.Errorf("listening for the status page, so check %s: %w", config.VarStatusListenAddr, err)
 	}
 	addr := ln.Addr().String()
-	log.Info("status page", "local", addr, "main_port", "not served")
-	if tcp, ok := ln.Addr().(*net.TCPAddr); ok && !tcp.IP.IsLoopback() {
+	mainPort := "not served"
+	if cfg.StatusBehindProxy {
+		mainPort = "behind a proxy"
+	}
+	log.Info("status page", "local", addr, "main_port", mainPort)
+	if !isLoopback(ln.Addr()) {
 		log.Warn("the status page has no sign-in and its address is not loopback, so anyone who can reach that port can read it",
 			"addr", addr, "variable", config.VarStatusListenAddr)
 	}
