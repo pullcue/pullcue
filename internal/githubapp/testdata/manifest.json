@@ -23,7 +23,6 @@
   "default_permissions": {
     "actions": "read",
     "checks": "read",
-    "issues": "read",
     "members": "read",
     "metadata": "read",
     "pull_requests": "read",

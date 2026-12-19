@@ -67,7 +67,6 @@ The GitHub App asks for read access only, and never for your code.
 |---|---|
 | Metadata | Required by GitHub for every GitHub App. Also used to check that a person can read a repository before they send its pull requests to a channel |
 | Pull requests | A pull request's state, reviewers, reviews and labels |
-| Issues | Comments on a pull request's conversation |
 | Checks | Check runs on a pull request |
 | Commit statuses | Statuses on a pull request |
 | Actions | Workflow runs after a pull request merges |

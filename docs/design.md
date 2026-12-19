@@ -248,7 +248,6 @@ The registration declares the permissions and the owner accepts or declines the 
 |---|---|---|
 | Metadata | Read | Mandatory for all apps. Also used to check that a user can read a repository before they make a channel rule for it |
 | Pull requests | Read | PR state, reviewers, reviews, labels |
-| Issues | Read | PR conversation comments arrive as issue comments |
 | Checks | Read | Check runs on a PR's head commit |
 | Commit statuses | Read | Statuses on a PR's head commit |
 | Actions | Read | Workflow runs after a PR merges |
@@ -414,7 +413,6 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 - **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability.
 - **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
 - **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organisation. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
-- **Issues permission.** No feature in [features.md](features.md) reads PR conversation comments yet. If none will, Issues: read can be dropped from the set.
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
 - **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organisation permission registers and installs cleanly on a personal account.
 

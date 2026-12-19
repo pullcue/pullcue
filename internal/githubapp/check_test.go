@@ -13,7 +13,7 @@ import (
 )
 
 const checkRegistration = `{"id":7,"slug":"pullcue-acme","name":"PullCue acme","owner":{"login":"acme","type":"Organization"},
-	"permissions":{"metadata":"read","pull_requests":"read","issues":"read","checks":"read","statuses":"read","actions":"read","members":"read"},
+	"permissions":{"metadata":"read","pull_requests":"read","checks":"read","statuses":"read","actions":"read","members":"read"},
 	"events":["check_run","organization","pull_request","pull_request_review","status","workflow_run"]}`
 
 // checkFake serves a registration, the installations, and a repository

@@ -33,7 +33,6 @@ func CurrentSpec() Spec {
 		Permissions: map[string]string{
 			"metadata":      "read",
 			"pull_requests": "read",
-			"issues":        "read",
 			"checks":        "read",
 			"statuses":      "read",
 			"actions":       "read",

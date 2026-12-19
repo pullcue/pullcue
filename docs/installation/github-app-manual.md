@@ -42,7 +42,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | Webhook, Active | Selected |
 | Webhook URL | Your address followed by `/github/webhook` |
 | Webhook secret | The value from step 1 |
-| Repository permissions | Read-only for each of: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests |
+| Repository permissions | Read-only for each of: Actions, Checks, Commit statuses, Metadata, Pull requests |
 | Organization permissions | Read-only for Members |
 | Subscribe to events | Check run, Organization, Pull request, Pull request review, Status, Workflow run |
 | Where can this GitHub App be installed? | **Only on this account**. Never **Any account**: anyone on GitHub could then install your GitHub App and send you their webhooks. For a GitHub App owned by an enterprise, the enterprise's organisations |

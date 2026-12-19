@@ -68,7 +68,7 @@ func TestSpecPaths(t *testing.T) {
 	if s.WebhookPath != "/github/webhook" || s.CallbackPath != "/github/callback" {
 		t.Errorf("paths = %q, %q", s.WebhookPath, s.CallbackPath)
 	}
-	if len(s.Events) != 6 || len(s.Permissions) != 7 {
+	if len(s.Events) != 6 || len(s.Permissions) != 6 {
 		t.Errorf("%d events and %d permissions", len(s.Events), len(s.Permissions))
 	}
 }
@@ -85,7 +85,7 @@ func TestSpecNamed(t *testing.T) {
 	got := CurrentSpec().Named()
 	want := []Permission{
 		{"Actions", "Read-only", false}, {"Checks", "Read-only", false}, {"Commit statuses", "Read-only", false},
-		{"Issues", "Read-only", false}, {"Members", "Read-only", true}, {"Metadata", "Read-only", false},
+		{"Members", "Read-only", true}, {"Metadata", "Read-only", false},
 		{"Pull requests", "Read-only", false},
 	}
 	if !slices.Equal(got, want) {

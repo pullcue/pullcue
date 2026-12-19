@@ -66,7 +66,7 @@ func TestHelp(t *testing.T) {
 		`<tr><th scope="row">Callback URL</th><td><code>https://pullcue.example.com/github/callback</code></td></tr>`,
 		`<tr><th scope="row">Setup URL</th><td><code>https://pullcue.example.com/github/installed</code></td></tr>`,
 		`<tr><th scope="row">Webhook</th><td>Active, URL <code>https://pullcue.example.com/github/webhook</code></td></tr>`,
-		`<tr><th scope="row">Repository permissions</th><td>Read-only: Actions, Checks, Commit statuses, Issues, Metadata, Pull requests</td></tr>`,
+		`<tr><th scope="row">Repository permissions</th><td>Read-only: Actions, Checks, Commit statuses, Metadata, Pull requests</td></tr>`,
 		`<tr><th scope="row">Organization permissions</th><td>Read-only: Members</td></tr>`,
 		`<tr><th scope="row">Events</th><td>Check run, Organization, Pull request, Pull request review, Status, Workflow run</td></tr>`,
 		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the GitHub App's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>",

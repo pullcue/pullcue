@@ -18,7 +18,7 @@ import (
 )
 
 const fullRegistration = `{"slug":"pullcue","owner":{"login":"pullcue"},
-	"permissions":{"metadata":"read","pull_requests":"read","issues":"read","checks":"read","statuses":"read","actions":"read","members":"read"},
+	"permissions":{"metadata":"read","pull_requests":"read","checks":"read","statuses":"read","actions":"read","members":"read"},
 	"events":["check_run","organization","pull_request","pull_request_review","status","workflow_run"]}`
 
 func TestValidateGitHub(t *testing.T) {
