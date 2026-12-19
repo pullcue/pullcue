@@ -15,7 +15,7 @@ PullCue serves everything on one address, its base URL, except its status page, 
 
 In practice:
 
-- **Route `/github/` and `/setup`** on your address to PullCue. The Helm chart's ingress does exactly this.
+- **Route `/github/` and `/setup`** on your address to PullCue. The Helm chart's Ingress does this.
 - **Keep `/healthz` internal,** and leave `/status` out, unless you have PullCue [ask for a sign-in with GitHub](#with-a-sign-in-with-github) or put the page [behind a sign-in of your own](#behind-a-sign-in-of-your-own).
 - **The callback can be internal.** If your users reach PullCue's address only on your network or VPN, linking still works, because GitHub redirects the user's own browser there.
 - **The setup page is protected by the setup token** and by HTTPS. It shows the GitHub App's secrets, and the Slack App's, to the person setting each one up, and PullCue stores neither.
@@ -46,7 +46,7 @@ PullCue can ask people to sign in with GitHub before it shows them the page. Set
 | `*` | Everyone in the organization PullCue serves, or in any of them if a GitHub enterprise owns the GitHub App. If a personal account owns it, that person alone |
 
 - **Nothing changes on GitHub.** The sign-in uses the GitHub App you already have, with the permissions and the callback address it already has.
-- **You may then route `/status` to PullCue from outside,** with everything under it, because PullCue shows the page to nobody who has not signed in. The sign-in also needs `/github/callback`, which is routed already. The chart's Ingress does not route `/status`, so on Kubernetes add a route of your own to the Service `pullcue`, port 8080.
+- **You may then route `/status` to PullCue from outside,** with everything under it, because PullCue shows the page to nobody who has not signed in. The sign-in also needs `/github/callback`, which is routed already. On Kubernetes, the chart's Ingress routes `/status` too once the variable is in `settings`. See [Deploy on Kubernetes](kubernetes.md#the-status-page-at-your-address).
 - **A sign-in lasts 12 hours.** Who is in the team is checked when a person signs in, so someone who leaves it can see the page until their 12 hours are over. A new GitHub client secret signs everyone out.
 - **It needs PullCue at the root of its address.** With a path in `PULLCUE_BASE_URL`, such as `https://example.com/pullcue`, signing in does not work.
 - **Signing in proves the client secret,** which nothing checks when PullCue starts.
@@ -60,7 +60,7 @@ If you already run something that makes people sign in, such as an identity-awar
 - **Nobody should be able to go round the proxy.** Whoever can reach port 8080 directly can read the page. On Kubernetes that is every pod in the cluster, unless a network policy stops them. With Docker, publish the port as `-p 127.0.0.1:8080:8080` when the proxy is on the same machine. Otherwise close the port to everything but the proxy.
 - **Let only `/github/` and `/setup` through without a sign-in.** GitHub cannot sign in, so `/github/webhook` has to stay open. Have the proxy refuse every other path, or ask for the sign-in there.
 - **Do not forward every path and ask for a sign-in only on `/status`.** The same path can be written in other ways, such as `/%73tatus`, which PullCue answers and a proxy may not recognize.
-- **On Kubernetes, the protected route is yours to make.** The chart's Ingress does not route `/status`, because the annotations that ask for a sign-in apply to every path of an Ingress, the webhook among them. Make a second Ingress, or a route of another kind, that asks for your sign-in and sends `/status` to the Service `pullcue`, port 8080.
+- **On Kubernetes, the protected route is yours to make.** The chart's Ingress does not route `/status`, because the annotations that ask for a sign-in apply to every path of an Ingress, the webhook among them. Make a second Ingress, or a route of another kind, that asks for your sign-in and sends `/status` to the Service `pullcue`, port 8080. Beside the chart's Ingress this is safe, because that one forwards only `/github/` and `/setup`, so no other spelling of `/status` gets past your sign-in. [Deploy on Kubernetes](kubernetes.md#behind-a-sign-in-of-your-own) has an example.
 
 ## Restricting the webhook path
 

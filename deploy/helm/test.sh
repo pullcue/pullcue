@@ -261,6 +261,46 @@ expect "the Ingress's services" "$(values ingress.yaml 'name: ' 'service:')" "pu
 expect "the Ingress's ports" "$(values ingress.yaml 'number: ')" "8080 8080"
 expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.example.com"'
 
+# The status page. The Ingress routes it only when PullCue itself asks for a
+# sign-in, and the render with neither variable, above, does not.
+render "PULLCUE_STATUS_GITHUB_TEAM" --values "$work/page.yaml" \
+	--set settings.PULLCUE_STATUS_GITHUB_TEAM=acme/platform
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_STATUS_GITHUB_TEAM"
+has deployment.yaml '              value: "acme/platform"'
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup /status"
+expect "the Ingress's path types" "$(values ingress.yaml 'pathType: ')" "Prefix Prefix Prefix"
+expect "the Ingress's services" "$(values ingress.yaml 'name: ' 'service:')" "pullcue pullcue pullcue"
+expect "the Ingress's ports" "$(values ingress.yaml 'number: ')" "8080 8080 8080"
+
+render "PULLCUE_STATUS_GITHUB_TEAM with PULLCUE_STATUS_BEHIND_PROXY false" --values "$work/page.yaml" \
+	--set-string 'settings.PULLCUE_STATUS_GITHUB_TEAM=*' --set-string settings.PULLCUE_STATUS_BEHIND_PROXY=false
+has deployment.yaml '              value: "*"' '              value: "false"'
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup /status"
+
+render "an empty PULLCUE_STATUS_GITHUB_TEAM" --values "$work/page.yaml" \
+	--set settings.PULLCUE_STATUS_GITHUB_TEAM=
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
+
+render "PULLCUE_STATUS_BEHIND_PROXY" --values "$work/page.yaml" \
+	--set settings.PULLCUE_STATUS_BEHIND_PROXY=true
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_STATUS_BEHIND_PROXY"
+has deployment.yaml '              value: "true"'
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
+
+# PullCue does not start with both, but a pod from before the change may still
+# be serving the page without a sign-in.
+render "both of the status page's variables" --values "$work/page.yaml" \
+	--set settings.PULLCUE_STATUS_GITHUB_TEAM=acme/platform --set settings.PULLCUE_STATUS_BEHIND_PROXY=true
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
+
+# The Ingress that kubernetes.md has people make for the status page goes to
+# the chart's Service.
+case_name="kubernetes.md's Ingress for the status page"
+yaml_block kubernetes.md 'Make a second Ingress' >"$work/out/status-ingress.yaml"
+expect "its paths" "$(values status-ingress.yaml '- path: ')" "/status"
+expect "its services" "$(values status-ingress.yaml 'name: ' 'service:')" "$(values service.yaml 'name: ' 'metadata:')"
+expect "its ports" "$(values status-ingress.yaml 'number: ')" "$(values service.yaml 'port: ')"
+
 # secrets-doppler.md adds its values to kubernetes.md's.
 case_name="secrets-doppler.md's values"
 yaml_block secrets-doppler.md 'Add this to your `values.yaml`' >"$work/doppler.yaml"

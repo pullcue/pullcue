@@ -4,6 +4,11 @@
 {{- if not $host }}
 {{- fail "baseURL must be a full address, such as https://pullcue.example.com: the Ingress takes its host from it" }}
 {{- end }}
+{{- $paths := list "/github/" "/setup" }}
+{{- $settings := .Values.settings | default dict }}
+{{- if and (get $settings "PULLCUE_STATUS_GITHUB_TEAM") (ne (get $settings "PULLCUE_STATUS_BEHIND_PROXY" | toString) "true") }}
+{{- $paths = append $paths "/status" }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -27,12 +32,14 @@ spec:
   rules:
     - host: {{ $host | quote }}
       http:
-        # Only the paths GitHub and the people doing setup need. /healthz
-        # stays inside the cluster. /status is on this port only with
-        # PULLCUE_STATUS_GITHUB_TEAM or PULLCUE_STATUS_BEHIND_PROXY, and needs a
-        # route of its own, which with the second must be a protected one.
+        # Only the paths GitHub and the people doing setup need, and /status
+        # when settings has PULLCUE_STATUS_GITHUB_TEAM, since PullCue then asks
+        # for a sign-in itself. With PULLCUE_STATUS_BEHIND_PROXY it asks for
+        # none, and annotations that do would apply to every path here, the
+        # webhook among them. So /status then needs a protected route of its
+        # own. /healthz stays inside the cluster.
         paths:
-          {{- range list "/github/" "/setup" }}
+          {{- range $paths }}
           - path: {{ . }}
             pathType: Prefix
             backend:

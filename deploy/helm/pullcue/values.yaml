@@ -39,7 +39,8 @@ persistence:
   storageClass: ""
 
 ingress:
-  # An Ingress routing /github/ and /setup on baseURL's host.
+  # An Ingress routing /github/ and /setup on baseURL's host, and /status
+  # too when settings has PULLCUE_STATUS_GITHUB_TEAM.
   enabled: false
   className: ""
   annotations: {}

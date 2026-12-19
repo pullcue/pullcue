@@ -91,7 +91,7 @@ kubectl -n pullcue get secret pullcue-setup \
 | Deployment `pullcue` | One copy of PullCue |
 | Service `pullcue` | Port 8080 |
 | PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, PullCue's data. Not created with `persistence.enabled: false` |
-| Ingress `pullcue` | Routes `/github/` and `/setup` on your address |
+| Ingress `pullcue` | Routes `/github/` and `/setup` on your address, and `/status` if you [have the status page there](#the-status-page-at-your-address) with a sign-in with GitHub |
 | ServiceAccount `pullcue` | The pod's identity. It has no access to the cluster, since PullCue never calls it |
 
 The chart creates no Secrets. PullCue loads its secrets from three Secrets that you create, and each is optional until it exists:
@@ -106,6 +106,77 @@ If your secrets come from Doppler or another secret manager, you name its Secret
 
 Because nothing is generated at install time, the chart behaves the same under Argo CD and Flux as it does with `helm install`.
 
+## The status page at your address
+
+The [status page](network.md#the-status-page) has a port of its own, which nothing outside the pod can reach. To open it, [forward the port](verify.md#2-open-the-status-page). That works in every case below, once PullCue has left setup mode.
+
+To have the page at your address as well, set one of two variables in `settings`. PullCue does not start with both.
+
+| In `settings` | Who asks for the sign-in | What the chart's Ingress routes |
+|---|---|---|
+| Neither | Nobody. The page is not at your address | `/github/` and `/setup` |
+| `PULLCUE_STATUS_GITHUB_TEAM` | PullCue, with GitHub | `/github/`, `/setup` and `/status` |
+| `PULLCUE_STATUS_BEHIND_PROXY: true` | Something of yours | `/github/` and `/setup`. The route for `/status` is yours to make |
+
+The chart looks for the variables only in `settings`. PullCue also obeys one that comes from a Secret in `secretNames`, or from a file you mount, but the Ingress then does not route `/status`. Neither variable is a secret, so keep them in `settings`.
+
+### With a sign-in with GitHub
+
+Add this to your `values.yaml`, with your own organization and team, and run `helm upgrade`:
+
+```yaml
+settings:
+  PULLCUE_STATUS_GITHUB_TEAM: acme/platform
+```
+
+To let in everyone in the organization, use `"*"`, with the quotes. [Network access](network.md#with-a-sign-in-with-github) says who each value lets in.
+
+### Behind a sign-in of your own
+
+The chart's Ingress does not route `/status` here, because the annotations that ask for a sign-in apply to every path of an Ingress, and GitHub's webhooks cannot sign in. Make a second Ingress, for `/status` alone. This one is for ingress-nginx and an OAuth2 Proxy at `auth.example.com`, whose `--cookie-domain` and `--whitelist-domain` must cover PullCue's address too:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pullcue-status
+  namespace: pullcue
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: https://auth.example.com/oauth2/auth
+    nginx.ingress.kubernetes.io/auth-signin: https://auth.example.com/oauth2/start?rd=https://$host$escaped_request_uri
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - pullcue.example.com
+      secretName: pullcue-tls
+  rules:
+    - host: pullcue.example.com
+      http:
+        paths:
+          - path: /status
+            pathType: Prefix
+            backend:
+              service:
+                name: pullcue
+                port:
+                  number: 8080
+```
+
+1. Create it, and check that `https://pullcue.example.com/status` asks for your sign-in. After it, PullCue answers "not found".
+2. Add the variable to your `values.yaml`, and run `helm upgrade`:
+
+   ```yaml
+   settings:
+     PULLCUE_STATUS_BEHIND_PROXY: true
+   ```
+
+- **A separate route for `/status` is safe beside the chart's Ingress,** because that one sends PullCue only what is under `/github/` and `/setup`. Another spelling of the path, such as `/%73tatus`, either counts as `/status` and asks for the sign-in, or is not routed at all. This stops being true if any route without a sign-in sends every path on your address to PullCue.
+- **Any pod in the cluster can still read the page,** through the Service, unless a network policy stops it.
+- **Some controllers give each Ingress an address of its own.** With one of those, set `ingress.enabled: false` and [make all the routes yourself](#using-your-own-ingress).
+- **To change to a sign-in with GitHub later,** take this variable out, run `helm upgrade`, and wait until the old pod is gone. Then delete the second Ingress, add the other variable and upgrade again. In a single upgrade, the chart's Ingress can route `/status` while a pod that asks for no sign-in is still running. While the second Ingress exists, ingress-nginx refuses the chart's `/status`, and the upgrade fails.
+- **To change the other way,** take `PULLCUE_STATUS_GITHUB_TEAM` out and upgrade before you create the second Ingress, for the same reason.
+
 ## Using your own ingress
 
 Set `ingress.enabled: false` and route these two path prefixes on your address to the Service `pullcue`, port 8080:
@@ -113,7 +184,9 @@ Set `ingress.enabled: false` and route these two path prefixes on your address t
 - `/github/`
 - `/setup`
 
-Leave `/healthz` unrouted, and `/status` too. The status page has a port of its own: [forward it](verify.md#2-open-the-status-page) to open the page. To have the page at your address instead, have PullCue [ask for a sign-in with GitHub](network.md#with-a-sign-in-with-github) and route `/status` as well, or put it [behind a sign-in of your own](network.md#behind-a-sign-in-of-your-own). [Network access](network.md) explains who needs each path.
+Leave `/healthz` unrouted.
+
+Leave `/status` unrouted too, unless you have [the status page at your address](#the-status-page-at-your-address). With `PULLCUE_STATUS_GITHUB_TEAM`, route the prefix `/status` in the same way as the other two. With `PULLCUE_STATUS_BEHIND_PROXY`, give it a route that asks for your sign-in, and route nothing but `/github/` and `/setup` without one. [Network access](network.md) explains who needs each path.
 
 ## Next
 

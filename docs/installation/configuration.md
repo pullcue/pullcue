@@ -132,14 +132,14 @@ Two limits apply:
 | `github.owner` | None | Sets `PULLCUE_GITHUB_OWNER`, for setup |
 | `github.host` | None | Sets `PULLCUE_GITHUB_HOST`, for GitHub Enterprise Server |
 | `secretNames` | `pullcue-setup`, `pullcue-github`, `pullcue-slack` | Secrets whose keys become environment variables. One that does not exist is skipped |
-| `settings` | Empty | Any other variable from this page, as `NAME: value` |
+| `settings` | Empty | Any other variable from this page, as `NAME: value`. `PULLCUE_STATUS_GITHUB_TEAM` here also changes what the Ingress routes |
 | `image.repository` | `ghcr.io/pullcue/pullcue` | The image |
 | `image.tag` | The chart's version | The image's tag |
 | `replicaCount` | `1` | Copies of PullCue. More than one needs a store that allows it |
 | `persistence.enabled` | `true` | A volume for the built-in data file. Without it the file cannot be written, so set `false` only with another store |
 | `persistence.size` | `1Gi` | The volume's size |
 | `persistence.storageClass` | The cluster's default | The volume's storage class |
-| `ingress.enabled` | `false` | Create an Ingress routing `/github/` and `/setup` |
+| `ingress.enabled` | `false` | Create an Ingress routing `/github/` and `/setup`, and `/status` too when `settings` has `PULLCUE_STATUS_GITHUB_TEAM`. See [The status page at your address](kubernetes.md#the-status-page-at-your-address) |
 | `ingress.className` | None | The ingress class |
 | `ingress.annotations` | Empty | Annotations for the Ingress, such as a cert-manager issuer |
 | `ingress.tls.secretName` | None | The TLS Secret the ingress serves |

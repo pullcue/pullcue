@@ -84,7 +84,7 @@ The Helm chart:
 - **A deleted pod is not a rollout.** `Recreate` orders upgrades and `rollout restart`. When a pod is deleted, Kubernetes starts its replacement at once, and the new pod exits saying another PullCue has the file open, and restarts, until the old one has stopped. Nothing is opened twice.
 - **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue checks GitHub and then Slack before it listens, for up to 30 seconds each. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
 - **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. Its service account's token is not mounted, since PullCue never calls the cluster.
-- **The Ingress,** when enabled, takes its host from `baseURL` and routes two path prefixes to PullCue, `/github/` and `/setup`. Nothing else is routed.
+- **The Ingress,** when enabled, takes its host from `baseURL` and routes two path prefixes to PullCue, `/github/` and `/setup`. It routes a third, `/status`, when `settings` has `PULLCUE_STATUS_GITHUB_TEAM`, because PullCue then asks for a sign-in itself. With `PULLCUE_STATUS_BEHIND_PROXY` it does not: the annotations that make an ingress ask for a sign-in apply to all of an Ingress's paths, the webhook among them, so the customer makes a protected route of their own. The chart sees only `settings`, not a variable that comes from a Secret. Nothing else is routed.
 - **`tls.secretName`** mounts a TLS Secret and points the two TLS variables at it, and the probes then use HTTPS.
 
 The deb and rpm packages:
