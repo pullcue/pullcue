@@ -24,15 +24,19 @@ If the log says PullCue is still in setup mode, a half is missing or wrong. Open
 
 ## 2. Open the status page
 
-The status page is at `/status`. It is meant for whoever runs PullCue, so it is not routed from outside.
+The status page is for whoever runs PullCue. It is at `/status` on a port of its own, 8081, which only the machine PullCue runs on can reach. It asks for no sign-in, and your address does not serve it. See [Network access](network.md#the-status-page).
 
-On Kubernetes, forward a port and open `http://localhost:8080/status`:
+On Kubernetes, forward the port and open `http://localhost:8081/status`:
 
 ```sh
-kubectl -n pullcue port-forward service/pullcue 8080:8080
+kubectl -n pullcue port-forward deployment/pullcue 8081:8081
 ```
 
-On a container host or a server, open `http://localhost:8080/status` from that machine.
+On a container host or a server, open `http://localhost:8081/status` from that machine. To use the browser on your own computer, forward the port over SSH first, with your server's name, and open the same address:
+
+```sh
+ssh -L 8081:127.0.0.1:8081 pullcue.example.com
+```
 
 The page shows:
 

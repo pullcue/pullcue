@@ -185,6 +185,7 @@ func TestLoadFull(t *testing.T) {
 		{"webhook URL", cfg.WebhookURL(), "https://pullcue.example.com/github/webhook"},
 		{"callback URL", cfg.CallbackURL(), "https://pullcue.example.com/github/callback"},
 		{"listen address", cfg.ListenAddr, ":8080"},
+		{"status page's listen address", cfg.StatusListenAddr, "127.0.0.1:8081"},
 		{"store URL", cfg.StoreURL, ""},
 		{"owner", cfg.GitHub.Owner, "example"},
 		{"client ID", cfg.GitHub.ClientID, "Iv1.abc"},
@@ -638,6 +639,29 @@ func TestGitHubHost(t *testing.T) {
 
 	if _, _, err := Load(t.TempDir(), []string{"PULLCUE_GITHUB_HOST=https://github.example.com"}); err == nil {
 		t.Error("a host with a scheme was accepted")
+	}
+}
+
+func TestStatusListenAddr(t *testing.T) {
+	for in, want := range map[string]string{
+		"":               "127.0.0.1:8081",
+		":8081":          ":8081",
+		"127.0.0.1:0":    "127.0.0.1:0",
+		"localhost:9000": "localhost:9000",
+		"[::1]:8081":     "[::1]:8081",
+	} {
+		cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_LISTEN_ADDR=" + in})
+		if err != nil || cfg.StatusListenAddr != want {
+			t.Errorf("%q: got %q, %v; want %q", in, cfg.StatusListenAddr, err, want)
+		}
+	}
+
+	// The whole error is compared, so it holds nothing of the value.
+	const want = "PULLCUE_STATUS_LISTEN_ADDR must be an address and port, such as 127.0.0.1:8081, or a port alone, such as :8081"
+	for _, v := range []string{"8081", "127.0.0.1", "127.0.0.1:", ":", "::1:8081", "http://127.0.0.1:8081"} {
+		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_LISTEN_ADDR=" + v}); err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %s", v, err, want)
+		}
 	}
 }
 

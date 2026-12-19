@@ -101,6 +101,8 @@ func TestRoutes(t *testing.T) {
 		{"unsigned webhook", unsigned, 401},
 		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},
 		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
+		{"status page", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
+		{"status page by POST", httptest.NewRequest(http.MethodPost, "/status", nil), 404},
 		{"callback with no state", httptest.NewRequest(http.MethodGet, "/github/callback", nil), 400},
 		{"callback with a garbage state", httptest.NewRequest(http.MethodGet, "/github/callback?state=x.y&code=z", nil), 400},
 		{"confirmation with a garbage value", confirmRequest("confirm=garbage"), 400},

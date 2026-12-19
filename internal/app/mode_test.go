@@ -35,7 +35,7 @@ func fullConfig(t *testing.T) config.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{BaseURL: "https://pullcue.example.com", ListenAddr: "127.0.0.1:0", StoreURL: "mem:"}
+	cfg := config.Config{BaseURL: "https://pullcue.example.com", ListenAddr: "127.0.0.1:0", StatusListenAddr: "127.0.0.1:0", StoreURL: "mem:"}
 	cfg.GitHub.AppID = 1
 	cfg.GitHub.ClientID = "Iv1.test"
 	cfg.GitHub.ClientSecret = config.NewSecret("client-secret-value")

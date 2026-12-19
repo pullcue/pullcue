@@ -60,8 +60,10 @@ type App struct {
 	// Alerts tells whoever runs PullCue what is wrong with the deployment.
 	// It is nil if alerts are off.
 	Alerts *alerts.Runner
-	// Handler serves every HTTP path.
-	Handler http.Handler
+	// Handler serves the main port, and StatusHandler the local port, which
+	// has the status page alone.
+	Handler       http.Handler
+	StatusHandler http.Handler
 
 	now func() time.Time
 	log *slog.Logger
@@ -150,6 +152,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	a.Alerts = a.newAlerts(version)
 	a.Status.AlertFailure = a.alertFailure
 	a.Handler = normalMux(a)
+	a.StatusHandler = statusMux(a)
 	return a, nil
 }
 
@@ -573,10 +576,16 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	if err != nil {
 		return err
 	}
+	statusSrv, statusLn, err := openStatusListener(log, cfg, a.StatusHandler)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
 
-	// The socket and the timers run beside the HTTP server. If Slack refuses
-	// the app-level token, everything stops. The first catch-up pass runs now
-	// that the listener is open, so the webhooks it asks for can be received.
+	// The local port, the socket and the timers run beside the HTTP server. If
+	// the local port fails, or Slack refuses the app-level token, everything
+	// stops. The first catch-up pass runs now that the listener is open, so the
+	// webhooks it asks for can be received.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	waitTimers := startTimers(ctx, log, realTicker, a.timers())
@@ -589,10 +598,19 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		socketErr <- err
 		cancel()
 	}()
+	statusErr := make(chan error, 1)
+	go func() {
+		err := serve(ctx, log.With("port", "status page"), statusSrv, statusLn, shutdownWait)
+		if err != nil {
+			err = fmt.Errorf("the status page's local port: %w", err)
+		}
+		statusErr <- err
+		cancel()
+	}()
 	err = serve(ctx, log, srv, ln, shutdownWait)
 	cancel()
 	waitTimers()
-	return errors.Join(<-socketErr, err)
+	return errors.Join(<-socketErr, <-statusErr, err)
 }
 
 // runSetup serves the setup page and the paths setup mode answers until
@@ -624,6 +642,23 @@ func openListener(log *slog.Logger, cfg config.Config, h http.Handler) (*http.Se
 	srv := newServer(h, cfg.TLS.Reveal(), log)
 	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
 	return srv, ln, nil
+}
+
+// openStatusListener opens the local port and returns the server for h, which
+// is the status page. It is always plain HTTP. The page has no sign-in, so an
+// address that other machines can reach is worth a warning.
+func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*http.Server, net.Listener, error) {
+	ln, err := net.Listen("tcp", cfg.StatusListenAddr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listening for the status page, so check %s: %w", config.VarStatusListenAddr, err)
+	}
+	addr := ln.Addr().String()
+	log.Info("status page", "local", addr, "main_port", "not served")
+	if tcp, ok := ln.Addr().(*net.TCPAddr); ok && !tcp.IP.IsLoopback() {
+		log.Warn("the status page has no sign-in and its address is not loopback, so anyone who can reach that port can read it",
+			"addr", addr, "variable", config.VarStatusListenAddr)
+	}
+	return newServer(h, nil, log), ln, nil
 }
 
 // newServer returns a server for h, with HTTPS if cert is not nil. Its write

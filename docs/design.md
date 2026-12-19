@@ -75,7 +75,7 @@ GoReleaser builds every artefact from one build of the binary, for Linux on amd6
 The image:
 
 - **Its base is distroless,** `gcr.io/distroless/static-debian12:nonroot`, for its CA certificates and its unprivileged user. It has no shell.
-- **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080.
+- **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080, and for the status page on port 8081 of the container's own loopback. To publish that second port, whoever runs the container sets `PULLCUE_STATUS_LISTEN_ADDR`.
 
 The Helm chart:
 
@@ -174,7 +174,8 @@ The three rows are independent, so any combination works. Four rules keep this o
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
 | GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
 | Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
-| Status page and health check | Browser or orchestrator to PullCue | Internal only |
+| Status page | Browser to PullCue, on a port of its own | None. It listens on loopback, and is reached from the same machine or through a forwarded port |
+| Health check | Orchestrator to PullCue | Internal only |
 
 The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress. Every path, and who must reach it, is in [network.md](installation/network.md).
 
@@ -190,6 +191,7 @@ PullCue can serve HTTPS itself, or sit behind something that does.
 - The key file is a secret and should be readable only by the user that runs PullCue.
 - Plain HTTP stays the default because most deployments already have TLS in front, and a second layer would only add a certificate to manage.
 - `PULLCUE_LISTEN_ADDR` sets the address and port. It defaults to `:8080`.
+- The status page's own port is always plain HTTP, since it is on loopback.
 
 PullCue does not obtain certificates. It reads two files, and the customer's existing tooling keeps them current:
 
@@ -387,6 +389,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_STORE_URL` | No | Storage backend. Unset means an embedded file, `pullcue.db`, in the working directory |
 | `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for a Firestore store off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
+| `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
 | `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set, missing, unusable or refused credentials put PullCue in setup mode rather than stopping it. At least 20 characters |

@@ -97,7 +97,7 @@ func statusApp(t *testing.T, gh *githubapp.App, slack *slackapp.Client) *App {
 func getStatus(t *testing.T, a *App) string {
 	t.Helper()
 	w := httptest.NewRecorder()
-	a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/status", nil))
+	a.StatusHandler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/status", nil))
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
 	}
@@ -141,7 +141,7 @@ func TestStatusPage(t *testing.T) {
 
 	// The page is only read.
 	w := httptest.NewRecorder()
-	a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/status", nil))
+	a.StatusHandler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/status", nil))
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST /status: %d", w.Code)
 	}

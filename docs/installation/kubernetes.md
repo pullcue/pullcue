@@ -113,7 +113,7 @@ Set `ingress.enabled: false` and route these two path prefixes on your address t
 - `/github/`
 - `/setup`
 
-Leave `/status` and `/healthz` unrouted. [Network access](network.md) explains who needs each path.
+Leave `/healthz` unrouted. The status page is not on this port: [forward its own](verify.md#2-open-the-status-page) to open it. [Network access](network.md) explains who needs each path.
 
 ## Next
 

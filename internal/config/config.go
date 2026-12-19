@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ const (
 	VarStoreURL           = "PULLCUE_STORE_URL"
 	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
+	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
 	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
 	VarTLSKeyFile         = "PULLCUE_TLS_KEY_FILE"
 	VarSetupToken         = "PULLCUE_SETUP_TOKEN"
@@ -52,10 +54,11 @@ const (
 const fileSuffix = "_FILE"
 
 const (
-	defaultListenAddr = ":8080"
-	defaultGitHubAPI  = "https://api.github.com"
-	defaultGitHubGQL  = "https://api.github.com/graphql"
-	defaultGitHubWeb  = "https://github.com"
+	defaultListenAddr       = ":8080"
+	defaultStatusListenAddr = "127.0.0.1:8081"
+	defaultGitHubAPI        = "https://api.github.com"
+	defaultGitHubGQL        = "https://api.github.com/graphql"
+	defaultGitHubWeb        = "https://github.com"
 )
 
 // MinSetupToken is the fewest characters a setup token may have.
@@ -79,6 +82,9 @@ type Config struct {
 	BaseURL string
 	// ListenAddr is the address and port to listen on.
 	ListenAddr string
+	// StatusListenAddr is the address and port of the local port, which
+	// serves the status page and nothing else.
+	StatusListenAddr string
 	// TLS is the certificate and key to serve HTTPS with. Unset means plain
 	// HTTP.
 	TLS Secret[*tls.Certificate]
@@ -358,6 +364,7 @@ func (l *loader) load() Config {
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
 	}
+	cfg.StatusListenAddr = l.statusListenAddr()
 
 	gh := GitHub{
 		Owner:         l.get(VarGitHubOwner),
@@ -411,6 +418,19 @@ func (l *loader) setupToken() Secret[string] {
 		return Secret[string]{}
 	}
 	return token
+}
+
+// statusListenAddr reads the local port's address, which must name a port.
+func (l *loader) statusListenAddr() string {
+	v := l.get(VarStatusListenAddr)
+	if v == "" {
+		return defaultStatusListenAddr
+	}
+	if _, port, err := net.SplitHostPort(v); err != nil || port == "" {
+		l.fail("%s must be an address and port, such as 127.0.0.1:8081, or a port alone, such as :8081", VarStatusListenAddr)
+		return ""
+	}
+	return v
 }
 
 func (l *loader) baseURL() string {

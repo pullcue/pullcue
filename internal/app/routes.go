@@ -19,8 +19,8 @@ const (
 )
 
 // route is one path PullCue serves, with its methods, who reaches it, and
-// its handler in each mode. A nil handler means the path is not served in
-// that mode, so it answers 404.
+// its handler in each mode. With no handler, whether the function is nil or
+// returns nil, the path is not served in that mode, so it answers 404.
 type route struct {
 	// pattern is the method and path, as http.ServeMux takes them.
 	pattern string
@@ -30,7 +30,8 @@ type route struct {
 }
 
 // routes is every path PullCue serves, in both modes. Only the paths under
-// /github/ and /setup are meant to be reachable from outside.
+// /github/ and /setup are meant to be reachable from outside. The handlers are
+// the main port's, which has none for the status page: statusMux serves it.
 var routes = []route{
 	{"POST " + githubapp.WebhookPath, byGitHub,
 		func(a *App) http.HandlerFunc { return a.Webhooks.ServeHTTP },
@@ -105,21 +106,31 @@ var routes = []route{
 		nil,
 		func(w *setup.Wizard) http.HandlerFunc { return w.CheckSlack }},
 	{"GET " + status.Path, byOperator,
-		func(a *App) http.HandlerFunc { return a.Status.Page },
+		func(*App) http.HandlerFunc { return nil },
 		nil},
 	{"GET /healthz", byOrchestrator,
 		func(*App) http.HandlerFunc { return status.Healthz },
 		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},
 }
 
-// normalMux serves the paths of normal mode.
+// normalMux serves the main port's paths in normal mode.
 func normalMux(a *App) *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, rt := range routes {
-		if rt.normal != nil {
-			mux.HandleFunc(rt.pattern, rt.normal(a))
+		if rt.normal == nil {
+			continue
+		}
+		if h := rt.normal(a); h != nil {
+			mux.HandleFunc(rt.pattern, h)
 		}
 	}
+	return mux
+}
+
+// statusMux serves the local port: the status page and nothing else.
+func statusMux(a *App) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+status.Path, a.Status.Page)
 	return mux
 }
 

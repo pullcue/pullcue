@@ -19,6 +19,7 @@ mkdir pullcue && cd pullcue
 cat > settings.env <<EOF
 PULLCUE_BASE_URL=https://pullcue.example.com
 PULLCUE_GITHUB_OWNER=example-org
+PULLCUE_STATUS_LISTEN_ADDR=:8081
 EOF
 
 echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" > secrets.env
@@ -27,6 +28,7 @@ chmod 600 secrets.env
 
 - **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
 - **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App.
+- **`PULLCUE_STATUS_LISTEN_ADDR`** lets Docker publish the port of the [status page](network.md#the-status-page), which otherwise answers only inside the container. PullCue warns in its log that the address is not loopback. Here that is expected.
 - **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
 
 ## 2. Start the container
@@ -34,12 +36,15 @@ chmod 600 secrets.env
 ```sh
 docker run -d --name pullcue --restart unless-stopped \
   -p 8080:8080 \
+  -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \
   ghcr.io/pullcue/pullcue:1.0.0
 ```
 
 Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `1.0.0`.
+
+Keep the `127.0.0.1:` in front of port 8081. The status page there has no sign-in, and without that address Docker offers the page to every machine that can reach the host.
 
 The volume at `/data` holds `pullcue.db`, PullCue's [data](datastore-file.md). Keep it when you replace the container. With [Firestore](datastore-firestore.md) no volume is needed.
 
@@ -61,6 +66,7 @@ Docker reads the env files when it creates a container, not when it restarts one
 docker rm -f pullcue
 docker run -d --name pullcue --restart unless-stopped \
   -p 8080:8080 \
+  -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \
   ghcr.io/pullcue/pullcue:1.0.0

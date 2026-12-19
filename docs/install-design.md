@@ -85,7 +85,7 @@ The rest follows from how Slack works:
 
 Each half is checked when PullCue starts, and the checks are the same in setup mode and in normal mode, except that while the setup token is set the GitHub check also lists the installations, for the setup page. A half is working when GitHub or Slack accepts its credentials and the registration has what the release needs. The client secret and the webhook secret cannot be tested on their own: they are proven by the first account link and the first webhook, and the setup page says so.
 
-Once PullCue runs normally, the status page takes over. It reads GitHub, Slack and the store each time it is drawn, so it shows the deployment as it is rather than as it was at startup. It has no sign-in, because it is not routed from outside.
+Once PullCue runs normally, the status page takes over. It reads GitHub, Slack and the store each time it is drawn, so it shows the deployment as it is rather than as it was at startup. It has no sign-in, because it is on a port of its own that only the same machine or pod can reach. The main port does not serve it, so a proxy or an ingress that forwards every path does not publish it.
 
 ## Open questions
 

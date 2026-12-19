@@ -27,8 +27,8 @@ spec:
   rules:
     - host: {{ $host | quote }}
       http:
-        # Only the paths GitHub and the people doing setup need. /status and
-        # /healthz stay inside the cluster.
+        # Only the paths GitHub and the people doing setup need. /healthz
+        # stays inside the cluster, and /status is not on this port.
         paths:
           {{- range list "/github/" "/setup" }}
           - path: {{ . }}

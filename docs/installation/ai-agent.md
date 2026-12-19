@@ -86,6 +86,7 @@ On a platform with no page, the container needs all of these:
 - **One copy at a time, with a disk at `/data` that outlives it,** when the built-in data file is used. Only one process can have the file open, so an update has to stop the old copy before it starts the new one. Many platforms do the opposite by default. With Firestore neither applies.
 - **The disk is writable by user 65532,** which the image runs as.
 - **Environment variables** for the settings and secrets, and HTTPS in front of port 8080.
+- **A private way to port 8081,** for the status page. See [The address](#the-address).
 - **`/healthz` as the health check,** allowing up to two minutes for a start, since PullCue checks GitHub and Slack before it listens.
 
 Take the version number from the [releases page](https://github.com/pullcue/pullcue/releases). The `1.0.0` in the commands is an example. If there is no release there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
@@ -97,9 +98,10 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 - **It must be final before the GitHub App is created.** Changing it later means [editing the GitHub App by hand](maintenance.md#changing-the-address).
 - **It should be HTTPS from the start.** The setup page shows secrets, and it can create the Slack App only over HTTPS.
 - **Route two path prefixes to PullCue,** `/github/` and `/setup`, and nothing else. The chart's ingress does this.
-- **Keep `/status` private.** The status page has no sign-in. A proxy that forwards every path publishes it.
-- **Port 8080 must not be open to the internet,** for the same reason. On a server, close it in the firewall or security group, or have PullCue listen on `127.0.0.1:8080` when the proxy is on the same machine. With Docker, publish it as `-p 127.0.0.1:8080:8080`.
-- **PullCue can serve HTTPS itself** from a certificate and key, but then every path is on the open port, `/status` included. Prefer a proxy. PullCue does not obtain or renew certificates.
+- **The status page is not at the address.** It is at `/status` on a port of its own, 8081, over plain HTTP and with no sign-in. Only the machine PullCue runs on can reach it, or its pod, unless `PULLCUE_STATUS_LISTEN_ADDR` says otherwise. [Start and verify](verify.md#2-open-the-status-page) has how to open it.
+- **Port 8081 must stay private.** A container has to set `PULLCUE_STATUS_LISTEN_ADDR=:8081`, or nothing outside it can reach the page. With Docker, publish the port as `-p 127.0.0.1:8081:8081`, with the address in front. On another container platform, let only the people who run PullCue reach it. On Kubernetes, leave the variable unset, because a port-forward works without it.
+- **Port 8080 should not be open to the internet,** because it is plain HTTP, and the setup page shows secrets. On a server, close it in the firewall or security group, or have PullCue listen on `127.0.0.1:8080` when the proxy is on the same machine. With Docker, publish it as `-p 127.0.0.1:8080:8080`.
+- **PullCue can serve HTTPS itself** from a certificate and key. Prefer a proxy, because PullCue does not obtain or renew certificates.
 - **Only `/github/webhook` has to be reachable by GitHub.** The other paths are opened by people's browsers, so they can stay on a VPN. Nothing in front of the webhook path may ask for a sign-in.
 
 [Network access](network.md) has every path and every outbound connection.
@@ -190,7 +192,7 @@ Warn the user before they reach these.
 Read the evidence before you suggest a fix, in this order:
 
 1. **PullCue's log.** It names a missing variable or a refused credential.
-2. **The setup page or the status page.** During setup, `/setup` gives each half's state and the reason. Afterwards `/status` does. Only one of the two is ever served. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
+2. **The setup page or the status page.** During setup, `/setup` at the address gives each half's state and the reason. Afterwards `/status` on port 8081 does. Only one of the two is ever served. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
 3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
 4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.
 
