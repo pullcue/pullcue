@@ -44,7 +44,7 @@ PullCue watches pull requests on GitHub and tells people in Slack when one needs
 - **GitHub connects in to it,** by webhook. **It connects out to Slack,** over a websocket, so Slack needs no way in.
 - **Its configuration is environment variables,** read once when it starts. Every change needs a restart. The same variables can come from two files, `settings.env` and `secrets.env`.
 - **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets.
-- **It starts in setup mode** when it has a setup token and lacks the credentials. It then serves the setup page at `/setup` and does nothing else. With both sets of credentials, the next start is a normal one.
+- **The setup token alone decides the mode.** While `PULLCUE_SETUP_TOKEN` is set, PullCue is in setup mode: it serves the setup page at `/setup` and does nothing else, even when both sets of credentials work. Without it, PullCue runs normally, and if a credential is missing or refused it names it and exits. A token set to nothing counts as not set. So an install is not finished until the token is removed and PullCue has restarted.
 - **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice.
 
 No paid GitHub or Slack plan is needed.
@@ -98,7 +98,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 - **It must be final before the GitHub App is created.** Changing it later means [editing the GitHub App by hand](maintenance.md#changing-the-address).
 - **It should be HTTPS from the start.** The setup page shows secrets, and it can create the Slack App only over HTTPS.
 - **Route two path prefixes to PullCue,** `/github/` and `/setup`, and nothing else unless the user wants the status page at the address, as below. The chart's Ingress does this.
-- **The status page is not at the address,** unless the user chooses that. By default it is only at `/status` on a port of its own, 8081, over plain HTTP and with no sign-in. Only the machine PullCue runs on can reach it, or its pod, unless `PULLCUE_STATUS_LISTEN_ADDR` says otherwise. [Start and verify](verify.md#2-open-the-status-page) has how to open it.
+- **The status page is not at the address,** unless the user chooses that. By default it is only at `/status` on a port of its own, 8081, over plain HTTP and with no sign-in. Only the machine PullCue runs on can reach it, or its pod, unless `PULLCUE_STATUS_LISTEN_ADDR` says otherwise. [Start and verify](verify.md#3-open-the-status-page) has how to open it.
 - **Port 8081 must stay private.** A container has to set `PULLCUE_STATUS_LISTEN_ADDR=:8081`, or nothing outside it can reach the page. With Docker, publish the port as `-p 127.0.0.1:8081:8081`, with the address in front. On another container platform, let only the people who run PullCue reach it. On Kubernetes, leave the variable unset, because a port-forward works without it.
 - **`PULLCUE_STATUS_GITHUB_TEAM` serves the status page at the address as well,** to people who sign in with GitHub. Suggest it when several people look after PullCue, or when port 8081 is hard to reach. `acme/platform` lets in the members of that team, and `*` everyone in the organisation, or the owner alone if a personal account owns the GitHub App. It needs nothing new on GitHub. `/status` must then be routed to PullCue too, which is safe from the internet. The chart's Ingress does it when the variable is in `settings`, and not when it comes from a Secret. Quote the star in `values.yaml`, as `"*"`. Port 8081 keeps working without a sign-in, and is the way in when signing in fails. [Network access](network.md#with-a-sign-in-with-github) has the details.
 - **`PULLCUE_STATUS_BEHIND_PROXY=true` is the other way to have it there.** PullCue then checks nobody, and it does not start if both variables are set. Suggest it only if something the user already runs makes people sign in. The proxy should let only `/github/` and `/setup` through without a sign-in, and refuse every other path or ask for the sign-in there. Asking only on `/status` is not safe, because the path can be written in other ways. On Kubernetes the chart's Ingress does not route `/status` with this variable, so they make [a second Ingress that asks for the sign-in](kubernetes.md#behind-a-sign-in-of-your-own), for `/status` alone. That is safe beside the chart's, which forwards only `/github/` and `/setup`. [Network access](network.md#behind-a-sign-in-of-your-own) has the details.
@@ -139,7 +139,7 @@ PullCue keeps account links, what each person has chosen to be notified about, c
 
 One copy is not a risk to argue about: a restart loses nothing. The data can be moved to the other store later.
 
-PullCue does not open its store in setup mode. A mistake with Firestore shows only at the first normal start.
+PullCue does not open its store in setup mode. A mistake with Firestore shows only at the first start without the setup token.
 
 ### Secrets storage
 
@@ -169,9 +169,10 @@ This is the order, and how you know each part is done.
 2. **Deploy.** PullCue runs with its address, the GitHub owner and a setup token, and no credentials. The log has the line `in setup mode`. The user opens `/setup` at the public address and signs in. Don't go on until that works from a browser, because GitHub sends them back there.
 3. **Create the GitHub App and install it.** The user, or an organisation owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
 4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
-5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). With only one block PullCue stays in setup mode, which is normal, and the setup page says what it thinks of that half.
-6. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since PullCue checks neither the client secret nor the webhook secret when it starts. Signing in to the status page with GitHub, if they chose that, proves the client secret too. If alerts are on, their first message should be in the channel too.
-7. **Tidy up.** Remove the setup token, delete every copy of the two block files, and delete Slack's configuration token if they used one.
+5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). PullCue stays in setup mode, which is normal, and the setup page says whether each half works. Go on when both say "Working".
+6. **Remove the setup token, then restart.** This is what starts PullCue. The page for their store has the commands. The log no longer has `in setup mode`, and the setup page answers "not found".
+7. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since PullCue checks neither the client secret nor the webhook secret when it starts. Signing in to the status page with GitHub, if they chose that, proves the client secret too. If alerts are on, their first message should be in the channel too.
+8. **Tidy up.** Delete every copy of the two block files, and delete Slack's configuration token if they used one.
 
 When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message.
 
@@ -189,13 +190,14 @@ Warn the user before they reach these.
 - **More than one copy during setup.** The setup page's state is in one copy's memory. Scale up afterwards.
 - **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume.
 - **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
+- **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `in setup mode`, and the setup page says so at the top.
 
 ## When something goes wrong
 
 Read the evidence before you suggest a fix, in this order:
 
 1. **PullCue's log.** It names a missing variable or a refused credential.
-2. **The setup page or the status page.** During setup, `/setup` at the address gives each half's state and the reason. Afterwards `/status` on port 8081 does. Only one of the two is ever served. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
+2. **The setup page or the status page.** While the setup token is set, `/setup` at the address gives each half's state and the reason. Without it, `/status` on port 8081 does. Only one of the two is ever served. A working PullCue can be [put back into setup mode](troubleshooting.md#opening-the-setup-page-again), and sends nothing until it is taken out again. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
 3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
 4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.
 

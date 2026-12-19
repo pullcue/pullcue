@@ -311,7 +311,7 @@ has deployment.yaml '    secrets.doppler.com/reload: "true"'
 expect "the reload annotations" "$(grep -c 'secrets.doppler.com/reload' "$work/out/deployment.yaml")" 1
 
 case_name="secrets-doppler.md without the setup token"
-yaml_block secrets-doppler.md 'take it out of the list' >"$work/doppler-done.yaml"
+yaml_block secrets-doppler.md 'out of the list in `values.yaml`' >"$work/doppler-done.yaml"
 render "secrets-doppler.md without the setup token" \
 	--values "$work/page.yaml" --values "$work/doppler.yaml" --values "$work/doppler-done.yaml"
 expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "pullcue-doppler"

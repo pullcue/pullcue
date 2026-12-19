@@ -104,9 +104,10 @@ const guide = "https://pullcue.dev/docs/installation/"
 var (
 	installGuide    = link{URL: guide, Text: "Install guide", Away: true}
 	howToStore      = link{URL: guide + "secrets/", Text: "How to add them", Away: true}
+	howToLeave      = link{URL: guide + "verify/#1-remove-the-setup-token", Text: "How to remove it", Away: true}
 	troubleshooting = link{URL: guide + "troubleshooting/", Text: "Troubleshooting", Away: true}
 	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "Read this first", Away: true}
-	guideLinks      = []link{installGuide, howToStore, troubleshooting, slackGrid}
+	guideLinks      = []link{installGuide, howToStore, howToLeave, troubleshooting, slackGrid}
 )
 
 // secretBlock is a block of secrets as a page shows it: its lines, in the

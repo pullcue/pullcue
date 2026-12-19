@@ -40,11 +40,15 @@ Then re-create the container, because Docker reads env files only when it create
 
 Do the same with `pullcue-slack-secrets.env` when it arrives.
 
-After the first block, PullCue is still in setup mode and the setup page shows that half as working. After the second, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
+After each restart, the setup page shows whether that half works. PullCue stays in setup mode, with both blocks too, until you remove the setup token.
 
 ## Remove the setup token
 
-Once PullCue is working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`. It takes effect at the next restart, and there is no need to restart for it. A container keeps the token until it is next re-created, since restarting it does not read the file again.
+This is the step that starts PullCue. Once the setup page shows both halves as working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`, then restart PullCue:
+
+- **Package:** `sudo systemctl restart pullcue`.
+- **Tarball:** stop PullCue and start it again.
+- **Container:** re-create it, as in [Deploy as a container](container.md#changing-the-configuration-later). `docker restart` is not enough, because the container keeps the token it was created with.
 
 ## Keep the file private
 

@@ -38,7 +38,7 @@ There is no one-line install, because PullCue needs a GitHub App and a Slack App
 2. Create the GitHub App from the setup page.
 3. Create the Slack App.
 4. Store the credentials both apps give you, wherever you keep secrets.
-5. Restart PullCue and check that it works.
+5. Remove the setup token, restart PullCue and check that it works.
 
 In a small team one person does all five. In a larger one, an infrastructure owner, a GitHub organisation owner and a Slack admin each do a short part.
 

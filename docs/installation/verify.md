@@ -1,8 +1,21 @@
 # Start and verify
 
-Once PullCue has the secrets of both halves and has restarted, it leaves setup mode and starts work. This page checks that it did, and tries it in Slack.
+PullCue has the secrets of both halves, and is still in setup mode. This page takes it out of setup mode, checks that it starts work, and tries it in Slack.
 
-## 1. Read the log
+## 1. Remove the setup token
+
+Open the setup page once more. Both cards should say "Working". If one does not, the card gives the reason. See [Troubleshooting](troubleshooting.md#the-setup-page).
+
+PullCue is in setup mode for as long as it has a setup token, even when everything works, and it sends nothing while it is. Remove the token, or set it to nothing, and restart PullCue. Each store's page has the commands:
+
+- [Kubernetes Secrets, with kubectl](secrets-kubectl.md#remove-the-setup-token)
+- [Doppler](secrets-doppler.md#remove-the-setup-token)
+- [An env file](secrets-env-file.md#remove-the-setup-token)
+- [Another secret manager](secrets-other.md#remove-the-setup-token)
+
+PullCue then starts work, and the setup page answers "not found".
+
+## 2. Read the log
 
 | Way of running | Command |
 |---|---|
@@ -20,9 +33,9 @@ A healthy start has these lines, in this order:
 | `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
-If the log says PullCue is still in setup mode, a half is missing or wrong. Open the setup page, which says which and why, and see [Troubleshooting](troubleshooting.md#the-setup-page).
+If the log has `in setup mode`, PullCue still has the setup token. Go back to step 1. If PullCue exits instead, the log says why, and [Troubleshooting](troubleshooting.md#starting) says what to do.
 
-## 2. Open the status page
+## 3. Open the status page
 
 The status page is for whoever runs PullCue. It is at `/status` on a port of its own, 8081, which only the machine PullCue runs on can reach. It asks for no sign-in. Your address does not serve it, unless you chose one of the [two ways to have it there](network.md#the-status-page).
 
@@ -52,7 +65,7 @@ The page shows:
 | This page | Who can read the page. Not served on the main port, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the local port is in red, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 | This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
 
-## 3. Try it in Slack
+## 4. Try it in Slack
 
 1. **Run the command.** In any channel, type `/pullcue`. PullCue answers with a short help message that only you can see.
 2. **Link your accounts.** Type `/pullcue connect` and follow the link. GitHub asks you to authorise, PullCue asks you to confirm the two accounts, and then confirms in a direct message.
@@ -60,13 +73,12 @@ The page shows:
 4. **Add a rule.** In that channel, type `/pullcue add`. A form opens. Name a repository the GitHub App can see, and save.
 5. **Open a pull request** in that repository. PullCue posts it in the channel.
 
-## 4. Tidy up
+## 5. Tidy up
 
-- **Remove the setup token.** It has no further use. Each store's page says how: [kubectl](secrets-kubectl.md#remove-the-setup-token), [Doppler](secrets-doppler.md#remove-the-setup-token), [env file](secrets-env-file.md#remove-the-setup-token), [another secret manager](secrets-other.md#remove-the-setup-token).
 - **Delete the block files,** `pullcue-github-secrets.env` and `pullcue-slack-secrets.env`, wherever copies remain.
 - **Delete the configuration token,** if you created the Slack App from the setup page and have not deleted the token yet. On [api.slack.com/apps](https://api.slack.com/apps), under **Your App Configuration Tokens**, click the bin beside it.
 
-## 5. Tell your team
+## 6. Tell your team
 
 Nobody else installs anything. Each person needs to know three things:
 

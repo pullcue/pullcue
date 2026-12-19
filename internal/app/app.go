@@ -509,35 +509,16 @@ func half(cfg config.Config, names []string) setup.Half {
 	return h
 }
 
-// checks are the startup checks of the halves whose variables are all set
-// and usable. A nil check was not made.
-type checks struct {
-	github *githubapp.AppCheck
-	slack  *slackapp.Check
-}
-
-// needsSetup reports whether PullCue starts in setup mode. That is only
-// with the setup token set, and then if any credential is missing or
-// unusable, or GitHub or Slack refuses one. A service that could not be
-// reached has refused nothing, so PullCue starts normally and warns.
-func needsSetup(cfg config.Config, c checks) bool {
-	if !cfg.SetupToken.IsSet() {
-		return false
-	}
-	if !cfg.HasCredentials() {
-		return true
-	}
-	return (c.github != nil && c.github.Refused()) || (c.slack != nil && (c.slack.Bot.Refused || c.slack.App.Refused))
-}
-
-// start chooses the mode and runs PullCue in it. Without the setup token
-// every variable must be set and every credential accepted, or PullCue
-// exits. With it, PullCue runs in setup mode until both halves are.
+// start chooses the mode and runs PullCue in it. The setup token alone
+// decides: while it is set PullCue is in setup mode, whatever else is
+// configured. Without it every variable must be set and every credential
+// accepted, or PullCue exits.
 func start(ctx context.Context, log *slog.Logger, version string, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) (err error) {
+	inSetup := cfg.SetupToken.IsSet()
 	switch {
-	case cfg.SetupToken.IsSet() && cfg.BaseURL == "":
+	case inSetup && cfg.BaseURL == "":
 		return fmt.Errorf("these variables must be set: %s", config.VarBaseURL)
-	case !cfg.SetupToken.IsSet():
+	case !inSetup:
 		if missing := cfg.Missing(); len(missing) > 0 {
 			return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
 		}
@@ -546,17 +527,19 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 
 	ghHalf, slackHalf := half(cfg, githubVars), half(cfg, slackVars)
 	appToken := cfg.Slack.AppToken.Reveal()
-	var c checks
+	// A check is nil if its half is not complete, which only setup mode allows.
+	var ghCheck *githubapp.AppCheck
+	var slackCheck *slackapp.Check
 	if ghHalf.Complete() {
-		r := checkGitHub(ctx, gh, cfg.SetupToken.IsSet())
-		c.github = &r
+		r := checkGitHub(ctx, gh, inSetup)
+		ghCheck = &r
 		reportPublic(log, cfg.GitHub.WebURL, r)
 	}
 	if slackHalf.Complete() {
 		r := checkSlack(ctx, slack, appToken)
-		c.slack = &r
+		slackCheck = &r
 	}
-	if needsSetup(cfg, c) {
+	if inSetup {
 		wiz := setup.New(setup.Deps{
 			BaseURL:       cfg.BaseURL,
 			Owner:         cfg.GitHub.Owner,
@@ -567,8 +550,8 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 			SlackSpec:     slackapp.CurrentSpec(),
 			GitHub:        ghHalf,
 			Slack:         slackHalf,
-			GitHubCheck:   c.github,
-			SlackCheck:    c.slack,
+			GitHubCheck:   ghCheck,
+			SlackCheck:    slackCheck,
 			RecheckGitHub: func(ctx context.Context) githubapp.AppCheck { return gh.Check(ctx, githubapp.CurrentSpec()) },
 			RecheckSlack:  func(ctx context.Context) slackapp.Check { return slack.Check(ctx, appToken, slackapp.CurrentSpec()) },
 			NewApp: func(appID int64, pem string) (*githubapp.App, error) {
@@ -584,14 +567,11 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		return runSetup(ctx, log, cfg, wiz)
 	}
 
-	if err := reportGitHub(log, *c.github); err != nil {
+	if err := reportGitHub(log, *ghCheck); err != nil {
 		return err
 	}
-	if err := reportSlack(log, *c.slack); err != nil {
+	if err := reportSlack(log, *slackCheck); err != nil {
 		return err
-	}
-	if cfg.SetupToken.IsSet() {
-		log.Info("setup is finished, so the setup token can be removed", "variable", config.VarSetupToken)
 	}
 
 	a, err := build(ctx, cfg, log, version, gh, slack)
@@ -650,7 +630,8 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 // ctx is done. It opens no store and starts no socket and no timer.
 func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard) error {
 	gh, sl := wiz.States()
-	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State)
+	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State,
+		"reason", config.VarSetupToken+" is set")
 	for _, h := range []struct {
 		name  string
 		state setup.HalfState

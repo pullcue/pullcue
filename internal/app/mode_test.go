@@ -7,7 +7,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha1"
 	"encoding/base64"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -44,58 +43,6 @@ func fullConfig(t *testing.T) config.Config {
 	cfg.Slack.BotToken = config.NewSecret("xoxb-test")
 	cfg.Slack.AppToken = config.NewSecret("xapp-test")
 	return cfg
-}
-
-func TestNeedsSetup(t *testing.T) {
-	refusedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 401}}
-	noSuchApp := &githubapp.AppCheck{Err: &githubapp.Error{Status: 404, Message: "Integration not found"}}
-	unreachedGitHub := &githubapp.AppCheck{Err: &githubapp.Error{Status: 502}}
-	acceptedGitHub := &githubapp.AppCheck{}
-	refusedBot := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true}}
-	refusedApp := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true}, App: slackapp.TokenCheck{Given: true, Err: errors.New("invalid_auth"), Refused: true}}
-	unreachedSlack := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true, Err: errors.New("timeout")}}
-	acceptedSlack := &slackapp.Check{Bot: slackapp.TokenCheck{Given: true}, App: slackapp.TokenCheck{Given: true}}
-
-	full := fullConfig(t)
-	withToken := func(c config.Config) config.Config {
-		c.SetupToken = config.NewSecret(testSetupToken)
-		return c
-	}
-	noSlack := full
-	noSlack.Slack = config.Slack{}
-	noGitHub := full
-	noGitHub.GitHub = config.GitHub{}
-	invalidKey := full
-	invalidKey.GitHub.PrivateKey = config.Secret[*rsa.PrivateKey]{}
-	invalidKey.Invalid = map[string]error{config.VarGitHubPrivateKey: errors.New("PULLCUE_GITHUB_PRIVATE_KEY: not a key")}
-
-	tests := []struct {
-		name  string
-		cfg   config.Config
-		c     checks
-		setup bool
-	}{
-		{"no token, all accepted", full, checks{acceptedGitHub, acceptedSlack}, false},
-		{"no token, GitHub refused", full, checks{refusedGitHub, acceptedSlack}, false},
-		{"token, all accepted", withToken(full), checks{acceptedGitHub, acceptedSlack}, false},
-		{"token, nothing set", withToken(config.Config{BaseURL: full.BaseURL}), checks{}, true},
-		{"token, only GitHub", withToken(noSlack), checks{acceptedGitHub, nil}, true},
-		{"token, only Slack", withToken(noGitHub), checks{nil, acceptedSlack}, true},
-		{"token, a key that does not parse", withToken(invalidKey), checks{nil, acceptedSlack}, true},
-		{"token, GitHub refused", withToken(full), checks{refusedGitHub, acceptedSlack}, true},
-		{"token, no app with the app ID", withToken(full), checks{noSuchApp, acceptedSlack}, true},
-		{"token, bot token refused", withToken(full), checks{acceptedGitHub, refusedBot}, true},
-		{"token, app-level token refused", withToken(full), checks{acceptedGitHub, refusedApp}, true},
-		{"token, GitHub unreachable", withToken(full), checks{unreachedGitHub, acceptedSlack}, false},
-		{"token, Slack unreachable", withToken(full), checks{acceptedGitHub, unreachedSlack}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := needsSetup(tt.cfg, tt.c); got != tt.setup {
-				t.Errorf("setup mode = %v, want %v", got, tt.setup)
-			}
-		})
-	}
 }
 
 func TestRunRefusesToStart(t *testing.T) {
@@ -201,7 +148,7 @@ func TestRunInSetupMode(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return Run(ctx, log, "1.2.3-test", dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
 	})
-	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong`,
+	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set"`,
 		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
@@ -260,8 +207,44 @@ func slackStandIn(t *testing.T, more func(w http.ResponseWriter, r *http.Request
 	return slackapp.NewClient("xoxb-test", slack.URL+"/api/")
 }
 
-// With the setup token, a credential GitHub refuses keeps PullCue in setup
-// mode, and the page says why.
+// With the setup token and every credential accepted, PullCue is still in
+// setup mode: it opens no store, no socket and no status page.
+func TestStartWorkingWithToken(t *testing.T) {
+	gh, slack, key := standIns(t, http.StatusOK)
+	cfg := fullConfig(t)
+	cfg.GitHub.PrivateKey = config.NewSecret(key)
+	cfg.SetupToken = config.NewSecret(testSetupToken)
+	cfg.StoreURL = "file:" + filepath.Join(t.TempDir(), "none", "pullcue.db")
+	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return start(ctx, log, "dev", cfg, gh, slack)
+	})
+	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set"`; !strings.Contains(log, want) {
+		t.Errorf("the log lacks %q:\n%s", want, log)
+	}
+	for _, s := range []string{"level=WARN", "status page", "Slack socket", testSetupToken} {
+		if strings.Contains(log, s) {
+			t.Errorf("the log has %q:\n%s", s, log)
+		}
+	}
+}
+
+// A setup token that is set to nothing, or whose file is empty, is not set,
+// so PullCue does not start in setup mode.
+func TestRunEmptySetupToken(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"PULLCUE_SETUP_TOKEN=", "PULLCUE_SETUP_TOKEN_FILE=", "PULLCUE_SETUP_TOKEN_FILE=token"} {
+		err := Run(context.Background(), quietLog(), "dev", dir, []string{"PULLCUE_BASE_URL=https://pullcue.example.com", token})
+		if err == nil || !strings.Contains(err.Error(), "these variables must be set: PULLCUE_GITHUB_APP_ID") {
+			t.Errorf("%s: err = %v", token, err)
+		}
+	}
+}
+
+// With the setup token, a credential GitHub refuses is shown on the setup
+// page with the reason.
 func TestStartRefusedCredentialWithToken(t *testing.T) {
 	gh, slack, key := standIns(t, http.StatusUnauthorized)
 	cfg := fullConfig(t)
@@ -316,25 +299,31 @@ func TestStartNoSuchApp(t *testing.T) {
 }
 
 // A GitHub that answers with a server error has refused nothing, so PullCue
-// starts normally and warns, with the setup token as without it.
+// starts normally and warns. With the setup token it is in setup mode, as
+// always, and the GitHub half says why it is not known to work.
 func TestStartGitHubFailing(t *testing.T) {
 	gh, slack, key := standIns(t, http.StatusServiceUnavailable)
 	cfg := fullConfig(t)
 	cfg.GitHub.PrivateKey = config.NewSecret(key)
-	for _, token := range []bool{false, true} {
-		if token {
-			cfg.SetupToken = config.NewSecret(testSetupToken)
+	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return start(ctx, log, "dev", cfg, gh, slack)
+	})
+	for _, s := range []string{"could not read the GitHub App's registration", "503", "Slack install checked"} {
+		if !strings.Contains(log, s) {
+			t.Errorf("without the token, the log lacks %q:\n%s", s, log)
 		}
-		log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
-			return start(ctx, log, "dev", cfg, gh, slack)
-		})
-		for _, s := range []string{"could not read the GitHub App's registration", "503", "Slack install checked"} {
-			if !strings.Contains(log, s) {
-				t.Errorf("with the token %v, the log lacks %q:\n%s", token, s, log)
-			}
-		}
-		if strings.Contains(log, "in setup mode") {
-			t.Errorf("with the token %v, PullCue started in setup mode:\n%s", token, log)
+	}
+	if strings.Contains(log, "in setup mode") {
+		t.Errorf("without the token, PullCue started in setup mode:\n%s", log)
+	}
+
+	cfg.SetupToken = config.NewSecret(testSetupToken)
+	log = runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+		return start(ctx, log, "dev", cfg, gh, slack)
+	})
+	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "PullCue could not check the GitHub App with GitHub", "503"} {
+		if !strings.Contains(log, s) {
+			t.Errorf("with the token, the log lacks %q:\n%s", s, log)
 		}
 	}
 }

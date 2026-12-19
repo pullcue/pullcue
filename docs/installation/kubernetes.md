@@ -11,7 +11,7 @@ This page installs PullCue with its Helm chart. At the end PullCue is running in
 
 ## 1. Create the namespace and the setup token
 
-The setup token is a random value that protects the setup page.
+The setup token is a random value that protects the setup page. PullCue is in setup mode for as long as it is set. Removing it is the [last step of the install](verify.md#1-remove-the-setup-token).
 
 ```sh
 kubectl create namespace pullcue
@@ -57,7 +57,7 @@ persistence:
 
 Skip the `helm upgrade` in that step, because step 3 below installs with these values.
 
-PullCue does not open its data store in setup mode. A mistake in the Firestore setup shows only when PullCue leaves setup mode: it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore).
+PullCue does not open its data store in setup mode. A mistake in the Firestore setup shows only when PullCue starts without the setup token: it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore).
 
 You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode the volume is empty, so there is nothing to move. After that, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
 
@@ -108,7 +108,7 @@ Because nothing is generated at install time, the chart behaves the same under A
 
 ## The status page at your address
 
-The [status page](network.md#the-status-page) has a port of its own, which nothing outside the pod can reach. To open it, [forward the port](verify.md#2-open-the-status-page). That works in every case below, once PullCue has left setup mode.
+The [status page](network.md#the-status-page) has a port of its own, which nothing outside the pod can reach. To open it, [forward the port](verify.md#3-open-the-status-page). That works in every case below, once PullCue has left setup mode.
 
 To have the page at your address as well, set one of two variables in `settings`. PullCue does not start with both.
 
@@ -194,3 +194,5 @@ Leave `/status` unrouted too, unless you have [the status page at your address](
 - [Create the Slack App](slack-app.md).
 
 Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.
+
+Then [add the secrets to PullCue](secrets.md). PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token), which comes last.

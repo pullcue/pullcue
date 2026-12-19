@@ -395,7 +395,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organisations PullCue is installed on. Unset means there is no such sign-in. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
-| `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set, missing, unusable or refused credentials put PullCue in setup mode rather than stopping it. At least 20 characters |
+| `PULLCUE_SETUP_TOKEN` | Yes | Puts PullCue in setup mode for as long as it is set, whatever else is configured, and is what the setup page asks for. At least 20 characters |
 | `PULLCUE_GITHUB_APP_ID` | No | GitHub App ID |
 | `PULLCUE_GITHUB_CLIENT_ID` | No | GitHub App OAuth client ID |
 | `PULLCUE_GITHUB_CLIENT_SECRET` | Yes | GitHub App OAuth client secret |

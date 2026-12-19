@@ -33,14 +33,17 @@ The GitHub App and the Slack App are set up separately, and each ends in its own
 - **By hand, the Slack half needs nothing from PullCue.** The manifest in the link names no address, because Slack is reached over Socket Mode, so the Slack App can be made before PullCue is deployed, and without HTTPS. The setup page has the same link and can check the two tokens, but using it is optional.
 - **By hand, the app-level token comes first.** After creating the Slack App, Slack shows the page where its app-level token is made, and the bot token exists only once the Slack App is installed. So the setup page and the install page ask for them in that order.
 
-## Setup mode tolerates a half-finished configuration
+## The setup token decides the mode
 
-With the setup token set, a configuration that lacks one half, or holds one that cannot be used or that GitHub or Slack refuses, is not an error. PullCue starts in setup mode and the setup page says which half is missing or wrong, and why.
+While the setup token is set, PullCue is in setup mode, whatever else is configured. Without it, PullCue runs normally, or names the credential that is missing or refused and exits. Nothing else decides.
 
+- **Setup lasts until the person says it is over.** Each half ends with storing secrets and a restart. PullCue cannot tell whether the person has more to set up, so credentials that work do not end setup mode. Removing the token does, and it is the last step of an install.
+- **A working deployment has a way back to the setup page,** for example to make a new GitHub App: set a token and restart.
+- **One thing to set, not two.** The password of the setup page is also the switch. It must be at least 20 characters, since it is all that protects a page that shows a private key.
 - **Half-finished is the normal state during an install.** The halves arrive one at a time, and each is stored and followed by a restart. Exiting until both are present would leave nothing to show the person what is still missing, and a crash loop on Kubernetes in the meantime.
-- **The setup token says that an install is under way.** Without it, a missing or refused credential is more likely a mistake in a working deployment, so PullCue names it and exits, as an operator expects.
-- **A service that cannot be reached is not a refusal.** A deployment that loses its network must not fall back into setup mode, so PullCue starts normally and warns, with or without the token.
-- **The token is removed afterwards.** Once both halves work, PullCue leaves setup mode and the setup page answers "not found". A log line says the token can be removed. The token must be at least 20 characters, since it is all that protects a page that shows a private key.
+- **Without the token, a missing or refused credential is a mistake** in a working deployment, so PullCue names it and exits, as an operator expects.
+- **A service that cannot be reached is not a refusal.** A deployment without the token that restarts while GitHub or Slack is down starts normally and warns.
+- **A token left set is a deployment that sends nothing.** That is the cost of the rule. The setup home has a banner that says PullCue is in setup mode and how to leave it, the log says so at every start, and the install pages end with removing the token. `/healthz` still answers 200, because PullCue is doing what it was told to, and a 503 would raise the wrong sort of alarm.
 - **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
 
 Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started, and opens no store. A deployment runs one copy during setup.

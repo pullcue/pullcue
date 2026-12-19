@@ -16,7 +16,7 @@ secretNames:
   - pullcue-secrets
 ```
 
-- The list replaces the chart's default one, so keep `pullcue-setup`, the setup token's Secret, until setup is done.
+- The list replaces the chart's default one, so keep `pullcue-setup`, the setup token's Secret, until you [remove the setup token](#remove-the-setup-token).
 - A Secret that does not exist yet is skipped. You can name it before your manager has created it.
 - One Secret can hold both blocks, or each block can have its own.
 
@@ -57,22 +57,22 @@ The private key is the value most often damaged by a secret pipeline, because it
 
 PullCue reads its configuration only when it starts. Restart it after your manager has delivered a block, unless your manager does that itself.
 
-- With one half delivered, PullCue stays in setup mode, and the setup page shows that half as working.
-- With both halves delivered, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
+After the restart, the setup page shows whether each half works. PullCue stays in setup mode, with both halves too, until you remove the setup token.
 
 ## Remove the setup token
 
-Once PullCue is working, the setup token has no further use. Remove it from where you put it when you deployed:
+This is the step that starts PullCue. Once the setup page shows both halves as working, remove the token from where you put it when you deployed, and restart PullCue:
 
-- **On Kubernetes,** delete the Secret, and take it out of `secretNames` if you listed it there:
+- **On Kubernetes,** delete the Secret and restart PullCue. You can leave its name in `secretNames`, because a Secret that does not exist is skipped.
 
   ```sh
   kubectl -n pullcue delete secret pullcue-setup
+  kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
-- **On a server or a Docker host,** delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`.
+- **On a server or a Docker host,** delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env` and restart PullCue. A container has to be [re-created](container.md#changing-the-configuration-later), because it keeps the token it was created with.
 
-There is no need to restart for it.
+A token that is set to nothing, or whose file is empty, counts as removed.
 
 ## Next
 

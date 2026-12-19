@@ -44,7 +44,7 @@ PULLCUE_ALERTS_TO=C0123456789
 
 For the package, add the same line to `/etc/pullcue/settings.env`, then run `sudo systemctl restart pullcue`. For the tarball, add it to `settings.env`, stop PullCue and start it again.
 
-You can also set it when you first deploy. It takes effect once PullCue leaves setup mode.
+You can also set it when you first deploy. It takes effect once you have removed the setup token.
 
 ### 4. Let PullCue into the channel
 
@@ -59,7 +59,7 @@ PullCue says hello as soon as it can post:
 PullCue will post here when something needs the attention of whoever runs it. PullCue 1.0.0 at pullcue.example.com.
 ```
 
-It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](verify.md#2-open-the-status-page) also says where alerts go, and whether PullCue is in the channel.
+It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](verify.md#3-open-the-status-page) also says where alerts go, and whether PullCue is in the channel.
 
 If the message does not come, see [Troubleshooting](troubleshooting.md#alerts).
 
@@ -116,7 +116,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 **A quiet channel does not prove that PullCue is healthy.** Only a running PullCue that can reach Slack can post an alert. You get none when:
 
 - **PullCue is stopped, or keeps exiting.** Have something else watch it: your orchestrator's own alerting, or a monitor on your network that asks `/healthz`, which answers 200 while PullCue is running.
-- **PullCue is in setup mode.** `/healthz` answers then too. [Remove the setup token](verify.md#4-tidy-up) after the install. Without it, PullCue exits when its credentials are missing or refused, and your monitor sees that.
+- **PullCue is in setup mode.** `/healthz` answers then too. PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token). Without the token, it exits when its credentials are missing or refused, and your monitor sees that.
 - **Slack is down, or refuses the bot token.** The log says so, and so does the status page.
 - **PullCue cannot read its data store.** It cannot know what it has already posted, so it posts nothing rather than repeat itself. The log says so.
 - **Only some webhooks fail.** The alert is for when none is accepted any more. If every `pull_request` webhook fails while `check_run` webhooks are accepted, there is no alert. The status page says how many of the recent webhooks were accepted, and [GitHub's own record](troubleshooting.md#github) shows each one.

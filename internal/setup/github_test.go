@@ -1029,21 +1029,35 @@ func TestHomeHasNoForm(t *testing.T) {
 	}
 }
 
-// The setup home's introduction and foot.
+// The setup home's banner, introduction and foot, with nothing set up and
+// with both halves working: setup mode lasts until the token is removed.
 func TestHomeWording(t *testing.T) {
-	w, _, _ := newWizard(t, Deps{})
-	body := get(w, signIn(t, w)).Body.String()
-	for _, want := range []string{
-		"<title>Set up PullCue - PullCue</title>",
-		"<p>PullCue needs a GitHub App and a Slack App. Set up each one below, in either order. Each ends with secrets for you to add to PullCue. When PullCue has both, restart it and it starts work.</p>",
-		`<p class="note">Once both are working, PullCue leaves setup mode and this page stops answering. <a href="https://pullcue.dev/docs/installation/" target="_blank" rel="noopener">Install guide</a></p>`,
+	for name, tt := range map[string]struct {
+		d       Deps
+		working int
+	}{
+		"nothing set up": {Deps{}, 0},
+		"both working":   {Deps{GitHub: allGitHub, Slack: allSlack, GitHubCheck: accepted(inst("acme", 12)), SlackCheck: slackAccepted()}, 2},
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the home lacks %q:\n%s", want, body)
+		w, _, _ := newWizard(t, tt.d)
+		body := get(w, signIn(t, w)).Body.String()
+		for _, want := range []string{
+			"<title>Set up PullCue - PullCue</title>",
+			"<h2>This server is in setup mode</h2>\n" +
+				`<p>When everything is ready, remove or empty the setup token, <code>PULLCUE_SETUP_TOKEN</code>, and restart PullCue. <a href="https://pullcue.dev/docs/installation/verify/#1-remove-the-setup-token" target="_blank" rel="noopener">How to remove it</a></p>`,
+			"<p>PullCue needs a GitHub App and a Slack App. Set up each one below, in either order. Each ends with secrets for you to add to PullCue. After a restart, this page says whether they work.</p>",
+			`<p class="note"><a href="https://pullcue.dev/docs/installation/" target="_blank" rel="noopener">Install guide</a></p>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: the home lacks %q:\n%s", name, want, body)
+			}
 		}
-	}
-	if strings.Contains(body, `class="trail"`) {
-		t.Errorf("the home has a trail:\n%s", body)
+		if strings.Contains(body, `class="trail"`) {
+			t.Errorf("%s: the home has a trail:\n%s", name, body)
+		}
+		if got := strings.Count(body, `<p class="state done">Working</p>`); got != tt.working {
+			t.Errorf("%s: %d cards say Working, want %d:\n%s", name, got, tt.working, body)
+		}
 	}
 }
 

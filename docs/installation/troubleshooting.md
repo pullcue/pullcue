@@ -15,6 +15,7 @@ PullCue never writes a secret's value to its log.
 | What you see | Cause and fix |
 |---|---|
 | PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise add the values it names |
+| PullCue runs and sends nothing, `/pullcue` fails, and the log has `in setup mode` | The setup token is still set. `/healthz` answers 200 all the same. [Remove the token](verify.md#1-remove-the-setup-token) and restart PullCue. It then asks GitHub for the webhooks it missed, up to 3 days back. If you did remove it, PullCue has not restarted since. A container has to be [re-created](container.md#changing-the-configuration-later) |
 | The log names a file and a line number | That line of `settings.env` or `secrets.env` has no `=`. The log leaves the line out, since it may hold a secret |
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
 | The log says `PULLCUE_STATUS_BEHIND_PROXY` and `PULLCUE_STATUS_GITHUB_TEAM` are both set | Keep one of the two. See [The status page](network.md#the-status-page) |
@@ -25,12 +26,12 @@ PullCue never writes a secret's value to its log.
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the [built-in data file](datastore-file.md#one-copy-only). When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |
 | PullCue exits, and the log has `listening for the status page` | Something else on the machine uses port 8081, or the address in `PULLCUE_STATUS_LISTEN_ADDR` is not one of the machine's. Set the variable to a free port, such as `127.0.0.1:8082` |
 | A warning that the status page has no sign-in and its address is not loopback, or a red line on the page that says so | `PULLCUE_STATUS_LISTEN_ADDR` lets other machines reach the [status page](network.md#the-status-page). In a container this is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081`. Otherwise remove the variable |
-| `/status` answers "not found" | Your address does not serve the status page unless `PULLCUE_STATUS_GITHUB_TEAM` is set or `PULLCUE_STATUS_BEHIND_PROXY` is `true`, and what is in front of PullCue routes `/status` to it. The chart's Ingress does that only with `PULLCUE_STATUS_GITHUB_TEAM`, and only when it is in `settings`: see [Deploy on Kubernetes](kubernetes.md#the-status-page-at-your-address). The page is always on port 8081 of the machine PullCue runs on. See [Start and verify](verify.md#2-open-the-status-page) |
-| Nothing answers on port 8081 | PullCue is still in setup mode, which has no status page. Or it runs in a container without `PULLCUE_STATUS_LISTEN_ADDR=:8081`, or without the port published. See [Deploy as a container](container.md#1-write-the-two-configuration-files) |
+| `/status` answers "not found" | Your address does not serve the status page unless `PULLCUE_STATUS_GITHUB_TEAM` is set or `PULLCUE_STATUS_BEHIND_PROXY` is `true`, and what is in front of PullCue routes `/status` to it. The chart's Ingress does that only with `PULLCUE_STATUS_GITHUB_TEAM`, and only when it is in `settings`: see [Deploy on Kubernetes](kubernetes.md#the-status-page-at-your-address). The page is always on port 8081 of the machine PullCue runs on. See [Start and verify](verify.md#3-open-the-status-page) |
+| Nothing answers on port 8081 | PullCue is in setup mode, which has no status page, until you [remove the setup token](verify.md#1-remove-the-setup-token). Or it runs in a container without `PULLCUE_STATUS_LISTEN_ADDR=:8081`, or without the port published. See [Deploy as a container](container.md#1-write-the-two-configuration-files) |
 
 ## Signing in to the status page
 
-These are about the [sign-in with GitHub](network.md#with-a-sign-in-with-github) that `PULLCUE_STATUS_GITHUB_TEAM` turns on. Whatever is wrong with it, the page on [port 8081](verify.md#2-open-the-status-page) needs no sign-in. Its section "This page" says who can sign in, or why nobody can. The log has a line `status sign-in` for each attempt.
+These are about the [sign-in with GitHub](network.md#with-a-sign-in-with-github) that `PULLCUE_STATUS_GITHUB_TEAM` turns on. Whatever is wrong with it, the page on [port 8081](verify.md#3-open-the-status-page) needs no sign-in. Its section "This page" says who can sign in, or why nobody can. The log has a line `status sign-in` for each attempt.
 
 | What you see | Cause and fix |
 |---|---|
@@ -62,7 +63,7 @@ For the GitHub App, the setup page has the same answers as below, with your inst
 
 | What you see | Cause and fix |
 |---|---|
-| `/setup` answers "not found" | PullCue is not in setup mode. Either it has the secrets of both halves and is working, which the [status page](verify.md#2-open-the-status-page) confirms, or your ingress does not route `/setup` |
+| `/setup` answers "not found" | PullCue has no setup token, so it is not in setup mode. To open the page again, see [below](#opening-the-setup-page-again). Or your ingress does not route `/setup` |
 | The setup token is refused | Read it back from where you put it. If you changed it, restart PullCue |
 | A half still shows as not set up after you added its secrets | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
 | A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
@@ -90,6 +91,18 @@ These are about creating the Slack App [from the setup page](slack-app.md#from-t
 | You did not delete the configuration token | Open [api.slack.com/apps](https://api.slack.com/apps) and, under **Your App Configuration Tokens**, click the bin beside it. Until then, or until it is 12 hours old, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue does not need it, and the Slack App keeps working without it |
 | You want to delete the Slack App and start again, or your workspace has two Slack Apps named PullCue | In the settings of the one to delete, scroll to the bottom of **Basic information** and click **Delete App**. If you had added its secrets to PullCue, replace them with those of the other one, then restart PullCue |
 
+### Opening the setup page again
+
+A PullCue that is already working can go back into setup mode, for example to create a new GitHub App or Slack App. Set `PULLCUE_SETUP_TOKEN` to a new random value where your secrets are, as you did when you [deployed PullCue](index.md#step-1-deploy), and restart PullCue. Run one copy only.
+
+While PullCue is in setup mode:
+
+- **It sends no notifications.** After the next normal start it asks GitHub for the webhooks it missed, so they are late and not lost. GitHub keeps them for 3 days, so finish before then.
+- **`/pullcue` and the Home tab do not answer.**
+- **There is no status page and there are no alerts.**
+
+When you are done, [remove the setup token](verify.md#1-remove-the-setup-token) and restart PullCue.
+
 ## GitHub
 
 GitHub keeps a record of every webhook it sent and the answer it got. Open the GitHub App's settings, choose **Advanced**, and look at **Recent Deliveries**.
@@ -111,7 +124,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 
 | What you see | Cause and fix |
 |---|---|
-| `/pullcue` fails with `dispatch_failed`, or Slack says the Slack App did not respond | PullCue is not connected to Slack. It is stopped, still in setup mode, or its app-level token is wrong. Check the log for `Slack socket connected` |
+| `/pullcue` fails with `dispatch_failed`, or Slack says the Slack App did not respond | PullCue is not connected to Slack. It is stopped, the setup token is still set, or its app-level token is wrong. Check the log for `Slack socket connected` |
 | The log shows the socket failing to connect | The app-level token lacks the `connections:write` scope, or Socket Mode has been turned off in the Slack App's settings |
 | Slack does not know the `/pullcue` command | The Slack App is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
 | The status page reports a missing scope | Someone who manages the Slack App adds it and installs the Slack App again. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |

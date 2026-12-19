@@ -29,7 +29,7 @@ chmod 600 secrets.env
 - **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
 - **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App.
 - **`PULLCUE_STATUS_LISTEN_ADDR`** lets Docker publish the port of the [status page](network.md#the-status-page), which otherwise answers only inside the container. PullCue warns in its log, and on the status page, that the address is not loopback. Here that is expected.
-- **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page.
+- **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page. PullCue is in setup mode for as long as it is set. Removing it is the [last step of the install](verify.md#1-remove-the-setup-token).
 
 ## 2. Start the container
 
@@ -83,3 +83,5 @@ The data in the volume is kept.
 - [Create the Slack App](slack-app.md).
 
 Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.
+
+Then [add the secrets to PullCue](secrets.md). PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token), which comes last. Both steps change `secrets.env`, so [re-create the container](#changing-the-configuration-later) after each.

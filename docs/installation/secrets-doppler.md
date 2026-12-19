@@ -83,22 +83,25 @@ helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
 
 You do not restart PullCue by hand. Within about a minute of a change in Doppler, the operator updates the Secret and restarts PullCue.
 
-- With one half in Doppler, PullCue stays in setup mode, and the setup page shows that half as working.
-- With both halves in Doppler, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
+After each restart, the setup page shows whether that half works. PullCue stays in setup mode, with both halves too, until you remove the setup token.
 
 Doppler adds a few variables of its own to the Secret, such as `DOPPLER_PROJECT`. PullCue ignores variables it does not know.
 
 ## Remove the setup token
 
-Once PullCue is working, delete the setup token and take it out of the list:
-
-```sh
-kubectl -n pullcue delete secret pullcue-setup
-```
+This is the step that starts PullCue. Once the setup page shows both halves as working, take the setup token's Secret out of the list in `values.yaml`:
 
 ```yaml
 secretNames:
   - pullcue-doppler
+```
+
+Then delete the Secret and apply the values, which restarts PullCue without the token:
+
+```sh
+kubectl -n pullcue delete secret pullcue-setup
+helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+  --namespace pullcue --values values.yaml
 ```
 
 ## Doppler without Kubernetes
@@ -108,6 +111,8 @@ On a server, start PullCue through Doppler's command line, which sets the variab
 ```sh
 doppler run --project pullcue --config prd -- pullcue
 ```
+
+To remove the setup token, delete `PULLCUE_SETUP_TOKEN` from where you put it, Doppler or `secrets.env`, and start PullCue again.
 
 ## Next
 

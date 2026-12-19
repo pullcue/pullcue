@@ -140,9 +140,9 @@ func TestScreensDraw(t *testing.T) {
 		{file: "message", data: message{Title: "A title"}},
 		{file: "message", data: message{Title: "A title", Lines: []string{"A line."},
 			Links: []link{{URL: testWeb, Text: "Away", Away: true}, {URL: Path, Text: "Home"}}}},
-		{file: "home", data: home{Cards: cards, Guide: installGuide}},
+		{file: "home", data: home{Cards: cards, Leave: howToLeave, Guide: installGuide}},
 		{file: "home", data: home{}},
-		{file: "home", data: home{Cards: cards, Guide: installGuide, Trouble: troubleshooting, Public: []githubapp.PublicWarning{
+		{file: "home", data: home{Cards: cards, Leave: howToLeave, Guide: installGuide, Trouble: troubleshooting, Public: []githubapp.PublicWarning{
 			{Danger: "A danger.", Why: "Why.", Fix: "A fix.", SettingsURL: testWeb + "/organizations/acme/settings/apps/pullcue-acme"},
 			{Danger: "Another.", Why: "Why.", Fix: "A fix."}}}},
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid}},

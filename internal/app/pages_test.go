@@ -105,9 +105,9 @@ func missingInOrder(msgs, want []string) int {
 // start, in the page's order.
 func TestVerifyPageLogLines(t *testing.T) {
 	page := installpages.Read(t, "verify.md")
-	tables := page.Section(t, "1. Read the log").TablesHeaded("Line")
+	tables := page.Section(t, "2. Read the log").TablesHeaded("Line")
 	if len(tables) != 1 {
-		t.Fatalf("%s has %d tables headed Line under \"1. Read the log\", want 1", page.Path(), len(tables))
+		t.Fatalf("%s has %d tables headed Line under \"2. Read the log\", want 1", page.Path(), len(tables))
 	}
 	var want []string
 	for _, row := range tables[0].Rows {

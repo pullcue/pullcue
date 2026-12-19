@@ -19,7 +19,7 @@ For whoever runs it:
 How it runs:
 
 - GitHub sends webhooks to PullCue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
-- All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. On first install, a setup mode serves a setup page that creates the GitHub App and the Slack App, or checks the tokens of a Slack App made by hand, and the person installing stores the credentials it shows.
+- All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. While a setup token is set, PullCue is in setup mode, which serves only a setup page. That page creates the GitHub App and the Slack App, or checks the tokens of a Slack App made by hand, and the person installing stores the credentials it shows.
 - State lives in a key-value store: account links, user settings, channel rules, a record of each PR and the notifications sent for it, and a record of alerts. The backends are an embedded bbolt file, the default, and Cloud Firestore.
 - When it starts, and after a failure, PullCue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
 

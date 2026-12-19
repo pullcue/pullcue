@@ -1,6 +1,6 @@
 # Add the secrets to PullCue
 
-Creating the GitHub App and the Slack App left you with two blocks of `KEY=value` lines. This step puts them where PullCue reads its configuration, and restarts PullCue.
+Creating the GitHub App and the Slack App left you with two blocks of `KEY=value` lines. This step puts them where PullCue reads its configuration, restarts PullCue, and checks that they work.
 
 **Who does this:** whoever runs your infrastructure.
 
@@ -33,10 +33,10 @@ You also need to be able to restart PullCue, since it reads the blocks only when
 
 Whichever store you use:
 
-- **Add each block as it arrives.** The two halves need not come on the same day. While PullCue has the secrets of one half only, it stays in setup mode, and the setup page shows that half as working.
+- **Add each block as it arrives.** The two halves need not come on the same day. After the first, the setup page shows that half as working and the other as not set up.
 - **Restart PullCue after adding a block.** It reads its configuration only when it starts. Each store's page gives the command.
 - **PullCue tests what it loaded.** After the restart, the setup page marks each half as working, as not set up, or as wrong with the reason. A value damaged on the way shows up here.
-- **When PullCue has the secrets of both halves, it leaves setup mode** and starts work. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md).
+- **Remove the setup token last.** PullCue stays in setup mode, and sends nothing, for as long as it has the token. Once both halves work, remove it and restart PullCue. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md#1-remove-the-setup-token).
 - **Delete the block files** once PullCue has the secrets, and ask the people who created the GitHub App and the Slack App to delete their copies.
 
 ## Pick your store

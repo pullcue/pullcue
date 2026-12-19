@@ -28,17 +28,18 @@ kubectl -n pullcue rollout restart deployment/pullcue
 rm pullcue-slack-secrets.env
 ```
 
-After the first of the two, PullCue is still in setup mode and the setup page shows that half as working. After the second, PullCue leaves setup mode. Go on to [Start and verify](verify.md).
+After each restart, the setup page shows whether that half works. PullCue stays in setup mode, with both Secrets too, until you remove the setup token.
 
 ## Remove the setup token
 
-Once PullCue is working, the setup token has no further use:
+This is the step that starts PullCue. Once the setup page shows both halves as working, delete the token's Secret and restart PullCue:
 
 ```sh
 kubectl -n pullcue delete secret pullcue-setup
+kubectl -n pullcue rollout restart deployment/pullcue
 ```
 
-The running pod keeps the token until it next restarts, and there is no need to restart for it.
+The restart is needed, because a running pod keeps the token it started with.
 
 ## Replacing a block later
 

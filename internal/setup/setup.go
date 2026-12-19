@@ -1,6 +1,5 @@
-// Package setup serves the setup page, which PullCue shows in setup mode
-// until both the GitHub App and the Slack App are working. It stores
-// nothing: whoever runs PullCue stores each app's credentials, and PullCue
+// Package setup serves the setup page, which PullCue shows in setup mode,
+// where the GitHub App and the Slack App are created. It stores nothing: whoever runs PullCue stores each app's credentials, and PullCue
 // reads them when it starts.
 package setup
 
@@ -218,12 +217,15 @@ func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 }
 
 // home is what the setup home shows: above all else the warnings that a
-// GitHub App is public, then a card for each half, and the link to the
-// install guide. Trouble links to the guide's page that says what to do when
-// GitHub refuses to make the GitHub App private.
+// GitHub App is public, then the banner that says PullCue is in setup mode
+// and how to leave it, a card for each half, and the link to the install
+// guide. Trouble links to the guide's page that says what to do when GitHub
+// refuses to make the GitHub App private, and Leave to the one that says how
+// to remove the setup token.
 type home struct {
 	Public  []githubapp.PublicWarning
 	Trouble link
+	Leave   link
 	Cards   []card
 	Guide   link
 }
@@ -257,6 +259,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Public:  w.publicWarnings(run),
 		Trouble: troubleshooting,
+		Leave:   howToLeave,
 		Cards: []card{
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
 			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, slackName),

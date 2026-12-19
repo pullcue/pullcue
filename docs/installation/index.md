@@ -87,7 +87,7 @@ If the person who created the GitHub App or the Slack App is not the person who 
 
 ### Step 5: start and verify
 
-PullCue reads its configuration when it starts. Once it has both sets of secrets and has restarted, it leaves setup mode. [Start and verify](verify.md) says what to check and how to try it in Slack.
+PullCue stays in setup mode for as long as it has a setup token. Once the setup page shows both halves as working, remove the token and restart PullCue, and it starts work. [Start and verify](verify.md) has the steps, what to check, and how to try it in Slack.
 
 ## Reference
 
