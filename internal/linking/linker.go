@@ -27,7 +27,7 @@ const signerLabel = "pullcue linking signer v1"
 // The kinds of value linking signs. They differ so that a state cannot be
 // posted as a confirmation.
 const (
-	// KindState is the state carried through GitHub's authorize page.
+	// KindState is the state carried through GitHub's authorisation page.
 	KindState signed.Kind = "state"
 	// KindConfirm is the value the confirmation page's form posts.
 	KindConfirm signed.Kind = "confirm"

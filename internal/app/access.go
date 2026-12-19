@@ -98,7 +98,7 @@ func installationOn(insts []githubapp.Installation, login string) (githubapp.Ins
 	return githubapp.Installation{}, false
 }
 
-// isOrganization reports whether an installation is on an organization, rather
+// isOrganization reports whether an installation is on an organisation, rather
 // than on a personal account.
 func isOrganization(inst githubapp.Installation) bool { return inst.Account.Type == "Organization" }
 

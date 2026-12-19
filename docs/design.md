@@ -342,7 +342,7 @@ PullCue has to know which Slack user a GitHub user is. Three things hold however
 
 There is one exception to self-linking. Whoever runs the deployment can supply a list of GitHub-to-Slack account pairs, for service accounts and for people who have not linked themselves. This is the only administrative function PullCue has.
 
-The one other use of a GitHub identity is the status page. The customer can let a GitHub team, or everyone in the organization, see it at PullCue's address by signing in with GitHub. The same three things hold: the identity is proven, no identity provider is involved, and the user's token is discarded once it has said who they are. No Slack account is involved, and nobody has to have linked one. How it works is in [implementation.md](implementation.md#signing-in).
+The one other use of a GitHub identity is the status page. The customer can let a GitHub team, or everyone in the organisation, see it at PullCue's address by signing in with GitHub. The same three things hold: the identity is proven, no identity provider is involved, and the user's token is discarded once it has said who they are. No Slack account is involved, and nobody has to have linked one. How it works is in [implementation.md](implementation.md#signing-in).
 
 What linking looks like to a user is in [features.md](features.md#linking-accounts). How it works is in [implementation.md](implementation.md#identity-linking).
 
@@ -393,7 +393,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
 | `PULLCUE_STATUS_BEHIND_PROXY` | No | `true` serves the status page on the main port too, without sign-in, because what is in front of PullCue protects it. Defaults to `false` |
-| `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organizations PullCue is installed on. Unset means there is no such sign-in. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
+| `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organisations PullCue is installed on. Unset means there is no such sign-in. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
 | `PULLCUE_SETUP_TOKEN` | Yes | Protects the setup page. While it is set, missing, unusable or refused credentials put PullCue in setup mode rather than stopping it. At least 20 characters |

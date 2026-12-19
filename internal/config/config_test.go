@@ -701,7 +701,7 @@ func TestStatusTeam(t *testing.T) {
 	}
 
 	// The whole error is compared, so it holds nothing of the value.
-	const want = "PULLCUE_STATUS_GITHUB_TEAM must be a team, such as acme/platform, or * for everyone in the organization"
+	const want = "PULLCUE_STATUS_GITHUB_TEAM must be a team, such as acme/platform, or * for everyone in the organisation"
 	for _, v := range []string{"acme", "platform/", "/platform", "/", "acme/platform/x", "acme//platform", "ac me/platform", "acme/plat form",
 		" acme/platform", "acme/platform ", "acme/\tplatform", "**", " *"} {
 		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_GITHUB_TEAM=" + v}); err == nil || err.Error() != want {

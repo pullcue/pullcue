@@ -1,5 +1,5 @@
 // Package signed signs values that leave PullCue and come back, such as the
-// state carried through GitHub's authorize page, and verifies them.
+// state carried through GitHub's authorisation page, and verifies them.
 package signed
 
 import (

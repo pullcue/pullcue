@@ -122,14 +122,14 @@ The chart looks for the variables only in `settings`. PullCue also obeys one tha
 
 ### With a sign-in with GitHub
 
-Add this to your `values.yaml`, with your own organization and team, and run `helm upgrade`:
+Add this to your `values.yaml`, with your own organisation and team, and run `helm upgrade`:
 
 ```yaml
 settings:
   PULLCUE_STATUS_GITHUB_TEAM: acme/platform
 ```
 
-To let in everyone in the organization, use `"*"`, with the quotes. [Network access](network.md#with-a-sign-in-with-github) says who each value lets in.
+To let in everyone in the organisation, use `"*"`, with the quotes. [Network access](network.md#with-a-sign-in-with-github) says who each value lets in.
 
 ### Behind a sign-in of your own
 

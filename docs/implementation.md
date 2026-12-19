@@ -719,7 +719,7 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 - **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
 - **The status page's address,** `PULLCUE_STATUS_LISTEN_ADDR`, must name a port. Its default is `127.0.0.1:8081`.
 - **`PULLCUE_STATUS_BEHIND_PROXY`** is `true` or `false`, the default. Anything else is an invalid value.
-- **`PULLCUE_STATUS_GITHUB_TEAM`** is `*`, or an organization and a team's slug around one slash, without spaces. PullCue refuses to start if it is set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. Whether the team exists is not checked at startup. The status page shows it.
+- **`PULLCUE_STATUS_GITHUB_TEAM`** is `*`, or an organisation and a team's slug around one slash, without spaces. PullCue refuses to start if it is set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. Whether the team exists is not checked at startup. The status page shows it.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
 - **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
 - **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
@@ -935,7 +935,7 @@ The page itself:
 With `PULLCUE_STATUS_GITHUB_TEAM` set, the main port shows the page to people who sign in with GitHub and may see it.
 
 1. `GET /status` without a session is answered 401 with the sign-in page, whose one link goes to `/status/signin`. The page sets no cookie.
-2. `GET /status/signin` makes a random value, puts it in a cookie, and redirects to GitHub's authorize page with a signed `state` that holds the same value and expires in 10 minutes.
+2. `GET /status/signin` makes a random value, puts it in a cookie, and redirects to GitHub's authorisation page with a signed `state` that holds the same value and expires in 10 minutes.
 3. GitHub redirects the browser to `/github/callback` with a code and the `state`.
 4. PullCue checks that GitHub sent no error, that the state has not expired, and that its value is the cookie's, so that nobody can be signed in by a link another person made. Then it exchanges the code for the account, as linking does, and discards the user's token. It refuses a bot, and asks GitHub whether the account may see the page.
 5. On success it sets the session's cookie, clears the other one, and redirects to `/status`. The way back is always `/status`, so there is no address for anyone to forge.
@@ -950,10 +950,10 @@ The two cookies:
 Both are `HttpOnly` and `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 
 - **The callback is shared with linking,** because it is the app's one callback address. The sign-in takes the requests whose `state` is one of its own, expired or not. Linking takes every other request, and every request when the sign-in is off.
-- **Who may see the page** is asked as the installations PullCue serves. For a team, that is its membership call on the installation whose account is the team's organization, compared without case. For `*`, it is whether the account is a member of any organization with an installation, or is itself the personal account with one, compared by ID. The first yes is enough. If there is none and a call failed, PullCue does not know, and lets nobody in.
+- **Who may see the page** is asked as the installations PullCue serves. For a team, that is its membership call on the installation whose account is the team's organisation, compared without case. For `*`, it is whether the account is a member of any organisation with an installation, or is itself the personal account with one, compared by ID. The first yes is enough. If there is none and a call failed, PullCue does not know, and lets nobody in.
 - **It is asked at sign-in only.** Someone who leaves the team, or whom a change of `PULLCUE_STATUS_GITHUB_TEAM` leaves out, can see the page until their session ends. There is no way to sign out sooner, other than a new client secret, which signs everyone out.
 - **Nothing is stored,** in memory or in the store. Any replica can serve any step, and a restart signs nobody out.
-- **Every failure has a page,** and none of them names the team or the organization. A denied sign-in, an expired or foreign state and a bot are answered 400, an account that may not see the page 403, and a failed call to GitHub 502. The last says that the local port needs no sign-in.
+- **Every failure has a page,** and none of them names the team or the organisation. A denied sign-in, an expired or foreign state and a bot are answered 400, an account that may not see the page 403, and a failed call to GitHub 502. The last says that the local port needs no sign-in.
 - **The base URL must have no path.** The cookies and the pages' links use the paths above as they are, so the sign-in does not work below another path.
 - **The log** has one line for each callback, `status sign-in`, with its outcome and, once known, the GitHub login. It never holds the code, the user's token, a cookie or a signed value.
 

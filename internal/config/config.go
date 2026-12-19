@@ -117,7 +117,7 @@ type Config struct {
 }
 
 // StatusTeam is who can sign in with GitHub to see the status page: the
-// members of one team, or everyone in the organizations PullCue serves.
+// members of one team, or everyone in the organisations PullCue serves.
 type StatusTeam struct {
 	// Org and Slug name the team. Both are empty with Everyone.
 	Org      string
@@ -488,7 +488,7 @@ func (l *loader) statusTeam(behindProxy bool) StatusTeam {
 	}
 	org, slug, _ := strings.Cut(v, "/")
 	if org == "" || slug == "" || strings.Contains(slug, "/") || strings.ContainsFunc(v, unicode.IsSpace) {
-		l.fail("%s must be a team, such as acme/platform, or * for everyone in the organization", VarStatusGitHubTeam)
+		l.fail("%s must be a team, such as acme/platform, or * for everyone in the organisation", VarStatusGitHubTeam)
 		return StatusTeam{}
 	}
 	return StatusTeam{Org: org, Slug: slug}

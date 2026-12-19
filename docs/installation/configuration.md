@@ -50,7 +50,7 @@ If credentials are missing and no setup token is set, PullCue names the missing 
 | `PULLCUE_LISTEN_ADDR` | `:8080` | The address and port to listen on |
 | `PULLCUE_STATUS_LISTEN_ADDR` | `127.0.0.1:8081` | The address and port of the status page, which has no sign-in. Change it for Docker, and leave it unset on Kubernetes. See [The status page](network.md#the-status-page) |
 | `PULLCUE_STATUS_BEHIND_PROXY` | `false` | `true` serves the status page on your address too, with no sign-in. Set it only when something in front of PullCue makes people sign in to see it. See [Behind a sign-in of your own](network.md#behind-a-sign-in-of-your-own) |
-| `PULLCUE_STATUS_GITHUB_TEAM` | None | Serves the status page on your address too, to the people who sign in with GitHub and are in this team, such as `acme/platform`. `*` lets in everyone in the organization. It cannot be set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. See [With a sign-in with GitHub](network.md#with-a-sign-in-with-github) |
+| `PULLCUE_STATUS_GITHUB_TEAM` | None | Serves the status page on your address too, to the people who sign in with GitHub and are in this team, such as `acme/platform`. `*` lets in everyone in the organisation. It cannot be set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. See [With a sign-in with GitHub](network.md#with-a-sign-in-with-github) |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |
 | `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel rule's reaction mode adds when a pull request is approved. Names without colons, separated by commas |

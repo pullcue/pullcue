@@ -125,7 +125,7 @@ var routes = []route{
 		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},
 }
 
-// callback serves GitHub's redirect after someone authorizes there. The
+// callback serves GitHub's redirect after someone authorises there. The
 // sign-in and the linker share the path, since it is the only callback address a
 // GitHub App is registered with. The state says whose it is: the sign-in takes
 // only a state of its own, and the linker everything else.

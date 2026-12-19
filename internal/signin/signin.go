@@ -66,10 +66,10 @@ type Account struct {
 
 // OAuth is what the sign-in needs of GitHub's OAuth flow.
 type OAuth interface {
-	// AuthorizeURL is GitHub's page where the user authorizes the app. GitHub
+	// AuthorizeURL is GitHub's page where the user authorises the app. GitHub
 	// sends state back unchanged.
 	AuthorizeURL(state string) string
-	// Exchange turns a code into the GitHub account that authorized. Its
+	// Exchange turns a code into the GitHub account that authorised. Its
 	// error is logged, so it must not hold the code or a token.
 	Exchange(ctx context.Context, code string) (Account, error)
 }
@@ -110,7 +110,7 @@ func NewGate(d Deps) *Gate {
 	}
 }
 
-// stateValue is what the state carried through GitHub's authorize page holds:
+// stateValue is what the state carried through GitHub's authorisation page holds:
 // the value that the state cookie holds too.
 type stateValue struct {
 	Value string `json:"value"`

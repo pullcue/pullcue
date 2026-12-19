@@ -36,9 +36,9 @@ const (
 	onStranger = `{"id":5,"account":{"login":"stranger","id":50,"type":"Organization"}}`
 )
 
-// gitHubSite stands in for GitHub: its API, its authorize page and its token
+// gitHubSite stands in for GitHub: its API, its authorisation page and its token
 // exchange. Acme has the team platform, with octocat in it. monalisa is in
-// globex alone. GitHub answers 502 for anything about the organization broken.
+// globex alone. GitHub answers 502 for anything about the organisation broken.
 type gitHubSite struct {
 	*httptest.Server
 	// owner owns the app, and installations are where it is installed.
@@ -278,7 +278,7 @@ func TestSignInFails(t *testing.T) {
 	}{
 		{"a wrong client secret", onAcme, platform, "another-secret",
 			"PullCue could not confirm your GitHub account", "incorrect_client_credentials"},
-		{"a team on an organization without the GitHub App", onAcme, config.StatusTeam{Org: "initech", Slug: "platform"}, "client-secret-value",
+		{"a team on an organisation without the GitHub App", onAcme, config.StatusTeam{Org: "initech", Slug: "platform"}, "client-secret-value",
 			"PullCue could not check whether @octocat may see this page", "not installed on initech, so check PULLCUE_STATUS_GITHUB_TEAM"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -468,7 +468,7 @@ func TestMaySeeStatus(t *testing.T) {
 		err string
 	}{
 		{"a member of the team", acmeOwner, []string{onAcme}, platform, octocat, true, ""},
-		{"the organization in another case", acmeOwner, []string{onAcme}, config.StatusTeam{Org: "aCME", Slug: "platform"}, octocat, true, ""},
+		{"the organisation in another case", acmeOwner, []string{onAcme}, config.StatusTeam{Org: "aCME", Slug: "platform"}, octocat, true, ""},
 		{"not a member of the team", acmeOwner, []string{onAcme}, platform, monalisa, false, ""},
 		{"invited to the team", acmeOwner, []string{onAcme}, platform, invited, false, ""},
 		{"no such team", acmeOwner, []string{onAcme}, config.StatusTeam{Org: "acme", Slug: "none"}, octocat, false, ""},
@@ -478,7 +478,7 @@ func TestMaySeeStatus(t *testing.T) {
 		{"a team on a personal account", hubotOwner, []string{onHubot}, config.StatusTeam{Org: "hubot", Slug: "x"}, hubot, false, ""},
 		{"everyone: a member", acmeOwner, []string{onAcme}, everyone, octocat, true, ""},
 		{"everyone: not a member", acmeOwner, []string{onAcme}, everyone, monalisa, false, ""},
-		{"everyone: a member of the second organization", enterprise, []string{onAcme, onGlobex}, everyone, monalisa, true, ""},
+		{"everyone: a member of the second organisation", enterprise, []string{onAcme, onGlobex}, everyone, monalisa, true, ""},
 		{"everyone: a member, after one that cannot be read", enterprise, []string{onBroken, onGlobex}, everyone, monalisa, true, ""},
 		{"everyone: not a member where it can be read", enterprise, []string{onBroken, onAcme}, everyone, monalisa, false, "502"},
 		{"everyone: the same, the other way round", enterprise, []string{onAcme, onBroken}, everyone, monalisa, false, "502"},
@@ -526,7 +526,7 @@ func TestSignInFacts(t *testing.T) {
 		{"a team on a personal account", hubotOwner, []string{onHubot}, config.StatusTeam{Org: "hubot", Slug: "x"}, &status.SignIn{Org: "hubot", Team: "x", Installed: true}, ""},
 		{"a team that cannot be read", enterpriseOwner, []string{onBroken}, config.StatusTeam{Org: "broken", Slug: "x"}, &status.SignIn{Org: "broken", Team: "x", Installed: true}, "502"},
 		{"everyone", enterpriseOwner, []string{onAcme, onGlobex}, everyone, &status.SignIn{Accounts: []string{"Acme", "globex"}}, ""},
-		{"everyone, in one organization", acmeOwner, []string{onAcme}, everyone, &status.SignIn{Accounts: []string{"Acme"}}, ""},
+		{"everyone, in one organisation", acmeOwner, []string{onAcme}, everyone, &status.SignIn{Accounts: []string{"Acme"}}, ""},
 		{"everyone, on a personal account", hubotOwner, []string{onHubot}, everyone, &status.SignIn{Accounts: []string{"hubot"}, Personal: true}, ""},
 		{"everyone, with no installation", acmeOwner, nil, everyone, &status.SignIn{}, ""},
 	} {
