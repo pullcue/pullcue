@@ -227,7 +227,7 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 | View | Opened by | Holds |
 |---|---|---|
 | The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. The organisation, repositories and team link to their pages on GitHub, or on the GitHub Enterprise Server that `PULLCUE_GITHUB_HOST` names. An Add button |
-| The form | `/pullcue add`, or Add or Edit in the list | A select of the organisations PullCue is installed on. A text input for the repositories, the team and each label field. A select for the card, and one for each follow-up. A rich text input for the ping. For Edit, the rule's current values |
+| The form | `/pullcue add`, or Add or Edit in the list | A select of the organisations PullCue is installed on. A text input for the repositories, the team and each label field. A select for the card, and one for each follow-up. A rich text input for the ping. A section of text above the follow-ups, which says when a PR is posted. For Edit, the rule's current values |
 | The delete view | Delete in the list | The rule, as the list shows it, and a Delete button that confirms |
 
 - **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. PullCue therefore opens the view at once. Before it, it reads the store and, for `/pullcue list` and `/pullcue add`, asks Slack whether the bot is in the channel, which is one call given at most a second. Before the form opens, it also lists the app's installations, given at most a second, for the organisation select.

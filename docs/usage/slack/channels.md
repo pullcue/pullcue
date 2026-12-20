@@ -32,7 +32,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping and the three "When" menus, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the three "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** If something is wrong, the form stays open and says what, beside the field.

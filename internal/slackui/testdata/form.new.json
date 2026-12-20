@@ -231,6 +231,13 @@
       "optional": true
     },
     {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*When ready for review*\nPullCue posts each PR when it is ready for review. Choose what happens after that."
+      }
+    },
+    {
       "type": "input",
       "block_id": "notify_on_approval",
       "label": {

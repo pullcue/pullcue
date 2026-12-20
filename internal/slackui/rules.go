@@ -333,8 +333,9 @@ type RuleForm struct {
 
 // FormView builds the rule form: a text input for the repositories, the team
 // and each label field, a select for the card and each follow-up, and a rich
-// text input for the ping. Each input's block ID is the rules.Field it holds,
-// so a refusal's fields name the inputs.
+// text input for the ping. A line above the follow-ups says when a pull request
+// is posted, which is not a choice. Each input's block ID is the rules.Field it
+// holds, so a refusal's fields name the inputs.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	title := "Add a rule"
@@ -358,6 +359,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"If any of these labels is on the pull request, the rule does not match it.", e.ExcludeLabels, true),
 		cardSelect(e.Card),
 		pingInput(e.Ping),
+		mrkdwnSection(bold("When ready for review") + "\nPullCue posts each PR when it is ready for review. Choose what happens after that."),
 		modeSelect(rules.FieldOnApproval, "When approved", e.OnApproval),
 		modeSelect(rules.FieldOnMerge, "When merged", e.OnMerge),
 		modeSelect(rules.FieldOnClose, "When closed", e.OnClose),
