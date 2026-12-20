@@ -554,7 +554,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 			}
 		}()
 		storeErr := st.openAtStart(ctx, validateTimeout)
-		wiz := setup.New(setup.Deps{
+		wiz := setup.New(ctx, setup.Deps{
 			BaseURL:       cfg.BaseURL,
 			Owner:         cfg.GitHub.Owner,
 			GitHubWeb:     cfg.GitHub.WebURL,
@@ -575,7 +575,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 				}
 				return githubapp.NewApp(appID, key, cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now), nil
 			},
-			Store: setup.Store{Name: st.name, InMemory: !st.lasting, Open: st.open, Err: storeErr},
+			Store: setup.Store{Name: st.name, InMemory: !st.lasting, Open: st.progress, Err: storeErr},
 			Now:   time.Now,
 			Log:   log,
 		})

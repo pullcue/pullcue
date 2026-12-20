@@ -193,17 +193,24 @@ func tokenReasons(name string, t slackapp.TokenCheck) []string {
 // wizard keeps of a check that passed.
 type connection struct {
 	// Workspace is the workspace's or organisation's name, or "" when Slack
-	// did not give one, and Kind says which of the two it is.
+	// did not give one, and Kind says which of the two it is, in the words
+	// below.
 	Workspace string
 	Kind      string
 	Bot       *link
 }
 
+// The two kinds a connection can be of.
+const (
+	kindWorkspace    = "workspace"
+	kindOrganization = "organisation"
+)
+
 // connectedTo says where the bot token connects.
 func connectedTo(c slackapp.Check) connection {
-	conn := connection{Workspace: c.Workspace, Kind: "workspace"}
+	conn := connection{Workspace: c.Workspace, Kind: kindWorkspace}
 	if c.Install.OrgLevel {
-		conn.Kind = "organisation"
+		conn.Kind = kindOrganization
 	}
 	if c.BotName != "" {
 		conn.Bot = &link{Text: c.BotName}

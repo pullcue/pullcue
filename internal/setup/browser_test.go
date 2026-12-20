@@ -572,11 +572,11 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	storeErr := errors.New("opening the store: permission denied")
 	tries := 0
 	s.reset(t, Deps{
-		Store: Store{Name: storeFile, Err: storeErr, Open: func(context.Context) error {
+		Store: Store{Name: storeFile, Err: storeErr, Open: func(context.Context) (Progress, error) {
 			if tries++; tries > 1 {
-				return nil
+				return &fakeProgress{}, nil
 			}
-			return storeErr
+			return nil, storeErr
 		}},
 		GitHub: Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET and PULLCUE_GITHUB_WEBHOOK_SECRET_FILE are both set"}},
 		Slack:  Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}},

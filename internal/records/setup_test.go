@@ -2,6 +2,7 @@ package records
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -84,7 +85,7 @@ func TestSetupProgressUnreadable(t *testing.T) {
 	if _, err := m.Put(testCtx, store.Record{Key: "setup/progress", Value: json.RawMessage(`{"github_app":"x"}`), Expires: setupEnd}); err != nil {
 		t.Fatal(err)
 	}
-	if p, found, err := db.SetupProgress(testCtx, linked); found || err == nil || !reflect.DeepEqual(p, SetupProgress{}) {
+	if p, found, err := db.SetupProgress(testCtx, linked); found || !errors.Is(err, ErrSetupProgressUnreadable) || !reflect.DeepEqual(p, SetupProgress{}) {
 		t.Errorf("SetupProgress = %+v, %v, %v", p, found, err)
 	}
 }

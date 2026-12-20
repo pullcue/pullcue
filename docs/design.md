@@ -97,7 +97,7 @@ The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` i
 
 ### Storage
 
-PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests and the notifications sent for them, and a record of alerts. It holds no app credentials.
+PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests and the notifications sent for them, a record of alerts, and what was done on the setup page. It holds no app credentials.
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
@@ -131,7 +131,7 @@ A customer who wants no gap during a restart or a node failure can run two or mo
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
 - **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
-- **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. See [implementation.md](implementation.md#setup-mode).
+- **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. It also keeps what was done in the data store, never a credential, in one record that a second copy would overwrite. See [implementation.md](implementation.md#setup-mode).
 
 What makes this safe is in [implementation.md](implementation.md#running-more-than-one-copy).
 

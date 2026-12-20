@@ -1,7 +1,8 @@
 // Package setup serves the setup page, which PullCue shows in setup mode,
-// where the GitHub App and the Slack App are created. It stores nothing:
-// whoever runs PullCue stores each app's credentials, and PullCue reads them
-// when it starts.
+// where the GitHub App and the Slack App are created. It keeps what was done
+// there, so that a restart does not lose it, and never a credential: whoever
+// runs PullCue stores each app's credentials, and PullCue reads them when it
+// starts.
 package setup
 
 import (
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -98,7 +100,8 @@ type Deps struct {
 // states of its install, its secrets for up to an hour, and which one it is,
 // how far its setup got and what the check of its tokens found until PullCue
 // restarts. It never keeps a token someone typed in. That is enough because
-// setup mode runs as one copy.
+// setup mode runs as one copy. What was done is also kept in the data store,
+// as facts and without any secret: see keepProgress.
 type Wizard struct {
 	d         Deps
 	origin    string
@@ -132,12 +135,25 @@ type Wizard struct {
 	// could not finish, until one is created. It exists and has to be
 	// deleted.
 	slackUnfinished *existingSlackApp
-	// storeErr is why the data store is not open, and nil if it is.
+	// store reads and writes the setup progress in the data store, and is nil
+	// until the store is open. storeErr is why it is not, and nil if it is.
+	store    Progress
 	storeErr error
+	// progress is what was done on the setup page: what the data store held,
+	// with what this run has changed. Its parts are replaced, never changed.
+	// progressRead is set once the data store was read, changed says which
+	// parts this run has changed, unsaved that the data store lacks a change,
+	// and saving is the saving under way, if there is one.
+	progress     records.SetupProgress
+	progressRead bool
+	changed      progressParts
+	unsaved      bool
+	saving       *progressSave
 }
 
-// New returns the wizard.
-func New(d Deps) *Wizard {
+// New returns the wizard. If the data store is open, it first reads what was
+// done on the setup page before.
+func New(ctx context.Context, d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck, storeErr: d.Store.Err,
 		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
 	if d.GitHubCheck != nil {
@@ -146,6 +162,9 @@ func New(d Deps) *Wizard {
 	if u, err := url.Parse(d.BaseURL); err == nil {
 		w.origin = origin(u)
 		w.secure = u.Scheme == "https"
+	}
+	if d.Store.Err == nil {
+		w.openStore(ctx)
 	}
 	return w
 }

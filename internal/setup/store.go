@@ -14,31 +14,39 @@ type Store struct {
 	Name string
 	// InMemory is true for a store that loses its records when PullCue stops.
 	InMemory bool
-	// Open opens the store, unless it is open already, and returns why it
-	// could not. It may be called by several requests at once.
-	Open func(context.Context) error
+	// Open opens the store, unless it is open already, and returns what reads
+	// and writes the setup progress in it, or why it could not. It may be
+	// called by several requests at once.
+	Open func(context.Context) (Progress, error)
 	// Err is why the store could not be opened at startup, and nil if it is
 	// open.
 	Err error
 }
 
-// openStore tries again to open a store that is not open, and keeps the
-// reason if it still cannot be. The caller bounds ctx. A try that ctx cut
-// short says nothing about the store, so the reason from the last one stands.
+// openStore opens the store if it is not open, and keeps the reason if it
+// cannot be. It then reads the setup progress, unless that was done. The
+// caller bounds ctx. A try that ctx cut short says nothing about the store,
+// so the reason from the last one stands.
 func (w *Wizard) openStore(ctx context.Context) {
-	if w.d.Store.Open == nil || w.storeError() == nil {
-		return
-	}
-	err := w.d.Store.Open(ctx)
-	if err != nil && ctx.Err() != nil {
+	if w.d.Store.Open == nil {
 		return
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	// Another page may have seen it open since this one asked.
-	if w.storeErr != nil {
-		w.storeErr = err
+	open := w.store != nil
+	w.mu.Unlock()
+	if !open {
+		p, err := w.d.Store.Open(ctx)
+		if err != nil && ctx.Err() != nil {
+			return
+		}
+		w.mu.Lock()
+		// Another page may have seen it open since this one asked.
+		if w.store == nil {
+			w.store, w.storeErr = p, err
+		}
+		w.mu.Unlock()
 	}
+	w.keepProgress(ctx)
 }
 
 // storeError is why the store is not open, or nil if it is.

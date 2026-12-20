@@ -19,7 +19,7 @@ const (
 )
 
 // opens is a Store.Open that always succeeds.
-func opens(context.Context) error { return nil }
+func opens(context.Context) (Progress, error) { return &fakeProgress{}, nil }
 
 // storePart is the part of the setup home that is about the data store.
 func storePart(t *testing.T, page string) string {
@@ -46,13 +46,13 @@ func TestStoreSection(t *testing.T) {
 		{"memory", Store{Name: "memory", InMemory: true, Open: opens},
 			[]string{"Working", "PullCue keeps its data in memory, as <code>PULLCUE_STORE_URL</code> says, and loses it when it stops."},
 			[]string{"can write to it"}},
-		{"not open", Store{Name: testFile, Open: func(context.Context) error { return lost }, Err: lost},
+		{"not open", Store{Name: testFile, Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
 			[]string{`<p class="state wrong">Cannot be opened</p>`,
 				"PullCue could not open its data store, " + testFile + ": opening the store: the disk is gone.</p>",
 				"You can carry on with setup. Until this is fixed, PullCue forgets what was done on this page when it restarts, and it will not start without the setup token.",
 				"This page tries again each time it is loaded.", `href="https://pullcue.dev/docs/installation/troubleshooting/"`, "How to fix the data store"},
 			[]string{"Working"}},
-		{"no kind of store", Store{Open: func(context.Context) error { return lost }, Err: lost},
+		{"no kind of store", Store{Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
 			[]string{"PullCue could not open its data store: opening the store: the disk is gone."}, nil},
 	}
 	for _, tt := range tests {
@@ -88,9 +88,12 @@ func TestStoreSection(t *testing.T) {
 // in.
 func TestStoreOpensLater(t *testing.T) {
 	tries, err := 0, errors.New("the file is held by another process")
-	w, _, _ := newWizard(t, Deps{Store: Store{Name: testFile, Err: err, Open: func(context.Context) error {
+	w, _, _ := newWizard(t, Deps{Store: Store{Name: testFile, Err: err, Open: func(context.Context) (Progress, error) {
 		tries++
-		return err
+		if err != nil {
+			return nil, err
+		}
+		return &fakeProgress{}, nil
 	}}})
 	get(w, nil)
 	if tries != 0 {
@@ -118,13 +121,13 @@ func TestStoreOpenStands(t *testing.T) {
 	var w *Wizard
 	c := (*http.Cookie)(nil)
 	outer := true
-	w, _, _ = newWizard(t, Deps{Store: Store{Name: testFile, Err: errors.New("held"), Open: func(context.Context) error {
+	w, _, _ = newWizard(t, Deps{Store: Store{Name: testFile, Err: errors.New("held"), Open: func(context.Context) (Progress, error) {
 		if !outer {
-			return nil
+			return &fakeProgress{}, nil
 		}
 		outer = false
 		get(w, c)
-		return errors.New("held")
+		return nil, errors.New("held")
 	}}})
 	c = signIn(t, w)
 	if part := storePart(t, get(w, c).Body.String()); !strings.Contains(part, "Working") {
@@ -145,7 +148,7 @@ func TestStoreTriedWithinTheHomesTime(t *testing.T) {
 			<-ctx.Done()
 			return githubapp.AppCheck{Err: ctx.Err()}
 		},
-		Store: Store{Name: testFile, Err: errors.New("the role is missing"), Open: func(ctx context.Context) error { return ctx.Err() }},
+		Store: Store{Name: testFile, Err: errors.New("the role is missing"), Open: func(ctx context.Context) (Progress, error) { return nil, ctx.Err() }},
 	})
 	if part := storePart(t, get(w, signIn(t, w)).Body.String()); !strings.Contains(part, "the role is missing") {
 		t.Errorf("the section does not give the reason:\n%s", part)

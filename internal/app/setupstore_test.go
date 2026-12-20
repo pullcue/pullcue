@@ -170,7 +170,8 @@ func TestSetupModeStoreCannotBeOpened(t *testing.T) {
 
 // Setup mode has the store open while it runs and closes it when it stops,
 // so that the next PullCue can open the file. Drawing its pages writes
-// nothing to the store.
+// nothing to the store but the setup progress, which has that the screen
+// GitHub leads to after installing was reached.
 func TestSetupModeClosesStore(t *testing.T) {
 	url := "file:" + filepath.Join(t.TempDir(), "pullcue.db")
 	s := startSetup(t, setupConfig(url))
@@ -202,7 +203,7 @@ func TestSetupModeClosesStore(t *testing.T) {
 		t.Fatalf("the store after PullCue stopped: %v", err)
 	}
 	defer func() { _ = st.Close() }()
-	if recs, err := st.List(context.Background(), ""); err != nil || len(recs) != 0 {
+	if recs, err := st.List(context.Background(), ""); err != nil || len(recs) != 1 || recs[0].Key != "setup/progress" {
 		t.Errorf("drawing the pages left the records %v (%v)", recs, err)
 	}
 }

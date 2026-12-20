@@ -19,7 +19,7 @@ So the setup page hands each app's credentials to a person, as a block of `KEY=v
 - **The configuration token** that creates the Slack App is never held. See [The configuration token](#the-configuration-token).
 - **The tokens of a Slack App made by hand** come from the person, so the page only checks them and forgets them.
 
-Until PullCue restarts, the page also remembers what is no secret, such as which Slack App it created and where the bot connects, so that the setup home can show how far each half has got.
+The page also remembers what is no secret, such as which Slack App it created and where the bot connects, so that the setup home can show how far each half has got. It keeps that in the data store too, for 30 days, so that a restart does not lose what was done. No secret is ever written there, and neither is the text of an error, which could hold one.
 
 Only three responses carry a secret: the screen that shows the GitHub block, the screen that shows the new Slack App's block, and the answer to a check of two Slack tokens that passes. A block's Download link is a `data:` address, so that no path of PullCue's serves one. Safari on an iPhone does not save a file from a `data:` address, so the pages' script puts a `blob:` address in its place, which only the browser that made it can open.
 
@@ -46,9 +46,9 @@ While the setup token is set, PullCue is in setup mode, whatever else is configu
 - **A token left set is a deployment that sends nothing.** That is the cost of the rule. The setup home has a banner that says PullCue is in setup mode and how to leave it, the log says so at every start, and the install pages end with removing the token. `/healthz` still answers 200, because PullCue is doing what it was told to, and a 503 would raise the wrong sort of alarm.
 - **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
 
-Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started. A deployment runs one copy during setup.
+Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started. What it keeps in the data store is one record, which a second copy would overwrite. A deployment runs one copy during setup.
 
-Setup mode opens the data store, as normal mode does, so that a wrong project, a missing role or a directory PullCue cannot write to is found while someone is setting PullCue up, and not at the first start without the token. A store that cannot be opened does not stop setup mode. Nothing done on the setup page needs it, and the page is where the person installing can read what is wrong. The setup page tries again each time it is loaded, so a role granted in the meantime needs no restart.
+Setup mode opens the data store, as normal mode does, so that a wrong project, a missing role or a directory PullCue cannot write to is found while someone is setting PullCue up, and not at the first start without the token. A store that cannot be opened does not stop setup mode. All that is lost without it is the memory of what was done, at the next restart, and the page is where the person installing can read what is wrong. The setup page tries again each time it is loaded, so a role granted in the meantime needs no restart.
 
 ## The manifest flow
 

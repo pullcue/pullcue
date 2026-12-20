@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/setup"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -16,6 +18,9 @@ import (
 // Without it a try could outlast every page that waits for it, and the page
 // could never give the reason. Only a test changes it.
 var storeTokenTimeout = 10 * time.Second
+
+// errStopping is why a store is not opened once setup mode has stopped.
+var errStopping = errors.New("PullCue is stopping")
 
 // setupStore is the data store in setup mode, which runs without one that
 // cannot be opened and tries again later. Only one try is made at a time,
@@ -84,7 +89,7 @@ func (s *setupStore) open(ctx context.Context) error {
 	case s.closed:
 		// A request cut off at shutdown can still be running.
 		s.mu.Unlock()
-		return errors.New("PullCue is stopping")
+		return errStopping
 	}
 	if s.try == nil {
 		s.try = &storeTry{done: make(chan struct{})}
@@ -100,6 +105,20 @@ func (s *setupStore) open(ctx context.Context) error {
 	}
 }
 
+// progress opens the store unless it is open already, and returns what reads
+// and writes the setup progress in it, or why the store could not be opened.
+func (s *setupStore) progress(ctx context.Context) (setup.Progress, error) {
+	if err := s.open(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st == nil {
+		return nil, errStopping
+	}
+	return records.New(s.st), nil
+}
+
 // run makes one try to open the store.
 func (s *setupStore) run(ctx context.Context, try *storeTry) {
 	opts := storeOptions(s.cfg, s.log)
@@ -112,7 +131,7 @@ func (s *setupStore) run(ctx context.Context, try *storeTry) {
 	switch {
 	case err != nil:
 	case s.closed:
-		try.err = errors.Join(errors.New("PullCue is stopping"), st.Close())
+		try.err = errors.Join(errStopping, st.Close())
 	default:
 		s.st = st
 		if s.late {

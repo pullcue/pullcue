@@ -85,8 +85,10 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		f.seen = append(f.seen, token)
 		f.methods[method]++
 		f.forms[method] = r.PostForm
+		down, scopes, create := f.down[method], f.scopes, f.create
+		auth, known := f.auth[token]
 		f.mu.Unlock()
-		if f.down[method] {
+		if down {
 			panic(http.ErrAbortHandler)
 		}
 		status, body := http.StatusOK, `{"ok":false,"error":"invalid_auth"}`
@@ -97,13 +99,13 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			}
 			status, body = f.status, f.exchange
 			if method == "apps.manifest.create" {
-				body = f.create
+				body = create
 			}
 		case "auth.test":
-			if b, ok := f.auth[token]; ok {
-				body = b
+			if known {
+				body = auth
 				if token == goodBot {
-					w.Header().Set("X-OAuth-Scopes", f.scopes)
+					w.Header().Set("X-OAuth-Scopes", scopes)
 				}
 			}
 		case "apps.connections.open":
@@ -128,6 +130,13 @@ func createAnswer(id, appToken string) string {
 	return `{"ok":true,"app_id":"` + id + `","app_token":"` + appToken + `","team_id":"T1","team_domain":"example",
 		"credentials":{"client_id":"client-of-` + id + `","client_secret":"` + slackClientSecret + `","verification_token":"` + slackVerification + `","signing_secret":"` + slackSigning + `"},
 		"oauth_authorize_url":"https://slack.com/oauth/v2/authorize?client_id=client-of-` + id + `&scope=commands,chat:write"}`
+}
+
+// set changes how the stand-in answers once it has answered something.
+func (f *fakeSlack) set(do func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	do()
 }
 
 func (f *fakeSlack) callCount() int {

@@ -736,7 +736,7 @@ Timers need no coordination either:
 Two things still need a single replica:
 
 - **The embedded file store.** Only one process can open the file.
-- **Setup mode.** The setup page keeps in memory a new GitHub App's and a new Slack App's credentials, the states of the manifest flow and of the Slack App's install, the owner's account type, and what each half has done since PullCue started. See [Setup mode](#setup-mode).
+- **Setup mode.** The setup page keeps in memory a new GitHub App's and a new Slack App's credentials, the states of the manifest flow and of the Slack App's install, the owner's account type, and what each half has done since PullCue started. What was done is also in the store, in [the setup progress](#the-setup-progress), which one copy at a time may write.
 
 ## Configuration and startup
 
@@ -788,7 +788,7 @@ In setup mode PullCue logs `in setup mode` with the setup page's address, each h
 
 ### What setup mode serves
 
-Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens [the data store](#the-data-store-in-setup-mode), writes no record to it, starts no socket and runs no timer.
+Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens [the data store](#the-data-store-in-setup-mode), writes one record to it, [the setup progress](#the-setup-progress), starts no socket and runs no timer.
 
 - **Webhooks are answered 503,** so that GitHub records a failure. After a normal start, [catching up](#catching-up) asks for them again, within GitHub's 3 days, if they are of an event PullCue handles.
 - **The linking callback** answers a page saying PullCue is being set up, with 503.
@@ -807,12 +807,32 @@ PullCue opens the store that `PULLCUE_STORE_URL` names with the same call in bot
 - **One try at a time.** Two pages drawn at once wait for the same try, because a second open of a bbolt file in one process fails. A page stops waiting when its time runs out, and the start after 30 seconds. The try goes on, since getting a token from Google cannot be interrupted, and the store is open if it succeeds. In setup mode each request for a token is limited to 10 seconds, so that a token service that does not answer is given as the reason.
 - **Opening it has the effects it has in normal mode.** The file is created if there is none, and locked until PullCue stops. With Firestore, one document is written and deleted.
 
+### The setup progress
+
+The setup page keeps what was done on it in the data store, in the one record `setup/progress`, so that a restart does not lose it. [Records and keys](#records-and-keys) lists what it holds. It holds facts, such as that a GitHub App was created and when, and never a secret: no credential, token, code or state, and no text that GitHub or Slack sent other than a name. A failure is kept as a fact too, without its reason. A test in `records` fixes the fields the record may have, and one in `app` goes through both halves and searches the store after every step for each secret it knows.
+
+| When | What changes |
+|---|---|
+| GitHub hands back a new app | The GitHub App is replaced by the new one, and an installation that could not be checked is forgotten |
+| "I have saved it", for either half's block | That app's secrets are marked as saved |
+| An install check of the new GitHub App reaches GitHub | The accounts it is installed on, and the time of the check. If GitHub knows no such app, only that it was deleted, until a later check finds it |
+| A signed-in browser reaches `/setup/github/installed` with no app created in this run | The time of an installation that PullCue cannot check |
+| Slack creates a Slack App | The Slack App is replaced by the new one, and a check by hand is forgotten |
+| The Slack App is installed | When, where its bot connects, and whether the check of its tokens passed, found a problem or could not be made. A check by hand is forgotten |
+| A check of two tokens typed in by hand passes | The check by hand is replaced |
+
+- **Each change writes the whole record,** with no version check, since setup mode runs as one copy. Writes are made one at a time, each with the latest picture.
+- **A page waits for the write before it answers,** but for no more than 3 seconds, so that a store that stops answering does not hold setup up. The write goes on without the page, and is given up after 10 seconds, or later if it waits for a token from Google.
+- **It is read when the store opens,** at the start or at a later try, and PullCue logs `setup progress read`, with whether it holds anything of each half, as `github` and `slack`. Where this run has already changed something, what this run did stands, and the record gives the rest. The result is saved.
+- **A failure is a warning,** `setup progress could not be read` or `setup progress could not be saved`, with the reason, and setup carries on from memory. The next change, or the next drawing of the home, tries again. PullCue does not write the record before it has read what is there. A record it cannot decode counts as none.
+- **It lasts 30 days** after it was last written. Setup mode does not run the sweep, so it treats a record past that as none, and the sweep deletes it once PullCue runs normally. A normal start does not read it.
+
 ### The state of each half
 
 The setup home, `/setup`, has a card for each half, GitHub and Slack, then the section on [the data store](#the-data-store-in-setup-mode), and no form of its own. Above the cards, a banner says that the server is in setup mode, and to remove or empty the setup token and restart PullCue when everything is ready. It is there whatever the halves' states are, and names neither. Each card leads to its half's first screen, `/setup/github` or `/setup/slack`. A half's variables and their check give it one of three states, which the log names too:
 
 - **Not set up:** none of its variables is set.
-- **Wrong,** with reasons: some variables are missing, and the reason names them; a variable is set but unusable; the service refused the credentials; the registration lacks what this release needs; or the service could not be reached. A check that could not reach the service, or that found the GitHub App public or could not tell, is made again: both halves' each time the home is drawn, and the GitHub half's each time `/setup/github` is drawn, for its notice that a GitHub App already exists, and each time `/setup/github/help` is drawn, for its link to the app's settings. All the calls made while one of these pages is drawn, the check of an app created in this run included, share one limit of 15 seconds.
+- **Wrong,** with reasons: some variables are missing, and the reason names them; a variable is set but unusable; the service refused the credentials; the registration lacks what this release needs; or the service could not be reached. A check that could not reach the service, or that found the GitHub App public or could not tell, is made again: both halves' each time the home is drawn, and the GitHub half's each time `/setup/github` is drawn, for its notice that a GitHub App already exists, and each time `/setup/github/help` is drawn, for its link to the app's settings. All the calls to GitHub and Slack made while one of these pages is drawn, the check of an app created in this run included, share one limit of 15 seconds.
 - **Working.** For GitHub: the app ID and private key are accepted, the registration has the permissions and events this release needs, and the installations are listed with their repository counts. An app installed nowhere is still working, with a line saying so. For Slack: `auth.test` accepts the bot token, `apps.connections.open` accepts the app-level token, and the checks of the scopes and of the two apps find nothing wrong.
 
 The states are worked out from the checks made at startup. The GitHub half also has two states of its own run, from an app created from `/setup/github` since PullCue started:
@@ -826,7 +846,7 @@ An app whose block was never saved says, once the hour has passed, that the hour
 
 **A public GitHub App.** While a GitHub App is public, the setup home shows a red warning above everything else: that this is a very bad idea, that it must be made private now, and how, with a button to the app's settings on GitHub. It warns of the app created in this run, unless it was deleted on GitHub, and of the one the variables name. The first is asked about each time the home is drawn, and the second until GitHub says it is private, so the warning goes once the app is private. If GitHub cannot be reached, or does not say whether the app is public, its last answer stands. If it refuses the app's credentials, there is no warning. The warning of an app created in this run goes with its key, after the hour, when PullCue stops asking about the app. The check at the next start asks again.
 
-**An installation PullCue cannot check.** After installing an app registered by hand, or one created before a restart, GitHub sends the browser to `/setup/github/installed` while PullCue holds no app created in this run. When a signed-in browser is shown that screen, PullCue keeps in memory that it was reached. The redirect from `/github/installed`, which anyone can open, sets nothing. With nothing stored, the GitHub card then says "Installed, not checked", and that what is left is to collect the GitHub App's secrets if that is not done, add them to PullCue and restart it. It is not one of the half's states: the log and the checks still have it as not set up. An app created in this run clears it, and stored variables, working or wrong, decide the card instead.
+**An installation PullCue cannot check.** After installing an app registered by hand, or one created before a restart, GitHub sends the browser to `/setup/github/installed` while PullCue holds no app created in this run. When a signed-in browser is shown that screen, PullCue keeps that it was reached. The redirect from `/github/installed`, which anyone can open, sets nothing. With nothing stored, the GitHub card then says "Installed, not checked", and that what is left is to collect the GitHub App's secrets if that is not done, add them to PullCue and restart it. It is not one of the half's states: the log and the checks still have it as not set up. An app created in this run clears it, and stored variables, working or wrong, decide the card instead.
 
 The Slack half has these states of its own run, from a Slack App created from `/setup/slack` since PullCue started, and the last from a check:
 
@@ -880,7 +900,7 @@ What is held, and for how long:
 - **That an installation was made that PullCue cannot check** is kept until PullCue restarts or an app is created from the page.
 - **A second app** created from the page replaces the first. A failed exchange keeps what was held.
 - **Expiry is checked when a page is drawn.** There is no timer, so values past their hour stay in memory until the next drawing, or until PullCue restarts.
-- **A restart loses everything held,** states included, and the GitHub card shows the variables' state again. An owner who had not saved the block deletes the app and creates it again.
+- **A restart loses everything held in memory,** states included, and the GitHub card shows the variables' state again. What was done is also in [the setup progress](#the-setup-progress), without any credential. An owner who had not saved the block deletes the app and creates it again.
 
 ### Creating the Slack App
 
@@ -901,7 +921,7 @@ What is held, and for how long:
 - **The app-level token and the bot token** are held until "I have saved it", or for one hour after the install. Until the install, the app-level token goes with the client secret. The hour starts again at the install, so that a slow approval does not shorten the time to save.
 - **The Slack App's ID and workspace,** whether it was installed and saved, where its bot connects and why a check of its tokens did not pass, are kept until PullCue restarts. None of them is a secret.
 - **A second Slack App** created from the page replaces the first, whose states are dropped. A failed creation keeps what was held. PullCue never deletes a Slack App.
-- **Expiry is checked when a page is drawn,** as for the GitHub App, and a restart loses everything held. The person then finishes by hand with the Slack App that exists, or deletes it and starts again.
+- **Expiry is checked when a page is drawn,** as for the GitHub App, and a restart loses everything held in memory, but not [the setup progress](#the-setup-progress). The person then finishes by hand with the Slack App that exists, or deletes it and starts again.
 
 ### The blocks
 
@@ -944,7 +964,7 @@ What is held, and for how long:
 - **A check that does not pass** is answered with `/setup/slack/manual`'s screen again, its boxes empty, under a notice that gives the reasons, one to a line, the app-level token's first. No token, and no part of one, is written back.
 - **A check that passes** is answered with the last screen of the way by hand: the workspace, or the organisation for an org-level install, and the bot the bot token connects as, that the app-level token works too, and the two-line block with its Copy and Download buttons, under a notice that the page is the only place the block is shown. Then what is left, add the secrets to PullCue and restart it, and **Finish**, a link to the setup home. The screen has no address of its own, so reloading it sends the form again.
 - **No token is kept.** The tokens are used for the calls and dropped when the response is written. One log line gives each token's outcome and no value.
-- **What is kept** of a check that passes is where the bot connects: the workspace's or organisation's name, which of the two it is, and the bot's name, until PullCue restarts, for the setup home's Slack card. A later check that passes replaces it, and one that does not pass leaves it.
+- **What is kept** of a check that passes is where the bot connects: the workspace's or organisation's name, which of the two it is, and the bot's name, until PullCue restarts, for the setup home's Slack card. A later check that passes replaces it, and one that does not pass leaves it. That the check passed is also in [the setup progress](#the-setup-progress), with the Slack App's ID and the time.
 
 ## The status page
 

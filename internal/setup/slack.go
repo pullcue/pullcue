@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -103,7 +104,9 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	conn := connectedTo(c)
 	w.mu.Lock()
 	w.checked = &conn
+	w.setSlackCheck(&records.SetupSlackCheck{PassedAt: w.nowUTC(), Connection: conn.kept(), AppID: c.AppID})
 	w.mu.Unlock()
+	w.keepProgress(ctx)
 	w.render(rw, http.StatusOK, screen{file: "slack-secrets", data: slackSecretsScreen{
 		Connected: conn, Block: newBlock(slackBlock(bot, app), slackBlockFile), Store: howToStore,
 	}, trail: slackManualTrail, face: true})

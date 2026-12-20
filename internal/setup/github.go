@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
 )
 
 // The setup pages' GitHub paths.
@@ -393,27 +394,37 @@ func (w *Wizard) installCheck(ctx context.Context) *createdApp {
 	})
 	switch {
 	case chk.NoSuchApp() || githubapp.IsNotFound(chk.InstallationsErr):
-		w.keepDeleted(c)
+		w.keepDeleted(ctx, c)
 	case chk.Err == nil && chk.InstallationsErr == nil:
-		w.keepFound(c, chk.Installations)
+		w.keepFound(ctx, c, chk.Installations)
 	}
 	return c
 }
 
 // keepFound keeps the installations a check of the app created in this run
 // found, and that the app exists.
-func (w *Wizard) keepFound(c *createdApp, found []githubapp.InstallationCheck) {
+func (w *Wizard) keepFound(ctx context.Context, c *createdApp, found []githubapp.InstallationCheck) {
 	w.keep(c, func(a *createdApp) {
 		a.found = found
 		a.installed = a.installed || len(found) > 0
 		a.deleted = false
 	})
+	w.mu.Lock()
+	w.changeGitHubApp(c.app.ID, func(a *records.SetupGitHubApp) {
+		a.Installs, a.CheckedAt, a.Deleted = keptInstalls(found), w.nowUTC(), false
+	})
+	w.mu.Unlock()
+	w.keepProgress(ctx)
 }
 
 // keepDeleted keeps that GitHub knows no such app as the one created in
 // this run, and leaves the rest of what is held of it.
-func (w *Wizard) keepDeleted(c *createdApp) {
+func (w *Wizard) keepDeleted(ctx context.Context, c *createdApp) {
 	w.keep(c, func(a *createdApp) { a.deleted = true })
+	w.mu.Lock()
+	w.changeGitHubApp(c.app.ID, func(a *records.SetupGitHubApp) { a.Deleted = true })
+	w.mu.Unlock()
+	w.keepProgress(ctx)
 }
 
 // keep makes a change to c, a copy of the app created in this run, and to
@@ -501,7 +512,7 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		p.Unchecked = true
-		w.keepUnchecked()
+		w.keepUnchecked(r.Context())
 	}
 	face := len(p.Installs) > 0
 	w.render(rw, http.StatusOK, screen{file: "github-installed", data: p, trail: githubTrail, step: "Step 4 of 4", face: face})
@@ -509,10 +520,14 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 
 // keepUnchecked keeps that an installation was made that PullCue cannot
 // check, unless an app has been created in this run.
-func (w *Wizard) keepUnchecked() {
+func (w *Wizard) keepUnchecked(ctx context.Context) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.unchecked = w.created == nil
+	if w.unchecked {
+		w.setUnchecked(w.nowUTC())
+	}
+	w.mu.Unlock()
+	w.keepProgress(ctx)
 }
 
 // installedUnchecked reports whether an installation was made that PullCue
@@ -541,7 +556,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	found, ignored, err := run.client.InstalledRepositories(ctx)
 	if err != nil {
 		if githubapp.IsNotFound(err) {
-			w.keepDeleted(run)
+			w.keepDeleted(ctx, run)
 		}
 		w.d.Log.Warn("the new GitHub App's installations could not be listed", "app", run.app, "err", err)
 		p.Problem = fmt.Sprintf("GitHub could not list the new GitHub App's installations: %v.", err)
@@ -552,7 +567,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	for n, f := range found {
 		checks[n] = githubapp.InstallationCheck{Installation: f.Installation, Repositories: f.Total, RepositoriesErr: f.Err}
 	}
-	w.keepFound(run, checks)
+	w.keepFound(ctx, run, checks)
 	if len(found) == 0 {
 		p.NotInstalled, p.Elsewhere = true, len(ignored) > 0
 		return
@@ -656,8 +671,11 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
 	w.created = c
 	w.unchecked = false
+	w.setGitHubApp(records.SetupGitHubApp{ID: app.ID, Name: app.Name, Slug: app.Slug, Owner: app.Owner.Login, CreatedAt: now.UTC()})
+	w.setUnchecked(time.Time{})
 	w.mu.Unlock()
 	w.d.Log.Info("GitHub App creation", "outcome", "created", "app", app)
+	w.keepProgress(ctx)
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(rw, r, SecretsPath, http.StatusSeeOther)
@@ -727,12 +745,14 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if held {
 		w.created.app = names(w.created.app)
 		w.created.saved = true
+		w.changeGitHubApp(w.created.app.ID, func(a *records.SetupGitHubApp) { a.SavedAt = w.nowUTC() })
 	}
 	w.mu.Unlock()
 	next := SecretsPath
 	if held {
 		next = InstallPath
 		w.d.Log.Info("GitHub block saved")
+		w.keepProgress(r.Context())
 	}
 	rw.Header().Set("Cache-Control", "no-store")
 	http.Redirect(rw, r, next, http.StatusSeeOther)

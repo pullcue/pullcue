@@ -330,7 +330,7 @@ func TestStartGitHubFailing(t *testing.T) {
 
 func setupWizard(t *testing.T) *setup.Wizard {
 	t.Helper()
-	return setup.New(setup.Deps{
+	return setup.New(context.Background(), setup.Deps{
 		BaseURL: "https://pullcue.example.com",
 		Token:   testSetupToken,
 		GitHub:  setup.Half{Names: githubVars, Missing: githubVars},

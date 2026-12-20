@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -268,11 +269,14 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 	w.d.Log.Info("Slack App creation", "outcome", "created", "app", app)
 	run := &slackRun{app: app, at: w.d.Now()}
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.slackRun, w.slackUnfinished = run, nil
 	w.checked = nil
 	// A return to the Slack App this one replaces is of no use.
 	clear(w.slackStates)
+	w.setSlackApp(records.SetupSlackApp{ID: app.ID, Workspace: app.Workspace, CreatedAt: run.at.UTC()})
+	w.setSlackCheck(nil)
+	w.mu.Unlock()
+	w.keepProgress(ctx)
 	return c
 }
 
@@ -379,7 +383,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	} else {
 		done.trouble = troubleWith(c)
 	}
-	if !w.keepInstalled(done) {
+	if !w.keepInstalled(ctx, done) {
 		w.d.Log.Info("Slack App install", "outcome", "replaced by another Slack App", "app", done.app, "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
@@ -417,16 +421,26 @@ func troubleWith(c slackapp.Check) *tokenTrouble {
 // with that forgets what installing it needed. It reports false if another
 // Slack App has been created since. Of two returns at once, the first to end
 // is kept.
-func (w *Wizard) keepInstalled(done *slackRun) bool {
+func (w *Wizard) keepInstalled(ctx context.Context, done *slackRun) bool {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	if w.slackRun == nil || w.slackRun.app.ID != done.app.ID {
+		w.mu.Unlock()
 		return false
 	}
 	if !w.slackRun.installed {
 		w.slackRun = done
 		w.checked = nil
+		w.changeSlackApp(done.app.ID, func(a *records.SetupSlackApp) {
+			a.InstalledAt, a.TokenCheck = done.at.UTC(), done.tokenCheck()
+			if done.connected != nil {
+				conn := done.connected.kept()
+				a.Connection = &conn
+			}
+		})
+		w.setSlackCheck(nil)
 	}
+	w.mu.Unlock()
+	w.keepProgress(ctx)
 	return true
 }
 
@@ -508,10 +522,12 @@ func (w *Wizard) SlackSaved(rw http.ResponseWriter, r *http.Request) {
 	if held {
 		w.slackRun.tokens = nil
 		w.slackRun.saved = true
+		w.changeSlackApp(id, func(a *records.SetupSlackApp) { a.SavedAt = w.nowUTC() })
 	}
 	w.mu.Unlock()
 	if held {
 		w.d.Log.Info("Slack block saved")
+		w.keepProgress(r.Context())
 	}
 	rw.Header().Set("Cache-Control", "no-store")
 	http.Redirect(rw, r, SlackSecretsPath, http.StatusSeeOther)

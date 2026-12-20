@@ -3,6 +3,7 @@ package records
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/store"
@@ -114,6 +115,10 @@ const (
 // written.
 const setupProgressLife = 30 * 24 * time.Hour
 
+// ErrSetupProgressUnreadable is the error for a setup progress that is there
+// and cannot be decoded, as opposed to a store that could not be asked.
+var ErrSetupProgressUnreadable = errors.New("the setup progress is not in a form this release can read")
+
 // SetupProgress reads the setup progress. found is false if there is none, or
 // if it had expired by now: setup mode does not run the sweep that deletes
 // expired records.
@@ -129,7 +134,7 @@ func (db *DB) SetupProgress(ctx context.Context, now time.Time) (p SetupProgress
 		return SetupProgress{}, false, nil
 	}
 	if err := decode(setupProgressKey, r, &p); err != nil {
-		return SetupProgress{}, false, err
+		return SetupProgress{}, false, fmt.Errorf("%w: %w", ErrSetupProgressUnreadable, err)
 	}
 	return p, true, nil
 }

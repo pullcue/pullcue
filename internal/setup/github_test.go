@@ -261,7 +261,12 @@ func (f *fakeGitHub) set(do func()) {
 // owner acme, against the stand-in.
 func flowWizard(t *testing.T, f *fakeGitHub) (*Wizard, *clock, *syncBuffer) {
 	t.Helper()
-	return newWizard(t, Deps{
+	return newWizard(t, flowDeps(f))
+}
+
+// flowDeps is what flowWizard gives the wizard.
+func flowDeps(f *fakeGitHub) Deps {
+	return Deps{
 		Owner:      "acme",
 		GitHubWeb:  testWeb,
 		GitHubAPI:  f.srv.URL,
@@ -273,7 +278,7 @@ func flowWizard(t *testing.T, f *fakeGitHub) (*Wizard, *clock, *syncBuffer) {
 			}
 			return githubapp.NewApp(appID, key, f.srv.URL, f.srv.URL+"/graphql", time.Now), nil
 		},
-	})
+	}
 }
 
 var (
@@ -1982,9 +1987,13 @@ func TestAppDeletedThenReplaced(t *testing.T) {
 	if w.created.deleted {
 		t.Error("the new app starts marked")
 	}
-	w.keepDeleted(old)
+	w.keepDeleted(context.Background(), old)
 	if !old.deleted || w.created.deleted {
 		t.Errorf("the old app marked %v, the new one %v", old.deleted, w.created.deleted)
+	}
+	w.keepFound(context.Background(), old, []githubapp.InstallationCheck{{Repositories: 3}})
+	if kept := w.progress.GitHubApp; kept.ID != 102 || kept.Deleted || kept.Installs != nil || w.created.found != nil {
+		t.Errorf("the old app's checks are kept of the new one: %+v", kept)
 	}
 	f.set(func() { f.appStatus = 0 })
 	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "In progress") || !strings.Contains(body, "/apps/pullcue-acme-2") {
@@ -2163,7 +2172,7 @@ func TestInstalledUncheckedNotForARun(t *testing.T) {
 	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "GitHub has saved the installation.") {
 		t.Fatalf("an hour on, the installed screen:\n%s", body)
 	}
-	w.keepUnchecked()
+	w.keepUnchecked(context.Background())
 	if body := gitHubSection(t, get(w, c).Body.String()); w.unchecked || !strings.Contains(body, `<p class="state done">Created</p>`) {
 		t.Errorf("an hour on, marked %v, the card:\n%s", w.unchecked, body)
 	}
