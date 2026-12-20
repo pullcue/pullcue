@@ -61,7 +61,7 @@ To fix it, sign in to GitHub as the right account and run `/pullcue connect` aga
 
 ## Disconnect
 
-- Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab. PullCue names the accounts it removed.
+- Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab. The command's answer names the accounts it removed. The tab shows **Connect GitHub** again.
 - Your repositories and their settings are kept. Nothing is sent while you are disconnected, and connecting again brings them back.
 - PullCue also removes your link by itself if you leave the GitHub organisation. Your repositories and their settings are then deleted too.
 

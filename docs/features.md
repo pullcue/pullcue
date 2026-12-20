@@ -55,7 +55,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Unlinking
 
-- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab does the same, after asking to confirm.
+- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab asks to confirm, then removes them too. It does not name them: the tab is drawn again as for a user who has not linked.
 - PullCue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organisation PullCue is installed on.
 - What the user chose to be notified about belongs to their GitHub account, so it stays when a link is removed, and applies again once that account is linked. It is deleted only when the GitHub user is no longer a member of any organisation PullCue is installed on.
 
