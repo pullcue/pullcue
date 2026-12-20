@@ -30,12 +30,15 @@ func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(
 // publicAlertOpen reports whether the alert that the GitHub App is public is
 // open, so that the check for alerts and the status page ask GitHub afresh:
 // another copy may have raised it, and an answer kept from before would
-// clear it, or leave it off the page. It is open too when the alerts cannot
-// be read, so that nothing is cleared wrongly.
+// clear it, or leave it off the page. When the alerts cannot be read it is
+// not: the check for alerts then stops before it reads the facts, and the
+// status page would otherwise ask GitHub at each view.
 func (a *App) publicAlertOpen(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, statusLimit)
+	defer cancel()
 	open, err := a.Records.Alerts(ctx)
 	if err != nil {
-		return true
+		return false
 	}
 	return slices.ContainsFunc(open, func(r records.Alert) bool {
 		return r.Key == status.KeyGitHubPublic && r.Resolution == ""
