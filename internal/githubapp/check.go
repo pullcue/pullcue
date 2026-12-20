@@ -77,12 +77,12 @@ func (a *App) Check(ctx context.Context, spec Spec) AppCheck { return a.check(ct
 
 // CheckForAlerts is Check for the check for alerts. It does not count, so it
 // makes no call for each installation, and only one more for every 100
-// there are, to list them. It asks GitHub whether the app is public each
-// time, without the answer that it is private from the last privateFor:
-// another copy of PullCue may have raised the alert since, and an old answer
-// would clear it.
-func (a *App) CheckForAlerts(ctx context.Context, spec Spec) AppCheck {
-	return a.check(ctx, spec, false, true)
+// there are, to list them. If fresh is set, it asks GitHub whether the app
+// is public without the answer that it is private from the last privateFor.
+// That is for while the alert that the app is public is open: another copy
+// of PullCue may have raised it since that answer, which would clear it.
+func (a *App) CheckForAlerts(ctx context.Context, spec Spec, fresh bool) AppCheck {
+	return a.check(ctx, spec, false, fresh)
 }
 
 // check is Check, which counts if count is set, and asks whether the app is

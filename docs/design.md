@@ -142,7 +142,7 @@ The status page says what is wrong with a deployment, but only to someone who op
 
 - **Off unless asked for.** `PULLCUE_ALERTS_TO` names one Slack channel, or one user who gets DMs. Nothing else is configured: not the level, the times or which problems.
 - **PullCue joins the channel itself** if it is public. A member has to invite it to a private one.
-- **One message for each problem.** It is posted once the problem has lasted a while, or at once if the GitHub App is public. It mentions nobody, is not repeated, and is edited when the problem is over. Several copies of PullCue post it once between them.
+- **One message for each problem.** It is posted once the problem has lasted a while, or at once if the GitHub App is public, which PullCue finds out within 20 minutes. It mentions nobody, is not repeated, and is edited when the problem is over. Several copies of PullCue post it once between them.
 - **The same facts as the status page.** The problems are judged from what the page shows, so the two cannot disagree.
 - **They do not replace monitoring from outside.** PullCue cannot post when it is stopped or in setup mode, when Slack is down or refuses the bot token, or when it cannot read its store. A quiet channel is therefore no proof of health. Something else has to watch that PullCue runs, through `/healthz` or the orchestrator. `/healthz` answers in setup mode too.
 - **Partial failures are not told of.** Webhooks count as failing only when none is accepted any more, so that one PullCue can never handle does not raise an alert.

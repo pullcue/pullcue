@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,14 +27,31 @@ func (a *App) statusFacts(ctx context.Context) status.Facts { return a.readFacts
 // and who can sign in to see the page.
 func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, false) }
 
+// publicAlertOpen reports whether the alert that the GitHub App is public is
+// open, so that the check for alerts asks GitHub afresh: another copy may
+// have raised it, and an answer kept from before would clear it. It is open
+// too when the alerts cannot be read, so that nothing is cleared wrongly.
+func (a *App) publicAlertOpen(ctx context.Context) bool {
+	open, err := a.Records.Alerts(ctx)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(open, func(r records.Alert) bool {
+		return r.Key == status.KeyGitHubPublic && r.Resolution == ""
+	})
+}
+
 // readFacts reads the facts from GitHub, Slack and the store, with those only
 // the status page shows if forPage is set. They are read at once, each with
 // its own limit, and one that fails leaves the others whole. Who can sign in
 // comes last, since it is worked out from the installations.
 func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
-	checkGitHub := a.GitHub.CheckForAlerts
-	if forPage {
-		checkGitHub = a.GitHub.Check
+	checkGitHub := a.GitHub.Check
+	if !forPage {
+		fresh := a.publicAlertOpen(ctx)
+		checkGitHub = func(ctx context.Context, spec githubapp.Spec) githubapp.AppCheck {
+			return a.GitHub.CheckForAlerts(ctx, spec, fresh)
+		}
 	}
 	var f status.Facts
 	var check githubapp.AppCheck
