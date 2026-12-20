@@ -551,7 +551,7 @@ func checkLinks(t *testing.T, name, body string) {
 	for asset := range assetFiles {
 		opened[AssetsPath+asset] = true
 	}
-	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true, SlackCreatePath: true, SlackSavedPath: true}
+	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true, SlackCreatePath: true, SlackSavedPath: true, ManualSavedPath: true}
 	for _, m := range ownPathRE.FindAllStringSubmatch(body, -1) {
 		switch attr, path := m[1], m[2]; {
 		case attr == "action" && !forms[path]:
@@ -781,6 +781,7 @@ func TestPagesWithoutScript(t *testing.T) {
 	mux.HandleFunc("GET "+ManualPath, w.Manual)
 	mux.HandleFunc("GET "+HelpPath, w.Help)
 	mux.HandleFunc("POST "+CheckPath, w.CheckSlack)
+	mux.HandleFunc("POST "+ManualSavedPath, w.ManualSaved)
 	mux.HandleFunc("GET "+AssetsPath+"{name}", func(rw http.ResponseWriter, r *http.Request) {
 		if r.PathValue("name") == "setup.js" {
 			http.Error(rw, "blocked", http.StatusInternalServerError)

@@ -105,7 +105,8 @@
   // Reload: a block of secrets is part of its page, so a page kept as it was
   // left would show the block again after "I have saved it". The page is
   // emptied as it is left, with the address of its download, and loaded again
-  // when it comes back, and then shows what PullCue still holds.
+  // when it comes back, and then shows what PullCue still holds. For the
+  // answer to a form, the browser asks first whether to send it again.
   var emptied = false;
   window.addEventListener("pagehide", function () {
     if (document.querySelector("form[data-reload]")) {

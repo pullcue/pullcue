@@ -398,6 +398,8 @@ func TestSetupRoutes(t *testing.T) {
 		{"the Slack block saved by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/saved", nil), 405},
 		{"the Slack App by hand, not signed in", httptest.NewRequest(http.MethodGet, "/setup/slack/manual", nil), 200},
 		{"the Slack App by hand by POST", httptest.NewRequest(http.MethodPost, "/setup/slack/manual", nil), 405},
+		{"the block of the way by hand saved from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/manual/saved", nil), 403},
+		{"the block of the way by hand saved by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/manual/saved", nil), 405},
 		{"Slack check from elsewhere", httptest.NewRequest(http.MethodPost, "/setup/slack/check", nil), 403},
 		{"Slack check by GET", httptest.NewRequest(http.MethodGet, "/setup/slack/check", nil), 405},
 		{"below the setup page", httptest.NewRequest(http.MethodGet, "/setup/other", nil), 404},
@@ -436,7 +438,7 @@ func TestRouteTable(t *testing.T) {
 			t.Errorf("normal mode: %s answers %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/setup/github/saved", "/setup/slack/create", "/setup/slack/saved", "/setup/slack/check"} {
+	for _, path := range []string{"/setup/github/saved", "/setup/slack/create", "/setup/slack/saved", "/setup/slack/manual/saved", "/setup/slack/check"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
 		if w.Code != http.StatusNotFound {

@@ -36,6 +36,7 @@ var browserTests = []struct {
 	{"Back does not bring back a setup token", testBackSetupToken},
 	{"Back does not bring back a configuration token", testBackConfigurationToken},
 	{"Back does not bring back the Slack tokens typed by hand", testBackSlackTokens},
+	{"A block checked by hand is marked as saved once the box is ticked", testSavedByHand},
 	{"Back does not bring back a saved GitHub block", testBackGitHubBlock},
 	{"Back does not bring back a saved Slack block", testBackSlackBlock},
 	{"Copy copies the whole block", testCopy},
@@ -269,6 +270,25 @@ func testBackSlackTokens(t *testing.T, _ *site, p *page) {
 	if held := p.back(1).holds(goodApp, goodBot); held != "" {
 		t.Errorf("a box holds %q again", held)
 	}
+}
+
+// The block is the answer to the form that took the tokens, which Chromium
+// never keeps, so there is no kept page to go back to.
+func testSavedByHand(t *testing.T, _ *site, p *page) {
+	browserSignIn(p)
+	p.open(SlackManualPath, onSlackManual)
+	p.fill("#app", goodApp)
+	p.fill("#bot", goodBot)
+	p.click(submitButton)
+	p.sees(onSlackChecked)
+	p.click(submitButton)
+	p.rest()
+	var ticked bool
+	if p.eval(element(savedBox)+".checkValidity()", &ticked); ticked {
+		t.Error("the button does not need the tick")
+	}
+	p.sees(onSlackChecked)
+	browserSaved(p, "Its secrets were marked as saved.")
 }
 
 func testBackGitHubBlock(t *testing.T, s *site, p *page) {

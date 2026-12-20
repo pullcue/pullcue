@@ -270,7 +270,7 @@ type card struct {
 	// it.
 	Note     string
 	NoteLink *link
-	// Kept is what else is remembered of a half set up before PullCue last
+	// Kept is what else was done, mostly of a half set up before PullCue last
 	// started.
 	Kept []string
 	// Left is what is left of the half's steps, and LeftLink a link after
@@ -422,10 +422,11 @@ var checkByHand = link{URL: SlackManualPath, Text: "Check them on the page for a
 // this run, or else the Slack App created in it, or else what the stored
 // variables' check found, or else what is remembered from before PullCue last
 // started, in the same order. A check gives way to a Slack App created or
-// installed after it, so the later of the two decides. pill is the name of
-// the Slack App that run holds, or that is remembered. One whose tokens did
-// not pass their check, or were not checked, is never shown as done.
-func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun, before remembered, pill *link) card {
+// installed after it, so the later of the two decides. checkSaved says the
+// block of the check in this run was marked as saved. pill is the name of the
+// Slack App that run holds, or that is remembered. One whose tokens did not
+// pass their check, or were not checked, is never shown as done.
+func slackCard(v halfView, c *slackapp.Check, checked *connection, checkSaved bool, run *slackRun, before remembered, pill *link) card {
 	k := card{Title: "Slack App"}
 	if v.State == Wrong && (checked != nil || run != nil) {
 		k.Stored = v.Reasons
@@ -434,6 +435,9 @@ func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun
 	case checked != nil:
 		k.Look, k.Label = "done", "Checked"
 		k.Connected = checked
+		if checkSaved {
+			k.Kept = []string{"Its secrets were marked as saved."}
+		}
 		k.Left, k.LeftLink = "add the Slack App's secrets to PullCue, then restart it.", &howToStore
 		if run != nil {
 			k.Left = leftWithToken

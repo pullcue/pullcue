@@ -275,6 +275,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	w.openStore(ctx)
 	gc, sc := w.checks()
 	slack, before := w.slackMade(w.d.Now()), w.remembered()
+	checked, checkSaved := w.slackChecked()
 	var slackName *link
 	switch {
 	case slack != nil:
@@ -288,7 +289,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 		Leave:   howToLeave,
 		Cards: []card{
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, before.github, w.installedUnchecked()),
-			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, before, slackName),
+			slackCard(slackView(w.d.Slack, sc), sc, checked, checkSaved, slack, before, slackName),
 		},
 		Store: w.storeSection(),
 		Guide: installGuide,

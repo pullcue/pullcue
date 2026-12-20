@@ -261,6 +261,10 @@ func TestSetupStoresNoSecret(t *testing.T) {
 	if doc := kept(); !strings.Contains(doc, `"slack_check"`) {
 		t.Fatalf("the check by hand did not pass:\n%s", doc)
 	}
+	do(http.MethodPost, setup.ManualSavedPath, url.Values{"app": {"A1"}}, 303)
+	if doc := kept(); strings.Count(doc, `"saved_at"`) != 2 {
+		t.Fatalf("the check by hand was not marked as saved:\n%s", doc)
+	}
 
 	do(http.MethodPost, setup.SlackCreatePath, url.Values{"config": {madeConfigToken}}, 303)
 	s = state(do(http.MethodGet, setup.SlackInstallPath, nil, 200))

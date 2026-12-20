@@ -20,6 +20,9 @@ const (
 	SlackManualPath = SlackPath + "/manual"
 	// CheckPath is where its form posts the two tokens.
 	CheckPath = SlackPath + "/check"
+	// ManualSavedPath is where "I have saved it" posts, under the block of
+	// two tokens that passed.
+	ManualSavedPath = SlackManualPath + "/saved"
 )
 
 // SlackManual serves GET /setup/slack/manual, the screen for creating the
@@ -108,16 +111,56 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Unlock()
 	w.keepProgress(ctx)
 	w.render(rw, http.StatusOK, screen{file: "slack-secrets", data: slackSecretsScreen{
-		Connected: conn, Block: newBlock(slackBlock(bot, app), slackBlockFile), Store: howToStore,
+		Connected: conn, App: c.AppID, Block: newBlock(slackBlock(bot, app), slackBlockFile), Store: howToStore,
 	}, trail: slackManualTrail, face: true})
 }
 
+// ManualSaved serves "I have saved it" under the block of two tokens that
+// passed their check. PullCue has kept neither, so it drops nothing: it marks
+// the last check that passed as saved, in this run or before PullCue last
+// started, and leads to the setup home. With no such check, or one of another
+// Slack App than the page's, as a tab left open can have, it changes nothing.
+// It opens the store first if that is still to do, since PullCue may have
+// started again while the page was open.
+func (w *Wizard) ManualSaved(rw http.ResponseWriter, r *http.Request) {
+	if !w.sameOrigin(r) {
+		w.refuseOrigin(rw, r)
+		return
+	}
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusUnauthorized, signInPage(false))
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
+	id := r.PostFormValue("app")
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	w.openStore(ctx)
+	w.mu.Lock()
+	check := w.progress.SlackCheck
+	held := check != nil && check.AppID == id
+	if held {
+		saved := *check
+		saved.SavedAt = w.nowUTC()
+		w.setSlackCheck(&saved)
+	}
+	w.mu.Unlock()
+	if held {
+		w.d.Log.Info("Slack block saved")
+		w.keepProgress(ctx)
+	}
+	rw.Header().Set("Cache-Control", "no-store")
+	http.Redirect(rw, r, Path, http.StatusSeeOther)
+}
+
 // slackChecked is where the bot connected in the last Slack check that
-// passed in this run, or nil if none has.
-func (w *Wizard) slackChecked() *connection {
+// passed in this run, or nil if none has, and whether its block was marked as
+// saved.
+func (w *Wizard) slackChecked() (conn *connection, saved bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.checked
+	check := w.progress.SlackCheck
+	return w.checked, w.checked != nil && check != nil && !check.SavedAt.IsZero()
 }
 
 // tokenOutcome names what Slack said about a token, for the log.
@@ -139,7 +182,10 @@ func tokenOutcome(t slackapp.TokenCheck) string {
 // both tokens, which PullCue has not kept.
 type slackSecretsScreen struct {
 	Connected connection
-	Block     *secretBlock
+	// App is the ID of the Slack App the tokens belong to, which "I have
+	// saved it" posts, or "" if Slack did not say.
+	App   string
+	Block *secretBlock
 	// Store links to the install guide's page on storing secrets.
 	Store link
 }
