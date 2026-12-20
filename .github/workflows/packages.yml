@@ -1,10 +1,11 @@
 # Installs the amd64 .deb and .rpm on machines with a running systemd, as
 # the install pages describe, and checks them with dev/packages/check.sh:
 # the service starts in setup mode and serves the setup page, an upgrade
-# restarts it, and removal leaves the configuration and the data. The .deb
-# is tested on the runner itself, the .rpm in a Fedora container that runs
-# systemd. It runs when a version tag is pushed, beside the release
-# workflow, and when started by hand from the Actions tab.
+# restarts it, and removal leaves the user, the configuration and the
+# data. The .deb is tested on the runner itself, the .rpm in a Fedora
+# container that runs systemd. It runs when a version tag is pushed, at
+# the same time as the release workflow, which does not wait for it, and
+# when started by hand from the Actions tab.
 name: Packages
 
 on:
@@ -17,16 +18,12 @@ permissions:
 
 jobs:
   packages:
-    name: ${{ matrix.package }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [deb, rpm]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # GoReleaser reads the tags.
+          # The full history, as for ci.yml's snapshot build.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -46,13 +43,16 @@ jobs:
             cp dist/*_amd64.deb dist/*.x86_64.rpm "$RUNNER_TEMP/$version/"
           done
       - name: Test the .deb on the runner
-        if: matrix.package == 'deb'
         run: sudo dev/packages/check.sh "$RUNNER_TEMP"/0.0.1/*.deb "$RUNNER_TEMP"/0.0.2/*.deb
+      # Runs even when the .deb failed, so that one run reports both. The
+      # container has its own systemd and its own network, so what the .deb
+      # left on the runner does not matter.
       - name: Test the .rpm in Fedora
-        if: matrix.package == 'rpm'
+        if: ${{ !cancelled() }}
         run: |
+          # Named by version, so a new Fedora reaches this test by a commit.
           docker build -t pullcue-fedora - <<'DOCKERFILE'
-          FROM fedora:latest
+          FROM registry.fedoraproject.org/fedora:45
           RUN dnf install -y systemd && dnf clean all
           CMD ["/usr/sbin/init"]
           DOCKERFILE
@@ -60,6 +60,12 @@ jobs:
             --tmpfs /run --tmpfs /tmp \
             -v "$PWD/dev/packages:/check:ro" -v "$RUNNER_TEMP:/packages:ro" \
             pullcue-fedora
-          # "degraded" is enough: check.sh needs only systemd itself.
-          docker exec fedora systemctl is-system-running --wait || true
+          # Waits for systemd to finish starting. "degraded" is enough, as
+          # check.sh needs only systemd itself.
+          for _ in $(seq 60); do
+            state=$(docker exec fedora systemctl is-system-running || true)
+            case "$state" in running | degraded) break ;; esac
+            sleep 1
+          done
+          echo "systemd: $state"
           docker exec fedora sh -c '/check/check.sh /packages/0.0.1/*.rpm /packages/0.0.2/*.rpm'

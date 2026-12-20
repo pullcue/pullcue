@@ -9,7 +9,8 @@
 #
 # Both are .deb files or both are .rpm files, of different versions. The
 # older one is installed and started, then the newer one is installed over
-# it, then the package is removed, and a .deb is also purged.
+# it, then the package is removed, and a .deb is also purged. The user, the
+# configuration and the data must outlive both.
 set -eu
 
 old=$1
@@ -46,6 +47,14 @@ wait_healthy() {
 
 owner_and_mode() { stat -c '%U:%G %a' "$1"; }
 
+# Fails unless the user, the configuration and the data are all there.
+check_left() {
+	[ -f /etc/pullcue/settings.env ] || fail "settings.env was removed"
+	[ -f /etc/pullcue/secrets.env ] || fail "secrets.env was removed"
+	[ -f /var/lib/pullcue/pullcue.db ] || fail "pullcue.db was removed"
+	getent passwd pullcue >/dev/null || fail "the pullcue user was removed"
+}
+
 step "Install $old"
 install_package "$old"
 [ -x /usr/bin/pullcue ] || fail "/usr/bin/pullcue is missing"
@@ -76,10 +85,12 @@ systemctl is-active --quiet pullcue || fail "the service is not active"
 code=$(curl -s -o /tmp/pullcue-setup.html -w '%{http_code}' http://127.0.0.1:8080/setup)
 [ "$code" = 200 ] || fail "/setup answered $code, not 200"
 grep -q 'Set up PullCue' /tmp/pullcue-setup.html || fail "/setup is not the setup page"
-journalctl -u pullcue --no-pager | grep -q 'in setup mode' || fail "the log does not say 'in setup mode'"
+journalctl -u pullcue --no-pager | grep 'in setup mode' | grep -q 'setup_page=https://pullcue.example.com/setup' ||
+	fail "the log does not say 'in setup mode' with the setup page's address"
 [ "$(stat -c %U /var/lib/pullcue/pullcue.db)" = pullcue ] || fail "pullcue.db is missing or not owned by pullcue"
 old_pid=$(systemctl show -p MainPID --value pullcue)
 echo "running as process $old_pid"
+config_sum=$(cat /etc/pullcue/settings.env /etc/pullcue/secrets.env | cksum)
 
 step "Upgrade to $new"
 install_package "$new"
@@ -92,7 +103,8 @@ new_pid=$(systemctl show -p MainPID --value pullcue)
 [ "$new_pid" != "$old_pid" ] || fail "the upgrade did not restart the service"
 journalctl -u pullcue --no-pager | grep -q "version=$new_version" ||
 	fail "the running service did not log version $new_version"
-grep -q PULLCUE_SETUP_TOKEN /etc/pullcue/secrets.env || fail "the upgrade changed secrets.env"
+[ "$(cat /etc/pullcue/settings.env /etc/pullcue/secrets.env | cksum)" = "$config_sum" ] ||
+	fail "the upgrade changed the configuration"
 
 step "Remove the package"
 case "$kind" in
@@ -102,11 +114,10 @@ esac
 if systemctl is-active --quiet pullcue; then fail "the service is still running"; fi
 [ ! -e /usr/bin/pullcue ] || fail "/usr/bin/pullcue is still there"
 [ ! -e /usr/lib/systemd/system/pullcue.service ] || fail "the systemd unit is still there"
-# The administrator's files and the data are left, as is the user.
-[ -f /etc/pullcue/settings.env ] || fail "settings.env was removed"
-[ -f /etc/pullcue/secrets.env ] || fail "secrets.env was removed"
-[ -f /var/lib/pullcue/pullcue.db ] || fail "pullcue.db was removed"
-getent passwd pullcue >/dev/null || fail "the pullcue user was removed"
+# -L, because a link left behind points at the removed unit.
+[ ! -L /etc/systemd/system/multi-user.target.wants/pullcue.service ] ||
+	fail "the removal did not disable the service"
+check_left
 
 if [ "$kind" = deb ]; then
 	step "Purge the package"
@@ -114,7 +125,7 @@ if [ "$kind" = deb ]; then
 	if dpkg-query -W -f='${db:Status-Status}' pullcue 2>/dev/null | grep -qv not-installed; then
 		fail "dpkg still lists pullcue"
 	fi
-	[ -f /var/lib/pullcue/pullcue.db ] || fail "the purge removed pullcue.db"
+	check_left
 fi
 
 step "All checks passed"
