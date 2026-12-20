@@ -21,6 +21,7 @@ If you use an AI agent such as Claude Code, it can guide you through these steps
 - **Somewhere to run it.** A Kubernetes cluster, a Docker host or a Linux server.
 - **An address.** For example `https://pullcue.example.com`. GitHub sends webhooks there, so GitHub must be able to reach it. Choose it before you start, because the GitHub App is registered with it.
 - **A GitHub organisation owner.** For a personal account, the account's owner.
+- **Everyone who will use PullCue in the GitHub organisation.** GitHub lets only its members link their accounts. Outside collaborators cannot.
 - **Someone who can install a Slack App.** In many workspaces any member can create one and an admin approves it.
 - **Somewhere to keep secrets.** Kubernetes Secrets, a secret manager such as Doppler, or a file on the server.
 

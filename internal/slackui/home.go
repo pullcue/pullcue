@@ -97,6 +97,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 			slack.NewContextBlock("", plain(fmt.Sprintf(
 				"The button works once and expires in %d minutes. Open this tab again for a new one.",
 				int(linking.Expiry.Minutes())))),
+			slack.NewContextBlock("", plain(notFoundHint)),
 		)
 		return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
 	}

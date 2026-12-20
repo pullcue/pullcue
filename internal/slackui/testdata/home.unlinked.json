@@ -51,6 +51,16 @@
           "emoji": false
         }
       ]
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "plain_text",
+          "text": "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation.",
+          "emoji": false
+        }
+      ]
     }
   ]
 }

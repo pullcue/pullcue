@@ -113,11 +113,12 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 | Who owns the repositories | How the GitHub App is made |
 |---|---|
 | One organisation | [From the setup page](github-app.md), by an owner of the organisation |
-| A personal account | The same, by that person. There are no teams, so channel rules use repositories and labels |
+| A personal account | The same, by that person. There are no teams, so channel rules use repositories and labels. Only that person can link their GitHub account |
 | Several organisations in one GitHub enterprise | [By hand](github-app-manual.md), owned by the enterprise. An owner of each organisation then installs it |
 | Several organisations with no enterprise | One PullCue serves one of them. The GitHub App is private to its owner, and making it public is not a way round that. PullCue ignores installations elsewhere. A second PullCue needs a Slack App of its own, and two in one workspace would both have the `/pullcue` command |
 
 - **`PULLCUE_GITHUB_OWNER`** is the owner's name as it appears in GitHub's URLs, not its display name. For a personal account, the user must be signed in to GitHub as that account when they create the GitHub App. Otherwise GitHub creates it under the account that is signed in, and the setup page refuses it and says how to start again.
+- **Only members of the organisation can link their GitHub accounts.** This is GitHub's rule for a private GitHub App. For one that an enterprise owns, it is the enterprise's members. Anyone else, an outside collaborator included, gets GitHub's "page not found" page after `/pullcue connect`. Ask early whether outside collaborators or a personal account's collaborators need personal notifications. If they do, they have to be made members of the organisation, or the personal account's repositories moved to one, which can be free. Never suggest making the GitHub App public instead.
 - **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` before PullCue starts. The server, not the internet, then has to reach the webhook path.
 - **If a policy says the private key must not pass through a service,** register the GitHub App by hand.
 - **It never reads code.** [What the GitHub App can see](github-app.md#what-the-github-app-can-see) lists its permissions, for an owner who asks.

@@ -46,7 +46,8 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Cases PullCue handles
 
-- **Wrong GitHub account.** People are often signed into a personal account in their browser. After linking, PullCue warns the user if the account they linked does not belong to any organisation PullCue is installed on.
+- **People outside the organisation.** They cannot link, because GitHub lets only members of the organisation that owns the GitHub App authorise it. Anyone else gets GitHub's "page not found" page, which does not mention PullCue. An outside collaborator has to become a member first. A line beside the link, in the reply and on the App Home tab, says so: "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation." The rule for each kind of owner is in [design.md](design.md#who-can-link).
+- **Wrong GitHub account.** People are often signed into a personal account in their browser. GitHub usually refuses it, as above. If GitHub allows it, PullCue warns the user after linking if the account they linked does not belong to any organisation PullCue is installed on. That can happen when an enterprise owns the GitHub App.
 - **Forwarded link.** If a user sends their link to someone else, that person's GitHub account would be tied to the sender's Slack account. The confirmation page in step 4 guards against this.
 - **An account linked by someone else.** A user who authorises as a GitHub account takes its link, even if another Slack user had linked it. The Slack user who had it gets a DM: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." The DM does not say who linked it. Running `/pullcue connect` and authorising as that account takes the link back.
 - **People who have not linked.** They receive no personal notifications and cannot manage channel rules. Channel posts about their PRs name their GitHub login.
@@ -487,7 +488,8 @@ PullCue may be installed on one person's repositories, on one GitHub organisatio
 PullCue can be installed on repositories owned by a personal account, with no GitHub organisation involved.
 
 - **No teams.** A personal account has no teams, so a rule there cannot name one. Rules use repositories and labels.
-- **Linking is the same.** The owner and their collaborators each link their own account.
+- **Only the owner can link.** GitHub lets nobody else authorise a GitHub App that a personal account owns. Collaborators get no personal notifications and cannot manage channel rules, but channel posts cover their PRs. To include them, the owner moves the repositories to an organisation, which can be a free one, and makes them members.
+- **A GitHub Enterprise Server before 3.19 lets collaborators link too.** The next two points are about them.
 - **The wrong-account warning looks at repositories.** With no organisation to be a member of, PullCue warns if the linked account cannot read any repository PullCue is installed on.
 - **Links are not removed when a collaborator is removed.** GitHub does not tell PullCue about that on a personal account. The link stays until the user disconnects or their Slack account is deactivated. It does no harm, because a removed collaborator has no PRs to be notified about and cannot manage rules.
 - **Managing rules is the same.** The condition is still read access to the rule's repositories.

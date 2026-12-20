@@ -84,7 +84,7 @@ The page shows:
 
 Nobody else installs anything. Each person needs to know three things:
 
-- **`/pullcue connect`** links their GitHub account, once.
+- **`/pullcue connect`** links their GitHub account, once. They have to be members of the GitHub organisation. Outside collaborators get a "page not found" page from GitHub. See [Troubleshooting](troubleshooting.md#github).
 - **PullCue's Home tab** in Slack is where they choose their own notifications.
 - **`/pullcue add`** and **`/pullcue list`**, typed in a channel, manage what is posted there. PullCue has to be invited to the channel first.
 

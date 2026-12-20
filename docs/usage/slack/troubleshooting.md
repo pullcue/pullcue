@@ -30,6 +30,10 @@ One of these is true, and PullCue does not say which, so that it never reveals t
 - PullCue is not installed on that repository. Ask whoever looks after PullCue;
 - the GitHub account you connected cannot read it. You may have connected a personal account. See [If you linked the wrong account](connect.md#if-you-linked-the-wrong-account).
 
+## GitHub says "page not found" when I connect
+
+You are signed in to the wrong GitHub account, or your account is not a member of the GitHub organisation. See [If GitHub says the page is not found](connect.md#if-github-says-the-page-is-not-found).
+
 ## My link has expired, or "was already used"
 
 A link from `/pullcue connect` works once and lasts 10 minutes. Run `/pullcue connect` again for a new one.

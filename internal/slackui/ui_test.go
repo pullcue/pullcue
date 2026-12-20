@@ -181,7 +181,8 @@ func TestHelp(t *testing.T) {
 func TestConnect(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	want := "To link your GitHub account to PullCue, open this link and authorise on GitHub: Connect GitHub\n" +
-		"It works once and expires in 10 minutes."
+		"It works once and expires in 10 minutes.\n" +
+		"If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation."
 	for _, text := range []string{"connect", "  Connect  ", "CONNECT now", "\tconnect"} {
 		msg := f.ui.Command(ctx, command(alice, text))
 		if got := f.connectLink(t, msg, alice); got != want {
@@ -198,7 +199,8 @@ func TestConnectNamesLinks(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	want := "Your Slack account is already linked to GitHub @octocat.\n" +
 		"To link another GitHub account, open this link and authorise on GitHub as that account: Connect GitHub\n" +
-		"It works once and expires in 10 minutes."
+		"It works once and expires in 10 minutes.\n" +
+		"If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation."
 	if got := f.connectLink(t, f.ui.Command(ctx, command(alice, "connect")), alice); got != want {
 		t.Errorf("one link: %q, want %q", got, want)
 	}

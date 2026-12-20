@@ -223,12 +223,27 @@ The first two are the same path on the setup page. The customer names the accoun
 
 We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue ignores every installation that is not on the account that owns the app, and says in its log, on the setup page and on the status page, in strong words, that the app must be made private. Approved: developer.
 
+### Who can link
+
+Linking has the user authorise the GitHub App, and GitHub decides who may. Since [a change in June 2025](https://github.blog/changelog/2025-06-24-security-updates-for-apps-and-api-access), an app that is not public can be authorised only by these people:
+
+| Owner of the app | Who can link |
+|---|---|
+| Personal account | The owner |
+| Organisation | Members of the organisation |
+| Enterprise | Members of the enterprise |
+
+Anyone else gets GitHub's 404 page and never reaches PullCue. That includes an outside collaborator on a repository PullCue watches. GitHub Enterprise Server has the same rule from 3.19.
+
+GitHub's advice to anyone this affects is to make the app public. PullCue's app stays private, for the reasons above, and the person is made a member of the organisation instead. Membership can come with no access of its own: an organisation's base permission can be "No permission", with access then given for each repository. A member may take up a seat on a paid GitHub plan. Approved: developer.
+
 ### Personal accounts
 
 A personal account has repositories and collaborators, but no organisation, no members and no teams. PullCue works there with a few differences:
 
 - **Organisation permissions do not apply.** GitHub only applies them when an app is installed on an organisation. The Members permission is therefore unused, and the account's owner installs the app.
 - **No teams.** Channel rules cannot name a team. They use repositories and labels.
+- **Only the owner can link.** See [Who can link](#who-can-link). Collaborators can once the repositories are in an organisation, which can be a free one, and they are members of it.
 - **No membership.** Where PullCue would check that a user belongs to an organisation, it checks that they can read a repository instead.
 
 The effect on features is described in [features.md](features.md#a-personal-github-account).
