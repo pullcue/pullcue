@@ -28,7 +28,7 @@ PullCue uses its data store in setup mode too, so that a restart does not lose w
 - the GitHub App created there: its name, ID and owner, when it was created, the accounts it was installed on, with how many repositories, and whether GitHub said, while PullCue could still ask, that it was deleted
 - that a GitHub App was installed when PullCue could not check it, and when that was
 - the Slack App created there: its ID, when it was created and installed, the workspace and the bot it connects as, and whether its tokens passed their check
-- that the two tokens of a Slack App made by hand passed their check, when, and where the bot connects
+- that the two tokens of a Slack App made by hand passed their check, when, the Slack App's ID and where the bot connects
 - when each block of secrets was marked as saved
 
 PullCue forgets all of it 30 days after the last change. It plays no part once PullCue has the secrets and has left setup mode. If the store is in memory, or its file is not on a lasting volume, a restart loses it.

@@ -102,6 +102,9 @@ func rememberedInstalls(web string, app *records.SetupGitHubApp) []installLine {
 	return lines
 }
 
+// pageByHand leads to the page that the two cards below name.
+var pageByHand = link{URL: SlackManualPath, Text: "Open that page"}
+
 // rememberedSlackCard is the Slack half's card for a Slack App created before
 // PullCue last started, whose name is pill.
 func rememberedSlackCard(app *records.SetupSlackApp, pill *link) card {
@@ -110,7 +113,7 @@ func rememberedSlackCard(app *records.SetupSlackApp, pill *link) card {
 		k.Look, k.Label = "progress", "In progress"
 		k.Kept = []string{"Created here on " + day(app.CreatedAt) +
 			". PullCue restarted before it was installed, and no longer has what it needs to install it."}
-		k.Left = "install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand."
+		k.Left, k.LeftLink = "install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand.", &pageByHand
 		return k
 	}
 	if app.Connection != nil {
@@ -120,7 +123,7 @@ func rememberedSlackCard(app *records.SetupSlackApp, pill *link) card {
 		k.Look, k.Label = "progress", "Installed, secrets not saved"
 		k.Kept = []string{"Installed on " + day(app.InstalledAt) +
 			". PullCue restarted before its secrets were marked as saved, and no longer has them."}
-		k.Left = "copy both tokens from the Slack App's settings, check them on the page for a Slack App made by hand, then add them to PullCue and restart it."
+		k.Left, k.LeftLink = "copy both tokens from the Slack App's settings, check them on the page for a Slack App made by hand, then add them to PullCue and restart it.", &pageByHand
 		return k
 	}
 	k.Look = "unchecked"
@@ -177,10 +180,11 @@ type otherApp struct {
 	Service string
 }
 
-// otherGitHubApp is the app remembered, if the check c of the variables
-// reached GitHub and found another one.
+// otherGitHubApp is the app remembered, if the check c of the variables was
+// of another one and GitHub answered it. GitHub may have accepted the
+// credentials, refused them, or said that it knows no such app.
 func otherGitHubApp(web string, c *githubapp.AppCheck, app *records.SetupGitHubApp) *otherApp {
-	if c == nil || !c.Accepted() || app == nil || app.Deleted || c.Registration.ID == app.ID {
+	if c == nil || !c.Accepted() && !c.Refused() || app == nil || app.Deleted || c.AppID == app.ID {
 		return nil
 	}
 	return &otherApp{Kind: "GitHub App", On: day(app.CreatedAt), Service: "GitHub",

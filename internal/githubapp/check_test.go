@@ -99,7 +99,7 @@ func TestCheckNoSuchApp(t *testing.T) {
 		t.Error("installations listed after the app ID was refused")
 	})
 	c := f.app().Check(context.Background(), CurrentSpec())
-	if c.Accepted() || !c.Refused() || !c.NoSuchApp() || c.Installations != nil {
+	if c.Accepted() || !c.Refused() || !c.NoSuchApp() || c.Installations != nil || c.AppID != f.app().id || c.AppID == 0 {
 		t.Errorf("check %+v", c)
 	}
 }

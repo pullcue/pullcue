@@ -341,7 +341,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 			Title: "This return from Slack cannot be used",
 			Lines: []string{
 				"It was used already, it is more than an hour old, or PullCue restarted after the button was clicked.",
-				"If the Slack App's secrets are not saved yet, go back to the setup home and click Continue.",
+				"If the Slack App's secrets are not saved yet, go back to the setup home, which says what is left.",
 			},
 			Links: []link{{URL: Path, Text: "Setup home"}},
 		}})
@@ -515,6 +515,8 @@ func (w *Wizard) SlackSecretsPage(rw http.ResponseWriter, r *http.Request) {
 // both tokens are dropped, and the block is not shown again. It leads back
 // to the same screen, which then says what is left. With none installed, or
 // for a Slack App other than the one held, as in Saved, it changes nothing.
+// As there, a page from before PullCue last started marks the Slack App
+// remembered, and leads to the setup home.
 func (w *Wizard) SlackSaved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -526,20 +528,32 @@ func (w *Wizard) SlackSaved(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	id := r.PostFormValue("app")
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	if w.slackMade(w.d.Now()) == nil {
+		w.openStore(ctx)
+	}
+	next := SlackSecretsPath
 	w.mu.Lock()
-	held := w.slackRun != nil && w.slackRun.installed && w.slackRun.app.ID == id
-	if held {
-		w.slackRun.tokens = nil
-		w.slackRun.saved = true
+	// This is the Slack App created in this run, if there is one.
+	app := w.progress.SlackApp
+	known := app != nil && !app.InstalledAt.IsZero() && app.ID == id
+	if known {
+		next = Path
+		if w.slackRun != nil {
+			next = SlackSecretsPath
+			w.slackRun.tokens = nil
+			w.slackRun.saved = true
+		}
 		w.changeSlackApp(id, func(a *records.SetupSlackApp) { a.SavedAt = w.nowUTC() })
 	}
 	w.mu.Unlock()
-	if held {
+	if known {
 		w.d.Log.Info("Slack block saved")
-		w.keepProgress(r.Context())
+		w.keepProgress(ctx)
 	}
 	rw.Header().Set("Cache-Control", "no-store")
-	http.Redirect(rw, r, SlackSecretsPath, http.StatusSeeOther)
+	http.Redirect(rw, r, next, http.StatusSeeOther)
 }
 
 // slackContinuePath is the screen the Slack card's Continue button leads to

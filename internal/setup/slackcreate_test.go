@@ -776,7 +776,7 @@ func TestSlackReturnState(t *testing.T) {
 		}
 		inOrder(t, name, rec.Body.String(), []string{"<title>This return from Slack cannot be used - PullCue</title>",
 			"<p>It was used already, it is more than an hour old, or PullCue restarted after the button was clicked.</p>",
-			"<p>If the Slack App&#39;s secrets are not saved yet, go back to the setup home and click Continue.</p>",
+			"<p>If the Slack App&#39;s secrets are not saved yet, go back to the setup home, which says what is left.</p>",
 			`<a href="/setup">Setup home</a>`})
 	}
 	refused("nothing created", back(c, "a-state"))

@@ -244,7 +244,8 @@ func continuePath(run *createdApp) string {
 // existing is the app that already exists, checked first where that may
 // tell more: the one created in this run, or else the one the stored
 // variables name, or else the one remembered from before PullCue last
-// started. An app GitHub does not know is passed over. With none of them, it
+// started. An app GitHub does not know is passed over, for the one
+// remembered if that is another. With none of them, it
 // is an app PullCue cannot name, if an installation was made that it cannot
 // check. askOwner says to ask GitHub about the owner's account if the app
 // remembered needs it and no answer is known, which a page that has just
@@ -255,12 +256,16 @@ func (w *Wizard) existing(ctx context.Context, askOwner bool) *existingApp {
 	if run != nil && !run.deleted {
 		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: run.app.Owner.AppSettingsURL(w.d.GitHubWeb, run.app.Slug)}
 	}
+	before := w.remembered().github
+	known := func() *existingApp {
+		if before.Deleted {
+			return nil
+		}
+		return &existingApp{Name: appName(before.Name, before.Slug), Settings: w.rememberedSettings(ctx, before, askOwner)}
+	}
 	if w.d.GitHub.notSetUp() {
-		if app := w.remembered().github; app != nil {
-			if app.Deleted {
-				return nil
-			}
-			return &existingApp{Name: appName(app.Name, app.Slug), Settings: w.rememberedSettings(ctx, app, askOwner)}
+		if before != nil {
+			return known()
 		}
 		if run == nil && w.installedUnchecked() {
 			return &existingApp{}
@@ -272,6 +277,9 @@ func (w *Wizard) existing(ctx context.Context, askOwner bool) *existingApp {
 	switch {
 	case c == nil:
 	case c.NoSuchApp():
+		if before != nil && before.ID != c.AppID {
+			return known()
+		}
 		return nil
 	case c.Accepted():
 		e.Name = appName(c.Registration.Name, c.Registration.Slug)
@@ -738,8 +746,10 @@ func wrongOwner(app githubapp.CreatedApp, owner, web string) screen {
 // client. It leads on to installing the app. The form names the app its page
 // showed, and for any other than the one held, as from a tab left open on an
 // app since replaced, nothing is dropped, and it leads to the screen of the
-// one held, whose block may not be saved yet. The screen's tick box guards
-// against a slip in the browser, and is not a check.
+// one held, whose block may not be saved yet. With none created in this run,
+// the page may be from before PullCue last started: the app remembered is then
+// marked as saved, if it is the form's, and the way on is the setup home. The
+// screen's tick box guards against a slip in the browser, and is not a check.
 func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -751,19 +761,29 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	id := r.PostFormValue("app")
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	if w.made(w.d.Now()) == nil {
+		w.openStore(ctx)
+	}
+	next := SecretsPath
 	w.mu.Lock()
-	held := w.created != nil && strconv.FormatInt(w.created.app.ID, 10) == id
-	if held {
-		w.created.app = names(w.created.app)
-		w.created.saved = true
-		w.changeGitHubApp(w.created.app.ID, func(a *records.SetupGitHubApp) { a.SavedAt = w.nowUTC() })
+	// This is the app created in this run, if there is one.
+	app := w.progress.GitHubApp
+	known := app != nil && strconv.FormatInt(app.ID, 10) == id
+	if known {
+		next = Path
+		if w.created != nil {
+			next = InstallPath
+			w.created.app = names(w.created.app)
+			w.created.saved = true
+		}
+		w.changeGitHubApp(app.ID, func(a *records.SetupGitHubApp) { a.SavedAt = w.nowUTC() })
 	}
 	w.mu.Unlock()
-	next := SecretsPath
-	if held {
-		next = InstallPath
+	if known {
 		w.d.Log.Info("GitHub block saved")
-		w.keepProgress(r.Context())
+		w.keepProgress(ctx)
 	}
 	rw.Header().Set("Cache-Control", "no-store")
 	http.Redirect(rw, r, next, http.StatusSeeOther)

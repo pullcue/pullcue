@@ -1,8 +1,10 @@
 package setup
 
 import (
+	"errors"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -173,11 +175,11 @@ func TestRememberedCards(t *testing.T) {
 		{"installed, never saved", records.SetupProgress{SlackApp: slackApp(slackInstalled(records.SetupTokensPassed))}, []string{
 			"[progress]", "Slack App", "Installed, secrets not saved", pill, connected,
 			"Installed on 19 December 2026. PullCue restarted before its secrets were marked as saved, and no longer has them.",
-			"What is left: copy both tokens from the Slack App's settings, check them on the page for a Slack App made by hand, then add them to PullCue and restart it.", againSlack}},
+			"What is left: copy both tokens from the Slack App's settings, check them on the page for a Slack App made by hand, then add them to PullCue and restart it. Open that page [/setup/slack/manual]", againSlack}},
 		{"never installed", records.SetupProgress{SlackApp: slackApp()}, []string{
 			"[progress]", "Slack App", "In progress", pill,
 			"Created here on 18 December 2026. PullCue restarted before it was installed, and no longer has what it needs to install it.",
-			"What is left: install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand.", againSlack}},
+			"What is left: install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand. Open that page [/setup/slack/manual]", againSlack}},
 		{"checked by hand and saved", records.SetupProgress{SlackApp: slackApp(), SlackCheck: slackByHand(twentieth)}, []string{
 			"[unchecked]", "Slack App", "Checked on 18 December 2026", "Connected to the Acme Grid organisation as PullCue.", slackSaved, slackRestarted,
 			"What is left: get the block from whoever saved it, add it to PullCue, then restart it. " + howToAdd, againSlack}},
@@ -254,7 +256,7 @@ func TestRememberedGivesWay(t *testing.T) {
 func TestRememberedAnotherApp(t *testing.T) {
 	registered := func(id int64) *githubapp.AppCheck {
 		c := accepted(inst("acme", 1))
-		c.Registration.ID = id
+		c.AppID, c.Registration.ID = id, id
 		return c
 	}
 	lacking := registered(99)
@@ -283,7 +285,10 @@ func TestRememberedAnotherApp(t *testing.T) {
 		{"others", registered(99), belongs("A9"), records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, true, true},
 		{"others, and wrong", lacking, short, records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, true, true},
 		{"the same", registered(12), belongs("A1"), records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, false, false},
-		{"not known", &githubapp.AppCheck{Err: githubError(502)}, belongs(""), records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, false, false},
+		{"not known", &githubapp.AppCheck{AppID: 99, Err: githubError(502)}, belongs(""), records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, false, false},
+		{"refused, and not known", &githubapp.AppCheck{AppID: 99, Err: githubError(401)}, belongs(""), records.SetupProgress{GitHubApp: gitHubApp(), SlackApp: slackApp()}, true, false},
+		{"no such app", &githubapp.AppCheck{AppID: 99, Err: githubError(404)}, belongs("A1"), records.SetupProgress{GitHubApp: gitHubApp()}, true, false},
+		{"refused, the same", &githubapp.AppCheck{AppID: 12, Err: githubError(401)}, belongs("A1"), records.SetupProgress{GitHubApp: gitHubApp()}, false, false},
 		{"deleted, and none", registered(99), belongs("A9"), records.SetupProgress{GitHubApp: gitHubApp(deleted)}, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -360,6 +365,28 @@ func TestRememberedNotices(t *testing.T) {
 			t.Errorf("a notice:\n%s", body)
 		}
 	})
+	// The variables are of an app since deleted, and another was created here.
+	t.Run("GitHub, and the one in use is gone", func(t *testing.T) {
+		for _, tt := range []struct {
+			id   int64
+			kept *records.SetupGitHubApp
+			want bool
+		}{
+			{99, gitHubApp(), true},
+			{12, gitHubApp(), false},
+			{99, gitHubApp(func(a *records.SetupGitHubApp) { a.Deleted = true }), false},
+			{99, nil, false},
+		} {
+			d := flowDeps(newFakeGitHub(t))
+			d.GitHub, d.GitHubCheck = allGitHub, &githubapp.AppCheck{AppID: tt.id, Err: githubError(404)}
+			d.Store = holding(t, records.SetupProgress{GitHubApp: tt.kept}).store()
+			w, _, _ := newWizard(t, d)
+			body := githubGet(w, signIn(t, w)).Body.String()
+			if got := strings.Contains(body, heading) && strings.Contains(body, settings); got != tt.want || strings.Contains(body, "already exists") != tt.want {
+				t.Errorf("with the ID %d and %+v kept, want the notice %v:\n%s", tt.id, tt.kept, tt.want, body)
+			}
+		}
+	})
 	t.Run("GitHub, only an installation", func(t *testing.T) {
 		w, _, _, c := keptWizard(t, newFakeGitHub(t), newFakeSlack(t), holding(t, records.SetupProgress{UncheckedInstallAt: twentieth}).store())
 		if body := githubGet(w, c).Body.String(); !strings.Contains(body, unnamedNotice) {
@@ -401,4 +428,62 @@ func TestRememberedNotices(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A block's page can be open while PullCue starts again. "I have saved it"
+// then marks the app remembered, also when nothing has opened the store since,
+// and leads to the setup home. For any other app it changes nothing.
+func TestSavedAfterARestart(t *testing.T) {
+	start := func(t *testing.T, kept records.SetupProgress) (*Wizard, *clock, *fakeProgress, *http.Cookie) {
+		p := holding(t, kept)
+		store := p.store()
+		store.Err = errors.New("another process has the file open")
+		w, clk, _, c := keptWizard(t, newFakeGitHub(t), newFakeSlack(t), store)
+		return w, clk, p, c
+	}
+	leadsTo := func(t *testing.T, rec *httptest.ResponseRecorder, want string) {
+		t.Helper()
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
+			t.Errorf("%d, to %q, want %q", rec.Code, rec.Header().Get("Location"), want)
+		}
+	}
+	t.Run("GitHub", func(t *testing.T) {
+		w, clk, p, c := start(t, records.SetupProgress{GitHubApp: gitHubApp()})
+		leadsTo(t, savedFor(w, c, testOrigin, "13"), SecretsPath)
+		if got := p.kept(t).GitHubApp; !got.SavedAt.IsZero() {
+			t.Errorf("a press for another app marked %+v", got)
+		}
+		leadsTo(t, savedFor(w, c, testOrigin, "12"), Path)
+		if got := p.kept(t).GitHubApp; !got.SavedAt.Equal(clk.t) {
+			t.Errorf("the store has %+v", got)
+		}
+		if card := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(card, "Created here on 18 December 2026</p>") || !strings.Contains(card, savedOn(clk.t)) {
+			t.Errorf("the card:\n%s", card)
+		}
+	})
+	t.Run("GitHub, the store not open yet", func(t *testing.T) {
+		w, clk, p, c := start(t, records.SetupProgress{GitHubApp: gitHubApp()})
+		leadsTo(t, savedFor(w, c, testOrigin, "12"), Path)
+		if got := p.kept(t).GitHubApp; !got.SavedAt.Equal(clk.t) {
+			t.Errorf("the store has %+v", got)
+		}
+	})
+	t.Run("Slack", func(t *testing.T) {
+		w, clk, p, c := start(t, records.SetupProgress{SlackApp: slackApp(slackInstalled(records.SetupTokensPassed))})
+		leadsTo(t, slackSavedFor(w, c, testOrigin, "A1"), Path)
+		if got := p.kept(t).SlackApp; !got.SavedAt.Equal(clk.t) {
+			t.Errorf("the store has %+v", got)
+		}
+		if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, savedOn(clk.t)) {
+			t.Errorf("the card:\n%s", card)
+		}
+	})
+	t.Run("Slack, another one or not installed", func(t *testing.T) {
+		w, _, p, c := start(t, records.SetupProgress{SlackApp: slackApp()})
+		leadsTo(t, slackSavedFor(w, c, testOrigin, "A9"), SlackSecretsPath)
+		leadsTo(t, slackSavedFor(w, c, testOrigin, "A1"), SlackSecretsPath)
+		if got := p.kept(t).SlackApp; !got.SavedAt.IsZero() {
+			t.Errorf("the store has %+v", got)
+		}
+	})
 }

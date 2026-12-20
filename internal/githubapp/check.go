@@ -12,6 +12,8 @@ import (
 // AppCheck is what GitHub says about the app's credentials and registration,
 // as Check found it. Its errors never hold a credential.
 type AppCheck struct {
+	// AppID is the ID of the app that was checked, whatever GitHub said.
+	AppID int64
 	// Err is why the registration could not be read: GitHub refused the
 	// credentials (see Refused), or could not be asked. It is nil when GitHub
 	// accepted them.
@@ -202,7 +204,7 @@ func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
 // compareRegistration reads the app's registration and compares it with
 // spec.
 func (a *App) compareRegistration(ctx context.Context, spec Spec) AppCheck {
-	var c AppCheck
+	c := AppCheck{AppID: a.id}
 	c.Registration, c.Err = a.Registration(ctx)
 	if c.Err != nil {
 		c.Registration = Registration{}
