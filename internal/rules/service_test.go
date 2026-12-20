@@ -214,7 +214,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	gh := newFakeGitHub()
 	dir := &chattest.Fake{}
-	svc := NewService(Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }})
+	svc := NewService(Deps{Records: db, GitHub: gh, Directory: dir, Sender: dir, Now: func() time.Time { return now }})
 	return fixture{svc: svc, db: db, gh: gh, dir: dir}
 }
 

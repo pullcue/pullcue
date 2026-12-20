@@ -52,6 +52,7 @@ Shows: the "Channel rules" window for a channel with two rules. Each rule shows 
 - The menu beside a rule has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
 - **Add a rule** is at the bottom.
 - To move a rule to another channel, delete it and add it there.
+- **The channel is told.** When someone adds, changes or deletes a rule, PullCue says so in the channel, in small print, naming them and the rule's repositories, team and labels. For example: "@alice changed rule 3. It is now acme/api, team acme/payments."
 
 ## Who can change a rule
 

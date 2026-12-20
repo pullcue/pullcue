@@ -25,6 +25,11 @@ const SaveLimit = 2500 * time.Millisecond
 // for a command, a button or a form.
 const postCheckLimit = time.Second
 
+// announceLimit is how long posting the note of an added, changed or deleted
+// rule in its channel may take. The note is posted after the save, apart from
+// the answer to the form, so it does not count against SaveLimit.
+const announceLimit = 10 * time.Second
+
 // GitHub is what the service asks GitHub to check a rule: what the
 // repository check asks, and the team and the installations.
 type GitHub interface {
@@ -192,8 +197,11 @@ type Service struct {
 	github GitHub
 	access *access.Checker
 	dir    chat.Directory
+	sender chat.Sender
 	now    func() time.Time
 	log    *slog.Logger
+	// announcing counts the notes of changes still being posted.
+	announcing sync.WaitGroup
 }
 
 // Deps is what a Service is built from.
@@ -201,8 +209,12 @@ type Deps struct {
 	Records   *records.DB
 	GitHub    GitHub
 	Directory chat.Directory
-	Now       func() time.Time
-	// Log is where a failed CanPost is reported. Nil discards it.
+	// Sender posts the note of each added, changed or deleted rule in the
+	// rule's channel. Nil posts nothing.
+	Sender chat.Sender
+	Now    func() time.Time
+	// Log is where a failed CanPost or a failed note is reported. Nil
+	// discards it.
 	Log *slog.Logger
 }
 
@@ -212,7 +224,7 @@ func NewService(d Deps) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, now: d.Now, log: log}
+	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, sender: d.Sender, now: d.Now, log: log}
 }
 
 // CanPost says whether PullCue can post in a channel, and so whether the
@@ -274,7 +286,12 @@ func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule
 		return records.Rule{}, tooSlow(ctx, err)
 	}
 	saved, err := s.db.AddRule(ctx, r)
-	return saved, tooSlow(ctx, err)
+	if err != nil {
+		return records.Rule{}, tooSlow(ctx, err)
+	}
+	s.announce(ctx, saved.Channel, saved.Number, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added rule %d: %s.", saved.Number, describe(saved)))})
+	return saved, nil
 }
 
 // Change checks a changed rule and saves it, if the rule is still as it was
@@ -304,7 +321,12 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.R
 	if errors.Is(err, records.ErrConflict) {
 		return records.Rule{}, refuse(ReasonChanged, FieldNone, msgChanged)
 	}
-	return saved, tooSlow(ctx, err)
+	if err != nil {
+		return records.Rule{}, tooSlow(ctx, err)
+	}
+	s.announce(ctx, saved.Channel, saved.Number, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" changed rule %d. It is now %s.", saved.Number, describe(saved)))})
+	return saved, nil
 }
 
 // Delete deletes a rule, if the user can read every repository it names
@@ -333,7 +355,62 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 			"You cannot delete this rule, because PullCue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
 	}
-	return tooSlow(ctx, s.db.DeleteRule(ctx, number))
+	if err := s.db.DeleteRule(ctx, number); err != nil {
+		return tooSlow(ctx, err)
+	}
+	s.announce(ctx, r.Channel, r.Number, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted rule %d (%s).", r.Number, repoNames(r)))})
+	return nil
+}
+
+// announce posts a note in a rule's channel, in small print, saying who
+// added, changed or deleted the rule, so that nobody can change what a
+// channel is told without the channel seeing it. The note is posted apart
+// from the caller, with a limit of its own, so that the form is answered in
+// time whatever the platform does. A note that cannot be posted is logged:
+// the rule has changed already, and the user sees the list either way.
+func (s *Service) announce(ctx context.Context, c chat.Channel, number int, line chat.Line) {
+	if s.sender == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	s.announcing.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, announceLimit)
+		defer cancel()
+		if _, err := s.sender.Post(ctx, c, chat.Message{Lines: []chat.Line{line}, Small: true}); err != nil {
+			s.log.Warn("could not tell a channel that its rule changed", "rule", number, "channel", c.ID, "err", err)
+		}
+	})
+}
+
+// waitForNotes waits until every note of a change that has been started is
+// posted, or has failed.
+func (s *Service) waitForNotes() { s.announcing.Wait() }
+
+// describe sums up what a stored rule matches, in one line, for the note of a
+// change: its repositories, its team and its labels, as they were saved.
+func describe(r records.Rule) string {
+	parts := []string{repoNames(r)}
+	if r.Team != nil {
+		parts = append(parts, "team "+r.Team.Name)
+	}
+	if len(r.RequireLabels) > 0 {
+		parts = append(parts, "must have "+joinAnd(r.RequireLabels))
+	}
+	if len(r.ExcludeLabels) > 0 {
+		parts = append(parts, "skip if labelled "+joinOr(r.ExcludeLabels))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// repoNames lists a stored rule's repositories by the names they were saved
+// with.
+func repoNames(r records.Rule) string {
+	names := make([]string, len(r.Repositories))
+	for i, repo := range r.Repositories {
+		names[i] = repo.Name
+	}
+	return strings.Join(names, ", ")
 }
 
 // tooSlow turns running out of time into the refusal that says so.

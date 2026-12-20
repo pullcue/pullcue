@@ -1,0 +1,210 @@
+package rules
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/chat/chattest"
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// notes gives the notes posted so far, after waiting for any still being
+// posted.
+func (fx fixture) notes(t *testing.T) []chattest.Call {
+	t.Helper()
+	fx.svc.waitForNotes()
+	return fx.dir.CallsOf(chattest.OpPost)
+}
+
+// checkNote checks that a note is one small line in the channel that
+// mentions user and then says text.
+func checkNote(t *testing.T, c chattest.Call, user chat.User, text string) {
+	t.Helper()
+	if c.Channel != channel {
+		t.Errorf("note in %v, want %v", c.Channel, channel)
+	}
+	want := chat.Message{Lines: []chat.Line{{chat.MentionUser(user), chat.Text(text)}}, Small: true}
+	if got := c.Message.PlainText(); got != want.PlainText() || !c.Message.Small || len(c.Message.Lines) != 1 || c.Message.Lines[0][0] != chat.MentionUser(user) {
+		t.Errorf("note %+v\nwant %q, small", c.Message, want.PlainText())
+	}
+}
+
+func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
+	fx := newFixture(t)
+	e := goodEdit()
+	e.RequireLabels = "frontend, urgent"
+	e.ExcludeLabels = "wip, draft"
+	added, err := fx.svc.Add(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := fx.notes(t)
+	if len(notes) != 1 {
+		t.Fatalf("%d notes after an add, want 1", len(notes))
+	}
+	checkNote(t, notes[0], dev,
+		" added rule 1: acme/api, acme/web, team acme/payments, must have frontend and urgent, skip if labelled wip or draft.")
+
+	e = EditOf(added)
+	e.Team = ""
+	e.RequireLabels, e.ExcludeLabels = "", ""
+	e.Repositories = "api"
+	changed, err := fx.svc.Change(ctx, other, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes = fx.notes(t)
+	if len(notes) != 2 {
+		t.Fatalf("%d notes after a change, want 2", len(notes))
+	}
+	checkNote(t, notes[1], other, " changed rule 1. It is now acme/api.")
+
+	if err := fx.svc.Delete(ctx, dev, changed.Number); err != nil {
+		t.Fatal(err)
+	}
+	notes = fx.notes(t)
+	if len(notes) != 3 {
+		t.Fatalf("%d notes after a delete, want 3", len(notes))
+	}
+	checkNote(t, notes[2], dev, " deleted rule 1 (acme/api).")
+
+	// Deleting a rule that is not there changes nothing, and says nothing.
+	if err := fx.svc.Delete(ctx, dev, changed.Number); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(fx.notes(t)); n != 3 {
+		t.Errorf("%d notes after deleting a deleted rule, want 3", n)
+	}
+}
+
+func TestARefusalIsNotAnnounced(t *testing.T) {
+	fx := newFixture(t)
+	fx.gh.perms["acme/secret hubot"] = githubapp.PermissionRead
+	added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(fx.notes(t))
+
+	// octocat cannot read acme/secret, so cannot add, change or delete it.
+	if _, err := fx.svc.Add(ctx, dev, Edit{Channel: channel, Org: "acme", Repositories: "secret"}); err == nil {
+		t.Error("the add was not refused")
+	}
+	e := EditOf(added)
+	e.RequireLabels = "nothing-has-this"
+	if _, err := fx.svc.Change(ctx, dev, e); err == nil {
+		t.Error("the change was not refused")
+	}
+	if err := fx.svc.Delete(ctx, dev, added.Number); err == nil {
+		t.Error("the delete was not refused")
+	}
+	// A change of a version that is no longer the rule's is refused too.
+	stale := EditOf(added)
+	if _, err := fx.svc.Change(ctx, other, stale); err != nil {
+		t.Fatal(err)
+	}
+	before++
+	if _, err := fx.svc.Change(ctx, other, stale); err == nil {
+		t.Error("the stale change was not refused")
+	}
+	// Someone with no linked account is refused.
+	if err := fx.svc.Delete(ctx, nobody, added.Number); err == nil {
+		t.Error("the unlinked delete was not refused")
+	}
+	if n := len(fx.notes(t)); n != before {
+		t.Errorf("%d notes, want %d", n, before)
+	}
+}
+
+func TestAFailedNoteLeavesTheChangeInPlace(t *testing.T) {
+	fx := newFixture(t)
+	var buf strings.Builder
+	svc := NewService(Deps{Records: fx.db, GitHub: fx.gh, Directory: fx.dir, Sender: fx.dir, Now: func() time.Time { return now },
+		Log: slog.New(slog.NewTextHandler(&buf, nil))})
+	fx.dir.Fail(chattest.ErrRetryable)
+
+	added, err := svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	e := EditOf(added)
+	e.OnClose = records.ModeNone
+	changed, err := svc.Change(ctx, dev, e)
+	if err != nil {
+		t.Fatalf("change: %v", err)
+	}
+	if stored, _, _ := fx.db.Rule(ctx, added.Number); stored.Version != changed.Version || stored.OnClose != records.ModeNone {
+		t.Errorf("stored %+v", stored)
+	}
+	if err := svc.Delete(ctx, dev, added.Number); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if n := fx.ruleNumbers(t); len(n) != 0 {
+		t.Errorf("rules %v", n)
+	}
+	svc.waitForNotes()
+	log := buf.String()
+	if strings.Count(log, "level=WARN") != 3 || strings.Count(log, "rule=1 channel=C1") != 3 {
+		t.Errorf("log %s", log)
+	}
+}
+
+// heldSender hands over each post's context, and holds the post until it
+// is released.
+type heldSender struct {
+	chattest.Fake
+	posts   chan context.Context
+	release chan struct{}
+}
+
+func (s *heldSender) Post(ctx context.Context, _ chat.Channel, _ chat.Message) (chat.MessageRef, error) {
+	s.posts <- ctx
+	<-s.release
+	return "", nil
+}
+
+// A slow platform does not hold up the answer to the form, and a note
+// outlives the request that started it, up to a limit of its own.
+func TestANoteIsPostedApartFromTheSave(t *testing.T) {
+	fx := newFixture(t)
+	sender := &heldSender{posts: make(chan context.Context, 1), release: make(chan struct{})}
+	svc := NewService(Deps{Records: fx.db, GitHub: fx.gh, Directory: fx.dir, Sender: sender, Now: func() time.Time { return now }})
+	defer svc.waitForNotes()
+	defer close(sender.release)
+	reqCtx, cancel := context.WithCancel(ctx)
+	start := time.Now()
+	if _, err := svc.Add(reqCtx, dev, goodEdit()); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case noteCtx := <-sender.posts:
+		if err := noteCtx.Err(); err != nil {
+			t.Errorf("the note's context ended with the request's: %v", err)
+		}
+		d, ok := noteCtx.Deadline()
+		if !ok || d.Before(start.Add(announceLimit)) || d.After(time.Now().Add(announceLimit)) {
+			t.Errorf("deadline %v after the start, want %v", d.Sub(start), announceLimit)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no note was posted")
+	}
+}
+
+// A service with no Sender saves and posts nothing.
+func TestNoSenderNoNotes(t *testing.T) {
+	fx := newFixture(t)
+	svc := NewService(Deps{Records: fx.db, GitHub: fx.gh, Directory: fx.dir, Now: func() time.Time { return now }})
+	if _, err := svc.Add(ctx, dev, goodEdit()); err != nil {
+		t.Fatal(err)
+	}
+	svc.waitForNotes()
+	if calls := fx.dir.Calls(); len(calls) != 0 {
+		t.Errorf("calls %+v", calls)
+	}
+}

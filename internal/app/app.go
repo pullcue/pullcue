@@ -135,6 +135,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Records:   db,
 		GitHub:    installations{gh},
 		Directory: slack,
+		Sender:    slack,
 		Now:       time.Now,
 		Log:       log,
 	})
