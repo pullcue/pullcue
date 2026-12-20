@@ -1,0 +1,65 @@
+# Installs the amd64 .deb and .rpm on machines with a running systemd, as
+# the install pages describe, and checks them with dev/packages/check.sh:
+# the service starts in setup mode and serves the setup page, an upgrade
+# restarts it, and removal leaves the configuration and the data. The .deb
+# is tested on the runner itself, the .rpm in a Fedora container that runs
+# systemd. It runs when a version tag is pushed, beside the release
+# workflow, and when started by hand from the Actions tab.
+name: Packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [deb, rpm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GoReleaser reads the tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          install-only: true
+      # Two builds of this commit with two version numbers, so that the
+      # upgrade has an older package to start from.
+      - name: Build the packages
+        run: |
+          for version in 0.0.1 0.0.2; do
+            GORELEASER_CURRENT_TAG="v$version" goreleaser release --snapshot --clean --skip=docker
+            mkdir -p "$RUNNER_TEMP/$version"
+            cp dist/*_amd64.deb dist/*.x86_64.rpm "$RUNNER_TEMP/$version/"
+          done
+      - name: Test the .deb on the runner
+        if: matrix.package == 'deb'
+        run: sudo dev/packages/check.sh "$RUNNER_TEMP"/0.0.1/*.deb "$RUNNER_TEMP"/0.0.2/*.deb
+      - name: Test the .rpm in Fedora
+        if: matrix.package == 'rpm'
+        run: |
+          docker build -t pullcue-fedora - <<'DOCKERFILE'
+          FROM fedora:latest
+          RUN dnf install -y systemd && dnf clean all
+          CMD ["/usr/sbin/init"]
+          DOCKERFILE
+          docker run -d --name fedora --privileged --cgroupns=private \
+            --tmpfs /run --tmpfs /tmp \
+            -v "$PWD/dev/packages:/check:ro" -v "$RUNNER_TEMP:/packages:ro" \
+            pullcue-fedora
+          # "degraded" is enough: check.sh needs only systemd itself.
+          docker exec fedora systemctl is-system-running --wait || true
+          docker exec fedora sh -c '/check/check.sh /packages/0.0.1/*.rpm /packages/0.0.2/*.rpm'

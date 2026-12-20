@@ -45,6 +45,7 @@ assets/          the logos, icons and screenshots, for the website as well as th
 deploy/          Dockerfile, Helm chart (helm/pullcue, with its render checks in helm/test.sh), the systemd unit pullcue.service and the deb and rpm packages' scripts (scripts/). Not Go code. GoReleaser (.goreleaser.yaml) builds the tarballs, the packages and the image from them
 dev/tool/        a command for development only, never shipped: reads GitHub's delivery log, asks for redeliveries, posts a signed delivery to several copies at once, prints the Slack manifest, prints the store's records, imports and removes links, publishes a user's App Home tab, sets a user's subscriptions, edits channel rules
 dev/browser/     runs the tests of the setup pages that need a browser, with a pinned Chromium in a Docker container
+dev/packages/    check.sh, which installs, starts, upgrades and removes a .deb or an .rpm under systemd. The packages workflow runs it
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
 ```
 
