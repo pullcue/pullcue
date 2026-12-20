@@ -52,10 +52,10 @@ func New(s store.Store) *DB {
 
 // ExpiringPrefixes returns the prefixes of every kind of record that can carry
 // an expiry, which are the ones the sweep reads: used linking states, retried
-// deliveries, and everything stored about a pull request. No other record is
-// ever given an expiry.
+// deliveries, the setup progress, and everything stored about a pull request.
+// No other record is ever given an expiry.
 func ExpiringPrefixes() []string {
-	return append([]string{linkStatesPrefix, retriesPrefix}, prKinds...)
+	return append([]string{linkStatesPrefix, retriesPrefix, setupPrefix}, prKinds...)
 }
 
 // emptyValue is the document of a record whose key is its content.

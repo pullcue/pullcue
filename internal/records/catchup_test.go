@@ -60,6 +60,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
+		t.Fatal(err)
+	}
 	mustSavePR(t, db, samplePR(pr5))
 	if err := db.PutHead(testCtx, pr5, "abc123"); err != nil {
 		t.Fatal(err)
@@ -93,8 +96,8 @@ func TestExpiringPrefixes(t *testing.T) {
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 7 {
-		t.Errorf("records with an expiry %v, want 7", expiring)
+	if len(expiring) != 8 {
+		t.Errorf("records with an expiry %v, want 8", expiring)
 	}
 
 	if err := store.Sweep(testCtx, m, linked.Add(1000*time.Hour), ExpiringPrefixes()); err != nil {
