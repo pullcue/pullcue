@@ -38,6 +38,12 @@ type fakeGitHub struct {
 	// perms is by "owner/name login". A pair not in it is not found.
 	perms map[string]string
 	teams map[string]githubapp.Team
+	// members is by "org/slug login", and memberErr fails every team
+	// membership check.
+	members   map[string]bool
+	memberErr error
+	// memberChecks counts the team membership checks.
+	memberChecks int
 	// insts are the app's installations.
 	insts []githubapp.Installation
 	// err fails every call.
@@ -66,7 +72,12 @@ func newFakeGitHub() *fakeGitHub {
 			"acme/api hubot":      githubapp.PermissionRead,
 			"acme/web hubot":      githubapp.PermissionRead,
 		},
-		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+		teams: map[string]githubapp.Team{
+			"acme/payments": {ID: 9, Slug: "payments", Org: "acme"},
+			"acme/hidden":   {ID: 11, Slug: "hidden", Org: "acme", Secret: true},
+			"acme/covert":   {ID: 12, Slug: "covert", Org: "acme", Secret: true},
+		},
+		members: map[string]bool{"acme/hidden hubot": true},
 		insts: []githubapp.Installation{
 			{ID: 8, Account: githubapp.Account{Login: "solo", Type: "User"}},
 			{ID: 7, Account: githubapp.Account{Login: "acme", Type: "Organization"}},
@@ -167,6 +178,19 @@ func (f *fakeGitHub) Team(_ context.Context, inst int64, org, slug string) (gith
 	}
 	t, ok := f.teams[strings.ToLower(org+"/"+slug)]
 	return t, ok, nil
+}
+
+func (f *fakeGitHub) TeamMember(_ context.Context, inst int64, org, slug, login string) (bool, error) {
+	if err := f.call(); err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memberChecks++
+	if f.memberErr != nil {
+		return false, f.memberErr
+	}
+	return f.members[strings.ToLower(org+"/"+slug)+" "+login], nil
 }
 
 type fixture struct {
@@ -1102,5 +1126,75 @@ func TestAddOfARepositoryNoLongerCovered(t *testing.T) {
 	want := "PullCue cannot find acme/old. Check the name, that PullCue is installed on it, and that you can read it on GitHub."
 	if got := refusal(t, err).Fields[FieldRepositories]; got != want {
 		t.Errorf("message %q", got)
+	}
+}
+
+// A secret team is accepted only from one of its members. Anyone else gets
+// the answer for a team that does not exist, so the form does not tell them
+// that it exists. A visible team needs no membership, and a secret team the
+// rule names already is kept by anyone who may change the rule.
+func TestSecretTeam(t *testing.T) {
+	fx := newFixture(t)
+	e := goodEdit()
+	e.Team = "nope"
+	missing := refusal(t, func() error { _, err := fx.svc.Add(ctx, dev, e); return err }()).Fields[FieldTeam]
+	if missing != "PullCue cannot find the team acme/nope." {
+		t.Fatalf("a team that does not exist: %q", missing)
+	}
+
+	// octocat is in no team, and payments is visible.
+	if _, err := fx.svc.Add(ctx, dev, goodEdit()); err != nil || fx.gh.memberChecks != 0 {
+		t.Errorf("a visible team: %v, %d membership checks", err, fx.gh.memberChecks)
+	}
+
+	e.Team = "hidden"
+	ref := refusal(t, func() error { _, err := fx.svc.Add(ctx, dev, e); return err }())
+	if got, want := ref.Fields[FieldTeam], strings.Replace(missing, "acme/nope", "acme/hidden", 1); got != want || len(ref.Fields) != 1 {
+		t.Errorf("a secret team, from someone not in it: %v, want only %q", ref.Fields, want)
+	}
+
+	added, err := fx.svc.Add(ctx, other, e)
+	if err != nil {
+		t.Fatalf("a secret team, from a member: %v", err)
+	}
+	if want := (&records.RuleTeam{ID: 11, Name: "acme/hidden"}); !reflect.DeepEqual(added.Team, want) {
+		t.Errorf("team %+v, want %+v", added.Team, want)
+	}
+
+	// octocat can read the rule's repositories, so may change it, and sees
+	// the team in it already.
+	change := EditOf(added)
+	change.RequireLabels = "urgent"
+	checks := fx.gh.memberChecks
+	if _, err := fx.svc.Change(ctx, dev, change); err != nil || fx.gh.memberChecks != checks {
+		t.Errorf("a change by someone not in the secret team the rule names: %v, %d membership checks", err, fx.gh.memberChecks-checks)
+	}
+	stored, _, err := fx.db.Rule(ctx, added.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change = EditOf(stored)
+	change.Team = "covert"
+	ref = refusal(t, func() error { _, err := fx.svc.Change(ctx, dev, change); return err }())
+	if got, want := ref.Fields[FieldTeam], "PullCue cannot find the team acme/covert."; got != want {
+		t.Errorf("a change to another secret team: %q, want %q", got, want)
+	}
+
+	// Someone with several accounts needs one in the team.
+	if _, _, err := fx.db.PutLink(ctx, records.Link{GitHubUserID: 3, GitHubLogin: "monalisa", Chat: dev, Source: records.SourceSelf}); err != nil {
+		t.Fatal(err)
+	}
+	fx.gh.perms["acme/api monalisa"] = githubapp.PermissionRead
+	fx.gh.members["acme/covert monalisa"] = true
+	if _, err := fx.svc.Change(ctx, dev, change); err != nil {
+		t.Errorf("a secret team, from someone with a second account in it: %v", err)
+	}
+
+	// When GitHub cannot say, nothing is saved.
+	fx.gh.memberErr = errors.New("GitHub is down")
+	e.Team = "covert"
+	e.Repositories = "api"
+	if _, err := fx.svc.Add(ctx, other, e); err == nil || errors.As(err, new(*Refusal)) {
+		t.Errorf("a membership check that failed: %v", err)
 	}
 }

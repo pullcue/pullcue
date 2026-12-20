@@ -384,16 +384,24 @@ func TestRepositoriesPaging(t *testing.T) {
 func TestTeam(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /orgs/{org}/teams/{slug}", func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("org") != "pullcue" || r.PathValue("slug") != "testers" {
+		switch {
+		case r.PathValue("org") != "pullcue":
 			w.WriteHeader(http.StatusNotFound)
-			return
+		case r.PathValue("slug") == "testers":
+			_, _ = io.WriteString(w, apiFixture(t, "team.json"))
+		case r.PathValue("slug") == "hidden":
+			_, _ = io.WriteString(w, strings.Replace(apiFixture(t, "team.json"), `"privacy": "closed"`, `"privacy": "secret"`, 1))
+		default:
+			w.WriteHeader(http.StatusNotFound)
 		}
-		_, _ = io.WriteString(w, apiFixture(t, "team.json"))
 	})
 	c := f.app().Client(7)
 	team, ok, err := c.Team(context.Background(), "pullcue", "testers")
 	if err != nil || !ok || team != (Team{ID: 21222860, Slug: "testers", Org: "pullcue"}) {
 		t.Errorf("team = %+v, ok %v, err %v", team, ok, err)
+	}
+	if team, ok, err := c.Team(context.Background(), "pullcue", "hidden"); err != nil || !ok || !team.Secret {
+		t.Errorf("secret team = %+v, ok %v, err %v", team, ok, err)
 	}
 	if team, ok, err := c.Team(context.Background(), "pullcue", "nobody"); err != nil || ok || team != (Team{}) {
 		t.Errorf("unknown team = %+v, ok %v, err %v", team, ok, err)

@@ -32,6 +32,9 @@ type GitHub interface {
 	// Team reads a team by its organisation and slug, asking as an
 	// installation. ok is false if there is no such team.
 	Team(ctx context.Context, installation int64, org, slug string) (team githubapp.Team, ok bool, err error)
+	// TeamMember reports whether a user is a member of a team, asking as an
+	// installation.
+	TeamMember(ctx context.Context, installation int64, org, slug, login string) (bool, error)
 	// Installations lists the app's installations, asking as the app.
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 }
@@ -495,7 +498,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 				if msg := teamOrg(*team, now); msg != "" {
 					bad[FieldTeam] = msg
 				} else {
-					t, ok, err := s.github.Team(ctx, now[0].Installation, team.Owner, team.Name)
+					t, ok, err := s.seeTeam(ctx, now[0].Installation, *team, logins, old)
 					if err != nil {
 						return records.Rule{}, err
 					}
@@ -516,6 +519,31 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 		return records.Rule{}, &Refusal{Reason: ReasonCheck, Fields: bad}
 	}
 	return r, nil
+}
+
+// seeTeam reads the team a rule is to name, as the user may see it. A secret
+// team is seen only by its members, so for anyone else it is as if there
+// were no such team, and the form does not tell them that it exists. A
+// secret team that the rule names already is seen by anyone who may change
+// the rule, since the rule shows it to them.
+func (s *Service) seeTeam(ctx context.Context, installation int64, team access.Repo, logins []string, old *records.Rule) (githubapp.Team, bool, error) {
+	t, ok, err := s.github.Team(ctx, installation, team.Owner, team.Name)
+	if err != nil || !ok || !t.Secret {
+		return t, ok, err
+	}
+	if old != nil && old.Team != nil && old.Team.ID == records.TeamID(t.ID) {
+		return t, true, nil
+	}
+	for _, login := range logins {
+		member, err := s.github.TeamMember(ctx, installation, t.Org, t.Slug, login)
+		if err != nil {
+			return githubapp.Team{}, false, err
+		}
+		if member {
+			return t, true, nil
+		}
+	}
+	return githubapp.Team{}, false, nil
 }
 
 // missingNow says what is wrong with the repositories a rule is to name, or

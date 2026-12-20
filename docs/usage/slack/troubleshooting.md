@@ -58,7 +58,7 @@ That account was linked to another Slack user. There are three ways this happens
 
 - **"Link your GitHub account first."** Run `/pullcue connect`.
 - **"PullCue cannot find …"** beside Repositories: the same three causes as above. You must be able to read every repository the rule names.
-- **"PullCue cannot find the team …"**: use the team's slug, the last part of its address on GitHub, such as `payments`.
+- **"PullCue cannot find the team …"**: use the team's slug, the last part of its address on GitHub, such as `payments`. For a secret team, you must also be in it.
 - **"This rule was changed or deleted since you opened it."** Someone else edited it. Open the list again.
 
 ## "You have 50 subscriptions, the most PullCue allows"

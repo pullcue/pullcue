@@ -24,6 +24,10 @@ type Team struct {
 	Slug string
 	// Org is the login of the organisation the team belongs to.
 	Org string
+	// Secret is whether only the team's members and the organisation's
+	// owners can see it. Every member of the organisation can see any
+	// other team.
+	Secret bool
 }
 
 // Repository reads a repository. ok is false if it does not exist or the
@@ -67,10 +71,11 @@ func (c *Client) Team(ctx context.Context, org, slug string) (team Team, ok bool
 		ID           int64   `json:"id"`
 		Slug         string  `json:"slug"`
 		Organization Account `json:"organization"`
+		Privacy      string  `json:"privacy"`
 	}
 	path := "/orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(slug)
 	_, err = c.call(ctx, http.MethodGet, path, nil, &body)
-	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login}, err)
+	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login, Secret: body.Privacy == "secret"}, err)
 }
 
 // IsMember reports whether a user is a member of an organisation.

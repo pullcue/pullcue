@@ -55,7 +55,7 @@ Shows: the "Channel rules" window for a channel with two rules. Each rule shows 
 
 ## Who can change a rule
 
-There is no administrator. You can add, change or delete a rule if **your GitHub account can read every repository the rule names**. You do not need to have written the rule, or to be in the team it names.
+There is no administrator. You can add, change or delete a rule if **your GitHub account can read every repository the rule names**. You do not need to have written the rule, or to be in the team it names. The one exception is a secret team on GitHub: to add one to a rule, you must be in it.
 
 This is because a post shows a pull request's title, description, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. Whoever decides where a repository's pull requests appear must be someone who is allowed to see them.
 

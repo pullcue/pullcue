@@ -213,6 +213,10 @@ func (f *fakeGitHub) Team(_ context.Context, _ int64, org, slug string) (githuba
 	return t, ok, nil
 }
 
+func (f *fakeGitHub) TeamMember(context.Context, int64, string, string, string) (bool, error) {
+	return false, nil
+}
+
 // web is the GitHub site the rule views link to.
 const web = "https://github.com"
 
