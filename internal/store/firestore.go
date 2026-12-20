@@ -638,6 +638,9 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 	// The credentials outlive the startup call, so the token requests must
 	// not end with its context.
 	ctx = context.WithoutCancel(ctx)
+	if opts.TokenTimeout > 0 {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Timeout: opts.TokenTimeout})
+	}
 	var creds *google.Credentials
 	if path := opts.GoogleCredentialsFile; path != "" {
 		var err error

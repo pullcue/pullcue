@@ -79,6 +79,10 @@ type Deps struct {
 	// GitHub gave it.
 	NewApp func(appID int64, pem string) (*githubapp.App, error)
 
+	// Store is PullCue's data store. Without its Open there is none, and the
+	// setup home does not mention one.
+	Store Store
+
 	Now func() time.Time
 	Log *slog.Logger
 }
@@ -128,11 +132,13 @@ type Wizard struct {
 	// could not finish, until one is created. It exists and has to be
 	// deleted.
 	slackUnfinished *existingSlackApp
+	// storeErr is why the data store is not open, and nil if it is.
+	storeErr error
 }
 
 // New returns the wizard.
 func New(d Deps) *Wizard {
-	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck,
+	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck, storeErr: d.Store.Err,
 		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
 	if d.GitHubCheck != nil {
 		w.public = publicWarning(d.GitHubWeb, *d.GitHubCheck, nil)
@@ -219,15 +225,16 @@ func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 
 // home is what the setup home shows: above all else the warnings that a
 // GitHub App is public, then the banner that says PullCue is in setup mode
-// and how to leave it, a card for each half, and the link to the install
-// guide. Trouble links to the guide's page that says what to do when GitHub
-// refuses to make the GitHub App private, and Leave to the one that says how
-// to remove the setup token.
+// and how to leave it, a card for each half, the section on the data store
+// and the link to the install guide. Trouble links to the guide's page that
+// says what to do when GitHub refuses to make the GitHub App private, and
+// Leave to the one that says how to remove the setup token.
 type home struct {
 	Public  []githubapp.PublicWarning
 	Trouble link
 	Leave   link
 	Cards   []card
+	Store   *storeSection
 	Guide   link
 }
 
@@ -251,6 +258,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	run := w.installCheck(ctx)
 	w.recheck(ctx, true, true)
+	w.openStore(ctx)
 	gc, sc := w.checks()
 	slack := w.slackMade(w.d.Now())
 	var slackName *link
@@ -265,6 +273,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
 			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, slackName),
 		},
+		Store: w.storeSection(),
 		Guide: installGuide,
 	}})
 }

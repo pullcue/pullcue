@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -94,6 +95,9 @@ type Options struct {
 	// GoogleCredentialsFile is the path of a Google credentials file, for
 	// the Firestore backend. Empty means Google's standard discovery.
 	GoogleCredentialsFile string
+	// TokenTimeout limits each request to Google for a token made with a
+	// credentials file. Zero means no limit.
+	TokenTimeout time.Duration
 	// Log receives the backend's warnings. Nil discards them.
 	Log *slog.Logger
 }
@@ -126,8 +130,44 @@ func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	case strings.HasPrefix(url, schemeFirestore):
 		return openFirestore(ctx, url, opts)
 	default:
+		// A URL meant for another database can hold a password.
+		if scheme, _, ok := strings.Cut(url, "://"); ok {
+			url = scheme + "://..."
+		}
 		return nil, fmt.Errorf("the store URL %q names no known backend", url)
 	}
+}
+
+// Describe says in words what a store URL names, such as "the file
+// /var/lib/pullcue/pullcue.db", for a person to read. The path of a file is
+// absolute. lasting is false for a store that loses its records when PullCue
+// stops. name is empty if the URL names no store that Open understands.
+func Describe(url string) (name string, lasting bool) {
+	switch {
+	case url == "":
+		return describeFile(DefaultFile), true
+	case strings.HasPrefix(url, schemeFile) && url != schemeFile:
+		return describeFile(strings.TrimPrefix(url, schemeFile)), true
+	case url == schemeMem:
+		return "memory", false
+	case strings.HasPrefix(url, schemeFirestore):
+		project, database, err := parseFirestoreURL(url)
+		if err != nil {
+			return "", true
+		}
+		return fmt.Sprintf("the database %s of the Google Cloud project %s", database, project), true
+	default:
+		return "", true
+	}
+}
+
+// describeFile names a file by its absolute path, or by path if the working
+// directory is not known.
+func describeFile(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return "the file " + path
 }
 
 // Sweep deletes the records under each prefix whose expiry is before now.

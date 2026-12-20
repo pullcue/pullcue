@@ -46,7 +46,9 @@ While the setup token is set, PullCue is in setup mode, whatever else is configu
 - **A token left set is a deployment that sends nothing.** That is the cost of the rule. The setup home has a banner that says PullCue is in setup mode and how to leave it, the log says so at every start, and the install pages end with removing the token. `/healthz` still answers 200, because PullCue is doing what it was told to, and a 503 would raise the wrong sort of alarm.
 - **Storing a block means a restart.** PullCue reads its configuration once, when it starts, as it does in normal mode. There is no live reloading.
 
-Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started, and opens no store. A deployment runs one copy during setup.
+Setup mode is the one place where PullCue assumes a single copy. It keeps in memory the credentials of a new GitHub App and a new Slack App, the states of the manifest flow and of the Slack App's install, and what each half has done since PullCue started. A deployment runs one copy during setup.
+
+Setup mode opens the data store, as normal mode does, so that a wrong project, a missing role or a directory PullCue cannot write to is found while someone is setting PullCue up, and not at the first start without the token. A store that cannot be opened does not stop setup mode. Nothing done on the setup page needs it, and the page is where the person installing can read what is wrong. The setup page tries again each time it is loaded, so a role granted in the meantime needs no restart.
 
 ## The manifest flow
 

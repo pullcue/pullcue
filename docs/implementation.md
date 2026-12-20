@@ -520,7 +520,7 @@ Embedded file, using bbolt:
 
 - bbolt is pure Go, so the binary stays static.
 - The file is created in the working directory. The package's systemd unit sets that to `/var/lib/pullcue`.
-- bbolt locks the file, which is why this backend allows only one PullCue process. A second process that opens the file waits a second and then stops, saying that another PullCue process has it open.
+- bbolt locks the file, which is why this backend allows only one PullCue process. A second process that opens the file waits a second and then stops, saying that another PullCue process has it open. In [setup mode](#the-data-store-in-setup-mode) it goes on without the store and tries again later.
 - All records are in one bucket. The version is the bucket's sequence number at the time of the write, stored with the record. Every write therefore gets a version no record has had before, and a record that is deleted and created again never repeats one.
 - A Put with a version and a Create each check the existing record inside the same bbolt write transaction that writes the new one.
 
@@ -734,7 +734,7 @@ Timers need no coordination either:
 Two things still need a single replica:
 
 - **The embedded file store.** Only one process can open the file.
-- **Setup mode.** The setup page keeps in memory a new GitHub App's and a new Slack App's credentials, the states of the manifest flow and of the Slack App's install, the owner's account type, and what each half has done since PullCue started, and opens no store. See [Setup mode](#setup-mode).
+- **Setup mode.** The setup page keeps in memory a new GitHub App's and a new Slack App's credentials, the states of the manifest flow and of the Slack App's install, the owner's account type, and what each half has done since PullCue started. See [Setup mode](#setup-mode).
 
 ## Configuration and startup
 
@@ -782,23 +782,32 @@ The setup token alone decides the mode when PullCue starts:
 
 So leaving setup mode is removing the token and restarting, and a deployment that works goes back to the setup page by setting one.
 
-In setup mode PullCue logs `in setup mode` with the setup page's address, each half's state and the reason, `PULLCUE_SETUP_TOKEN is set`, and a warning for each reason a half is wrong.
+In setup mode PullCue logs `in setup mode` with the setup page's address, each half's state and the reason, `PULLCUE_SETUP_TOKEN is set`, whether the data store is `open` or `not open`, and a warning for each reason a half is wrong.
 
 ### What setup mode serves
 
-Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens no store, starts no socket and runs no timer.
+Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens [the data store](#the-data-store-in-setup-mode), writes no record to it, starts no socket and runs no timer.
 
 - **Webhooks are answered 503,** so that GitHub records a failure. After a normal start, [catching up](#catching-up) asks for them again, within GitHub's 3 days, if they are of an event PullCue handles.
 - **The linking callback** answers a page saying PullCue is being set up, with 503.
 - **`/github/installed`** redirects to `/setup/github/installed`, which says where the app created in this run is installed. The redirect carries no parameter on.
-- **`/status` is not served,** and its port is not opened. Much of what it shows comes from the store and the socket, which setup mode does not open.
+- **`/status` is not served,** and its port is not opened. Much of what it shows comes from the records in the store, which may not be open, and from the socket, which setup mode does not start.
 - **`/healthz` answers 200,** as in normal mode. Setup mode is a state someone asked for, not a fault.
 - **The pages' assets.** `/setup/assets/` serves the PullCue icon, which every setup page shows beside its title, except a screen that ends a half, which shows a happy face there instead, the favicon, which every setup page links, `setup.js`, the one script, which every setup page loads, `github-icon.png`, the image to upload as the GitHub App's logo, and two screenshots of the Slack App's settings, the App-Level Tokens section and the Install App page, which `/setup/slack/manual` shows. The icons and the screenshots come from the repository's `assets/` folder and the script from the setup package, both built into the binary, and only the names on a fixed list are served: any other answers 404. They need no sign-in, since the sign-in form uses them and none is a secret, and are sent with their content type, `X-Content-Type-Options: nosniff`, a content security policy of `default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-cache` and an `ETag` made from the content. So a browser asks each time whether its copy is still the one served, and gets a 304 without the content if it is: a page of a new version of PullCue never runs the old version's script. Normal mode serves no path under `/setup`, so its `/github/installed` page uses none of them.
 - **One copy.** The setup pages keep their state in memory, below, so they assume they are the only copy.
 
+### The data store in setup mode
+
+PullCue opens the store that `PULLCUE_STORE_URL` names with the same call in both modes, after the startup checks. Without the setup token, a store that cannot be opened stops PullCue. In setup mode PullCue logs `the data store could not be opened, and setup goes on without it`, with the store's name and the reason, and carries on.
+
+- **The setup home has a section for it,** "Data store", below the two cards. It says "Working" and names the store: the file by its absolute path, the Firestore database and its project, or memory. Or it says "Cannot be opened", with the same reason as the log.
+- **It is tried again each time the home is drawn** while it is not open, after the checks of the halves and within the 15 seconds they share. If the time runs out, the home gives the reason of the try before. PullCue logs `the data store opened` when a later try succeeds.
+- **One try at a time.** Two pages drawn at once wait for the same try, because a second open of a bbolt file in one process fails. A page stops waiting when its time runs out, and the start after 30 seconds. The try goes on, since getting a token from Google cannot be interrupted, and the store is open if it succeeds. In setup mode each request for a token is limited to 10 seconds, so that a token service that does not answer is given as the reason.
+- **Opening it has the effects it has in normal mode.** The file is created if there is none, and locked until PullCue stops. With Firestore, one document is written and deleted.
+
 ### The state of each half
 
-The setup home, `/setup`, has a card for each half, GitHub and Slack, and no form of its own. Above the cards, a banner says that the server is in setup mode, and to remove or empty the setup token and restart PullCue when everything is ready. It is there whatever the halves' states are, and names neither. Each card leads to its half's first screen, `/setup/github` or `/setup/slack`. A half's variables and their check give it one of three states, which the log names too:
+The setup home, `/setup`, has a card for each half, GitHub and Slack, then the section on [the data store](#the-data-store-in-setup-mode), and no form of its own. Above the cards, a banner says that the server is in setup mode, and to remove or empty the setup token and restart PullCue when everything is ready. It is there whatever the halves' states are, and names neither. Each card leads to its half's first screen, `/setup/github` or `/setup/slack`. A half's variables and their check give it one of three states, which the log names too:
 
 - **Not set up:** none of its variables is set.
 - **Wrong,** with reasons: some variables are missing, and the reason names them; a variable is set but unusable; the service refused the credentials; the registration lacks what this release needs; or the service could not be reached. A check that could not reach the service, or that found the GitHub App public or could not tell, is made again: both halves' each time the home is drawn, and the GitHub half's each time `/setup/github` is drawn, for its notice that a GitHub App already exists, and each time `/setup/github/help` is drawn, for its link to the app's settings. All the calls made while one of these pages is drawn, the check of an app created in this run included, share one limit of 15 seconds.

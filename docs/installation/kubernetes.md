@@ -57,9 +57,9 @@ persistence:
 
 Skip the `helm upgrade` in that step, because step 3 below installs with these values.
 
-PullCue does not open its data store in setup mode. A mistake in the Firestore setup shows only when PullCue starts without the setup token: it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore).
+After the install, the setup page has a section "Data store" that says whether PullCue can use the database, and why if it cannot. See [Troubleshooting](troubleshooting.md#firestore).
 
-You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode the volume is empty, so there is nothing to move. After that, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode its data file has nothing in it, so there is nothing to move. After that, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
 
 ## 3. Install the chart
 

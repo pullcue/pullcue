@@ -16,11 +16,12 @@ The other store is [Cloud Firestore](datastore-firestore.md). [Choose a data sto
 - **Only the user that runs PullCue can read the file.** It holds no credentials.
 - **The place comes from `PULLCUE_STORE_URL`.** Its default is `file:pullcue.db`, a file of that name in the directory PullCue is started in. The chart, the image and the package each start PullCue in the directory the table gives, so leave the variable unset with them.
 - **With the tarball you can name another path,** such as `file:/srv/pullcue/pullcue.db`. A path that does not start with `/` is relative to the directory PullCue is started in.
+- **The setup page names the file.** While PullCue is in setup mode, the page's section "Data store" gives the file's full path and says whether PullCue can write to it.
 - **The file stays small.** The records of a pull request are removed 30 days after it closes.
 
 ## One copy only
 
-Only one PullCue process can have the file open. A second one started on the same file exits, and its log says that another PullCue process has the file open.
+Only one PullCue process can have the file open. A second one started on the same file exits, and its log says that another PullCue process has the file open. In setup mode it does not exit, and the setup page says so instead.
 
 One copy is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Stopping and restarting](maintenance.md#stopping-and-restarting).
 
@@ -33,7 +34,7 @@ The chart creates the volume and runs one pod.
 - **`persistence.size` and `persistence.storageClass`** set the volume's size and storage class. The defaults are 1 GiB and the cluster's default class. See [Helm values](configuration.md#helm-values).
 - **An upgrade stops the old pod before it starts the new one,** since the two cannot share the file. PullCue catches up on what it missed in between.
 - **A `replicaCount` above 1 is refused** while `persistence.enabled` is true.
-- **A deleted pod's replacement may restart a few times.** Kubernetes starts it before the old pod has stopped, so it finds the file open and exits, until the file is free. This takes a minute or two.
+- **A deleted pod's replacement may restart a few times.** Kubernetes starts it before the old pod has stopped, so it finds the file open and exits, until the file is free. This takes a minute or two. In setup mode it does not exit. Load the setup page again once the old pod has stopped.
 - **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up, or move the data, first.
 
 ## Backing up

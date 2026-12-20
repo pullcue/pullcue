@@ -149,7 +149,7 @@ If PullCue already has data in `pullcue.db`, copy it first, as [Moving from the 
 
   If you have not installed the chart yet, there is nothing to upgrade. Put these values in the `values.yaml` you install with, and no volume is ever created. See [Deploy on Kubernetes](kubernetes.md#if-you-chose-firestore).
 
-When PullCue starts, it writes and deletes one document to check that it can use the database. If that fails, it exits, and the log says why. See [Troubleshooting](troubleshooting.md#firestore). A start that works has the same lines as with the file. See [Start and verify](verify.md#2-read-the-log).
+When PullCue starts, it writes and deletes one document to check that it can use the database. If that fails, it exits, and the log says why. While PullCue has a setup token it does not exit, and the setup page gives the reason in its section "Data store". Correct what is wrong and load the page again. It needs no restart unless you changed PullCue's configuration. See [Troubleshooting](troubleshooting.md#firestore). A start that works has the same lines as with the file. See [Start and verify](verify.md#2-read-the-log).
 
 ## Moving from the built-in file
 

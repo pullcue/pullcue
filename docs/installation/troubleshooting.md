@@ -44,7 +44,7 @@ These are about the [sign-in with GitHub](network.md#with-a-sign-in-with-github)
 
 ## Firestore
 
-PullCue checks the database when it starts, by writing and deleting one document. If the check fails, PullCue exits and the log says why. See [Keep the data in Firestore](datastore-firestore.md).
+PullCue checks the database when it starts, by writing and deleting one document. If the check fails, PullCue exits and the log says why. In setup mode it does not exit, and the setup page gives the same reason in its section "Data store". See [Keep the data in Firestore](datastore-firestore.md).
 
 | What you see | Cause and fix |
 |---|---|
@@ -66,6 +66,7 @@ For the GitHub App, the setup page has most of the answers below, with your inst
 | `/setup` answers "not found" | PullCue has no setup token, so it is not in setup mode. To open the page again, see [below](#opening-the-setup-page-again). Or your ingress does not route `/setup` |
 | The setup token is refused | Read it back from where you put it. If you changed it, restart PullCue |
 | A half still shows as not set up after you added its secrets | PullCue has not restarted since. On Kubernetes, also check that the Secret's name is in `secretNames` and that its keys are the variable names |
+| "Data store" says "Cannot be opened" | The page gives the reason. For Firestore, look it up in [the table above](#firestore). For the file, the directory does not exist, the user PullCue runs as cannot write to it, or [another PullCue has the file open](datastore-file.md#one-copy-only). Correct it, then load the page again. You can carry on with setup in the meantime, but PullCue does not start without the setup token until the store opens |
 | A half shows as wrong | The page gives the reason. The usual ones are a value cut short, quotes around a value, or the two Slack tokens swapped |
 | Some values on the GitHub App are wrong, such as an address, a permission or an event | You do not need to delete it. Open its settings in GitHub and correct them, from the field table in [Registering the GitHub App by hand](github-app-manual.md#2-register-the-github-app), with your own address. After a restart, PullCue names any permission or event that is still missing |
 | You lost or mistyped one of the GitHub App's secrets | Replace it in the GitHub App's settings: generate a new client secret or private key under **Credentials**, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page |

@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -564,8 +566,18 @@ func testEveryPageWithoutScript(t *testing.T, s *site, p *page) {
 // a breach of the content security policy, is checked of every test.
 func everyPage(t *testing.T, s *site, p *page, script bool) {
 	// Variables that are set and wrong make the cards say the most, and the
-	// first screens warn of the apps that exist.
+	// first screens warn of the apps that exist. The data store opens the
+	// second time it is tried, and its name has no place to break.
+	const storeFile = "the file /var/lib/a-directory-with-a-name-wider-than-the-window-of-a-small-phone/pullcue.db"
+	storeErr := errors.New("opening the store: permission denied")
+	tries := 0
 	s.reset(t, Deps{
+		Store: Store{Name: storeFile, Err: storeErr, Open: func(context.Context) error {
+			if tries++; tries > 1 {
+				return nil
+			}
+			return storeErr
+		}},
 		GitHub: Half{Names: githubNames, Invalid: []string{"PULLCUE_GITHUB_WEBHOOK_SECRET and PULLCUE_GITHUB_WEBHOOK_SECRET_FILE are both set"}},
 		Slack:  Half{Names: slackNames, Invalid: []string{"PULLCUE_SLACK_BOT_TOKEN and PULLCUE_SLACK_BOT_TOKEN_FILE are both set"}},
 	})
@@ -600,6 +612,8 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	click(submitButton, "That is not the setup token.")
 	p.fill("#token", testToken)
 	click(submitButton, onHome)
+	p.sees("Cannot be opened")
+	open(Path, "PullCue opened its data store, "+storeFile+", and can write to it.")
 
 	open(ManualPath, onManual)
 	if p.visible("#panel-write") == script {

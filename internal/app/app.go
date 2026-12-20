@@ -94,7 +94,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if err != nil {
 		return nil, fmt.Errorf("the sign-in's signer needs %s: %w", config.VarGitHubClientSecret, err)
 	}
-	st, err := store.Open(ctx, cfg.StoreURL, store.Options{GoogleCredentialsFile: cfg.Firestore.CredentialsFile, Log: log})
+	st, err := store.Open(ctx, cfg.StoreURL, storeOptions(cfg, log))
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
@@ -184,6 +184,11 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	a.Handler = normalMux(a)
 	a.StatusHandler = statusMux(a)
 	return a, nil
+}
+
+// storeOptions are the options the store is opened with in both modes.
+func storeOptions(cfg config.Config, log *slog.Logger) store.Options {
+	return store.Options{GoogleCredentialsFile: cfg.Firestore.CredentialsFile, Log: log}
 }
 
 // NewGitHubApp returns the client that calls GitHub as the app. It opens
@@ -542,6 +547,13 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		slackCheck = &r
 	}
 	if inSetup {
+		st := newSetupStore(cfg, log)
+		defer func() {
+			if cerr := st.close(); cerr != nil {
+				err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
+			}
+		}()
+		storeErr := st.openAtStart(ctx, validateTimeout)
 		wiz := setup.New(setup.Deps{
 			BaseURL:       cfg.BaseURL,
 			Owner:         cfg.GitHub.Owner,
@@ -563,10 +575,11 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 				}
 				return githubapp.NewApp(appID, key, cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now), nil
 			},
-			Now: time.Now,
-			Log: log,
+			Store: setup.Store{Name: st.name, InMemory: !st.lasting, Open: st.open, Err: storeErr},
+			Now:   time.Now,
+			Log:   log,
 		})
-		return runSetup(ctx, log, cfg, wiz)
+		return runSetup(ctx, log, cfg, wiz, storeErr == nil)
 	}
 
 	if err := reportGitHub(log, *ghCheck); err != nil {
@@ -629,11 +642,16 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 }
 
 // runSetup serves the setup page and the paths setup mode answers until
-// ctx is done. It opens no store and starts no socket and no timer.
-func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard) error {
+// ctx is done. It starts no socket and no timer. storeOpen is whether the
+// data store could be opened, which is only logged.
+func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard, storeOpen bool) error {
 	gh, sl := wiz.States()
+	storeState := "open"
+	if !storeOpen {
+		storeState = "not open"
+	}
 	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State,
-		"reason", config.VarSetupToken+" is set")
+		"reason", config.VarSetupToken+" is set", "store", storeState)
 	for _, h := range []struct {
 		name  string
 		state setup.HalfState

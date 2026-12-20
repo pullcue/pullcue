@@ -28,5 +28,18 @@
 {{end}}{{with .StartAgain}}<p class="small"><a href="{{.}}">Start again</a></p>
 {{end}}</div>
 </section>
+{{end}}{{with .Page.Store}}<section class="card half">
+<div class="mark {{if .Reason}}wrong{{else}}done{{end}}" aria-hidden="true">{{if .Reason}}&#10005;{{else}}&#10003;{{end}}</div>
+<div>
+<h2>Data store</h2>
+{{if .Reason}}<p class="state wrong">Cannot be opened</p>
+<p class="wrong">PullCue could not open its data store{{with .Name}}, {{.}}{{end}}: {{.Reason}}.</p>
+<p>You can carry on with setup. Until this is fixed, PullCue forgets what was done on this page when it restarts, and it will not start without the setup token.</p>
+<p>This page tries again each time it is loaded. {{template "link" .Fix}}</p>
+{{else}}<p class="state done">Working</p>
+{{if .InMemory}}<p>PullCue keeps its data in memory, as <code>PULLCUE_STORE_URL</code> says, and loses it when it stops.</p>
+{{else}}<p>PullCue opened its data store, {{.Name}}, and can write to it.</p>
+{{end}}{{end}}</div>
+</section>
 {{end}}<p class="note">{{template "link" .Page.Guide}}</p>
 {{end}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -568,4 +569,43 @@ func mustList(t *testing.T, s Store, prefix string) []Record {
 		t.Fatalf("List(%q): %v", prefix, err)
 	}
 	return recs
+}
+
+func TestDescribe(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	// The working directory as the system names it, which may differ from
+	// dir by a symbolic link.
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		url, name string
+		lasting   bool
+	}{
+		{"", "the file " + filepath.Join(dir, "pullcue.db"), true},
+		{"file:data/pullcue.db", "the file " + filepath.Join(dir, "data", "pullcue.db"), true},
+		{"file:/srv/pullcue.db", "the file /srv/pullcue.db", true},
+		{"mem:", "memory", false},
+		{"firestore://example", "the database (default) of the Google Cloud project example", true},
+		{"firestore://example/pullcue", "the database pullcue of the Google Cloud project example", true},
+		{"firestore://", "", true},
+		{"file:", "", true},
+		{"postgres://user:password@db.example.com/pullcue", "", true},
+	}
+	for _, tt := range tests {
+		if name, lasting := Describe(tt.url); name != tt.name || lasting != tt.lasting {
+			t.Errorf("Describe(%q) = %q, %v, want %q, %v", tt.url, name, lasting, tt.name, tt.lasting)
+		}
+	}
+}
+
+// A URL meant for another database can hold a password, which the error must
+// not.
+func TestOpenUnknownBackend(t *testing.T) {
+	_, err := Open(context.Background(), "postgres://user:hunter2@db.example.com/pullcue", Options{})
+	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"postgres://..." names no known backend`) {
+		t.Errorf("err = %v", err)
+	}
 }

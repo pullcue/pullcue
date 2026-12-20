@@ -23,6 +23,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/setup"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 const testSetupToken = "a-setup-token-for-the-tests"
@@ -132,8 +133,8 @@ func runUntilListening(t *testing.T, f func(ctx context.Context, log *slog.Logge
 	return logs.String()
 }
 
-// With the setup token and no credentials, PullCue runs in setup mode and
-// opens no store.
+// With the setup token and no credentials, PullCue runs in setup mode, and
+// opens its data store there as it does in normal mode.
 func TestRunInSetupMode(t *testing.T) {
 	work := t.TempDir()
 	t.Chdir(work)
@@ -148,7 +149,7 @@ func TestRunInSetupMode(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return Run(ctx, log, "1.2.3-test", dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
 	})
-	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set"`,
+	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set" store=open`,
 		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
@@ -157,7 +158,7 @@ func TestRunInSetupMode(t *testing.T) {
 	if strings.Contains(log, testSetupToken) {
 		t.Errorf("the log shows the setup token:\n%s", log)
 	}
-	if entries, err := os.ReadDir(work); err != nil || len(entries) != 0 {
+	if entries, err := os.ReadDir(work); err != nil || len(entries) != 1 || entries[0].Name() != store.DefaultFile {
 		t.Errorf("setup mode left %v in the working directory (%v)", entries, err)
 	}
 }
@@ -208,17 +209,16 @@ func slackStandIn(t *testing.T, more func(w http.ResponseWriter, r *http.Request
 }
 
 // With the setup token and every credential accepted, PullCue is still in
-// setup mode: it opens no store, no socket and no status page.
+// setup mode: it opens no socket and no status page.
 func TestStartWorkingWithToken(t *testing.T) {
 	gh, slack, key := standIns(t, http.StatusOK)
 	cfg := fullConfig(t)
 	cfg.GitHub.PrivateKey = config.NewSecret(key)
 	cfg.SetupToken = config.NewSecret(testSetupToken)
-	cfg.StoreURL = "file:" + filepath.Join(t.TempDir(), "none", "pullcue.db")
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set"`; !strings.Contains(log, want) {
+	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set" store=open`; !strings.Contains(log, want) {
 		t.Errorf("the log lacks %q:\n%s", want, log)
 	}
 	for _, s := range []string{"level=WARN", "status page", "Slack socket", testSetupToken} {
