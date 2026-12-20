@@ -36,6 +36,7 @@ jobs:
       # Two builds of this commit with two version numbers, so that the
       # upgrade has an older package to start from.
       - name: Build the packages
+        id: build
         run: |
           for version in 0.0.1 0.0.2; do
             GORELEASER_CURRENT_TAG="v$version" goreleaser release --snapshot --clean --skip=docker
@@ -48,7 +49,7 @@ jobs:
       # container has its own systemd and its own network, so what the .deb
       # left on the runner does not matter.
       - name: Test the .rpm in Fedora
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           # Named by version, so a new Fedora reaches this test by a commit.
           docker build -t pullcue-fedora - <<'DOCKERFILE'
@@ -68,4 +69,8 @@ jobs:
             sleep 1
           done
           echo "systemd: $state"
+          case "$state" in
+          running | degraded) ;;
+          *) docker exec fedora systemctl --failed; exit 1 ;;
+          esac
           docker exec fedora sh -c '/check/check.sh /packages/0.0.1/*.rpm /packages/0.0.2/*.rpm'
