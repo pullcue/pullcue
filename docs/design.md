@@ -71,7 +71,7 @@ GoReleaser builds every artefact from one build of the binary, for Linux on amd6
 - **One version number.** The version is the tag without its `v`. The binary carries it, `pullcue --version` prints it, and PullCue logs it when it starts and shows it on the status page. A binary built any other way says `dev`. The chart's version and its app version are the release's version too, and the image tag defaults to it.
 - **Pre-releases.** A tag with a pre-release part, such as `v1.0.0-rc.1`, makes a pre-release on GitHub, and its image is not tagged `latest`. Any other release also tags the image `latest`. The tarballs, the packages and a checksum file are attached to the GitHub release.
 - **Nothing is signed.** The image carries no SBOM and no provenance attestation.
-- **Pinned inputs.** The workflows name each GitHub Action by the commit SHA of a release, with its version in a comment, so a tag moved by an action's owner changes nothing here. Dependabot, set in `.github/dependabot.yml`, opens a pull request for each new release of an action and of the image's base.
+- **Pinned inputs.** The workflows name each GitHub Action by the commit SHA of a release, with its version in a comment, so a tag moved by an action's owner changes nothing here. Dependabot, set in `.github/dependabot.yml`, opens a pull request for each new release of an action and each new build of the image's base.
 
 The image:
 

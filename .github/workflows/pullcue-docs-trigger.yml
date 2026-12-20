@@ -1,4 +1,3 @@
-# For pullcue/pullcue: .github/workflows/website.yml
 # Asks pullcue/website to rebuild when the published docs change.
 name: Website
 
@@ -11,8 +10,8 @@ on:
       - 'docs/nav.json'
       - 'assets/**'
 
-# The job uses only its own secret, so the workflow's token gets no
-# permissions at all.
+# The job uses only the WEBSITE_DISPATCH_TOKEN secret, so the workflow's
+# own token gets no permissions at all.
 permissions: {}
 
 jobs:
