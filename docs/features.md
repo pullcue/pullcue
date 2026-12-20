@@ -348,7 +348,7 @@ There is no admin role. Any user can add, change or delete a rule, on one condit
 
 - **The user can read the rule's repositories.** Their linked GitHub account must have read access to every repository the rule names. For a change, that means the repositories named before and after it. A user who has linked several GitHub accounts needs, for each repository, one account that can read it. A repository the rule names that has since been deleted, or that PullCue is no longer installed on, is the one exception, described in [Saving a rule](#saving-a-rule).
 
-That is the only condition, apart from a secret team. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub. A secret team on GitHub is seen only by its members and the organisation's owners, so to name one in a rule the user must be in it, as [Saving a rule](#saving-a-rule) says.
+That is the only condition, apart from a secret team. The user does not need to have created the rule, to be in the team it names, or to hold any role in Slack or GitHub. To name a secret team in a rule, the user must be a member of it, even if they own the organisation, as [Saving a rule](#saving-a-rule) says.
 
 The condition exists because of private repositories. A channel post shows a PR's title, description, author and labels to everyone in the channel, including people who cannot see the repository on GitHub. The person who decides where a repository's PRs are posted must therefore be someone entitled to see them. This is the concern described in [design.md](design.md#visibility-of-repository-data-in-slack).
 
