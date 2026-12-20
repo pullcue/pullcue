@@ -238,9 +238,9 @@ func TestReReviewModes(t *testing.T) {
 	for _, team := range []bool{true, false} {
 		for _, mode := range records.Modes {
 			name := string(mode) + "/no team"
-			text := "Another review is required"
+			text := "@S7 another review is required"
 			if team {
-				name, text = string(mode)+"/team", "Another review is required from acme/testers"
+				name, text = string(mode)+"/team", "@S7 another review is required from acme/testers"
 			}
 			t.Run(name, func(t *testing.T) {
 				e := newEnv(t)

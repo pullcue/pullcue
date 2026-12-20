@@ -225,20 +225,22 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 		card.Body = descriptionStart(d.Description, pr.URL)
 	}
 	m := chat.Message{Summary: chat.Line{number, chat.Text("  " + pr.Title)}, Card: card}
-	m.Callout = pingLine(d.Ping)
+	if who := mention(d.Ping); len(who) > 0 {
+		m.Callout = append(chat.Line{chat.Text("For review: ")}, who...)
+	}
 	if line := postFooter(pr, d); len(line) > 0 {
 		m.Lines = append(m.Lines, line)
 	}
 	return m
 }
 
-// pingLine asks whoever is pinged for a review. It is empty if that is nobody.
-func pingLine(p records.Ping) chat.Line {
+// mention mentions whoever is pinged. It is empty if that is nobody.
+func mention(p records.Ping) chat.Line {
 	switch {
 	case p.Group != chat.Group{}:
-		return chat.Line{chat.Text("For review: "), chat.MentionGroup(p.Group)}
+		return chat.Line{chat.MentionGroup(p.Group)}
 	case p.User != chat.User{}:
-		return chat.Line{chat.Text("For review: "), chat.MentionUser(p.User)}
+		return chat.Line{chat.MentionUser(p.User)}
 	}
 	return nil
 }
@@ -312,16 +314,19 @@ func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool, github
 }
 
 // ReReviewMessage says, as FollowUpMessage does, that a posted pull request
-// needs another review, from the team unless that is empty. A line above it
-// mentions whoever is pinged, if anyone.
+// needs another review, from the team unless that is empty. It begins with a
+// mention of whoever is pinged, if anyone.
 func ReReviewMessage(pr records.PullRequest, team string, ping records.Ping, withPR bool) chat.Message {
-	line := chat.Line{chat.IconImage(chat.IconReviewDismissed), chat.Strong("Another review is required")}
+	line := chat.Line{chat.IconImage(chat.IconReviewDismissed)}
+	if who := mention(ping); len(who) > 0 {
+		line = append(append(line, who...), chat.Text(" "), chat.Strong("another review is required"))
+	} else {
+		line = append(line, chat.Strong("Another review is required"))
+	}
 	if team != "" {
 		line = append(line, chat.Text(" from "+team))
 	}
-	m := followUpLine(pr, line, withPR)
-	m.Callout = pingLine(ping)
-	return m
+	return followUpLine(pr, line, withPR)
 }
 
 // followUpLine is a follow-up of one small line, which goes on to name and link

@@ -82,9 +82,8 @@ type Message struct {
 	// that. Where the card is shown as lines, it takes the place of the
 	// card's title, which says the same.
 	Summary Line
-	// Callout, if not empty, is one line that calls on someone to look. It is
-	// shown under the summary, above the card and outside it, or above the
-	// lines of a small message.
+	// Callout, if not empty, is one line shown under the summary, above the
+	// card and outside it, that calls on someone to look.
 	Callout Line
 	// Card, if there is one, is what the message is about, shown first. A
 	// platform with cards shows it as one, and Lines below it as details. One

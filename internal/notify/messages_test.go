@@ -353,6 +353,8 @@ func TestFollowUpMessages(t *testing.T) {
 		{"another review with no team", ReReviewMessage(pr, "", records.Ping{}, false), "Another review is required", chat.IconReviewDismissed},
 		{"another review as a new message", ReReviewMessage(pr, "acme/payments", records.Ping{}, true),
 			"Another review is required from acme/payments  ·  acme/api #1423  Add rate limiting to /search", chat.IconReviewDismissed},
+		{"another review that pings a user", ReReviewMessage(pr, "acme/payments", pingUser, false), "@" + pingUser.User.ID + " another review is required from acme/payments", chat.IconReviewDismissed},
+		{"another review that pings a group", ReReviewMessage(pr, "", pingGroup, false), "@" + pingGroup.Group.ID + " another review is required", chat.IconReviewDismissed},
 		{"merged in the thread", FollowUpMessage(pr, FollowMerged, false, web), "Merged into main", chat.IconMerged},
 		{"merged as a new message", FollowUpMessage(pr, FollowMerged, true, web), "Merged into main  ·  acme/api #1423  Add rate limiting to /search", chat.IconMerged},
 		{"closed in the thread", FollowUpMessage(pr, FollowClosed, false, web), "Closed without merging", chat.IconClosed},

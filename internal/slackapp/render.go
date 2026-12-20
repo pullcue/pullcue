@@ -117,8 +117,8 @@ var iconAlt = map[chat.Icon]string{
 // is a context block after those, and buttons are an actions block after the
 // rest. Blocks take the place of the text, so a message with no card has its
 // lines in a context block if it is small, and otherwise in a section if it
-// has small print or buttons. A small one's callout is a section above it. Any
-// other message has no blocks, and is its text.
+// has small print or buttons. Any other message has no blocks, and is its
+// text.
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
@@ -126,10 +126,11 @@ func blocks(m chat.Message) []slack.Block {
 		if len(m.Summary) > 0 {
 			out = append(out, richText(m.Summary))
 		}
-		out = append(out, callout(m)...)
+		if len(m.Callout) > 0 {
+			out = append(out, slack.NewSectionBlock(markup(fit(m.Callout, maxCardBody)), nil, nil))
+		}
 		out = append(out, cardBlock(m))
 	case m.Small:
-		out = append(out, callout(m)...)
 		out = append(out, slack.NewContextBlock("", contextItems(m.Lines)...))
 	case len(m.SmallPrint) > 0 || len(m.Buttons) > 0:
 		if text := fitLines(m.Lines, maxCardBody); text != "" {
@@ -145,14 +146,6 @@ func blocks(m chat.Message) []slack.Block {
 		out = append(out, actionsBlock(m.Buttons))
 	}
 	return out
-}
-
-// callout is a message's callout as a section, or nothing if it has none.
-func callout(m chat.Message) []slack.Block {
-	if len(m.Callout) == 0 {
-		return nil
-	}
-	return []slack.Block{slack.NewSectionBlock(markup(fit(m.Callout, maxCardBody)), nil, nil)}
 }
 
 // markup is a block's text in Slack's markup, as render writes it. It is

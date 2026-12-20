@@ -110,11 +110,10 @@ func TestBlocksOfAPost(t *testing.T) {
 	if got := mustMarshal(t, blocks(m)); got != want {
 		t.Errorf("a small message\n%s\nwant\n%s", got, want)
 	}
-	// Its callout is a section above it.
-	m.Callout = chat.Line{chat.Text("For review: "), chat.MentionGroup(chat.Group{ID: "S7"})}
-	want = `[{"type":"section","text":{"type":"mrkdwn","text":"For review: \u003c!subteam^S7\u003e","verbatim":true}},` + want[1:]
-	if got := mustMarshal(t, blocks(m)); got != want {
-		t.Errorf("a small message with a callout\n%s\nwant\n%s", got, want)
+	// A mention in it is part of the line.
+	m = chat.Message{Small: true, Lines: []chat.Line{{chat.MentionGroup(chat.Group{ID: "S7"}), chat.Text(" look")}}}
+	if got, want := mustMarshal(t, blocks(m)), `[{"type":"context","elements":[{"type":"mrkdwn","text":"\u003c!subteam^S7\u003e look","verbatim":true}]}]`; got != want {
+		t.Errorf("a small message with a mention\n%s\nwant\n%s", got, want)
 	}
 	m = chat.Message{Small: true, Lines: []chat.Line{{chat.IconImage("no-such"), chat.Text("Closed")}}}
 	if got, want := mustMarshal(t, blocks(m)), `[{"type":"context","elements":[{"type":"mrkdwn","text":"Closed","verbatim":true}]}]`; got != want {

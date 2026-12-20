@@ -484,7 +484,7 @@ GitHub can dismiss approvals when someone pushes to a PR ("Dismiss stale pull re
 - **An approval that PullCue never recorded does not count,** such as one that was given and dismissed while PullCue was stopped.
 - **Not for a PR that is posted at the same moment,** such as a draft that lost its approval and is then marked ready for review. The post itself asks for the review.
 
-The message is "Another review is required from acme/payments", without the team for a rule that names none, and "For review: @payments-duty" above it if the rule has a ping. PullCue cannot tell whether the push changed the team's files, since it never reads a repository's contents.
+The message is "Another review is required from acme/payments", without the team for a rule that names none, or "@payments-duty another review is required from acme/payments" if the rule has a ping. PullCue cannot tell whether the push changed the team's files, since it never reads a repository's contents.
 
 ### Slack requirements
 
