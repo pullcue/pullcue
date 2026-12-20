@@ -79,8 +79,8 @@ type Submission struct {
 	PrivateMetadata string
 	// Values holds each input's value by its block ID: a text input's text,
 	// the value of the option chosen in a select or a set of radio buttons,
-	// or what a rich text input holds, in Slack's markup. An empty input
-	// gives an empty string.
+	// or the ID of the user chosen in a select of users. An empty input gives
+	// an empty string.
 	Values map[string]string
 	// Selected holds, by block ID, the values of every option chosen in a
 	// set of checkboxes or a multi-select. It is empty for a block with none
@@ -344,46 +344,16 @@ func selectedValues(state *slack.ViewState) map[string][]string {
 	return out
 }
 
-// actionValue is an element's value: its own, the option chosen, or rich text
-// in Slack's markup.
+// actionValue is an element's value: its own, the option chosen, or the ID of
+// the user chosen.
 func actionValue(a slack.BlockAction) string {
-	if string(a.Type) == string(slack.METRichTextInput) {
-		return richTextMarkup(a.RichTextValue)
+	if string(a.Type) == slack.OptTypeUser {
+		return a.SelectedUser
 	}
 	if a.Value != "" {
 		return a.Value
 	}
 	return a.SelectedOption.Value
-}
-
-// richTextMarkup writes what a user entered in a rich text input in Slack's
-// markup: text, escaped and without its styles, and mentions of users, user
-// groups and everyone. Anything else is written as its type in brackets, so
-// that the reader of a value can tell that there was something.
-func richTextMarkup(block slack.RichTextBlock) string {
-	var b strings.Builder
-	for _, el := range block.Elements {
-		section, ok := el.(*slack.RichTextSection)
-		if !ok {
-			b.WriteString("[" + string(el.RichTextElementType()) + "]")
-			continue
-		}
-		for _, s := range section.Elements {
-			switch s := s.(type) {
-			case *slack.RichTextSectionTextElement:
-				b.WriteString(escaper.Replace(s.Text))
-			case *slack.RichTextSectionUserElement:
-				b.WriteString(userMarkup(s.UserID))
-			case *slack.RichTextSectionUserGroupElement:
-				b.WriteString(groupMarkup(s.UsergroupID))
-			case *slack.RichTextSectionBroadcastElement:
-				b.WriteString("<!" + escaper.Replace(s.Range) + ">")
-			default:
-				b.WriteString("[" + string(s.RichTextSectionElementType()) + "]")
-			}
-		}
-	}
-	return b.String()
 }
 
 func decodeEvent(payload []byte) (any, error) {

@@ -297,7 +297,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
-| `ping` | Ping | One person or Slack user group to mention in each post that needs a review. Optional. See [The ping](#the-ping). |
+| `ping` | Ping | One person to mention when a review is needed. Optional. See [The ping](#the-ping). |
 | `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
 | `notify_on_re_review` | When another review is required | What to do when the team's approval is dismissed and the team has to review again. |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
@@ -331,7 +331,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organisation, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen by typing `@`, as in a Slack message. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen from a list of the people in the workspace. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
 - **Errors.** If a rule cannot be saved, the form stays open and says why beside the field at fault.
 - **After saving.** PullCue shows the channel's list with the change in it.
 - **Deleting.** Delete shows the rule and asks the user to confirm first. If the rule cannot be deleted, the list says why.
@@ -422,16 +422,15 @@ A follow-up reply says what happened in one line, such as "Approved by @alice, @
 
 #### The ping
 
-A rule can name one person or one Slack user group to mention when a review is needed, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
+A rule can name one person to mention when a review is needed, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
 
-- **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @payments-duty".
+- **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @alice".
 - **When a review is needed.** The original message mentions them, and so does a follow-up that says [another review is required](#another-review-is-required). Other follow-ups and changes of the card do not, and nor does a review requested again later.
 - **Only a PR that needs a review pings.** A PR that already has every review it needs when it is first posted is posted without the line.
 - **A post keeps the ping it was posted with.** Changing a rule's ping affects the messages after it, so that a change to an old post never mentions anyone new.
-- **One mention, and nothing else.** The form refuses other text, several mentions, and `@here`, `@channel` and `@everyone`.
-- **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person, or the group's members, should be in the channel, and PullCue does not check that they are.
-- **User groups need a paid Slack plan.** A person can be pinged on any plan.
-- **It is a Slack user group, not a GitHub team.** The rule's team says which PRs match, and the ping who is told. Neither follows from the other, and the person pinged need not have linked an account.
+- **One person, chosen from a list.** The form has a select of the people in the workspace. It cannot name several people, a Slack user group, or `@here`, `@channel` and `@everyone`.
+- **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person should be in the channel, and PullCue does not check that they are.
+- **It does not follow from the rule's team.** The team says which PRs match, and the ping who is told. The person pinged need not be in the team or have linked an account.
 
 PullCue remembers the original message, so later notifications can reply in its thread or react to it.
 
@@ -484,7 +483,7 @@ GitHub can dismiss approvals when someone pushes to a PR ("Dismiss stale pull re
 - **An approval that PullCue never recorded does not count,** such as one that was given and dismissed while PullCue was stopped.
 - **Not for a PR that is posted at the same moment,** such as a draft that lost its approval and is then marked ready for review. The post itself asks for the review.
 
-The message is "Another review is required from acme/payments", without the team for a rule that names none, or "@payments-duty another review is required from acme/payments" if the rule has a ping. PullCue cannot tell whether the push changed the team's files, since it never reads a repository's contents.
+The message is "Another review is required from acme/payments", without the team for a rule that names none, or "@alice another review is required from acme/payments" if the rule has a ping. PullCue cannot tell whether the push changed the team's files, since it never reads a repository's contents.
 
 ### Slack requirements
 

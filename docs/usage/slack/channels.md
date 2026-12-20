@@ -19,7 +19,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | If any of these labels is on the pull request, the rule does not match |
 | **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
-| **Ping** | One person or Slack user group to mention when a review is needed, such as `@payments-duty`. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
+| **Ping** | One person to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
 | **When approved**, **When another review is required**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
@@ -94,15 +94,14 @@ The title, description and labels on the card are brought up to date at the same
 
 ## Ping someone
 
-To catch the eye of whoever is on review duty, give the rule a **Ping**. In the form, type `@` in the field and choose one person or one user group from Slack's list, as you would in a message. Each post then has a line above the card, such as "For review: @payments-duty".
+To catch the eye of whoever is on review duty, give the rule a **Ping**. Choose one person from the list in the form. Each post then has a line above the card, such as "For review: @alice".
 
 - **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
 - **A pull request that is already approved** when it is posted does not ping.
-- **Invite them to the channel.** Slack may not notify people who are not in it. Their own Slack notification settings apply too.
-- **User groups** are a feature of Slack's paid plans. On a free workspace, choose a person.
-- **If the person on duty changes,** ping a user group and change its members in Slack, so that the rule stays as it is.
+- **Invite them to the channel.** Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
+- **If the person on duty changes,** edit the rule and choose the next one.
 - **Changing a rule's ping** affects new messages only.
-- `@here`, `@channel` and `@everyone` cannot be used.
+- A user group, `@here`, `@channel` and `@everyone` cannot be chosen.
 
 ## Following up
 

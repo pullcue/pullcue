@@ -215,17 +215,17 @@
         "emoji": false
       },
       "element": {
-        "type": "rich_text_input",
-        "action_id": "ping",
+        "type": "users_select",
         "placeholder": {
           "type": "plain_text",
-          "text": "@payments-duty",
+          "text": "Choose a person",
           "emoji": false
-        }
+        },
+        "action_id": "ping"
       },
       "hint": {
         "type": "plain_text",
-        "text": "One person or user group to mention in each post that needs a review. Type @ and choose from the list. Leave it empty to ping nobody.",
+        "text": "One person to mention when a review is needed. Leave it empty to ping nobody.",
         "emoji": false
       },
       "optional": true

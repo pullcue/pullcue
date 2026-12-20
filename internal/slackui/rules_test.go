@@ -332,17 +332,24 @@ func TestFormViewFromRule(t *testing.T) {
 		case *slack.PlainTextInputBlockElement:
 			got[in.BlockID] = e.InitialValue
 		case *slack.SelectBlockElement:
-			got[in.BlockID] = e.InitialOption.Value
+			if e.Type == slack.OptTypeUser {
+				got[in.BlockID] = e.InitialUser
+			} else {
+				got[in.BlockID] = e.InitialOption.Value
+			}
 		}
 	}
 	want := map[string]string{
-		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small",
+		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small", "ping": "U7",
 		"notify_on_approval": "thread", "notify_on_re_review": "message", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("inputs = %v, want %v", got, want)
 	}
 	// What the form shows, submitted unchanged, is the rule again.
+	if p := readPing(got, "T1"); p != sampleRules()[0].Ping {
+		t.Errorf("the ping is read back as %+v", p)
+	}
 	e := ReadForm(got)
 	if w := rules.EditOf(sampleRules()[0]); e.Org != w.Org || e.Repositories != w.Repositories || e.Team != w.Team || e.Card != w.Card ||
 		e.OnApproval != w.OnApproval || e.OnReReview != w.OnReReview || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
@@ -557,8 +564,6 @@ func TestRuleViewLimits(t *testing.T) {
 						if len([]rune(e.InitialValue)) > 3000 {
 							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
 						}
-					case *slack.RichTextInputBlockElement:
-						check("placeholder", e.Placeholder.Text, 150)
 					case *slack.SelectBlockElement:
 						check("placeholder", e.Placeholder.Text, 150)
 						if len(e.Options) > 100 {
@@ -616,59 +621,18 @@ func TestReadForm(t *testing.T) {
 	}
 }
 
-func TestReadPing(t *testing.T) {
-	user, group := records.Ping{User: chat.User{Tenant: "T1", ID: "U7"}}, records.Ping{Group: chat.Group{ID: "S7"}}
-	for _, tt := range []struct {
-		value string
-		want  records.Ping
-		ok    bool
-	}{
-		{"", records.Ping{}, true},
-		{" \n", records.Ping{}, true},
-		{"<@U7>", user, true},
-		{"<@U7> \n", user, true},
-		{"<!subteam^S7>", group, true},
-		{" <!subteam^S7> ", group, true},
-		{"@payments-duty", records.Ping{}, false},
-		{"&lt;@U7&gt;", records.Ping{}, false},
-		{"<@U7> please", records.Ping{}, false},
-		{"<@U7> <@U8>", records.Ping{}, false},
-		{"<@U7><!subteam^S7>", records.Ping{}, false},
-		{"<!here>", records.Ping{}, false},
-		{"<!channel>", records.Ping{}, false},
-		{"[rich_text_list]", records.Ping{}, false},
-		{"<@U7>[emoji]", records.Ping{}, false},
-	} {
-		if got, ok := readPing(map[string]string{"ping": tt.value}, "T1"); got != tt.want || ok != tt.ok {
-			t.Errorf("readPing(%q) = %+v, %v; want %+v, %v", tt.value, got, ok, tt.want, tt.ok)
-		}
-	}
-	if got, ok := readPing(nil, "T1"); got != (records.Ping{}) || !ok {
-		t.Errorf("a form with no ping input reads as %+v, %v", got, ok)
-	}
-}
-
-// TestSubmitPing saves a rule with a ping, changes it, takes it away, and is
-// refused one that is not a mention.
+// TestSubmitPing saves a rule with a ping, changes it, and takes it away.
 func TestSubmitPing(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	m := metadata{Channel: "C1"}
 	v := goodValues()
-	v["ping"] = "@payments-duty"
-	r := f.ui.Submission(ctx, formSubmission(alice, m, v))
-	if want := map[string]string{"ping": msgOnePing}; !maps.Equal(r.Errors, want) {
-		t.Errorf("typed text: %v, want %v", r.Errors, want)
-	}
-	if got := f.ruleNumbers(t); len(got) != 0 {
-		t.Fatalf("rules saved: %v", got)
-	}
 	for _, step := range []struct {
 		value string
 		want  records.Ping
 	}{
-		{"<!subteam^S7>", records.Ping{Group: chat.Group{ID: "S7"}}},
-		{"<@U7>", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U7"}}},
+		{"U7", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U7"}}},
+		{"U8", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U8"}}},
 		{"", records.Ping{}},
 	} {
 		v["ping"] = step.value

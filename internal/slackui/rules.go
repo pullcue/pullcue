@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -487,25 +486,14 @@ func cardSelect(chosen records.CardStyle) *slack.InputBlock {
 		plain("How much of a pull request's description each post shows."), el)
 }
 
-// pingInput is a rich text input for who the posts mention, with the given
-// one in it. A rich text input offers people and user groups as the user
-// types @, as Slack's message box does, and submits their IDs. No select
-// lists user groups, and listing them would take a scope of its own.
+// pingInput is a select of people for who the posts mention, with the given
+// one chosen. Slack fills it with the workspace's people. It cannot show a
+// user group, so it is empty for a rule that has one.
 func pingInput(p records.Ping) *slack.InputBlock {
-	el := slack.NewRichTextInputBlockElement(plain("@payments-duty"), string(rules.FieldPing))
-	var mention slack.RichTextSectionElement
-	switch {
-	case p.Group != chat.Group{}:
-		mention = slack.NewRichTextSectionUserGroupElement(p.Group.ID)
-	case p.User != chat.User{}:
-		mention = slack.NewRichTextSectionUserElement(p.User.ID, nil)
-	}
-	if mention != nil {
-		el.InitialValue = slack.NewRichTextBlock("", slack.NewRichTextSection(mention))
-	}
+	el := slack.NewOptionsSelectBlockElement(slack.OptTypeUser, plain("Choose a person"), string(rules.FieldPing))
+	el.InitialUser = p.User.ID
 	return slack.NewInputBlock(string(rules.FieldPing), plain("Ping"),
-		plain("One person or user group to mention in each post that needs a review. Type @ and choose from the list. "+
-			"Leave it empty to ping nobody."), el).WithOptional(true)
+		plain("One person to mention when a review is needed. Leave it empty to ping nobody."), el).WithOptional(true)
 }
 
 // pingMarkup mentions p in Slack's markup, as a view shows it, which notifies
@@ -520,29 +508,14 @@ func pingMarkup(p records.Ping) string {
 	return ""
 }
 
-// onePing matches the markup of one mention, of a user or of a user group.
-var onePing = regexp.MustCompile(`^<(?:@([A-Z0-9]+)|!subteam\^([A-Z0-9]+))>$`)
-
-// msgOnePing refuses a ping that is anything but one mention.
-const msgOnePing = "Type @ and choose one person or one user group from Slack's list, with no other text. " +
-	"@here, @channel and @everyone cannot be used."
-
-// readPing reads what the form's ping input holds. ok is false unless that
-// is one mention of a person or a user group, or nothing. tenant is the one
-// the form's user is in.
-func readPing(values map[string]string, tenant string) (p records.Ping, ok bool) {
-	v := strings.TrimSpace(values[string(rules.FieldPing)])
-	if v == "" {
-		return records.Ping{}, true
+// readPing reads who the form's ping select has chosen. tenant is the one the
+// form's user is in.
+func readPing(values map[string]string, tenant string) records.Ping {
+	id := values[string(rules.FieldPing)]
+	if id == "" {
+		return records.Ping{}
 	}
-	m := onePing.FindStringSubmatch(v)
-	switch {
-	case m == nil:
-		return records.Ping{}, false
-	case m[1] != "":
-		return records.Ping{User: chat.User{Tenant: tenant, ID: m[1]}}, true
-	}
-	return records.Ping{Group: chat.Group{ID: m[2]}}, true
+	return records.Ping{User: chat.User{Tenant: tenant, ID: id}}
 }
 
 // ConnectView is pushed in place of the form for a user with no link.
@@ -796,10 +769,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission) slackapp.Sub
 	e := ReadForm(s.Values)
 	e.Channel = chat.Channel{ID: m.Channel}
 	e.Number, e.Version = m.Rule, m.Version
-	var ok bool
-	if e.Ping, ok = readPing(s.Values, s.User.Tenant); !ok {
-		return slackapp.SubmissionReply{Errors: map[string]string{string(rules.FieldPing): msgOnePing}}
-	}
+	e.Ping = readPing(s.Values, s.User.Tenant)
 	var saved records.Rule
 	if e.Number == 0 {
 		saved, err = u.rules.Add(ctx, s.User, e)
