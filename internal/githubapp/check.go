@@ -42,7 +42,7 @@ type AppCheck struct {
 type InstallationCheck struct {
 	Installation
 	// Repositories is how many repositories the installation covers. It is
-	// not counted by CheckUncounted, nor for a suspended installation, for
+	// not counted by CheckForAlerts, nor for a suspended installation, for
 	// which GitHub gives no token. RepositoriesErr is why it could not be
 	// counted.
 	Repositories    int
@@ -73,15 +73,21 @@ const countsAtOnce = 8
 // several at a time. It stops after the registration if GitHub does not
 // accept the app's credentials. Any other failure is kept in the value, and
 // the rest is still checked.
-func (a *App) Check(ctx context.Context, spec Spec) AppCheck { return a.check(ctx, spec, true) }
+func (a *App) Check(ctx context.Context, spec Spec) AppCheck { return a.check(ctx, spec, true, false) }
 
-// CheckUncounted is Check without the counting. It makes no call for each
-// installation, and only one more for every 100 there are, to list them.
-func (a *App) CheckUncounted(ctx context.Context, spec Spec) AppCheck {
-	return a.check(ctx, spec, false)
+// CheckForAlerts is Check for the check for alerts. It does not count, so it
+// makes no call for each installation, and only one more for every 100
+// there are, to list them. It asks GitHub whether the app is public each
+// time, without the answer that it is private from the last privateFor:
+// another copy of PullCue may have raised the alert since, and an old answer
+// would clear it.
+func (a *App) CheckForAlerts(ctx context.Context, spec Spec) AppCheck {
+	return a.check(ctx, spec, false, true)
 }
 
-func (a *App) check(ctx context.Context, spec Spec, count bool) AppCheck {
+// check is Check, which counts if count is set, and asks whether the app is
+// public without a kept answer if fresh is set.
+func (a *App) check(ctx context.Context, spec Spec, count, fresh bool) AppCheck {
 	c := a.compareRegistration(ctx, spec)
 	if c.Err != nil {
 		return c
@@ -89,7 +95,7 @@ func (a *App) check(ctx context.Context, spec Spec, count bool) AppCheck {
 	var wg sync.WaitGroup
 	var public bool
 	var publicErr error
-	wg.Go(func() { public, publicErr = a.public(ctx, c.Registration) })
+	wg.Go(func() { public, publicErr = a.public(ctx, c.Registration, fresh) })
 	a.checkInstallations(ctx, &c, count)
 	wg.Wait()
 	c.Public, c.PublicErr = public, publicErr
@@ -196,7 +202,7 @@ func (a *App) InstalledRepositories(ctx context.Context) (found []InstallationRe
 func (a *App) CheckRegistration(ctx context.Context, spec Spec) AppCheck {
 	c := a.compareRegistration(ctx, spec)
 	if c.Err == nil {
-		c.Public, c.PublicErr = a.public(ctx, c.Registration)
+		c.Public, c.PublicErr = a.public(ctx, c.Registration, false)
 	}
 	return c
 }

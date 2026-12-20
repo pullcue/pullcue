@@ -31,7 +31,7 @@ func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(
 // its own limit, and one that fails leaves the others whole. Who can sign in
 // comes last, since it is worked out from the installations.
 func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
-	checkGitHub := a.GitHub.CheckUncounted
+	checkGitHub := a.GitHub.CheckForAlerts
 	if forPage {
 		checkGitHub = a.GitHub.Check
 	}

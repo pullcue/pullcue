@@ -68,13 +68,13 @@ func (a *App) Serves(ctx context.Context, account int64) (bool, error) {
 // public reports whether the app is public, so that anyone can install it.
 // The registration does not say, so it is found out by asking for the app
 // without credentials: GitHub then shows a public app, and answers 404 for a
-// private one. An answer that the app is private is used for privateFor.
-// When GitHub refuses for its rate limit, an answer that the app is public
+// private one. An answer that the app is private is used for privateFor,
+// unless fresh is set. When GitHub refuses for its rate limit, an answer that the app is public
 // stands. One that it is private does not, once it is older than privateFor:
 // another copy of PullCue may have seen the app public since, and an old
 // answer would clear its alert. An enterprise's app is not asked about,
 // since it cannot be installed outside the enterprise.
-func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
+func (a *App) public(ctx context.Context, reg Registration, fresh bool) (bool, error) {
 	if !reg.ownedByAccount() || reg.Slug == "" {
 		return false, nil
 	}
@@ -84,7 +84,7 @@ func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 	if last != nil && (last.id != reg.ID || last.slug != reg.Slug) {
 		last = nil
 	}
-	if last != nil && !last.public && a.now().Sub(last.at) < privateFor {
+	if !fresh && last != nil && !last.public && a.now().Sub(last.at) < privateFor {
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)

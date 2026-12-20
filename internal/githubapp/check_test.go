@@ -239,9 +239,9 @@ func TestCheckCountsAtOnce(t *testing.T) {
 	}
 }
 
-// CheckUncounted finds what Check does, but for the numbers of repositories,
+// CheckForAlerts finds what Check does, but for the numbers of repositories,
 // and asks for nothing as an installation.
-func TestCheckUncounted(t *testing.T) {
+func TestCheckForAlerts(t *testing.T) {
 	reg := strings.Replace(checkRegistration, `"owner":{`, `"owner":{"id":5,`, 1)
 	reg = strings.Replace(reg, `"members":"read"`, `"administration":"read"`, 1)
 	f := newFake(t)
@@ -258,7 +258,7 @@ func TestCheckUncounted(t *testing.T) {
 	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {
 		t.Error("the repositories were counted")
 	})
-	c := f.app().CheckUncounted(context.Background(), CurrentSpec())
+	c := f.app().CheckForAlerts(context.Background(), CurrentSpec())
 	if !c.Accepted() || !c.Public || c.PublicErr != nil || len(c.Differences) != 1 || c.InstallationsErr != nil {
 		t.Errorf("check %+v", c)
 	}
@@ -625,5 +625,31 @@ func TestCheckPublicKept(t *testing.T) {
 		}
 		f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, reg) })
 		check(other.name+", rate limited", asked+1, false, true)
+	}
+}
+
+// The check for alerts asks whether the app is public each time, and the
+// status page then uses its answer that the app is private.
+func TestCheckForAlertsAsksAgain(t *testing.T) {
+	f := checkFake(t, checkRegistration, `[]`, nil)
+	asked, status := 0, http.StatusNotFound
+	f.handle("GET /apps/pullcue-acme", func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"id":7}`)
+	})
+	a := f.app()
+	if c := a.Check(context.Background(), CurrentSpec()); c.Public || c.PublicErr != nil || asked != 1 {
+		t.Fatalf("private: %+v, asked %d times", c, asked)
+	}
+	status = http.StatusOK
+	if c := a.CheckForAlerts(context.Background(), CurrentSpec()); !c.Public || asked != 2 {
+		t.Errorf("the check for alerts used the answer that the app is private: %+v, asked %d times", c, asked)
+	}
+	status = http.StatusNotFound
+	a.CheckForAlerts(context.Background(), CurrentSpec())
+	status = http.StatusOK
+	if c := a.Check(context.Background(), CurrentSpec()); c.Public || asked != 3 {
+		t.Errorf("the status page asked again within %v of the check for alerts: %+v, asked %d times", privateFor, c, asked)
 	}
 }

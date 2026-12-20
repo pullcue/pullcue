@@ -48,7 +48,7 @@ func TestLiveApp(t *testing.T) {
 		t.Errorf("public %v (%v), %d installations, %d ignored", c.Public, c.PublicErr, len(c.Installations), len(c.Ignored))
 	}
 	// GitHub shows a public app to anyone.
-	if public, err := a.public(ctx, Registration{ID: 29110, Slug: "dependabot", Owner: Account{Type: "Organization"}}); err != nil || !public {
+	if public, err := a.public(ctx, Registration{ID: 29110, Slug: "dependabot", Owner: Account{Type: "Organization"}}, false); err != nil || !public {
 		t.Errorf("a public app: %v, %v", public, err)
 	}
 
