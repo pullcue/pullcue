@@ -298,7 +298,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
 | `ping` | Ping | One person to mention when a review is needed. Optional. See [The ping](#the-ping). |
-| `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
+| `notify_on_approval` | When approved | What to do when the rule's team approves the PR, or, for a rule with no team, when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
 | `notify_on_re_review` | When another review is required | What to do when the team's approval is dismissed and the team has to review again. |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
 | `notify_on_close` | When closed | What to do when the PR is closed without merging. |
@@ -411,15 +411,15 @@ alice (@Alice)   ·   🏷️ backend
   | The PR | Icon |
   |---|---|
   | Waits for review | A blue pull request |
-  | Has all the reviews it needs | A green pull request with a tick |
+  | Has all the reviews it needs, or the approval of the rule's team | A green pull request with a tick |
   | Was merged | A purple merge |
   | Was closed without merging | A grey pull request with a cross |
 
-  A PR that loses its approval, or is reopened, goes back to the icon it had. Slack notifies nobody of the change.
+  A PR that loses its approval, or is reopened, goes back to the icon it had. A draft is never green. Slack notifies nobody of the change.
 - **The rest of the card** is brought up to date only when the icon changes. It then shows the PR's title, description and labels as they are, in the style and with the team the rule has by then. An edit to the PR alone does not change the post.
 - **A post whose rule was deleted** stays as it was.
 
-A follow-up reply says what happened in one line, such as "Approved by @alice, @bob", with the approvers linked to GitHub, "Merged into main" or "Closed without merging". It is in small print, and starts with the event's icon. A follow-up posted as a new message goes on with the PR's repository, number and title.
+A follow-up reply says what happened in one line, such as "Approved by @alice for acme/payments", with the approvers linked to GitHub, "Merged into main" or "Closed without merging". It is in small print, and starts with the event's icon. A follow-up posted as a new message goes on with the PR's repository, number and title.
 
 #### The ping
 
@@ -427,7 +427,7 @@ A rule can name one person to mention when a review is needed, to catch the eye 
 
 - **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @alice".
 - **When a review is needed.** The original message mentions them, and so does a follow-up that says [another review is required](#another-review-is-required). Other follow-ups and changes of the card do not, and nor does a review requested again later.
-- **Only a PR that needs a review pings.** A PR that already has every review it needs when it is first posted is posted without the line.
+- **Only a PR that needs a review pings.** A PR that already has every review it needs, or the approval of the rule's team, when it is first posted is posted without the line.
 - **A post keeps the ping it was posted with.** Changing a rule's ping affects the messages after it, so that a change to an old post never mentions anyone new.
 - **One person, chosen from a list.** The form has a select of the people in the workspace. It cannot name several people, a Slack user group, or `@here`, `@channel` and `@everyone`.
 - **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person should be in the channel, and PullCue does not check that they are.
@@ -441,7 +441,7 @@ Each rule sets a mode for four events:
 
 | Setting | Event |
 |---|---|
-| `notify_on_approval` | The PR has all the reviews it needs, by the same definition as [Reviews complete](#reviews-complete) |
+| `notify_on_approval` | [Approval](#approval): the rule's team approves, or for a rule with no team, the PR has all the reviews it needs |
 | `notify_on_re_review` | [Another review is required](#another-review-is-required) |
 | `notify_on_merge` | The PR was merged |
 | `notify_on_close` | The PR was closed without merging |
@@ -467,7 +467,16 @@ Default reactions, proposed:
 
 The reactions are a deployment-wide setting, so a customer can use their own custom emoji, such as a `merged` icon. Each event can have several. The settings are the `PULLCUE_REACTIONS_` variables in [design.md](design.md#variables). Per-rule reactions could come later.
 
-Approval fires on the change of state, as for personal notifications. If approvals are dismissed and the PR is approved again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
+#### Approval
+
+When a PR needs several teams, each team's channel wants to know when one of its own people has approved, so that nobody else in the team starts a review that is no longer needed.
+
+- **A rule with a team** follows the team's approval: one of the team's people approves, and GitHub counts the review for the team, as [Another review is required](#another-review-is-required) describes. The message is "Approved by @alice for acme/payments", naming only the people who approved for the team.
+- **A rule with no team** follows the PR as a whole: it has all the reviews it needs, by the same definition as [Reviews complete](#reviews-complete). The message is "Approved by @alice, @bob", naming every approver.
+- **Once for each approval.** A second approver from the same team says nothing. When the whole PR becomes approved after a team's approval, the team's channel gets nothing more.
+- **Again after a loss.** If the approval is dismissed and given again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
+- **Not while it is a draft, or closed.** An approval given while the PR is a draft is told when it is marked ready for review. Marking it a draft and ready again does not tell it twice.
+- **GitHub names the team a moment after the review.** PullCue waits up to 5 seconds for it. If GitHub has not named the team by then, the message comes with the next event about the PR.
 
 #### Another review is required
 

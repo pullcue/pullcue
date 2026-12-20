@@ -86,7 +86,7 @@ The card's icon shows where the pull request is, and changes by itself:
 | Icon | The pull request |
 |---|---|
 | Blue pull request | Is waiting for review |
-| Green pull request with a tick | Has every approval it needs |
+| Green pull request with a tick | Has every approval it needs, or, if the rule names a team, the team has approved |
 | Purple merge | Was merged |
 | Grey pull request with a cross | Was closed without merging |
 
@@ -97,7 +97,7 @@ The title, description and labels on the card are brought up to date at the same
 To catch the eye of whoever is on review duty, give the rule a **Ping**. Choose one person from the list in the form. Each post then has a line above the card, such as "For review: @alice".
 
 - **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
-- **A pull request that is already approved** when it is posted does not ping.
+- **A pull request that is already approved,** or already approved by the rule's team, when it is posted does not ping.
 - **Invite them to the channel.** Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
 - **If the person on duty changes,** edit the rule and choose the next one.
 - **Changing a rule's ping** affects new messages only.
@@ -111,7 +111,7 @@ For each of approved, another review required, merged and closed, a rule says wh
 |---|---|
 | **Do nothing** | Nothing |
 | **Add a reaction** | A reaction on the post |
-| **Reply in thread** | A reply under the post, such as "Approved by @alice, @bob", "Another review is required from acme/payments", "Merged into main" or "Closed without merging" |
+| **Reply in thread** | A reply under the post, such as "Approved by @alice for acme/payments", "Another review is required from acme/payments", "Merged into main" or "Closed without merging" |
 | **Reply in thread, also in channel** | The same reply, also shown in the channel |
 | **Post a new message** | A new message in the channel that names the pull request |
 
@@ -119,7 +119,10 @@ For each of approved, another review required, merged and closed, a rule says wh
 Shows: three posts in a channel, one for each style: one with a reaction only, one with a thread reply "Merged into main", and one followed by a new message "Closed without merging" that names the pull request.
 -->
 
-- **"Approved" means every approval it needs,** the same as the [Reviews complete](personal-notifications.md#reviews-complete) message.
+- **"Approved" means the rule's team has approved.** When one of the team's people approves for it, the channel is told, so that nobody else in the team starts the same review. The message names only the team's approvers. When the whole pull request becomes approved later, the channel gets nothing more.
+  - If the rule names no team, it means every approval it needs, the same as the [Reviews complete](personal-notifications.md#reviews-complete) message, and the message names every approver.
+  - A second approver from the same team adds nothing. If the approval is dismissed and given again, the channel is told again.
+  - GitHub says which team a review is for a moment after the review. PullCue waits a few seconds for it, and if GitHub is slower, the message comes with the next change to the pull request.
 - **"Another review is required" means the team approved, and its approval was dismissed.** A repository can be set to do that when someone pushes a commit. GitHub does not ask the team again, so this is how the team finds out. If the rule names no team, it means the pull request had every approval it needs and no longer does.
   - Only a team that had approved is told. A team that has not reviewed yet still has the first post.
   - The channel is told once. More pushes add nothing until the team has approved again.
