@@ -555,17 +555,21 @@ func TestAppSettingsURL(t *testing.T) {
 
 // GitHub's answer that the app is private is used for privateFor, and an
 // answer that it is public is asked again each time. When GitHub refuses
-// for its rate limit, its last answer about the same app stands. Any other
-// refusal, or one with no answer before it, is an error.
+// for its rate limit, its last answer that the same app is public stands.
+// Any other refusal is an error, and so is one with no such answer before
+// it.
 func TestCheckPublicKept(t *testing.T) {
 	f := checkFake(t, checkRegistration, `[]`, nil)
 	asked := 0
 	status, body := 404, `{"message":"Not Found"}`
-	limited := false
-	f.handle("GET /apps/pullcue-acme", func(w http.ResponseWriter, _ *http.Request) {
+	limited, retry := false, false
+	f.handle("GET /apps/{slug}", func(w http.ResponseWriter, _ *http.Request) {
 		asked++
 		if limited {
 			w.Header().Set("X-RateLimit-Remaining", "0")
+		}
+		if retry {
+			w.Header().Set("Retry-After", "60")
 		}
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
@@ -588,27 +592,38 @@ func TestCheckPublicKept(t *testing.T) {
 	check("private, a moment before it is asked again", 2, false, false)
 	f.clock.advance(time.Second)
 	status, limited = 403, true
-	check("private, then rate limited", 3, false, false)
+	check("private 15 minutes ago, then rate limited", 3, false, true)
+	status, limited = 404, false
+	check("private again", 4, false, false)
+	f.clock.advance(privateFor)
 
 	status, body, limited = 200, `{"id":7,"slug":"pullcue-acme"}`, false
-	check("public", 4, true, false)
-	check("public, asked again", 5, true, false)
+	check("public", 5, true, false)
+	check("public, asked again", 6, true, false)
 	status, body, limited = 403, `{"message":"API rate limit exceeded"}`, true
-	check("public, then rate limited", 6, true, false)
-	status = 429
-	limited = false
-	check("public, then too many requests", 7, true, false)
+	check("public, then rate limited", 7, true, false)
+	limited, retry = false, true
+	check("public, then a secondary rate limit", 8, true, false)
+	status, retry = 429, false
+	check("public, then too many requests", 9, true, false)
 	status = 403
-	check("public, then refused for another reason", 8, false, true)
+	check("public, then refused for another reason", 10, false, true)
 	status = 500
-	check("public, then failing", 9, false, true)
+	check("public, then failing", 11, false, true)
 
-	// The answer about one app says nothing about another of the same slug.
-	other := strings.Replace(checkRegistration, `"id":7`, `"id":9`, 1)
-	if other == checkRegistration {
-		t.Fatal("the registration has no ID to change")
-	}
-	f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, other) })
+	// The answer about one app says nothing about another, by ID or slug.
+	status, body = 200, `{"id":7,"slug":"pullcue-acme"}`
+	check("public once more", 12, true, false)
 	status, limited = 403, true
-	check("another app, rate limited", 10, false, true)
+	for _, other := range []struct{ name, from, to string }{
+		{"another ID", `"id":7`, `"id":9`},
+		{"another slug", `"slug":"pullcue-acme"`, `"slug":"pullcue-other"`},
+	} {
+		reg := strings.Replace(checkRegistration, other.from, other.to, 1)
+		if reg == checkRegistration {
+			t.Fatalf("the registration has no %s to change", other.name)
+		}
+		f.handle("GET /app", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, reg) })
+		check(other.name+", rate limited", asked+1, false, true)
+	}
 }

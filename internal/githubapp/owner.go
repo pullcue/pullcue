@@ -18,7 +18,8 @@ const publicTimeout = 3 * time.Second
 // credentials from one IP address, shared with every other program behind
 // it, and the question is asked at each check for alerts and each view of
 // the status page. A public app is asked about every time, so that its
-// warning goes as soon as it is made private.
+// warning goes as soon as it is made private, and an answer that it is
+// public stands while GitHub refuses for its rate limit.
 const privateFor = 15 * time.Minute
 
 // publicAnswer is what GitHub last said about whether the app with this ID
@@ -68,9 +69,11 @@ func (a *App) Serves(ctx context.Context, account int64) (bool, error) {
 // The registration does not say, so it is found out by asking for the app
 // without credentials: GitHub then shows a public app, and answers 404 for a
 // private one. An answer that the app is private is used for privateFor.
-// When GitHub refuses for its rate limit, its last answer stands. An
-// enterprise's app is not asked about, since it cannot be installed outside
-// the enterprise.
+// When GitHub refuses for its rate limit, an answer that the app is public
+// stands. One that it is private does not, once it is older than privateFor:
+// another copy of PullCue may have seen the app public since, and an old
+// answer would clear its alert. An enterprise's app is not asked about,
+// since it cannot be installed outside the enterprise.
 func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 	if !reg.ownedByAccount() || reg.Slug == "" {
 		return false, nil
@@ -90,8 +93,8 @@ func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 	_, err := a.do(ctx, http.MethodGet, a.api+"/apps/"+url.PathEscape(reg.Slug), "", nil, &seen)
 	switch {
 	case IsNotFound(err):
-	case IsRateLimited(err) && last != nil:
-		return last.public, nil
+	case IsRateLimited(err) && last != nil && last.public:
+		return true, nil
 	case err != nil:
 		return false, err
 	}
