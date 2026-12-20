@@ -19,9 +19,14 @@ const (
 	alarmHelp     = `<a href="https://pullcue.dev/docs/installation/troubleshooting/" target="_blank" rel="noopener">Troubleshooting</a>`
 )
 
+// GitHub's answer that an app is private is used for this long.
+const privateFor = 15 * time.Minute
+
 // The home warns, above everything else, while the app created in this run
-// is public. An answer that does not say leaves the warning, and it goes
-// with the key, when nothing could clear it any more.
+// is public. GitHub's answer that it is private is used for privateFor, and
+// one that it is public is asked again each time. An answer that does not
+// say leaves the warning, and it goes with the key, when nothing could clear
+// it any more.
 func TestCreatedAppPublic(t *testing.T) {
 	f, w, clk, c, _ := madeHere(t)
 	home := func() string { return get(w, c).Body.String() }
@@ -29,6 +34,10 @@ func TestCreatedAppPublic(t *testing.T) {
 		t.Fatalf("a private app is warned about:\n%s", body)
 	}
 	f.set(func() { f.publicStatus = http.StatusOK })
+	if body := home(); strings.Contains(body, alarm) {
+		t.Fatalf("GitHub was asked again within %v of saying the app is private:\n%s", privateFor, body)
+	}
+	f.set(func() { f.ahead = privateFor })
 	body := home()
 	for _, want := range []string{publicAlarm, alarmSettings, alarmHelp, "Everyone who installs it sends their webhooks to this PullCue", "click Make private"} {
 		if !strings.Contains(body, want) {
@@ -50,7 +59,7 @@ func TestCreatedAppPublic(t *testing.T) {
 	if strings.Contains(home(), alarm) {
 		t.Error("the warning stays though the app is private")
 	}
-	f.set(func() { f.publicStatus = http.StatusOK })
+	f.set(func() { f.publicStatus, f.ahead = http.StatusOK, 2*privateFor })
 	if !strings.Contains(home(), alarm) {
 		t.Fatal("no warning")
 	}

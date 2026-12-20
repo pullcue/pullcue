@@ -118,6 +118,9 @@ type App struct {
 	tokens map[int64]*cachedToken
 	// registration is the app's registration as last read, or nil.
 	registration *Registration
+	// publicSeen is GitHub's last answer to whether the app is public, or
+	// nil.
+	publicSeen *publicAnswer
 }
 
 // NewApp returns an App for the app with the given ID and private key, on

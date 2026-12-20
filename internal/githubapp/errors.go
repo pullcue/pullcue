@@ -18,6 +18,10 @@ type Error struct {
 	Status int
 	// Message is GitHub's explanation, when it gave one.
 	Message string
+	// RateLimited is whether GitHub refused the call for a rate limit: it
+	// answered 429, or 403 and said that no calls are left or when to try
+	// again.
+	RateLimited bool
 }
 
 func (e *Error) Error() string {
@@ -35,6 +39,13 @@ func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
 // when it refuses the credentials a call was made with.
 func IsUnauthorized(err error) bool { return hasStatus(err, http.StatusUnauthorized) }
 
+// IsRateLimited reports whether err is GitHub refusing a call for a rate
+// limit.
+func IsRateLimited(err error) bool {
+	e, ok := errors.AsType[*Error](err)
+	return ok && e.RateLimited
+}
+
 func hasStatus(err error, status int) bool {
 	e, ok := errors.AsType[*Error](err)
 	return ok && e.Status == status
@@ -46,6 +57,12 @@ const maxErrorBody = 64 << 10
 // newError builds the error for a response that is not a success.
 func newError(method, path string, resp *http.Response) *Error {
 	e := &Error{Method: method, Path: path, Status: resp.StatusCode}
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+		e.RateLimited = true
+	case http.StatusForbidden:
+		e.RateLimited = resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
+	}
 	var body struct {
 		Message string `json:"message"`
 	}

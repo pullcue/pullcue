@@ -114,6 +114,16 @@ type fakeGitHub struct {
 	publicDelay  time.Duration
 	publicStatus int
 	publicCalls  int
+	// ahead is how far the clock of the apps that NewApp returns is ahead
+	// of the time.
+	ahead time.Duration
+}
+
+// appNow is the clock of the apps that NewApp returns.
+func (f *fakeGitHub) appNow() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return time.Now().Add(f.ahead)
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
@@ -276,7 +286,7 @@ func flowDeps(f *fakeGitHub) Deps {
 			if err != nil {
 				return nil, err
 			}
-			return githubapp.NewApp(appID, key, f.srv.URL, f.srv.URL+"/graphql", time.Now), nil
+			return githubapp.NewApp(appID, key, f.srv.URL, f.srv.URL+"/graphql", f.appNow), nil
 		},
 	}
 }

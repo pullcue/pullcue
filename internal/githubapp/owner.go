@@ -13,6 +13,23 @@ import (
 // startup check, the status page and the setup pages.
 const publicTimeout = 3 * time.Second
 
+// privateFor is how long GitHub's answer that the app is private is used
+// before it is asked again. GitHub allows 60 calls an hour without
+// credentials from one IP address, shared with every other program behind
+// it, and the question is asked at each check for alerts and each view of
+// the status page. A public app is asked about every time, so that its
+// warning goes as soon as it is made private.
+const privateFor = 15 * time.Minute
+
+// publicAnswer is what GitHub last said about whether the app with this ID
+// and slug is public, and when.
+type publicAnswer struct {
+	id     int64
+	slug   string
+	public bool
+	at     time.Time
+}
+
 // ownedByAccount reports whether an organisation or a personal account owns
 // the app. Otherwise an enterprise does, whose owner GitHub gives no type.
 func (r Registration) ownedByAccount() bool {
@@ -50,23 +67,39 @@ func (a *App) Serves(ctx context.Context, account int64) (bool, error) {
 // public reports whether the app is public, so that anyone can install it.
 // The registration does not say, so it is found out by asking for the app
 // without credentials: GitHub then shows a public app, and answers 404 for a
-// private one. An enterprise's app is not asked about, since it cannot be
-// installed outside the enterprise.
+// private one. An answer that the app is private is used for privateFor.
+// When GitHub refuses for its rate limit, its last answer stands. An
+// enterprise's app is not asked about, since it cannot be installed outside
+// the enterprise.
 func (a *App) public(ctx context.Context, reg Registration) (bool, error) {
 	if !reg.ownedByAccount() || reg.Slug == "" {
+		return false, nil
+	}
+	a.mu.Lock()
+	last := a.publicSeen
+	a.mu.Unlock()
+	if last != nil && (last.id != reg.ID || last.slug != reg.Slug) {
+		last = nil
+	}
+	if last != nil && !last.public && a.now().Sub(last.at) < privateFor {
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)
 	defer cancel()
 	var seen Registration
 	_, err := a.do(ctx, http.MethodGet, a.api+"/apps/"+url.PathEscape(reg.Slug), "", nil, &seen)
-	if IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
+	switch {
+	case IsNotFound(err):
+	case IsRateLimited(err) && last != nil:
+		return last.public, nil
+	case err != nil:
 		return false, err
 	}
-	return seen.ID == reg.ID, nil
+	public := err == nil && seen.ID == reg.ID
+	a.mu.Lock()
+	a.publicSeen = &publicAnswer{id: reg.ID, slug: reg.Slug, public: public, at: a.now()}
+	a.mu.Unlock()
+	return public, nil
 }
 
 // PublicWarning is what to tell whoever runs PullCue when the app is public,
