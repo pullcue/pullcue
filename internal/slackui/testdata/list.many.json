@@ -82,6 +82,10 @@
         },
         {
           "type": "mrkdwn",
+          "text": ":arrows_counterclockwise: *When another review is required*\nPost a new message"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":tada: *When merged*\nReply in thread, also in channel"
         },
         {
@@ -154,6 +158,10 @@
         },
         {
           "type": "mrkdwn",
+          "text": ":arrows_counterclockwise: *When another review is required*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":tada: *When merged*\nDo nothing"
         },
         {
@@ -211,6 +219,10 @@
         {
           "type": "mrkdwn",
           "text": ":white_check_mark: *When approved*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": ":arrows_counterclockwise: *When another review is required*\nDo nothing"
         },
         {
           "type": "mrkdwn",

@@ -9,7 +9,7 @@ This document describes what PullCue does for its users: how they link their acc
 Each user links their GitHub account to their Slack account once. PullCue then sends two kinds of notification.
 
 - **Personal notifications** are Slack DMs to the author of a pull request: their PR has all the reviews it needs, a reviewer has requested changes, its checks have failed, or a workflow that ran after it merged has failed. Each user subscribes to the repositories they want to hear about, and chooses the events for each.
-- **Channel notifications** are posts to Slack channels, driven by a list of rules that users maintain. A rule names the repositories it covers and usually matches PRs where a GitHub team is requested as a reviewer, optionally narrowed by labels. PullCue posts one message per PR, then reports approval, merge and close against that message in the way the rule says.
+- **Channel notifications** are posts to Slack channels, driven by a list of rules that users maintain. A rule names the repositories it covers and usually matches PRs where a GitHub team is requested as a reviewer, optionally narrowed by labels. PullCue posts one message per PR, then reports approval, another review being required, merge and close against that message in the way the rule says.
 
 Both kinds are built from the same GitHub events and the same record of each PR's state. More events will be added to both. See [Ideas for later](#ideas-for-later).
 
@@ -299,11 +299,12 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
 | `ping` | Ping | One person or Slack user group to mention in each post that needs a review. Optional. See [The ping](#the-ping). |
 | `notify_on_approval` | When approved | What to do when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
+| `notify_on_re_review` | When another review is required | What to do when the team's approval is dismissed and the team has to review again. |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
 | `notify_on_close` | When closed | What to do when the PR is closed without merging. |
 | `channel` | Not in the form | The Slack channel to post in. It is the channel the rule was added from. |
 
-A rule with no `team` and no labels matches every PR in its repositories. The three `notify_on_*` fields default to `none`.
+A rule with no `team` and no labels matches every PR in its repositories. The four `notify_on_*` fields default to `none`.
 
 PullCue stores the repositories and the team by their numeric IDs and the channel by its ID, so renaming any of them does not break a rule. It shows them by the names they had when the rule was last saved.
 
@@ -317,6 +318,7 @@ Example: a payments team sends frontend PRs to one channel and everything else t
 | Must have labels | `frontend` | |
 | Skip if labelled | | `frontend` |
 | When approved | Reply in thread | Add a reaction |
+| When another review is required | Reply in thread, also in channel | Post a new message |
 | When merged | Reply in thread, also in channel | Add a reaction |
 | When closed | Do nothing | Reply in thread |
 
@@ -420,12 +422,12 @@ A follow-up reply says what happened in one line, such as "Approved by @alice, @
 
 #### The ping
 
-A rule can name one person or one Slack user group to mention in its posts, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
+A rule can name one person or one Slack user group to mention when a review is needed, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
 
 - **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @payments-duty".
-- **Once per PR.** Only the original message mentions them, so each PR pings once in a channel. Follow-ups and changes of the card do not, and nor does a review requested again later.
+- **When a review is needed.** The original message mentions them, and so does a follow-up that says [another review is required](#another-review-is-required). Other follow-ups and changes of the card do not, and nor does a review requested again later.
 - **Only a PR that needs a review pings.** A PR that already has every review it needs when it is first posted is posted without the line.
-- **A post keeps the ping it was posted with.** Changing a rule's ping affects the posts after it, so that a change to an old post never mentions anyone new.
+- **A post keeps the ping it was posted with.** Changing a rule's ping affects the messages after it, so that a change to an old post never mentions anyone new.
 - **One mention, and nothing else.** The form refuses other text, several mentions, and `@here`, `@channel` and `@everyone`.
 - **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person, or the group's members, should be in the channel, and PullCue does not check that they are.
 - **User groups need a paid Slack plan.** A person can be pinged on any plan.
@@ -435,11 +437,12 @@ PullCue remembers the original message, so later notifications can reply in its 
 
 ### Follow-up notifications
 
-Each rule sets a mode for three events:
+Each rule sets a mode for four events:
 
 | Setting | Event |
 |---|---|
 | `notify_on_approval` | The PR has all the reviews it needs, by the same definition as [Reviews complete](#reviews-complete) |
+| `notify_on_re_review` | [Another review is required](#another-review-is-required) |
 | `notify_on_merge` | The PR was merged |
 | `notify_on_close` | The PR was closed without merging |
 
@@ -458,12 +461,30 @@ Default reactions, proposed:
 | Event | Reactions |
 |---|---|
 | Approval | `white_check_mark` |
+| Another review required | `arrows_counterclockwise` |
 | Merge | `tada` |
 | Close | `x` |
 
 The reactions are a deployment-wide setting, so a customer can use their own custom emoji, such as a `merged` icon. Each event can have several. The settings are the `PULLCUE_REACTIONS_` variables in [design.md](design.md#variables). Per-rule reactions could come later.
 
 Approval fires on the change of state, as for personal notifications. If approvals are dismissed and the PR is approved again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
+
+#### Another review is required
+
+GitHub can dismiss approvals when someone pushes to a PR ("Dismiss stale pull request approvals when new commits are pushed"). It then dismisses every team's approval, whichever files the push changed, and asks nobody to review again. This event tells the team.
+
+- **When it happens.** The rule's team had approved the PR, its approval no longer stands, and the PR still lacks a review it needs. A dismissal by hand counts as well as one by a push.
+- **Only the teams that had approved are told.** If `payments` had approved and `search` had not, a push tells the channel of `payments` alone. The post for `search` still stands, as its review was never given. If both had approved, both are told.
+- **A rule with no team** goes by the PR as a whole: it had every review it needs, and now does not.
+- **Once for each approval that is lost.** More pushes say nothing until the team has approved again.
+- **Not while it is a draft, or closed.** Marking a PR as a draft and then as ready again does not send it. If the approval is dismissed while the PR is a draft, the message is sent when the PR is marked ready for review.
+- **Not when a reviewer requests changes** after approving. The next step is then the author's.
+- **It does not wait for checks.** The message is sent at the push, while the checks run again.
+- **Which approvals are a team's** is up to GitHub. It counts a review for a team when the team's review was requested and one of its members reviews. An approval that GitHub counts for no team is not the rule's team's either.
+- **An approval that PullCue never recorded does not count,** such as one that was given and dismissed while PullCue was stopped.
+- **Not for a PR that is posted at the same moment,** such as a draft that lost its approval and is then marked ready for review. The post itself asks for the review.
+
+The message is "Another review is required from acme/payments", without the team for a rule that names none, and "For review: @payments-duty" above it if the rule has a ping. PullCue cannot tell whether the push changed the team's files, since it never reads a repository's contents.
 
 ### Slack requirements
 

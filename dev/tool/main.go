@@ -104,8 +104,9 @@ const usage = `usage:
   tool rule delete <chat user ID> <number>
                          delete a rule, as a chat user
                          The fields are repositories, team, require_labels,
-                         exclude_labels, notify_on_approval, notify_on_merge
-                         and notify_on_close. A refusal is printed field by field
+                         exclude_labels, notify_on_approval, notify_on_re_review,
+                         notify_on_merge and notify_on_close. A refusal is
+                         printed field by field
   tool setup-run none | github | slack | both
                          run PullCue with the configuration in local/setup-run,
                          adding only the named half's credentials from this
@@ -689,6 +690,7 @@ var ruleFields = map[rules.Field]func(*rules.Edit, string){
 	rules.FieldRequireLabels: func(e *rules.Edit, v string) { e.RequireLabels = v },
 	rules.FieldExcludeLabels: func(e *rules.Edit, v string) { e.ExcludeLabels = v },
 	rules.FieldOnApproval:    func(e *rules.Edit, v string) { e.OnApproval = records.Mode(v) },
+	rules.FieldOnReReview:    func(e *rules.Edit, v string) { e.OnReReview = records.Mode(v) },
 	rules.FieldOnMerge:       func(e *rules.Edit, v string) { e.OnMerge = records.Mode(v) },
 	rules.FieldOnClose:       func(e *rules.Edit, v string) { e.OnClose = records.Mode(v) },
 }
@@ -755,9 +757,9 @@ func printRule(out io.Writer, r records.Rule) error {
 		ids[i] = repo.ID.String()
 	}
 	_, err := fmt.Fprintf(out,
-		"%d channel=%s repositories=%q (%s) team=%q require_labels=%q exclude_labels=%q notify_on_approval=%s notify_on_merge=%s notify_on_close=%s saved_by=%s/%s saved_at=%s\n",
+		"%d channel=%s repositories=%q (%s) team=%q require_labels=%q exclude_labels=%q notify_on_approval=%s notify_on_re_review=%s notify_on_merge=%s notify_on_close=%s saved_by=%s/%s saved_at=%s\n",
 		r.Number, r.Channel.ID, e.Repositories, strings.Join(ids, ", "), team, e.RequireLabels, e.ExcludeLabels,
-		r.OnApproval, r.OnMerge, r.OnClose, r.SavedBy.Tenant, r.SavedBy.ID, r.SavedAt.UTC().Format(time.RFC3339))
+		r.OnApproval, r.OnReReview, r.OnMerge, r.OnClose, r.SavedBy.Tenant, r.SavedBy.ID, r.SavedAt.UTC().Format(time.RFC3339))
 	return err
 }
 

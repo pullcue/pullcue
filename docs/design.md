@@ -419,6 +419,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_SLACK_BOT_TOKEN` | Yes | Slack bot token (`xoxb-`) |
 | `PULLCUE_SLACK_APP_TOKEN` | Yes | Slack app-level token for Socket Mode (`xapp-`) |
 | `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel rule's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
+| `PULLCUE_REACTIONS_RE_REVIEW` | No | The same, when a PR needs another review. Defaults to `arrows_counterclockwise` |
 | `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
 | `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off. See [Alerts](#alerts) |

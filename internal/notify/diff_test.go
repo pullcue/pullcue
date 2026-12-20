@@ -585,6 +585,7 @@ func TestDiff(t *testing.T) {
 				old = &o
 			}
 			got, changes := Diff(ref, old, tc.current, tc.hint)
+			got.Approvals, got.ApprovingReviews = nil, nil // TestApprovals checks them.
 			if !reflect.DeepEqual(got, *tc.want) {
 				t.Errorf("record =\n%+v\nwant\n%+v", got, *tc.want)
 			}

@@ -28,6 +28,7 @@ func sampleRule() Rule {
 		ExcludeLabels: []string{},
 		Card:          CardLarge,
 		OnApproval:    ModeThread,
+		OnReReview:    ModeMessage,
 		OnMerge:       ModeThreadChannel,
 		OnClose:       ModeEmoji,
 		Channel:       devChannel,
@@ -54,7 +55,7 @@ func numbers(rs []Rule) []int {
 }
 
 func TestRuleRoundTrip(t *testing.T) {
-	db, _ := newDB(t)
+	db, s := newDB(t)
 	added := mustAddRule(t, db, sampleRule())
 	if added.Number != 1 || added.Version == "" {
 		t.Fatalf("added as %d, version %q", added.Number, added.Version)
@@ -70,7 +71,7 @@ func TestRuleRoundTrip(t *testing.T) {
 	noTeam := sampleRule()
 	noTeam.Team = nil
 	noTeam.RequireLabels = nil
-	noTeam.Card, noTeam.OnApproval, noTeam.OnMerge, noTeam.OnClose = "", "", "", ""
+	noTeam.Card, noTeam.OnApproval, noTeam.OnReReview, noTeam.OnMerge, noTeam.OnClose = "", "", "", "", ""
 	added = mustAddRule(t, db, noTeam)
 	got, _, _ = db.Rule(testCtx, added.Number)
 	if got.Team != nil || got.RequireLabels == nil || len(got.RequireLabels) != 0 {
@@ -79,8 +80,26 @@ func TestRuleRoundTrip(t *testing.T) {
 	if got.Card != CardMedium {
 		t.Errorf("card %q, want the default", got.Card)
 	}
-	if got.OnApproval != ModeNone || got.OnMerge != ModeNone || got.OnClose != ModeNone {
-		t.Errorf("modes %q %q %q, want none", got.OnApproval, got.OnMerge, got.OnClose)
+	if got.OnApproval != ModeNone || got.OnReReview != ModeNone || got.OnMerge != ModeNone || got.OnClose != ModeNone {
+		t.Errorf("modes %q %q %q %q, want none", got.OnApproval, got.OnReReview, got.OnMerge, got.OnClose)
+	}
+
+	// A rule stored without the re-review setting, as one saved before there was
+	// one is, reads as doing nothing.
+	rec, err := s.Get(testCtx, "rules/2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(rec.Value), `"notify_on_re_review":"none",`, "", 1)
+	if old == string(rec.Value) {
+		t.Fatalf("the stored rule does not name the setting: %s", rec.Value)
+	}
+	rec.Value = []byte(old)
+	if _, err := s.Put(testCtx, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err = db.Rule(testCtx, 2); err != nil || got.OnReReview != ModeNone {
+		t.Errorf("an older rule reads as %q, err %v; want none", got.OnReReview, err)
 	}
 
 	if _, found, err := db.Rule(testCtx, 99); err != nil || found {
@@ -126,12 +145,12 @@ func TestPingIsStored(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.Ping = tt.ping
+		p.Ping, p.Seq = tt.ping, 3
 		if _, err := db.PutPost(testCtx, p); err != nil {
 			t.Fatal(err)
 		}
-		if got, _, err := db.Post(testCtx, pr, p.Channel); err != nil || got.Ping != tt.ping {
-			t.Errorf("post: ping %+v, err %v; want %+v", got.Ping, err, tt.ping)
+		if got, _, err := db.Post(testCtx, pr, p.Channel); err != nil || got.Ping != tt.ping || got.Seq != 3 {
+			t.Errorf("post: ping %+v and count %d, err %v; want %+v and 3", got.Ping, got.Seq, err, tt.ping)
 		}
 		for _, key := range []string{ruleKey(n), postKey(pr, p.Channel)} {
 			rec, err := m.Get(testCtx, key)

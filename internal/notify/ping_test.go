@@ -50,8 +50,8 @@ func pinging(r records.Rule, p records.Ping) records.Rule {
 	return r
 }
 
-// A post pings once. Its edits keep the mention, and its follow-ups have
-// none.
+// A post pings once. Its edits keep the mention, and its follow-ups on approval
+// and merge have none.
 func TestAPostPingsOnce(t *testing.T) {
 	for name, ping := range map[string]records.Ping{"a user": pingUser, "a group": pingGroup, "nobody": {}} {
 		t.Run(name, func(t *testing.T) {

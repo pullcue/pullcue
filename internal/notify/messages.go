@@ -225,16 +225,22 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 		card.Body = descriptionStart(d.Description, pr.URL)
 	}
 	m := chat.Message{Summary: chat.Line{number, chat.Text("  " + pr.Title)}, Card: card}
-	switch {
-	case d.Ping.Group != chat.Group{}:
-		m.Callout = chat.Line{chat.Text("For review: "), chat.MentionGroup(d.Ping.Group)}
-	case d.Ping.User != chat.User{}:
-		m.Callout = chat.Line{chat.Text("For review: "), chat.MentionUser(d.Ping.User)}
-	}
+	m.Callout = pingLine(d.Ping)
 	if line := postFooter(pr, d); len(line) > 0 {
 		m.Lines = append(m.Lines, line)
 	}
 	return m
+}
+
+// pingLine asks whoever is pinged for a review. It is empty if that is nobody.
+func pingLine(p records.Ping) chat.Line {
+	switch {
+	case p.Group != chat.Group{}:
+		return chat.Line{chat.Text("For review: "), chat.MentionGroup(p.Group)}
+	case p.User != chat.User{}:
+		return chat.Line{chat.Text("For review: "), chat.MentionUser(p.User)}
+	}
+	return nil
 }
 
 // postFooter is the last line of a post's card: the author, then the labels.
@@ -274,6 +280,7 @@ type FollowUp string
 // The follow-up events.
 const (
 	FollowApproved FollowUp = "approved"
+	FollowReReview FollowUp = "re_review"
 	FollowMerged   FollowUp = "merged"
 	FollowClosed   FollowUp = "closed"
 )
@@ -282,7 +289,8 @@ const (
 // request, after the icon for it. The approvers link to their GitHub profiles
 // on githubWeb, unless it is empty. A reply in the post's thread says only
 // that. A new message in the channel, withPR, names and links the pull request
-// too, since it is not attached to the post.
+// too, since it is not attached to the post. ReReviewMessage is the message for
+// FollowReReview.
 func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool, githubWeb string) chat.Message {
 	var line chat.Line
 	switch event {
@@ -300,6 +308,25 @@ func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool, github
 	case FollowClosed:
 		line = chat.Line{chat.IconImage(chat.IconClosed), chat.Strong("Closed"), chat.Text(" without merging")}
 	}
+	return followUpLine(pr, line, withPR)
+}
+
+// ReReviewMessage says, as FollowUpMessage does, that a posted pull request
+// needs another review, from the team unless that is empty. A line above it
+// mentions whoever is pinged, if anyone.
+func ReReviewMessage(pr records.PullRequest, team string, ping records.Ping, withPR bool) chat.Message {
+	line := chat.Line{chat.IconImage(chat.IconReviewDismissed), chat.Strong("Another review is required")}
+	if team != "" {
+		line = append(line, chat.Text(" from "+team))
+	}
+	m := followUpLine(pr, line, withPR)
+	m.Callout = pingLine(ping)
+	return m
+}
+
+// followUpLine is a follow-up of one small line, which goes on to name and link
+// the pull request if withPR is true.
+func followUpLine(pr records.PullRequest, line chat.Line, withPR bool) chat.Message {
 	if withPR {
 		line = append(line, chat.Text("  ·  "))
 		line = append(line, prLine(pr)...)

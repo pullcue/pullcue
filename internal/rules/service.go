@@ -61,6 +61,7 @@ type Edit struct {
 	Ping records.Ping
 	// The follow-up modes. Empty means none.
 	OnApproval records.Mode
+	OnReReview records.Mode
 	OnMerge    records.Mode
 	OnClose    records.Mode
 }
@@ -88,6 +89,7 @@ func EditOf(r records.Rule) Edit {
 		Card:          r.Card,
 		Ping:          r.Ping,
 		OnApproval:    r.OnApproval,
+		OnReReview:    r.OnReReview,
 		OnMerge:       r.OnMerge,
 		OnClose:       r.OnClose,
 	}
@@ -120,6 +122,7 @@ const (
 	FieldCard          Field = "card_style"
 	FieldPing          Field = "ping"
 	FieldOnApproval    Field = "notify_on_approval"
+	FieldOnReReview    Field = "notify_on_re_review"
 	FieldOnMerge       Field = "notify_on_merge"
 	FieldOnClose       Field = "notify_on_close"
 )
@@ -127,7 +130,7 @@ const (
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
 var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
-	FieldCard, FieldPing, FieldOnApproval, FieldOnMerge, FieldOnClose}
+	FieldCard, FieldPing, FieldOnApproval, FieldOnReReview, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
 type Reason string
@@ -437,6 +440,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 		out   *records.Mode
 	}{
 		{FieldOnApproval, e.OnApproval, &r.OnApproval},
+		{FieldOnReReview, e.OnReReview, &r.OnReReview},
 		{FieldOnMerge, e.OnMerge, &r.OnMerge},
 		{FieldOnClose, e.OnClose, &r.OnClose},
 	} {

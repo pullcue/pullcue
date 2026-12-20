@@ -211,7 +211,7 @@ func TestLoadFull(t *testing.T) {
 	if cfg.TLS.IsSet() || cfg.SetupToken.IsSet() {
 		t.Error("TLS or setup token set unexpectedly")
 	}
-	wantReactions := Reactions{Approved: []string{"white_check_mark"}, Merged: []string{"tada"}, Closed: []string{"x"}}
+	wantReactions := Reactions{Approved: []string{"white_check_mark"}, ReReview: []string{"arrows_counterclockwise"}, Merged: []string{"tada"}, Closed: []string{"x"}}
 	if !reflect.DeepEqual(cfg.Reactions, wantReactions) {
 		t.Errorf("reactions = %+v", cfg.Reactions)
 	}
@@ -769,12 +769,13 @@ func TestAppID(t *testing.T) {
 func TestReactions(t *testing.T) {
 	cfg, _, err := Load(t.TempDir(), []string{
 		"PULLCUE_REACTIONS_APPROVED=eyes, +1 ,,white_check_mark",
+		"PULLCUE_REACTIONS_RE_REVIEW=recycle",
 		"PULLCUE_REACTIONS_MERGED=,",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Reactions{Approved: []string{"eyes", "+1", "white_check_mark"}, Merged: []string{"tada"}, Closed: []string{"x"}}
+	want := Reactions{Approved: []string{"eyes", "+1", "white_check_mark"}, ReReview: []string{"recycle"}, Merged: []string{"tada"}, Closed: []string{"x"}}
 	if !reflect.DeepEqual(cfg.Reactions, want) {
 		t.Errorf("reactions = %+v", cfg.Reactions)
 	}

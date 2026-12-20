@@ -110,6 +110,12 @@ func TestBlocksOfAPost(t *testing.T) {
 	if got := mustMarshal(t, blocks(m)); got != want {
 		t.Errorf("a small message\n%s\nwant\n%s", got, want)
 	}
+	// Its callout is a section above it.
+	m.Callout = chat.Line{chat.Text("For review: "), chat.MentionGroup(chat.Group{ID: "S7"})}
+	want = `[{"type":"section","text":{"type":"mrkdwn","text":"For review: \u003c!subteam^S7\u003e","verbatim":true}},` + want[1:]
+	if got := mustMarshal(t, blocks(m)); got != want {
+		t.Errorf("a small message with a callout\n%s\nwant\n%s", got, want)
+	}
 	m = chat.Message{Small: true, Lines: []chat.Line{{chat.IconImage("no-such"), chat.Text("Closed")}}}
 	if got, want := mustMarshal(t, blocks(m)), `[{"type":"context","elements":[{"type":"mrkdwn","text":"Closed","verbatim":true}]}]`; got != want {
 		t.Errorf("a small message with no picture\n%s\nwant\n%s", got, want)
@@ -336,7 +342,7 @@ func TestContextItems(t *testing.T) {
 }
 
 func TestEveryIconHasAPicture(t *testing.T) {
-	for _, icon := range []chat.Icon{chat.IconReviewRequested, chat.IconMerged, chat.IconClosed, chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested, chat.IconSubscribe} {
+	for _, icon := range []chat.Icon{chat.IconReviewRequested, chat.IconReviewDismissed, chat.IconMerged, chat.IconClosed, chat.IconApproved, chat.IconChecksFailed, chat.IconWorkflowFailed, chat.IconChangesRequested, chat.IconSubscribe} {
 		if !strings.HasPrefix(iconURLs[icon], "https://pullcue.dev/assets/") || iconAlt[icon] == "" {
 			t.Errorf("icon %q: picture %q, alternative text %q", icon, iconURLs[icon], iconAlt[icon])
 		}

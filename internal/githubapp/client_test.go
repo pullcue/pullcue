@@ -81,6 +81,7 @@ func TestPullRequestWithFailingChecks(t *testing.T) {
 		RequestedTeams: []Team{{ID: 21222860, Slug: "testers", Org: "pullcue"}},
 		ReviewRequests: 1,
 		Reviews:        []Review{},
+		Dismissed:      []Review{},
 		Checks: []Check{
 			{Name: "required", Result: "FAILURE", Required: true, URL: "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976419997"},
 			{Name: "optional", Result: "FAILURE", URL: "https://github.com/pullcue/sandbox/actions/runs/49955157932/job/153976420524"},
@@ -113,8 +114,12 @@ func TestPullRequestApproved(t *testing.T) {
 		t.Errorf("decision %q, %d requests, teams %v", pr.ReviewDecision, pr.ReviewRequests, pr.RequestedTeams)
 	}
 	if want := []Review{{ID: "PRR_kwDOWWdht88AAAABfIBYiA", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
-		Login: "github-actions", State: ReviewApproved}}; !reflect.DeepEqual(pr.Reviews, want) {
+		Login: "github-actions", State: ReviewApproved, Teams: []int64{21222860}}}; !reflect.DeepEqual(pr.Reviews, want) {
 		t.Errorf("reviews = %+v", pr.Reviews)
+	}
+	if want := []Review{{ID: "PRR_x", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",
+		Login: "octocat", State: ReviewDismissed, Teams: []int64{21222860, 7}}}; !reflect.DeepEqual(pr.Dismissed, want) {
+		t.Errorf("dismissed = %+v", pr.Dismissed)
 	}
 	if pr.Checks != nil {
 		t.Errorf("checks read although not asked for: %v", pr.Checks)

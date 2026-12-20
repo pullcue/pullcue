@@ -28,6 +28,38 @@ const (
 	PRMerged PRState = "merged"
 )
 
+// ApprovalState is where an approval of a pull request stands.
+type ApprovalState string
+
+// The states of an approval.
+const (
+	// ApprovalNone is an approval that has not been given.
+	ApprovalNone ApprovalState = ""
+	// ApprovalGiven is an approval that stands.
+	ApprovalGiven ApprovalState = "given"
+	// ApprovalGone is an approval that was given and no longer stands, while
+	// nothing asks for another, for example because the pull request is a
+	// draft.
+	ApprovalGone ApprovalState = "gone"
+	// ApprovalNeededAgain is an approval that was given, no longer stands and
+	// has to be given again.
+	ApprovalNeededAgain ApprovalState = "needed_again"
+)
+
+// Approval is where the approval of one team stands, or that of the pull
+// request as a whole.
+type Approval struct {
+	// Team is the team whose approval it is. Zero is the pull request as a
+	// whole: every review it needs.
+	Team  TeamID        `json:"team"`
+	State ApprovalState `json:"state"`
+	// Seq counts the times the approval has been given.
+	Seq int `json:"seq"`
+	// Reviewers are the logins of the people who have reviewed for the team,
+	// sorted.
+	Reviewers []string `json:"reviewers,omitempty"`
+}
+
 // PullRequest is PullCue's record of a pull request, as last read from
 // GitHub, with what PullCue has worked out from it.
 //
@@ -65,6 +97,13 @@ type PullRequest struct {
 	ApprovalSeq int
 	// Approvers are the logins whose latest review approves.
 	Approvers []string
+	// ApprovingReviews are the IDs of the reviews that approve, of those that
+	// are a reviewer's latest, sorted.
+	ApprovingReviews []string
+	// Approvals holds each team that has reviewed the pull request, and the
+	// pull request as a whole once it has had every review it needs, in the
+	// order of the teams' IDs.
+	Approvals []Approval
 	// ChangeRequests are the IDs of the reviews that request changes, of
 	// those that are a reviewer's latest, sorted.
 	ChangeRequests []string
@@ -103,6 +142,8 @@ type prDoc struct {
 	Approved       bool           `json:"approved"`
 	ApprovalSeq    int            `json:"approval_seq"`
 	Approvers      []string       `json:"approvers"`
+	Approving      []string       `json:"approving_reviews,omitempty"`
+	Approvals      []Approval     `json:"approvals,omitempty"`
 	ChangeRequests []string       `json:"change_requests"`
 	ChangesSeq     int            `json:"changes_seq"`
 	ChangesHead    string         `json:"changes_head,omitempty"`
@@ -111,6 +152,17 @@ type prDoc struct {
 // Expires is when the record may be removed, as it was read or saved. Zero
 // means it is kept.
 func (p PullRequest) Expires() time.Time { return p.expires }
+
+// Approval is where the approval of a team stands, or, with zero, that of the
+// pull request as a whole.
+func (p PullRequest) Approval(team TeamID) Approval {
+	for _, a := range p.Approvals {
+		if a.Team == team {
+			return a
+		}
+	}
+	return Approval{Team: team}
+}
 
 // LabelsMatch reports whether every label in require is on the pull request
 // and none in exclude. Labels compare without regard to case. Channel rules
@@ -171,6 +223,8 @@ func (p PullRequest) doc() prDoc {
 		Approved:       p.Approved,
 		ApprovalSeq:    p.ApprovalSeq,
 		Approvers:      nonNil(p.Approvers),
+		Approving:      p.ApprovingReviews,
+		Approvals:      p.Approvals,
 		ChangeRequests: nonNil(p.ChangeRequests),
 		ChangesSeq:     p.ChangesSeq,
 		ChangesHead:    p.ChangesHead,
@@ -198,9 +252,12 @@ func (d prDoc) pullRequest() PullRequest {
 		Approved:       d.Approved,
 		ApprovalSeq:    d.ApprovalSeq,
 		Approvers:      nonNil(d.Approvers),
-		ChangeRequests: nonNil(d.ChangeRequests),
-		ChangesSeq:     d.ChangesSeq,
-		ChangesHead:    d.ChangesHead,
+		Approvals:      d.Approvals,
+
+		ApprovingReviews: nonNil(d.Approving),
+		ChangeRequests:   nonNil(d.ChangeRequests),
+		ChangesSeq:       d.ChangesSeq,
+		ChangesHead:      d.ChangesHead,
 	}
 }
 
@@ -522,6 +579,13 @@ func WorkflowDM(pr PRRef, runID int64) SentKey {
 // seq'th approval.
 func ChannelApproved(pr PRRef, c chat.Channel, seq int) SentKey {
 	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + strconv.Itoa(seq)}
+}
+
+// ChannelReReview is the key of a channel's follow-up to a pull request that
+// has lost the seq'th approval of a team, or with team zero of the pull
+// request as a whole, and needs another.
+func ChannelReReview(pr PRRef, c chat.Channel, team TeamID, seq int) SentKey {
+	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/re_review/" + team.String() + "/" + strconv.Itoa(seq)}
 }
 
 // ChannelMerged is the key of a channel's follow-up to a pull request's

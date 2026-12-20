@@ -121,6 +121,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Directory: slack,
 		Reactions: notify.Reactions{
 			Approved: cfg.Reactions.Approved,
+			ReReview: cfg.Reactions.ReReview,
 			Merged:   cfg.Reactions.Merged,
 			Closed:   cfg.Reactions.Closed,
 		},

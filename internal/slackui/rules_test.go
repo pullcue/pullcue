@@ -230,7 +230,7 @@ func sampleRules() []records.Rule {
 			Team:         &records.RuleTeam{ID: 9, Name: "acme/payments"},
 			Card:         records.CardSmall,
 			Ping:         records.Ping{User: chat.User{Tenant: "T1", ID: "U7"}},
-			OnApproval:   records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+			OnApproval:   records.ModeThread, OnReReview: records.ModeMessage, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 			Channel: devChannel,
 			Version: "11",
 		},
@@ -240,7 +240,7 @@ func sampleRules() []records.Rule {
 			RequireLabels: []string{"frontend", "needs review"},
 			ExcludeLabels: []string{"wip"},
 			Ping:          records.Ping{Group: chat.Group{ID: "S7"}},
-			OnApproval:    records.ModeMessage, OnMerge: records.ModeNone, OnClose: records.ModeNone,
+			OnApproval:    records.ModeMessage, OnReReview: records.ModeNone, OnMerge: records.ModeNone, OnClose: records.ModeNone,
 			Channel: devChannel,
 			Version: "12",
 		},
@@ -337,7 +337,7 @@ func TestFormViewFromRule(t *testing.T) {
 	}
 	want := map[string]string{
 		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small",
-		"notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
+		"notify_on_approval": "thread", "notify_on_re_review": "message", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("inputs = %v, want %v", got, want)
@@ -345,7 +345,7 @@ func TestFormViewFromRule(t *testing.T) {
 	// What the form shows, submitted unchanged, is the rule again.
 	e := ReadForm(got)
 	if w := rules.EditOf(sampleRules()[0]); e.Org != w.Org || e.Repositories != w.Repositories || e.Team != w.Team || e.Card != w.Card ||
-		e.OnApproval != w.OnApproval || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
+		e.OnApproval != w.OnApproval || e.OnReReview != w.OnReReview || e.OnMerge != w.OnMerge || e.OnClose != w.OnClose {
 		t.Errorf("read back as %+v", e)
 	}
 	if v.Title.Text != "Edit rule" {
@@ -589,10 +589,10 @@ func TestReadForm(t *testing.T) {
 		{"full", map[string]string{
 			"repositories": "acme/api, acme/web", "team": "acme/payments",
 			"require_labels": "frontend", "exclude_labels": "wip, draft",
-			"card_style": "large", "notify_on_approval": "thread", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
+			"card_style": "large", "notify_on_approval": "thread", "notify_on_re_review": "message", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 		}, rules.Edit{
 			Repositories: "acme/api, acme/web", Team: "acme/payments", RequireLabels: "frontend", ExcludeLabels: "wip, draft",
-			Card: records.CardLarge, OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+			Card: records.CardLarge, OnApproval: records.ModeThread, OnReReview: records.ModeMessage, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 		}},
 		{"minimal", map[string]string{
 			"repositories": "acme/api", "team": "", "require_labels": "", "exclude_labels": "",

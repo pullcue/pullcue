@@ -3,6 +3,7 @@
 package notify
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -67,9 +68,11 @@ type Hint struct {
 // request has an approving review, approved even with a request
 // outstanding, and that decision is followed.
 func ReviewsComplete(pr githubapp.PullRequest) bool {
-	if pr.Draft {
-		return false
-	}
+	return !pr.Draft && hasEveryReview(pr)
+}
+
+// hasEveryReview is ReviewsComplete for a pull request that may be a draft.
+func hasEveryReview(pr githubapp.PullRequest) bool {
 	switch pr.ReviewDecision {
 	case githubapp.ReviewApproved:
 		return true
@@ -131,7 +134,9 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 		next.ApprovalSeq++
 	}
 	next.Approvers = approvers(current.Reviews)
-	next.ChangeRequests = changeRequestIDs(current.Reviews)
+	next.ApprovingReviews = reviewIDs(current.Reviews, githubapp.ReviewApproved)
+	next.Approvals = approvals(prev, current)
+	next.ChangeRequests = reviewIDs(current.Reviews, githubapp.ReviewChangesRequested)
 	requested := len(newChangeRequests(prev, current.Reviews)) > 0
 	if requested && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
 		next.ChangesSeq++
@@ -204,12 +209,114 @@ func approvers(reviews []githubapp.Review) []string {
 	return out
 }
 
-// changeRequestIDs gives the IDs of the reviews that request changes, in
-// order, so that GitHub listing them in another order is not a change.
-func changeRequestIDs(reviews []githubapp.Review) []string {
+// approvals brings the approvals on record up to date with the pull request as
+// it is now. One that was given and no longer stands is needed again while the
+// pull request is open, is not a draft and lacks a review it needs. If the
+// reviewer asks for changes instead, the next step is the author's, so nothing
+// is needed of the reviewer yet. An approval that goes while none of that holds
+// stays gone, and is needed again once it does.
+func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.Approval {
+	var out []records.Approval
+	for _, a := range prev.Approvals {
+		a.Reviewers = slices.Clone(a.Reviewers)
+		out = append(out, a)
+	}
+	// of gives a team's place in out, adding the team if it is not there.
+	of := func(team records.TeamID) *records.Approval {
+		i := slices.IndexFunc(out, func(a records.Approval) bool { return a.Team == team })
+		if i < 0 {
+			i, out = len(out), append(out, records.Approval{Team: team})
+		}
+		return &out[i]
+	}
+	give := func(a *records.Approval) {
+		if a.State != records.ApprovalGiven {
+			a.State = records.ApprovalGiven
+			a.Seq++
+		}
+	}
+	for _, r := range slices.Concat(pr.Reviews, pr.Dismissed) {
+		for _, t := range r.Teams {
+			a := of(records.TeamID(t))
+			if r.Login != "" && !slices.Contains(a.Reviewers, r.Login) {
+				a.Reviewers = append(a.Reviewers, r.Login)
+				slices.Sort(a.Reviewers)
+			}
+			// GitHub names a review's teams a moment after the review, so the
+			// webhook about an approval may not have seen them. A dismissed
+			// review that was an approval when last seen was given for them.
+			if r.State == githubapp.ReviewDismissed && slices.Contains(prev.ApprovingReviews, r.ID) {
+				give(a)
+			}
+		}
+	}
+	every := hasEveryReview(pr)
+	if every {
+		of(0)
+	}
+	slices.SortFunc(out, func(a, b records.Approval) int { return cmp.Compare(a.Team, b.Team) })
+
+	waits := pr.State == githubapp.PROpen && !pr.Draft && !every
+	for i := range out {
+		a := &out[i]
+		given, refused := standing(*a, pr.Reviews)
+		if a.Team == 0 {
+			given = every
+		}
+		switch {
+		case given:
+			give(a)
+		case a.State == records.ApprovalGiven:
+			a.State = records.ApprovalGone
+		}
+		if a.State == records.ApprovalGone && waits && !refused {
+			a.State = records.ApprovalNeededAgain
+		}
+	}
+	return out
+}
+
+// standing says whether one of a team's reviewers approves, and whether one
+// requests changes. With no team, any reviewer counts. An approval that names
+// no team may be too new for GitHub to have named them, so it is taken to be
+// for the teams its reviewer has reviewed for before. Once a team's approval is
+// given, it stands for as long as one of its reviewers approves, whichever
+// teams GitHub names for the review by then: only a dismissal or a request for
+// changes takes it away.
+func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool) {
+	for _, r := range reviews {
+		named := a.Team == 0 || slices.Contains(r.Teams, int64(a.Team))
+		known := slices.Contains(a.Reviewers, r.Login)
+		switch r.State {
+		case githubapp.ReviewApproved:
+			given = given || named || known && (len(r.Teams) == 0 || a.State == records.ApprovalGiven)
+		case githubapp.ReviewChangesRequested:
+			refused = refused || named || known
+		}
+	}
+	return given, refused
+}
+
+// reReviews gives the teams whose approval is needed again and was not before,
+// or has been given and lost since, with zero for the approval of the pull
+// request as a whole.
+func reReviews(prev, next records.PullRequest) []records.TeamID {
+	var out []records.TeamID
+	for _, a := range next.Approvals {
+		before := prev.Approval(a.Team)
+		if a.State == records.ApprovalNeededAgain && (before.State != a.State || before.Seq != a.Seq) {
+			out = append(out, a.Team)
+		}
+	}
+	return out
+}
+
+// reviewIDs gives the IDs of the reviews in a state, in order, so that GitHub
+// listing them in another order is not a change.
+func reviewIDs(reviews []githubapp.Review, state string) []string {
 	out := []string{}
 	for _, r := range reviews {
-		if r.State == githubapp.ReviewChangesRequested {
+		if r.State == state {
 			out = append(out, r.ID)
 		}
 	}

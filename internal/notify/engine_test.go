@@ -130,6 +130,7 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 		Directory: e.chat,
 		Reactions: Reactions{
 			Approved: []string{"white_check_mark"},
+			ReReview: []string{"arrows_counterclockwise"},
 			Merged:   []string{"tada", "merged"},
 			Closed:   []string{"x"},
 		},

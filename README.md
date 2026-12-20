@@ -11,7 +11,7 @@ PullCue tells people in Slack when a pull request on GitHub needs them. Authors 
 ## What it does
 
 - **Personal notifications.** A Slack DM to a PR's author when the PR has all the reviews it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Each user chooses which they want.
-- **Channel notifications.** Posts to a Slack channel for the PRs that match the channel's rules, for example "PRs in these repositories where this team is asked to review". PullCue posts once per PR, then reports approval, merge and close against that message.
+- **Channel notifications.** Posts to a Slack channel for the PRs that match the channel's rules, for example "PRs in these repositories where this team is asked to review". PullCue posts once per PR, then reports approval, another review being required, merge and close against that message.
 - **Account linking.** Each user links their GitHub account to their Slack account once, with `/pullcue connect`. Links are proven, never guessed from email.
 
 PullCue sends one notification per change of state: repeated webhooks, re-run checks and restarts don't send a message twice.

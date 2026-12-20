@@ -73,6 +73,8 @@ func TestPRRoundTrip(t *testing.T) {
 	want.Approved = true
 	want.ApprovalSeq = 2
 	want.Approvers = []string{"alice", "github-actions"}
+	want.ApprovingReviews = []string{"PRR_c", "PRR_d"}
+	want.Approvals = []Approval{{State: ApprovalGiven, Seq: 2}, {Team: 9, State: ApprovalNeededAgain, Seq: 1, Reviewers: []string{"alice"}}}
 	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
 	want.ChangesSeq, want.ChangesHead = 3, "abc"
 	mustSavePR(t, db, want)
@@ -94,7 +96,13 @@ func TestPRRoundTrip(t *testing.T) {
 	for field, value := range map[string]any{
 		"installation_id": 7.0, "repository_id": 100.0, "number": 5.0, "repository": "acme/api",
 		"author_id": 42.0, "state": "merged", "merge_sha": "def456", "merged_at": "2026-12-17T12:00:00Z",
-		"approval_seq": 2.0, "change_requests": []any{"PRR_a", "PRR_b"}, "changes_seq": 3.0, "changes_head": "abc", "teams": []any{9.0},
+		"approval_seq":      2.0,
+		"approving_reviews": []any{"PRR_c", "PRR_d"},
+		"approvals": []any{
+			map[string]any{"team": 0.0, "state": "given", "seq": 2.0},
+			map[string]any{"team": 9.0, "state": "needed_again", "seq": 1.0, "reviewers": []any{"alice"}},
+		},
+		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_seq": 3.0, "changes_head": "abc", "teams": []any{9.0},
 	} {
 		if !reflect.DeepEqual(doc[field], value) {
 			t.Errorf("%s = %#v, want %#v", field, doc[field], value)
@@ -531,6 +539,8 @@ func TestSentKeys(t *testing.T) {
 		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
 		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},
 		{ChannelApproved(pr5, chat.Channel{ID: "C1"}, 2), "sent/7/100/5/ch/C1/approved/2"},
+		{ChannelReReview(pr5, chat.Channel{ID: "C/1"}, 9, 2), "sent/7/100/5/ch/C%2F1/re_review/9/2"},
+		{ChannelReReview(pr5, chat.Channel{ID: "C1"}, 0, 1), "sent/7/100/5/ch/C1/re_review/0/1"},
 		{ChannelMerged(pr5, chat.Channel{ID: "C/1"}), "sent/7/100/5/ch/C%2F1/merged"},
 		{ChannelClosed(pr5, chat.Channel{ID: "C1"}, time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC)), "sent/7/100/5/ch/C1/closed/1797516000"},
 	} {

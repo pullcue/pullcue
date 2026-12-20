@@ -82,8 +82,9 @@ type Message struct {
 	// that. Where the card is shown as lines, it takes the place of the
 	// card's title, which says the same.
 	Summary Line
-	// Callout, if not empty, is one line shown under the summary, above the
-	// card and outside it, that calls on someone to look.
+	// Callout, if not empty, is one line that calls on someone to look. It is
+	// shown under the summary, above the card and outside it, or above the
+	// lines of a small message.
 	Callout Line
 	// Card, if there is one, is what the message is about, shown first. A
 	// platform with cards shows it as one, and Lines below it as details. One
@@ -137,6 +138,9 @@ type Icon string
 const (
 	// IconReviewRequested is a pull request that is open for review.
 	IconReviewRequested Icon = "review-requested"
+	// IconReviewDismissed is a pull request that needs another review, because
+	// an approval was dismissed.
+	IconReviewDismissed Icon = "review-dismissed"
 	// IconMerged is a pull request that has merged.
 	IconMerged Icon = "merged"
 	// IconClosed is a pull request that was closed without merging.

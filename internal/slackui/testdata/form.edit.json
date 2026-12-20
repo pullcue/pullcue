@@ -332,6 +332,79 @@
     },
     {
       "type": "input",
+      "block_id": "notify_on_re_review",
+      "label": {
+        "type": "plain_text",
+        "text": "When another review is required",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "notify_on_re_review",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Do nothing",
+              "emoji": false
+            },
+            "value": "none"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Post a new message",
+              "emoji": false
+            },
+            "value": "message"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread",
+              "emoji": false
+            },
+            "value": "thread"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread, also in channel",
+              "emoji": false
+            },
+            "value": "thread_channel"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Add a reaction",
+              "emoji": false
+            },
+            "value": "emoji"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Do nothing",
+            "emoji": false
+          },
+          "value": "none"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "The team approved the pull request, then its approval was dismissed, for example by a new push.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
       "block_id": "notify_on_merge",
       "label": {
         "type": "plain_text",

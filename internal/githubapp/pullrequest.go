@@ -30,11 +30,12 @@ const (
 
 // Review decisions and review states, in GitHub's words. A review decision
 // is one of the first three, or empty when the base branch requires no
-// review. A review's state is approved or changes requested.
+// review. A review's state is approved, changes requested or dismissed.
 const (
 	ReviewApproved         = "APPROVED"
 	ReviewChangesRequested = "CHANGES_REQUESTED"
 	ReviewRequired         = "REVIEW_REQUIRED"
+	ReviewDismissed        = "DISMISSED"
 )
 
 // PullRequest is a pull request's current state, as one query reads it,
@@ -75,6 +76,8 @@ type PullRequest struct {
 	// Reviews holds each reviewer's latest review that approves or requests
 	// changes.
 	Reviews []Review
+	// Dismissed are the reviews that have been dismissed, the last 40 of them.
+	Dismissed []Review
 	// Checks are the checks on the head commit. They are nil unless they
 	// were asked for.
 	Checks []Check
@@ -89,8 +92,12 @@ type Review struct {
 	URL string
 	// Login is empty if the reviewer's account has been deleted.
 	Login string
-	// State is ReviewApproved or ReviewChangesRequested.
+	// State is ReviewApproved or ReviewChangesRequested, or ReviewDismissed.
 	State string
+	// Teams are the IDs of the teams the review was made for. GitHub adds them
+	// a second or two after the review, so they may be missing from one that has
+	// just been made.
+	Teams []int64
 }
 
 // Check is a check run or a commit status on a commit.
@@ -294,16 +301,9 @@ type gqlPullData struct {
 			} `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
-	LatestOpinionatedReviews struct {
-		Nodes []struct {
-			ID     string `json:"id"`
-			URL    string `json:"url"`
-			State  string `json:"state"`
-			Author *struct {
-				Login string `json:"login"`
-			} `json:"author"`
-		} `json:"nodes"`
-	} `json:"latestOpinionatedReviews"`
+	LatestOpinionatedReviews gqlReviews `json:"latestOpinionatedReviews"`
+	// Reviews are the dismissed ones.
+	Reviews           gqlReviews `json:"reviews"`
 	StatusCheckRollup *gqlRollup `json:"statusCheckRollup"`
 }
 
@@ -320,7 +320,6 @@ func (p *gqlPullData) pullRequest() PullRequest {
 		ReviewRequests: p.ReviewRequests.TotalCount,
 		Labels:         []string{},
 		RequestedTeams: []Team{},
-		Reviews:        []Review{},
 	}
 	if p.MergedAt != nil {
 		pr.MergedAt = p.MergedAt.UTC()
@@ -343,14 +342,41 @@ func (p *gqlPullData) pullRequest() PullRequest {
 			pr.RequestedTeams = append(pr.RequestedTeams, Team{ID: r.DatabaseID, Slug: r.Slug, Org: r.Organization.Login})
 		}
 	}
-	for _, n := range p.LatestOpinionatedReviews.Nodes {
+	pr.Reviews = p.LatestOpinionatedReviews.reviews()
+	pr.Dismissed = p.Reviews.reviews()
+	return pr
+}
+
+// gqlReviews is a list of reviews.
+type gqlReviews struct {
+	Nodes []struct {
+		ID     string `json:"id"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Author *struct {
+			Login string `json:"login"`
+		} `json:"author"`
+		OnBehalfOf struct {
+			Nodes []struct {
+				DatabaseID int64 `json:"databaseId"`
+			} `json:"nodes"`
+		} `json:"onBehalfOf"`
+	} `json:"nodes"`
+}
+
+func (g gqlReviews) reviews() []Review {
+	out := []Review{}
+	for _, n := range g.Nodes {
 		r := Review{ID: n.ID, URL: n.URL, State: n.State}
 		if n.Author != nil {
 			r.Login = n.Author.Login
 		}
-		pr.Reviews = append(pr.Reviews, r)
+		for _, t := range n.OnBehalfOf.Nodes {
+			r.Teams = append(r.Teams, t.DatabaseID)
+		}
+		out = append(out, r)
 	}
-	return pr
+	return out
 }
 
 // gqlRollup is the checks on a pull request's head commit. GitHub gives

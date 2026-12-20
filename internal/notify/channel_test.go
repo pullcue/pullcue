@@ -38,7 +38,7 @@ func rule(c chat.Channel, team bool) records.Rule {
 	return r
 }
 
-// modes returns r with its three follow-ups set.
+// modes returns r with three of its follow-ups set.
 func modes(r records.Rule, approval, merge, closing records.Mode) records.Rule {
 	r.OnApproval, r.OnMerge, r.OnClose = approval, merge, closing
 	return r

@@ -19,8 +19,8 @@ A rule belongs to one channel, and says which pull requests are posted there.
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | If any of these labels is on the pull request, the rule does not match |
 | **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
-| **Ping** | One person or Slack user group to mention in each post that needs a review, such as `@payments-duty`. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
-| **When approved**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
+| **Ping** | One person or Slack user group to mention when a review is needed, such as `@payments-duty`. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
+| **When approved**, **When another review is required**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
 
@@ -32,7 +32,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the three "When" menus, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the four "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** If something is wrong, the form stays open and says what, beside the field.
@@ -45,7 +45,7 @@ The rule posts to the channel you ran the command in. The form has no field for 
 Run `/pullcue list` in the channel.
 
 <!-- SCREENSHOT images/rule-list.png
-Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organisation, Repositories, Team requested and its labels, then Card, Ping, When approved, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
+Shows: the "Channel rules" window for a channel with two rules. Each rule shows Organisation, Repositories, Team requested and its labels, then Card, Ping, When approved, When another review is required, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a rule" button is at the bottom.
 -->
 
 - Each rule shows what it matches and what happens afterwards. Its organisation, repositories and team link to GitHub.
@@ -96,23 +96,23 @@ The title, description and labels on the card are brought up to date at the same
 
 To catch the eye of whoever is on review duty, give the rule a **Ping**. In the form, type `@` in the field and choose one person or one user group from Slack's list, as you would in a message. Each post then has a line above the card, such as "For review: @payments-duty".
 
-- **Each pull request pings once in a channel,** when it is posted. Replies in the thread and changes of the card's icon do not ping again.
+- **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
 - **A pull request that is already approved** when it is posted does not ping.
 - **Invite them to the channel.** Slack may not notify people who are not in it. Their own Slack notification settings apply too.
 - **User groups** are a feature of Slack's paid plans. On a free workspace, choose a person.
 - **If the person on duty changes,** ping a user group and change its members in Slack, so that the rule stays as it is.
-- **Changing a rule's ping** affects new posts only.
+- **Changing a rule's ping** affects new messages only.
 - `@here`, `@channel` and `@everyone` cannot be used.
 
 ## Following up
 
-For each of approved, merged and closed, a rule says what else PullCue does, beside changing the card's icon.
+For each of approved, another review required, merged and closed, a rule says what else PullCue does, beside changing the card's icon.
 
 | Choice | What you see |
 |---|---|
 | **Do nothing** | Nothing |
 | **Add a reaction** | A reaction on the post |
-| **Reply in thread** | A reply under the post, such as "Approved by @alice, @bob", "Merged into main" or "Closed without merging" |
+| **Reply in thread** | A reply under the post, such as "Approved by @alice, @bob", "Another review is required from acme/payments", "Merged into main" or "Closed without merging" |
 | **Reply in thread, also in channel** | The same reply, also shown in the channel |
 | **Post a new message** | A new message in the channel that names the pull request |
 
@@ -121,6 +121,11 @@ Shows: three posts in a channel, one for each style: one with a reaction only, o
 -->
 
 - **"Approved" means every approval it needs,** the same as the [Reviews complete](personal-notifications.md#reviews-complete) message.
+- **"Another review is required" means the team approved, and its approval was dismissed.** A repository can be set to do that when someone pushes a commit. GitHub does not ask the team again, so this is how the team finds out. If the rule names no team, it means the pull request had every approval it needs and no longer does.
+  - Only a team that had approved is told. A team that has not reviewed yet still has the first post.
+  - The channel is told once. More pushes add nothing until the team has approved again.
+  - A pull request marked as a draft and then as ready again does not count. If the approval is dismissed while it is a draft, the channel is told when it is ready.
+  - If a reviewer requests changes after approving, the channel is not told, because the author has to act first.
 - **Which reactions are used** is set for your whole organisation by whoever installed PullCue.
 
 ## An example: splitting a team's pull requests
@@ -135,6 +140,7 @@ The payments team wants frontend pull requests in one channel and everything els
 | Must have labels | `frontend` | |
 | Skip if labelled | | `frontend` |
 | When approved | Reply in thread | Add a reaction |
+| When another review is required | Reply in thread, also in channel | Post a new message |
 | When merged | Reply in thread, also in channel | Add a reaction |
 | When closed | Do nothing | Reply in thread |
 

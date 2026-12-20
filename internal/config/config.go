@@ -41,6 +41,7 @@ const (
 	VarSlackBotToken      = "PULLCUE_SLACK_BOT_TOKEN"
 	VarSlackAppToken      = "PULLCUE_SLACK_APP_TOKEN"
 	VarReactionsApproved  = "PULLCUE_REACTIONS_APPROVED"
+	VarReactionsReReview  = "PULLCUE_REACTIONS_RE_REVIEW"
 	VarReactionsMerged    = "PULLCUE_REACTIONS_MERGED"
 	VarReactionsClosed    = "PULLCUE_REACTIONS_CLOSED"
 	VarAlertsTo           = "PULLCUE_ALERTS_TO"
@@ -164,6 +165,7 @@ type Slack struct {
 // each follow-up in the reaction mode.
 type Reactions struct {
 	Approved []string
+	ReReview []string
 	Merged   []string
 	Closed   []string
 }
@@ -374,6 +376,7 @@ func (l *loader) load() Config {
 		},
 		Reactions: Reactions{
 			Approved: l.reactions(VarReactionsApproved, "white_check_mark"),
+			ReReview: l.reactions(VarReactionsReReview, "arrows_counterclockwise"),
 			Merged:   l.reactions(VarReactionsMerged, "tada"),
 			Closed:   l.reactions(VarReactionsClosed, "x"),
 		},

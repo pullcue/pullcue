@@ -45,6 +45,35 @@
               "state": "APPROVED",
               "author": {
                 "login": "github-actions"
+              },
+              "onBehalfOf": {
+                "nodes": [
+                  {
+                    "databaseId": 21222860
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "reviews": {
+          "nodes": [
+            {
+              "id": "PRR_x",
+              "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",
+              "state": "DISMISSED",
+              "author": {
+                "login": "octocat"
+              },
+              "onBehalfOf": {
+                "nodes": [
+                  {
+                    "databaseId": 21222860
+                  },
+                  {
+                    "databaseId": 7
+                  }
+                ]
               }
             }
           ]

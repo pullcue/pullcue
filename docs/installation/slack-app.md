@@ -103,7 +103,7 @@ The Slack App reads no messages. Its bot has seven permissions:
 |---|---|
 | `commands` | The `/pullcue` command |
 | `chat:write` | Sending direct messages and channel posts |
-| `reactions:write` | Adding a reaction to a post when a pull request is approved, merged or closed |
+| `reactions:write` | Adding a reaction to a post when a pull request is approved, needs another review, is merged or is closed |
 | `users:read` | Showing a person's Slack user name when they link their GitHub account and their display name in channel posts about their pull requests, and learning when an account is deactivated |
 | `channels:read` | Knowing whether the bot is in a public channel, so that it offers rules only where it can post, and whether it has to join the one that alerts are posted to |
 | `groups:read` | The same for a private channel |

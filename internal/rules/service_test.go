@@ -202,6 +202,7 @@ func goodEdit() Edit {
 		Team:          "payments",
 		RequireLabels: "frontend",
 		OnApproval:    records.ModeThread,
+		OnReReview:    records.ModeMessage,
 		OnMerge:       records.ModeThreadChannel,
 		OnClose:       records.ModeEmoji,
 	}
@@ -252,6 +253,7 @@ func TestAdd(t *testing.T) {
 		ExcludeLabels: []string{"wip"},
 		Card:          records.CardSmall,
 		OnApproval:    records.ModeThread,
+		OnReReview:    records.ModeMessage,
 		OnMerge:       records.ModeThreadChannel,
 		OnClose:       records.ModeEmoji,
 		Channel:       channel,
@@ -274,7 +276,7 @@ func TestAddWithNoTeamOrModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Card != records.CardMedium || r.Team != nil || r.OnApproval != records.ModeNone || r.OnMerge != records.ModeNone || r.OnClose != records.ModeNone {
+	if r.Card != records.CardMedium || r.Team != nil || r.OnApproval != records.ModeNone || r.OnReReview != records.ModeNone || r.OnMerge != records.ModeNone || r.OnClose != records.ModeNone {
 		t.Errorf("added %+v", r)
 	}
 }
@@ -324,6 +326,8 @@ func TestAddRefusals(t *testing.T) {
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
 		{"an unknown card style", func(e *Edit) { e.Card = "Huge" }, nil,
 			FieldCard, "Choose one of large, medium or small."},
+		{"an unknown re-review mode", func(e *Edit) { e.OnReReview = "shout" }, nil,
+			FieldOnReReview, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"an unknown approval mode", func(e *Edit) { e.OnApproval = "shout" }, nil,
 			FieldOnApproval, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"an unknown merge mode", func(e *Edit) { e.OnMerge = "Thread" }, nil,
@@ -548,7 +552,7 @@ func TestEditOf(t *testing.T) {
 	want := Edit{
 		Channel: channel, Number: 1, Version: added.Version,
 		Org: "acme", Repositories: "api, web", Team: "payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
-		Card: records.CardLarge, OnApproval: records.ModeThread, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+		Card: records.CardLarge, OnApproval: records.ModeThread, OnReReview: records.ModeMessage, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 	}
 	if got != want {
 		t.Errorf("EditOf\n%+v\nwant\n%+v", got, want)

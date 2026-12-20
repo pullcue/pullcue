@@ -41,7 +41,13 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
           }
         }
       }
-      latestOpinionatedReviews(first: 100) { nodes { id url state author { login } } }
+      latestOpinionatedReviews(first: 100) {
+        nodes { id url state author { login } onBehalfOf(first: 10) { nodes { databaseId } } }
+      }
+      # 40, so that the whole query still costs one point.
+      reviews(last: 40, states: [DISMISSED]) {
+        nodes { id url state author { login } onBehalfOf(first: 10) { nodes { databaseId } } }
+      }
       statusCheckRollup @include(if: $withChecks) { contexts(first: 100) { ...Checks } }
     }
   }

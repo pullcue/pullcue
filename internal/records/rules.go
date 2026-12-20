@@ -76,7 +76,7 @@ type Ping struct {
 }
 
 // Rule is a channel rule: which pull requests to post in a channel, and what
-// to do when they are approved, merged or closed.
+// to do when they are approved, need another review, are merged or are closed.
 //
 // A rule read with Rule or Rules carries its Version, so a copy that is
 // changed and passed to PutRule is written only if the rule has not changed
@@ -96,6 +96,9 @@ type Rule struct {
 	// Ping is who the rule's posts mention. Zero means nobody.
 	Ping       Ping
 	OnApproval Mode
+	// OnReReview is for a pull request whose approval by the rule's team, or
+	// as a whole if the rule names none, was given and has to be given again.
+	OnReReview Mode
 	OnMerge    Mode
 	OnClose    Mode
 	// Channel is where the rule posts.
@@ -116,6 +119,7 @@ type ruleDoc struct {
 	Card          CardStyle        `json:"card_style,omitempty"`
 	Ping          Ping             `json:"ping,omitzero"`
 	OnApproval    Mode             `json:"notify_on_approval"`
+	OnReReview    Mode             `json:"notify_on_re_review,omitempty"`
 	OnMerge       Mode             `json:"notify_on_merge"`
 	OnClose       Mode             `json:"notify_on_close"`
 	ChatChannelID string           `json:"chat_channel_id"`
@@ -150,6 +154,7 @@ func (r Rule) doc() ruleDoc {
 		Card:          cardOrDefault(r.Card),
 		Ping:          r.Ping,
 		OnApproval:    modeOrNone(r.OnApproval),
+		OnReReview:    modeOrNone(r.OnReReview),
 		OnMerge:       modeOrNone(r.OnMerge),
 		OnClose:       modeOrNone(r.OnClose),
 		ChatChannelID: r.Channel.ID,
@@ -169,6 +174,7 @@ func (d ruleDoc) rule(v Version) Rule {
 		Card:          cardOrDefault(d.Card),
 		Ping:          d.Ping,
 		OnApproval:    modeOrNone(d.OnApproval),
+		OnReReview:    modeOrNone(d.OnReReview),
 		OnMerge:       modeOrNone(d.OnMerge),
 		OnClose:       modeOrNone(d.OnClose),
 		Channel:       chat.Channel{ID: d.ChatChannelID},
@@ -409,6 +415,10 @@ type Post struct {
 	// Ping is who the message mentions, which a later change of the rule does
 	// not change.
 	Ping Ping
+	// Seq is the Approval.Seq of the rule's team if its approval was needed
+	// again when the message was posted, and zero if it was not. The message
+	// asks for that review itself.
+	Seq int
 
 	version store.Version
 	expires time.Time
@@ -421,6 +431,7 @@ type postDoc struct {
 	Ref       chat.MessageRef `json:"message_ref,omitempty"`
 	Shown     PostState       `json:"shown,omitempty"`
 	Ping      Ping            `json:"ping,omitzero"`
+	Seq       int             `json:"approval_seq,omitempty"`
 }
 
 // postsOf is the prefix of a pull request's channel posts.
@@ -515,19 +526,20 @@ func readPost(pr PRRef, rec store.Record) (Post, error) {
 		Ref:       d.Ref,
 		Shown:     shown,
 		Ping:      d.Ping,
+		Seq:       d.Seq,
 		version:   rec.Version,
 		expires:   rec.Expires,
 	}, nil
 }
 
 // PutPost writes a claimed post's record back, with the message posted, the
-// state it shows and who it mentions. It returns ErrConflict if the record
-// changed or went since it was read.
+// state it shows, who it mentions and which review it asks for. It returns
+// ErrConflict if the record changed or went since it was read.
 func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
 	if p.version == "" {
 		return Post{}, errors.New("a channel post must be claimed or read before it is written")
 	}
-	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown, Ping: p.Ping})
+	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown, Ping: p.Ping, Seq: p.Seq})
 	if err != nil {
 		return Post{}, err
 	}

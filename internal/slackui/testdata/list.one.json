@@ -73,6 +73,10 @@
         },
         {
           "type": "mrkdwn",
+          "text": ":arrows_counterclockwise: *When another review is required*\nPost a new message"
+        },
+        {
+          "type": "mrkdwn",
           "text": ":tada: *When merged*\nReply in thread, also in channel"
         },
         {

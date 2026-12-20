@@ -241,6 +241,7 @@ func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElemen
 	}
 	follows = append(follows,
 		field(":white_check_mark: "+bold("When approved"), modeName(r.OnApproval)),
+		field(":arrows_counterclockwise: "+bold("When another review is required"), modeName(r.OnReReview)),
 		field(":tada: "+bold("When merged"), modeName(r.OnMerge)),
 		field(":x: "+bold("When closed"), modeName(r.OnClose)),
 	)
@@ -360,9 +361,11 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		cardSelect(e.Card),
 		pingInput(e.Ping),
 		mrkdwnSection(bold("When ready for review") + "\nPullCue posts each PR when it is ready for review. Choose what happens after that."),
-		modeSelect(rules.FieldOnApproval, "When approved", e.OnApproval),
-		modeSelect(rules.FieldOnMerge, "When merged", e.OnMerge),
-		modeSelect(rules.FieldOnClose, "When closed", e.OnClose),
+		modeSelect(rules.FieldOnApproval, "When approved", "", e.OnApproval),
+		modeSelect(rules.FieldOnReReview, "When another review is required",
+			"The team approved the pull request, then its approval was dismissed, for example by a new push.", e.OnReReview),
+		modeSelect(rules.FieldOnMerge, "When merged", "", e.OnMerge),
+		modeSelect(rules.FieldOnClose, "When closed", "", e.OnClose),
 	}
 	return slack.ModalViewRequest{
 		Type:   slack.VTModal,
@@ -451,8 +454,9 @@ func (u *UI) organizations(ctx context.Context, user chat.User) ([]string, error
 	return orgs, err
 }
 
-// modeSelect is a select of the follow-up modes, with the given one chosen.
-func modeSelect(f rules.Field, label string, chosen records.Mode) *slack.InputBlock {
+// modeSelect is a select of the follow-up modes, with the given one chosen,
+// and with the hint under it unless that is empty.
+func modeSelect(f rules.Field, label, hint string, chosen records.Mode) *slack.InputBlock {
 	opts := make([]*slack.OptionBlockObject, len(records.Modes))
 	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(f))
 	for i, m := range records.Modes {
@@ -462,7 +466,11 @@ func modeSelect(f rules.Field, label string, chosen records.Mode) *slack.InputBl
 		}
 	}
 	el.Options = opts
-	return slack.NewInputBlock(string(f), plain(label), nil, el)
+	in := slack.NewInputBlock(string(f), plain(label), nil, el)
+	if hint != "" {
+		in.Hint = plain(hint)
+	}
+	return in
 }
 
 // cardSelect is a select of the card styles, with the given one chosen.
@@ -566,6 +574,7 @@ func ReadForm(values map[string]string) rules.Edit {
 		ExcludeLabels: v(rules.FieldExcludeLabels),
 		Card:          records.CardStyle(v(rules.FieldCard)),
 		OnApproval:    records.Mode(v(rules.FieldOnApproval)),
+		OnReReview:    records.Mode(v(rules.FieldOnReReview)),
 		OnMerge:       records.Mode(v(rules.FieldOnMerge)),
 		OnClose:       records.Mode(v(rules.FieldOnClose)),
 	}
