@@ -108,8 +108,10 @@ type PR struct {
 // follow, and saves the record last. It returns an error if anything failed
 // that trying again could fix.
 func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error {
-	for range savePasses {
-		err := e.pullRequestPass(ctx, pr, hint)
+	for pass := range savePasses {
+		// Only the first pass waits for GitHub to name a review's teams, so
+		// that the webhook stays within GitHub's time.
+		err := e.pullRequestPass(ctx, pr, hint, pass == 0)
 		if !errors.Is(err, records.ErrConflict) {
 			return err
 		}
@@ -117,9 +119,10 @@ func (e *Engine) PullRequestChanged(ctx context.Context, pr PR, hint Hint) error
 	return fmt.Errorf("pull request %s/%s #%d kept changing while it was saved: %w", pr.Owner, pr.Name, pr.Ref.Number, records.ErrConflict)
 }
 
-// pullRequestPass is one pass of PullRequestChanged. It returns
+// pullRequestPass is one pass of PullRequestChanged. It waits for the teams of
+// a new approval if wait is true, as teamsNamed says. It returns
 // records.ErrConflict if the record changed while it worked.
-func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
+func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait bool) error {
 	ref := pr.Ref
 	old, found, err := e.db.PR(ctx, ref)
 	if err != nil {
@@ -137,8 +140,10 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	if found {
 		oldp = &old
 	}
-	if current, ok, err = e.teamsNamed(ctx, pr, old, current); err != nil || !ok {
-		return err
+	if wait {
+		if current, ok, err = e.teamsNamed(ctx, pr, old, current); err != nil || !ok {
+			return err
+		}
 	}
 	next, changes := Diff(ref, oldp, current, hint)
 

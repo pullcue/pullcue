@@ -425,3 +425,31 @@ func TestThePullRequestGoneDuringTheWait(t *testing.T) {
 		t.Errorf("the record was saved with %q, want it left as it was", pr.ApprovingReviews)
 	}
 }
+
+// Another webhook saves the record during the wait, so the pass starts again.
+// The second pass does not wait again, so that the webhook stays within
+// GitHub's time.
+func TestOnlyTheFirstPassWaits(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
+	e.deliver(t, teamed(waiting()))
+	saved := false
+	e.onWait = func() {
+		if saved {
+			return
+		}
+		saved = true
+		pr, _ := e.record(t)
+		pr.Title = "Saved by another webhook"
+		if _, err := e.db.SavePR(ctx, pr); err != nil {
+			t.Error(err)
+		}
+	}
+	e.deliver(t, teamed(waiting(approval("alice", "R1"))))
+	if !slices.Equal(e.waits, teamWaits) {
+		t.Errorf("waits = %v, want the first pass's %v alone", e.waits, teamWaits)
+	}
+	if pr, _ := e.record(t); !slices.Equal(pr.ApprovingReviews, []string{"R1"}) {
+		t.Errorf("the record holds %q, want the approval", pr.ApprovingReviews)
+	}
+}

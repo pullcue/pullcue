@@ -476,8 +476,8 @@ When a PR needs several teams, each team's channel wants to know when one of its
 - **Once for each approval.** A second approver from the same team says nothing. When the whole PR becomes approved after a team's approval, the team's channel gets nothing more.
 - **Approved without the team.** If the PR gets all the reviews it needs before the rule's team approves, for example because other reviewers were enough, the team's channel is told as a rule with no team would be: "Approved by @dave". If the team approves later, that is told too.
 - **Again after a loss.** If the approval is dismissed and given again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
-- **Not while it is a draft, or closed.** An approval given while the PR is a draft is told when it is marked ready for review. Marking it a draft and ready again does not tell it twice.
-- **GitHub names the team a moment after the review.** PullCue waits up to 5 seconds for it, if the PR has a post whose rule names a team that has not approved. If GitHub has not named the team by then, the message comes with the next event about the PR.
+- **Not while it is a draft, or closed.** An approval given while the PR is a draft is told when it is marked ready for review. For a team's own approval, marking the PR a draft and ready again does not tell it twice. The whole PR's approval is told again, since a draft never has all the reviews it needs.
+- **GitHub names the team a moment after the review.** PullCue waits up to 5 seconds for it, if the PR has a post whose rule names a team that has not approved. If GitHub has not named the team by then, the message comes with the next event about the PR. If that approval was also the last one the PR needed, the channel then gets two messages: "Approved by @alice" first, and "Approved by @alice for acme/payments" with the next event.
 
 #### Another review is required
 
