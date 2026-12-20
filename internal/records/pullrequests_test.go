@@ -76,7 +76,7 @@ func TestPRRoundTrip(t *testing.T) {
 	want.ApprovingReviews = []string{"PRR_c", "PRR_d"}
 	want.Approvals = []Approval{{State: ApprovalGiven, Seq: 2}, {Team: 9, State: ApprovalNeededAgain, Seq: 1, Reviewers: []string{"alice"}}}
 	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
-	want.ChangesSeq, want.ChangesHead = 3, "abc"
+	want.ChangesHead, want.ChangesTold = "abc", []string{"carol", "bob"}
 	mustSavePR(t, db, want)
 
 	got := mustPR(t, db, pr5)
@@ -102,7 +102,7 @@ func TestPRRoundTrip(t *testing.T) {
 			map[string]any{"team": 0.0, "state": "given", "seq": 2.0},
 			map[string]any{"team": 9.0, "state": "needed_again", "seq": 1.0, "reviewers": []any{"alice"}},
 		},
-		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_seq": 3.0, "changes_head": "abc", "teams": []any{9.0},
+		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_head": "abc", "changes_told": []any{"carol", "bob"}, "teams": []any{9.0},
 	} {
 		if !reflect.DeepEqual(doc[field], value) {
 			t.Errorf("%s = %#v, want %#v", field, doc[field], value)
@@ -535,6 +535,7 @@ func TestSentKeys(t *testing.T) {
 		want string
 	}{
 		{ApprovedDM(pr5, 3), "sent/7/100/5/dm/approved/3"},
+		{ChangesDM(pr5, "PRR_a"), "sent/7/100/5/dm/changes/PRR_a"},
 		{ChecksDM(pr5, "abc123"), "sent/7/100/5/dm/checks/abc123"},
 		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
 		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},

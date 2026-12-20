@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -171,7 +172,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 			}
 		}
 		if !offered {
-			ns = e.personal(next, changes, newChangeRequests(old, current.Reviews), a)
+			ns = e.personal(&next, changes, newChangeRequests(old, current.Reviews), a)
 		}
 	}
 	for _, n := range ns {
@@ -214,21 +215,32 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 
 // personal builds the DMs to a linked author that the changes call for, if
 // their settings ask for them.
-// requests are the reviews that request changes and are new. A round of them
-// shares one key, so a review that joins a round sends nothing if the round's
-// DM has gone.
-func (e *Engine) personal(pr records.PullRequest, changes Changes, requests []githubapp.Review, a recipient) []Notification {
+// requests are the reviews that request changes and are new. Each has a DM of
+// its own, unless the author has been told about the same reviewer in this
+// round. personal adds the reviewers it tells the author about to the record.
+func (e *Engine) personal(pr *records.PullRequest, changes Changes, requests []githubapp.Review, a recipient) []Notification {
 	var ns []Notification
 	if changes.Has(Approved) {
 		key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
-		if e.wanted(key, a, settings.ReviewsComplete, pr) {
-			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ReviewsCompleteMessage(pr, e.githubWeb)})
+		if e.wanted(key, a, settings.ReviewsComplete, *pr) {
+			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ReviewsCompleteMessage(*pr, e.githubWeb)})
 		}
 	}
 	if changes.Has(ChangesRequested) {
-		key := records.ChangesDM(pr.Ref, pr.ChangesSeq)
-		if e.wanted(key, a, settings.ChangesRequested, pr) {
-			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ChangesRequestedMessage(pr, requests, e.githubWeb)})
+		for _, r := range requests {
+			key := records.ChangesDM(pr.Ref, r.ID)
+			if !e.wanted(key, a, settings.ChangesRequested, *pr) {
+				continue
+			}
+			if slices.Contains(pr.ChangesTold, r.Login) {
+				e.logNotification(key, a.link.Chat.ID, "skipped: the author was told about this reviewer in this round")
+				continue
+			}
+			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ChangesRequestedMessage(*pr, r, e.githubWeb)})
+			// A deleted account has no login, so it cannot be told from another.
+			if r.Login != "" {
+				pr.ChangesTold = append(slices.Clone(pr.ChangesTold), r.Login)
+			}
 		}
 	}
 	return ns

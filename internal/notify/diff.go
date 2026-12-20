@@ -139,8 +139,8 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	next.ChangeRequests = reviewIDs(current.Reviews, githubapp.ReviewChangesRequested)
 	requested := len(newChangeRequests(prev, current.Reviews)) > 0
 	if requested && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
-		next.ChangesSeq++
 		next.ChangesHead = next.HeadSHA
+		next.ChangesTold = nil
 	}
 
 	open := next.State == records.PROpen

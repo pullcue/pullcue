@@ -107,13 +107,14 @@ type PullRequest struct {
 	// ChangeRequests are the IDs of the reviews that request changes, of
 	// those that are a reviewer's latest, sorted.
 	ChangeRequests []string
-	// ChangesSeq counts the rounds of requested changes. A review that
-	// requests changes starts one if no such review was outstanding or the
-	// head commit has moved since the last round started, and otherwise
-	// belongs to the last. ChangesHead is the head commit that round started
-	// on.
-	ChangesSeq  int
+	// ChangesHead is the head commit the last round of requested changes
+	// started on. A review that requests changes starts a round if no such
+	// review was outstanding or the head commit has moved since the last round
+	// started, and otherwise belongs to the last.
 	ChangesHead string
+	// ChangesTold are the logins of the reviewers whose requests in that round
+	// the author has been told about, in the order they were told.
+	ChangesTold []string
 
 	version store.Version
 	expires time.Time
@@ -145,8 +146,8 @@ type prDoc struct {
 	Approving      []string       `json:"approving_reviews,omitempty"`
 	Approvals      []Approval     `json:"approvals,omitempty"`
 	ChangeRequests []string       `json:"change_requests"`
-	ChangesSeq     int            `json:"changes_seq"`
 	ChangesHead    string         `json:"changes_head,omitempty"`
+	ChangesTold    []string       `json:"changes_told,omitempty"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
@@ -226,8 +227,8 @@ func (p PullRequest) doc() prDoc {
 		Approving:      p.ApprovingReviews,
 		Approvals:      p.Approvals,
 		ChangeRequests: nonNil(p.ChangeRequests),
-		ChangesSeq:     p.ChangesSeq,
 		ChangesHead:    p.ChangesHead,
+		ChangesTold:    p.ChangesTold,
 	}
 }
 
@@ -256,8 +257,8 @@ func (d prDoc) pullRequest() PullRequest {
 
 		ApprovingReviews: nonNil(d.Approving),
 		ChangeRequests:   nonNil(d.ChangeRequests),
-		ChangesSeq:       d.ChangesSeq,
 		ChangesHead:      d.ChangesHead,
+		ChangesTold:      d.ChangesTold,
 	}
 }
 
@@ -559,10 +560,11 @@ func ApprovedDM(pr PRRef, seq int) SentKey {
 	return SentKey{PR: pr, name: "dm/approved/" + strconv.Itoa(seq)}
 }
 
-// ChangesDM is the key of the changes requested DM for the seq'th round of
-// requested changes.
-func ChangesDM(pr PRRef, seq int) SentKey {
-	return SentKey{PR: pr, name: "dm/changes/" + strconv.Itoa(seq)}
+// ChangesDM is the key of the DM about a review that requests changes. It
+// names the review, not the round it belongs to, because a push can move a
+// review that has been told but not yet recorded into another round.
+func ChangesDM(pr PRRef, review string) SentKey {
+	return SentKey{PR: pr, name: "dm/changes/" + segment(review)}
 }
 
 // ChecksDM is the key of the checks failed DM for a head commit.

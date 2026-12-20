@@ -641,25 +641,25 @@ func TestDiffChangesRequested(t *testing.T) {
 		current githubapp.PullRequest
 		changes Changes
 		ids     []string
-		seq     int
+		round   bool
 		head    string
 	}{
-		{"first seen", open(), Changes{FirstSeen, NewHead}, []string{}, 0, ""},
-		{"changes requested", reviewed(githubapp.PROpen, alice), Changes{ChangesRequested}, []string{"R1"}, 1, "aaa"},
-		{"the same again", reviewed(githubapp.PROpen, alice), nil, []string{"R1"}, 1, "aaa"},
-		{"by a second reviewer", reviewed(githubapp.PROpen, bob, alice), Changes{ChangesRequested}, []string{"R1", "R2"}, 1, "aaa"},
-		{"in another order", reviewed(githubapp.PROpen, alice, bob), nil, []string{"R1", "R2"}, 1, "aaa"},
-		{"by the first reviewer again", reviewed(githubapp.PROpen, alice2, bob), Changes{ChangesRequested}, []string{"R2", "R3"}, 1, "aaa"},
-		{"a push", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead}, []string{"R2", "R3"}, 1, "aaa"},
-		{"requested again after the push", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{ChangesRequested}, []string{"R1", "R2"}, 2, "bbb"},
-		{"one approves", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), bob)), nil, []string{"R2"}, 2, "bbb"},
-		{"requested again while the other is outstanding", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{ChangesRequested}, []string{"R2", "R3"}, 2, "bbb"},
-		{"both cleared", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"})), nil, []string{}, 2, "bbb"},
-		{"requested again on the same commit", pushed("bbb", reviewed(githubapp.PROpen, bob)), Changes{ChangesRequested}, []string{"R2"}, 3, "bbb"},
-		{"closed with a new request", pushed("bbb", reviewed(githubapp.PRClosed, alice, bob)), Changes{Closed}, []string{"R1", "R2"}, 3, "bbb"},
-		{"reopened", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{Reopened}, []string{"R1", "R2"}, 3, "bbb"},
-		{"a push and a request seen at once", pushed("ccc", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead, ChangesRequested}, []string{"R2", "R3"}, 4, "ccc"},
-		{"merged with a new request", pushed("ccc", reviewed(githubapp.PRMerged, alice, bob)), Changes{Merged}, []string{"R1", "R2"}, 4, "ccc"},
+		{"first seen", open(), Changes{FirstSeen, NewHead}, []string{}, false, ""},
+		{"changes requested", reviewed(githubapp.PROpen, alice), Changes{ChangesRequested}, []string{"R1"}, true, "aaa"},
+		{"the same again", reviewed(githubapp.PROpen, alice), nil, []string{"R1"}, false, "aaa"},
+		{"by a second reviewer", reviewed(githubapp.PROpen, bob, alice), Changes{ChangesRequested}, []string{"R1", "R2"}, false, "aaa"},
+		{"in another order", reviewed(githubapp.PROpen, alice, bob), nil, []string{"R1", "R2"}, false, "aaa"},
+		{"by the first reviewer again", reviewed(githubapp.PROpen, alice2, bob), Changes{ChangesRequested}, []string{"R2", "R3"}, false, "aaa"},
+		{"a push", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead}, []string{"R2", "R3"}, false, "aaa"},
+		{"requested again after the push", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{ChangesRequested}, []string{"R1", "R2"}, true, "bbb"},
+		{"one approves", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), bob)), nil, []string{"R2"}, false, "bbb"},
+		{"requested again while the other is outstanding", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{ChangesRequested}, []string{"R2", "R3"}, false, "bbb"},
+		{"both cleared", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"})), nil, []string{}, false, "bbb"},
+		{"requested again on the same commit", pushed("bbb", reviewed(githubapp.PROpen, bob)), Changes{ChangesRequested}, []string{"R2"}, true, "bbb"},
+		{"closed with a new request", pushed("bbb", reviewed(githubapp.PRClosed, alice, bob)), Changes{Closed}, []string{"R1", "R2"}, false, "bbb"},
+		{"reopened", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{Reopened}, []string{"R1", "R2"}, false, "bbb"},
+		{"a push and a request seen at once", pushed("ccc", reviewed(githubapp.PROpen, alice2, bob)), Changes{NewHead, ChangesRequested}, []string{"R2", "R3"}, true, "ccc"},
+		{"merged with a new request", pushed("ccc", reviewed(githubapp.PRMerged, alice, bob)), Changes{Merged}, []string{"R1", "R2"}, false, "ccc"},
 	}
 	var rec *records.PullRequest
 	for _, s := range steps {
@@ -668,9 +668,11 @@ func TestDiffChangesRequested(t *testing.T) {
 		if !reflect.DeepEqual(changes, s.changes) || !reflect.DeepEqual(next.ChangeRequests, s.ids) {
 			t.Errorf("%s: changes %v, recorded %q; want %v, %q", s.name, changes, next.ChangeRequests, s.changes, s.ids)
 		}
-		if next.ChangesSeq != s.seq || next.ChangesHead != s.head {
-			t.Errorf("%s: round %d on %q, want %d on %q", s.name, next.ChangesSeq, next.ChangesHead, s.seq, s.head)
+		// A new round has told the author about nobody.
+		if started := len(next.ChangesTold) == 0; rec != nil && started != s.round || next.ChangesHead != s.head {
+			t.Errorf("%s: round started %v, on %q, want %v, on %q", s.name, started, next.ChangesHead, s.round, s.head)
 		}
+		next.ChangesTold = []string{"alice"}
 		rec = &next
 	}
 

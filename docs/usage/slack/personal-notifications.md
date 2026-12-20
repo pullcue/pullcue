@@ -46,8 +46,8 @@ Shows: the direct message titled "Changes requested on PR <number>", with the re
 
 - **It comes when a reviewer chooses "Request changes"** as they submit their review on GitHub. Comments, and reviews that only comment, send nothing.
 - **It says who asked,** linked to their GitHub profile, with a link to the review.
-- **One message until you deal with it.** If more reviewers request changes before you have pushed anything, you do not get another message.
-- **You hear again after your fixes.** Once you have pushed, or the reviewers have approved, the next request for changes sends a new message.
+- **One message for each reviewer.** If a second reviewer requests changes, you get a message about theirs too. If the same reviewer requests changes again before you have pushed anything, you do not.
+- **You hear again after your fixes.** Once you have pushed, or the reviewers have approved, the next request for changes sends a new message, even from a reviewer you have heard about.
 - **Drafts are included.**
 
 ## Checks failed

@@ -71,27 +71,20 @@ func approverNames(logins []string, githubWeb string) chat.Line {
 	return line
 }
 
-// ChangesRequestedMessage is the DM telling an author that reviewers
-// requested changes on their pull request, one unless several did at once. It
-// names them, linked to their GitHub profiles on githubWeb unless that is
-// empty, and links to the review when there is one. A reviewer GitHub no
-// longer names, a deleted account, is left out.
-func ChangesRequestedMessage(pr records.PullRequest, reviews []githubapp.Review, githubWeb string) chat.Message {
-	var logins []string
-	for _, r := range reviews {
-		if r.Login != "" {
-			logins = append(logins, r.Login)
-		}
-	}
+// ChangesRequestedMessage is the DM telling an author that a reviewer
+// requested changes on their pull request. It names the reviewer, linked to
+// their GitHub profile on githubWeb unless that is empty, and links to the
+// review. A reviewer GitHub no longer names, a deleted account, is left out.
+func ChangesRequestedMessage(pr records.PullRequest, review githubapp.Review, githubWeb string) chat.Message {
 	var line chat.Line
-	if len(logins) > 0 {
-		line = append(chat.Line{chat.Text("Requested by ")}, approverNames(logins, githubWeb)...)
+	if review.Login != "" {
+		line = append(chat.Line{chat.Text("Requested by ")}, approverNames([]string{review.Login}, githubWeb)...)
 	}
-	if len(reviews) == 1 && reviews[0].URL != "" {
+	if review.URL != "" {
 		if len(line) > 0 {
 			line = append(line, chat.Text("  ·  "))
 		}
-		line = append(line, chat.Link(reviews[0].URL, "View review"))
+		line = append(line, chat.Link(review.URL, "View review"))
 	}
 	m := chat.Message{Card: prCard(pr, "Changes requested on ", "", chat.IconChangesRequested)}
 	if len(line) > 0 {
