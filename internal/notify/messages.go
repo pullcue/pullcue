@@ -155,8 +155,8 @@ var postIcons = map[records.PostState]chat.Icon{
 	records.PostClosed:   chat.IconClosed,
 }
 
-// postState is the state a pull request's post shows for a rule that names the
-// team, or zero for a rule that names none. A post shows approval while the
+// postState is the state a pull request's post shows for a rule. team is the
+// team the rule names, or zero if it names none. A post shows approval while the
 // pull request has every review it needs, and a team's post also while the
 // team's own approval stands and the pull request is not a draft.
 func postState(pr records.PullRequest, team records.TeamID) records.PostState {
@@ -282,9 +282,11 @@ type FollowUp string
 // The follow-up events.
 const (
 	FollowApproved FollowUp = "approved"
-	FollowReReview FollowUp = "re_review"
-	FollowMerged   FollowUp = "merged"
-	FollowClosed   FollowUp = "closed"
+	// FollowTeamApproved is the approval of a rule's own team.
+	FollowTeamApproved FollowUp = "team_approved"
+	FollowReReview     FollowUp = "re_review"
+	FollowMerged       FollowUp = "merged"
+	FollowClosed       FollowUp = "closed"
 )
 
 // FollowUpMessage says in one small line what happened to a posted pull

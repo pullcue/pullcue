@@ -1,6 +1,8 @@
 package notify
 
 import (
+	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -87,12 +89,23 @@ func TestTeamApprovals(t *testing.T) {
 }
 
 func TestTeamApprovers(t *testing.T) {
-	next, _ := Diff(ref, nil, complete(approval("alice", "R1", testers), approval("bob", "R2", payments),
-		approval("carol", "R3", testers, payments), approve("dave")), Hint{})
-	for team, want := range map[records.TeamID][]string{9: {"alice", "carol"}, 4: {"bob", "carol"}, 5: nil} {
-		if got := teamApprovers(next, team); !slices.Equal(got, want) {
-			t.Errorf("team %d: approvers %q, want %q", team, got, want)
-		}
+	reviews := []githubapp.Review{approval("alice", "R1", testers), approval("bob", "R2", payments),
+		approval("carol", "R3", testers, payments), approve("dave")}
+	next, _ := Diff(ref, nil, complete(reviews...), Hint{})
+	got := teamApprovers(next, []records.TeamID{9, 4, 5}, reviews)
+	want := map[records.TeamID][]string{9: {"alice", "carol"}, 4: {"bob", "carol"}, 5: nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("approvers %q, want %q", got, want)
+	}
+
+	// Carol reviewed for testers before, and approves for payments alone now.
+	// Erin reviewed for testers before, and approves with no team named yet,
+	// which counts for the teams she reviewed for.
+	old, _ := Diff(ref, nil, waiting(approval("carol", "R1", testers), approval("erin", "R0", testers)), Hint{})
+	reviews = []githubapp.Review{approval("carol", "R2", payments), approval("alice", "R3", testers), unnamed(approval("erin", "R4"))}
+	next, _ = Diff(ref, &old, waiting(reviews...), Hint{})
+	if got, want := teamApprovers(next, []records.TeamID{9}, reviews)[9], []string{"alice", "erin"}; !slices.Equal(got, want) {
+		t.Errorf("testers' approvers %q, want %q", got, want)
 	}
 }
 
@@ -219,16 +232,36 @@ func TestARuleWithNoTeamFollowsTheWholePullRequest(t *testing.T) {
 	e.shows(t, chan1, records.PostApproved, chat.IconApproved)
 }
 
-// A team's card is green while the pull request has every review it needs,
-// though the team has not approved.
-func TestATeamsCardIsGreenWhenThePullRequestIsApproved(t *testing.T) {
+// A pull request that has every review it needs though the team has not
+// approved is told to the team's channel as the whole pull request's approval,
+// and its card is green.
+func TestATeamsChannelIsToldOfAnApprovalWithoutTheTeam(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
 	e.deliver(t, teamed(waiting()))
 	e.deliver(t, teamed(complete(approveFor("bob", payments))))
 	e.shows(t, chan1, records.PostApproved, chat.IconApproved)
-	if got := e.replies(); len(got) != 0 {
-		t.Errorf("replies = %+v, want none: the team has not approved", got)
+	if got, want := e.repliesIn(t, chan1), []string{"Approved by @bob"}; !slices.Equal(got, want) {
+		t.Errorf("replies = %q, want %q", got, want)
+	}
+	// The team approving later is told too.
+	e.deliver(t, teamed(complete(approveFor("bob", payments), approval("alice", "R2", testers))))
+	if got, want := e.repliesIn(t, chan1), []string{"Approved by @bob", "Approved by @alice for acme/testers"}; !slices.Equal(got, want) {
+		t.Errorf("replies = %q, want %q", got, want)
+	}
+}
+
+// Someone who approved for the team before and approves for another team now
+// is not named as the team's approver.
+func TestTheReplyNamesOnlyTheTeamsApprovers(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
+	e.deliver(t, bothTeams(waiting()))
+	e.deliver(t, bothTeams(waiting(approval("carol", "R1", testers))))
+	e.deliver(t, bothTeams(pushed("bbb", waiting())))
+	e.deliver(t, bothTeams(pushed("bbb", waiting(approval("carol", "R2", payments), approval("alice", "R3", testers)))))
+	if got, want := e.repliesIn(t, chan1), []string{"Approved by @carol for acme/testers", "Approved by @alice for acme/testers"}; !slices.Equal(got, want) {
+		t.Errorf("replies = %q, want %q", got, want)
 	}
 }
 
@@ -319,29 +352,61 @@ func TestTheWaitForGitHubToNameTheTeam(t *testing.T) {
 }
 
 // The engine waits only for an approval that may yet be named for a team that
-// has not approved.
+// has not approved and that a post's rule names.
 func TestNoWaitForGitHubToNameTheTeam(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
+		rule   *records.Rule
 		before githubapp.PullRequest
 		pr     githubapp.PullRequest
 	}{
-		{"the approval names its team", teamed(waiting()), teamed(waiting(approveFor("alice", testers)))},
-		{"no team is requested", waiting(), waiting(approve("alice"))},
-		{"the team has approved already", teamed(waiting(approveFor("alice", testers))), teamed(waiting(approveFor("alice", testers), approval("dave", "R2")))},
-		{"another approval names the team", teamed(waiting()), teamed(waiting(approveFor("alice", testers), approval("dave", "R2")))},
-		{"a draft", teamed(draft(waiting())), teamed(draft(waiting(approval("alice", "R1"))))},
-		{"closed", teamed(waiting()), closedPR(teamed(waiting(approval("alice", "R1"))), closedAt)},
-		{"a request for changes", teamed(waiting()), teamed(waiting(requestChanges("alice")))},
+		{"no rule", nil, teamed(waiting()), teamed(waiting(approval("alice", "R1")))},
+		{"the post's rule names no team", ptr(rule(chan1, false)), teamed(waiting()), teamed(waiting(approval("alice", "R1")))},
+		{"the post's rule names another team", ptr(paymentsRule(chan1, records.ModeNone)), bothTeams(waiting(approveFor("bob", payments))), bothTeams(waiting(approveFor("bob", payments), approval("alice", "R1")))},
+		{"the approval names its team", nil, teamed(waiting()), teamed(waiting(approveFor("alice", testers)))},
+		{"no team is requested", nil, waiting(), waiting(approve("alice"))},
+		{"the team has approved already", nil, teamed(waiting(approveFor("alice", testers))), teamed(waiting(approveFor("alice", testers), approval("dave", "R2")))},
+		{"another approval names the team", nil, teamed(waiting()), teamed(waiting(approveFor("alice", testers), approval("dave", "R2")))},
+		{"a draft", nil, teamed(draft(waiting())), teamed(draft(waiting(approval("alice", "R1"))))},
+		{"closed", nil, teamed(waiting()), closedPR(teamed(waiting(approval("alice", "R1"))), closedAt)},
+		{"a request for changes", nil, teamed(waiting()), teamed(waiting(requestChanges("alice")))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
+			r := rule(chan1, true)
+			if tc.rule != nil {
+				r = *tc.rule
+			}
+			if tc.name != "no rule" {
+				e.addRule(t, r)
+			}
 			e.deliver(t, tc.before)
 			e.deliver(t, tc.pr)
 			if len(e.waits) != 0 {
 				t.Errorf("waits = %v, want none", e.waits)
 			}
 		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// A read again that fails leaves the webhook with the first read.
+func TestAReadAgainThatFails(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
+	e.deliver(t, teamed(waiting()))
+	e.onWait = func() {
+		e.gh.mu.Lock()
+		e.gh.err = errors.New("GitHub is down")
+		e.gh.mu.Unlock()
+	}
+	e.deliver(t, teamed(waiting(approval("alice", "R1"))))
+	if len(e.waits) != 1 {
+		t.Errorf("waits = %v, want one", e.waits)
+	}
+	if pr, _ := e.record(t); !slices.Equal(pr.ApprovingReviews, []string{"R1"}) {
+		t.Errorf("the record holds %q, want the approval of the first read", pr.ApprovingReviews)
 	}
 }
 

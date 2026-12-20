@@ -187,7 +187,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	if linked {
 		details.Author = &link.Chat
 	}
-	if err := e.channels(ctx, next, changes, teamApprovals(old, next), reReviews(old, next), details); err != nil {
+	if err := e.channels(ctx, next, changes, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details); err != nil {
 		return err
 	}
 
@@ -208,54 +208,90 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 }
 
 // teamWaits are the pauses before each read again for the teams of a new
-// approval. GitHub names a review's teams 0.7 to 1.6 seconds after the
-// review, as measured on 2026-12-20, and GitHub waits 10 seconds for the
-// webhook's answer.
+// approval. GitHub names a review's teams 1 to 2 seconds after the review, and
+// waits 10 seconds for the webhook's answer.
 var teamWaits = []time.Duration{2 * time.Second, 3 * time.Second}
 
 // teamsNamed gives the pull request once GitHub names the teams of its new
 // approvals. GitHub names them a moment after the review, so the webhook about
 // an approval often comes first, and a team's approval would wait for the next
-// webhook. While current has an approval that names no team and that old does
-// not hold, on a pull request with a team whose approval is not given, it
-// pauses and reads the pull request again, at most once for each of teamWaits.
-// Then it gives what it has. ok is false if the pull request is no longer
-// found.
+// webhook. While lackingTeams finds a team, and the pull request has a channel
+// post whose rule names one of them, it pauses and reads the pull request
+// again, at most once for each of teamWaits. Then it gives what it has. If a
+// read again fails, it gives the first. ok is false if the pull request is no
+// longer found.
 func (e *Engine) teamsNamed(ctx context.Context, pr PR, old records.PullRequest, current githubapp.PullRequest) (githubapp.PullRequest, bool, error) {
+	lacking := lackingTeams(old, current)
+	if len(lacking) == 0 {
+		return current, true, nil
+	}
+	if posted, err := e.postedFor(ctx, pr.Ref, lacking); err != nil || !posted {
+		return current, err == nil, err
+	}
 	for _, d := range teamWaits {
-		if !awaitsTeams(old, current) {
-			break
-		}
 		if err := e.wait(ctx, d); err != nil {
 			return githubapp.PullRequest{}, false, err
 		}
 		again, ok, err := e.github.PullRequest(ctx, int64(pr.Ref.Installation), pr.Owner, pr.Name, pr.Ref.Number, false)
-		if err != nil || !ok || again.RepositoryID != int64(pr.Ref.Repository) {
-			return githubapp.PullRequest{}, false, err
+		switch {
+		case err != nil:
+			e.log.Warn("could not read the pull request again for the teams of an approval, so the first read is used", "pr", refAttr(pr.Ref), "err", err)
+			return current, true, nil
+		case !ok || again.RepositoryID != int64(pr.Ref.Repository):
+			e.log.Info("pull request not found, so nothing to do", "pr", refAttr(pr.Ref), "repository", pr.Owner+"/"+pr.Name)
+			return githubapp.PullRequest{}, false, nil
 		}
 		current = again
+		if len(lackingTeams(old, current)) == 0 {
+			break
+		}
 	}
 	return current, true, nil
 }
 
-// awaitsTeams reports whether an open pull request that is not a draft has an
-// approval that names no team and that old does not hold, and a team, requested
-// now or before, that neither old holds as approved nor an approval names.
-func awaitsTeams(old records.PullRequest, current githubapp.PullRequest) bool {
+// lackingTeams gives the teams that an approval may yet be named for: those
+// requested now or before that neither old holds as approved nor an approval
+// names. It gives none unless the pull request is open, is not a draft, and
+// has an approval that names no team and that old does not hold.
+func lackingTeams(old records.PullRequest, current githubapp.PullRequest) []records.TeamID {
 	if current.State != githubapp.PROpen || current.Draft {
-		return false
+		return nil
 	}
-	lacking := func(t records.TeamID) bool {
-		return old.Approval(t).State != records.ApprovalGiven && !slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+	if !slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+		return r.State == githubapp.ReviewApproved && len(r.Teams) == 0 && !slices.Contains(old.ApprovingReviews, r.ID)
+	}) {
+		return nil
+	}
+	var out []records.TeamID
+	for _, t := range teamsEver(old.Teams, current.RequestedTeams, 0) {
+		named := slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
 			return r.State == githubapp.ReviewApproved && slices.Contains(r.Teams, int64(t))
 		})
+		if !named && old.Approval(t).State != records.ApprovalGiven {
+			out = append(out, t)
+		}
 	}
-	if !slices.ContainsFunc(teamsEver(old.Teams, current.RequestedTeams, 0), lacking) {
-		return false
+	return out
+}
+
+// postedFor reports whether a pull request has a channel post whose rule names
+// one of the teams.
+func (e *Engine) postedFor(ctx context.Context, ref records.PRRef, teams []records.TeamID) (bool, error) {
+	posts, err := e.db.Posts(ctx, ref)
+	if err != nil || len(posts) == 0 {
+		return false, err
 	}
-	return slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
-		return r.State == githubapp.ReviewApproved && len(r.Teams) == 0 && !slices.Contains(old.ApprovingReviews, r.ID)
-	})
+	all, err := e.db.Rules(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range posts {
+		i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
+		if i >= 0 && slices.Contains(teams, ruleTeam(all[i])) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // authorLink reads the link of a pull request's author. linked is false if

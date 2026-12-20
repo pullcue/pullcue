@@ -29,13 +29,14 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // channels posts a pull request in the channels of the rules it now
 // matches, shows its state on the posts it has, and follows them up on
 // approval, merge and close, and when another review is required. approved
-// are the teams whose approval is new, as teamApprovals gives them, and again
+// holds the teams whose approval is new, as teamApprovals gives them, each with
+// its approvers, and again
 // the teams that have to review again, as reReviews gives them. d is what a
 // post shows beside the record; its card style, ping, team and author's name
 // are each post's own, and are filled in here. It goes on past a failure, so
 // that one channel does not hold up another, and returns every error that
 // trying again could fix.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, approved, again []records.TeamID, d PostDetails) error {
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && slices.ContainsFunc(evaluateOn, changes.Has)
 	var events []FollowUp
 	for _, ev := range []struct {
@@ -234,7 +235,7 @@ func (e *Engine) settledPost(ctx context.Context, pr records.PRRef, c chat.Chann
 // failed may have edited a post and not saved the pull request. A post whose
 // rule has been deleted gets nothing. A rule's number is never given to another
 // rule, and a rule keeps its channel, so the rule found is the one that posted.
-func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, approved, again []records.TeamID, d PostDetails) error {
+func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
 	posts, err := e.db.Posts(ctx, pr.Ref)
 	if err != nil {
 		return err
@@ -286,17 +287,19 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 		}
 		errs = append(errs, e.redraw(ctx, pr, p, all[i], d))
 		team := ruleTeam(all[i])
-		if team != 0 && slices.Contains(approved, team) {
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowApproved))
+		if approvers, ok := approved[team]; ok && team != 0 {
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowTeamApproved, approvers))
 		}
 		for _, ev := range events {
-			if ev == FollowApproved && team != 0 {
+			// A team's approval is told above. The pull request's approval is
+			// told to a team's channel only if the team has not approved.
+			if ev == FollowApproved && team != 0 && pr.Approval(team).State == records.ApprovalGiven {
 				continue
 			}
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev))
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev, nil))
 		}
 		if slices.Contains(again, team) && pr.Approval(team).Seq > p.Seq {
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowReReview))
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowReReview, nil))
 		}
 	}
 	return errors.Join(errs...)
@@ -311,16 +314,17 @@ func ruleTeam(r records.Rule) records.TeamID {
 }
 
 // followUp follows up one post on one event, in the rule's mode for it.
-func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, ev FollowUp) error {
+// approvers are those of the rule's team, for FollowTeamApproved.
+func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, ev FollowUp, approvers []string) error {
 	var mode records.Mode
 	var key records.SentKey
 	var reactions []string
 	switch ev {
 	case FollowApproved:
 		mode, key, reactions = r.OnApproval, records.ChannelApproved(pr.Ref, p.Channel, pr.ApprovalSeq), e.reactions.Approved
-		if team := ruleTeam(r); team != 0 {
-			key = records.ChannelTeamApproved(pr.Ref, p.Channel, team, pr.Approval(team).Seq)
-		}
+	case FollowTeamApproved:
+		team := ruleTeam(r)
+		mode, key, reactions = r.OnApproval, records.ChannelTeamApproved(pr.Ref, p.Channel, team, pr.Approval(team).Seq), e.reactions.Approved
 	case FollowReReview:
 		team := ruleTeam(r)
 		mode, key, reactions = r.OnReReview, records.ChannelReReview(pr.Ref, p.Channel, team, pr.Approval(team).Seq), e.reactions.ReReview
@@ -334,9 +338,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	n := Notification{Key: key, Channel: p.Channel}
 	switch mode {
 	case records.ModeMessage:
-		n.Message = e.followUpMessage(pr, r, ev, true)
+		n.Message = e.followUpMessage(pr, r, ev, approvers, true)
 	case records.ModeThread, records.ModeThreadChannel:
-		n.Message = e.followUpMessage(pr, r, ev, false)
+		n.Message = e.followUpMessage(pr, r, ev, approvers, false)
 		n.ReplyTo, n.AlsoInChannel = p.Ref, mode == records.ModeThreadChannel
 	case records.ModeEmoji:
 		return e.react(ctx, key, p, reactions)
@@ -347,19 +351,18 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 }
 
 // followUpMessage builds a rule's follow-up. One that asks for another review
-// names the rule's team and mentions whoever the rule pings. Approval for a
-// rule with a team names the team and its approvers. Any other mentions
-// nobody.
-func (e *Engine) followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, withPR bool) chat.Message {
+// names the rule's team and mentions whoever the rule pings. The team's
+// approval names the team and the approvers. Any other mentions nobody.
+func (e *Engine) followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, approvers []string, withPR bool) chat.Message {
 	team := ""
 	if r.Team != nil {
 		team = r.Team.Name
 	}
-	switch {
-	case ev == FollowReReview:
+	switch ev {
+	case FollowReReview:
 		return ReReviewMessage(pr, team, r.Ping, withPR)
-	case ev == FollowApproved && r.Team != nil:
-		return TeamApprovedMessage(pr, team, teamApprovers(pr, r.Team.ID), withPR, e.githubWeb)
+	case FollowTeamApproved:
+		return TeamApprovedMessage(pr, team, approvers, withPR, e.githubWeb)
 	}
 	return FollowUpMessage(pr, ev, withPR, e.githubWeb)
 }

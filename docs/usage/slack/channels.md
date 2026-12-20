@@ -119,7 +119,7 @@ For each of approved, another review required, merged and closed, a rule says wh
 Shows: three posts in a channel, one for each style: one with a reaction only, one with a thread reply "Merged into main", and one followed by a new message "Closed without merging" that names the pull request.
 -->
 
-- **"Approved" means the rule's team has approved.** When one of the team's people approves for it, the channel is told, so that nobody else in the team starts the same review. The message names only the team's approvers. When the whole pull request becomes approved later, the channel gets nothing more.
+- **"Approved" means the rule's team has approved.** When one of the team's people approves for it, the channel is told, so that nobody else in the team starts the same review. The message names only the team's approvers. When the whole pull request becomes approved later, the channel gets nothing more. If it becomes approved before the team has approved, the channel is told that, naming every approver.
   - If the rule names no team, it means every approval it needs, the same as the [Reviews complete](personal-notifications.md#reviews-complete) message, and the message names every approver.
   - A second approver from the same team adds nothing. If the approval is dismissed and given again, the channel is told again.
   - GitHub says which team a review is for a moment after the review. PullCue waits a few seconds for it, and if GitHub is slower, the message comes with the next change to the pull request.

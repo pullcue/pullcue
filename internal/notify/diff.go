@@ -335,14 +335,22 @@ func teamApprovals(prev, next records.PullRequest) []records.TeamID {
 	return out
 }
 
-// teamApprovers gives the logins whose latest review approves and who have
-// reviewed for the team, in GitHub's order.
-func teamApprovers(pr records.PullRequest, team records.TeamID) []string {
-	reviewers := pr.Approval(team).Reviewers
-	var out []string
-	for _, login := range pr.Approvers {
-		if slices.Contains(reviewers, login) {
-			out = append(out, login)
+// teamApprovers gives, for each of the teams, the logins whose latest review
+// approves for it, in GitHub's order. A review that names no team yet counts
+// for a team its author has reviewed for before, as standing has it.
+func teamApprovers(pr records.PullRequest, teams []records.TeamID, reviews []githubapp.Review) map[records.TeamID][]string {
+	out := map[records.TeamID][]string{}
+	for _, team := range teams {
+		out[team] = nil
+		for _, r := range reviews {
+			if r.State != githubapp.ReviewApproved || r.Login == "" {
+				continue
+			}
+			named := slices.Contains(r.Teams, int64(team))
+			known := len(r.Teams) == 0 && slices.Contains(pr.Approval(team).Reviewers, r.Login)
+			if named || known {
+				out[team] = append(out[team], r.Login)
+			}
 		}
 	}
 	return out
