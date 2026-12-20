@@ -540,6 +540,7 @@ func TestSentKeys(t *testing.T) {
 		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
 		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},
 		{ChannelApproved(pr5, chat.Channel{ID: "C1"}, 2), "sent/7/100/5/ch/C1/approved/2"},
+		{ChannelTeamApproved(pr5, chat.Channel{ID: "C1"}, 9, 2), "sent/7/100/5/ch/C1/approved/9/2"},
 		{ChannelReReview(pr5, chat.Channel{ID: "C/1"}, 9, 2), "sent/7/100/5/ch/C%2F1/re_review/9/2"},
 		{ChannelReReview(pr5, chat.Channel{ID: "C1"}, 0, 1), "sent/7/100/5/ch/C1/re_review/0/1"},
 		{ChannelMerged(pr5, chat.Channel{ID: "C/1"}), "sent/7/100/5/ch/C%2F1/merged"},

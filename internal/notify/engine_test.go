@@ -250,7 +250,7 @@ func (e *env) keys(t *testing.T, prefix string) []string {
 func approvedPR() githubapp.PullRequest {
 	pr := open()
 	pr.ReviewDecision = githubapp.ReviewApproved
-	pr.Reviews = []githubapp.Review{approve("alice"), approve("github-actions")}
+	pr.Reviews = []githubapp.Review{approveFor("alice", testers), approve("github-actions")}
 	return pr
 }
 

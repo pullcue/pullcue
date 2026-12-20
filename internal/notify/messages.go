@@ -155,14 +155,19 @@ var postIcons = map[records.PostState]chat.Icon{
 	records.PostClosed:   chat.IconClosed,
 }
 
-// postState is the state a pull request's posts show.
-func postState(pr records.PullRequest) records.PostState {
+// postState is the state a pull request's post shows for a rule that names the
+// team, or zero for a rule that names none. A post shows approval while the
+// pull request has every review it needs, and a team's post also while the
+// team's own approval stands and the pull request is not a draft.
+func postState(pr records.PullRequest, team records.TeamID) records.PostState {
 	switch {
 	case pr.State == records.PRMerged:
 		return records.PostMerged
 	case pr.State == records.PRClosed:
 		return records.PostClosed
 	case pr.Approved:
+		return records.PostApproved
+	case team != 0 && !pr.Draft && pr.Approval(team).State == records.ApprovalGiven:
 		return records.PostApproved
 	}
 	return records.PostOpen
@@ -172,8 +177,10 @@ func postState(pr records.PullRequest) records.PostState {
 type PostDetails struct {
 	// Card is the style of the rule that posts. Empty means the default.
 	Card records.CardStyle
-	// Team is the team the rule matched on, or empty if it names none.
-	Team string
+	// Team is the team the rule matched on, or empty if it names none, and
+	// TeamID is its ID, or zero.
+	Team   string
+	TeamID records.TeamID
 	// Description is the pull request's description, as plain text.
 	Description string
 	// AuthorURL and AuthorAvatar are the author's page and picture on GitHub.
@@ -206,7 +213,7 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 	card := &chat.Card{
 		Title:    chat.Line{chat.Strong(pr.Title)},
 		Subtitle: chat.Line{chat.Text(subtitle)},
-		Icon:     postIcons[postState(pr)],
+		Icon:     postIcons[postState(pr, d.TeamID)],
 	}
 	switch d.Card {
 	case records.CardLarge:
@@ -302,6 +309,21 @@ func FollowUpMessage(pr records.PullRequest, event FollowUp, withPR bool, github
 		}
 	case FollowClosed:
 		line = chat.Line{chat.IconImage(chat.IconClosed), chat.Strong("Closed"), chat.Text(" without merging")}
+	}
+	return followUpLine(pr, line, withPR)
+}
+
+// TeamApprovedMessage says, as FollowUpMessage does, that the team has approved
+// a posted pull request, and names the approvers, each linked to their GitHub
+// profile on githubWeb unless that is empty.
+func TeamApprovedMessage(pr records.PullRequest, team string, approvers []string, withPR bool, githubWeb string) chat.Message {
+	line := chat.Line{chat.IconImage(chat.IconApproved), chat.Strong("Approved")}
+	if len(approvers) > 0 {
+		line = append(line, chat.Text(" by "))
+		line = append(line, approverNames(approvers, githubWeb)...)
+	}
+	if team != "" {
+		line = append(line, chat.Text(" for "+team))
 	}
 	return followUpLine(pr, line, withPR)
 }

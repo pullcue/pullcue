@@ -314,6 +314,11 @@
           },
           "value": "message"
         }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "With a team, when someone approves for the team. Without one, when the pull request has every review it needs.",
+        "emoji": false
       }
     },
     {

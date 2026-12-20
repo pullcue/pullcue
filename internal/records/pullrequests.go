@@ -583,6 +583,12 @@ func ChannelApproved(pr PRRef, c chat.Channel, seq int) SentKey {
 	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + strconv.Itoa(seq)}
 }
 
+// ChannelTeamApproved is the key of a channel's follow-up to the seq'th
+// approval of a team.
+func ChannelTeamApproved(pr PRRef, c chat.Channel, team TeamID, seq int) SentKey {
+	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + team.String() + "/" + strconv.Itoa(seq)}
+}
+
 // ChannelReReview is the key of a channel's follow-up to a pull request that
 // has lost the seq'th approval of a team, or with team zero of the pull
 // request as a whole, and needs another.

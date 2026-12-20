@@ -311,6 +311,43 @@ func reReviews(prev, next records.PullRequest) []records.TeamID {
 	return out
 }
 
+// teamApprovals gives the teams whose approval stands on an open pull request
+// that is not a draft, and did not before: it is new, it has been lost and
+// given again, or the pull request has been reopened or marked ready since. The
+// pull request as a whole is left out: its approval is the Approved change.
+// An approval given again across a draft or a close keeps its Seq, so the
+// follow-up's key stops it being told twice.
+func teamApprovals(prev, next records.PullRequest) []records.TeamID {
+	reviewable := func(pr records.PullRequest) bool { return pr.State == records.PROpen && !pr.Draft }
+	if !reviewable(next) {
+		return nil
+	}
+	var out []records.TeamID
+	for _, a := range next.Approvals {
+		if a.Team == 0 || a.State != records.ApprovalGiven {
+			continue
+		}
+		before := prev.Approval(a.Team)
+		if !reviewable(prev) || before.State != records.ApprovalGiven || before.Seq != a.Seq {
+			out = append(out, a.Team)
+		}
+	}
+	return out
+}
+
+// teamApprovers gives the logins whose latest review approves and who have
+// reviewed for the team, in GitHub's order.
+func teamApprovers(pr records.PullRequest, team records.TeamID) []string {
+	reviewers := pr.Approval(team).Reviewers
+	var out []string
+	for _, login := range pr.Approvers {
+		if slices.Contains(reviewers, login) {
+			out = append(out, login)
+		}
+	}
+	return out
+}
+
 // reviewIDs gives the IDs of the reviews in a state, in order, so that GitHub
 // listing them in another order is not a change.
 func reviewIDs(reviews []githubapp.Review, state string) []string {

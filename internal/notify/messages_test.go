@@ -344,6 +344,10 @@ func TestFollowUpMessages(t *testing.T) {
 	}{
 		{"approved in the thread", FollowUpMessage(pr, FollowApproved, false, web), "Approved by @alice, @bob", chat.IconApproved},
 		{"approved with no approvers named", FollowUpMessage(records.PullRequest{}, FollowApproved, false, web), "Approved", chat.IconApproved},
+		{"approved for a team", TeamApprovedMessage(pr, "acme/payments", []string{"alice"}, false, web), "Approved by @alice for acme/payments", chat.IconApproved},
+		{"approved for a team as a new message", TeamApprovedMessage(pr, "acme/payments", []string{"alice", "bob"}, true, web),
+			"Approved by @alice, @bob for acme/payments  ·  acme/api #1423  Add rate limiting to /search", chat.IconApproved},
+		{"approved for a team with no approvers named", TeamApprovedMessage(pr, "acme/payments", nil, false, web), "Approved for acme/payments", chat.IconApproved},
 		{"another review in the thread", ReReviewMessage(pr, "acme/payments", records.Ping{}, false), "Another review is required from acme/payments", chat.IconReviewDismissed},
 		{"another review with no team", ReReviewMessage(pr, "", records.Ping{}, false), "Another review is required", chat.IconReviewDismissed},
 		{"another review as a new message", ReReviewMessage(pr, "acme/payments", records.Ping{}, true),
@@ -368,5 +372,8 @@ func TestFollowUpMessages(t *testing.T) {
 	}
 	if got := FollowUpMessage(pr, FollowApproved, false, web).Lines[0][3]; got != chat.Link("https://github.com/alice", "@alice") {
 		t.Errorf("approver = %+v, want a link to their profile", got)
+	}
+	if got := TeamApprovedMessage(pr, "acme/payments", []string{"alice"}, false, web).Lines[0][3]; got != chat.Link("https://github.com/alice", "@alice") {
+		t.Errorf("team approver = %+v, want a link to their profile", got)
 	}
 }

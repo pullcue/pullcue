@@ -137,6 +137,9 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	if found {
 		oldp = &old
 	}
+	if current, ok, err = e.teamsNamed(ctx, pr, old, current); err != nil || !ok {
+		return err
+	}
 	next, changes := Diff(ref, oldp, current, hint)
 
 	if changes.Has(NewHead) {
@@ -184,7 +187,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 	if linked {
 		details.Author = &link.Chat
 	}
-	if err := e.channels(ctx, next, changes, reReviews(old, next), details); err != nil {
+	if err := e.channels(ctx, next, changes, teamApprovals(old, next), reReviews(old, next), details); err != nil {
 		return err
 	}
 
@@ -202,6 +205,57 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint) error {
 		}
 	}
 	return nil
+}
+
+// teamWaits are the pauses before each read again for the teams of a new
+// approval. GitHub names a review's teams 0.7 to 1.6 seconds after the
+// review, as measured on 2026-12-20, and GitHub waits 10 seconds for the
+// webhook's answer.
+var teamWaits = []time.Duration{2 * time.Second, 3 * time.Second}
+
+// teamsNamed gives the pull request once GitHub names the teams of its new
+// approvals. GitHub names them a moment after the review, so the webhook about
+// an approval often comes first, and a team's approval would wait for the next
+// webhook. While current has an approval that names no team and that old does
+// not hold, on a pull request with a team whose approval is not given, it
+// pauses and reads the pull request again, at most once for each of teamWaits.
+// Then it gives what it has. ok is false if the pull request is no longer
+// found.
+func (e *Engine) teamsNamed(ctx context.Context, pr PR, old records.PullRequest, current githubapp.PullRequest) (githubapp.PullRequest, bool, error) {
+	for _, d := range teamWaits {
+		if !awaitsTeams(old, current) {
+			break
+		}
+		if err := e.wait(ctx, d); err != nil {
+			return githubapp.PullRequest{}, false, err
+		}
+		again, ok, err := e.github.PullRequest(ctx, int64(pr.Ref.Installation), pr.Owner, pr.Name, pr.Ref.Number, false)
+		if err != nil || !ok || again.RepositoryID != int64(pr.Ref.Repository) {
+			return githubapp.PullRequest{}, false, err
+		}
+		current = again
+	}
+	return current, true, nil
+}
+
+// awaitsTeams reports whether an open pull request that is not a draft has an
+// approval that names no team and that old does not hold, and a team, requested
+// now or before, that neither old holds as approved nor an approval names.
+func awaitsTeams(old records.PullRequest, current githubapp.PullRequest) bool {
+	if current.State != githubapp.PROpen || current.Draft {
+		return false
+	}
+	lacking := func(t records.TeamID) bool {
+		return old.Approval(t).State != records.ApprovalGiven && !slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+			return r.State == githubapp.ReviewApproved && slices.Contains(r.Teams, int64(t))
+		})
+	}
+	if !slices.ContainsFunc(teamsEver(old.Teams, current.RequestedTeams, 0), lacking) {
+		return false
+	}
+	return slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+		return r.State == githubapp.ReviewApproved && len(r.Teams) == 0 && !slices.Contains(old.ApprovingReviews, r.ID)
+	})
 }
 
 // authorLink reads the link of a pull request's author. linked is false if

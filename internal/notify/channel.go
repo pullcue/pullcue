@@ -28,13 +28,14 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 
 // channels posts a pull request in the channels of the rules it now
 // matches, shows its state on the posts it has, and follows them up on
-// approval, merge and close, and when another review is required. again are
+// approval, merge and close, and when another review is required. approved
+// are the teams whose approval is new, as teamApprovals gives them, and again
 // the teams that have to review again, as reReviews gives them. d is what a
 // post shows beside the record; its card style, ping, team and author's name
 // are each post's own, and are filled in here. It goes on past a failure, so
 // that one channel does not hold up another, and returns every error that
 // trying again could fix.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, again []records.TeamID, d PostDetails) error {
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, approved, again []records.TeamID, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && slices.ContainsFunc(evaluateOn, changes.Has)
 	var events []FollowUp
 	for _, ev := range []struct {
@@ -55,7 +56,7 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 			errs = append(errs, e.post(ctx, pr, r, d))
 		}
 	}
-	errs = append(errs, e.followUps(ctx, pr, events, again, d))
+	errs = append(errs, e.followUps(ctx, pr, events, approved, again, d))
 	return errors.Join(errs...)
 }
 
@@ -96,8 +97,9 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		return nil
 	}
 	// The ping asks for a review, so a pull request that has every review it
-	// needs already is posted without one.
-	if postState(pr) == records.PostOpen {
+	// needs already, or the approval of the rule's team, is posted without one.
+	state := postState(pr, ruleTeam(r))
+	if state == records.PostOpen {
 		p.Ping = r.Ping
 	}
 	if a := pr.Approval(ruleTeam(r)); a.State == records.ApprovalNeededAgain {
@@ -119,7 +121,7 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		return err
 	}
 	e.log.Info("notification", "key", "post", "pr", refAttr(pr.Ref), "to", r.Channel.ID, "rule", r.Number, "outcome", "sent")
-	p.Ref, p.Shown = ref, postState(pr)
+	p.Ref, p.Shown = ref, state
 	_, err = e.db.PutPost(ctx, p)
 	if errors.Is(err, records.ErrConflict) {
 		// The pull request closed meanwhile, which set the record's expiry.
@@ -158,7 +160,7 @@ func (e *Engine) updatePost(ctx context.Context, p records.Post, change func(*re
 func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, ping records.Ping, d PostDetails) chat.Message {
 	d.Card, d.Ping = r.Card, ping
 	if r.Team != nil {
-		d.Team = r.Team.Name
+		d.Team, d.TeamID = r.Team.Name, r.Team.ID
 	}
 	if d.Author != nil {
 		// A post without the name is better than none.
@@ -179,7 +181,7 @@ func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r reco
 // or pass edits the post again. An edit that cannot be made, such as of a
 // deleted message, is logged and not tried again for the same state.
 func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, d PostDetails) error {
-	state := postState(pr)
+	state := postState(pr, ruleTeam(r))
 	if p.Shown == state {
 		return nil
 	}
@@ -223,23 +225,25 @@ func (e *Engine) settledPost(ctx context.Context, pr records.PRRef, c chat.Chann
 }
 
 // followUps makes each of a pull request's channel posts show its state, and
-// follows it up on the events, and on another review being required if again
-// has the rule's team, as the rule that posted it says. A post that was made
-// while that review was needed already asks for it, and gets no follow-up that
-// does. What the posts show is checked whether or not anything changed, since a
-// webhook that failed may have edited a post and not saved the pull request. A
-// post whose rule has been deleted gets nothing. A rule's number is never given
-// to another rule, and a rule keeps its channel, so the rule found is the one
-// that posted.
-func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, again []records.TeamID, d PostDetails) error {
+// follows it up on the events, as the rule that posted it says. A rule that
+// names a team follows up approval when approved has the team, and not on the
+// approval of the pull request as a whole. It follows up another review being
+// required if again has the rule's team. A post that was made while that review
+// was needed already asks for it, and gets no follow-up that does. What the
+// posts show is checked whether or not anything changed, since a webhook that
+// failed may have edited a post and not saved the pull request. A post whose
+// rule has been deleted gets nothing. A rule's number is never given to another
+// rule, and a rule keeps its channel, so the rule found is the one that posted.
+func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, approved, again []records.TeamID, d PostDetails) error {
 	posts, err := e.db.Posts(ctx, pr.Ref)
 	if err != nil {
 		return err
 	}
-	if len(events) == 0 && len(again) == 0 {
+	quiet := len(events) == 0 && len(approved) == 0 && len(again) == 0
+	if quiet {
 		// A post still being posted is left to its own webhook, which checks
 		// it if the pull request changes meanwhile.
-		posts = slices.DeleteFunc(posts, func(p records.Post) bool { return p.Ref == "" || p.Shown == postState(pr) })
+		posts = slices.DeleteFunc(posts, func(p records.Post) bool { return p.Ref == "" })
 	}
 	if len(posts) == 0 {
 		return nil
@@ -250,6 +254,14 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 	}
 	var errs []error
 	for _, p := range posts {
+		if quiet {
+			// Nothing happened, so only a post that shows another state than
+			// its rule's needs anything.
+			i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
+			if i < 0 || p.Shown == postState(pr, ruleTeam(all[i])) {
+				continue
+			}
+		}
 		if p.Ref == "" {
 			settled, found, err := e.settledPost(ctx, pr.Ref, p.Channel)
 			switch {
@@ -273,10 +285,17 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			continue
 		}
 		errs = append(errs, e.redraw(ctx, pr, p, all[i], d))
+		team := ruleTeam(all[i])
+		if team != 0 && slices.Contains(approved, team) {
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowApproved))
+		}
 		for _, ev := range events {
+			if ev == FollowApproved && team != 0 {
+				continue
+			}
 			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev))
 		}
-		if team := ruleTeam(all[i]); slices.Contains(again, team) && pr.Approval(team).Seq > p.Seq {
+		if slices.Contains(again, team) && pr.Approval(team).Seq > p.Seq {
 			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowReReview))
 		}
 	}
@@ -299,6 +318,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	switch ev {
 	case FollowApproved:
 		mode, key, reactions = r.OnApproval, records.ChannelApproved(pr.Ref, p.Channel, pr.ApprovalSeq), e.reactions.Approved
+		if team := ruleTeam(r); team != 0 {
+			key = records.ChannelTeamApproved(pr.Ref, p.Channel, team, pr.Approval(team).Seq)
+		}
 	case FollowReReview:
 		team := ruleTeam(r)
 		mode, key, reactions = r.OnReReview, records.ChannelReReview(pr.Ref, p.Channel, team, pr.Approval(team).Seq), e.reactions.ReReview
@@ -325,17 +347,21 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 }
 
 // followUpMessage builds a rule's follow-up. One that asks for another review
-// names the rule's team and mentions whoever the rule pings. Any other mentions
+// names the rule's team and mentions whoever the rule pings. Approval for a
+// rule with a team names the team and its approvers. Any other mentions
 // nobody.
 func (e *Engine) followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, withPR bool) chat.Message {
-	if ev != FollowReReview {
-		return FollowUpMessage(pr, ev, withPR, e.githubWeb)
-	}
 	team := ""
 	if r.Team != nil {
 		team = r.Team.Name
 	}
-	return ReReviewMessage(pr, team, r.Ping, withPR)
+	switch {
+	case ev == FollowReReview:
+		return ReReviewMessage(pr, team, r.Ping, withPR)
+	case ev == FollowApproved && r.Team != nil:
+		return TeamApprovedMessage(pr, team, teamApprovers(pr, r.Team.ID), withPR, e.githubWeb)
+	}
+	return FollowUpMessage(pr, ev, withPR, e.githubWeb)
 }
 
 // react adds the reactions to a post. Reactions are not claimed: adding one

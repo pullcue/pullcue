@@ -261,7 +261,7 @@ func TestALabelRemovedKeepsThePostAndItsFollowUps(t *testing.T) {
 	if len(replies) != 1 || replies[0].Ref != e.posts()[0].Ref {
 		t.Fatalf("replies = %+v, want one to the post", replies)
 	}
-	if got := replies[0].Message.PlainText(); got != "Approved by @alice, @github-actions" {
+	if got := replies[0].Message.PlainText(); got != "Approved by @alice for acme/testers" {
 		t.Errorf("reply = %q", got)
 	}
 }
@@ -325,7 +325,7 @@ func TestFollowUpModes(t *testing.T) {
 		text  string
 		react []string
 	}{
-		{"approved", teamed(approvedPR()), "Approved by @alice, @github-actions", []string{"white_check_mark"}},
+		{"approved", teamed(approvedPR()), "Approved by @alice for acme/testers", []string{"white_check_mark"}},
 		{"merged", mergedTeamed(), "Merged into main", []string{"tada", "merged"}},
 		{"closed", closedPR(teamed(open()), closedAt), "Closed without merging", []string{"x"}},
 	}
