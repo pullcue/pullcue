@@ -142,7 +142,7 @@ func (w *Wizard) GitHubPage(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	p := &createScreen{Owner: w.d.Owner, AppName: githubapp.AppName(w.d.Owner)}
 	target := w.createForm(ctx, w.d.Now(), p)
-	p.Exists = w.existing(ctx)
+	p.Exists = w.existing(ctx, false)
 	w.render(rw, http.StatusOK, screen{file: "github-create", data: p,
 		trail: githubTrail, step: "Step 1 of 4", formTarget: target})
 }
@@ -219,7 +219,7 @@ func (w *Wizard) InstallPage(rw http.ResponseWriter, r *http.Request) {
 		p.App = runApp(run)
 		p.Settings = run.app.Owner.AppSettingsURL(w.d.GitHubWeb, run.app.Slug)
 		p.Icon, iconOrigin = generatedIcon(w.d.GitHubWeb, run.app.Slug)
-		p.InstallURL = strings.TrimRight(w.d.GitHubWeb, "/") + "/apps/" + url.PathEscape(run.app.Slug) + "/installations/new"
+		p.InstallURL = appPage(w.d.GitHubWeb, run.app.Slug) + "/installations/new"
 		p.Check = InstallationsPath
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-install", data: p, trail: githubTrail, step: "Step 3 of 4", imageOrigin: iconOrigin})
@@ -243,16 +243,25 @@ func continuePath(run *createdApp) string {
 
 // existing is the app that already exists, checked first where that may
 // tell more: the one created in this run, or else the one the stored
-// variables name. An app GitHub does not know is passed over. With neither,
-// it is an app PullCue cannot name, if an installation was made that it
-// cannot check. The caller bounds ctx.
-func (w *Wizard) existing(ctx context.Context) *existingApp {
+// variables name, or else the one remembered from before PullCue last
+// started. An app GitHub does not know is passed over. With none of them, it
+// is an app PullCue cannot name, if an installation was made that it cannot
+// check. askOwner says to ask GitHub about the owner's account if the app
+// remembered needs it and no answer is known, which a page that has just
+// asked does not do a second time. The caller bounds ctx.
+func (w *Wizard) existing(ctx context.Context, askOwner bool) *existingApp {
 	run := w.installCheck(ctx)
 	w.recheck(ctx, true, false)
 	if run != nil && !run.deleted {
 		return &existingApp{Name: appName(run.app.Name, run.app.Slug), Settings: run.app.Owner.AppSettingsURL(w.d.GitHubWeb, run.app.Slug)}
 	}
 	if w.d.GitHub.notSetUp() {
+		if app := w.remembered().github; app != nil {
+			if app.Deleted {
+				return nil
+			}
+			return &existingApp{Name: appName(app.Name, app.Slug), Settings: w.rememberedSettings(ctx, app, askOwner)}
+		}
 		if run == nil && w.installedUnchecked() {
 			return &existingApp{}
 		}
@@ -305,16 +314,20 @@ func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen
 	return u.String()
 }
 
+// knownOwner is the owner's account, if GitHub has said what it is, or nil.
+func (w *Wizard) knownOwner() *githubapp.Account {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.owner
+}
+
 // ownerAccount reads the owner's account from GitHub, to tell an
 // organisation from a personal account, or says why it could not. The
 // lookup is unauthenticated, and GitHub allows few of those, so the answer
 // is kept once GitHub has given it: the owner does not change until a
 // restart, and an account does not change type. The caller bounds ctx.
 func (w *Wizard) ownerAccount(ctx context.Context) (githubapp.Account, string) {
-	w.mu.Lock()
-	known := w.owner
-	w.mu.Unlock()
-	if known != nil {
+	if known := w.knownOwner(); known != nil {
 		return *known, ""
 	}
 	acct, ok, err := w.registrar.Account(ctx, w.d.Owner)
@@ -522,8 +535,7 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 // check, unless an app has been created in this run.
 func (w *Wizard) keepUnchecked(ctx context.Context) {
 	w.mu.Lock()
-	w.unchecked = w.created == nil
-	if w.unchecked {
+	if w.created == nil {
 		w.setUnchecked(w.nowUTC())
 	}
 	w.mu.Unlock()
@@ -535,7 +547,7 @@ func (w *Wizard) keepUnchecked(ctx context.Context) {
 func (w *Wizard) installedUnchecked() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.unchecked
+	return w.created == nil && !w.progress.UncheckedInstallAt.IsZero()
 }
 
 // listInstallations asks GitHub, as the app created in this run, where it
@@ -670,7 +682,6 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Lock()
 	w.created = c
-	w.unchecked = false
 	w.setGitHubApp(records.SetupGitHubApp{ID: app.ID, Name: app.Name, Slug: app.Slug, Owner: app.Owner.Login, CreatedAt: now.UTC()})
 	w.setUnchecked(time.Time{})
 	w.mu.Unlock()
@@ -858,7 +869,7 @@ func (w *Wizard) Help(rw http.ResponseWriter, r *http.Request) {
 	p.Repository, p.Organization = permissionLines(spec.Named())
 	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
 	defer cancel()
-	if e := w.existing(ctx); e != nil {
+	if e := w.existing(ctx, true); e != nil {
 		p.Settings = e.Settings
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-help", data: p, trail: helpTrail})

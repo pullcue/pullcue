@@ -1320,8 +1320,8 @@ func TestSlackExistsNotice(t *testing.T) {
 	checkTokens(w, c, testOrigin, "xoxb-cut-short", goodApp)
 	check("a check that failed", slackGet(w, c), "")
 	checkTokens(w, c, testOrigin, goodBot, goodApp)
-	check("checked by hand", slackGet(w, c), unknown)
-	check("checked by hand, and a creation that failed", postConfig(w, c, testOrigin, ""), unknown)
+	check("checked by hand", slackGet(w, c), known)
+	check("checked by hand, and a creation that failed", postConfig(w, c, testOrigin, ""), known)
 
 	// One that Slack created and PullCue could not finish is named by the
 	// answer, and by the notice from then on, until one is created.

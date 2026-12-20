@@ -108,10 +108,10 @@ func slackSettingsURL(id string) string {
 	return slackAppsURL + "/" + url.PathEscape(id)
 }
 
-// slackPill is the name of the Slack App created in this run, as a pill that
-// links to its settings.
-func (w *Wizard) slackPill(r *slackRun) *link {
-	return &link{URL: slackSettingsURL(r.app.ID), Text: w.d.SlackSpec.Name, Away: true}
+// slackPill is the name of the Slack App with this ID, created here, as a
+// pill that links to its settings.
+func (w *Wizard) slackPill(id string) *link {
+	return &link{URL: slackSettingsURL(id), Text: w.d.SlackSpec.Name, Away: true}
 }
 
 // slackCreateScreen is what the Slack half's first screen shows. It never
@@ -136,11 +136,13 @@ type existingSlackApp struct{ Settings string }
 
 // existingSlack is the Slack App that already exists: one that Slack created
 // and PullCue could not finish, unless told says the screen names it already,
-// or the one created in this run, or else one PullCue cannot name, if a check
-// of two tokens passed in this run or any of the Slack variables is set.
+// or the one created in this run. Failing those, if none of the Slack
+// variables is set, it is the one of the last check by hand that passed, or
+// the one remembered from before PullCue last started. Otherwise it is one
+// PullCue cannot name, if a check passed or any of the variables is set.
 func (w *Wizard) existingSlack(told bool) *existingSlackApp {
 	w.mu.Lock()
-	unfinished := w.slackUnfinished
+	unfinished, app, check := w.slackUnfinished, w.progress.SlackApp, w.progress.SlackCheck
 	w.mu.Unlock()
 	if unfinished != nil && !told {
 		return unfinished
@@ -148,7 +150,14 @@ func (w *Wizard) existingSlack(told bool) *existingSlackApp {
 	if run := w.slackMade(w.d.Now()); run != nil {
 		return &existingSlackApp{Settings: slackSettingsURL(run.app.ID)}
 	}
-	if w.slackChecked() != nil || !w.d.Slack.notSetUp() {
+	switch {
+	case !w.d.Slack.notSetUp():
+		return &existingSlackApp{}
+	case check != nil && check.AppID != "":
+		return &existingSlackApp{Settings: slackSettingsURL(check.AppID)}
+	case app != nil:
+		return &existingSlackApp{Settings: slackSettingsURL(app.ID)}
+	case check != nil:
 		return &existingSlackApp{}
 	}
 	return nil
@@ -303,7 +312,7 @@ func (w *Wizard) SlackInstallPage(rw http.ResponseWriter, r *http.Request) {
 	var p slackInstallScreen
 	now := w.d.Now()
 	if run := w.slackMade(now); run != nil {
-		p.App, p.Workspace, p.Installed, p.Saved = w.slackPill(run), run.app.Workspace, run.installed, run.saved
+		p.App, p.Workspace, p.Installed, p.Saved = w.slackPill(run.app.ID), run.app.Workspace, run.installed, run.saved
 		if run.installable() {
 			state := rand.Text()
 			w.keepState(w.slackStates, state, now)
@@ -492,7 +501,7 @@ func (w *Wizard) SlackSecretsPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	p := slackSaveScreen{Store: howToStore}
 	if run := w.slackMade(w.d.Now()); run != nil {
-		p.App, p.ID, p.Installed, p.Saved = w.slackPill(run), run.app.ID, run.installed, run.saved
+		p.App, p.ID, p.Installed, p.Saved = w.slackPill(run.app.ID), run.app.ID, run.installed, run.saved
 		p.Connected, p.Trouble = run.connected, run.trouble
 		if run.tokens != nil {
 			p.Block = newBlock(slackBlock(run.tokens()), slackBlockFile)

@@ -1179,7 +1179,7 @@ func TestGitHubRunCard(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			k := githubCard(testWeb, tt.stored, accepted(), &tt.run, false)
+			k := githubCard(testWeb, tt.stored, accepted(), &tt.run, nil, false)
 			if k.Look != tt.look || k.Label != tt.label || k.Left != tt.left || (k.Button != nil) != tt.button ||
 				(k.LeftLink != nil) == tt.button || (k.StartAgain != "") == tt.button {
 				t.Errorf("card %+v", k)
@@ -2157,8 +2157,8 @@ func TestInstalledUnchecked(t *testing.T) {
 	if rec := created(w, "code-1", stateOf(t, w, c), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d", rec.Code)
 	}
-	if body := card(); w.unchecked || !strings.Contains(body, "In progress") || strings.Contains(body, "not checked") {
-		t.Errorf("an app created, marked %v, the card:\n%s", w.unchecked, body)
+	if body := card(); !w.progress.UncheckedInstallAt.IsZero() || !strings.Contains(body, "In progress") || strings.Contains(body, "not checked") {
+		t.Errorf("an app created, marked %v, the card:\n%s", !w.progress.UncheckedInstallAt.IsZero(), body)
 	}
 }
 
@@ -2173,8 +2173,8 @@ func TestInstalledUncheckedNotForARun(t *testing.T) {
 		t.Fatalf("an hour on, the installed screen:\n%s", body)
 	}
 	w.keepUnchecked(context.Background())
-	if body := gitHubSection(t, get(w, c).Body.String()); w.unchecked || !strings.Contains(body, `<p class="state done">Created</p>`) {
-		t.Errorf("an hour on, marked %v, the card:\n%s", w.unchecked, body)
+	if body := gitHubSection(t, get(w, c).Body.String()); !w.progress.UncheckedInstallAt.IsZero() || !strings.Contains(body, `<p class="state done">Created</p>`) {
+		t.Errorf("an hour on, marked %v, the card:\n%s", !w.progress.UncheckedInstallAt.IsZero(), body)
 	}
 }
 
@@ -2195,20 +2195,20 @@ func TestInstalledUncheckedGivesWay(t *testing.T) {
 			w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHub: tt.half, GitHubCheck: tt.check})
 			c := signIn(t, w)
 			installedGet(w, c)
-			if body := gitHubSection(t, get(w, c).Body.String()); !w.unchecked || !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "not checked") {
-				t.Errorf("marked %v, the card:\n%s", w.unchecked, body)
+			if body := gitHubSection(t, get(w, c).Body.String()); w.progress.UncheckedInstallAt.IsZero() || !strings.Contains(body, ">"+tt.label+"</p>") || strings.Contains(body, "not checked") {
+				t.Errorf("marked %v, the card:\n%s", !w.progress.UncheckedInstallAt.IsZero(), body)
 			}
 		})
 	}
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme"}
 	notSetUp := halfView{HalfState: HalfState{State: NotSetUp}}
 	w, _, _ := flowWizard(t, newFakeGitHub(t))
-	w.unchecked, w.created = true, &createdApp{app: app, deleted: true}
+	w.progress.UncheckedInstallAt, w.created = earlier, &createdApp{app: app, deleted: true}
 	if body := githubGet(w, signIn(t, w)).Body.String(); strings.Contains(body, "already exists") {
 		t.Errorf("an app made here and deleted, a notice:\n%s", body)
 	}
 	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Not set up": {app: app, deleted: true}} {
-		if k := githubCard(testWeb, notSetUp, nil, run, true); k.Label != label {
+		if k := githubCard(testWeb, notSetUp, nil, run, nil, true); k.Label != label {
 			t.Errorf("an app made here, the card is %q, want %q", k.Label, label)
 		}
 	}
@@ -2226,7 +2226,7 @@ func TestInstalledUncheckedConcurrently(t *testing.T) {
 	}
 	wg.Go(func() { created(w, "code-1", state, nil) })
 	wg.Wait()
-	if w.created == nil || w.unchecked {
-		t.Errorf("app held %v, marked %v", w.created != nil, w.unchecked)
+	if w.created == nil || !w.progress.UncheckedInstallAt.IsZero() {
+		t.Errorf("app held %v, marked %v", w.created != nil, !w.progress.UncheckedInstallAt.IsZero())
 	}
 }

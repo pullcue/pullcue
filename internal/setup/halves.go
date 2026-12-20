@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -118,14 +119,21 @@ func installLines(web string, insts []githubapp.InstallationCheck) []installLine
 			l.Rest = ", suspended. Unsuspend it in GitHub, in the organisation's settings under GitHub Apps."
 		case inst.RepositoriesErr != nil:
 			l.Rest = fmt.Sprintf(". Its repositories could not be counted: %v.", inst.RepositoriesErr)
-		case inst.Repositories == 1:
-			l.Rest = " with 1 repository available."
 		default:
-			l.Rest = " with " + thousands(inst.Repositories) + " repositories available."
+			l.Rest = " with " + repositoriesAvailable(inst.Repositories) + "."
 		}
 		lines = append(lines, l)
 	}
 	return lines
+}
+
+// repositoriesAvailable counts repositories, such as "12 repositories
+// available".
+func repositoriesAvailable(n int) string {
+	if n == 1 {
+		return "1 repository available"
+	}
+	return thousands(n) + " repositories available"
 }
 
 // policyHostRE matches a host, with or without a port, that a content
@@ -246,8 +254,8 @@ type card struct {
 	Look  string
 	Label string
 	// Line says what the half is, while none of its variables is set.
-	// Deleted takes its place when the app created in this run was deleted
-	// on GitHub: it is that app's name.
+	// Deleted takes its place when the app created here was deleted on
+	// GitHub: it is that app's name.
 	Line    string
 	Deleted string
 	// App is the app's name. Connected says where the Slack bot connects.
@@ -256,12 +264,17 @@ type card struct {
 	Installs  []installLine
 	Reasons   []string
 	Found     []string
-	// Note says in a line what the check of a new Slack App's tokens lacks,
-	// and NoteLink is a link after it.
+	// Other is an app created here, when the variables are of another one.
+	Other *otherApp
+	// Note says in a line what a check lacks, and NoteLink is a link after
+	// it.
 	Note     string
 	NoteLink *link
-	// Left is what is left of the half's steps in this run, and LeftLink
-	// a link after it.
+	// Kept is what else is remembered of a half set up before PullCue last
+	// started.
+	Kept []string
+	// Left is what is left of the half's steps, and LeftLink a link after
+	// it.
 	Left     string
 	LeftLink *link
 	// Stored are the reasons the stored variables are wrong, for a half
@@ -306,10 +319,11 @@ func (w *Wizard) publicWarnings(run *createdApp) []githubapp.PublicWarning {
 }
 
 // githubCard is the GitHub half's card: the app created in this run, if
-// there is one that has not been deleted on GitHub, and otherwise what the
-// stored variables' check found. unchecked says an installation was made
-// that PullCue cannot check, which counts only while there is neither.
-func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, unchecked bool) card {
+// there is one that has not been deleted on GitHub, or else what the stored
+// variables' check found, or else what is remembered: app, the one created
+// before PullCue last started, and unchecked, that an installation was made
+// that PullCue cannot check.
+func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, app *records.SetupGitHubApp, unchecked bool) card {
 	k := card{Title: "GitHub App"}
 	if run != nil && !run.deleted {
 		k.App = runApp(run)
@@ -347,7 +361,10 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 	}
 	switch v.State {
 	case NotSetUp:
-		if run == nil && unchecked {
+		if app != nil && !app.Deleted {
+			return rememberedGitHubCard(web, app, unchecked)
+		}
+		if run == nil && app == nil && unchecked {
 			k.Look, k.Label = "unchecked", "Installed, not checked"
 			k.Line = "GitHub saved an installation, but PullCue cannot check it until it has the GitHub App's secrets."
 			k.Left, k.LeftLink = "collect the GitHub App's secrets if you have not, add them to PullCue, then restart it.", &howToStore
@@ -355,9 +372,12 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 			return k
 		}
 		k.Look, k.Label = "empty", "Not set up"
-		if run != nil {
+		switch {
+		case run != nil:
 			k.Deleted = appName(run.app.Name, run.app.Slug)
-		} else {
+		case app != nil:
+			k.Deleted = appName(app.Name, app.Slug)
+		default:
 			k.Line = "Create the GitHub App here, then install it."
 		}
 		k.Button = &link{URL: GitHubPath, Text: "Set up the GitHub App"}
@@ -366,7 +386,7 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 		r := c.Registration
 		k.App = &link{Text: appName(r.Name, r.Slug), Away: true}
 		if r.Slug != "" {
-			k.App.URL = strings.TrimRight(web, "/") + "/apps/" + url.PathEscape(r.Slug)
+			k.App.URL = appPage(web, r.Slug)
 		}
 		k.Installs = installLines(web, c.Installations)
 		switch {
@@ -377,10 +397,12 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 			k.Found = append(k.Found, "The GitHub App is not installed anywhere yet.")
 		}
 		k.Found = append(k.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")
+		k.Other = otherGitHubApp(web, c, app)
 		k.StartAgain = GitHubPath
 	default:
 		k.Look, k.Label = "wrong", "Wrong"
 		k.Reasons, k.Found = v.Reasons, v.Found
+		k.Other = otherGitHubApp(web, c, app)
 		k.Button = &link{URL: GitHubPath, Text: "Start again"}
 	}
 	return k
@@ -393,13 +415,17 @@ const (
 	slackNotReached = "Slack could not be reached to check its tokens."
 )
 
+// checkByHand leads to where the tokens of a Slack App can be checked.
+var checkByHand = link{URL: SlackManualPath, Text: "Check them on the page for a Slack App made by hand"}
+
 // slackCard is the Slack half's card: a check of two tokens that passed in
-// this run, or else the Slack App created in it, and otherwise what the
-// stored variables' check found. A check gives way to a Slack App created or
+// this run, or else the Slack App created in it, or else what the stored
+// variables' check found, or else what is remembered from before PullCue last
+// started, in the same order. A check gives way to a Slack App created or
 // installed after it, so the later of the two decides. pill is the name of
-// the Slack App run holds. One whose tokens did not pass their check, or were
-// not checked, is never shown as done.
-func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun, pill *link) card {
+// the Slack App that run holds, or that is remembered. One whose tokens did
+// not pass their check, or were not checked, is never shown as done.
+func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun, before remembered, pill *link) card {
 	k := card{Title: "Slack App"}
 	if v.State == Wrong && (checked != nil || run != nil) {
 		k.Stored = v.Reasons
@@ -425,7 +451,7 @@ func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun
 		default:
 			k.Look, k.Label = "unchecked", "Installed, not checked"
 			k.Note = slackNotReached
-			k.NoteLink = &link{URL: SlackManualPath, Text: "Check them on the page for a Slack App made by hand"}
+			k.NoteLink = &checkByHand
 		}
 		k.Left, k.LeftLink = leftWithToken, &howToStore
 		k.StartAgain = SlackPath
@@ -454,6 +480,12 @@ func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun
 	}
 	switch v.State {
 	case NotSetUp:
+		switch {
+		case before.check != nil:
+			return rememberedCheckCard(before.check)
+		case before.slack != nil:
+			return rememberedSlackCard(before.slack, pill)
+		}
 		k.Look, k.Label = "empty", "Not set up"
 		k.Line = "Create the Slack App here, then install it."
 		k.Button = &link{URL: SlackPath, Text: "Set up the Slack App"}
@@ -461,10 +493,12 @@ func slackCard(v halfView, c *slackapp.Check, checked *connection, run *slackRun
 		k.Look, k.Label = "done", "Working"
 		conn := connectedTo(*c)
 		k.Connected = &conn
+		k.Other = otherSlackApp(c, before.slack, pill)
 		k.StartAgain = SlackPath
 	default:
 		k.Look, k.Label = "wrong", "Wrong"
 		k.Reasons, k.Found = v.Reasons, v.Found
+		k.Other = otherSlackApp(c, before.slack, pill)
 		k.Button = &link{URL: SlackPath, Text: "Start again"}
 	}
 	return k

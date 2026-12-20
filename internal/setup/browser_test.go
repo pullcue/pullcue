@@ -20,6 +20,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -663,4 +664,19 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	p.click(savedBox)
 	click(submitButton, onceSaved)
 	click(nextLink, "Created and installed")
+
+	// What a home remembers from before a restart, with each mark a card can
+	// have, and then the secrets of other apps.
+	before := records.SetupProgress{GitHubApp: gitHubApp(appSaved, appInstalled), SlackApp: slackApp(slackInstalled(records.SetupTokensPassed))}
+	s.reset(t, Deps{Store: holding(t, before).store()})
+	open(Path, "Created here on 18 December 2026")
+	p.sees("Installed, secrets not saved")
+	s.reset(t, Deps{Store: holding(t, records.SetupProgress{GitHubApp: gitHubApp(), SlackCheck: slackByHand(twentieth)}).store()})
+	open(Path, "Created, secrets not saved")
+	p.sees("Checked on 18 December 2026")
+	other, otherSlack := accepted(inst("acme", 1)), slackAccepted()
+	otherSlack.AppID = "A9"
+	s.reset(t, Deps{Store: holding(t, before).store(), GitHub: allGitHub, GitHubCheck: other, Slack: allSlack, SlackCheck: otherSlack})
+	open(Path, "another GitHub App than the one created here")
+	p.sees("another Slack App than the one created here")
 }

@@ -51,7 +51,7 @@ Click **Install the GitHub App**. GitHub asks which repositories PullCue may see
 
 GitHub sends you back to PullCue, which says where the GitHub App is installed, for example "Installed on https://github.com/example-org with 12 repositories available.", and lists the repositories it can see. **Change the selection on GitHub** opens the installation's settings on GitHub, if you want to change it now or later.
 
-Click **Finish**. The setup home's GitHub App card now says "Created and installed", and what is left: add the GitHub App's secrets to PullCue, then restart it.
+Click **Finish**. The setup home's GitHub App card now says "Created and installed", and what is left: add the GitHub App's secrets to PullCue, then restart it. If PullCue restarts before it has the secrets, the card says "Created here on" and the day, so that nobody creates a second one.
 
 ## 5. Hand over the block
 

@@ -117,11 +117,6 @@ type Wizard struct {
 	owner   *githubapp.Account
 	states  map[string]time.Time
 	created *createdApp
-	// unchecked says GitHub sent a signed-in browser back after an
-	// installation while PullCue held no app created in this run, as for an
-	// app registered by hand. PullCue cannot check it. It is set only while
-	// created is nil, and cleared when an app is created.
-	unchecked bool
 	// checked is where the bot connected in the last Slack check of two
 	// tokens that passed, in this run. It is cleared when a Slack App is
 	// created or installed, so that the later of the two decides the card.
@@ -279,18 +274,21 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	w.recheck(ctx, true, true)
 	w.openStore(ctx)
 	gc, sc := w.checks()
-	slack := w.slackMade(w.d.Now())
+	slack, before := w.slackMade(w.d.Now()), w.remembered()
 	var slackName *link
-	if slack != nil {
-		slackName = w.slackPill(slack)
+	switch {
+	case slack != nil:
+		slackName = w.slackPill(slack.app.ID)
+	case before.slack != nil:
+		slackName = w.slackPill(before.slack.ID)
 	}
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Public:  w.publicWarnings(run),
 		Trouble: troubleshooting,
 		Leave:   howToLeave,
 		Cards: []card{
-			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, w.installedUnchecked()),
-			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, slackName),
+			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, before.github, w.installedUnchecked()),
+			slackCard(slackView(w.d.Slack, sc), sc, w.slackChecked(), slack, before, slackName),
 		},
 		Store: w.storeSection(),
 		Guide: installGuide,
