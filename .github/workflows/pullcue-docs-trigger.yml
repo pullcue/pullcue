@@ -10,6 +10,11 @@ on:
       - 'docs/usage/**'
       - 'docs/nav.json'
       - 'assets/**'
+
+# The job uses only its own secret, so the workflow's token gets no
+# permissions at all.
+permissions: {}
+
 jobs:
   dispatch:
     runs-on: ubuntu-latest

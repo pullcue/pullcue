@@ -1,0 +1,14 @@
+# Keeps the pinned versions current. The workflows name each action by
+# commit SHA, with its version in a comment, and deploy/Dockerfile names
+# its base image by digest. Dependabot opens a pull request for each new
+# release, with the pin and the comment changed together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly

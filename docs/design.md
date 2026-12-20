@@ -71,10 +71,11 @@ GoReleaser builds every artefact from one build of the binary, for Linux on amd6
 - **One version number.** The version is the tag without its `v`. The binary carries it, `pullcue --version` prints it, and PullCue logs it when it starts and shows it on the status page. A binary built any other way says `dev`. The chart's version and its app version are the release's version too, and the image tag defaults to it.
 - **Pre-releases.** A tag with a pre-release part, such as `v1.0.0-rc.1`, makes a pre-release on GitHub, and its image is not tagged `latest`. Any other release also tags the image `latest`. The tarballs, the packages and a checksum file are attached to the GitHub release.
 - **Nothing is signed.** The image carries no SBOM and no provenance attestation.
+- **Pinned inputs.** The workflows name each GitHub Action by the commit SHA of a release, with its version in a comment, so a tag moved by an action's owner changes nothing here. Dependabot, set in `.github/dependabot.yml`, opens a pull request for each new release of an action and of the image's base.
 
 The image:
 
-- **Its base is distroless,** `gcr.io/distroless/static-debian12:nonroot`, for its CA certificates and its unprivileged user. It has no shell.
+- **Its base is distroless,** `gcr.io/distroless/static-debian12:nonroot`, for its CA certificates and its unprivileged user. It has no shell. The Dockerfile names it by digest as well as tag, so two builds of a commit have the same base.
 - **It runs as that user,** 65532, in `/data`, which the user can write and where PullCue creates `pullcue.db`. The binary is `/usr/bin/pullcue`, and `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` are under `/licenses/`. It listens on port 8080, and for the status page on port 8081 of the container's own loopback. To publish that second port, whoever runs the container sets `PULLCUE_STATUS_LISTEN_ADDR`.
 
 The Helm chart:
