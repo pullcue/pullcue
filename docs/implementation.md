@@ -916,7 +916,7 @@ What is held, and for how long:
 - **The five values** are held in memory only, from the exchange until "I have saved it" or one hour, whichever comes first.
 - **After that,** only the app ID and the private key remain, inside the client that makes the install check, until one hour after the app was created. Then no credential remains.
 - **The app's name, slug, owner and address,** whether its block was saved, what its last install check found, and whether GitHub last said it knows no such app, are kept until PullCue restarts, so that the setup home can show the half finished however long it takes to add the secrets to PullCue. None of them is a secret.
-- **That an installation was made that PullCue cannot check** is kept until PullCue restarts or an app is created from the page.
+- **That an installation was made that PullCue cannot check** is kept in [the setup progress](#the-setup-progress), until an app is created from the page or the record expires.
 - **A second app** created from the page replaces the first. A failed exchange keeps what was held.
 - **Expiry is checked when a page is drawn.** There is no timer, so values past their hour stay in memory until the next drawing, or until PullCue restarts.
 - **A restart loses everything held in memory,** states included. What was done is also in [the setup progress](#the-setup-progress), without any credential, and the card shows it while no GitHub variable is set. An owner who had not saved the block deletes the app and creates it again.

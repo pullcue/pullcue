@@ -15,7 +15,7 @@ If the GitHub App is to be owned by a GitHub enterprise and installed on several
 
 ## 1. Open the setup page
 
-Open the setup page and enter the setup token. The page shows two cards, GitHub App and Slack App, and says which are done.
+Open the setup page and enter the setup token. The page shows two cards, GitHub App and Slack App, and says which are done. Below them, "Data store" says whether PullCue can use its [data store](datastore.md).
 
 ## 2. Create the GitHub App
 

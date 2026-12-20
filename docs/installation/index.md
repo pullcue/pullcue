@@ -80,11 +80,21 @@ The two are independent. They can be created in either order, by different peopl
 
 Each ends with a short block of `KEY=value` lines. Step 4 adds those lines to PullCue.
 
+#### If other people create the two
+
+Often the owner of the GitHub organisation creates the GitHub App, someone else creates the Slack App, and neither of them runs PullCue.
+
+- **Send each of them the setup page's address, the setup token and the page of this guide for their half.** Send the token by a secure channel, such as a shared vault in a password manager, and not by email or chat.
+- **Each does their half on the setup page** and saves its block. They click **I have saved it**, and pass the block on to the person who adds the secrets, in the same secure way.
+- **The setup page remembers what was done on it,** for [30 days](datastore.md#what-the-setup-page-keeps). Until the secrets are added, it shows that the half was done. After a restart it also gives the day. So nobody creates the same app again. It knows less of an app made by hand: of a GitHub App, at most that one was installed, and of a Slack App, only that its tokens were checked there.
+- **Restart PullCue only when nobody has a block left to save.** A restart loses a block that was not saved yet.
+- **If your Slack workspace needs an admin to approve each Slack App,** ask an admin to do the Slack half. Anyone else has to wait for the approval, and the setup page can install the new Slack App only within an hour of creating it. After that it can still be [finished by hand](troubleshooting.md#creating-the-slack-app).
+
 ### Step 4: add the secrets to PullCue
 
 The setup page shows the secrets of a GitHub App or a Slack App that it created until you save them, for an hour at most. It can also check the tokens of a Slack App made by hand. [Add the secrets to PullCue](secrets.md) then puts both where PullCue reads them, on the page for the option you chose.
 
-If the person who created the GitHub App or the Slack App is not the person who adds the secrets, they pass them on by whatever secure means your organisation already uses, such as a shared vault in a password manager.
+If someone else created the GitHub App or the Slack App, they pass its block on to you. See [If other people create the two](#if-other-people-create-the-two).
 
 ### Step 5: start and verify
 

@@ -1,6 +1,6 @@
 # Choose a data store
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. It keeps no credentials there.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. During setup it also keeps [what was done on the setup page](#what-the-setup-page-keeps). It keeps no credentials there.
 
 It can keep that data in one of two stores. The built-in file is the default, so if you do nothing here, PullCue uses it.
 
@@ -20,6 +20,18 @@ It can keep that data in one of two stores. The built-in file is the default, so
 - **Start with the built-in file** unless you know you need Firestore. One copy of PullCue is enough for any size of organisation, and a restart loses nothing, because PullCue asks GitHub for what it missed.
 - **Choose Firestore to run more than one copy.** With two or more copies there is no gap at all while one restarts. See [More than one copy](configuration.md#more-than-one-copy).
 - **Choose Firestore to run without a volume,** for example on a cluster where you would rather not look after persistent storage.
+
+## What the setup page keeps
+
+PullCue uses its data store in setup mode too, so that a restart does not lose what was done on the setup page. It keeps facts and never a secret:
+
+- the GitHub App created there: its name, ID and owner, when it was created, the accounts it was installed on, with how many repositories, and whether GitHub said, while PullCue could still ask, that it was deleted
+- that a GitHub App was installed when PullCue could not check it, and when that was
+- the Slack App created there: its ID, when it was created and installed, the workspace and the bot it connects as, and whether its tokens passed their check
+- that the two tokens of a Slack App made by hand passed their check, when, and where the bot connects
+- when each block of secrets was marked as saved
+
+PullCue forgets all of it 30 days after the last change. It plays no part once PullCue has the secrets and has left setup mode. If the store is in memory, or its file is not on a lasting volume, a restart loses it.
 
 ## Changing your mind
 

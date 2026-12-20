@@ -31,7 +31,7 @@ Good to know:
 
 - **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it once, to create the Slack App, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
 - **There is a time limit.** You have an hour to install the Slack App after creating it, and an hour to save the block after installing it. PullCue keeps no copy of the block after that.
-- **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again.
+- **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again, within an hour of creating the Slack App. It is quicker if an admin follows this page in the first place.
 
 If the hour passes, or PullCue restarts in the meantime, you can still finish by hand with the same Slack App. [Troubleshooting](troubleshooting.md#creating-the-slack-app) says how, and covers what else can go wrong.
 

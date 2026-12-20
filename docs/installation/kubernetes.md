@@ -59,7 +59,7 @@ Skip the `helm upgrade` in that step, because step 3 below installs with these v
 
 After the install, the setup page has a section "Data store" that says whether PullCue can use the database, and why if it cannot. See [Troubleshooting](troubleshooting.md#firestore).
 
-You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode its data file has nothing in it, so there is nothing to move. After that, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode, its data file holds only [what was done on the setup page](datastore.md#what-the-setup-page-keeps), so there is nothing you need to move, though a half whose secrets PullCue does not have yet then shows as not set up. Once PullCue has left setup mode, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
 
 ## 3. Install the chart
 
@@ -193,6 +193,6 @@ Leave `/status` unrouted too, unless you have [the status page at your address](
 - [Create the GitHub App](github-app.md).
 - [Create the Slack App](slack-app.md).
 
-Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.
+Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App. They do their half when it suits them, and pass its block of secrets on to you. See [If other people create the two](index.md#if-other-people-create-the-two).
 
 Then [add the secrets to PullCue](secrets.md). PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token), which comes last.

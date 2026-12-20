@@ -100,7 +100,7 @@ On Kubernetes there are usually no files, and everything comes from the environm
 
 ## Data
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|

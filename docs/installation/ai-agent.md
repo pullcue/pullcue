@@ -43,7 +43,7 @@ PullCue watches pull requests on GitHub and tells people in Slack when one needs
 - **It needs two apps that belong to the user:** a GitHub App and a Slack App. PullCue's own setup page creates both.
 - **GitHub connects in to it,** by webhook. **It connects out to Slack,** over a websocket, so Slack needs no way in.
 - **Its configuration is environment variables,** read once when it starts. Every change needs a restart. The same variables can come from two files, `settings.env` and `secrets.env`.
-- **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets.
+- **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets. It does keep what was done on the setup page, such as that the GitHub App was created and on which day, and no secret. See [Data](#data).
 - **The setup token alone decides the mode.** While `PULLCUE_SETUP_TOKEN` is set, PullCue is in setup mode: it serves the setup page at `/setup` and does nothing else, even when both sets of credentials work. Without it, PullCue runs normally, and if a credential is missing or refused it names it and exits. A token set to nothing counts as not set. So an install is not finished until the token is removed and PullCue has restarted.
 - **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice.
 
@@ -128,7 +128,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 - **One workspace:** [from the setup page](slack-app.md#from-the-setup-page). The user pastes a configuration token from Slack into the setup page, then clicks **Allow**. The token can change any of their Slack Apps in that workspace for 12 hours, so they delete it afterwards.
 - **Enterprise Grid, for several workspaces:** [by hand](slack-app.md#enterprise-grid), with an Org Admin. If everyone who needs PullCue is in one workspace, treat it as one workspace, and make the Slack App by hand there.
 - **No HTTPS, or the user would rather not hand over a configuration token:** [by hand](slack-app.md#by-hand). This way needs nothing from PullCue, so it can also start before PullCue is deployed.
-- **If an admin has to approve apps,** ask for that early. The setup page waits one hour.
+- **If an admin has to approve apps,** the best way is for an admin to do the Slack half on the setup page themselves. Otherwise ask for the approval early. The setup page can install the Slack App only within an hour of creating it, and after that it is finished by hand.
 - **One Slack App for each PullCue.** Two that share one take each other's events. A trial needs its own.
 
 ### Data
@@ -141,6 +141,8 @@ PullCue keeps account links, what each person has chosen to be notified about, c
 One copy is not a risk to argue about: a restart loses nothing. The data can be moved to the other store later.
 
 PullCue opens its store in setup mode too. The setup page has a section "Data store" that says "Working", or "Cannot be opened" with the reason. Setup can go on while the store cannot be opened, but PullCue will not start without the setup token until it can. After a fix outside PullCue, such as a role granted in Google Cloud, loading the page again is enough.
+
+In setup mode the store also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps), for 30 days after the last change: which app was created, when, where it was installed, and whether its block was marked as saved. It never holds a secret. So the setup page still shows a half as done after a restart, before its secrets are added. If the store does not outlive a restart, or could not be opened at any time before the restart, PullCue forgets this at the restart, and the half shows as not set up. While "Data store" says "Cannot be opened", a half that was done can show as not set up too. Have the user correct the store and load the page again before anyone creates an app.
 
 ### Secrets storage
 
@@ -175,7 +177,19 @@ This is the order, and how you know each part is done.
 7. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since PullCue checks neither the client secret nor the webhook secret when it starts. Signing in to the status page with GitHub, if they chose that, proves the client secret too. If alerts are on, their first message should be in the channel too.
 8. **Tidy up.** Delete every copy of the two block files, and delete Slack's configuration token if they used one.
 
-When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message.
+When someone else does step 3 or 4, offer to write them a short message: what it is for, the setup page's address, the page of this guide to follow, and what to send back. The setup token and the block travel by a shared password vault or similar, never in that message. They do their half on the setup page, save the block, click **I have saved it** and pass the block on. Until the secrets are added, the setup page shows that the half was done. After a restart it also gives the day. It knows less of an app made by hand: of a GitHub App, at most that one was installed, and of a Slack App, only that its tokens were checked there.
+
+After a restart, a card on the setup page can say these things about a half whose secrets PullCue does not have:
+
+| The card says | What it means, and what to do |
+|---|---|
+| "Created here on", "Created and installed on" or "Checked on", and a day | The app exists, so don't create it again. The card says what is left, which is to get the block from whoever saved it, add it to PullCue and restart, and for a GitHub App that was not installed yet, to install it. If a "Checked on" card says that the secrets were not marked as saved, and nobody has them, both tokens can be copied from the Slack App's settings again |
+| "Created, secrets not saved" or "Installed, secrets not saved" | PullCue restarted before anyone clicked **I have saved it**. Ask whether someone has the block all the same. If not, the GitHub App needs new secrets, or is deleted and created again, and the Slack App's two tokens can be copied from its settings. See [Troubleshooting](troubleshooting.md#the-setup-page) |
+| "Installed, not checked" or "Installed, check not passed" | For the GitHub App, "Installed, not checked" means that one was installed which PullCue knows nothing else about, usually one registered by hand. Collect its secrets, add them and restart. For the Slack App, "not checked" means that Slack could not be reached, and "check not passed" that the check found a problem with the tokens. The link on the card leads to a page that checks both tokens again and gives the reason. Do that before adding them |
+| "In progress", for the Slack App | It was created and not installed. It can be installed from its own settings on Slack. Its two tokens are then pasted into the page for a Slack App made by hand, which checks them and gives the block |
+| "Not set up" | If "Data store" says "Cannot be opened", correct that first and load the page again. Otherwise nothing was done here in the last 30 days, the store did not keep it, or the GitHub App was deleted, which the card says. Ask whether an app was made by hand |
+
+None of these says that the half works. Only "Working" does, once PullCue has the secrets. A card that says "PullCue has the secrets of another" app names the one created on the setup page: either its block should replace the secrets, or that app is a leftover to delete. The line stays after it is deleted, because PullCue cannot see that, and does no harm.
 
 Finish by offering [alerts](#alerts), if they are not on yet. Tell the user how to [look after PullCue](maintenance.md), and what their team needs to know: `/pullcue connect` links an account, and `/pullcue add` in a channel sends pull requests there. The [Slack user guide](../usage/slack/index.md) has the rest.
 
@@ -184,11 +198,11 @@ Finish by offering [alerts](#alerts), if they are not on yet. Tell the user how 
 Warn the user before they reach these.
 
 - **Not saving the GitHub block.** GitHub gives the private key once, and PullCue shows the block for an hour at most.
-- **Restarting PullCue while a block is unsaved.** The block is in memory, so a restart loses it. Two people may be working at once: check that both have saved theirs before you restart, upgrade or change a value.
+- **Restarting PullCue while a block is unsaved.** The block is in memory, so a restart loses it. The setup page remembers that the app was created, and not its secrets. Two people may be working at once: check that both have saved theirs before you restart, upgrade or change a value.
 - **`docker restart` after editing an env file.** Docker reads env files when it creates a container. Remove it and run it again. With Compose, use `docker compose up -d --force-recreate`.
 - **Quotes in an env file.** The value is everything after the first `=`, so quotes become part of it.
 - **A tunnel address that changes.** The GitHub App keeps the old one, and webhooks stop.
-- **More than one copy during setup.** The setup page's state is in one copy's memory. Scale up afterwards.
+- **More than one copy during setup.** The blocks, and the creating and installing under way, are in one copy's memory. Scale up afterwards.
 - **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume.
 - **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
 - **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `in setup mode`, and the setup page says so at the top.

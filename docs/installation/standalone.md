@@ -99,6 +99,6 @@ Three things differ from a server:
 - [Create the GitHub App](github-app.md).
 - [Create the Slack App](slack-app.md).
 
-Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App.
+Send the setup page's address and the setup token to the GitHub organisation owner, and to the person who sets up the Slack App. They do their half when it suits them, and pass its block of secrets on to you. See [If other people create the two](index.md#if-other-people-create-the-two).
 
 Then [add the secrets to PullCue](secrets.md). PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token), which comes last. Both steps end with a restart.

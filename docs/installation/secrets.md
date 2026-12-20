@@ -33,9 +33,9 @@ You also need to be able to restart PullCue, since it reads the blocks only when
 
 Whichever store you use:
 
-- **Add each block as it arrives.** The two halves need not come on the same day. After the first, the setup page shows that half as working and the other as not set up.
+- **Add each block as it arrives.** The two halves need not come on the same day. After the first, the setup page shows that half as working, and what has been done for the other.
 - **Restart PullCue after adding a block.** It reads its configuration only when it starts. Each store's page gives the command.
-- **PullCue tests what it loaded.** After the restart, the setup page marks each half as working, as not set up, or as wrong with the reason. A value damaged on the way shows up here.
+- **PullCue tests what it loaded.** After the restart, the setup page marks each half it has secrets for as working, or as wrong with the reason. A value damaged on the way shows up here.
 - **Remove the setup token last.** PullCue stays in setup mode, and sends nothing, for as long as it has the token. Once both halves work, remove it and restart PullCue. The setup page stops answering, and the status page takes over. See [Start and verify](verify.md#1-remove-the-setup-token).
 - **Delete the block files** once PullCue has the secrets, and ask the people who created the GitHub App and the Slack App to delete their copies.
 
