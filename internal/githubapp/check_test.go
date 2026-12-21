@@ -258,7 +258,7 @@ func TestCheckForAlerts(t *testing.T) {
 	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {
 		t.Error("the repositories were counted")
 	})
-	c := f.app().CheckForAlerts(context.Background(), CurrentSpec(), false)
+	c := f.app().CheckForAlerts(context.Background(), CurrentSpec())
 	if !c.Accepted() || !c.Public || c.PublicErr != nil || len(c.Differences) != 1 || c.InstallationsErr != nil {
 		t.Errorf("check %+v", c)
 	}
@@ -628,12 +628,10 @@ func TestCheckPublicKept(t *testing.T) {
 	}
 }
 
-// The check for alerts asks whether the app is public afresh when it is
-// told to, which is while the alert is open, and its answer is then used by
-// the status page. Otherwise it uses an answer that the app is private, as
-// the status page does. Asked afresh, a rate limit does not let an answer
-// that the app is private stand, however recent.
-func TestCheckForAlertsFresh(t *testing.T) {
+// The check for alerts asks whether the app is public each time, and the
+// status page then uses its answer that the app is private. A rate limit
+// does not let such an answer stand for the check for alerts, however recent.
+func TestCheckForAlertsAsksAgain(t *testing.T) {
 	f := checkFake(t, checkRegistration, `[]`, nil)
 	asked, status := 0, http.StatusNotFound
 	f.handle("GET /apps/pullcue-acme", func(w http.ResponseWriter, _ *http.Request) {
@@ -649,20 +647,20 @@ func TestCheckForAlertsFresh(t *testing.T) {
 		t.Fatalf("private: %+v, asked %d times", c, asked)
 	}
 	status = http.StatusOK
-	if c := a.CheckForAlerts(context.Background(), CurrentSpec(), false); c.Public || asked != 1 {
-		t.Errorf("not fresh: %+v, asked %d times", c, asked)
+	if c := a.CheckForPage(context.Background(), CurrentSpec(), false); c.Public || asked != 1 {
+		t.Errorf("the status page did not use the kept answer: %+v, asked %d times", c, asked)
 	}
-	if c := a.CheckForAlerts(context.Background(), CurrentSpec(), true); !c.Public || asked != 2 {
-		t.Errorf("fresh: %+v, asked %d times", c, asked)
+	if c := a.CheckForAlerts(context.Background(), CurrentSpec()); !c.Public || asked != 2 {
+		t.Errorf("the check for alerts used the kept answer: %+v, asked %d times", c, asked)
 	}
 	status = http.StatusNotFound
-	a.CheckForAlerts(context.Background(), CurrentSpec(), true)
+	a.CheckForAlerts(context.Background(), CurrentSpec())
 	status = http.StatusOK
 	if c := a.Check(context.Background(), CurrentSpec()); c.Public || asked != 3 {
 		t.Errorf("the status page asked again within %v of the check for alerts: %+v, asked %d times", privateFor, c, asked)
 	}
 	status = http.StatusForbidden
-	if c := a.CheckForAlerts(context.Background(), CurrentSpec(), true); c.Public || c.PublicErr == nil || asked != 4 {
-		t.Errorf("fresh and rate limited, after a private answer: %+v, asked %d times", c, asked)
+	if c := a.CheckForAlerts(context.Background(), CurrentSpec()); c.Public || c.PublicErr == nil || asked != 4 {
+		t.Errorf("rate limited, after a private answer: %+v, asked %d times", c, asked)
 	}
 }

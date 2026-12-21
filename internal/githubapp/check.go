@@ -76,20 +76,20 @@ const countsAtOnce = 8
 func (a *App) Check(ctx context.Context, spec Spec) AppCheck { return a.check(ctx, spec, true, false) }
 
 // CheckForPage is Check for the status page. If fresh is set, it asks
-// GitHub whether the app is public as CheckForAlerts does.
+// GitHub whether the app is public without the answer that it is private
+// from the last privateFor. That is for while the alert that the app is
+// public is open: another copy of PullCue may have raised it since.
 func (a *App) CheckForPage(ctx context.Context, spec Spec, fresh bool) AppCheck {
 	return a.check(ctx, spec, true, fresh)
 }
 
 // CheckForAlerts is Check for the check for alerts. It does not count, so it
 // makes no call for each installation, and only one more for every 100
-// there are, to list them. If fresh is set, it asks GitHub whether the app
-// is public without the answer that it is private from the last privateFor.
-// That is for while the alert that the app is public is open: another copy
-// of PullCue may have raised it since that answer, which would clear it,
-// and the status page would leave it out.
-func (a *App) CheckForAlerts(ctx context.Context, spec Spec, fresh bool) AppCheck {
-	return a.check(ctx, spec, false, fresh)
+// there are, to list them. It asks GitHub whether the app is public each
+// time, so that a public app is told of at the next check, and an old answer
+// that it is private never clears an alert another copy of PullCue raised.
+func (a *App) CheckForAlerts(ctx context.Context, spec Spec) AppCheck {
+	return a.check(ctx, spec, false, true)
 }
 
 // check is Check, which counts if count is set, and asks whether the app is

@@ -16,10 +16,11 @@ const publicTimeout = 3 * time.Second
 // privateFor is how long GitHub's answer that the app is private is used
 // before it is asked again. GitHub allows 60 calls an hour without
 // credentials from one IP address, shared with every other program behind
-// it, and the question is asked at each check for alerts and each view of
-// the status page. A public app is asked about every time, so that its
-// warning goes as soon as it is made private, and an answer that it is
-// public stands while GitHub refuses for its rate limit.
+// it, and the question is asked at each view of the status page. The check
+// for alerts asks every time, whatever the last answer. A public app is
+// asked about every time, so that its warning goes as soon as it is made
+// private, and an answer that it is public stands while GitHub refuses for
+// its rate limit.
 const privateFor = 15 * time.Minute
 
 // publicAnswer is what GitHub last said about whether the app with this ID

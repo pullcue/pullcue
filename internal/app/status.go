@@ -28,11 +28,10 @@ func (a *App) statusFacts(ctx context.Context) status.Facts { return a.readFacts
 func (a *App) alertFacts(ctx context.Context) status.Facts { return a.readFacts(ctx, false) }
 
 // publicAlertOpen reports whether the alert that the GitHub App is public is
-// open, so that the check for alerts and the status page ask GitHub afresh:
-// another copy may have raised it, and an answer kept from before would
-// clear it, or leave it off the page. When the alerts cannot be read it is
-// not: the check for alerts then stops before it reads the facts, and the
-// status page would otherwise ask GitHub at each view.
+// open, so that the status page asks GitHub afresh: another copy may have
+// raised it, and an answer kept from before would leave it off the page.
+// When the alerts cannot be read it is not, since the status page would
+// otherwise ask GitHub at each view.
 func (a *App) publicAlertOpen(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, statusLimit)
 	defer cancel()
@@ -50,11 +49,9 @@ func (a *App) publicAlertOpen(ctx context.Context) bool {
 // its own limit, and one that fails leaves the others whole. Who can sign in
 // comes last, since it is worked out from the installations.
 func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
-	fresh := a.publicAlertOpen(ctx)
-	checkGitHub := func(ctx context.Context, spec githubapp.Spec) githubapp.AppCheck {
-		return a.GitHub.CheckForAlerts(ctx, spec, fresh)
-	}
+	checkGitHub := a.GitHub.CheckForAlerts
 	if forPage {
+		fresh := a.publicAlertOpen(ctx)
 		checkGitHub = func(ctx context.Context, spec githubapp.Spec) githubapp.AppCheck {
 			return a.GitHub.CheckForPage(ctx, spec, fresh)
 		}

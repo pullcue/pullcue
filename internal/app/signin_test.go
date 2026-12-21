@@ -429,19 +429,20 @@ func TestSignInOff(t *testing.T) {
 		t.Errorf("with a team, drawing the page asked GitHub for\n%q, want\n%q", got, want)
 	}
 
-	// A check for alerts has no use for who can sign in. GitHub's answer
-	// that the app is private, from drawing the page, is still in use.
-	on.alertFacts(t.Context())
-	if got, want := site.asked(), []string{"GET /app", "GET /app/hook/deliveries", "GET /app/installations"}; !slices.Equal(got, want) {
-		t.Errorf("with a team, a check for alerts asked GitHub for\n%q, want\n%q", got, want)
-	}
-	// While the alert that the app is public is open, both ask again.
-	if _, err := on.Records.CreateAlert(t.Context(), records.Alert{Key: status.KeyGitHubPublic, FirstSeen: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	// A check for alerts has no use for who can sign in. It asks whether
+	// the app is public, though drawing the page has just been told.
 	on.alertFacts(t.Context())
 	if got, want := site.asked(), []string{"GET /app", "GET /app/hook/deliveries", "GET /app/installations", "GET /apps/pullcue"}; !slices.Equal(got, want) {
-		t.Errorf("with the alert open, a check for alerts asked GitHub for\n%q, want\n%q", got, want)
+		t.Errorf("with a team, a check for alerts asked GitHub for\n%q, want\n%q", got, want)
+	}
+	// Drawing the page uses the answer, until the alert that the app is
+	// public is open.
+	draw(on, "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.")
+	if got := site.asked(); slices.Contains(got, "GET /apps/pullcue") {
+		t.Errorf("after a check for alerts, drawing the page asked GitHub for\n%q", got)
+	}
+	if _, err := on.Records.CreateAlert(t.Context(), records.Alert{Key: status.KeyGitHubPublic, FirstSeen: time.Now()}); err != nil {
+		t.Fatal(err)
 	}
 	draw(on, "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.")
 	if got := site.asked(); !slices.Contains(got, "GET /apps/pullcue") {
