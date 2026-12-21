@@ -295,7 +295,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `repositories` | Repositories | One or more repositories in the organisation, by name, separated by commas. The rule only matches PRs in these. Required. |
 | `team` | Team | A GitHub team in the organisation, by its slug. The rule matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
-| `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. Optional. |
+| `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. A rule with any waits a minute before it posts a new PR: see [Matching](#matching). Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
 | `ping` | Ping | One person to mention when a review is needed. Optional. See [The ping](#the-ping). |
 | `notify_on_approval` | When approved | What to do when the rule's team approves the PR, or, for a rule with no team, when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
@@ -374,6 +374,8 @@ If a check fails, the form says which, beside each field at fault, and says the 
 - **Repositories.** A rule only ever matches PRs in the repositories it names.
 - **Team.** The rule matches once the team has been requested as a reviewer, whether by the author, by someone else, or automatically through CODEOWNERS. It stays matched after the request disappears. GitHub removes a team's request when one of its members reviews on the team's behalf, so the current request list alone is not enough.
 - **Labels.** Labels are checked against the PR's labels at the time PullCue evaluates the rule.
+- **The wait for labels.** Labels are often added by a workflow, 10 to 30 seconds after the PR is opened. A rule with labels under "Skip if labelled" therefore posts nothing until a minute after the PR was opened, or marked ready for review. PullCue then checks the rule against the PR as it is, and posts it if it still matches, up to 10 seconds later. A rule without such labels does not wait: if it requires a label, it posts when the label is added. Personal notifications do not wait either, because they are about an event, and use the labels the PR has when it happens.
+- **What the wait can miss.** A label to skip that is added after the wait comes too late, and the post stays. A PR that is closed or merged when the wait ends is not posted, and if it is reopened later, it is posted at its next change of the kinds below. Where another rule in the same channel also matches, the first rule in the list still decides, so the channel's post waits if that rule does.
 - **When rules are evaluated.** PullCue evaluates rules when a PR is opened, marked ready for review, has a reviewer requested, or has a label added or removed. A PR that starts matching later, for example when someone adds a label, is posted then.
 - **Drafts.** Draft PRs are not posted until they are marked ready for review. GitHub does not request code owner reviews on drafts either.
 - **Closed PRs.** A closed PR is never posted for the first time.

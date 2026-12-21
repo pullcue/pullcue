@@ -356,7 +356,8 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		textInput(rules.FieldRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, true),
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
-			"If any of these labels is on the pull request, the rule does not match it.", e.ExcludeLabels, true),
+			"If any of these labels is on the pull request, the rule does not match it. "+
+				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
 		cardSelect(e.Card),
 		pingInput(e.Ping),
 		mrkdwnSection(bold("When ready for review") + "\nPullCue posts each PR when it is ready for review. Choose what happens after that."),

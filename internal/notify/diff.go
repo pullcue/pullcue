@@ -51,11 +51,14 @@ type Changes []Change
 // Has reports whether c is among the changes.
 func (cs Changes) Has(c Change) bool { return slices.Contains(cs, c) }
 
-// Hint is what Diff takes from the webhook rather than from the pull
+// Hint is what the engine takes from the webhook rather than from the pull
 // request's current state: the facts that cannot go stale.
 type Hint struct {
 	// RequestedTeam is the team a review_requested webhook names, or zero.
 	RequestedTeam records.TeamID
+	// LabelsWaited is set when it is no webhook but the end of a wait for
+	// labels, so that the rules are tested although nothing changed.
+	LabelsWaited bool
 }
 
 // ReviewsComplete reports whether a pull request has every review it needs:

@@ -529,7 +529,7 @@ func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error
 // deleteUnder deletes every record about pull requests whose key goes on
 // with part, each kind in turn and pointers last.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
-	for _, kind := range prKinds {
+	for _, kind := range append([]string{waitsPrefix}, prKinds...) {
 		recs, err := db.s.List(ctx, kind+part)
 		if err != nil {
 			return err

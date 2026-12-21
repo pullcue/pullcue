@@ -93,6 +93,8 @@ type env struct {
 	waits []time.Duration
 	// onWait, if set, runs during each wait.
 	onWait func()
+	// now is the engine's time. newEnv sets it to clock.
+	now time.Time
 }
 
 // wait stands in for the engine's timer, so that no test sleeps.
@@ -122,7 +124,7 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 	if wrap != nil {
 		s = wrap(mem)
 	}
-	e := &env{db: records.New(s), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}}
+	e := &env{db: records.New(s), mem: mem, gh: &fakeGitHub{}, chat: &chattest.Fake{}, now: clock}
 	e.engine = NewEngine(Deps{
 		Records:   e.db,
 		GitHub:    e.gh,
@@ -136,7 +138,7 @@ func newEnvOver(t *testing.T, mem *store.Memory, wrap func(store.Store) store.St
 		},
 		Deliveries: testDeliveries(e.db),
 		Delivery:   desk,
-		Now:        func() time.Time { return clock },
+		Now:        func() time.Time { return e.now },
 		Wait:       e.wait,
 		Log:        slog.New(slog.DiscardHandler),
 	})

@@ -52,7 +52,8 @@ That account was linked to another Slack user. There are three ways this happens
 2. **Does a rule match?** In the list, check the repositories, the team and the labels. A rule with a team matches only once that team's review has been requested.
 3. **Was the pull request already open when the rule was added?** It is posted at its next change, such as a label being added.
 4. **Is it a draft?** Drafts are posted when they are marked ready for review.
-5. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
+5. **Does the rule have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
+6. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
 
 ## I cannot save or delete a rule
 

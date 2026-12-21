@@ -10,6 +10,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -196,19 +197,19 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if len(ts) != 2 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour {
+	if len(ts) != 3 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != notify.WaitInterval {
 		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
-	tickers := newFakeTickers(catchup.Interval, 24*time.Hour)
+	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, notify.WaitInterval)
 	ctx, cancel := context.WithCancel(ctx)
 	wait := startTimers(ctx, quietLog(), tickers.start, ts)
 	defer func() { cancel(); wait() }()
 
-	for range 2 {
+	for range 3 {
 		if r := <-runs; r.err != nil {
 			t.Fatalf("%s: %v", r.what, r.err)
 		}

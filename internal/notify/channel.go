@@ -36,8 +36,12 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // are each post's own, and are filled in here. It goes on past a failure, so
 // that one channel does not hold up another, and returns every error that
 // trying again could fix.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
-	evaluate := pr.State == records.PROpen && !pr.Draft && slices.ContainsFunc(evaluateOn, changes.Has)
+//
+// A rule that skips labels posts nothing until labelsBy, when the labels a
+// workflow adds are taken to be there. waited is true when that wait has ended,
+// and the rules are then tested whatever changed.
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, waited bool, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
+	evaluate := pr.State == records.PROpen && !pr.Draft && (waited || slices.ContainsFunc(evaluateOn, changes.Has))
 	var events []FollowUp
 	for _, ev := range []struct {
 		change Change
@@ -53,8 +57,17 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 		if err != nil {
 			return err
 		}
+		waiting := false
 		for _, r := range firstPerChannel(all, pr) {
+			if len(r.ExcludeLabels) > 0 && e.now().Before(labelsBy) {
+				waiting = true
+				e.logPost(pr.Ref, r.Channel, "waiting for labels")
+				continue
+			}
 			errs = append(errs, e.post(ctx, pr, r, d))
+		}
+		if waiting {
+			errs = append(errs, e.db.AddWait(ctx, records.Wait{PR: pr.Ref, Repository: pr.Repository, Until: labelsBy}))
 		}
 	}
 	errs = append(errs, e.followUps(ctx, pr, events, approved, again, d))

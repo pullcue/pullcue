@@ -155,7 +155,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "If any of these labels is on the pull request, the rule does not match it.",
+        "text": "If any of these labels is on the pull request, the rule does not match it. PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.",
         "emoji": false
       },
       "optional": true

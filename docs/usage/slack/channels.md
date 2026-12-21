@@ -17,7 +17,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 | **Repositories** | One or more repositories, separated by commas. Only their pull requests are posted |
 | **Team** | A GitHub team, by its slug, such as `payments`. The rule matches pull requests that ask for this team's review. Leave it empty to match every pull request in the repositories |
 | **Must have labels** | Labels that must all be on the pull request |
-| **Skip if labelled** | If any of these labels is on the pull request, the rule does not match |
+| **Skip if labelled** | If any of these labels is on the pull request, the rule does not match. A rule with any of these [waits a minute](#what-gets-posted-and-when) before it posts |
 | **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
 | **Ping** | One person to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
 | **When approved**, **When another review is required**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
@@ -63,6 +63,7 @@ This is because a post shows a pull request's title, description, author and lab
 ## What gets posted, and when
 
 - **Once per pull request.** PullCue posts when a pull request first matches the rule: when it is opened, when the team's review is requested, when a label is added or removed, or when a draft is marked ready for review.
+- **A rule with "Skip if labelled" waits a minute** after a pull request is opened or marked ready for review, and then posts it if it still matches. This gives a workflow time to add its labels. A label to skip that is added later than that does not remove the post, and a pull request that is merged or closed by then is not posted. If one is reopened later, it is posted the next time something about it changes, such as a label being added.
 - **Drafts are not posted** until they are ready for review.
 - **The post names the author,** and their Slack user if they have connected, without notifying them.
 - **The post stays** if the pull request stops matching later, for example when a label is removed.

@@ -192,7 +192,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 	if linked {
 		details.Author = &link.Chat
 	}
-	if err := e.channels(ctx, next, changes, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details); err != nil {
+	if err := e.channels(ctx, next, changes, labelsBy(current), hint.LabelsWaited, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details); err != nil {
 		return err
 	}
 

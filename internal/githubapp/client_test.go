@@ -76,6 +76,7 @@ func TestPullRequestWithFailingChecks(t *testing.T) {
 		AuthorAvatar:   "https://avatars.githubusercontent.com/u/365590094?s=64&v=4",
 		BaseBranch:     "main",
 		HeadSHA:        "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
+		ReadyAt:        time.Date(2026, 12, 17, 3, 20, 0, 0, time.UTC),
 		ReviewDecision: ReviewRequired,
 		Labels:         []string{},
 		RequestedTeams: []Team{{ID: 21222860, Slug: "testers", Org: "pullcue"}},
@@ -120,6 +121,9 @@ func TestPullRequestApproved(t *testing.T) {
 	if want := []Review{{ID: "PRR_x", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",
 		Login: "octocat", State: ReviewDismissed, Teams: []int64{21222860, 7}}}; !reflect.DeepEqual(pr.Dismissed, want) {
 		t.Errorf("dismissed = %+v", pr.Dismissed)
+	}
+	if want := time.Date(2026, 12, 17, 3, 12, 9, 0, time.UTC); !pr.ReadyAt.Equal(want) {
+		t.Errorf("never a draft: ready at %v, want %v", pr.ReadyAt, want)
 	}
 	if pr.Checks != nil {
 		t.Errorf("checks read although not asked for: %v", pr.Checks)

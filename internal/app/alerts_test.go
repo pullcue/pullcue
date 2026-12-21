@@ -404,14 +404,14 @@ func TestStatusPageAlerts(t *testing.T) {
 func TestAlertsTimer(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	if a := alertApp(t, config.AlertsTo{}, newAlertSlack(), log); a.Alerts != nil || len(a.timers()) != 2 {
+	if a := alertApp(t, config.AlertsTo{}, newAlertSlack(), log); a.Alerts != nil || len(a.timers()) != 3 {
 		t.Errorf("off: %d timers, %v", len(a.timers()), a.Alerts)
 	}
 	ts := alertApp(t, config.AlertsTo{ChannelID: "C1"}, newAlertSlack(), log).timers()
-	if len(ts) != 3 || ts[2].interval != alerts.Interval {
+	if len(ts) != 4 || ts[3].interval != alerts.Interval {
 		t.Fatalf("on: timers %+v", ts)
 	}
-	for i, run := range []func(context.Context) error{ts[2].first, ts[2].next} {
+	for i, run := range []func(context.Context) error{ts[3].first, ts[3].next} {
 		logs.Reset()
 		if err := run(t.Context()); err != nil {
 			t.Error(err)

@@ -18,6 +18,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       url
       state
       isDraft
+      createdAt
       mergedAt
       closedAt
       author {
@@ -43,6 +44,9 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       }
       latestOpinionatedReviews(first: 100) {
         nodes { id url state author { login } onBehalfOf(first: 10) { nodes { databaseId } } }
+      }
+      timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
+        nodes { ... on ReadyForReviewEvent { createdAt } }
       }
       # 40, so that the whole query still costs one point.
       reviews(last: 40, states: [DISMISSED]) {

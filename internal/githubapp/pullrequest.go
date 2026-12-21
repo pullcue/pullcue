@@ -59,6 +59,9 @@ type PullRequest struct {
 	AuthorAvatar string
 	BaseBranch   string
 	HeadSHA      string
+	// ReadyAt is when the pull request was opened, or when it was last marked
+	// ready for review if it was a draft.
+	ReadyAt time.Time
 	// MergeSHA and MergedAt are set once the pull request has merged, and
 	// ClosedAt once it has closed or merged.
 	MergeSHA string
@@ -265,15 +268,16 @@ func (c *Client) query(ctx context.Context, operation string, vars map[string]an
 
 // gqlPullData is a pull request as the PullRequest query gives it.
 type gqlPullData struct {
-	Number   int        `json:"number"`
-	Title    string     `json:"title"`
-	BodyText string     `json:"bodyText"`
-	URL      string     `json:"url"`
-	State    PRState    `json:"state"`
-	IsDraft  bool       `json:"isDraft"`
-	MergedAt *time.Time `json:"mergedAt"`
-	ClosedAt *time.Time `json:"closedAt"`
-	Author   *struct {
+	Number    int        `json:"number"`
+	Title     string     `json:"title"`
+	BodyText  string     `json:"bodyText"`
+	URL       string     `json:"url"`
+	State     PRState    `json:"state"`
+	IsDraft   bool       `json:"isDraft"`
+	CreatedAt time.Time  `json:"createdAt"`
+	MergedAt  *time.Time `json:"mergedAt"`
+	ClosedAt  *time.Time `json:"closedAt"`
+	Author    *struct {
 		Login      string `json:"login"`
 		URL        string `json:"url"`
 		AvatarURL  string `json:"avatarUrl"`
@@ -305,6 +309,12 @@ type gqlPullData struct {
 	// Reviews are the dismissed ones.
 	Reviews           gqlReviews `json:"reviews"`
 	StatusCheckRollup *gqlRollup `json:"statusCheckRollup"`
+	// TimelineItems holds the last time a draft was marked ready.
+	TimelineItems struct {
+		Nodes []struct {
+			CreatedAt time.Time `json:"createdAt"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
 }
 
 func (p *gqlPullData) pullRequest() PullRequest {
@@ -317,9 +327,15 @@ func (p *gqlPullData) pullRequest() PullRequest {
 		Draft:          p.IsDraft,
 		BaseBranch:     p.BaseRefName,
 		HeadSHA:        p.HeadRefOid,
+		ReadyAt:        p.CreatedAt.UTC(),
 		ReviewRequests: p.ReviewRequests.TotalCount,
 		Labels:         []string{},
 		RequestedTeams: []Team{},
+	}
+	for _, n := range p.TimelineItems.Nodes {
+		if n.CreatedAt.After(pr.ReadyAt) {
+			pr.ReadyAt = n.CreatedAt.UTC()
+		}
 	}
 	if p.MergedAt != nil {
 		pr.MergedAt = p.MergedAt.UTC()

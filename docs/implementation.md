@@ -111,7 +111,7 @@ A verified webhook is answered 200 when it was handled, including an event PullC
 
 ### API calls
 
-PullCue calls the GitHub API in response to an event or a user's action. There are two exceptions, both on a timer: the delivery log, and, unless alerts are off, what the [check for alerts](#what-a-check-does) reads.
+PullCue calls the GitHub API in response to an event or a user's action. There are three exceptions, all on a timer: the delivery log, a PR whose [wait for labels](#the-wait-for-labels) has ended, and, unless alerts are off, what the [check for alerts](#what-a-check-does) reads.
 
 | Call | When | Permission |
 |---|---|---|
@@ -121,7 +121,7 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 | The number of repositories an installation covers, from one short page of its list | At startup while the setup token is set, for the setup page, and for the status page | None beyond being the installation |
 | The installation that covers a repository | When a rule is saved or deleted, or a subscription is saved, and for each subscription when the App Home tab is drawn | None beyond being the app |
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page and the check for alerts read the first page of deliveries | None beyond being the app |
-| A PR's current state, by GraphQL: open, draft or merged, description, author, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event | Pull requests |
+| A PR's current state, by GraphQL: open, draft or merged, description, author, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event, and at the end of a wait for labels | Pull requests |
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails | Checks, Commit statuses |
 | A repository: its ID, current name, visibility and owner | When a rule is saved or deleted, or a subscription is saved | Metadata |
@@ -501,6 +501,7 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and, once it is posted, the original message's reference and the state it shows: open, approved, merged, closed, or unknown. A post that names none shows open. Also whom the message mentions, if anyone, so that an edit mentions the same, and the count of the approval that was needed again when it was posted, if one was |
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
+| Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, and after a failure when to try again |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again |
 | Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the lines that say what is wrong and what to do, and which PullCue posted it. Once the problem is taken to be over, the status that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
@@ -555,6 +556,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Rule counter | None | Never |
 | Used linking state | None | Once its 10-minute life has passed |
 | Retried delivery | None | Once GitHub has dropped the delivery from its log. Proposed: 4 days |
+| Wait for labels | The wait ends, or PullCue has failed to end it for 24 hours. Its repository leaves the installation, or the installation is deleted | Never |
 | Catch-up | None | Never |
 | Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
 | Alert check, and first message of alerts | None | Never |
@@ -646,6 +648,7 @@ A `check_run` or `status` webhook names a commit and a result. PullCue handles i
 ### Channel rules
 
 - **Evaluation.** Rules are tested only on the changes [features.md](features.md#matching) lists: first seen, ready for review, a reviewer or team requested, and labels changed. The PR must be open and not a draft. PullCue reads the list of rules, which is small, and tests each against the PR record, whose teams are every team ever requested. A rule added later therefore does not post the PRs that already match it; they are posted at their next such change.
+- **The wait for labels.** A rule that skips labels may have to wait before it posts: see [The wait for labels](#the-wait-for-labels).
 - **One rule per channel.** Of the rules that match in one channel, the one with the lowest number, which is the one added first, decides the post and its follow-ups. Rules in different channels are independent.
 - **Posting.** For each channel, PullCue calls Create on the channel post's key, holding the rule's number, before posting, so that a PR is posted once per channel. Once the message has gone, its reference is written into the record. A post claimed by another webhook and still being posted is waited for as [Sending once](#sending-once) describes.
 - **A post that fails.** If Slack fails in a way that can be retried, the claim is deleted and the webhook fails. If it cannot be retried, for example because the bot is not in the channel, the failure is logged, the claim is deleted so that the PR's next listed change can post it, and the webhook counts as handled.
@@ -669,6 +672,16 @@ A `check_run` or `status` webhook names a commit and a result. PullCue handles i
 - **A PR that closes while its post is being sent.** Setting the expiry rewrites the post's record, so the write that adds the message's reference finds a conflict. It reads the record again and adds the reference to it, since without one the post could never be edited or followed up.
 - **The post's rule.** A post records only its rule's number. Numbers are not given again and a rule keeps its channel, so the number names the rule that posted. If that rule has been deleted, the post gets no follow-ups and no edits, even if another rule now posts to the channel. A webhook with a follow-up to send waits for a post still being sent; one claimed more than a minute ago with no message is treated as lost and gets none.
 - **One channel does not hold up another.** A failure in one channel's post, edit or follow-up does not stop the others. The webhook fails if any of them failed in a way that can be retried, and the redelivery sends only what is left, since everything sent is claimed. A reaction name Slack does not know fails every follow-up webhook that adds it, until the setting is corrected.
+
+### The wait for labels
+
+A rule that skips labels posts nothing until the labels a workflow adds are taken to be there, as [features.md](features.md#matching) says.
+
+- **The time comes from GitHub.** It is a minute after the PR's `createdAt` or, if it was a draft, after its last `ReadyForReviewEvent`, both read with the PR. Every webhook, retry and copy of PullCue therefore works out the same time, and a PR that has been open for longer does not wait.
+- **The wait is a record of its own.** If a rule that skips labels matches before that time, PullCue does not claim the post. It writes a wait record instead, unless there is one, before it saves the PR's record, and the webhook counts as handled. Nothing is held in memory, so a restart loses no post. Other rules post at once, except a later rule in the same channel, since the first that matches decides.
+- **A timer ends it.** PullCue lists the wait records at startup and every 10 seconds. For each whose time has come, it handles the PR as it would a webhook, reading it from GitHub, and tests the rules although nothing changed. Then it deletes the wait record. The end of the wait is in the record's key, so a wait that begins meanwhile, because a draft was marked ready again, is another record.
+- **A failure is tried again** a minute later, for up to 24 hours after the wait ended. Then it is logged and given up.
+- **Stopping PullCue** lets the PR in hand finish, for up to 40 seconds, and leaves the rest for the next start.
 
 ### The post-merge window
 
@@ -734,6 +747,7 @@ Timers need no coordination either:
 
 - **The catch-up pass.** A replica skips a pass on its timer if the catch-up record shows that a pass finished less than half the interval ago. Half, so that the replica's own previous pass, one interval ago, never counts, while replicas whose timers fall in the same half of an interval run one pass between them. The pass at startup always runs. If two replicas do run it together, GitHub redelivers some webhooks twice, and the second handling finds nothing to do.
 - **The sweep.** Two replicas deleting the same expired record is harmless.
+- **The end of a wait for labels.** Two replicas may end the same wait. A channel post is claimed before it is sent, so one of them posts.
 - **The check for alerts.** Every replica checks. One on its timer leaves the deployment's problems alone if another's check on its timer read them all less than half an interval ago, which only saves calls. One that cannot reach GitHub, or that has only just started, does not stop the others from reading. Two that find the same problem together make one message, since one of them claims it. Two that resolve the same alert together write the same text.
 
 Two things still need a single replica:
