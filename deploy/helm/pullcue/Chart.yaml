@@ -7,3 +7,5 @@ home: https://github.com/pullcue/pullcue
 # the image's tag defaults to appVersion.
 version: 0.0.0
 appVersion: "0.0.0"
+annotations:
+  artifacthub.io/license: AGPL-3.0-only

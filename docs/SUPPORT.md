@@ -1,9 +1,10 @@
 # Support
 
-The prefered method of support is to create an issue ticket in
-the [PullCue](https://github.com/pullcue/pullcue) repository.
+For help with PullCue, start a discussion in the
+[PullCue repository](https://github.com/pullcue/pullcue/discussions).
 
-## Commercial 
+To report a security problem, follow the [security policy](SECURITY.md) instead.
 
-At this time there is no paid support options available for this
-product.
+## Paid support
+
+There are no paid support options for PullCue at this time.

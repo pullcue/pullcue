@@ -184,4 +184,4 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 
 ## Still stuck
 
-Collect the log from a start of PullCue and a screenshot of the status page, and open an issue at [github.com/pullcue/pullcue](https://github.com/pullcue/pullcue/issues). Neither contains secrets, but check before you post.
+Collect the log from a start of PullCue and a screenshot of the status page, and start a discussion at [github.com/pullcue/pullcue](https://github.com/pullcue/pullcue/discussions). Neither contains secrets, but check before you post.
