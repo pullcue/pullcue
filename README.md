@@ -1,7 +1,4 @@
-# PullCue
-
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-
 
 Notifications for you and your team in Slack when a GitHub pull request needs attention.
 
@@ -9,7 +6,7 @@ Notifications for you and your team in Slack when a GitHub pull request needs at
 
 PullCue tells people in Slack when a pull request on GitHub needs them. Authors get a direct message when their pull request has every approval it needs, when a reviewer requests changes, when its checks fail, or when a workflow fails after it merges. Teams get their review requests posted in their own channel, once per pull request, with a follow-up when it is approved, merged or closed. Each change sends one message, however many times GitHub reports it.
 
-> **Status:** Early development. It functions as the website says, but it is still being polished and fixed. Refer to the [website](https://pullcue.dev/) for polished documentation.
+> **Status:** All the functionality for the first release is complete, and initial release candidate is very soon.
 
 ## What it does
 
