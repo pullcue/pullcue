@@ -1,5 +1,8 @@
 # PullCue
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+
+
 Notifications for you and your team in Slack when a GitHub pull request needs attention.
 
 <p align="center"><img src="assets/banner-dark.png" alt="PullCue"></p>
@@ -59,5 +62,3 @@ PullCue Community Edition is licensed under the GNU Affero General Public Licens
 version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
 
 PullCue’s logos and other artwork are [licensed separately](TRADEMARKS.md) for use and redistribution without modification.
-
-Commercial licensing is also available from Nick Clifford.
