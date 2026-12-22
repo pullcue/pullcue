@@ -132,8 +132,8 @@ func TestADroppedDMIsNotWaitedFor(t *testing.T) {
 	}
 }
 
-// A reaction the platform refuses does not fail the webhook or hold up the
-// other reactions.
+// A reaction the platform refuses does not fail the webhook, and the pull
+// request is saved.
 func TestARefusedReactionIsDropped(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, modes(rule(chan1, false), records.ModeEmoji, records.ModeEmoji, records.ModeEmoji))

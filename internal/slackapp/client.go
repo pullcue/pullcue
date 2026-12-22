@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,6 +42,10 @@ var (
 	_ chat.Directory = (*Client)(nil)
 )
 
+// callTimeout is how long one call to Slack may take, so that a call Slack does
+// not answer leaves the rest of a webhook time to go on.
+const callTimeout = 15 * time.Second
+
 // NewClient returns a client that calls Slack with the bot token. apiURL is
 // the Web API's root with a trailing slash. Empty means Slack's own; tests
 // pass a local server's.
@@ -48,7 +53,7 @@ func NewClient(botToken, apiURL string) *Client {
 	if apiURL == "" {
 		apiURL = slack.APIURL
 	}
-	hc := &http.Client{}
+	hc := &http.Client{Timeout: callTimeout}
 	return &Client{
 		api:    slack.New(botToken, slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc)),
 		token:  botToken,

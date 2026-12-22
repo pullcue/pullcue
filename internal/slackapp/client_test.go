@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/slack-go/slack"
@@ -382,6 +383,26 @@ func TestErrorClass(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A call Slack never answers ends by itself, with the caller's time not used up,
+// and may be tried again.
+func TestACallThatHangsEnds(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	c := NewClient(testToken, srv.URL+"/")
+	if c.http.Timeout != callTimeout {
+		t.Fatalf("a call may take %v, want %v", c.http.Timeout, callTimeout)
+	}
+	c.http.Timeout = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.DM(ctx, chat.User{ID: "U1"}, testMessage)
+	if err == nil || chat.IsPermanent(err) || ctx.Err() != nil {
+		t.Errorf("DM = %v, with the caller's context %v; want an error that can be retried and time left", err, ctx.Err())
 	}
 }
 
