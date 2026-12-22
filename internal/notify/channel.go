@@ -38,10 +38,11 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // trying again could fix.
 //
 // A rule that skips labels posts nothing until labelsBy, when the labels a
-// workflow adds are taken to be there. waited is true when that wait has ended,
-// and the rules are then tested whatever changed.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, waited bool, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
-	evaluate := pr.State == records.PROpen && !pr.Draft && (waited || slices.ContainsFunc(evaluateOn, changes.Has))
+// workflow adds are taken to be there. hint says whether that wait has ended,
+// and the rules are then tested whatever changed, and whether the webhook is
+// late, and the follow-ups are then only the emoji.
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
+	evaluate := pr.State == records.PROpen && !pr.Draft && (hint.LabelsWaited || slices.ContainsFunc(evaluateOn, changes.Has))
 	var events []FollowUp
 	for _, ev := range []struct {
 		change Change
@@ -70,7 +71,7 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 			errs = append(errs, e.db.AddWait(ctx, records.Wait{PR: pr.Ref, Repository: pr.Repository, Until: labelsBy}))
 		}
 	}
-	errs = append(errs, e.followUps(ctx, pr, events, approved, again, d))
+	errs = append(errs, e.followUps(ctx, pr, events, approved, again, hint.Late, d))
 	return errors.Join(errs...)
 }
 
@@ -248,7 +249,8 @@ func (e *Engine) settledPost(ctx context.Context, pr records.PRRef, c chat.Chann
 // failed may have edited a post and not saved the pull request. A post whose
 // rule has been deleted gets nothing. A rule's number is never given to another
 // rule, and a rule keeps its channel, so the rule found is the one that posted.
-func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
+// late is whether the webhook is late.
+func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events []FollowUp, approved map[records.TeamID][]string, again []records.TeamID, late bool, d PostDetails) error {
 	posts, err := e.db.Posts(ctx, pr.Ref)
 	if err != nil {
 		return err
@@ -301,7 +303,7 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 		errs = append(errs, e.redraw(ctx, pr, p, all[i], d))
 		team := ruleTeam(all[i])
 		if approvers, ok := approved[team]; ok && team != 0 {
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowTeamApproved, approvers))
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowTeamApproved, approvers, late))
 		}
 		for _, ev := range events {
 			// A team's approval is told above. The pull request's approval is
@@ -309,10 +311,10 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			if ev == FollowApproved && team != 0 && pr.Approval(team).State == records.ApprovalGiven {
 				continue
 			}
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev, nil))
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], ev, nil, late))
 		}
 		if slices.Contains(again, team) && pr.Approval(team).Seq > p.Seq {
-			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowReReview, nil))
+			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowReReview, nil, late))
 		}
 	}
 	return errors.Join(errs...)
@@ -327,8 +329,11 @@ func ruleTeam(r records.Rule) records.TeamID {
 }
 
 // followUp follows up one post on one event, in the rule's mode for it.
-// approvers are those of the rule's team, for FollowTeamApproved.
-func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, ev FollowUp, approvers []string) error {
+// approvers are those of the rule's team, for FollowTeamApproved. A late event
+// gets no message and no reply, only the emoji. Nothing is claimed for what is
+// left out: the pull request's record is saved after this, and the same event is
+// then not found again.
+func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, ev FollowUp, approvers []string, late bool) error {
 	var mode records.Mode
 	var key records.SentKey
 	var reactions []string
@@ -346,6 +351,10 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	case FollowClosed:
 		mode, key, reactions = r.OnClose, records.ChannelClosed(pr.Ref, p.Channel, pr.ClosedAt), e.reactions.Closed
 	default:
+		return nil
+	}
+	if late && (mode == records.ModeMessage || mode == records.ModeThread || mode == records.ModeThreadChannel) {
+		e.logNotification(key, p.Channel.ID, "skipped: late")
 		return nil
 	}
 	n := Notification{Key: key, Channel: p.Channel}
