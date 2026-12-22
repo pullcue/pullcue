@@ -162,6 +162,153 @@ func TestALatePullRequestIsPosted(t *testing.T) {
 	e.wantPosts(t, "merged", 0)
 }
 
+const latePostLine = "\nLate notification due to an outage. Other pull requests may have been missed: see the open pull requests."
+
+// toldOf claims a channel's late post, as another pull request's does.
+func (e *env) toldOf(t *testing.T, c chat.Channel) {
+	t.Helper()
+	if got, err := e.db.ClaimLatePost(ctx, c, clock, clock.Add(lateNoticeLife)); err != nil || !got {
+		t.Fatalf("ClaimLatePost = %v, %v", got, err)
+	}
+}
+
+// A channel's first late post says that it is late, then and when it is edited,
+// and takes the channel's late notice.
+func TestTheLatePostSaysSo(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, true))
+	e.deliverLate(t, teamed(open()))
+	e.wantPosts(t, "late", 1)
+	if got, want := e.posts()[0].Message.PlainText(), postText+latePostLine; got != want {
+		t.Errorf("post =\n%s\nwant\n%s", got, want)
+	}
+	r, err := e.mem.Get(ctx, "late/channels/C1")
+	if err != nil || !r.Expires.Equal(clock.Add(lateNoticeLife)) {
+		t.Errorf("late notice expires %v, %v; want %v", r.Expires, err, clock.Add(lateNoticeLife))
+	}
+	e.deliver(t, teamed(approvedPR()))
+	edits := e.chat.CallsOf(chattest.OpEdit)
+	if len(edits) != 1 || !strings.HasSuffix(edits[0].Message.PlainText(), latePostLine) {
+		t.Errorf("edits = %+v, want one that still says the post is late", edits)
+	}
+}
+
+// A late pull request is left out of a channel that has had its late post, and
+// posted in one that has not.
+func TestOneLatePostPerChannel(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, everyMode(rule(chan1, false), records.ModeMessage))
+	e.addRule(t, rule(chan2, false))
+	e.toldOf(t, chan1)
+	e.deliverLate(t, open())
+	e.deliverLate(t, open())
+	e.wantPosts(t, "late", 1)
+	if c := e.posts()[0].Channel; c != chan2 {
+		t.Errorf("posted in %v, want %v", c, chan2)
+	}
+	if _, found := e.post(t, chan1); found {
+		t.Error("the post left out is claimed")
+	}
+	// Nothing says more of the pull request in the channel, until a change that
+	// posts one.
+	e.deliver(t, approvedPR())
+	e.wantPosts(t, "approved in time", 1)
+	e.deliver(t, labels(approvedPR(), "backend"))
+	e.wantPosts(t, "labelled in time", 2)
+	last := e.posts()[1]
+	if last.Channel != chan1 || strings.HasSuffix(last.Message.PlainText(), latePostLine) {
+		t.Errorf("post = %+v, want one in C1 that does not say it is late", last)
+	}
+	if len(e.waits) != 0 {
+		t.Errorf("waited %v for a post that was never to be made", e.waits)
+	}
+}
+
+// A late notice that has expired does not count, even if it was not swept.
+func TestAChannelsLateNoticeExpires(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, false))
+	if _, err := e.db.ClaimLatePost(ctx, chan1, clock.Add(-lateNoticeLife), clock); err != nil {
+		t.Fatal(err)
+	}
+	e.deliverLate(t, open())
+	e.wantPosts(t, "after the notice expired", 1)
+}
+
+// A post made before the outage is found again by a late webhook that would
+// post, and is neither repeated nor counted as the channel's late post.
+func TestALateWebhookAboutAPostedPullRequest(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, false))
+	e.deliver(t, open())
+	e.deliverLate(t, labels(open(), "backend"))
+	e.wantPosts(t, "posted already", 1)
+	if n := e.lateNotices(t); n != 0 {
+		t.Errorf("%d late notices, want 0", n)
+	}
+}
+
+// A late post that cannot be sent leaves the channel's late notice free.
+func TestALatePostThatFailsIsNotTheOne(t *testing.T) {
+	for name, fail := range map[string]error{"tried again": chattest.ErrRetryable, "dropped": chattest.ErrPermanent} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.addRule(t, rule(chan1, false))
+			e.chat.Fail(fail)
+			e.gh.set(open())
+			err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true})
+			if (err != nil) != errors.Is(fail, chattest.ErrRetryable) {
+				t.Fatalf("PullRequestChanged: %v", err)
+			}
+			if got := append(e.keys(t, "late/"), e.keys(t, "posts/")...); len(got) != 0 {
+				t.Errorf("claims left = %q, want none", got)
+			}
+			e.chat.Fail(nil)
+			e.deliverLate(t, labels(open(), "backend"))
+			if got := e.posts(); !strings.HasSuffix(got[len(got)-1].Message.PlainText(), latePostLine) {
+				t.Errorf("last post = %+v, want the late one", got[len(got)-1])
+			}
+		})
+	}
+}
+
+// Another pull request can take the channel's late post after this one's was
+// claimed. This one then gives up its claim.
+func TestTwoLatePostsAtOnce(t *testing.T) {
+	in := &interrupt{}
+	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { in.Store = s; return in })
+	e.addRule(t, rule(chan1, false))
+	in.f = func() { e.toldOf(t, chan1) }
+	e.deliverLate(t, open())
+	if in.f != nil {
+		t.Fatal("no late post was claimed, so nothing was tested")
+	}
+	e.wantPosts(t, "late", 0)
+	if _, found := e.post(t, chan1); found {
+		t.Error("the post left out is still claimed")
+	}
+}
+
+func TestLatePostLinksToTheOpenPullRequests(t *testing.T) {
+	repos := func(r records.Rule, names ...string) records.Rule {
+		r.Repositories = nil
+		for i, n := range names {
+			r.Repositories = append(r.Repositories, records.RuleRepository{ID: records.RepositoryID(i + 1), Name: n})
+		}
+		return r
+	}
+	all := []records.Rule{
+		repos(rule(chan1, false), "acme/api", "acme/web"),
+		repos(rule(chan2, false), "acme/secret"),
+		repos(rule(chan1, true), "acme/web", "acme/docs"),
+	}
+	m := latePostMessage(chat.Message{}, "https://github.example.com", channelRepositories(all, chan1))
+	want := chat.Link("https://github.example.com/pulls?q=is%3Aopen+is%3Apr+repo%3Aacme%2Fapi+repo%3Aacme%2Fweb+repo%3Aacme%2Fdocs", "the open pull requests")
+	if got := m.Lines[0][1]; got != want {
+		t.Errorf("link = %+v, want %+v", got, want)
+	}
+}
+
 // A wait for labels that ended during the outage may be handled before the
 // webhooks PullCue missed, and finds what they are about. It is late too.
 func TestTheEndOfAWaitCanBeLate(t *testing.T) {

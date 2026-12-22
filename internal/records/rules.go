@@ -419,6 +419,8 @@ type Post struct {
 	// again when the message was posted, and zero if it was not. The message
 	// asks for that review itself.
 	Seq int
+	// Late is whether the message says that it is late.
+	Late bool
 
 	version store.Version
 	expires time.Time
@@ -432,6 +434,7 @@ type postDoc struct {
 	Shown     PostState       `json:"shown,omitempty"`
 	Ping      Ping            `json:"ping,omitzero"`
 	Seq       int             `json:"approval_seq,omitempty"`
+	Late      bool            `json:"late,omitempty"`
 }
 
 // postsOf is the prefix of a pull request's channel posts.
@@ -527,19 +530,21 @@ func readPost(pr PRRef, rec store.Record) (Post, error) {
 		Shown:     shown,
 		Ping:      d.Ping,
 		Seq:       d.Seq,
+		Late:      d.Late,
 		version:   rec.Version,
 		expires:   rec.Expires,
 	}, nil
 }
 
 // PutPost writes a claimed post's record back, with the message posted, the
-// state it shows, who it mentions and which review it asks for. It returns
+// state it shows, who it mentions, which review it asks for and whether it says
+// that it is late. It returns
 // ErrConflict if the record changed or went since it was read.
 func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
 	if p.version == "" {
 		return Post{}, errors.New("a channel post must be claimed or read before it is written")
 	}
-	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown, Ping: p.Ping, Seq: p.Seq})
+	rec, err := record(postKey(p.PR, p.Channel), postDoc{Rule: p.Rule, ClaimedAt: p.ClaimedAt.UTC(), Ref: p.Ref, Shown: p.Shown, Ping: p.Ping, Seq: p.Seq, Late: p.Late})
 	if err != nil {
 		return Post{}, err
 	}

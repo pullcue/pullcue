@@ -37,8 +37,8 @@ type Notification struct {
 	Reviewer string
 }
 
-// lateNoticeLife is how long after a person's late DM they are sent no other.
-// It is longer than the 3 days GitHub can send a missed webhook again for, so
+// lateNoticeLife is how long after a person's late DM they are sent no other,
+// and after a channel's late post it is. It is longer than the 3 days GitHub can send a missed webhook again for, so
 // that one outage never sends two.
 const lateNoticeLife = 4 * 24 * time.Hour
 

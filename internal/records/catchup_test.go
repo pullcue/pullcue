@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -64,6 +65,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.ClaimLateNotice(testCtx, 1, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ClaimLatePost(testCtx, chat.Channel{ID: "C1"}, linked, linked.Add(96*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +104,8 @@ func TestExpiringPrefixes(t *testing.T) {
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 9 {
-		t.Errorf("records with an expiry %v, want 9", expiring)
+	if len(expiring) != 10 {
+		t.Errorf("records with an expiry %v, want 10", expiring)
 	}
 
 	if err := store.Sweep(testCtx, m, linked.Add(1000*time.Hour), ExpiringPrefixes()); err != nil {
@@ -268,5 +272,34 @@ func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
 				t.Error("nothing was put, so nothing was tested")
 			}
 		})
+	}
+}
+
+func TestLatePost(t *testing.T) {
+	db, _ := newDB(t)
+	c, expires := chat.Channel{ID: "C1"}, linked.Add(time.Hour)
+	claimed := func(now time.Time, want bool) {
+		t.Helper()
+		if got, err := db.LatePost(testCtx, c, now); err != nil || got != want {
+			t.Errorf("LatePost at %v = %v, %v; want %v", now, got, err, want)
+		}
+	}
+	claimed(linked, false)
+	for _, want := range []bool{true, false} {
+		if got, err := db.ClaimLatePost(testCtx, c, linked, expires); err != nil || got != want {
+			t.Errorf("ClaimLatePost = %v, %v; want %v", got, err, want)
+		}
+	}
+	claimed(linked, true)
+	claimed(expires, false)
+	if got, err := db.ClaimLatePost(testCtx, chat.Channel{ID: "C2"}, linked, expires); err != nil || !got {
+		t.Errorf("another channel's ClaimLatePost = %v, %v; want true", got, err)
+	}
+	if err := db.ReleaseLatePost(testCtx, c); err != nil {
+		t.Fatal(err)
+	}
+	claimed(linked, false)
+	if _, err := db.ClaimLatePost(testCtx, chat.Channel{}, linked, expires); err == nil {
+		t.Error("ClaimLatePost took no channel")
 	}
 }

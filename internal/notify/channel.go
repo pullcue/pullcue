@@ -40,7 +40,8 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // A rule that skips labels posts nothing until labelsBy, when the labels a
 // workflow adds are taken to be there. hint says whether that wait has ended,
 // and the rules are then tested whatever changed, and whether the webhook is
-// late, and the follow-ups are then only the emoji.
+// late, and a channel then gets one new post at most and the follow-ups are only
+// the emoji.
 func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && (hint.LabelsWaited || slices.ContainsFunc(evaluateOn, changes.Has))
 	var events []FollowUp
@@ -65,7 +66,7 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 				e.logPost(pr.Ref, r.Channel, "waiting for labels")
 				continue
 			}
-			errs = append(errs, e.post(ctx, pr, r, d))
+			errs = append(errs, e.post(ctx, pr, r, all, hint.Late, d))
 		}
 		if waiting {
 			errs = append(errs, e.db.AddWait(ctx, records.Wait{PR: pr.Ref, Repository: pr.Repository, Until: labelsBy}))
@@ -95,7 +96,29 @@ func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
 // that fails is given up, so that a later change can post it. If trying
 // again could help, the error is returned; otherwise, as when the bot has
 // left the channel, it is logged and the change counts as handled.
-func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, d PostDetails) error {
+//
+// If the webhook is late, the post says so, and is made only if it is the
+// channel's first late one. One that is left out is not claimed, so that a later
+// change that is not late can post the pull request. all are the rules.
+func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, late bool, d PostDetails) error {
+	if late {
+		// Most late posts end here, without a claim for another webhook about
+		// the same pull request to find and wait for.
+		_, claimed, err := e.db.Post(ctx, pr.Ref, r.Channel)
+		if err != nil {
+			return err
+		}
+		if !claimed {
+			told, err := e.db.LatePost(ctx, r.Channel, e.now())
+			if err != nil {
+				return err
+			}
+			if told {
+				e.logPost(pr.Ref, r.Channel, leftOutPost)
+				return nil
+			}
+		}
+	}
 	p, claimed, err := e.db.ClaimPost(ctx, pr.Ref, r.Channel, r.Number, e.now(), time.Time{})
 	if err != nil {
 		return err
@@ -111,6 +134,17 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		e.logPost(pr.Ref, r.Channel, "skipped: already posted")
 		return nil
 	}
+	if late {
+		first, err := e.db.ClaimLatePost(ctx, r.Channel, e.now(), e.now().Add(lateNoticeLife))
+		if err != nil {
+			return errors.Join(err, e.releasePost(ctx, pr.Ref, r.Channel))
+		}
+		if !first {
+			e.logPost(pr.Ref, r.Channel, leftOutPost)
+			return e.releasePost(ctx, pr.Ref, r.Channel)
+		}
+		p.Late = true
+	}
 	// The ping asks for a review, so a pull request that has every review it
 	// needs already, or the approval of the rule's team, is posted without one.
 	state := postState(pr, ruleTeam(r))
@@ -120,14 +154,20 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 	if a := pr.Approval(ruleTeam(r)); a.State == records.ApprovalNeededAgain {
 		p.Seq = a.Seq
 	}
-	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, p.Ping, d))
+	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, all, p, d))
 	if err != nil {
 		outcome := "failed"
 		if chat.IsPermanent(err) {
 			outcome = "dropped"
 		}
 		e.log.Warn("notification", "key", "post", "pr", refAttr(pr.Ref), "to", r.Channel.ID, "rule", r.Number, "outcome", outcome, "err", err)
-		if rerr := e.db.ReleasePost(ctx, pr.Ref, r.Channel); rerr != nil {
+		if late {
+			// Nothing has told the channel of the outage, so another late post may.
+			if rerr := e.releaseLatePost(ctx, r.Channel); rerr != nil {
+				e.log.Warn("could not release a late notice, so the channel is sent no late post", "pr", refAttr(pr.Ref), "to", r.Channel.ID, "err", rerr)
+			}
+		}
+		if rerr := e.releasePost(ctx, pr.Ref, r.Channel); rerr != nil {
 			return errors.Join(err, rerr)
 		}
 		if chat.IsPermanent(err) {
@@ -142,9 +182,30 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		// The pull request closed meanwhile, which set the record's expiry.
 		// Without the message in it, the post could never be edited or
 		// followed up.
-		return e.updatePost(ctx, p, func(now *records.Post) { now.Ref, now.Shown, now.Ping, now.Seq = p.Ref, p.Shown, p.Ping, p.Seq })
+		return e.updatePost(ctx, p, func(now *records.Post) {
+			now.Ref, now.Shown, now.Ping, now.Seq, now.Late = p.Ref, p.Shown, p.Ping, p.Seq, p.Late
+		})
 	}
 	return err
+}
+
+// leftOutPost is what the log says of a late post that is not made.
+const leftOutPost = "skipped: late, the channel has been told"
+
+// releasePost gives up the claim on a post. It has its own time, as release
+// does.
+func (e *Engine) releasePost(ctx context.Context, pr records.PRRef, c chat.Channel) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
+	return e.db.ReleasePost(ctx, pr, c)
+}
+
+// releaseLatePost gives up the claim on a channel's late post. It has its own
+// time, as release does.
+func (e *Engine) releaseLatePost(ctx context.Context, c chat.Channel) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
+	return e.db.ReleaseLatePost(ctx, c)
 }
 
 // updateTimeout is how long updatePost has.
@@ -170,10 +231,11 @@ func (e *Engine) updatePost(ctx context.Context, p records.Post, change func(*re
 	return err
 }
 
-// postMessage builds a rule's post, mentioning ping, and fills in the details
-// that are the post's own.
-func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, ping records.Ping, d PostDetails) chat.Message {
-	d.Card, d.Ping = r.Card, ping
+// postMessage builds the post p of the rule r, mentioning whoever p does, and
+// fills in the details that are the post's own. A late post links to the pull
+// requests of every rule for the channel, which are among all.
+func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, p records.Post, d PostDetails) chat.Message {
+	d.Card, d.Ping = r.Card, p.Ping
 	if r.Team != nil {
 		d.Team, d.TeamID = r.Team.Name, r.Team.ID
 	}
@@ -185,7 +247,28 @@ func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r reco
 		}
 		d.AuthorName = name
 	}
-	return PostMessage(pr, d)
+	m := PostMessage(pr, d)
+	if p.Late {
+		m = latePostMessage(m, e.githubWeb, channelRepositories(all, r.Channel))
+	}
+	return m
+}
+
+// channelRepositories returns the full names of the repositories that a
+// channel's rules name, each once.
+func channelRepositories(rs []records.Rule, c chat.Channel) []string {
+	var out []string
+	for _, r := range rs {
+		if r.Channel != c {
+			continue
+		}
+		for _, repo := range r.Repositories {
+			if !slices.Contains(out, repo.Name) {
+				out = append(out, repo.Name)
+			}
+		}
+	}
+	return out
 }
 
 // redraw edits a post to show the pull request as it is now, if the state it
@@ -195,13 +278,13 @@ func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r reco
 // the post shows is not known. The record then says so, and the next webhook
 // or pass edits the post again. An edit that cannot be made, such as of a
 // deleted message, is logged and not tried again for the same state.
-func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, d PostDetails) error {
+func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, all []records.Rule, d PostDetails) error {
 	state := postState(pr, ruleTeam(r))
 	if p.Shown == state {
 		return nil
 	}
 	unknown := func(now *records.Post) { now.Shown = records.PostUnknown }
-	err := e.sender.Edit(ctx, p.Ref, e.postMessage(ctx, pr, r, p.Ping, d))
+	err := e.sender.Edit(ctx, p.Ref, e.postMessage(ctx, pr, r, all, p, d))
 	switch {
 	case err == nil:
 		e.logPost(pr.Ref, p.Channel, "edited to show "+string(state))
@@ -300,7 +383,7 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			e.logPost(pr.Ref, p.Channel, "skipped: rule deleted")
 			continue
 		}
-		errs = append(errs, e.redraw(ctx, pr, p, all[i], d))
+		errs = append(errs, e.redraw(ctx, pr, p, all[i], all, d))
 		team := ruleTeam(all[i])
 		if approvers, ok := approved[team]; ok && team != 0 {
 			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowTeamApproved, approvers, late))

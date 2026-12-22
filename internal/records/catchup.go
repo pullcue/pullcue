@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -23,11 +24,15 @@ const (
 	catchUpKey    = "catchup"
 	retriesPrefix = "retries/"
 	latePrefix    = "late/"
+	// lateChannelsPrefix cannot be a person's key, which is a number.
+	lateChannelsPrefix = latePrefix + "channels/"
 )
 
 func retryKey(guid string) string { return retriesPrefix + segment(guid) }
 
 func lateKey(person GitHubUserID) string { return latePrefix + person.String() }
+
+func lateChannelKey(c chat.Channel) string { return lateChannelsPrefix + segment(c.ID) }
 
 // CatchUp reads the catch-up record. found is false if there is none, which
 // means catch-up has never run.
@@ -102,8 +107,8 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 	return r.FirstDelivered, true, nil
 }
 
-// lateNoticeTries is how many times ClaimLateNotice starts again when the
-// record changes while it works.
+// lateNoticeTries is how many times claimLate starts again when the record
+// changes while it works.
 const lateNoticeTries = 3
 
 // ClaimLateNotice claims the one late DM that a person, by their GitHub
@@ -114,7 +119,20 @@ func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, now, exp
 	if person <= 0 {
 		return false, errors.New("a late notice needs a GitHub account")
 	}
-	rec := store.Record{Key: lateKey(person), Value: emptyValue, Expires: expires}
+	return db.claimLate(ctx, lateKey(person), now, expires)
+}
+
+// ClaimLatePost claims the one late post that a channel is sent after an
+// outage, as ClaimLateNotice does for a person's late DM.
+func (db *DB) ClaimLatePost(ctx context.Context, c chat.Channel, now, expires time.Time) (claimed bool, err error) {
+	if c.ID == "" {
+		return false, errors.New("a late post needs a channel")
+	}
+	return db.claimLate(ctx, lateChannelKey(c), now, expires)
+}
+
+func (db *DB) claimLate(ctx context.Context, key string, now, expires time.Time) (claimed bool, err error) {
+	rec := store.Record{Key: key, Value: emptyValue, Expires: expires}
 	for range lateNoticeTries {
 		_, err = db.s.Create(ctx, rec)
 		if !errors.Is(err, store.ErrExists) {
@@ -137,7 +155,7 @@ func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, now, exp
 			return err == nil, err
 		}
 	}
-	return false, fmt.Errorf("the late notice of the GitHub account %s kept changing while it was claimed", person)
+	return false, fmt.Errorf("the late notice %q kept changing while it was claimed", key)
 }
 
 // LateNotice reports whether a person's late DM is claimed.
@@ -149,4 +167,20 @@ func (db *DB) LateNotice(ctx context.Context, person GitHubUserID) (claimed bool
 // can be sent.
 func (db *DB) ReleaseLateNotice(ctx context.Context, person GitHubUserID) error {
 	return db.s.Delete(ctx, lateKey(person))
+}
+
+// LatePost reports whether a channel's late post is claimed, and the claim has
+// not expired by now.
+func (db *DB) LatePost(ctx context.Context, c chat.Channel, now time.Time) (claimed bool, err error) {
+	rec, err := db.s.Get(ctx, lateChannelKey(c))
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && rec.Expires.After(now), err
+}
+
+// ReleaseLatePost gives up the claim on a channel's late post, so that another
+// can be sent.
+func (db *DB) ReleaseLatePost(ctx context.Context, c chat.Channel) error {
+	return db.s.Delete(ctx, lateChannelKey(c))
 }

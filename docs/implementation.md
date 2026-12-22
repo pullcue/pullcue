@@ -499,12 +499,12 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Pull request | `prs/<installation>/<repository>/<number>` | The PR as last read from GitHub: the repository's name, the PR's URL, title, author, base branch, labels, open, closed or merged, draft or not, head commit, the number of review requests outstanding, the approvers, and the IDs of the reviews that approve and of those that request changes. For each team that has reviewed, and for the PR as a whole, whether its approval is given, gone or needed again, how many times it has been given, and who has reviewed for the team. Also the merge commit, the merge and close times, every team ever requested, whether it is approved, how many times it has become approved, and, for the last round of requested changes, the head commit it started on and the reviewers the author has been told about. See [The pull request record](#the-pull-request-record) |
 | Head pointer | `heads/<installation>/<repository>/<head_commit>/<number>` | Nothing. A List by commit finds the PRs whose head it is, so a check or status can be matched to its PR |
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
-| Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and, once it is posted, the original message's reference and the state it shows: open, approved, merged, closed, or unknown. A post that names none shows open. Also whom the message mentions, if anyone, so that an edit mentions the same, and the count of the approval that was needed again when it was posted, if one was |
+| Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and, once it is posted, the original message's reference and the state it shows: open, approved, merged, closed, or unknown. A post that names none shows open. Also whom the message mentions, if anyone, so that an edit mentions the same, and the count of the approval that was needed again when it was posted, if one was. Whether the message says that it is late |
 | Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, or a minute before that if it is [not to be sent](#late-notifications), and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists. Whether the message says that it is late |
 | Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, and after a failure when to try again |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again, and when GitHub first attempted it |
-| Late notice | `late/<github_user_id>` | Nothing. The key says that this person has had their one [late DM](#late-notifications) |
+| Late notice | `late/<github_user_id>`, or `late/channels/<channel>` | Nothing. The key says that this person has had their one [late DM](#late-notifications), or this channel its one late post |
 | Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the lines that say what is wrong and what to do, and which PullCue posted it. Once the problem is taken to be over, the status that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
 | Alert check | `alert_check` | When the last reading of the deployment's problems finished, and whether it was complete, so that no other copy has to read them again soon. When PullCue last started after a stop: the start time of the first copy to check after 15 minutes or more without a check |
 | First message of alerts | `alert_hello/<destination>` | Nothing. The key says that the channel or user with this ID has had the message that says alerts will come there |
@@ -557,7 +557,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Rule counter | None | Never |
 | Used linking state | None | Once its 10-minute life has passed |
 | Retried delivery | None | Once GitHub has dropped the delivery from its log. Proposed: 4 days |
-| Late notice | The DM could not be sent | 4 days after it was claimed |
+| Late notice | The DM or the post could not be sent | 4 days after it was claimed |
 | Wait for labels | The wait ends, or PullCue has failed to end it for 24 hours. Its repository leaves the installation, or the installation is deleted | Never |
 | Catch-up | None | Never |
 | Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
@@ -729,7 +729,9 @@ After an outage, a message for every change that was missed would flood people a
 
 A webhook is late if PullCue asked GitHub for it again and GitHub first attempted it more than 30 minutes before it is handled. The time of the first attempt is in the retried-delivery record, which is written before PullCue asks, so how long GitHub takes does not matter. A delivery that someone redelivers by hand has no such record and is not late. Nor is one whose record was written by a version of PullCue that did not keep the time. The end of a [wait for labels](#the-wait-for-labels) is late if it is handled more than 30 minutes after its time. Whether a webhook is late is read only for events about a PR or a review, and for a check, status or workflow run that failed. If it cannot be read, the webhook fails.
 
-- **Channels.** A late webhook sends no thread reply and no follow-up message. The post is edited to the PR's state, and the `emoji` mode adds its reactions, as for any webhook. A PR that is still open and matches a rule is posted. The key of a follow-up that is left out is claimed, so that no later webhook sends it.
+- **Channels.** A late webhook sends no thread reply and no follow-up message. The post is edited to the PR's state, and the `emoji` mode adds its reactions, as for any webhook. The key of a follow-up that is left out is claimed, so that no later webhook sends it.
+- **New posts.** The first late post in a channel creates the channel's late notice, and ends with a line that says it is late, that other PRs may have been missed, and where to see the open PRs of the repositories that the channel's rules name. For the 4 days that the notice lasts, other PRs that a late webhook would post there are left out, and the log says `skipped: late, the channel has been told`. If the post cannot be sent, the notice is deleted, so that another can take its place. A post that says it is late goes on saying so when it is edited.
+- **The key of a post that is left out** is not kept, so the PR has no post to edit or follow up. A later change on which a PR is tested against the rules, and that is not late, posts it as for any PR.
 - **People.** The first late DM to a person creates their late notice, and ends with a line that says it is late, that other updates may have been missed, and where to see their PRs. For the 4 days that the notice lasts, their other late DMs are left out, and the log says `skipped: late, the person has been told`. If the DM cannot be sent, the notice is deleted, so that another late DM can take its place.
 - **The key of a DM that is left out** stays claimed, so that no later webhook sends it. As for a follow-up, the claim is dated a minute back, so that a webhook that finds it does not wait for a message. The key of a checks failed DM is deleted instead, because it is the one key for the commit: a check that fails on it later, and not late, sends the DM. A reviewer whose changes requested DM was left out is not recorded as one the author has been told about.
 - **An edit of a checks failed DM** is made as for any webhook, since an edit notifies nobody. A DM that says it is late goes on saying so.
@@ -737,9 +739,9 @@ A webhook is late if PullCue asked GitHub for it again and GitHub first attempte
 
 Three limits are accepted for now:
 
-- **A second outage.** A person who has had a late DM gets no other for 4 days, even if there was another outage meanwhile. If the sweep runs at the moment an expired late notice is claimed afresh, it can delete the new one, and the person can get two.
+- **A second outage.** A person who has had a late DM gets no other for 4 days, even if there was another outage meanwhile. If the sweep runs at the moment an expired late notice is claimed afresh, it can delete the new one, and the person can get two. The same goes for a channel and its late post.
 - **Lateness belongs to the webhook, not to the change.** PullCue reads the PR as it is, so whichever webhook comes first handles every change. A change made just before a late webhook is handled is treated as late, and a change made during the outage is treated as on time if a webhook that is not late comes first.
-- **Posts.** Each PR that opened during the outage and is still open gets its own post, so a channel can get many at once.
+- **Posts.** A PR that opened during the outage and was left out may never be posted in the channel. Its author still gets their own notifications about it.
 
 ### What it does not cover
 
@@ -756,7 +758,7 @@ Four rules make that safe, and each is described where it applies:
 
 | Rule | Where |
 |---|---|
-| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, a person's late notice, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
+| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, a person's or a channel's late notice, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a person, a person's repository, an alert, whose message is claimed this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | Nothing learned from an event is kept only in memory. PullCue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |

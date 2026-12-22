@@ -162,6 +162,24 @@ func LateMessage(m chat.Message, githubWeb string) chat.Message {
 	return m
 }
 
+// latePostMessage adds a last line to a channel post, which says that it is late
+// and that other pull requests may have been missed, and links to the open ones
+// in repos, by their full names, on githubWeb, unless that is empty.
+func latePostMessage(m chat.Message, githubWeb string, repos []string) chat.Message {
+	others := chat.Text("the open pull requests")
+	if githubWeb != "" {
+		q := "is:open is:pr"
+		for _, r := range repos {
+			q += " repo:" + r
+		}
+		others = chat.Link(githubWeb+"/pulls?q="+url.QueryEscape(q), "the open pull requests")
+	}
+	m.Lines = append(slices.Clone(m.Lines), chat.Line{
+		chat.Text("Late notification due to an outage. Other pull requests may have been missed: see "), others, chat.Text("."),
+	})
+	return m
+}
+
 // postIcons are the icons of a post's card.
 var postIcons = map[records.PostState]chat.Icon{
 	records.PostOpen:     chat.IconReviewRequested,
