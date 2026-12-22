@@ -163,8 +163,8 @@ func LateMessage(m chat.Message, githubWeb string) chat.Message {
 	return m
 }
 
-// maxLinkedRepositories is how many repositories a late post's link names. Slack
-// leaves the link out of a line that is too long.
+// maxLinkedRepositories is how many repositories a late post's link names. A line
+// that is too long for the chat platform is sent without its link.
 const maxLinkedRepositories = 20
 
 // latePostMessage adds small print to a channel post, which says that it is late
