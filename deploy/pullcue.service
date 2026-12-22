@@ -7,6 +7,10 @@ Description=PullCue
 Documentation=https://github.com/pullcue/pullcue
 Wants=network-online.target
 After=network-online.target
+# Never give up on restarting it. PullCue exits when GitHub or Slack refuses
+# its credentials, and a wrong clock after a boot makes GitHub do so for a
+# while. By default systemd stops trying after five starts in 10 seconds.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -15,6 +19,7 @@ Group=pullcue
 WorkingDirectory=/var/lib/pullcue
 ExecStart=/usr/bin/pullcue --config-dir /etc/pullcue
 Restart=on-failure
+RestartSec=5
 
 # Lets PullCue listen on a port below 1024, such as 443, without root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

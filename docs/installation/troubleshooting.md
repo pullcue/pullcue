@@ -12,6 +12,8 @@ PullCue never writes a secret's value to its log.
 
 ## Starting
 
+When PullCue exits, the package's service, Docker with `--restart unless-stopped`, and Kubernetes each start it again, and go on trying until it stays up. `systemctl status pullcue` then shows `activating (auto-restart)` between tries.
+
 | What you see | Cause and fix |
 |---|---|
 | PullCue exits at once and the log names missing variables | Credentials are missing and there is no setup token, or the base URL is not set. To enter setup mode, set `PULLCUE_SETUP_TOKEN`. Otherwise add the values it names |
@@ -20,7 +22,7 @@ PullCue never writes a secret's value to its log.
 | The log says a variable and its `_FILE` form are both set | Keep one of the two |
 | The log says `PULLCUE_STATUS_BEHIND_PROXY` and `PULLCUE_STATUS_GITHUB_TEAM` are both set | Keep one of the two. See [The status page](network.md#the-status-page) |
 | The log says the private key cannot be read | The key was damaged on the way. Add it again from the original block. Do not add quotes or line breaks |
-| PullCue exits saying GitHub refused the GitHub App's credentials | The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials) |
+| PullCue exits saying GitHub refused the GitHub App's credentials | The App ID and the private key do not belong to the same GitHub App, or the key has been deleted in GitHub. Add the right pair to PullCue, or [generate a new key](maintenance.md#rotating-credentials). If they were working before, check the machine's clock: GitHub refuses them when it is more than about a minute fast or 9 minutes slow |
 | PullCue exits saying GitHub knows no GitHub App with the ID | The App ID is mistyped, or the GitHub App has been deleted. Replace the ID in PullCue's secrets with the **App ID** shown on the GitHub App's settings page. One that was deleted must be [created again](github-app.md) |
 | A warning that `secrets.env` is readable by other users | Run `chmod 600` on it |
 | PullCue exits saying another PullCue process has the store's file open | Only one copy at a time can use the [built-in data file](datastore-file.md#one-copy-only). When a pod is deleted, Kubernetes starts its replacement before the old pod has stopped, so the new pod restarts until the file is free, within a minute or two. Otherwise, stop the other copy |

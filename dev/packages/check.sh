@@ -92,6 +92,21 @@ old_pid=$(systemctl show -p MainPID --value pullcue)
 echo "running as process $old_pid"
 config_sum=$(cat /etc/pullcue/settings.env /etc/pullcue/secrets.env | cksum)
 
+step "Keep restarting while PullCue exits, and recover without help"
+[ "$(systemctl show -p StartLimitIntervalUSec --value pullcue)" = 0 ] || fail "the unit limits how often the service is started"
+mv /etc/pullcue/settings.env /etc/pullcue/settings.env.away
+systemctl restart pullcue
+i=0
+# systemd gives up after five quick starts unless the unit says otherwise.
+until [ "$(systemctl show -p NRestarts --value pullcue)" -ge 7 ]; do
+	i=$((i + 1))
+	[ "$i" -lt 90 ] || fail "the service is not being restarted: $(systemctl show -p ActiveState,NRestarts pullcue | tr '\n' ' ')"
+	sleep 1
+done
+mv /etc/pullcue/settings.env.away /etc/pullcue/settings.env
+wait_healthy
+old_pid=$(systemctl show -p MainPID --value pullcue)
+
 step "Upgrade to $new"
 install_package "$new"
 new_version=$(/usr/bin/pullcue --version)
