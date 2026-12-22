@@ -330,7 +330,7 @@ func (e *permanentError) Error() string { return e.err.Error() }
 func (e *permanentError) Unwrap() error { return e.err }
 
 // Permanent marks err as one that trying again cannot fix, such as a deleted
-// channel. A nil err stays nil.
+// channel or a message the platform refuses. A nil err stays nil.
 func Permanent(err error) error {
 	if err == nil {
 		return nil

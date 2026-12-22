@@ -80,8 +80,8 @@ func (e *Engine) send(ctx context.Context, n Notification) (sent bool, err error
 // returns an error if the message is still not there. found is false if the
 // claim was released. A claim with no message that is older than
 // pendingLost is returned as it is: its process stopped before it stored the
-// message, or it was left out as late. Either way the notification counts as
-// sent.
+// message, or it was dropped or left out as late. Either way the notification
+// counts as sent.
 func (e *Engine) settled(ctx context.Context, key records.SentKey) (s records.Sent, found bool, err error) {
 	s, found, err = e.db.Sent(ctx, key)
 	if err != nil || !found || s.Ref != "" || e.now().Sub(s.ClaimedAt) >= pendingLost {
@@ -148,6 +148,9 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 		}
 		if chat.IsPermanent(err) {
 			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "dropped", "err", err)
+			if serr := e.settle(ctx, s); serr != nil {
+				e.log.Warn("could not mark a dropped notification as settled, so webhooks in the next minute wait for it", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "err", serr)
+			}
 			return false, nil
 		}
 		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "failed", "err", err)
@@ -165,15 +168,23 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 }
 
 // leaveOutLate settles the claim s of a late DM that is not sent, because the
-// person has been sent another. It dates the claim pendingLost back, as forgo
-// does. The claim of a checks failed DM is released instead: there is one for
-// each commit, and a check that fails on the commit later, in time, must still
-// be able to send it.
+// person has been sent another. The claim of a checks failed DM is released
+// instead: there is one for each commit, and a check that fails on the commit
+// later, in time, must still be able to send it.
 func (e *Engine) leaveOutLate(ctx context.Context, n Notification, s records.Sent) error {
 	e.logNotification(n.Key, n.dest(), "skipped: late, the person has been told")
 	if n.Checks != nil {
 		return e.release(ctx, n.Key)
 	}
+	return e.settle(ctx, s)
+}
+
+// settle dates the claim s of a notification that will not be sent pendingLost
+// back, as forgo does, so that no other webhook waits for its message. It has
+// its own time, as release does.
+func (e *Engine) settle(ctx context.Context, s records.Sent) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
 	s.ClaimedAt = s.ClaimedAt.Add(-pendingLost)
 	_, err := e.db.PutSent(ctx, s)
 	return err

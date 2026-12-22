@@ -71,6 +71,7 @@ type Fake struct {
 
 	mu        sync.Mutex
 	fail      error
+	failOps   map[Op]error
 	calls     []Call
 	joins     []chat.Channel
 	messages  map[chat.MessageRef]chat.Message
@@ -89,6 +90,27 @@ func (f *Fake) Fail(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail = err
+}
+
+// FailOp makes every call of one operation from now on fail with err and
+// record nothing, and leaves the others as they are. FailOp(op, nil) makes
+// them succeed again.
+func (f *Fake) FailOp(op Op, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failOps == nil {
+		f.failOps = make(map[Op]error)
+	}
+	f.failOps[op] = err
+}
+
+// failure is the error a call of op gives, if it is to fail. The caller holds
+// mu.
+func (f *Fake) failure(op Op) error {
+	if f.fail != nil {
+		return f.fail
+	}
+	return f.failOps[op]
 }
 
 // Calls returns the successful Sender calls in order.
@@ -129,8 +151,8 @@ func (f *Fake) Reactions(ref chat.MessageRef) []string {
 func (f *Fake) send(c Call, prefix string) (chat.MessageRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fail != nil {
-		return "", f.fail
+	if err := f.failure(c.Op); err != nil {
+		return "", err
 	}
 	f.next++
 	ref := chat.MessageRef(fmt.Sprintf("%s/%d", prefix, f.next))
@@ -175,8 +197,8 @@ func (f *Fake) known(ref chat.MessageRef) bool {
 func (f *Fake) Edit(_ context.Context, ref chat.MessageRef, msg chat.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fail != nil {
-		return f.fail
+	if err := f.failure(OpEdit); err != nil {
+		return err
 	}
 	if _, ok := f.messages[ref]; !ok {
 		return chat.Permanent(fmt.Errorf("chattest: no message %q", ref))
@@ -191,8 +213,8 @@ func (f *Fake) Edit(_ context.Context, ref chat.MessageRef, msg chat.Message) er
 func (f *Fake) React(_ context.Context, ref chat.MessageRef, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fail != nil {
-		return f.fail
+	if err := f.failure(OpReact); err != nil {
+		return err
 	}
 	if _, ok := f.messages[ref]; !ok {
 		return chat.Permanent(fmt.Errorf("chattest: no message %q", ref))

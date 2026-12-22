@@ -168,6 +168,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | Commands work only some of the time | Another PullCue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
 | `/pullcue add` says PullCue is not in the channel | Type `/invite @PullCue` in the channel first |
 | A pull request was not posted to a channel | Check the channel's rules with `/pullcue list`. The pull request has to match one: its repository, and the team or labels if the rule names any |
+| A message or a reaction is missing, and the log has a `notification` line whose `outcome` ends in `dropped` | Slack refused it, and `err` gives Slack's reason. PullCue does not try it again. `invalid_name` means that Slack does not know an emoji named in a `PULLCUE_REACTIONS_` variable. Correct the name and restart PullCue |
 | A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on PullCue's Home tab |
 
 ## Alerts

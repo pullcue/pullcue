@@ -171,6 +171,10 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 	if err != nil {
 		return err
 	}
+	// A DM that fails does not hold up the other DMs or the channels. Its error
+	// is returned after them, before the record is saved, so that the webhook
+	// comes again and finds the same changes. What was sent is claimed by then.
+	var failed []error
 	var ns []Notification
 	if linked {
 		a, err := e.settingsOf(ctx, link, ref.Repository, next.Repository)
@@ -180,10 +184,10 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 		offered := false
 		if !a.found && next.State == records.PROpen && !next.Draft {
 			if offered, err = e.offer(ctx, next, link); err != nil {
-				return err
+				failed = append(failed, err)
 			}
 		}
-		if !offered {
+		if !offered && err == nil {
 			ns = e.personal(&next, changes, newChangeRequests(old, current.Reviews), a)
 		}
 	}
@@ -191,7 +195,8 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 		n.LateFrom, n.Person = hint.LateFrom, next.AuthorID
 		sent, err := e.send(ctx, n)
 		if err != nil {
-			return err
+			failed = append(failed, err)
+			continue
 		}
 		if !sent && n.Reviewer != "" {
 			// The DM was left out as late or could not be sent, so the author
@@ -204,7 +209,8 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 	if linked {
 		details.Author = &link.Chat
 	}
-	if err := e.channels(ctx, next, changes, labelsBy(current), hint, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details); err != nil {
+	failed = append(failed, e.channels(ctx, next, changes, labelsBy(current), hint, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details))
+	if err := errors.Join(failed...); err != nil {
 		return err
 	}
 

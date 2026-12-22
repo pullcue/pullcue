@@ -3,40 +3,37 @@ package slackapp
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/slack-go/slack"
 
 	"github.com/pullcue/pullcue/internal/chat"
 )
 
-// permanentCodes are Slack's error codes about the destination: the
-// channel, user or message is gone, or does not accept what was asked. Trying
-// again cannot fix them. Every other failure, including a refused token and
-// a rate limit, may succeed later, because someone can fix it in time.
-var permanentCodes = map[string]bool{
-	"channel_not_found":                        true,
-	"not_in_channel":                           true,
-	"is_archived":                              true,
-	"is_inactive":                              true,
-	"ekm_access_denied":                        true,
-	"user_not_found":                           true,
-	"user_disabled":                            true,
-	"message_not_found":                        true,
-	"cant_update_message":                      true,
-	"edit_window_closed":                       true,
-	"cannot_dm_bot":                            true,
-	"cannot_reply_to_message":                  true,
-	"msg_too_long":                             true,
-	"too_many_reactions":                       true,
-	"too_many_emoji":                           true,
-	"not_reactable":                            true,
-	"thread_locked":                            true,
-	"restricted_action":                        true,
-	"restricted_action_read_only_channel":      true,
-	"restricted_action_thread_only_channel":    true,
-	"restricted_action_non_threadable_channel": true,
-	"restricted_action_thread_locked":          true,
-	"method_not_supported_for_channel_type":    true,
+// retryCodes are the only answers from Slack after which the same request may
+// succeed later: a fault or a limit of Slack's own, a workspace or channel that
+// is being migrated, and a token that Slack refuses or that lacks something,
+// which someone can fix in time. Any other code, including one PullCue does not
+// know, refuses the request itself, and sending it again gets the same answer.
+var retryCodes = map[string]bool{
+	// Slack's own faults and limits.
+	"fatal_error":            true,
+	"internal_error":         true,
+	"service_unavailable":    true,
+	"update_failed":          true,
+	"request_timeout":        true,
+	"ratelimited":            true,
+	"rate_limited":           true,
+	"message_limit_exceeded": true,
+	// Migrations.
+	"org_login_required":         true,
+	"team_added_to_org":          true,
+	"external_channel_migrating": true,
+	// The token. refusedCodes has the rest.
+	"missing_scope":             true,
+	"team_access_not_granted":   true,
+	"two_factor_setup_required": true,
+	"accesslimited":             true,
 }
 
 // refusedCodes are Slack's answers when it refuses the token itself.
@@ -57,14 +54,33 @@ func errorCode(err error) string {
 	return ""
 }
 
-// wrap names the method that failed and marks a failure about the
-// destination as permanent.
+// refusesRequest reports whether err is Slack refusing the request itself, so
+// that trying again cannot help. An error with no answer from Slack in it, such
+// as a timeout or a lost connection, is not. Slack gives its refusals with the
+// status 200, so another status says less: of those, only the ones that blame
+// the request count, and not the ones a proxy gives when it wants a sign-in or
+// blocks the way.
+func refusesRequest(err error) bool {
+	if e, ok := errors.AsType[slack.SlackErrorResponse](err); ok {
+		return !retryCodes[e.Err] && !refusedCodes[e.Err]
+	}
+	if e, ok := errors.AsType[slack.StatusCodeError](err); ok {
+		switch e.Code {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+			return true
+		}
+	}
+	return false
+}
+
+// wrap names the method that failed and marks a refusal of the request itself
+// as permanent.
 func wrap(method string, err error) error {
 	if err == nil {
 		return nil
 	}
 	err = fmt.Errorf("slack %s: %w", method, err)
-	if permanentCodes[errorCode(err)] {
+	if refusesRequest(err) {
 		return chat.Permanent(err)
 	}
 	return err

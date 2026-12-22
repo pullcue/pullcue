@@ -320,8 +320,17 @@ func TestErrorClass(t *testing.T) {
 		{"a locked thread", 200, `{"ok":false,"error":"restricted_action_thread_locked"}`, true, false},
 		{"reactions locked", 200, `{"ok":false,"error":"thread_locked"}`, true, false},
 		{"too many kinds of reaction", 200, `{"ok":false,"error":"too_many_emoji"}`, true, false},
-		{"an unknown emoji, which configuration can fix", 200, `{"ok":false,"error":"invalid_name"}`, false, false},
-		{"not in the conversation, or the token lacks access", 200, `{"ok":false,"error":"no_permission"}`, false, false},
+		{"an unknown emoji", 200, `{"ok":false,"error":"invalid_name"}`, true, false},
+		{"not in the conversation", 200, `{"ok":false,"error":"no_permission"}`, true, false},
+		{"blocks Slack does not take", 200, `{"ok":false,"error":"invalid_blocks"}`, true, false},
+		{"blocks that are too long", 200, `{"ok":false,"error":"msg_blocks_too_long"}`, true, false},
+		{"no text", 200, `{"ok":false,"error":"no_text"}`, true, false},
+		{"bad arguments", 200, `{"ok":false,"error":"invalid_arguments"}`, true, false},
+		{"DMs to the app turned off", 200, `{"ok":false,"error":"messages_tab_disabled"}`, true, false},
+		{"a code PullCue does not know", 200, `{"ok":false,"error":"something_new"}`, true, false},
+		{"a request that is too large", 413, `<html>too large</html>`, true, false},
+		{"a proxy in the way", 403, `<html>no</html>`, false, false},
+		{"an answer that is not Slack's", 200, `<html>sign in</html>`, false, false},
 		{"bad token", 200, `{"ok":false,"error":"invalid_auth"}`, false, true},
 		{"revoked token", 200, `{"ok":false,"error":"token_revoked"}`, false, true},
 		{"missing scope", 200, `{"ok":false,"error":"missing_scope"}`, false, false},
@@ -329,6 +338,14 @@ func TestErrorClass(t *testing.T) {
 		{"rate limited in the body", 200, `{"ok":false,"error":"ratelimited"}`, false, false},
 		{"server error", 500, `<html>oops</html>`, false, false},
 		{"internal error", 200, `{"ok":false,"error":"internal_error"}`, false, false},
+		{"fatal error", 200, `{"ok":false,"error":"fatal_error"}`, false, false},
+		{"unavailable", 200, `{"ok":false,"error":"service_unavailable"}`, false, false},
+		{"timed out", 200, `{"ok":false,"error":"request_timeout"}`, false, false},
+		{"an edit that failed inside Slack", 200, `{"ok":false,"error":"update_failed"}`, false, false},
+		{"too many messages", 200, `{"ok":false,"error":"rate_limited"}`, false, false},
+		{"a workspace being migrated", 200, `{"ok":false,"error":"team_added_to_org"}`, false, false},
+		{"a channel being migrated", 200, `{"ok":false,"error":"external_channel_migrating"}`, false, false},
+		{"a token without the workspace", 200, `{"ok":false,"error":"team_access_not_granted"}`, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -521,7 +538,7 @@ func TestPublishHome(t *testing.T) {
 
 	f.answerJSON("views.publish", `{"ok":false,"error":"invalid_blocks"}`)
 	err := f.client().PublishHome(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"}, view)
-	if errorCode(err) != "invalid_blocks" || chat.IsPermanent(err) {
+	if errorCode(err) != "invalid_blocks" || !chat.IsPermanent(err) {
 		t.Errorf("a refused view: %v", err)
 	}
 }
@@ -572,7 +589,7 @@ func TestModalViews(t *testing.T) {
 		}
 
 		f.answerJSON(tt.method, `{"ok":false,"error":"expired_trigger_id"}`)
-		if err := tt.call(); errorCode(err) != "expired_trigger_id" || chat.IsPermanent(err) || !strings.Contains(err.Error(), tt.method) {
+		if err := tt.call(); errorCode(err) != "expired_trigger_id" || !chat.IsPermanent(err) || !strings.Contains(err.Error(), tt.method) {
 			t.Errorf("%s refused: %v", tt.method, err)
 		}
 		f.take()
