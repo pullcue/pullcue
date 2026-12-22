@@ -35,7 +35,7 @@ func TestPullRequestEventsReachTheEngine(t *testing.T) {
 	gh := &readsPR{}
 	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog(),
 		Deliveries: deliveries(db), Delivery: SlackDelivery})
-	handle := handleEvent(quietLog(), nil, engine)
+	handle := handleEvent(quietLog(), db, nil, engine, time.Now)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
 
@@ -66,7 +66,7 @@ func TestFinishedChecksReachTheEngine(t *testing.T) {
 	gh := &readsPR{}
 	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: gh, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog(),
 		Deliveries: deliveries(db), Delivery: SlackDelivery})
-	handle := handleEvent(quietLog(), nil, engine)
+	handle := handleEvent(quietLog(), db, nil, engine, time.Now)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
 	subscribe(t, db)
@@ -98,7 +98,7 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	sender := &chattest.Fake{}
 	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: &readsPR{}, Sender: sender, Now: time.Now, Log: quietLog(),
 		Deliveries: deliveries(db), Delivery: SlackDelivery})
-	handle := handleEvent(quietLog(), nil, engine)
+	handle := handleEvent(quietLog(), db, nil, engine, time.Now)
 	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	ctx := context.Background()
 	merged := time.Now().Add(-time.Hour)
@@ -154,6 +154,62 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	}
 	if exists() {
 		t.Error("the record is still there after its installation was deleted")
+	}
+}
+
+func TestIsLate(t *testing.T) {
+	db := records.New(store.NewMemory())
+	ctx := context.Background()
+	first := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	if _, err := db.FirstRetry(ctx, "asked", first, first.Add(time.Hour), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, guid string
+		after      time.Duration
+		want       bool
+	}{
+		{"asked for again soon", "asked", 5 * time.Minute, false},
+		{"exactly 30 minutes", "asked", 30 * time.Minute, false},
+		{"more than 30 minutes", "asked", 30*time.Minute + time.Second, true},
+		{"days", "asked", 48 * time.Hour, true},
+		{"never asked for again", "new", 48 * time.Hour, false},
+	} {
+		if got, err := isLate(ctx, db, c.guid, first.Add(c.after)); err != nil || got != c.want {
+			t.Errorf("%s: late %v, %v; want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+// A webhook that may send a notification fails if PullCue cannot read whether
+// it is late. One that sends nothing is not looked up.
+func TestLatenessUnreadable(t *testing.T) {
+	mem := store.NewMemory()
+	db := records.New(mem)
+	ctx := context.Background()
+	if _, err := mem.Create(ctx, store.Record{Key: "retries/g", Value: []byte(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	engine := notify.NewEngine(notify.Deps{Records: db, GitHub: &readsPR{}, Sender: &chattest.Fake{}, Now: time.Now, Log: quietLog(),
+		Deliveries: deliveries(db), Delivery: SlackDelivery})
+	handle := handleEvent(quietLog(), db, nil, engine, time.Now)
+	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
+	for _, c := range []struct {
+		name  string
+		event githubapp.Event
+		fails bool
+	}{
+		{"pull request", githubapp.PullRequestEvent{Action: "opened", InstallationID: 7, Repository: repo, Number: 5}, true},
+		{"review", githubapp.PullRequestReviewEvent{Action: "submitted", InstallationID: 7, Repository: repo, Number: 5}, true},
+		{"failed check", githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repo, HeadSHA: "aaa", Conclusion: "failure"}, true},
+		{"failed status", githubapp.StatusEvent{InstallationID: 7, Repository: repo, SHA: "aaa", State: "failure"}, true},
+		{"completed run", githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: repo, RunID: 9, HeadSHA: "mmm", Conclusion: "failure"}, true},
+		{"passed check", githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repo, HeadSHA: "aaa", Conclusion: "success"}, false},
+		{"started run", githubapp.WorkflowRunEvent{Action: "in_progress", InstallationID: 7, Repository: repo, RunID: 9, HeadSHA: "mmm"}, false},
+	} {
+		if err := handle(ctx, githubapp.Delivery{GUID: "g", Event: c.event}); (err != nil) != c.fails {
+			t.Errorf("%s: %v; want an error: %v", c.name, err, c.fails)
+		}
 	}
 }
 

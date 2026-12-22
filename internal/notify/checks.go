@@ -34,6 +34,8 @@ type FinishedCheck struct {
 	SHA   string
 	// Failed is whether the webhook says the check failed.
 	Failed bool
+	// Late is whether the webhook is late.
+	Late bool
 }
 
 // CheckRun is the finished check of a check_run webhook. Only a completed

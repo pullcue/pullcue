@@ -32,6 +32,9 @@ const (
 	// RetryRecordLife is how long a retried-delivery record is kept: until
 	// GitHub has dropped the delivery from its log.
 	RetryRecordLife = 4 * 24 * time.Hour
+	// LateAfter is how long after GitHub first attempted a delivery a webhook
+	// that PullCue asked for again counts as late.
+	LateAfter = 30 * time.Minute
 	// Recent is how lately a pass must have finished, by this replica or
 	// another, for a timer's pass to be skipped. It is half the interval, so
 	// a replica's own previous pass, one interval ago, never counts, and

@@ -153,7 +153,7 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		Store:    st,
 		Records:  db,
 		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, linker, engine)), log),
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, db, linker, engine, time.Now)), log),
 		Slack:    slack,
 		Linker:   linker,
 		Engine:   engine,
@@ -331,9 +331,22 @@ func servedOnly(gh *githubapp.App, next githubapp.HandlerFunc) githubapp.Handler
 // handleEvent receives every verified webhook of an event PullCue uses. It
 // notes a ping, passes events about a pull request, finished checks and
 // workflow runs, and a removed installation or repository to the engine,
-// and a member leaving an organisation to the linker. The webhook's
-// log line already names the event's fields.
-func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine) githubapp.HandlerFunc {
+// and a member leaving an organisation to the linker. The engine is told
+// whether a webhook that may send a notification is late. If that cannot be
+// read, the webhook fails, and so is asked for again. The webhook's log line
+// already names the event's fields.
+func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engine *notify.Engine, now func() time.Time) githubapp.HandlerFunc {
+	checkFinished := func(ctx context.Context, guid string, c notify.FinishedCheck) error {
+		// Most checks pass, and the engine does nothing with those.
+		if !c.Failed {
+			return nil
+		}
+		var err error
+		if c.Late, err = isLate(ctx, db, guid, now()); err != nil {
+			return err
+		}
+		return engine.CheckFinished(ctx, c)
+	}
 	return func(ctx context.Context, d githubapp.Delivery) error {
 		switch e := d.Event.(type) {
 		case githubapp.PingEvent:
@@ -343,15 +356,30 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine
 			if e.RequestedTeam != nil {
 				hint.RequestedTeam = records.TeamID(e.RequestedTeam.ID)
 			}
+			var err error
+			if hint.Late, err = isLate(ctx, db, d.GUID, now()); err != nil {
+				return err
+			}
 			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, hint)
 		case githubapp.PullRequestReviewEvent:
-			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{})
+			late, err := isLate(ctx, db, d.GUID, now())
+			if err != nil {
+				return err
+			}
+			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{Late: late})
 		case githubapp.CheckRunEvent:
-			return engine.CheckFinished(ctx, notify.CheckRun(e))
+			return checkFinished(ctx, d.GUID, notify.CheckRun(e))
 		case githubapp.StatusEvent:
-			return engine.CheckFinished(ctx, notify.Status(e))
+			return checkFinished(ctx, d.GUID, notify.Status(e))
 		case githubapp.WorkflowRunEvent:
-			return engine.WorkflowRunFinished(ctx, e)
+			if e.Action != "completed" {
+				return nil
+			}
+			late, err := isLate(ctx, db, d.GUID, now())
+			if err != nil {
+				return err
+			}
+			return engine.WorkflowRunFinished(ctx, e, late)
 		case githubapp.InstallationEvent:
 			if e.Action == "deleted" {
 				return engine.InstallationRemoved(ctx, records.InstallationID(e.InstallationID))
@@ -371,6 +399,17 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, engine *notify.Engine
 		}
 		return nil
 	}
+}
+
+// isLate reports whether the delivery with the GUID is late: catch-up asked
+// GitHub for it again, and GitHub first attempted it more than
+// catchup.LateAfter before now.
+func isLate(ctx context.Context, db *records.DB, guid string, now time.Time) (bool, error) {
+	first, asked, err := db.Retry(ctx, guid)
+	if err != nil {
+		return false, fmt.Errorf("reading whether the webhook is late: %w", err)
+	}
+	return asked && now.Sub(first) > catchup.LateAfter, nil
 }
 
 // pullRequestChanged passes an event about a pull request to the engine. An

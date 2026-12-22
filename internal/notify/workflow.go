@@ -28,9 +28,9 @@ func runFailed(conclusion string) bool {
 // WorkflowRunFinished handles a workflow_run webhook. If the run completed
 // and failed on the merge commit of a pull request, on its base branch and
 // within PostMergeWindow of the merge, it tells the pull request's author,
-// once per run. It returns an error if anything failed that trying again
-// could fix.
-func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.WorkflowRunEvent) error {
+// once per run. late is whether the webhook is late. It returns an error if
+// anything failed that trying again could fix.
+func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.WorkflowRunEvent, late bool) error {
 	if run.Action != "completed" || !runFailed(run.Conclusion) ||
 		run.InstallationID <= 0 || run.Repository.ID <= 0 || run.HeadSHA == "" || run.RunID <= 0 {
 		return nil

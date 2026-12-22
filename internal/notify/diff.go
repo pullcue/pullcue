@@ -59,6 +59,9 @@ type Hint struct {
 	// LabelsWaited is set when it is no webhook but the end of a wait for
 	// labels, so that the rules are tested although nothing changed.
 	LabelsWaited bool
+	// Late is whether the webhook is late: it was first sent during an outage,
+	// and PullCue has had to ask for it again.
+	Late bool
 }
 
 // ReviewsComplete reports whether a pull request has every review it needs:
