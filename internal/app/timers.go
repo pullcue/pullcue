@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -49,6 +50,26 @@ func (a *App) timers() []timer {
 		ts = append(ts, timer{what: "alerts check", interval: alerts.Interval, first: a.Alerts.Check, next: a.Alerts.TimedCheck})
 	}
 	return ts
+}
+
+// formatInterval is how often a running PullCue checks that no later version
+// has converted the store. A later version waits longer than this, and the time
+// a shutdown takes, before it changes a record. Only a test changes it.
+var formatInterval = time.Minute
+
+// formatTimer checks the store's format, and calls stop with a
+// *records.NewerError once a later version of PullCue has converted the store
+// or has begun to. The store was checked when it was opened too.
+func formatTimer(db *records.DB, stop context.CancelCauseFunc) timer {
+	check := func(ctx context.Context) error {
+		err := db.CheckFormat(ctx)
+		if _, newer := errors.AsType[*records.NewerError](err); newer {
+			stop(err)
+			return nil
+		}
+		return err
+	}
+	return timer{what: "checking the data store's format", interval: formatInterval, first: check, next: check}
 }
 
 // sweep deletes the records whose expiry has passed.

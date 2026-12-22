@@ -204,6 +204,7 @@ Warn the user before they reach these.
 - **A tunnel address that changes.** The GitHub App keeps the old one, and webhooks stop.
 - **More than one copy during setup.** The blocks, and the creating and installing under way, are in one copy's memory. Scale up afterwards.
 - **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume.
+- **Upgrading without a backup of the data store.** A new version may upgrade the data store, and an earlier version then stops with an error that says the store is newer. The only way back is [a backup](maintenance.md#backing-up) made before the upgrade.
 - **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
 - **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `in setup mode`, and the setup page says so at the top.
 

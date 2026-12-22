@@ -79,13 +79,21 @@ type App struct {
 // Build constructs every object from the configuration. Close releases what
 // it opened. Its status page and alerts name the version "dev".
 func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
-	return build(ctx, cfg, log, "dev", NewGitHubApp(cfg), NewSlackClient(cfg))
+	st, err := openStore(ctx, cfg, storeOptions(cfg, log))
+	if err != nil {
+		return nil, fmt.Errorf("opening the store: %w", err)
+	}
+	a, err := build(cfg, log, "dev", st, NewGitHubApp(cfg), NewSlackClient(cfg))
+	if err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	return a, nil
 }
 
-// build constructs every object around the two clients, which Run has
-// already used for the startup checks. version is shown on the status page
-// and in alerts.
-func build(ctx context.Context, cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
+// build constructs every object around the store and the two clients, which
+// Run has already used for the startup checks. version is shown on the status
+// page and in alerts. The App closes the store, unless build fails.
+func build(cfg config.Config, log *slog.Logger, version string, st store.Store, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
@@ -93,10 +101,6 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	signInSigner, err := signin.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the sign-in's signer needs %s: %w", config.VarGitHubClientSecret, err)
-	}
-	st, err := store.Open(ctx, cfg.StoreURL, storeOptions(cfg, log))
-	if err != nil {
-		return nil, fmt.Errorf("opening the store: %w", err)
 	}
 	db := records.New(st)
 	oauth := githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
@@ -185,6 +189,19 @@ func build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	a.Handler = normalMux(a)
 	a.StatusHandler = statusMux(a)
 	return a, nil
+}
+
+// openStore opens the store the configuration names. It fails with a
+// *records.NewerError if a later version of PullCue has converted the store.
+func openStore(ctx context.Context, cfg config.Config, opts store.Options) (store.Store, error) {
+	st, err := store.Open(ctx, cfg.StoreURL, opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := records.New(st).CheckFormat(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	return st, nil
 }
 
 // storeOptions are the options the store is opened with in both modes.
@@ -576,6 +593,22 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	}
 	log.Info("configuration loaded", "version", version, "base_url", cfg.BaseURL)
 
+	// The store is opened before GitHub and Slack are called. A copy that
+	// stops because the store is newer is started again and again by what runs
+	// it, and each start would otherwise use up calls that the later version's
+	// copies need: Slack allows few new connections a minute.
+	var st store.Store
+	if !inSetup {
+		if st, err = openStore(ctx, cfg, storeOptions(cfg, log)); err != nil {
+			return fmt.Errorf("opening the store: %w", err)
+		}
+		defer func() {
+			if cerr := st.Close(); cerr != nil {
+				err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
+			}
+		}()
+	}
+
 	ghHalf, slackHalf := half(cfg, githubVars), half(cfg, slackVars)
 	appToken := cfg.Slack.AppToken.Reveal()
 	// A check is nil if its half is not complete, which only setup mode allows.
@@ -633,15 +666,10 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		return err
 	}
 
-	a, err := build(ctx, cfg, log, version, gh, slack)
+	a, err := build(cfg, log, version, st, gh, slack)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if cerr := a.Close(); cerr != nil {
-			err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
-		}
-	}()
 
 	srv, ln, err := openListener(log, cfg, a.Handler)
 	if err != nil {
@@ -655,12 +683,14 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	a.statusAddr = statusLn.Addr()
 
 	// The local port, the socket and the timers run beside the HTTP server. If
-	// the local port fails, or Slack refuses the app-level token, everything
-	// stops. The first catch-up pass runs now that the listener is open, so the
-	// webhooks it asks for can be received.
-	ctx, cancel := context.WithCancel(ctx)
+	// the local port fails, Slack refuses the app-level token, or a later version
+	// of PullCue converts the store, everything stops. The first catch-up pass
+	// runs now that the listener is open, so the webhooks it asks for can be
+	// received.
+	ctx, stop := context.WithCancelCause(ctx)
+	cancel := func() { stop(nil) }
 	defer cancel()
-	waitTimers := startTimers(ctx, log, realTicker, a.timers())
+	waitTimers := startTimers(ctx, log, realTicker, append(a.timers(), formatTimer(a.Records, stop)))
 	socketErr := make(chan error, 1)
 	go func() {
 		err := a.Socket.Run(ctx)
@@ -682,7 +712,11 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	err = serve(ctx, log, srv, ln, shutdownWait)
 	cancel()
 	waitTimers()
-	return errors.Join(<-socketErr, <-statusErr, err)
+	err = errors.Join(<-socketErr, <-statusErr, err)
+	if newer, ok := errors.AsType[*records.NewerError](context.Cause(ctx)); ok {
+		err = errors.Join(newer, err)
+	}
+	return err
 }
 
 // runSetup serves the setup page and the paths setup mode answers until

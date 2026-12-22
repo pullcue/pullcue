@@ -140,7 +140,7 @@ func (s *gitHubSite) config(t *testing.T, team config.StatusTeam) config.Config 
 func (s *gitHubSite) build(t *testing.T, cfg config.Config, log *slog.Logger) (*App, string) {
 	t.Helper()
 	_, slack, _ := standIns(t, http.StatusOK)
-	a, err := build(t.Context(), cfg, log, "dev", NewGitHubApp(cfg), slack)
+	a, err := buildOver(t, cfg, log, "dev", NewGitHubApp(cfg), slack)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -83,7 +83,7 @@ func statusApp(t *testing.T, gh *githubapp.App, slack *slackapp.Client) *App {
 	cfg := config.Config{StoreURL: "mem:", StatusListenAddr: "127.0.0.1:8081"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
-	a, err := build(t.Context(), cfg, quietLog(), "1.2.3-test", gh, slack)
+	a, err := buildOver(t, cfg, quietLog(), "1.2.3-test", gh, slack)
 	if err != nil {
 		t.Fatal(err)
 	}

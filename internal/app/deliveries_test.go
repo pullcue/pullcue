@@ -88,7 +88,7 @@ func TestBuiltForSlacksBoxes(t *testing.T) {
 		return true
 	})
 	gh := ownedApp(t, orgOwner, map[string]string{"/repositories/100/installation": `{"id":7,"account":` + orgOwner + `}`})
-	a, err := build(t.Context(), fullConfig(t), quietLog(), "dev", gh, slack)
+	a, err := buildOver(t, fullConfig(t), quietLog(), "dev", gh, slack)
 	if err != nil {
 		t.Fatal(err)
 	}

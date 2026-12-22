@@ -80,3 +80,28 @@ func TestCopyStoreCredentialsWithFileURL(t *testing.T) {
 		t.Errorf("printed %q", got)
 	}
 }
+
+// A store that a later version of PullCue has converted is copied neither from
+// nor to.
+func TestCopyStoreNewer(t *testing.T) {
+	for _, newer := range []string{"a.db", "b.db"} {
+		dir := t.TempDir()
+		ctx := context.Background()
+		s, err := store.Open(ctx, "file:"+filepath.Join(dir, newer), store.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Create(ctx, store.Record{Key: "format", Value: json.RawMessage(`{"format":2}`)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", "file:" + filepath.Join(dir, "b.db"), "--config-dir", dir}
+		var out, errOut bytes.Buffer
+		if code := copyStore(ctx, args, nil, &out, &errOut); code != 1 || out.Len() > 0 ||
+			!strings.Contains(errOut.String(), newer+": the data store is newer than this version of PullCue") {
+			t.Errorf("%s newer: exit %d, printed %q and %q", newer, code, out.String(), errOut.String())
+		}
+	}
+}

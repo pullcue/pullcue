@@ -132,7 +132,7 @@ func TestBuildIgnoresOtherAccounts(t *testing.T) {
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	var buf bytes.Buffer
-	a, err := build(t.Context(), cfg, slog.New(slog.NewTextHandler(&buf, nil)), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
+	a, err := buildOver(t, cfg, slog.New(slog.NewTextHandler(&buf, nil)), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestStatusPagePublicApp(t *testing.T) {
 		{false, "https://github.com/organizations/pullcue/settings/apps/pullcue and what to do"},
 		{true, "could not be checked: "},
 	} {
-		a, err := build(t.Context(), cfg, quietLog(), "dev", publicApp(t, tt.checkFails), slack)
+		a, err := buildOver(t, cfg, quietLog(), "dev", publicApp(t, tt.checkFails), slack)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -123,7 +123,7 @@ func (s *setupStore) progress(ctx context.Context) (setup.Progress, error) {
 func (s *setupStore) run(ctx context.Context, try *storeTry) {
 	opts := storeOptions(s.cfg, s.log)
 	opts.TokenTimeout = storeTokenTimeout
-	st, err := store.Open(ctx, s.cfg.StoreURL, opts)
+	st, err := openStore(ctx, s.cfg, opts)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(try.done)

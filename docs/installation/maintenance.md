@@ -26,6 +26,8 @@ For the package, install the new package. The service restarts if it is running.
 
 For the tarball, stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
 
+**You cannot always go back.** A new version may upgrade the data store, and an earlier version then stops with an error that says so. [Back up](#backing-up) the data store before you upgrade, so that you can restore it if you have to go back.
+
 After an upgrade, look at the [status page](verify.md#3-open-the-status-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow. With [alerts](alerts.md) on, PullCue posts that in Slack too.
 
 ## New permissions after an upgrade

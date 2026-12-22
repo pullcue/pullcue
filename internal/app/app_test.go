@@ -27,6 +27,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -55,7 +56,7 @@ func testApp(t *testing.T) *App {
 	cfg := config.Config{StoreURL: "mem:"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
-	a, err := build(t.Context(), cfg, quietLog(), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
+	a, err := buildOver(t, cfg, quietLog(), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,4 +294,15 @@ func TestBuildWiresTheCommand(t *testing.T) {
 	if got := msg.PlainText(); !strings.Contains(got, "not linked") {
 		t.Errorf("disconnect replied %q", got)
 	}
+}
+
+// buildOver opens the store the configuration names and builds an App over it,
+// which closes it.
+func buildOver(t *testing.T, cfg config.Config, log *slog.Logger, version string, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
+	t.Helper()
+	st, err := openStore(t.Context(), cfg, storeOptions(cfg, log))
+	if err != nil {
+		return nil, err
+	}
+	return build(cfg, log, version, st, gh, slack)
 }

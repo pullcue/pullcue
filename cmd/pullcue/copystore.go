@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -64,6 +65,14 @@ func copyStore(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 	dst, err := store.Open(ctx, *to, opts)
 	if err != nil {
 		return fail(fmt.Errorf("opening %s: %w", *to, err))
+	}
+	for _, s := range []struct {
+		url string
+		store.Store
+	}{{*from, src}, {*to, dst}} {
+		if err := records.New(s).CheckFormat(ctx); err != nil {
+			return fail(errors.Join(fmt.Errorf("%s: %w", s.url, err), dst.Close()))
+		}
 	}
 	copied, present, err := store.Copy(ctx, src, dst)
 	err = errors.Join(err, dst.Close())

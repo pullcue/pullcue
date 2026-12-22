@@ -239,7 +239,7 @@ func TestStartWithAlerts(t *testing.T) {
 			}
 
 			calls := slack.taken()
-			a, err := build(t.Context(), cfg, quietLog(), "1.2.3-test", gh, client)
+			a, err := buildOver(t, cfg, quietLog(), "1.2.3-test", gh, client)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +321,7 @@ func TestACheckReadsEveryFact(t *testing.T) {
 	})
 	cfg := fullConfig(t)
 	cfg.AlertsTo.ChannelID = "C1"
-	a, err := build(t.Context(), cfg, quietLog(), "dev", gh, slack)
+	a, err := buildOver(t, cfg, quietLog(), "dev", gh, slack)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func alertApp(t *testing.T, to config.AlertsTo, slack *alertSlack, log *slog.Log
 	cfg := fullConfig(t)
 	cfg.AlertsTo = to
 	gh, _ := statusStandIns(t, workspaceAuth, http.StatusOK)
-	a, err := build(t.Context(), cfg, log, "1.2.3-test", gh, slackStandIn(t, slack.answer))
+	a, err := buildOver(t, cfg, log, "1.2.3-test", gh, slackStandIn(t, slack.answer))
 	if err != nil {
 		t.Fatal(err)
 	}
