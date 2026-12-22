@@ -7,6 +7,7 @@ PullCue reads its configuration when it starts, so nearly every change here ends
 PullCue does not have to run without a break.
 
 - **It catches up when it starts.** GitHub keeps a record of the webhooks it sent. PullCue asks for the ones it missed and then sends the notifications that are still due.
+- **After a longer stop it sends less.** For events from more than 30 minutes before, each person gets one direct message, which says that it is late and that others may have been missed. Channels get no late replies. Their posts are brought up to date, and pull requests that are still open are posted.
 - **Nothing is sent twice.** A notification already sent before the stop is not sent again.
 - **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer loses the older events.
 

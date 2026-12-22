@@ -130,7 +130,7 @@ If your `values.yaml` has a `secretNames` list without `pullcue-setup`, as with 
 
 While PullCue is in setup mode:
 
-- **It sends no notifications.** After the next normal start it asks GitHub for the webhooks it missed, so they are late and not lost. GitHub keeps them for 3 days, so finish before then.
+- **It sends no notifications.** After the next normal start it asks GitHub for the webhooks it missed, and sends [less for those more than 30 minutes old](maintenance.md#stopping-and-restarting). GitHub keeps them for 3 days, so finish before then.
 - **`/pullcue` and the Home tab do not answer.**
 - **There is no status page and there are no alerts.**
 

@@ -72,4 +72,4 @@ PullCue could not reach GitHub or finish what you asked. Try again. If it keeps 
 
 ## A command did nothing
 
-If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back.
+If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back. After a stop of more than 30 minutes, you get [one late message](personal-notifications.md#if-pullcue-was-stopped-for-a-while) in place of the older ones.

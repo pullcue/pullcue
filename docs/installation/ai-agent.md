@@ -45,7 +45,7 @@ PullCue watches pull requests on GitHub and tells people in Slack when one needs
 - **Its configuration is environment variables,** read once when it starts. Every change needs a restart. The same variables can come from two files, `settings.env` and `secrets.env`.
 - **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets. It does keep what was done on the setup page, such as that the GitHub App was created and on which day, and no secret. See [Data](#data).
 - **The setup token alone decides the mode.** While `PULLCUE_SETUP_TOKEN` is set, PullCue is in setup mode: it serves the setup page at `/setup` and does nothing else, even when both sets of credentials work. Without it, PullCue runs normally, and if a credential is missing or refused it names it and exits. A token set to nothing counts as not set. So an install is not finished until the token is removed and PullCue has restarted.
-- **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice.
+- **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice. For events more than 30 minutes old, it sends each person one direct message, which says that it is late, and sends channels no replies. A user who asks where their other messages went after an outage has lost nothing on GitHub: the message links to their pull requests.
 
 No paid GitHub or Slack plan is needed.
 

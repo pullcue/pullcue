@@ -500,10 +500,11 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Head pointer | `heads/<installation>/<repository>/<head_commit>/<number>` | Nothing. A List by commit finds the PRs whose head it is, so a check or status can be matched to its PR |
 | Merge pointer | `merges/<installation>/<repository>/<merge_commit>` | The PR number, so a workflow run can be matched to its PR |
 | Channel post | `posts/<installation>/<repository>/<number>/<channel>` | The rule that posted, when the post was claimed, and, once it is posted, the original message's reference and the state it shows: open, approved, merged, closed, or unknown. A post that names none shows open. Also whom the message mentions, if anyone, so that an edit mentions the same, and the count of the approval that was needed again when it was posted, if one was |
-| Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists |
+| Sent notification | `sent/<installation>/<repository>/<number>/<event key>` | When it was claimed, and the message's reference once it is sent, so that a DM can be edited. For checks failed, the checks the DM lists. Whether the message says that it is late |
 | Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, and after a failure when to try again |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
-| Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again |
+| Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again, and when GitHub first attempted it |
+| Late notice | `late/<github_user_id>` | Nothing. The key says that this person has had their one [late DM](#late-notifications) |
 | Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the lines that say what is wrong and what to do, and which PullCue posted it. Once the problem is taken to be over, the status that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
 | Alert check | `alert_check` | When the last reading of the deployment's problems finished, and whether it was complete, so that no other copy has to read them again soon. When PullCue last started after a stop: the start time of the first copy to check after 15 minutes or more without a check |
 | First message of alerts | `alert_hello/<destination>` | Nothing. The key says that the channel or user with this ID has had the message that says alerts will come there |
@@ -556,6 +557,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Rule counter | None | Never |
 | Used linking state | None | Once its 10-minute life has passed |
 | Retried delivery | None | Once GitHub has dropped the delivery from its log. Proposed: 4 days |
+| Late notice | The DM could not be sent | 4 days after it was claimed |
 | Wait for labels | The wait ends, or PullCue has failed to end it for 24 hours. Its repository leaves the installation, or the installation is deleted | Never |
 | Catch-up | None | Never |
 | Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
@@ -603,6 +605,7 @@ Before it sends, PullCue calls Create with the notification's key. If Create rep
 - **If Slack reports a failure,** PullCue deletes the key again and answers the webhook with an error. The redelivery sends the notification.
 - **A notification still being sent.** A webhook that finds the key but no message reference in it, less than a minute after it was claimed, waits 2 seconds and reads it again. If the message is there by then, the notification is skipped. If the key has been deleted, because the other webhook's send failed, or still has no message, the webhook fails without saving the PR record. Otherwise it would save the change, and the failed webhook's redelivery would find nothing left to send.
 - **If PullCue is killed between claiming the key and calling Slack,** that one notification is lost. The key stays, so the redelivery skips it. The alternative is to send again whenever a claim looks abandoned, which risks a duplicate. We chose the rare loss.
+- **Late notifications** are mostly left out. See [Late notifications](#late-notifications).
 - **Notifications that no longer apply are not sent.** A late webhook can find that a PR has since merged or closed. Reviews complete, changes requested and checks failed are sent only for an open PR.
 
 ### People's settings
@@ -640,7 +643,7 @@ A `check_run` or `status` webhook names a commit and a result. PullCue handles i
 5. The DM's key is `dm/checks/<head commit>`. If the claim is new, the DM is sent, and its reference and the names of the checks it lists are stored with the claim.
 6. If the claim exists, PullCue reads it. If the checks failing now include one it does not list, PullCue edits the DM to list the checks failing now, with any it lists already that the author has ignored since, and stores their names with the record's version. A conflict fails the webhook.
 
-- **A DM still being sent.** Two checks often fail within a second of each other, so the second webhook can find the claim before the first has stored the message. It waits as [Sending once](#sending-once) describes. If the message is there, it edits it. If the claim has been deleted, the other webhook's redelivery lists this check too, so nothing is done. If there is still no message, it fails, and the webhook is redelivered later. A claim with no message after a minute is treated as lost, and nothing is edited.
+- **A DM still being sent.** Two checks often fail within a second of each other, so the second webhook can find the claim before the first has stored the message. It waits as [Sending once](#sending-once) describes. If the message is there, it edits it. If the claim has been deleted, the other webhook's redelivery lists this check too, so nothing is done. The exception is a claim that was deleted because its DM was [left out as late](#late-notifications), which is not redelivered: if the author has a late notice, a webhook that is not late fails, and its redelivery sends the DM. If there is still no message, it fails, and the webhook is redelivered later. A claim with no message after a minute is treated as lost, and nothing is edited.
 - **Ignored checks.** An ignored check is left out before the DM is compared with what fails now, so it never adds a line or causes an edit. A check the DM already lists stays listed if the user ignores it later: the ignore list is not applied to the checks the DM lists, so an edit for another check keeps it while it still fails.
 - **An edit that cannot succeed,** such as one to a DM the user deleted, is logged, and the longer list is stored anyway, so later failures on the commit do not try it again.
 - **Editing takes less text than sending.** Slack's `chat.update` takes 4,000 characters where `chat.postMessage` takes 40,000. The DM lists at most 20 checks, and fewer if their names and links together pass 2,500 characters, then says how many more failed.
@@ -717,8 +720,26 @@ A redelivered webhook arrives at the same endpoint as any other and is handled b
 - **How far back.** To the time in the catch-up record, and never further than GitHub's 3 days. If PullCue was stopped for longer, the older webhooks are lost. The record holds a time from PullCue's clock and the log holds GitHub's, so the overlap also absorbs a clock that is slightly off; a clock more than a few minutes ahead of GitHub's could miss deliveries.
 - **What counts as failed.** Any delivery GitHub did not record as exactly `OK`: an error status, no answer within 10 seconds, or no connection. With nothing listening behind a proxy, GitHub records `502 ` with a trailing space, and with no connection at all `failed to connect to host`, also with code 502. PullCue filters the list itself, because the API's own failure filter only covers error statuses.
 - **What is not asked for again.** Only the events PullCue handles are asked for: `pull_request`, `pull_request_review`, `check_run`, `status`, `workflow_run`, `organization`, `installation` and `installation_repositories`. A `ping`, or an event PullCue does not use, is not. Nor is a delivery whose latest attempt PullCue answered 400, because PullCue could not decode its payload and sending it again cannot change that. The pass does not tell PullCue's 400 from one answered by something in front of it, such as a proxy, so that is skipped too. A webhook PullCue answered 500, including one it failed on purpose so that a redelivery finishes it, is asked for.
-- **Giving up.** The first time PullCue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook PullCue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses nothing. A delivery that keeps failing is seen again at each pass through its newest attempt, and asked for again until then.
+- **Giving up.** The first time PullCue asks for a delivery again, it writes a retried-delivery record with Create. It stops asking for that delivery 24 hours after the time in the record (proposed). A webhook PullCue can never handle is therefore not retried for ever, and a Slack outage of a few hours loses no webhook. A delivery that keeps failing is seen again at each pass through its newest attempt, and asked for again until then.
 - **Authentication.** These calls are made as the app, with the same signed token used to request installation tokens. They need no permission.
+
+### Late notifications
+
+After an outage, a message for every change that was missed would flood people and channels. PullCue therefore sends less for a webhook that is late.
+
+A webhook is late if PullCue asked GitHub for it again and GitHub first attempted it more than 30 minutes before it is handled. The time of the first attempt is in the retried-delivery record, which is written before PullCue asks, so how long GitHub takes does not matter. A delivery that someone redelivers by hand has no such record and is not late. Nor is one whose record was written by a version of PullCue that did not keep the time. The end of a [wait for labels](#the-wait-for-labels) is late if it is handled more than 30 minutes after its time. Whether a webhook is late is read only for events about a PR or a review, and for a check, status or workflow run that failed. If it cannot be read, the webhook fails.
+
+- **Channels.** A late webhook sends no thread reply and no follow-up message. The post is edited to the PR's state, and the `emoji` mode adds its reactions, as for any webhook. A PR that is still open and matches a rule is posted. The key of a follow-up that is left out is claimed, so that no later webhook sends it.
+- **People.** The first late DM to a person creates their late notice, and ends with a line that says it is late, that other updates may have been missed, and where to see their PRs. While the notice is there, their other late DMs are left out, and the log says `skipped: late, the person has been told`. If the DM cannot be sent, the notice is deleted, so that another late DM can take its place.
+- **The key of a DM that is left out** stays claimed, so that no later webhook sends it. The key of a checks failed DM is deleted instead, because it is the one key for the commit: a check that fails on it later, and not late, sends the DM. A reviewer whose changes requested DM was left out is not recorded as one the author has been told about.
+- **An edit of a checks failed DM** is made as for any webhook, since an edit notifies nobody. A DM that says it is late goes on saying so.
+- **The subscription offer** is sent as for any webhook.
+
+Three limits are accepted for now:
+
+- **A second outage.** A person who has had a late DM gets no other until the sweep has removed the late notice, 4 to 5 days later, even if there was another outage meanwhile.
+- **Lateness belongs to the webhook, not to the change.** PullCue reads the PR as it is, so whichever webhook comes first handles every change. A change made just before a late webhook is handled is treated as late, and a change made during the outage is treated as on time if a webhook that is not late comes first.
+- **Posts.** Each PR that opened during the outage and is still open gets its own post, so a channel can get many at once.
 
 ### What it does not cover
 
@@ -735,7 +756,7 @@ Four rules make that safe, and each is described where it applies:
 
 | Rule | Where |
 |---|---|
-| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
+| Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, a person's late notice, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a person, a person's repository, an alert, whose message is claimed this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | Nothing learned from an event is kept only in memory. PullCue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
