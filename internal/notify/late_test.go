@@ -204,6 +204,7 @@ func TestOneLatePostPerChannel(t *testing.T) {
 	e.addRule(t, everyMode(rule(chan1, false), records.ModeMessage))
 	e.addRule(t, rule(chan2, false))
 	e.toldOf(t, chan1)
+	e.now = clock.Add(time.Minute)
 	e.deliverLate(t, open())
 	e.deliverLate(t, open())
 	e.wantPosts(t, "late", 1)
@@ -439,6 +440,21 @@ func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 	}
 }
 
+// A wait that ended in an outage the channel has been told of has no post, however
+// long after the late post it is handled.
+func TestTheEndOfAWaitAfterTheLatePost(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, skipping(rule(chan1, false), "wip"))
+	e.deliver(t, created(open(), clock))
+	told := clock.Add(time.Minute + LateAfter)
+	if _, err := e.db.ClaimLatePost(ctx, chan1, clock, told, told.Add(lateNoticeLife)); err != nil {
+		t.Fatal(err)
+	}
+	e.waitsOver(t, 2*time.Minute+LateAfter)
+	e.wantPosts(t, "after the wait", 0)
+	e.wantNoWaits(t)
+}
+
 const lateLine = "\nLate notification due to an outage. Other updates may have been missed: see your pull requests."
 
 // lateNotices counts the late notices that are claimed.
@@ -497,6 +513,7 @@ func TestOneLateDM(t *testing.T) {
 			if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
+			e.now = clock.Add(time.Minute)
 			tt.late(t, e)
 			tt.late(t, e)
 			if got := e.dms(); len(got) != 0 {

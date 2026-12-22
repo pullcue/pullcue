@@ -40,8 +40,8 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // A rule that skips labels posts nothing until labelsBy, when the labels a
 // workflow adds are taken to be there. hint says whether that wait has ended,
 // and the rules are then tested whatever changed, and whether the webhook is
-// late, and a channel then gets one new post at most for the outage and the follow-ups are only
-// the emoji.
+// late, and a channel then gets one new post at most for the outage and the
+// follow-ups are only the emoji.
 func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && (hint.LabelsWaited || slices.ContainsFunc(evaluateOn, changes.Has))
 	var events []FollowUp
@@ -97,9 +97,10 @@ func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
 // again could help, the error is returned; otherwise, as when the bot has
 // left the channel, it is logged and the change counts as handled.
 //
-// If the webhook is late, which is when lateFrom is not zero, the post says so, and is made only if it is the
-// channel's first late one for its outage. One that is left out gives up its claim, so that a
-// later change that is not late can post the pull request. all are the rules.
+// If the webhook is late, which is when lateFrom is not zero, the post says so,
+// and is made only if it is the channel's first late one for its outage. One that
+// is left out gives up its claim, so that a later change that is not late can
+// post the pull request. all are the rules.
 func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, lateFrom time.Time, d PostDetails) error {
 	late := !lateFrom.IsZero()
 	p, claimed, err := e.db.ClaimPost(ctx, pr.Ref, r.Channel, r.Number, e.now(), time.Time{})

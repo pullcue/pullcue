@@ -760,7 +760,7 @@ Four rules make that safe, and each is described where it applies:
 | Rule | Where |
 |---|---|
 | Anything that must happen once is claimed with Create: a sent notification, a channel post, a used linking state, a subscription offer, a person's or a channel's late notice, the first message of alerts | [Sending once](#sending-once), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
-| A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a person, a person's repository, an alert, whose message is claimed this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
+| A record that is read, changed and written back is written with its version: a pull request, a rule, the rule counter, a person, a person's repository, an alert, whose message is claimed this way, and the late notice of an earlier outage, which is claimed afresh this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does), [Late notifications](#late-notifications) |
 | Nothing learned from an event is kept only in memory. PullCue holds no list of installations or workspaces | [Installations](#installations), [Org-level installs](#org-level-installs) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
 | Nothing is kept between the steps of a Slack form | [Rule forms](#rule-forms), [App Home tab](#app-home-tab) |

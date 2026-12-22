@@ -116,8 +116,8 @@ func (e *Engine) forgo(ctx context.Context, key records.SentKey) error {
 
 // deliver sends a notification whose key s has just claimed, and stores the
 // message's reference and the checks it lists. A late DM says that it is late,
-// and is sent only if it is the person's first for its outage. sent is whether the message has
-// gone.
+// and is sent only if it is the person's first for its outage. sent is whether
+// the message has gone.
 func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (sent bool, err error) {
 	late := !n.LateFrom.IsZero()
 	if late {
