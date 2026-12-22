@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -162,19 +163,33 @@ func LateMessage(m chat.Message, githubWeb string) chat.Message {
 	return m
 }
 
-// latePostMessage adds a last line to a channel post, which says that it is late
+// maxLinkedRepositories is how many repositories a late post's link names. Slack
+// leaves the link out of a line that is too long.
+const maxLinkedRepositories = 20
+
+// latePostMessage adds small print to a channel post, which says that it is late
 // and that other pull requests may have been missed, and links to the open ones
-// in repos, by their full names, on githubWeb, unless that is empty.
+// in repos, by their full names, on githubWeb, unless that is empty. If there are
+// too many repositories, it links to those of their owners. The small print is
+// outside the card, so that a collapsed card does not hide it.
 func latePostMessage(m chat.Message, githubWeb string, repos []string) chat.Message {
 	others := chat.Text("the open pull requests")
 	if githubWeb != "" {
-		q := "is:open is:pr"
+		var terms []string
 		for _, r := range repos {
-			q += " repo:" + r
+			term := "repo:" + r
+			if len(repos) > maxLinkedRepositories {
+				owner, _, _ := strings.Cut(r, "/")
+				term = "user:" + owner
+			}
+			if !slices.Contains(terms, term) {
+				terms = append(terms, term)
+			}
 		}
+		q := "is:open is:pr " + strings.Join(terms, " ")
 		others = chat.Link(githubWeb+"/pulls?q="+url.QueryEscape(q), "the open pull requests")
 	}
-	m.Lines = append(slices.Clone(m.Lines), chat.Line{
+	m.SmallPrint = append(slices.Clone(m.SmallPrint), chat.Line{
 		chat.Text("Late notification due to an outage. Other pull requests may have been missed: see "), others, chat.Text("."),
 	})
 	return m

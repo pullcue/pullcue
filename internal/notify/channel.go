@@ -98,27 +98,9 @@ func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
 // left the channel, it is logged and the change counts as handled.
 //
 // If the webhook is late, the post says so, and is made only if it is the
-// channel's first late one. One that is left out is not claimed, so that a later
-// change that is not late can post the pull request. all are the rules.
+// channel's first late one. One that is left out gives up its claim, so that a
+// later change that is not late can post the pull request. all are the rules.
 func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, late bool, d PostDetails) error {
-	if late {
-		// Most late posts end here, without a claim for another webhook about
-		// the same pull request to find and wait for.
-		_, claimed, err := e.db.Post(ctx, pr.Ref, r.Channel)
-		if err != nil {
-			return err
-		}
-		if !claimed {
-			told, err := e.db.LatePost(ctx, r.Channel, e.now())
-			if err != nil {
-				return err
-			}
-			if told {
-				e.logPost(pr.Ref, r.Channel, leftOutPost)
-				return nil
-			}
-		}
-	}
 	p, claimed, err := e.db.ClaimPost(ctx, pr.Ref, r.Channel, r.Number, e.now(), time.Time{})
 	if err != nil {
 		return err
@@ -140,7 +122,7 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 			return errors.Join(err, e.releasePost(ctx, pr.Ref, r.Channel))
 		}
 		if !first {
-			e.logPost(pr.Ref, r.Channel, leftOutPost)
+			e.logPost(pr.Ref, r.Channel, "skipped: late, the channel has been told")
 			return e.releasePost(ctx, pr.Ref, r.Channel)
 		}
 		p.Late = true
@@ -188,9 +170,6 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 	}
 	return err
 }
-
-// leftOutPost is what the log says of a late post that is not made.
-const leftOutPost = "skipped: late, the channel has been told"
 
 // releasePost gives up the claim on a post. It has its own time, as release
 // does.

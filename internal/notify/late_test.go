@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestALatePullRequestIsPosted(t *testing.T) {
 	e.wantPosts(t, "merged", 0)
 }
 
-const latePostLine = "\nLate notification due to an outage. Other pull requests may have been missed: see the open pull requests."
+const latePostLine = "\n\nLate notification due to an outage. Other pull requests may have been missed: see the open pull requests."
 
 // toldOf claims a channel's late post, as another pull request's does.
 func (e *env) toldOf(t *testing.T, c chat.Channel) {
@@ -289,6 +290,87 @@ func TestTwoLatePostsAtOnce(t *testing.T) {
 	}
 }
 
+// refusing fails to create a late notice, by which time the webhook's time has
+// run out.
+type refusing struct {
+	untilDone
+	cancel func()
+}
+
+func (s *refusing) Create(ctx context.Context, r store.Record) (store.Version, error) {
+	if s.cancel != nil && strings.HasPrefix(r.Key, "late/") {
+		s.cancel()
+		return "", ctx.Err()
+	}
+	return s.Store.Create(ctx, r)
+}
+
+// A late post whose notice cannot be claimed, or which uses up the webhook's
+// time, still gives up its claims.
+func TestALatePostThatRunsOutOfTime(t *testing.T) {
+	for _, during := range []string{"notice", "post"} {
+		t.Run(during, func(t *testing.T) {
+			s := &refusing{}
+			e := newEnvOver(t, store.NewMemory(), func(m store.Store) store.Store { s.Store = m; return s })
+			e.addRule(t, rule(chan1, false))
+			short, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if during == "notice" {
+				s.cancel = cancel
+			} else {
+				e.engine.sender = posting{e.chat, func() error { cancel(); return context.Canceled }}
+			}
+			e.gh.set(open())
+			if err := e.engine.PullRequestChanged(short, target, Hint{Late: true}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("PullRequestChanged = %v, want that the time ran out", err)
+			}
+			if got := append(e.keys(t, "late/"), e.keys(t, "posts/")...); len(got) != 0 {
+				t.Errorf("claims left = %q, want none", got)
+			}
+		})
+	}
+}
+
+// posting calls f before each post, and fails the post if f does.
+type posting struct {
+	chat.Sender
+	f func() error
+}
+
+func (s posting) Post(ctx context.Context, c chat.Channel, m chat.Message) (chat.MessageRef, error) {
+	if err := s.f(); err != nil {
+		return "", err
+	}
+	return s.Sender.Post(ctx, c, m)
+}
+
+// Another webhook can write the post's record while the late post is being sent.
+func TestALatePostWhoseRecordChanges(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, false))
+	e.engine.sender = posting{e.chat, func() error {
+		p, _ := e.post(t, chan1)
+		_, err := e.db.PutPost(ctx, p)
+		return err
+	}}
+	e.deliverLate(t, open())
+	if p, _ := e.post(t, chan1); p.Ref == "" || !p.Late {
+		t.Errorf("post = %+v, want one with a message that says it is late", p)
+	}
+}
+
+// A collapsed card does not hide that the post is late.
+func TestTheLateLineIsOutsideTheCard(t *testing.T) {
+	e := newEnv(t)
+	r := rule(chan1, false)
+	r.Card = records.CardSmall
+	e.addRule(t, r)
+	e.deliverLate(t, open())
+	if m := e.posts()[0].Message; !m.Card.Collapsed || len(m.SmallPrint) != 1 {
+		t.Errorf("message = %+v, want a collapsed card and small print", m)
+	}
+}
+
 func TestLatePostLinksToTheOpenPullRequests(t *testing.T) {
 	repos := func(r records.Rule, names ...string) records.Rule {
 		r.Repositories = nil
@@ -304,8 +386,18 @@ func TestLatePostLinksToTheOpenPullRequests(t *testing.T) {
 	}
 	m := latePostMessage(chat.Message{}, "https://github.example.com", channelRepositories(all, chan1))
 	want := chat.Link("https://github.example.com/pulls?q=is%3Aopen+is%3Apr+repo%3Aacme%2Fapi+repo%3Aacme%2Fweb+repo%3Aacme%2Fdocs", "the open pull requests")
-	if got := m.Lines[0][1]; got != want {
+	if got := m.SmallPrint[0][1]; got != want {
 		t.Errorf("link = %+v, want %+v", got, want)
+	}
+
+	var many []string
+	for i := range maxLinkedRepositories {
+		many = append(many, fmt.Sprintf("acme/service-%d", i))
+	}
+	m = latePostMessage(chat.Message{}, "https://github.com", append(many, "octo/web"))
+	want = chat.Link("https://github.com/pulls?q=is%3Aopen+is%3Apr+user%3Aacme+user%3Aocto", "the open pull requests")
+	if got := m.SmallPrint[0][1]; got != want {
+		t.Errorf("link for many = %+v, want %+v", got, want)
 	}
 }
 

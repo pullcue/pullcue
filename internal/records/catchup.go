@@ -169,16 +169,6 @@ func (db *DB) ReleaseLateNotice(ctx context.Context, person GitHubUserID) error 
 	return db.s.Delete(ctx, lateKey(person))
 }
 
-// LatePost reports whether a channel's late post is claimed, and the claim has
-// not expired by now.
-func (db *DB) LatePost(ctx context.Context, c chat.Channel, now time.Time) (claimed bool, err error) {
-	rec, err := db.s.Get(ctx, lateChannelKey(c))
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	return err == nil && rec.Expires.After(now), err
-}
-
 // ReleaseLatePost gives up the claim on a channel's late post, so that another
 // can be sent.
 func (db *DB) ReleaseLatePost(ctx context.Context, c chat.Channel) error {

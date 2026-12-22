@@ -538,8 +538,8 @@ func readPost(pr PRRef, rec store.Record) (Post, error) {
 
 // PutPost writes a claimed post's record back, with the message posted, the
 // state it shows, who it mentions, which review it asks for and whether it says
-// that it is late. It returns
-// ErrConflict if the record changed or went since it was read.
+// that it is late. It returns ErrConflict if the record changed or went since it
+// was read.
 func (db *DB) PutPost(ctx context.Context, p Post) (Post, error) {
 	if p.version == "" {
 		return Post{}, errors.New("a channel post must be claimed or read before it is written")

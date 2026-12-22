@@ -278,27 +278,20 @@ func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
 func TestLatePost(t *testing.T) {
 	db, _ := newDB(t)
 	c, expires := chat.Channel{ID: "C1"}, linked.Add(time.Hour)
-	claimed := func(now time.Time, want bool) {
+	claim := func(c chat.Channel, now time.Time, want bool) {
 		t.Helper()
-		if got, err := db.LatePost(testCtx, c, now); err != nil || got != want {
-			t.Errorf("LatePost at %v = %v, %v; want %v", now, got, err, want)
+		if got, err := db.ClaimLatePost(testCtx, c, now, expires); err != nil || got != want {
+			t.Errorf("ClaimLatePost in %s at %v = %v, %v; want %v", c.ID, now, got, err, want)
 		}
 	}
-	claimed(linked, false)
-	for _, want := range []bool{true, false} {
-		if got, err := db.ClaimLatePost(testCtx, c, linked, expires); err != nil || got != want {
-			t.Errorf("ClaimLatePost = %v, %v; want %v", got, err, want)
-		}
-	}
-	claimed(linked, true)
-	claimed(expires, false)
-	if got, err := db.ClaimLatePost(testCtx, chat.Channel{ID: "C2"}, linked, expires); err != nil || !got {
-		t.Errorf("another channel's ClaimLatePost = %v, %v; want true", got, err)
-	}
+	claim(c, linked, true)
+	claim(c, linked, false)
+	claim(chat.Channel{ID: "C2"}, linked, true)
 	if err := db.ReleaseLatePost(testCtx, c); err != nil {
 		t.Fatal(err)
 	}
-	claimed(linked, false)
+	claim(c, linked, true)
+	claim(c, expires, true)
 	if _, err := db.ClaimLatePost(testCtx, chat.Channel{}, linked, expires); err == nil {
 		t.Error("ClaimLatePost took no channel")
 	}
