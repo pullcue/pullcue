@@ -65,7 +65,10 @@ func (e *Engine) waitOver(ctx context.Context, w records.Wait) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), waitTimeout)
 	defer cancel()
 	owner, name, _ := strings.Cut(w.Repository, "/")
-	hint := Hint{LabelsWaited: true, Late: e.now().Sub(w.Until) > LateAfter}
+	hint := Hint{LabelsWaited: true}
+	if e.now().Sub(w.Until) > LateAfter {
+		hint.LateFrom = w.Until
+	}
 	err := e.PullRequestChanged(ctx, PR{Ref: w.PR, Owner: owner, Name: name}, hint)
 	if err == nil {
 		return e.db.DeleteWait(ctx, w)

@@ -29,16 +29,16 @@ type Notification struct {
 	// Checks are the checks a checks failed DM lists, stored with it so that
 	// a later failure on the same commit can tell whether to edit it.
 	Checks []string
-	// Late is whether a DM is about a late webhook, and Person the GitHub
-	// account it is for. A person is sent one late DM, and not the others.
-	Late   bool
-	Person records.GitHubUserID
+	// LateFrom is as in Hint, for a DM, and Person is the GitHub account the DM
+	// is for. A person is sent one late DM for each outage, and not the others.
+	LateFrom time.Time
+	Person   records.GitHubUserID
 	// Reviewer is the login of the reviewer a changes requested DM is about.
 	Reviewer string
 }
 
-// lateNoticeLife is how long after a person's late DM, or a channel's late post,
-// no other is sent there. It is longer than the 3 days GitHub can send a missed
+// lateNoticeLife is how long PullCue keeps the time of a person's late DM, or of
+// a channel's late post. It is longer than the 3 days GitHub can send a missed
 // webhook again for, so that one outage never sends two.
 const lateNoticeLife = 4 * 24 * time.Hour
 
@@ -116,11 +116,12 @@ func (e *Engine) forgo(ctx context.Context, key records.SentKey) error {
 
 // deliver sends a notification whose key s has just claimed, and stores the
 // message's reference and the checks it lists. A late DM says that it is late,
-// and is sent only if it is the person's first. sent is whether the message has
+// and is sent only if it is the person's first for its outage. sent is whether the message has
 // gone.
 func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (sent bool, err error) {
-	if n.Late {
-		first, err := e.db.ClaimLateNotice(ctx, n.Person, e.now(), e.now().Add(lateNoticeLife))
+	late := !n.LateFrom.IsZero()
+	if late {
+		first, err := e.db.ClaimLateNotice(ctx, n.Person, n.LateFrom, e.now(), e.now().Add(lateNoticeLife))
 		if err != nil {
 			return false, errors.Join(err, e.release(ctx, n.Key))
 		}
@@ -139,7 +140,7 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 		ref, err = e.sender.DM(ctx, n.To, n.Message)
 	}
 	if err != nil {
-		if n.Late {
+		if late {
 			// Nothing has told the person of the outage, so another late DM may.
 			if rerr := e.releaseLateNotice(ctx, n.Person); rerr != nil {
 				e.log.Warn("could not release a late notice, so the person is sent no late DM", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "err", rerr)
@@ -158,7 +159,7 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 	e.logNotification(n.Key, n.dest(), "sent")
 	s.Ref = ref
 	s.Checks = n.Checks
-	s.Late = n.Late
+	s.Late = late
 	_, err = e.db.PutSent(ctx, s)
 	return true, err
 }

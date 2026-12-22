@@ -113,7 +113,7 @@ func TestBuiltForSlacksBoxes(t *testing.T) {
 	}
 	if err := a.Engine.WorkflowRunFinished(t.Context(), githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7,
 		Repository: githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}, RunID: 9, Name: "post-merge",
-		HeadSHA: "mmm", HeadBranch: "main", Conclusion: "failure", StartedAt: merged.Add(time.Minute)}, false); err != nil {
+		HeadSHA: "mmm", HeadBranch: "main", Conclusion: "failure", StartedAt: merged.Add(time.Minute)}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sent["/api/chat.postMessage"]; !strings.Contains(got, "post-merge") {

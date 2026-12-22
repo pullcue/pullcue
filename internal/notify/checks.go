@@ -34,8 +34,8 @@ type FinishedCheck struct {
 	SHA   string
 	// Failed is whether the webhook says the check failed.
 	Failed bool
-	// Late is whether the webhook is late.
-	Late bool
+	// LateFrom is as in Hint.
+	LateFrom time.Time
 }
 
 // CheckRun is the finished check of a check_run webhook. Only a completed
@@ -145,14 +145,14 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	}
 	if claimed {
 		_, err := e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed),
-			Late: c.Late, Person: link.GitHubUserID}, s)
+			LateFrom: c.LateFrom, Person: link.GitHubUserID}, s)
 		return err
 	}
 	// A check the DM lists already stays listed if the user has ignored it
 	// since, so the edit is made from the failed checks before the ignore
 	// list is applied.
 	unignored := settings.FailedChecks(current.Checks, filters.RequiredChecksOnly, nil)
-	return e.editChecks(ctx, key, link, pr, failed, unignored, c.Late)
+	return e.editChecks(ctx, key, link, pr, failed, unignored, !c.LateFrom.IsZero())
 }
 
 // editChecks edits a checks failed DM sent already, if checks in failed

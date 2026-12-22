@@ -83,7 +83,7 @@ Shows: the direct message titled "A workflow failed after PR <number> merged", w
 
 Notifications that fell due in the last 30 minutes arrive when PullCue starts again.
 
-For anything older, up to 3 days back, you get one direct message, and not one for each thing you missed. It ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to your pull requests on GitHub. If PullCue is stopped again within 4 days, you may get no late message about that.
+For anything older, up to 3 days back, you get one direct message, and not one for each thing you missed. It ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to your pull requests on GitHub.
 
 A message that no longer applies is dropped: you are not told that a pull request's reviews are complete after it has merged.
 

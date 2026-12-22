@@ -159,7 +159,7 @@ func TestWorkflowRunsAndRemovalsReachTheEngine(t *testing.T) {
 	}
 }
 
-func TestIsLate(t *testing.T) {
+func TestLateFrom(t *testing.T) {
 	db := records.New(store.NewMemory())
 	ctx := context.Background()
 	first := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
@@ -177,8 +177,12 @@ func TestIsLate(t *testing.T) {
 		{"days", "asked", 48 * time.Hour, true},
 		{"never asked for again", "new", 48 * time.Hour, false},
 	} {
-		if got, err := isLate(ctx, db, c.guid, first.Add(c.after)); err != nil || got != c.want {
-			t.Errorf("%s: late %v, %v; want %v", c.name, got, err, c.want)
+		var want time.Time
+		if c.want {
+			want = first
+		}
+		if got, err := lateFrom(ctx, db, c.guid, first.Add(c.after)); err != nil || !got.Equal(want) {
+			t.Errorf("%s: late from %v, %v; want %v", c.name, got, err, want)
 		}
 	}
 }

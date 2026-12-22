@@ -188,7 +188,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 		}
 	}
 	for _, n := range ns {
-		n.Late, n.Person = hint.Late, next.AuthorID
+		n.LateFrom, n.Person = hint.LateFrom, next.AuthorID
 		sent, err := e.send(ctx, n)
 		if err != nil {
 			return err

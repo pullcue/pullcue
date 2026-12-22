@@ -343,7 +343,7 @@ func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engin
 			return nil
 		}
 		var err error
-		if c.Late, err = isLate(ctx, db, guid, now()); err != nil {
+		if c.LateFrom, err = lateFrom(ctx, db, guid, now()); err != nil {
 			return err
 		}
 		return engine.CheckFinished(ctx, c)
@@ -358,16 +358,16 @@ func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engin
 				hint.RequestedTeam = records.TeamID(e.RequestedTeam.ID)
 			}
 			var err error
-			if hint.Late, err = isLate(ctx, db, d.GUID, now()); err != nil {
+			if hint.LateFrom, err = lateFrom(ctx, db, d.GUID, now()); err != nil {
 				return err
 			}
 			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, hint)
 		case githubapp.PullRequestReviewEvent:
-			late, err := isLate(ctx, db, d.GUID, now())
+			from, err := lateFrom(ctx, db, d.GUID, now())
 			if err != nil {
 				return err
 			}
-			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{Late: late})
+			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{LateFrom: from})
 		case githubapp.CheckRunEvent:
 			return checkFinished(ctx, d.GUID, notify.CheckRun(e))
 		case githubapp.StatusEvent:
@@ -376,11 +376,11 @@ func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engin
 			if !notify.RunFailed(e) {
 				return nil
 			}
-			late, err := isLate(ctx, db, d.GUID, now())
+			from, err := lateFrom(ctx, db, d.GUID, now())
 			if err != nil {
 				return err
 			}
-			return engine.WorkflowRunFinished(ctx, e, late)
+			return engine.WorkflowRunFinished(ctx, e, from)
 		case githubapp.InstallationEvent:
 			if e.Action == "deleted" {
 				return engine.InstallationRemoved(ctx, records.InstallationID(e.InstallationID))
@@ -402,15 +402,18 @@ func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engin
 	}
 }
 
-// isLate reports whether the delivery with the GUID is late: catch-up asked
-// GitHub for it again, and GitHub first attempted it more than
-// notify.LateAfter before now.
-func isLate(ctx context.Context, db *records.DB, guid string, now time.Time) (bool, error) {
+// lateFrom gives when GitHub first attempted the delivery with the GUID, if the
+// delivery is late: catch-up asked GitHub for it again, and that first attempt
+// was more than notify.LateAfter before now. It is zero for one that is not late.
+func lateFrom(ctx context.Context, db *records.DB, guid string, now time.Time) (time.Time, error) {
 	first, asked, err := db.Retry(ctx, guid)
 	if err != nil {
-		return false, fmt.Errorf("reading whether the webhook is late: %w", err)
+		return time.Time{}, fmt.Errorf("reading whether the webhook is late: %w", err)
 	}
-	return asked && now.Sub(first) > notify.LateAfter, nil
+	if !asked || now.Sub(first) <= notify.LateAfter {
+		return time.Time{}, nil
+	}
+	return first, nil
 }
 
 // pullRequestChanged passes an event about a pull request to the engine. An

@@ -16,11 +16,14 @@ import (
 	"github.com/pullcue/pullcue/internal/store"
 )
 
+// missed is when GitHub first attempted the late webhooks.
+var missed = clock.Add(-time.Hour)
+
 // deliverLate is deliver for a late webhook.
 func (e *env) deliverLate(t *testing.T, pr githubapp.PullRequest) {
 	t.Helper()
 	e.gh.set(pr)
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); err != nil {
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed}); err != nil {
 		t.Fatalf("PullRequestChanged: %v", err)
 	}
 }
@@ -127,7 +130,7 @@ func TestALateEventThatFailedIsNotAnnouncedLater(t *testing.T) {
 	sender := e.engine.sender
 	e.engine.sender = noReactions{sender}
 	e.gh.set(approvedPR())
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); !errors.Is(err, chattest.ErrRetryable) {
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed}); !errors.Is(err, chattest.ErrRetryable) {
 		t.Fatalf("PullRequestChanged: %v, want the reaction's error", err)
 	}
 	e.engine.sender = sender
@@ -168,7 +171,7 @@ const latePostLine = "\n\nLate notification due to an outage. Other pull request
 // toldOf claims a channel's late post, as another pull request's does.
 func (e *env) toldOf(t *testing.T, c chat.Channel) {
 	t.Helper()
-	if got, err := e.db.ClaimLatePost(ctx, c, clock, clock.Add(lateNoticeLife)); err != nil || !got {
+	if got, err := e.db.ClaimLatePost(ctx, c, missed, clock, clock.Add(lateNoticeLife)); err != nil || !got {
 		t.Fatalf("ClaimLatePost = %v, %v", got, err)
 	}
 }
@@ -225,15 +228,23 @@ func TestOneLatePostPerChannel(t *testing.T) {
 	}
 }
 
-// A late notice that has expired does not count, even if it was not swept.
-func TestAChannelsLateNoticeExpires(t *testing.T) {
+// A second outage has its own late post and its own late DM, however soon it is.
+func TestASecondOutage(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, false))
-	if _, err := e.db.ClaimLatePost(ctx, chan1, clock.Add(-lateNoticeLife), clock); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(lateNoticeLife)); err != nil {
 		t.Fatal(err)
 	}
-	e.deliverLate(t, open())
-	e.wantPosts(t, "after the notice expired", 1)
+	e.toldOf(t, chan1)
+	e.now = clock.Add(2 * time.Hour)
+	e.gh.set(approvedPR())
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: clock.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	e.wantPosts(t, "after the second outage", 1)
+	if got := e.dms(); len(got) != 1 || !strings.HasSuffix(got[0], lateLine) {
+		t.Errorf("DMs = %q, want one late one", got)
+	}
 }
 
 // A post made before the outage is found again by a late webhook that would
@@ -257,7 +268,7 @@ func TestALatePostThatFailsIsNotTheOne(t *testing.T) {
 			e.addRule(t, rule(chan1, false))
 			e.chat.Fail(fail)
 			e.gh.set(open())
-			err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true})
+			err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed})
 			if (err != nil) != errors.Is(fail, chattest.ErrRetryable) {
 				t.Fatalf("PullRequestChanged: %v", err)
 			}
@@ -321,7 +332,7 @@ func TestALatePostThatRunsOutOfTime(t *testing.T) {
 				e.engine.sender = posting{e.chat, func() error { cancel(); return context.Canceled }}
 			}
 			e.gh.set(open())
-			if err := e.engine.PullRequestChanged(short, target, Hint{Late: true}); !errors.Is(err, context.Canceled) {
+			if err := e.engine.PullRequestChanged(short, target, Hint{LateFrom: missed}); !errors.Is(err, context.Canceled) {
 				t.Fatalf("PullRequestChanged = %v, want that the time ran out", err)
 			}
 			if got := append(e.keys(t, "late/"), e.keys(t, "posts/")...); len(got) != 0 {
@@ -439,7 +450,7 @@ func (e *env) lateNotices(t *testing.T) int {
 func (e *env) checkLate(t *testing.T, pr githubapp.PullRequest, sha string) {
 	t.Helper()
 	c := failedOn(sha)
-	c.Late = true
+	c.LateFrom = missed
 	e.check(t, pr, c)
 }
 
@@ -458,7 +469,7 @@ func TestOneLateDM(t *testing.T) {
 		{"changes requested", newEnv, func(t *testing.T, e *env) { e.deliverLate(t, reviewed(changesReview("bob", "R1"))) }, "Changes requested on PR 5"},
 		{"checks failed", newEnv, func(t *testing.T, e *env) { e.checkLate(t, failing, "aaa") }, "Required checks failed on PR 5"},
 		{"workflow failed", merged, func(t *testing.T, e *env) {
-			if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), true); err != nil {
+			if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), missed); err != nil {
 				t.Fatal(err)
 			}
 		}, "A workflow failed after PR 5 merged"},
@@ -483,7 +494,7 @@ func TestOneLateDM(t *testing.T) {
 			if tt.name != "workflow failed" {
 				e.deliver(t, open())
 			}
-			if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
+			if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			tt.late(t, e)
@@ -525,7 +536,7 @@ func TestALateWebhookThatStartsAgain(t *testing.T) {
 			t.Error(err)
 		}
 	}}
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); err != nil {
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := e.dms(), []string{changesDM("bob") + lateLine}; !slices.Equal(got, want) {
@@ -545,7 +556,7 @@ func TestALateDMThatFailsIsNotTheOne(t *testing.T) {
 			e.deliver(t, open())
 			e.chat.Fail(fail)
 			e.gh.set(approvedPR())
-			err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true})
+			err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed})
 			if (err != nil) != errors.Is(fail, chattest.ErrRetryable) {
 				t.Fatalf("PullRequestChanged: %v", err)
 			}
@@ -570,7 +581,7 @@ func TestACheckThatFailsAfterALateOneIsTold(t *testing.T) {
 	e := newEnv(t)
 	e.choose(t, allChecks)
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	e.checkLate(t, withChecks(requiredFailed), "aaa")
@@ -589,7 +600,11 @@ func TestEditsAndTheLateLine(t *testing.T) {
 		e.choose(t, allChecks)
 		e.deliver(t, open())
 		first, second := failedOn("aaa"), failedOn("aaa")
-		first.Late, second.Late = late, !late
+		if late {
+			first.LateFrom = missed
+		} else {
+			second.LateFrom = missed
+		}
 		e.check(t, withChecks(requiredFailed), first)
 		e.check(t, withChecks(requiredFailed, optionalFailed), second)
 		edits := e.edits()
@@ -650,7 +665,7 @@ func overlapping(t *testing.T) (e *env, run func(late, inTime func() error) erro
 	in := &interrupt{}
 	e = newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { in.Store = s; return in })
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return e, func(late, inTime func() error) error {
@@ -674,7 +689,7 @@ func TestACheckInTimeMeetsALateOne(t *testing.T) {
 	e, run := overlapping(t)
 	e.gh.set(withChecks(requiredFailed))
 	late := failedOn("aaa")
-	late.Late = true
+	late.LateFrom = missed
 	check := func(c FinishedCheck) func() error {
 		return func() error { return e.engine.CheckFinished(ctx, c) }
 	}
@@ -691,10 +706,8 @@ func TestACheckInTimeMeetsALateOne(t *testing.T) {
 func TestAWebhookMeetsALateDMBeingLeftOut(t *testing.T) {
 	e, run := overlapping(t)
 	e.gh.set(approvedPR())
-	changed := func(late bool) func() error {
-		return func() error { return e.engine.PullRequestChanged(ctx, target, Hint{Late: late}) }
-	}
-	if err := run(changed(true), changed(true)); err != nil {
+	changed := func() error { return e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed}) }
+	if err := run(changed, changed); err != nil {
 		t.Errorf("the second webhook failed: %v", err)
 	}
 	if got := e.dms(); len(got) != 0 {
@@ -708,13 +721,13 @@ func TestALeftOutReviewerIsNotRecordedAsTold(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, labelled(rule(chan1, false), "backend"))
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, missed, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	pr := labels(reviewed(changesReview("bob", "R1")), "backend")
 	e.engine.sender = failingIn{e.chat, chan1}
 	e.gh.set(pr)
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); err == nil {
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{LateFrom: missed}); err == nil {
 		t.Fatal("the late webhook was handled, want the post's error")
 	}
 	e.engine.sender = e.chat
@@ -746,7 +759,7 @@ func TestALateDMThatRunsOutOfTime(t *testing.T) {
 	short, cancel := context.WithCancel(ctx)
 	e.engine.sender = timedOut{e.chat, cancel}
 	e.gh.set(approvedPR())
-	if err := e.engine.PullRequestChanged(short, target, Hint{Late: true}); err == nil {
+	if err := e.engine.PullRequestChanged(short, target, Hint{LateFrom: missed}); err == nil {
 		t.Fatal("PullRequestChanged succeeded, want the send's error")
 	}
 	if got := append(e.keys(t, "late/"), e.keys(t, "sent/")...); len(got) != 0 {

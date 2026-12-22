@@ -62,10 +62,10 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ClaimLateNotice(testCtx, 1, linked, linked.Add(96*time.Hour)); err != nil {
+	if _, err := db.ClaimLateNotice(testCtx, 1, linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ClaimLatePost(testCtx, chat.Channel{ID: "C1"}, linked, linked.Add(96*time.Hour)); err != nil {
+	if _, err := db.ClaimLatePost(testCtx, chat.Channel{ID: "C1"}, linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
@@ -170,7 +170,7 @@ func TestLateNotice(t *testing.T) {
 	expires := linked.Add(96 * time.Hour)
 	claim := func(want bool) {
 		t.Helper()
-		if got, err := db.ClaimLateNotice(testCtx, 42, linked, expires); err != nil || got != want {
+		if got, err := db.ClaimLateNotice(testCtx, 42, linked, linked, expires); err != nil || got != want {
 			t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, want)
 		}
 	}
@@ -184,7 +184,7 @@ func TestLateNotice(t *testing.T) {
 	claim(true)
 	claimed(true)
 	claim(false)
-	if got, err := db.ClaimLateNotice(testCtx, 43, linked, expires); err != nil || !got {
+	if got, err := db.ClaimLateNotice(testCtx, 43, linked, linked, expires); err != nil || !got {
 		t.Errorf("another person's ClaimLateNotice = %v, %v; want true", got, err)
 	}
 	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(expires) {
@@ -195,31 +195,35 @@ func TestLateNotice(t *testing.T) {
 	}
 	claimed(false)
 	claim(true)
-	if _, err := db.ClaimLateNotice(testCtx, 0, linked, expires); err == nil {
+	if _, err := db.ClaimLateNotice(testCtx, 0, linked, linked, expires); err == nil {
 		t.Error("ClaimLateNotice took no account")
 	}
 }
 
-// A late notice that has expired is claimed afresh, whether or not the sweep has
-// removed it.
-func TestAnExpiredLateNotice(t *testing.T) {
+// A late notice counts for what was missed before it was claimed, and not for a
+// later outage, whatever its expiry.
+func TestALateNoticeIsForOneOutage(t *testing.T) {
 	db, m := newDB(t)
-	first, second := linked.Add(time.Hour), linked.Add(2*time.Hour)
+	life := 96 * time.Hour
+	second := linked.Add(10 * time.Hour)
 	for _, tt := range []struct {
-		now, expires time.Time
-		want         bool
+		name      string
+		from, now time.Time
+		want      bool
 	}{
-		{linked, first, true},
-		{first.Add(-time.Second), second, false},
-		{first, second, true},
-		{first, second, false},
+		{"the first", linked.Add(-time.Hour), linked, true},
+		{"missed in the same outage", linked.Add(-time.Minute), linked.Add(time.Second), false},
+		{"missed as it was claimed", linked, linked.Add(time.Hour), false},
+		{"missed in a second outage", linked.Add(time.Second), second, true},
+		{"missed in the second outage too", linked.Add(time.Hour), second, false},
+		{"missed in the first and only now delivered", linked.Add(-time.Hour), second.Add(time.Hour), false},
 	} {
-		if got, err := db.ClaimLateNotice(testCtx, 42, tt.now, tt.expires); err != nil || got != tt.want {
-			t.Errorf("ClaimLateNotice at %v = %v, %v; want %v", tt.now, got, err, tt.want)
+		if got, err := db.ClaimLateNotice(testCtx, 42, tt.from, tt.now, tt.now.Add(life)); err != nil || got != tt.want {
+			t.Errorf("%s: ClaimLateNotice = %v, %v; want %v", tt.name, got, err, tt.want)
 		}
 	}
-	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(second) {
-		t.Errorf("record %+v, %v; want it to expire %v", r, err, second)
+	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(second.Add(life)) {
+		t.Errorf("record %+v, %v; want it to expire %v", r, err, second.Add(life))
 	}
 }
 
@@ -237,9 +241,9 @@ func (s *beforePut) Put(ctx context.Context, r store.Record) (store.Version, err
 	return s.Store.Put(ctx, r)
 }
 
-// An expired late notice can be swept, or claimed by another webhook, while it is
-// being claimed afresh.
-func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
+// The late notice of an earlier outage can be swept, or claimed by another
+// webhook, while it is being claimed afresh.
+func TestAnOldLateNoticeThatChanges(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		change func(*store.Memory) error
@@ -247,7 +251,7 @@ func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
 	}{
 		{"swept", func(m *store.Memory) error { return m.Delete(testCtx, "late/42") }, true},
 		{"claimed", func(m *store.Memory) error {
-			got, err := New(m).ClaimLateNotice(testCtx, 42, linked, linked.Add(time.Hour))
+			got, err := New(m).ClaimLateNotice(testCtx, 42, linked, linked, linked.Add(time.Hour))
 			if !got {
 				t.Error("the other webhook did not claim it")
 			}
@@ -262,10 +266,10 @@ func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
 				}
 			}}
 			db := New(s)
-			if got, err := db.ClaimLateNotice(testCtx, 42, linked.Add(-2*time.Hour), linked.Add(-time.Hour)); err != nil || !got {
+			if got, err := db.ClaimLateNotice(testCtx, 42, linked.Add(-3*time.Hour), linked.Add(-2*time.Hour), linked.Add(-time.Hour)); err != nil || !got {
 				t.Fatalf("first claim = %v, %v", got, err)
 			}
-			if got, err := db.ClaimLateNotice(testCtx, 42, linked, linked.Add(time.Hour)); err != nil || got != tt.want {
+			if got, err := db.ClaimLateNotice(testCtx, 42, linked, linked, linked.Add(time.Hour)); err != nil || got != tt.want {
 				t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, tt.want)
 			}
 			if s.f != nil {
@@ -278,10 +282,10 @@ func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
 func TestLatePost(t *testing.T) {
 	db, _ := newDB(t)
 	c, expires := chat.Channel{ID: "C1"}, linked.Add(time.Hour)
-	claim := func(c chat.Channel, now time.Time, want bool) {
+	claim := func(c chat.Channel, from time.Time, want bool) {
 		t.Helper()
-		if got, err := db.ClaimLatePost(testCtx, c, now, expires); err != nil || got != want {
-			t.Errorf("ClaimLatePost in %s at %v = %v, %v; want %v", c.ID, now, got, err, want)
+		if got, err := db.ClaimLatePost(testCtx, c, from, linked, expires); err != nil || got != want {
+			t.Errorf("ClaimLatePost in %s from %v = %v, %v; want %v", c.ID, from, got, err, want)
 		}
 	}
 	claim(c, linked, true)
@@ -291,8 +295,8 @@ func TestLatePost(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim(c, linked, true)
-	claim(c, expires, true)
-	if _, err := db.ClaimLatePost(testCtx, chat.Channel{}, linked, expires); err == nil {
+	claim(c, linked.Add(time.Minute), true)
+	if _, err := db.ClaimLatePost(testCtx, chat.Channel{}, linked, linked, expires); err == nil {
 		t.Error("ClaimLatePost took no channel")
 	}
 }

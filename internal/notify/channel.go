@@ -40,7 +40,7 @@ var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequ
 // A rule that skips labels posts nothing until labelsBy, when the labels a
 // workflow adds are taken to be there. hint says whether that wait has ended,
 // and the rules are then tested whatever changed, and whether the webhook is
-// late, and a channel then gets one new post at most and the follow-ups are only
+// late, and a channel then gets one new post at most for the outage and the follow-ups are only
 // the emoji.
 func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
 	evaluate := pr.State == records.PROpen && !pr.Draft && (hint.LabelsWaited || slices.ContainsFunc(evaluateOn, changes.Has))
@@ -66,13 +66,13 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 				e.logPost(pr.Ref, r.Channel, "waiting for labels")
 				continue
 			}
-			errs = append(errs, e.post(ctx, pr, r, all, hint.Late, d))
+			errs = append(errs, e.post(ctx, pr, r, all, hint.LateFrom, d))
 		}
 		if waiting {
 			errs = append(errs, e.db.AddWait(ctx, records.Wait{PR: pr.Ref, Repository: pr.Repository, Until: labelsBy}))
 		}
 	}
-	errs = append(errs, e.followUps(ctx, pr, events, approved, again, hint.Late, d))
+	errs = append(errs, e.followUps(ctx, pr, events, approved, again, hint.late(), d))
 	return errors.Join(errs...)
 }
 
@@ -97,10 +97,11 @@ func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
 // again could help, the error is returned; otherwise, as when the bot has
 // left the channel, it is logged and the change counts as handled.
 //
-// If the webhook is late, the post says so, and is made only if it is the
-// channel's first late one. One that is left out gives up its claim, so that a
+// If the webhook is late, which is when lateFrom is not zero, the post says so, and is made only if it is the
+// channel's first late one for its outage. One that is left out gives up its claim, so that a
 // later change that is not late can post the pull request. all are the rules.
-func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, late bool, d PostDetails) error {
+func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, lateFrom time.Time, d PostDetails) error {
+	late := !lateFrom.IsZero()
 	p, claimed, err := e.db.ClaimPost(ctx, pr.Ref, r.Channel, r.Number, e.now(), time.Time{})
 	if err != nil {
 		return err
@@ -117,7 +118,7 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 		return nil
 	}
 	if late {
-		first, err := e.db.ClaimLatePost(ctx, r.Channel, e.now(), e.now().Add(lateNoticeLife))
+		first, err := e.db.ClaimLatePost(ctx, r.Channel, lateFrom, e.now(), e.now().Add(lateNoticeLife))
 		if err != nil {
 			return errors.Join(err, e.releasePost(ctx, pr.Ref, r.Channel))
 		}

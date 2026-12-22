@@ -49,7 +49,7 @@ func merged(t *testing.T) *env {
 
 func (e *env) run(t *testing.T, run githubapp.WorkflowRunEvent) {
 	t.Helper()
-	if err := e.engine.WorkflowRunFinished(ctx, run, false); err != nil {
+	if err := e.engine.WorkflowRunFinished(ctx, run, time.Time{}); err != nil {
 		t.Fatalf("WorkflowRunFinished: %v", err)
 	}
 }
@@ -226,7 +226,7 @@ func TestRunBeforeTheMergeIsSavedFailsTheWebhook(t *testing.T) {
 	if err := e.db.PutMerge(ctx, ref, mergeSHA); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), false); err == nil {
+	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), time.Time{}); err == nil {
 		t.Fatal("WorkflowRunFinished returned nil, want an error so that the run comes again")
 	}
 	if got := e.dms(); len(got) != 0 {
@@ -244,7 +244,7 @@ func TestRunBeforeTheMergeIsSavedFailsTheWebhook(t *testing.T) {
 func TestRetryableRunDMFailure(t *testing.T) {
 	e := merged(t)
 	e.chat.Fail(chattest.ErrRetryable)
-	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), false); err == nil {
+	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), time.Time{}); err == nil {
 		t.Fatal("WorkflowRunFinished returned nil, want the send's error")
 	}
 	if got := e.keys(t, "sent/"); len(got) != 0 {

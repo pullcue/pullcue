@@ -111,40 +111,56 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 // changes while it works.
 const lateNoticeTries = 3
 
+// lateNotice is the document of a late notice.
+type lateNotice struct {
+	ClaimedAt time.Time `json:"claimed_at"`
+}
+
 // ClaimLateNotice claims the one late DM that a person, by their GitHub
-// account, is sent after an outage. claimed is false if it was claimed already,
-// which means it has been sent or is being sent. The claim holds until expires,
-// and one that has expired by now is claimed afresh.
-func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, now, expires time.Time) (claimed bool, err error) {
+// account, is sent after an outage. from is when GitHub first attempted the
+// webhook that the DM is about. claimed is false if the late DM was claimed
+// at from or later, which means that it has been sent, or is being sent, for the
+// outage that the webhook was missed in. One claimed before from was for an
+// earlier outage, and is claimed afresh. The record may be removed after expires.
+func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, from, now, expires time.Time) (claimed bool, err error) {
 	if person <= 0 {
 		return false, errors.New("a late notice needs a GitHub account")
 	}
-	return db.claimLate(ctx, lateKey(person), now, expires)
+	return db.claimLate(ctx, lateKey(person), from, now, expires)
 }
 
 // ClaimLatePost claims the one late post that a channel is sent after an
 // outage, as ClaimLateNotice does for a person's late DM.
-func (db *DB) ClaimLatePost(ctx context.Context, c chat.Channel, now, expires time.Time) (claimed bool, err error) {
+func (db *DB) ClaimLatePost(ctx context.Context, c chat.Channel, from, now, expires time.Time) (claimed bool, err error) {
 	if c.ID == "" {
 		return false, errors.New("a late post needs a channel")
 	}
-	return db.claimLate(ctx, lateChannelKey(c), now, expires)
+	return db.claimLate(ctx, lateChannelKey(c), from, now, expires)
 }
 
-func (db *DB) claimLate(ctx context.Context, key string, now, expires time.Time) (claimed bool, err error) {
-	rec := store.Record{Key: key, Value: emptyValue, Expires: expires}
+func (db *DB) claimLate(ctx context.Context, key string, from, now, expires time.Time) (claimed bool, err error) {
+	rec, err := record(key, lateNotice{ClaimedAt: now.UTC()})
+	if err != nil {
+		return false, err
+	}
+	rec.Expires = expires
 	for range lateNoticeTries {
 		_, err = db.s.Create(ctx, rec)
 		if !errors.Is(err, store.ErrExists) {
 			return err == nil, err
 		}
-		old, err := db.s.Get(ctx, rec.Key)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
+		old, err := db.s.Get(ctx, key)
+		if errors.Is(err, store.ErrNotFound) {
 			continue
-		case err != nil:
+		}
+		if err != nil {
 			return false, err
-		case old.Expires.After(now):
+		}
+		var n lateNotice
+		if err := decode(key, old, &n); err != nil {
+			return false, err
+		}
+		if !n.ClaimedAt.Before(from) {
 			return false, nil
 		}
 		renewed := rec

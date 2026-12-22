@@ -5,6 +5,7 @@ package notify
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -59,11 +60,15 @@ type Hint struct {
 	// LabelsWaited is set when it is no webhook but the end of a wait for
 	// labels, so that the rules are tested although nothing changed.
 	LabelsWaited bool
-	// Late is whether the webhook is late: PullCue asked GitHub for it again,
-	// and GitHub first attempted it more than LateAfter ago. The end of a wait
-	// for labels is late if it is handled more than LateAfter after its time.
-	Late bool
+	// LateFrom is when GitHub first attempted the webhook, if the webhook is
+	// late: PullCue asked GitHub for it again, and that first attempt was more
+	// than LateAfter ago. The end of a wait for labels is late if it is handled
+	// more than LateAfter after its time, which is then LateFrom. It is zero if
+	// neither is late.
+	LateFrom time.Time
 }
+
+func (h Hint) late() bool { return !h.LateFrom.IsZero() }
 
 // ReviewsComplete reports whether a pull request has every review it needs:
 // GitHub's review decision is approved, or GitHub gives no decision because
