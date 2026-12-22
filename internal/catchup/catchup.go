@@ -266,7 +266,7 @@ func earlier(a, b githubapp.Attempt) bool {
 // up.
 func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
 	now := r.now()
-	first, err := r.db.FirstRetry(ctx, g.guid, now, now.Add(RetryRecordLife))
+	first, err := r.db.FirstRetry(ctx, g.guid, g.first.DeliveredAt, now, now.Add(RetryRecordLife))
 	if err != nil {
 		r.log.Warn("could not record a retried delivery", "delivery", g.guid, "err", err)
 		return false, fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)

@@ -193,9 +193,29 @@ func TestFailedDeliveryAskedOnce(t *testing.T) {
 	f.pass(t)
 	f.wantAsked(t, id)
 
-	first, err := f.db.FirstRetry(ctx, "a", f.clock.t.Add(time.Hour), time.Time{})
+	first, err := f.db.FirstRetry(ctx, "a", t0, f.clock.t.Add(time.Hour), time.Time{})
 	if err != nil || !first.Equal(t0.Add(15*time.Minute)) {
 		t.Errorf("retried delivery first asked %v, %v; want the pass's time", first, err)
+	}
+	if got, found, err := f.db.Retry(ctx, "a"); err != nil || !found || !got.Equal(t0.Add(time.Minute)) {
+		t.Errorf("retried delivery first attempted %v, %v, %v; want the attempt's time", got, found, err)
+	}
+}
+
+// The record keeps the time of a delivery's first attempt, not of the attempt
+// that is asked for, and a later pass does not change it.
+func TestFirstAttemptKept(t *testing.T) {
+	f := newFixture(t)
+	first := t0.Add(time.Minute)
+	f.log.fail("a", "pull_request", first)
+	f.log.fail("a", "pull_request", t0.Add(10*time.Minute))
+	for range 2 {
+		f.pass(t)
+		if got, found, err := f.db.Retry(ctx, "a"); err != nil || !found || !got.Equal(first) {
+			t.Errorf("first attempted %v, %v, %v; want %v", got, found, err, first)
+		}
+		f.clock.t = f.clock.t.Add(Interval)
+		f.log.fail("a", "pull_request", f.clock.t.Add(-time.Minute))
 	}
 }
 
@@ -296,7 +316,7 @@ func TestNoFurtherThanTheLog(t *testing.T) {
 func TestRetryLimit(t *testing.T) {
 	f := newFixture(t)
 	old := f.clock.t.Add(-RetryLimit - time.Minute)
-	if _, err := f.db.FirstRetry(ctx, "a", old, time.Time{}); err != nil {
+	if _, err := f.db.FirstRetry(ctx, "a", old, old, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	f.log.fail("a", "pull_request", t0.Add(time.Minute))

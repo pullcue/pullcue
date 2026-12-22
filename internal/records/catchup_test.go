@@ -57,7 +57,7 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked.Add(96*time.Hour)); err != nil {
+	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
@@ -110,12 +110,13 @@ func TestExpiringPrefixes(t *testing.T) {
 
 func TestFirstRetry(t *testing.T) {
 	db, m := newDB(t)
+	delivered := linked.Add(-time.Hour)
 	expires := linked.Add(96 * time.Hour)
-	first, err := db.FirstRetry(testCtx, "guid/1", linked, expires)
+	first, err := db.FirstRetry(testCtx, "guid/1", delivered, linked, expires)
 	if err != nil || !first.Equal(linked) {
 		t.Fatalf("first FirstRetry = %v, %v", first, err)
 	}
-	again, err := db.FirstRetry(testCtx, "guid/1", linked.Add(time.Hour), linked.Add(100*time.Hour))
+	again, err := db.FirstRetry(testCtx, "guid/1", delivered.Add(time.Minute), linked.Add(time.Hour), linked.Add(100*time.Hour))
 	if err != nil || !again.Equal(linked) {
 		t.Errorf("second FirstRetry = %v, %v; want the first time", again, err)
 	}
@@ -126,7 +127,32 @@ func TestFirstRetry(t *testing.T) {
 	if !r.Expires.Equal(expires) {
 		t.Errorf("expires %v, want %v", r.Expires, expires)
 	}
-	if _, err := db.FirstRetry(testCtx, "", linked, expires); err == nil {
+	if got, found, err := db.Retry(testCtx, "guid/1"); err != nil || !found || !got.Equal(delivered) {
+		t.Errorf("Retry = %v, %v, %v; want the first attempt %v", got, found, err, delivered)
+	}
+	if _, err := db.FirstRetry(testCtx, "", delivered, linked, expires); err == nil {
 		t.Error("FirstRetry took an empty GUID")
+	}
+}
+
+func TestRetryNotFound(t *testing.T) {
+	db, m := newDB(t)
+	// An early build wrote only the time it first asked.
+	if _, err := m.Create(testCtx, store.Record{Key: "retries/early", Value: []byte(`{"first_asked":"2026-12-17T10:00:00Z"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, guid := range []string{"never-asked", "early", ""} {
+		if got, found, err := db.Retry(testCtx, guid); err != nil || found || !got.IsZero() {
+			t.Errorf("Retry(%q) = %v, %v, %v; want nothing found", guid, got, found, err)
+		}
+	}
+	if first, err := db.FirstRetry(testCtx, "early", linked, linked, linked); err != nil || first.Hour() != 10 {
+		t.Errorf("FirstRetry over an early record = %v, %v; want its own time", first, err)
+	}
+	if _, err := m.Create(testCtx, store.Record{Key: "retries/bad", Value: []byte(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.Retry(testCtx, "bad"); err == nil {
+		t.Error("Retry read a record it cannot decode")
 	}
 }

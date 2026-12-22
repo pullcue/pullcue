@@ -44,18 +44,22 @@ func (db *DB) PutCatchUp(ctx context.Context, c CatchUp) error {
 // retry is the document of a retried-delivery record.
 type retry struct {
 	FirstAsked time.Time `json:"first_asked"`
+	// FirstDelivered is when GitHub first attempted the delivery. A record
+	// written by an early build has none.
+	FirstDelivered time.Time `json:"first_delivered,omitzero"`
 }
 
 // FirstRetry records that PullCue asked GitHub, at the time at, to redeliver
-// the delivery with the GUID, unless it has asked before. It returns the time
-// of the first ask, which is at if this is the first. The record may be
-// removed after expires.
-func (db *DB) FirstRetry(ctx context.Context, guid string, at, expires time.Time) (firstAsked time.Time, err error) {
+// the delivery with the GUID, unless it has asked before. delivered is when
+// GitHub first attempted the delivery, and is kept in the record. It returns
+// the time of the first ask, which is at if this is the first. The record may
+// be removed after expires.
+func (db *DB) FirstRetry(ctx context.Context, guid string, delivered, at, expires time.Time) (firstAsked time.Time, err error) {
 	if guid == "" {
 		return time.Time{}, errors.New("a retried delivery needs a GUID")
 	}
 	key := retryKey(guid)
-	rec, err := record(key, retry{FirstAsked: at})
+	rec, err := record(key, retry{FirstAsked: at, FirstDelivered: delivered})
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -78,4 +82,19 @@ func (db *DB) FirstRetry(ctx context.Context, guid string, at, expires time.Time
 		return time.Time{}, fmt.Errorf("the retried delivery %q went while it was being read", guid)
 	}
 	return r.FirstAsked, nil
+}
+
+// Retry reads when GitHub first attempted a delivery that PullCue has asked
+// for again. found is false if PullCue has not asked for it, or if the record
+// has no such time.
+func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time, found bool, err error) {
+	if guid == "" {
+		return time.Time{}, false, nil
+	}
+	var r retry
+	found, err = db.get(ctx, retryKey(guid), &r)
+	if err != nil || !found || r.FirstDelivered.IsZero() {
+		return time.Time{}, false, err
+	}
+	return r.FirstDelivered, true, nil
 }
