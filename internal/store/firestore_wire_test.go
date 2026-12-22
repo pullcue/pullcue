@@ -34,6 +34,7 @@ var keyShapes = []string{
 	"sent/193863221/1499947447/12/ch/C0CT7EGUSCV/closed/1797567355",
 	"catchup",
 	"retries/8a1f6c3e-9d2b-11ef-8c4f-0242ac120002",
+	"late/12840566",
 	"a b+c~d\x00\xff%",
 	"Ünïcödé/κλειδί",
 }

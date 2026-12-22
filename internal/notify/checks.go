@@ -144,7 +144,9 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		return err
 	}
 	if claimed {
-		return e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed)}, s)
+		_, err := e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: ChecksFailedMessage(pr, failed), Checks: checkNames(failed),
+			Late: c.Late, Person: link.GitHubUserID}, s)
+		return err
 	}
 	// A check the DM lists already stays listed if the user has ignored it
 	// since, so the edit is made from the failed checks before the ignore
@@ -156,7 +158,8 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 // editChecks edits a checks failed DM sent already, if checks in failed
 // have failed that it does not list. The edited DM lists those of
 // unignored, the failed checks before the ignore list is applied, that are
-// in failed or that the DM lists already.
+// in failed or that the DM lists already. A DM that says it is late goes on
+// saying so.
 func (e *Engine) editChecks(ctx context.Context, key records.SentKey, to chat.User, pr records.PullRequest, failed, unignored []githubapp.Check) error {
 	s, found, err := e.settled(ctx, key)
 	if err != nil {
@@ -183,6 +186,9 @@ func (e *Engine) editChecks(ctx context.Context, key records.SentKey, to chat.Us
 		}
 	}
 	n := Notification{Key: key, To: to, Message: ChecksFailedMessage(pr, listed), Checks: checkNames(listed)}
+	if s.Late {
+		n.Message = LateMessage(n.Message, e.githubWeb)
+	}
 	if err := e.sender.Edit(ctx, s.Ref, n.Message); err != nil {
 		if !chat.IsPermanent(err) {
 			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.To.ID, "outcome", "edit failed", "err", err)

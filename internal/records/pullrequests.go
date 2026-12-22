@@ -620,6 +620,8 @@ type Sent struct {
 	Ref chat.MessageRef
 	// Checks are the checks a checks failed DM lists.
 	Checks []string
+	// Late is whether the message says that it is late.
+	Late bool
 
 	version store.Version
 	expires time.Time
@@ -630,6 +632,7 @@ type sentDoc struct {
 	ClaimedAt time.Time       `json:"claimed_at"`
 	Ref       chat.MessageRef `json:"message_ref,omitempty"`
 	Checks    []string        `json:"checks,omitempty"`
+	Late      bool            `json:"late,omitempty"`
 }
 
 // Claim claims a notification before it is sent. claimed is false if it was
@@ -676,7 +679,7 @@ func (db *DB) Sent(ctx context.Context, key SentKey) (s Sent, found bool, err er
 	if err := decode(k, r, &d); err != nil {
 		return Sent{}, false, err
 	}
-	return Sent{Key: key, ClaimedAt: d.ClaimedAt, Ref: d.Ref, Checks: d.Checks, version: r.Version, expires: r.Expires}, true, nil
+	return Sent{Key: key, ClaimedAt: d.ClaimedAt, Ref: d.Ref, Checks: d.Checks, Late: d.Late, version: r.Version, expires: r.Expires}, true, nil
 }
 
 // PutSent writes a claimed notification's record back, with the message
@@ -686,7 +689,7 @@ func (db *DB) PutSent(ctx context.Context, s Sent) (Sent, error) {
 	if s.version == "" {
 		return Sent{}, errors.New("a sent notification must be claimed or read before it is written")
 	}
-	rec, err := record(s.Key.key(), sentDoc{ClaimedAt: s.ClaimedAt.UTC(), Ref: s.Ref, Checks: s.Checks})
+	rec, err := record(s.Key.key(), sentDoc{ClaimedAt: s.ClaimedAt.UTC(), Ref: s.Ref, Checks: s.Checks, Late: s.Late})
 	if err != nil {
 		return Sent{}, err
 	}

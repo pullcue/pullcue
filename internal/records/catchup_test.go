@@ -60,6 +60,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ClaimLateNotice(testCtx, 1, linked.Add(96*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +99,8 @@ func TestExpiringPrefixes(t *testing.T) {
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 8 {
-		t.Errorf("records with an expiry %v, want 8", expiring)
+	if len(expiring) != 9 {
+		t.Errorf("records with an expiry %v, want 9", expiring)
 	}
 
 	if err := store.Sweep(testCtx, m, linked.Add(1000*time.Hour), ExpiringPrefixes()); err != nil {
@@ -154,5 +157,31 @@ func TestRetryNotFound(t *testing.T) {
 	}
 	if _, _, err := db.Retry(testCtx, "bad"); err == nil {
 		t.Error("Retry read a record it cannot decode")
+	}
+}
+
+func TestLateNotice(t *testing.T) {
+	db, m := newDB(t)
+	expires := linked.Add(96 * time.Hour)
+	claim := func(want bool) {
+		t.Helper()
+		if got, err := db.ClaimLateNotice(testCtx, 42, expires); err != nil || got != want {
+			t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, want)
+		}
+	}
+	claim(true)
+	claim(false)
+	if got, err := db.ClaimLateNotice(testCtx, 43, expires); err != nil || !got {
+		t.Errorf("another person's ClaimLateNotice = %v, %v; want true", got, err)
+	}
+	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(expires) {
+		t.Errorf("record %+v, %v; want it to expire %v", r, err, expires)
+	}
+	if err := db.ReleaseLateNotice(testCtx, 42); err != nil {
+		t.Fatal(err)
+	}
+	claim(true)
+	if _, err := db.ClaimLateNotice(testCtx, 0, expires); err == nil {
+		t.Error("ClaimLateNotice took no account")
 	}
 }

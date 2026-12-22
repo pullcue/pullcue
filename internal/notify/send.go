@@ -29,7 +29,18 @@ type Notification struct {
 	// Checks are the checks a checks failed DM lists, stored with it so that
 	// a later failure on the same commit can tell whether to edit it.
 	Checks []string
+	// Late is whether a DM is about a late webhook, and Person the GitHub
+	// account it is for. A person is sent one late DM, and not the others.
+	Late   bool
+	Person records.GitHubUserID
+	// Reviewer is the login of the reviewer a changes requested DM is about.
+	Reviewer string
 }
+
+// lateNoticeLife is how long after a person's late DM they are sent no other.
+// It is longer than the 3 days GitHub can send a missed webhook again for, so
+// that one outage never sends two.
+const lateNoticeLife = 4 * 24 * time.Hour
 
 // send sends a notification once. It claims the key, sends the message and
 // stores the message's reference. A notification claimed already is
@@ -42,23 +53,25 @@ type Notification struct {
 // claim instead, or is still sending after a short wait, send returns an
 // error, so that the caller saves nothing that would hide the change from
 // the redelivered webhooks.
-func (e *Engine) send(ctx context.Context, n Notification) error {
+//
+// sent is whether the message has gone, by this call or before it.
+func (e *Engine) send(ctx context.Context, n Notification) (sent bool, err error) {
 	s, claimed, err := e.claim(ctx, n.Key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if claimed {
 		return e.deliver(ctx, n, s)
 	}
-	_, found, err := e.settled(ctx, n.Key)
+	s, found, err := e.settled(ctx, n.Key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !found {
-		return fmt.Errorf("the notification %s was given up by the webhook sending it, so this one is left for the next delivery", n.Key)
+		return false, fmt.Errorf("the notification %s was given up by the webhook sending it, so this one is left for the next delivery", n.Key)
 	}
 	e.logNotification(n.Key, n.dest(), "skipped: already sent")
-	return nil
+	return s.Ref != "", nil
 }
 
 // settled reads a notification that is claimed already. If it has no
@@ -101,10 +114,21 @@ func (e *Engine) forgo(ctx context.Context, key records.SentKey) error {
 }
 
 // deliver sends a notification whose key s has just claimed, and stores the
-// message's reference and the checks it lists.
-func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) error {
+// message's reference and the checks it lists. A late DM says that it is late,
+// and is sent only if it is the person's first. sent is whether the message has
+// gone.
+func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (sent bool, err error) {
+	if n.Late {
+		first, err := e.db.ClaimLateNotice(ctx, n.Person, e.now().Add(lateNoticeLife))
+		if err != nil {
+			return false, errors.Join(err, e.db.Release(ctx, n.Key))
+		}
+		if !first {
+			return false, e.leaveOutLate(ctx, n, s)
+		}
+		n.Message = LateMessage(n.Message, e.githubWeb)
+	}
 	var ref chat.MessageRef
-	var err error
 	switch {
 	case n.ReplyTo != "":
 		ref, err = e.sender.Reply(ctx, n.ReplyTo, n.Message, n.AlsoInChannel)
@@ -114,21 +138,51 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) er
 		ref, err = e.sender.DM(ctx, n.To, n.Message)
 	}
 	if err != nil {
+		if n.Late {
+			// Nothing has told the person of the outage, so another late DM may.
+			if rerr := e.releaseLateNotice(ctx, n.Person); rerr != nil {
+				e.log.Warn("could not release a late notice, so the person is sent no late DM", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "err", rerr)
+			}
+		}
 		if chat.IsPermanent(err) {
 			e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "dropped", "err", err)
-			return nil
+			return false, nil
 		}
 		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "failed", "err", err)
 		if rerr := e.db.Release(ctx, n.Key); rerr != nil {
-			return errors.Join(err, rerr)
+			return false, errors.Join(err, rerr)
 		}
-		return err
+		return false, err
 	}
 	e.logNotification(n.Key, n.dest(), "sent")
 	s.Ref = ref
 	s.Checks = n.Checks
+	s.Late = n.Late
 	_, err = e.db.PutSent(ctx, s)
+	return true, err
+}
+
+// leaveOutLate settles the claim s of a late DM that is not sent, because the
+// person has been sent another. It dates the claim pendingLost back, as forgo
+// does. The claim of a checks failed DM is released instead: there is one for
+// each commit, and a check that fails on the commit later, in time, must still
+// be able to send it.
+func (e *Engine) leaveOutLate(ctx context.Context, n Notification, s records.Sent) error {
+	e.logNotification(n.Key, n.dest(), "skipped: late, the person has been told")
+	if n.Checks != nil {
+		return e.db.Release(ctx, n.Key)
+	}
+	s.ClaimedAt = s.ClaimedAt.Add(-pendingLost)
+	_, err := e.db.PutSent(ctx, s)
 	return err
+}
+
+// releaseLateNotice releases a person's late notice. It has its own time, as
+// the webhook's may have run out waiting for the chat platform.
+func (e *Engine) releaseLateNotice(ctx context.Context, person records.GitHubUserID) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
+	return e.db.ReleaseLateNotice(ctx, person)
 }
 
 // dest names where a notification goes, for logs: the user a DM goes to,

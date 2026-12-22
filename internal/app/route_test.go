@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +181,75 @@ func TestIsLate(t *testing.T) {
 			t.Errorf("%s: late %v, %v; want %v", c.name, got, err, c.want)
 		}
 	}
+}
+
+// The engine is told that a webhook is late, for each event that may send a
+// notification: the author's DM then says so.
+func TestLateEventsReachTheEngine(t *testing.T) {
+	repo := githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
+	now := time.Now()
+	for _, c := range []struct {
+		name  string
+		event githubapp.Event
+		// merged is whether the pull request has merged.
+		merged bool
+	}{
+		{"pull request", githubapp.PullRequestEvent{Action: "synchronize", InstallationID: 7, Repository: repo, Number: 5}, false},
+		{"review", githubapp.PullRequestReviewEvent{Action: "submitted", InstallationID: 7, Repository: repo, Number: 5}, false},
+		{"check run", githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repo, HeadSHA: "aaa", Conclusion: "failure"}, false},
+		{"status", githubapp.StatusEvent{InstallationID: 7, Repository: repo, SHA: "aaa", State: "failure"}, false},
+		{"workflow run", githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: repo, RunID: 9, Name: "deploy",
+			HeadSHA: "mmm", HeadBranch: "main", Conclusion: "failure", StartedAt: now}, true},
+	} {
+		for _, late := range []bool{true, false} {
+			db := records.New(store.NewMemory())
+			ctx := context.Background()
+			subscribe(t, db)
+			ref := records.PRRef{Installation: 7, Repository: 100, Number: 5}
+			pr := records.PullRequest{Ref: ref, Repository: "acme/api", BaseBranch: "main", AuthorID: 42, State: records.PROpen, HeadSHA: "aaa"}
+			if c.merged {
+				pr.State, pr.MergeSHA, pr.MergedAt, pr.ClosedAt = records.PRMerged, "mmm", now, now
+			}
+			if _, err := db.SavePR(ctx, pr); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(db.PutHead(ctx, ref, "aaa"), db.PutMerge(ctx, ref, "mmm")); err != nil {
+				t.Fatal(err)
+			}
+			first := now.Add(-20 * time.Minute)
+			if late {
+				first = now.Add(-40 * time.Minute)
+			}
+			if _, err := db.FirstRetry(ctx, "g", first, now, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			sender := &chattest.Fake{}
+			engine := notify.NewEngine(notify.Deps{Records: db, GitHub: approvedAndFailing{}, Sender: sender, Now: time.Now, Log: quietLog(),
+				Deliveries: deliveries(db), Delivery: SlackDelivery})
+			handle := handleEvent(quietLog(), db, nil, engine, func() time.Time { return now })
+			if err := handle(ctx, githubapp.Delivery{GUID: "g", Event: c.event}); err != nil {
+				t.Fatal(err)
+			}
+			dms := sender.CallsOf(chattest.OpDM)
+			if len(dms) != 1 {
+				t.Errorf("%s, late %v: %d DMs, want 1", c.name, late, len(dms))
+				continue
+			}
+			if got := strings.Contains(dms[0].Message.PlainText(), "Late notification"); got != late {
+				t.Errorf("%s, late %v: the DM says it is late: %v", c.name, late, got)
+			}
+		}
+	}
+}
+
+// approvedAndFailing answers with an open pull request that is approved and has
+// a failed check.
+type approvedAndFailing struct{}
+
+func (approvedAndFailing) PullRequest(_ context.Context, _ int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
+	return githubapp.PullRequest{RepositoryID: 100, Repository: owner + "/" + name, Number: number, State: githubapp.PROpen, HeadSHA: "aaa",
+		Author: githubapp.Account{ID: 42, Login: "octocat", Type: "User"}, ReviewDecision: githubapp.ReviewApproved,
+		Checks: []githubapp.Check{{Name: "build", Result: "FAILURE", Required: true}}}, true, nil
 }
 
 // A webhook that may send a notification fails if PullCue cannot read whether

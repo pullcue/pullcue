@@ -188,8 +188,15 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 		}
 	}
 	for _, n := range ns {
-		if err := e.send(ctx, n); err != nil {
+		n.Late, n.Person = hint.Late, next.AuthorID
+		sent, err := e.send(ctx, n)
+		if err != nil {
 			return err
+		}
+		if n.Late && !sent && n.Reviewer != "" {
+			// The author has not been told about this reviewer, so the
+			// reviewer's next request for changes has a DM.
+			next.ChangesTold = slices.DeleteFunc(next.ChangesTold, func(login string) bool { return login == n.Reviewer })
 		}
 	}
 	details := PostDetails{Description: current.Description, AuthorURL: current.AuthorURL, AuthorAvatar: current.AuthorAvatar}
@@ -335,7 +342,7 @@ func (e *Engine) personal(pr *records.PullRequest, changes Changes, requests []g
 				e.logNotification(key, a.link.Chat.ID, "skipped: the author was told about this reviewer in this round")
 				continue
 			}
-			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ChangesRequestedMessage(*pr, r, e.githubWeb)})
+			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ChangesRequestedMessage(*pr, r, e.githubWeb), Reviewer: r.Login})
 			// A deleted account has no login, so it cannot be told from another.
 			if r.Login != "" {
 				pr.ChangesTold = append(slices.Clone(pr.ChangesTold), r.Login)

@@ -2,6 +2,7 @@ package notify
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -145,6 +146,20 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 	}
 	failed := chat.Line{chat.Text("The "), name, chat.Text(" workflow failed on " + run.HeadBranch + " at " + shortSHA(run.HeadSHA) + ".")}
 	return chat.Message{Card: prCard(pr, "A workflow failed after ", " merged", chat.IconWorkflowFailed, failed)}
+}
+
+// LateMessage adds a last line to a DM, which says that it is late and that
+// other updates may have been missed, and links to the person's pull requests
+// on githubWeb, unless that is empty.
+func LateMessage(m chat.Message, githubWeb string) chat.Message {
+	yours := chat.Text("your pull requests")
+	if githubWeb != "" {
+		yours = chat.Link(githubWeb+"/pulls", "your pull requests")
+	}
+	m.Lines = append(slices.Clone(m.Lines), chat.Line{
+		chat.Text("Late notification due to an outage. Other updates may have been missed: see "), yours, chat.Text("."),
+	})
+	return m
 }
 
 // postIcons are the icons of a post's card.

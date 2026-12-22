@@ -22,9 +22,12 @@ type CatchUp struct {
 const (
 	catchUpKey    = "catchup"
 	retriesPrefix = "retries/"
+	latePrefix    = "late/"
 )
 
 func retryKey(guid string) string { return retriesPrefix + segment(guid) }
+
+func lateKey(person GitHubUserID) string { return latePrefix + person.String() }
 
 // CatchUp reads the catch-up record. found is false if there is none, which
 // means catch-up has never run.
@@ -97,4 +100,25 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 		return time.Time{}, false, err
 	}
 	return r.FirstDelivered, true, nil
+}
+
+// ClaimLateNotice claims the one late DM that a person, by their GitHub
+// account, is sent after an outage. claimed is false if it was claimed already,
+// which means it has been sent or is being sent. The record may be removed after
+// expires.
+func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, expires time.Time) (claimed bool, err error) {
+	if person <= 0 {
+		return false, errors.New("a late notice needs a GitHub account")
+	}
+	_, err = db.s.Create(ctx, store.Record{Key: lateKey(person), Value: emptyValue, Expires: expires})
+	if errors.Is(err, store.ErrExists) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ReleaseLateNotice gives up the claim on a person's late DM, so that another
+// can be sent.
+func (db *DB) ReleaseLateNotice(ctx context.Context, person GitHubUserID) error {
+	return db.s.Delete(ctx, lateKey(person))
 }

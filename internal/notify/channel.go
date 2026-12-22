@@ -371,7 +371,8 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	default:
 		return nil
 	}
-	return e.send(ctx, n)
+	_, err := e.send(ctx, n)
+	return err
 }
 
 // followUpMessage builds a rule's follow-up. One that asks for another review

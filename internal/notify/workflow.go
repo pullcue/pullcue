@@ -91,7 +91,8 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		e.logNotification(key, link.Chat.ID, "skipped: already sent")
 		return nil
 	}
-	return e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: WorkflowFailedMessage(pr, run)}, s)
+	_, err = e.deliver(ctx, Notification{Key: key, To: link.Chat, Message: WorkflowFailedMessage(pr, run), Late: late, Person: link.GitHubUserID}, s)
+	return err
 }
 
 // mergedExpiry is when the records of a merged pull request may be removed:

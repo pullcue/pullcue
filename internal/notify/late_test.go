@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,5 +185,204 @@ func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 				t.Errorf("%d replies, want %d", got, tt.replies)
 			}
 		})
+	}
+}
+
+const lateLine = "\nLate notification due to an outage. Other updates may have been missed: see your pull requests."
+
+// lateNotices counts the late notices that are claimed.
+func (e *env) lateNotices(t *testing.T) int {
+	t.Helper()
+	return len(e.keys(t, "late/"))
+}
+
+func (e *env) checkLate(t *testing.T, pr githubapp.PullRequest, sha string) {
+	t.Helper()
+	c := failedOn(sha)
+	c.Late = true
+	e.check(t, pr, c)
+}
+
+// Each kind of DM says that it is late, and is not sent if the author has had a
+// late DM. A webhook in time then sends its DM as ever.
+func TestOneLateDM(t *testing.T) {
+	failing := withChecks(requiredFailed)
+	for _, tt := range []struct {
+		name string
+		env  func(*testing.T) *env
+		late func(*testing.T, *env)
+		// text is how the DM starts.
+		text string
+	}{
+		{"approved", newEnv, func(t *testing.T, e *env) { e.deliverLate(t, approvedPR()) }, "PR 5 is fully approved!"},
+		{"changes requested", newEnv, func(t *testing.T, e *env) { e.deliverLate(t, reviewed(changesReview("bob", "R1"))) }, "Changes requested on PR 5"},
+		{"checks failed", newEnv, func(t *testing.T, e *env) { e.checkLate(t, failing, "aaa") }, "Required checks failed on PR 5"},
+		{"workflow failed", merged, func(t *testing.T, e *env) {
+			if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), true); err != nil {
+				t.Fatal(err)
+			}
+		}, "A workflow failed after PR 5 merged"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := tt.env(t)
+			if tt.name != "workflow failed" {
+				e.deliver(t, open())
+			}
+			tt.late(t, e)
+			tt.late(t, e)
+			dms := e.dms()
+			if len(dms) != 1 || !strings.HasPrefix(dms[0], tt.text) || !strings.HasSuffix(dms[0], lateLine) {
+				t.Fatalf("DMs = %q, want one that starts %q and ends with the late line", dms, tt.text)
+			}
+			r, err := e.mem.Get(ctx, "late/42")
+			if err != nil || !r.Expires.Equal(clock.Add(lateNoticeLife)) {
+				t.Errorf("late notice expires %v, %v; want %v", r.Expires, err, clock.Add(lateNoticeLife))
+			}
+
+			e = tt.env(t)
+			if tt.name != "workflow failed" {
+				e.deliver(t, open())
+			}
+			if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			tt.late(t, e)
+			tt.late(t, e)
+			if got := e.dms(); len(got) != 0 {
+				t.Errorf("DMs after the person was told = %q, want none", got)
+			}
+			if len(e.waits) != 0 {
+				t.Errorf("waited %v for a message that was never to be sent", e.waits)
+			}
+		})
+	}
+}
+
+func TestLateDMsForTwoChangesInOneWebhook(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	e.deliverLate(t, reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")))
+	if got, want := e.dms(), []string{changesDM("bob") + lateLine}; !slices.Equal(got, want) {
+		t.Fatalf("DMs = %q, want %q", got, want)
+	}
+	// Carol's request was left out, so her next one has a DM. Bob's was not.
+	e.deliver(t, reviewed(changesReview("bob", "R3"), changesReview("carol", "R4")))
+	if got, want := e.dms()[1:], []string{changesDM("carol")}; !slices.Equal(got, want) {
+		t.Errorf("DMs in time = %q, want %q", got, want)
+	}
+}
+
+// A webhook that another one made start again finds its own DM, and one it left
+// out, as they were.
+func TestALateWebhookThatStartsAgain(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	pr := reviewed(changesReview("bob", "R1"), changesReview("carol", "R2"))
+	e.gh.set(pr)
+	e.engine.sender = &pushingDM{Sender: e.chat, push: func() {
+		old, _ := e.record(t)
+		if _, err := e.db.SavePR(ctx, old); err != nil {
+			t.Error(err)
+		}
+	}}
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.dms(), []string{changesDM("bob") + lateLine}; !slices.Equal(got, want) {
+		t.Errorf("DMs = %q, want %q", got, want)
+	}
+	if r, _ := e.record(t); !slices.Equal(r.ChangesTold, []string{"bob"}) {
+		t.Errorf("the author is recorded as told about %q, want bob alone", r.ChangesTold)
+	}
+}
+
+// A late DM that is not sent leaves the late notice free, so that the
+// redelivery, or another late DM, can be the one.
+func TestALateDMThatFailsIsNotTheOne(t *testing.T) {
+	for name, fail := range map[string]error{"tried again": chattest.ErrRetryable, "dropped": chattest.ErrPermanent} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			e.chat.Fail(fail)
+			e.gh.set(approvedPR())
+			err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true})
+			if (err != nil) != errors.Is(fail, chattest.ErrRetryable) {
+				t.Fatalf("PullRequestChanged: %v", err)
+			}
+			if n := e.lateNotices(t); n != 0 {
+				t.Fatalf("%d late notices after the failure, want 0", n)
+			}
+			e.chat.Fail(nil)
+			e.checkLate(t, withChecks(requiredFailed), "aaa")
+			if errors.Is(fail, chattest.ErrRetryable) {
+				e.deliverLate(t, approvedPR())
+			}
+			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], "Required checks failed") {
+				t.Errorf("DMs = %q, want the late DM about the checks alone", got)
+			}
+		})
+	}
+}
+
+// A check that fails in time on a commit whose late DM was left out has a DM,
+// which lists them all.
+func TestACheckThatFailsAfterALateOneIsTold(t *testing.T) {
+	e := newEnv(t)
+	e.choose(t, allChecks)
+	e.deliver(t, open())
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.checkLate(t, withChecks(requiredFailed), "aaa")
+	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
+	got := e.dms()
+	if len(got) != 1 || !strings.Contains(got[0], "optional: failed") || strings.HasSuffix(got[0], lateLine) {
+		t.Errorf("DMs = %q, want one about both checks that does not say it is late", got)
+	}
+}
+
+// A late check edits a DM sent before the outage as any check does, and a DM
+// that says it is late goes on saying so when it is edited.
+func TestEditsAndTheLateLine(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		e := newEnv(t)
+		e.choose(t, allChecks)
+		e.deliver(t, open())
+		first, second := failedOn("aaa"), failedOn("aaa")
+		first.Late, second.Late = late, !late
+		e.check(t, withChecks(requiredFailed), first)
+		e.check(t, withChecks(requiredFailed, optionalFailed), second)
+		edits := e.edits()
+		if len(e.dms()) != 1 || len(edits) != 1 {
+			t.Fatalf("first late %v: DMs %q and edits %q, want one of each", late, e.dms(), edits)
+		}
+		if got := strings.HasSuffix(edits[0], lateLine); got != late {
+			t.Errorf("first late %v: the edited DM says it is late: %v", late, got)
+		}
+		if got := e.lateNotices(t); got != map[bool]int{false: 0, true: 1}[late] {
+			t.Errorf("first late %v: %d late notices", late, got)
+		}
+	}
+}
+
+func TestALateOfferIsSentAsEver(t *testing.T) {
+	e := newEnv(t)
+	e.noRecord(t)
+	e.deliverLate(t, open())
+	if got := e.dms(); len(got) != 1 || strings.HasSuffix(got[0], lateLine) {
+		t.Errorf("DMs = %q, want the offer as it always is", got)
+	}
+	if n := e.lateNotices(t); n != 0 {
+		t.Errorf("%d late notices, want none for an offer", n)
+	}
+}
+
+func TestLateMessageLinksToThePullRequests(t *testing.T) {
+	m := LateMessage(chat.Message{}, "https://github.example.com")
+	if got, want := m.Lines[0][1], chat.Link("https://github.example.com/pulls", "your pull requests"); got != want {
+		t.Errorf("link = %+v, want %+v", got, want)
+	}
+	if got := LateMessage(chat.Message{}, "").PlainText(); got != strings.TrimPrefix(lateLine, "\n") {
+		t.Errorf("without a site = %q", got)
 	}
 }
