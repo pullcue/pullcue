@@ -737,7 +737,7 @@ A webhook is late if PullCue asked GitHub for it again and GitHub first attempte
 
 Three limits are accepted for now:
 
-- **A second outage.** A person who has had a late DM gets no other for 4 days, even if there was another outage meanwhile.
+- **A second outage.** A person who has had a late DM gets no other for 4 days, even if there was another outage meanwhile. If the sweep runs at the moment an expired late notice is claimed afresh, it can delete the new one, and the person can get two.
 - **Lateness belongs to the webhook, not to the change.** PullCue reads the PR as it is, so whichever webhook comes first handles every change. A change made just before a late webhook is handled is treated as late, and a change made during the outage is treated as on time if a webhook that is not late comes first.
 - **Posts.** Each PR that opened during the outage and is still open gets its own post, so a channel can get many at once.
 

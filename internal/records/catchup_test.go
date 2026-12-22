@@ -1,6 +1,7 @@
 package records
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -215,5 +216,57 @@ func TestAnExpiredLateNotice(t *testing.T) {
 	}
 	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(second) {
 		t.Errorf("record %+v, %v; want it to expire %v", r, err, second)
+	}
+}
+
+// beforePut runs f once, just before the first Put.
+type beforePut struct {
+	store.Store
+	f func()
+}
+
+func (s *beforePut) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if f := s.f; f != nil {
+		s.f = nil
+		f()
+	}
+	return s.Store.Put(ctx, r)
+}
+
+// An expired late notice can be swept, or claimed by another webhook, while it is
+// being claimed afresh.
+func TestAnExpiredLateNoticeThatChanges(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(*store.Memory) error
+		want   bool
+	}{
+		{"swept", func(m *store.Memory) error { return m.Delete(testCtx, "late/42") }, true},
+		{"claimed", func(m *store.Memory) error {
+			got, err := New(m).ClaimLateNotice(testCtx, 42, linked, linked.Add(time.Hour))
+			if !got {
+				t.Error("the other webhook did not claim it")
+			}
+			return err
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := store.NewMemory()
+			s := &beforePut{Store: m, f: func() {
+				if err := tt.change(m); err != nil {
+					t.Error(err)
+				}
+			}}
+			db := New(s)
+			if got, err := db.ClaimLateNotice(testCtx, 42, linked.Add(-2*time.Hour), linked.Add(-time.Hour)); err != nil || !got {
+				t.Fatalf("first claim = %v, %v", got, err)
+			}
+			if got, err := db.ClaimLateNotice(testCtx, 42, linked, linked.Add(time.Hour)); err != nil || got != tt.want {
+				t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, tt.want)
+			}
+			if s.f != nil {
+				t.Error("nothing was put, so nothing was tested")
+			}
+		})
 	}
 }

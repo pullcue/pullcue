@@ -102,6 +102,10 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 	return r.FirstDelivered, true, nil
 }
 
+// lateNoticeTries is how many times ClaimLateNotice starts again when the
+// record changes while it works.
+const lateNoticeTries = 3
+
 // ClaimLateNotice claims the one late DM that a person, by their GitHub
 // account, is sent after an outage. claimed is false if it was claimed already,
 // which means it has been sent or is being sent. The claim holds until expires,
@@ -111,28 +115,29 @@ func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, now, exp
 		return false, errors.New("a late notice needs a GitHub account")
 	}
 	rec := store.Record{Key: lateKey(person), Value: emptyValue, Expires: expires}
-	_, err = db.s.Create(ctx, rec)
-	if !errors.Is(err, store.ErrExists) {
-		return err == nil, err
-	}
-	old, err := db.s.Get(ctx, rec.Key)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return false, err
-	}
-	if err != nil {
-		// Released or swept since. Whoever claims it next has it.
+	for range lateNoticeTries {
 		_, err = db.s.Create(ctx, rec)
-	} else {
-		if old.Expires.After(now) {
+		if !errors.Is(err, store.ErrExists) {
+			return err == nil, err
+		}
+		old, err := db.s.Get(ctx, rec.Key)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			continue
+		case err != nil:
+			return false, err
+		case old.Expires.After(now):
 			return false, nil
 		}
-		rec.Version = old.Version
-		_, err = db.s.Put(ctx, rec)
+		renewed := rec
+		renewed.Version = old.Version
+		// A conflict means that another webhook has claimed it, or that the
+		// sweep has removed it. The next try finds out which.
+		if _, err = db.s.Put(ctx, renewed); !errors.Is(err, store.ErrConflict) {
+			return err == nil, err
+		}
 	}
-	if errors.Is(err, store.ErrExists) || errors.Is(err, store.ErrConflict) {
-		return false, nil
-	}
-	return err == nil, err
+	return false, fmt.Errorf("the late notice of the GitHub account %s kept changing while it was claimed", person)
 }
 
 // LateNotice reports whether a person's late DM is claimed.
