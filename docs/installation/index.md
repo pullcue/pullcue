@@ -75,6 +75,10 @@ The built-in file needs no setting up. If you chose Firestore, [Keep the data in
 
 The two are independent. They can be created in either order, by different people, on different days.
 
+The setup page has a card for each. After you enter the setup token on a new install, it looks like this:
+
+![The setup page of a new install, with a GitHub App card and a Slack App card, both marked Not set up](images/setup-page.png)
+
 - [Create the GitHub App](github-app.md) uses the setup page, so PullCue must be deployed first.
 - [Create the Slack App](slack-app.md) is quickest from the setup page as well. By hand, it needs nothing from PullCue, so it can be started before step 1.
 
