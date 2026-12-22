@@ -244,7 +244,7 @@ func TestOneLateDM(t *testing.T) {
 			if tt.name != "workflow failed" {
 				e.deliver(t, open())
 			}
-			if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+			if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			tt.late(t, e)
@@ -331,7 +331,7 @@ func TestACheckThatFailsAfterALateOneIsTold(t *testing.T) {
 	e := newEnv(t)
 	e.choose(t, allChecks)
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	e.checkLate(t, withChecks(requiredFailed), "aaa")
@@ -411,7 +411,7 @@ func overlapping(t *testing.T) (e *env, run func(late, inTime func() error) erro
 	in := &interrupt{}
 	e = newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { in.Store = s; return in })
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return e, func(late, inTime func() error) error {
@@ -469,7 +469,7 @@ func TestALeftOutReviewerIsNotRecordedAsTold(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, labelled(rule(chan1, false), "backend"))
 	e.deliver(t, open())
-	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	pr := labels(reviewed(changesReview("bob", "R1")), "backend")

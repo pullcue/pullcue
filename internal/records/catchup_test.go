@@ -60,7 +60,7 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ClaimLateNotice(testCtx, 1, linked.Add(96*time.Hour)); err != nil {
+	if _, err := db.ClaimLateNotice(testCtx, 1, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
@@ -165,7 +165,7 @@ func TestLateNotice(t *testing.T) {
 	expires := linked.Add(96 * time.Hour)
 	claim := func(want bool) {
 		t.Helper()
-		if got, err := db.ClaimLateNotice(testCtx, 42, expires); err != nil || got != want {
+		if got, err := db.ClaimLateNotice(testCtx, 42, linked, expires); err != nil || got != want {
 			t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, want)
 		}
 	}
@@ -179,7 +179,7 @@ func TestLateNotice(t *testing.T) {
 	claim(true)
 	claimed(true)
 	claim(false)
-	if got, err := db.ClaimLateNotice(testCtx, 43, expires); err != nil || !got {
+	if got, err := db.ClaimLateNotice(testCtx, 43, linked, expires); err != nil || !got {
 		t.Errorf("another person's ClaimLateNotice = %v, %v; want true", got, err)
 	}
 	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(expires) {
@@ -190,7 +190,30 @@ func TestLateNotice(t *testing.T) {
 	}
 	claimed(false)
 	claim(true)
-	if _, err := db.ClaimLateNotice(testCtx, 0, expires); err == nil {
+	if _, err := db.ClaimLateNotice(testCtx, 0, linked, expires); err == nil {
 		t.Error("ClaimLateNotice took no account")
+	}
+}
+
+// A late notice that has expired is claimed afresh, whether or not the sweep has
+// removed it.
+func TestAnExpiredLateNotice(t *testing.T) {
+	db, m := newDB(t)
+	first, second := linked.Add(time.Hour), linked.Add(2*time.Hour)
+	for _, tt := range []struct {
+		now, expires time.Time
+		want         bool
+	}{
+		{linked, first, true},
+		{first.Add(-time.Second), second, false},
+		{first, second, true},
+		{first, second, false},
+	} {
+		if got, err := db.ClaimLateNotice(testCtx, 42, tt.now, tt.expires); err != nil || got != tt.want {
+			t.Errorf("ClaimLateNotice at %v = %v, %v; want %v", tt.now, got, err, tt.want)
+		}
+	}
+	if r, err := m.Get(testCtx, "late/42"); err != nil || !r.Expires.Equal(second) {
+		t.Errorf("record %+v, %v; want it to expire %v", r, err, second)
 	}
 }

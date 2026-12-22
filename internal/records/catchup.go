@@ -104,14 +104,32 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 
 // ClaimLateNotice claims the one late DM that a person, by their GitHub
 // account, is sent after an outage. claimed is false if it was claimed already,
-// which means it has been sent or is being sent. The record may be removed after
-// expires.
-func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, expires time.Time) (claimed bool, err error) {
+// which means it has been sent or is being sent. The claim holds until expires,
+// and one that has expired by now is claimed afresh.
+func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, now, expires time.Time) (claimed bool, err error) {
 	if person <= 0 {
 		return false, errors.New("a late notice needs a GitHub account")
 	}
-	_, err = db.s.Create(ctx, store.Record{Key: lateKey(person), Value: emptyValue, Expires: expires})
-	if errors.Is(err, store.ErrExists) {
+	rec := store.Record{Key: lateKey(person), Value: emptyValue, Expires: expires}
+	_, err = db.s.Create(ctx, rec)
+	if !errors.Is(err, store.ErrExists) {
+		return err == nil, err
+	}
+	old, err := db.s.Get(ctx, rec.Key)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	if err != nil {
+		// Released or swept since. Whoever claims it next has it.
+		_, err = db.s.Create(ctx, rec)
+	} else {
+		if old.Expires.After(now) {
+			return false, nil
+		}
+		rec.Version = old.Version
+		_, err = db.s.Put(ctx, rec)
+	}
+	if errors.Is(err, store.ErrExists) || errors.Is(err, store.ErrConflict) {
 		return false, nil
 	}
 	return err == nil, err

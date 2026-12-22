@@ -614,7 +614,8 @@ func ChannelClosed(pr PRRef, c chat.Channel, closedAt time.Time) SentKey {
 // copy that is changed and passed to PutSent is a versioned write.
 type Sent struct {
 	Key SentKey
-	// ClaimedAt is when the notification was claimed.
+	// ClaimedAt is when the notification was claimed. One that is not to be
+	// sent has an earlier time, so that nothing waits for its message.
 	ClaimedAt time.Time
 	// Ref is the message sent. It is empty until the message has gone.
 	Ref chat.MessageRef
@@ -636,8 +637,8 @@ type sentDoc struct {
 }
 
 // Claim claims a notification before it is sent. claimed is false if it was
-// claimed already, which means it has been sent or is being sent. The record
-// may be removed after expires; zero means never.
+// claimed already, which means it has been sent, is being sent or is not to be.
+// The record may be removed after expires; zero means never.
 func (db *DB) Claim(ctx context.Context, key SentKey, at, expires time.Time) (s Sent, claimed bool, err error) {
 	if key.name == "" {
 		return Sent{}, false, errors.New("a sent notification needs a key")

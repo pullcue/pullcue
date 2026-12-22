@@ -239,7 +239,7 @@ To move back to the file, run the same command with `--from` and `--to` swapped.
 
 ## What Firestore costs
 
-Google charges for each document read, written and deleted, and for storage. One pull request that is opened, requests a team, passes its checks, is approved and merges, with one channel rule and a linked author, took about 35 reads and 20 writes in a test, over 29 webhooks. That test was made before PullCue read one more document for each webhook about a pull request, a review or a failed check. When its records expire, 30 days after it closed, PullCue reads and deletes 7 documents. Each catch-up pass and each daily sweep adds a few reads. Every 10 seconds, each copy of PullCue also looks for posts that have waited for labels, which is one read when there are none, or about 8,600 a day.
+Google charges for each document read, written and deleted, and for storage. One pull request that is opened, requests a team, passes its checks, is approved and merges, with one channel rule and a linked author, took about 35 reads and 20 writes in a test, over 29 webhooks. PullCue also reads one document, not counted in that test, for each webhook about a pull request, a review, or a check or workflow run that failed. When its records expire, 30 days after it closed, PullCue reads and deletes 7 documents. Each catch-up pass and each daily sweep adds a few reads. Every 10 seconds, each copy of PullCue also looks for posts that have waited for labels, which is one read when there are none, or about 8,600 a day.
 
 See Google's [Firestore pricing](https://cloud.google.com/firestore/pricing) for what these cost and what is free.
 

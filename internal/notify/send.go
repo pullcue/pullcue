@@ -80,7 +80,8 @@ func (e *Engine) send(ctx context.Context, n Notification) (sent bool, err error
 // returns an error if the message is still not there. found is false if the
 // claim was released. A claim with no message that is older than
 // pendingLost is returned as it is: its process stopped before it stored the
-// message, and the notification counts as sent.
+// message, or it was left out as late. Either way the notification counts as
+// sent.
 func (e *Engine) settled(ctx context.Context, key records.SentKey) (s records.Sent, found bool, err error) {
 	s, found, err = e.db.Sent(ctx, key)
 	if err != nil || !found || s.Ref != "" || e.now().Sub(s.ClaimedAt) >= pendingLost {
@@ -119,7 +120,7 @@ func (e *Engine) forgo(ctx context.Context, key records.SentKey) error {
 // gone.
 func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (sent bool, err error) {
 	if n.Late {
-		first, err := e.db.ClaimLateNotice(ctx, n.Person, e.now().Add(lateNoticeLife))
+		first, err := e.db.ClaimLateNotice(ctx, n.Person, e.now(), e.now().Add(lateNoticeLife))
 		if err != nil {
 			return false, errors.Join(err, e.release(ctx, n.Key))
 		}

@@ -20,7 +20,7 @@ Goals:
 - Tell a PR author when they need to act, so they don't have to watch GitHub.
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
 - One notification per change of state. A repeated webhook or a re-run check must not send a second message.
-- Nothing lost across a restart. A notification that fell due while PullCue was stopped is sent when it starts again. See [After PullCue has been stopped](#after-pullcue-has-been-stopped).
+- Nothing lost across a short restart. A notification that fell due while PullCue was stopped for up to 30 minutes is sent when it starts again. After a longer stop, less is sent. See [After PullCue has been stopped](#after-pullcue-has-been-stopped).
 - The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organisations and a Slack Enterprise Grid organisation. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
@@ -510,7 +510,7 @@ The message is "Another review is required from acme/payments", without the team
 When PullCue starts, it finds out from GitHub what it missed and sends the notifications that are still due. The same happens when a notification could not be sent, for example because Slack was unreachable. How it works is in [implementation.md](implementation.md#catching-up).
 
 - **Up to 30 minutes late, everything is sent.** A notification that fell due while PullCue was stopped arrives after it starts.
-- **After more than 30 minutes, a person gets one DM.** It is the first that is due, whichever kind it is, and ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to their pull requests on GitHub. Their other late DMs are not sent. If there is another outage within 4 to 5 days, they get no late DM for that one. An offer to subscribe to a repository is not one of these, and is sent as always.
+- **After more than 30 minutes, a person gets one DM.** It is the first that is due, whichever kind it is, and ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to their pull requests on GitHub. Their other late DMs are not sent. If there is another outage within 4 days, they get no late DM for that one. An offer to subscribe to a repository is not one of these, and is sent as always.
 - **After more than 30 minutes, a channel gets no replies.** It gets no thread reply and no new message about an approval, another review being required, a merge or a close. Each post there is edited to show the PR as it is now, and gets its reactions. A PR that was opened meanwhile, is still open and matches a rule is posted.
 - **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two.
 - **A notification that no longer applies is not sent.** A PR that was opened and merged while PullCue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete, changes requested and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure can still be sent.

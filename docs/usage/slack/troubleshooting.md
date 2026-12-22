@@ -13,6 +13,7 @@ Check these in order.
 7. **Did it happen before you subscribed?** You hear about what happens afterwards.
 8. **Is the pull request a draft?** "Reviews complete" waits until it is marked ready for review.
 9. **Are you the author?** Direct messages go to the pull request's author only.
+10. **Was PullCue stopped for more than 30 minutes?** You then get [one late message](personal-notifications.md#if-pullcue-was-stopped-for-a-while) at most, and not one for each thing you missed.
 
 If all of that is right, ask whoever looks after PullCue in your organisation. They can see whether it is running and whether it watches the repository.
 
