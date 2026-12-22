@@ -205,6 +205,7 @@ func TestLatenessUnreadable(t *testing.T) {
 		{"failed status", githubapp.StatusEvent{InstallationID: 7, Repository: repo, SHA: "aaa", State: "failure"}, true},
 		{"completed run", githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: repo, RunID: 9, HeadSHA: "mmm", Conclusion: "failure"}, true},
 		{"passed check", githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repo, HeadSHA: "aaa", Conclusion: "success"}, false},
+		{"successful run", githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: repo, RunID: 9, HeadSHA: "mmm", Conclusion: "success"}, false},
 		{"started run", githubapp.WorkflowRunEvent{Action: "in_progress", InstallationID: 7, Repository: repo, RunID: 9, HeadSHA: "mmm"}, false},
 	} {
 		if err := handle(ctx, githubapp.Delivery{GUID: "g", Event: c.event}); (err != nil) != c.fails {

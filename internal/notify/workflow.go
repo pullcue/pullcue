@@ -15,10 +15,13 @@ import (
 // start time, so a redelivered webhook is judged as the original was.
 const PostMergeWindow = 24 * time.Hour
 
-// runFailed reports whether a workflow run's conclusion is a failure. A run
-// that was cancelled or skipped has not failed.
-func runFailed(conclusion string) bool {
-	switch conclusion {
+// RunFailed reports whether a workflow_run webhook says that the run completed
+// and failed. A run that was cancelled or skipped has not failed.
+func RunFailed(run githubapp.WorkflowRunEvent) bool {
+	if run.Action != "completed" {
+		return false
+	}
+	switch run.Conclusion {
 	case "failure", "timed_out", "startup_failure":
 		return true
 	}
@@ -31,8 +34,7 @@ func runFailed(conclusion string) bool {
 // once per run. late is whether the webhook is late. It returns an error if
 // anything failed that trying again could fix.
 func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.WorkflowRunEvent, late bool) error {
-	if run.Action != "completed" || !runFailed(run.Conclusion) ||
-		run.InstallationID <= 0 || run.Repository.ID <= 0 || run.HeadSHA == "" || run.RunID <= 0 {
+	if !RunFailed(run) || run.InstallationID <= 0 || run.Repository.ID <= 0 || run.HeadSHA == "" || run.RunID <= 0 {
 		return nil
 	}
 	ref, found, err := e.db.MergedPR(ctx, records.InstallationID(run.InstallationID), records.RepositoryID(run.Repository.ID), run.HeadSHA)

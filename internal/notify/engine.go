@@ -18,6 +18,10 @@ import (
 // closes or merges.
 const Retention = 30 * 24 * time.Hour
 
+// LateAfter is how long after its time a webhook, or the end of a wait for
+// labels, counts as late.
+const LateAfter = 30 * time.Minute
+
 // savePasses is how many times PullRequestChanged starts again when another
 // webhook saved the pull request's record while it was working.
 const savePasses = 3
