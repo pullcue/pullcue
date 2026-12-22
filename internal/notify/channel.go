@@ -330,9 +330,8 @@ func ruleTeam(r records.Rule) records.TeamID {
 
 // followUp follows up one post on one event, in the rule's mode for it.
 // approvers are those of the rule's team, for FollowTeamApproved. A late event
-// gets no message and no reply, only the emoji. Nothing is claimed for what is
-// left out: the pull request's record is saved after this, and the same event is
-// then not found again.
+// gets no message and no reply, only the emoji. What is left out is claimed all
+// the same, so that no later webhook that finds the event again sends it.
 func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, ev FollowUp, approvers []string, late bool) error {
 	var mode records.Mode
 	var key records.SentKey
@@ -354,6 +353,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 		return nil
 	}
 	if late && (mode == records.ModeMessage || mode == records.ModeThread || mode == records.ModeThreadChannel) {
+		if err := e.forgo(ctx, key); err != nil {
+			return err
+		}
 		e.logNotification(key, p.Channel.ID, "skipped: late")
 		return nil
 	}

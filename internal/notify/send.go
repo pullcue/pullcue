@@ -92,6 +92,14 @@ func (e *Engine) claim(ctx context.Context, key records.SentKey) (records.Sent, 
 	return e.db.Claim(ctx, key, e.now(), time.Time{})
 }
 
+// forgo claims the key of a notification that is not to be sent, unless it is
+// claimed already. The claim is dated pendingLost back, so that a webhook that
+// finds it counts the notification as sent and does not wait for its message.
+func (e *Engine) forgo(ctx context.Context, key records.SentKey) error {
+	_, _, err := e.db.Claim(ctx, key, e.now().Add(-pendingLost), time.Time{})
+	return err
+}
+
 // deliver sends a notification whose key s has just claimed, and stores the
 // message's reference and the checks it lists.
 func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) error {

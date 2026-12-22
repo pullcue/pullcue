@@ -1,6 +1,8 @@
 package notify
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -92,6 +94,55 @@ func TestAnEventAfterALateOneIsFollowedUp(t *testing.T) {
 	if got, want := e.repliesIn(t, chan1), []string{"Merged into main"}; !slices.Equal(got, want) {
 		t.Errorf("replies = %q, want %q", got, want)
 	}
+}
+
+// A standing team approval is found again when the pull request is marked ready
+// for review, and must not be announced then.
+func TestALateTeamApprovalIsNotAnnouncedLater(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, everyMode(rule(chan1, true), records.ModeThread))
+	e.deliver(t, teamed(waiting()))
+	approved := waiting(approveFor("alice", testers))
+	e.deliverLate(t, approved)
+	e.deliver(t, draft(approved))
+	e.deliver(t, approved)
+	if got := e.repliesIn(t, chan1); len(got) != 0 {
+		t.Errorf("replies = %q, want none", got)
+	}
+	if len(e.waits) != 0 {
+		t.Errorf("waited %v for a message that was never to be sent", e.waits)
+	}
+}
+
+// A late webhook that fails part-way saves no record, so the next one finds the
+// same event, whether it is late or not.
+func TestALateEventThatFailedIsNotAnnouncedLater(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, everyMode(rule(chan1, false), records.ModeThread))
+	e.addRule(t, everyMode(rule(chan2, false), records.ModeEmoji))
+	e.deliver(t, open())
+	sender := e.engine.sender
+	e.engine.sender = noReactions{sender}
+	e.gh.set(approvedPR())
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); !errors.Is(err, chattest.ErrRetryable) {
+		t.Fatalf("PullRequestChanged: %v, want the reaction's error", err)
+	}
+	e.engine.sender = sender
+	e.deliver(t, approvedPR())
+	if got := e.replies(); len(got) != 0 {
+		t.Errorf("replies = %+v, want none", got)
+	}
+	p, _ := e.post(t, chan2)
+	if got := e.chat.Reactions(p.Ref); !slices.Equal(got, []string{"white_check_mark"}) {
+		t.Errorf("reactions = %q, want the one that failed", got)
+	}
+}
+
+// noReactions fails every reaction in a way that can be tried again.
+type noReactions struct{ chat.Sender }
+
+func (noReactions) React(context.Context, chat.MessageRef, string) error {
+	return chattest.ErrRetryable
 }
 
 // A pull request that opened during the outage and is still open is posted, and
