@@ -93,7 +93,7 @@ func (e *Engine) settled(ctx context.Context, key records.SentKey) (s records.Se
 	if err != nil {
 		return records.Sent{}, false, err
 	}
-	if found && s.Ref == "" {
+	if found && s.Ref == "" && e.now().Sub(s.ClaimedAt) < pendingLost {
 		return records.Sent{}, false, fmt.Errorf("the notification %s is still being sent, so this one is left for the next delivery", key)
 	}
 	return s, found, nil
@@ -121,7 +121,7 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 	if n.Late {
 		first, err := e.db.ClaimLateNotice(ctx, n.Person, e.now().Add(lateNoticeLife))
 		if err != nil {
-			return false, errors.Join(err, e.db.Release(ctx, n.Key))
+			return false, errors.Join(err, e.release(ctx, n.Key))
 		}
 		if !first {
 			return false, e.leaveOutLate(ctx, n, s)
@@ -149,7 +149,7 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 			return false, nil
 		}
 		e.log.Warn("notification", "key", n.Key.String(), "pr", refAttr(n.Key.PR), "to", n.dest(), "outcome", "failed", "err", err)
-		if rerr := e.db.Release(ctx, n.Key); rerr != nil {
+		if rerr := e.release(ctx, n.Key); rerr != nil {
 			return false, errors.Join(err, rerr)
 		}
 		return false, err
@@ -170,15 +170,23 @@ func (e *Engine) deliver(ctx context.Context, n Notification, s records.Sent) (s
 func (e *Engine) leaveOutLate(ctx context.Context, n Notification, s records.Sent) error {
 	e.logNotification(n.Key, n.dest(), "skipped: late, the person has been told")
 	if n.Checks != nil {
-		return e.db.Release(ctx, n.Key)
+		return e.release(ctx, n.Key)
 	}
 	s.ClaimedAt = s.ClaimedAt.Add(-pendingLost)
 	_, err := e.db.PutSent(ctx, s)
 	return err
 }
 
-// releaseLateNotice releases a person's late notice. It has its own time, as
-// the webhook's may have run out waiting for the chat platform.
+// release gives up the claim on a notification. It has its own time, as the
+// webhook's may have run out waiting for the chat platform.
+func (e *Engine) release(ctx context.Context, key records.SentKey) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+	defer cancel()
+	return e.db.Release(ctx, key)
+}
+
+// releaseLateNotice gives up the claim on a person's late DM. It has its own
+// time, as release does.
 func (e *Engine) releaseLateNotice(ctx context.Context, person records.GitHubUserID) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
 	defer cancel()

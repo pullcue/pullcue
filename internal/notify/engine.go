@@ -193,9 +193,10 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 		if err != nil {
 			return err
 		}
-		if n.Late && !sent && n.Reviewer != "" {
-			// The author has not been told about this reviewer, so the
-			// reviewer's next request for changes has a DM.
+		if !sent && n.Reviewer != "" {
+			// The DM was left out as late or could not be sent, so the author
+			// has not been told about this reviewer, and the reviewer's next
+			// request for changes has a DM.
 			next.ChangesTold = slices.DeleteFunc(next.ChangesTold, func(login string) bool { return login == n.Reviewer })
 		}
 	}

@@ -152,7 +152,7 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 	// since, so the edit is made from the failed checks before the ignore
 	// list is applied.
 	unignored := settings.FailedChecks(current.Checks, filters.RequiredChecksOnly, nil)
-	return e.editChecks(ctx, key, link.Chat, pr, failed, unignored)
+	return e.editChecks(ctx, key, link, pr, failed, unignored, c.Late)
 }
 
 // editChecks edits a checks failed DM sent already, if checks in failed
@@ -160,14 +160,26 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 // unignored, the failed checks before the ignore list is applied, that are
 // in failed or that the DM lists already. A DM that says it is late goes on
 // saying so.
-func (e *Engine) editChecks(ctx context.Context, key records.SentKey, to chat.User, pr records.PullRequest, failed, unignored []githubapp.Check) error {
+func (e *Engine) editChecks(ctx context.Context, key records.SentKey, author records.Link, pr records.PullRequest, failed, unignored []githubapp.Check, late bool) error {
+	to := author.Chat
 	s, found, err := e.settled(ctx, key)
 	if err != nil {
 		return err
 	}
 	if !found {
-		// The send failed and gave up its claim. Its webhook comes again and
-		// reads the checks then, this one's included.
+		// The other webhook gave up its claim. If its send failed, it comes
+		// again and reads the checks then, this one's included. If it left out
+		// a late DM, which takes a late notice, it does not come again, so a
+		// check that failed in time must.
+		if !late {
+			told, err := e.db.LateNotice(ctx, author.GitHubUserID)
+			if err != nil {
+				return err
+			}
+			if told {
+				return fmt.Errorf("the notification %s was given up by the webhook sending it, so this one is left for the next delivery", key)
+			}
+		}
 		e.logNotification(key, to.ID, "skipped: being sent")
 		return nil
 	}

@@ -117,6 +117,11 @@ func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, expires 
 	return err == nil, err
 }
 
+// LateNotice reports whether a person's late DM is claimed.
+func (db *DB) LateNotice(ctx context.Context, person GitHubUserID) (claimed bool, err error) {
+	return db.get(ctx, lateKey(person), &struct{}{})
+}
+
 // ReleaseLateNotice gives up the claim on a person's late DM, so that another
 // can be sent.
 func (db *DB) ReleaseLateNotice(ctx context.Context, person GitHubUserID) error {

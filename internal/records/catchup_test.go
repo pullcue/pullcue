@@ -169,7 +169,15 @@ func TestLateNotice(t *testing.T) {
 			t.Errorf("ClaimLateNotice = %v, %v; want %v", got, err, want)
 		}
 	}
+	claimed := func(want bool) {
+		t.Helper()
+		if got, err := db.LateNotice(testCtx, 42); err != nil || got != want {
+			t.Errorf("LateNotice = %v, %v; want %v", got, err, want)
+		}
+	}
+	claimed(false)
 	claim(true)
+	claimed(true)
 	claim(false)
 	if got, err := db.ClaimLateNotice(testCtx, 43, expires); err != nil || !got {
 		t.Errorf("another person's ClaimLateNotice = %v, %v; want true", got, err)
@@ -180,6 +188,7 @@ func TestLateNotice(t *testing.T) {
 	if err := db.ReleaseLateNotice(testCtx, 42); err != nil {
 		t.Fatal(err)
 	}
+	claimed(false)
 	claim(true)
 	if _, err := db.ClaimLateNotice(testCtx, 0, expires); err == nil {
 		t.Error("ClaimLateNotice took no account")

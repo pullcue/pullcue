@@ -200,6 +200,13 @@ func (s untilDone) Put(ctx context.Context, rec store.Record) (store.Version, er
 	return s.Store.Put(ctx, rec)
 }
 
+func (s untilDone) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.Store.Delete(ctx, key)
+}
+
 // The webhook's time runs out during the edit. That what the post shows is
 // not known must still be recorded.
 func TestAnEditThatUsesUpTheWebhooksTimeIsRecordedAsUnknown(t *testing.T) {

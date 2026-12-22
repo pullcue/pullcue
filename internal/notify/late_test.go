@@ -12,6 +12,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 // deliverLate is deliver for a late webhook.
@@ -384,5 +385,132 @@ func TestLateMessageLinksToThePullRequests(t *testing.T) {
 	}
 	if got := LateMessage(chat.Message{}, "").PlainText(); got != strings.TrimPrefix(lateLine, "\n") {
 		t.Errorf("without a site = %q", got)
+	}
+}
+
+// interrupt runs f once, when the late notice is about to be claimed, by which
+// time the notification's own key has been.
+type interrupt struct {
+	store.Store
+	f func()
+}
+
+func (s *interrupt) Create(ctx context.Context, r store.Record) (store.Version, error) {
+	if f := s.f; f != nil && strings.HasPrefix(r.Key, "late/") {
+		s.f = nil
+		f()
+	}
+	return s.Store.Create(ctx, r)
+}
+
+// overlapping returns an engine whose author has had their late DM, and a
+// function that runs late, and during it, before its DM is left out, starts
+// inTime, which waits for late to finish. It gives the error of inTime.
+func overlapping(t *testing.T) (e *env, run func(late, inTime func() error) error) {
+	t.Helper()
+	in := &interrupt{}
+	e = newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { in.Store = s; return in })
+	e.deliver(t, open())
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return e, func(late, inTime func() error) error {
+		waiting, done, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		e.onWait = func() { close(waiting); <-done }
+		in.f = func() {
+			go func() { result <- inTime() }()
+			<-waiting
+		}
+		if err := late(); err != nil {
+			t.Fatal(err)
+		}
+		close(done)
+		return <-result
+	}
+}
+
+// A check that fails in time while a late DM about the same commit is being left
+// out fails its webhook, so that it comes again and sends the DM.
+func TestACheckInTimeMeetsALateOne(t *testing.T) {
+	e, run := overlapping(t)
+	e.gh.set(withChecks(requiredFailed))
+	late := failedOn("aaa")
+	late.Late = true
+	check := func(c FinishedCheck) func() error {
+		return func() error { return e.engine.CheckFinished(ctx, c) }
+	}
+	if err := run(check(late), check(failedOn("aaa"))); err == nil {
+		t.Error("the check in time was handled, want an error so that it comes again")
+	}
+	e.onWait = nil
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	if got := e.dms(); len(got) != 1 {
+		t.Errorf("DMs = %q, want one", got)
+	}
+}
+
+func TestAWebhookMeetsALateDMBeingLeftOut(t *testing.T) {
+	e, run := overlapping(t)
+	e.gh.set(approvedPR())
+	changed := func(late bool) func() error {
+		return func() error { return e.engine.PullRequestChanged(ctx, target, Hint{Late: late}) }
+	}
+	if err := run(changed(true), changed(true)); err != nil {
+		t.Errorf("the second webhook failed: %v", err)
+	}
+	if got := e.dms(); len(got) != 0 {
+		t.Errorf("DMs = %q, want none", got)
+	}
+}
+
+// A late webhook that left out a DM and then failed saved no record. The next
+// webhook does not record the author as told about the reviewer.
+func TestALeftOutReviewerIsNotRecordedAsTold(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, labelled(rule(chan1, false), "backend"))
+	e.deliver(t, open())
+	if _, err := e.db.ClaimLateNotice(ctx, 42, clock.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	pr := labels(reviewed(changesReview("bob", "R1")), "backend")
+	e.engine.sender = failingIn{e.chat, chan1}
+	e.gh.set(pr)
+	if err := e.engine.PullRequestChanged(ctx, target, Hint{Late: true}); err == nil {
+		t.Fatal("the late webhook was handled, want the post's error")
+	}
+	e.engine.sender = e.chat
+	e.deliver(t, pr)
+	if r, _ := e.record(t); len(r.ChangesTold) != 0 {
+		t.Errorf("the author is recorded as told about %q, want nobody", r.ChangesTold)
+	}
+	e.deliver(t, reviewed(changesReview("bob", "R2")))
+	if got, want := e.dms(), []string{changesDM("bob")}; !slices.Equal(got, want) {
+		t.Errorf("DMs = %q, want %q", got, want)
+	}
+}
+
+// timedOut fails a DM as when the webhook's time has run out.
+type timedOut struct {
+	chat.Sender
+	cancel func()
+}
+
+func (s timedOut) DM(context.Context, chat.User, chat.Message) (chat.MessageRef, error) {
+	s.cancel()
+	return "", context.Canceled
+}
+
+// A send that uses up the webhook's time still gives up both claims.
+func TestALateDMThatRunsOutOfTime(t *testing.T) {
+	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { return untilDone{s} })
+	e.deliver(t, open())
+	short, cancel := context.WithCancel(ctx)
+	e.engine.sender = timedOut{e.chat, cancel}
+	e.gh.set(approvedPR())
+	if err := e.engine.PullRequestChanged(short, target, Hint{Late: true}); err == nil {
+		t.Fatal("PullRequestChanged succeeded, want the send's error")
+	}
+	if got := append(e.keys(t, "late/"), e.keys(t, "sent/")...); len(got) != 0 {
+		t.Errorf("claims left = %q, want none", got)
 	}
 }
