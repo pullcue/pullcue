@@ -14,6 +14,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -495,7 +496,7 @@ func TestVersionConflictOnCreate(t *testing.T) {
 	e := newEnv(t)
 	e.gh.before = func() {
 		// Another webhook creates the record first, already approved.
-		next, _ := Diff(ref, nil, approvedPR(), Hint{})
+		next, _ := router.Diff(ref, nil, approvedPR(), 0)
 		if _, err := e.db.SavePR(ctx, next); err != nil {
 			t.Error(err)
 		}
@@ -671,7 +672,7 @@ func TestExpiry(t *testing.T) {
 	closed.State = githubapp.PRClosed
 	closed.ClosedAt = closedAt
 	e.deliver(t, closed)
-	want := closedAt.Add(Retention)
+	want := closedAt.Add(router.Retention)
 	for _, key := range append(e.keys(t, "prs/"), append(e.keys(t, "heads/"), e.keys(t, "sent/")...)...) {
 		r, err := e.mem.Get(ctx, key)
 		if err != nil {
@@ -716,7 +717,7 @@ func TestExpiryIsFinishedByTheRedelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.deliver(t, closed)
-	if pr, _ := e.record(t); !pr.Expires().Equal(closedAt.Add(Retention)) {
+	if pr, _ := e.record(t); !pr.Expires().Equal(closedAt.Add(router.Retention)) {
 		t.Errorf("expiry = %v, want it set again", pr.Expires())
 	}
 }
@@ -754,7 +755,7 @@ func TestConflictWhileSettingTheExpiryStartsAgain(t *testing.T) {
 	closed.ClosedAt = closedAt
 	e.deliver(t, closed)
 
-	want := closedAt.Add(Retention)
+	want := closedAt.Add(router.Retention)
 	for _, key := range append(e.keys(t, "prs/"), append(e.keys(t, "heads/"), e.keys(t, "sent/")...)...) {
 		r, err := e.mem.Get(ctx, key)
 		if err != nil {

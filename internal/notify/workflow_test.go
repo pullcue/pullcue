@@ -8,6 +8,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
@@ -79,7 +80,7 @@ func TestFailedRunAfterMergeSendsOneDM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := closedAt.Add(Retention); !r.Expires.Equal(want) {
+	if want := closedAt.Add(router.Retention); !r.Expires.Equal(want) {
 		t.Errorf("claim expires %v, want %v", r.Expires, want)
 	}
 }
@@ -123,7 +124,7 @@ func TestTheWindowGoesByTheRunsStartNotTheClock(t *testing.T) {
 		want    int
 	}{
 		{"started 23 hours after", 23 * time.Hour, 1},
-		{"started 24 hours after", PostMergeWindow, 1},
+		{"started 24 hours after", router.PostMergeWindow, 1},
 		{"started 25 hours after", 25 * time.Hour, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

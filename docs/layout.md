@@ -28,7 +28,8 @@ internal/
   chat/          sending to the chat platform as the features see it: neutral types and interfaces
   githubapp/     GitHub: app authentication, API calls, OAuth, webhooks, manifest
   slackapp/      Slack: Web API calls, Socket Mode, install model, manifest, creating the Slack App. Implements chat
-  notify/        pull request changes, personal and channel notifications
+  router/        what changed on a pull request, and what follows from it: the new record, and who is told what. The functions that work out the changes and test the rules are what notify goes by. The one that decides the whole, Decide, is not in use yet
+  notify/        personal and channel notifications: sends what follows from the changes that router finds
   rules/         channel rule operations and matching
   settings/      what a person has chosen to be told, under their GitHub account: the kinds of notification, the deliveries they go to, whether one is sent, changing them, and offering a repository
   access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
@@ -66,7 +67,8 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 | `linking` | `records`, `chat`, `signed` |
 | `alerts` | `records`, `chat` |
 | `signin` | `signed` |
-| `notify` | `records`, `rules`, `settings`, `chat` |
+| `router` | `records`, `rules`, `settings`, `chat` |
+| `notify` | `router`, `records`, `settings`, `chat` |
 | `slackui` | `slackapp`, `records`, `rules`, `settings`, `linking`, `chat` |
 | `setup` | `records`, `githubapp`, `slackapp`, `assets` |
 | `app` | Everything |
@@ -146,7 +148,9 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | Object | Carries | Does |
 |---|---|---|
 | `notify.Engine` | `records.DB`, GitHub, a `chat.Sender`, a `chat.Directory`, `settings.Deliveries` and the name of the one it sends to, a clock and the reactions. The time windows are constants | One method per kind of GitHub event: a PR changed, a check failed, a workflow run failed, an installation or repository was removed. One more, `WaitsOver`, is for a timer: it posts the PRs whose wait for labels has ended. Each reads what it needs, decides, sends, saves the record last and returns an error if anything failed. For a personal notification it reads what the author has chosen through `settings.Deliveries` and asks `settings.Decide`, for the one delivery that `app` names as its own. A PR changed sends the subscription offer when one is due |
-| `notify.Diff` | Nothing. It is a function | Takes the stored PR record, if there is one, the state just read from GitHub, and the team a webhook named. Returns the new record and a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, new head, approved, approval lost, changes requested, merged, closed, reopened. The record also says where each team's approval stands, which is how a lost one is found. `notify.ReviewsComplete` holds the definition of approved |
+| `router.Diff` | Nothing. It is a function | Takes the stored PR record, if there is one, the state just read from GitHub, and the team a webhook named. Returns the new record and a list of changes: first seen, ready for review, reviewer requested, team requested, labels changed, new head, approved, approval lost, changes requested, merged, closed, reopened. The record also says where each team's approval stands, which is how a lost one is found. `router.ReviewsComplete` holds the definition of approved |
+| `router.Decide` | Nothing. It is a function | Not in use yet. Takes the stored PR record, the state just read from GitHub or a workflow run that failed, the rules, the author's destinations and settings, what each destination has been shown, and the time. Returns the new record with the entries to queue, one for each event and destination, and the pointers and the wait for labels to write. Beside it are the functions for what surrounds a pass: whether a check or a workflow run starts one or is kept until its PR is seen, when a webhook took place, and the record that goes with an offer |
+| `records.Entry`, `records.Shown`, `records.Unmatched` | What each record holds | One event for one destination, what a destination has been told and shown about a PR, and a failure whose commit leads to no PR yet. Only `router` uses them so far, and nothing reads or writes them in the store yet |
 | `notify.Notification` | A destination (a user, a channel, or a message to reply to), a key and a message | What the personal and channel code both produce from a list of changes. A rule's mode decides which destination it gets. One send function then claims the key, calls the `Sender`, stores the `chat.MessageRef` it returns and releases the key on failure |
 | Message builders | Nothing. They are functions | Turn a PR and a change into the `chat.Message` of a DM, a channel post or a follow-up. The subscription offer is built in `settings`, by `settings.OfferMessage`, and so are the messages that replace it once it is answered, `OfferAnswered` and `OfferRefused` |
 | `rules.Service` | `records.DB`, GitHub, a `chat.Directory`, a `chat.Sender`, a logger | Add, change, delete and list, each taking the `chat.User` who asked. Turns names into IDs, checks that the user can read every repository through `access`, checks the team and the channel, and saves a new rule under a number no rule has had. A refusal says which field is at fault. Each add, change and delete is announced in the rule's channel. Also says whether PullCue can post in a channel, for the UI, taking yes and logging the failure when the platform cannot tell |
@@ -188,7 +192,7 @@ A GitHub webhook about a pull request:
 1. `githubapp.Webhooks` verifies and decodes it, and calls the routing function in `app`.
 2. `app` passes it to `notify.Engine`.
 3. The engine reads the PR's state through `githubapp.Client` and the PR record through `records.DB`.
-4. `notify.Diff` returns the new record and the changes. `rules.Match` picks the rules that apply.
+4. `router.Diff` returns the new record and the changes. `rules.Match` picks the rules that apply.
 5. The engine sends each `Notification` through its `chat.Sender`, which is `slackapp.Client`, claiming its key in `records.DB` first.
 6. The engine saves the record and returns. `githubapp.Webhooks` answers GitHub.
 
@@ -215,7 +219,7 @@ GitHub needs no library. `githubapp` makes about a dozen REST calls and two Grap
 
 ## Testing
 
-- **Pure functions** are tested with tables of inputs and outputs: `notify.Diff`, `rules.Match`, `settings.Decide`, `settings.Boxes`, `settings.NameMatches`, `settings.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders, the decision in `alerts` and the private key parser.
+- **Pure functions** are tested with tables of inputs and outputs: `router.Diff`, `router.Decide`, `rules.Match`, `settings.Decide`, `settings.Boxes`, `settings.NameMatches`, `settings.FailedChecks`, `slackui.ReadForm`, `slackui.ReadSubscriptionForm`, the view builders, the message builders, the decision in `alerts` and the private key parser.
 - **Objects** are tested with the in-memory store, fakes for the GitHub interfaces their package declares, and one fake chat platform, `chat/chattest`, that records what was sent and can be told to fail.
 - **Store backends** share one test function. Firestore runs it against Google's emulator, through `dev/firestore/test.sh`, and against a real database in a live test.
 - **`githubapp` and `slackapp`** are tested against recorded payloads and a local HTTP server.

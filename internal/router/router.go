@@ -1,0 +1,268 @@
+// Package router decides what follows from a webhook about a pull request: what
+// happened to the pull request, what is written down about it, and who is told
+// what. It reads and writes nothing. What it needs is handed to it, and what it
+// decides is handed back, so that every rule about what is sent, to whom and
+// when can be tested as a function.
+//
+// The functions that compare a pull request with its record and with the rules
+// are the ones notify goes by. Decide, with what surrounds it, is not in use
+// yet.
+package router
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// Retention is how long after a pull request closes everything stored about it
+// is kept.
+const Retention = 30 * 24 * time.Hour
+
+// changedInterval is how long after an entry was last queued for a channel its
+// post may be brought up to date, if nothing happened that would do so.
+const changedInterval = 10 * time.Minute
+
+// Input is everything that one pass over a pull request decides from.
+type Input struct {
+	Ref records.PRRef
+	// Old is the pull request's record. It is nil if there is none.
+	Old *records.PullRequest
+	// GitHub is the pull request as just read from GitHub, with its checks if
+	// they were asked for. It is nil for a workflow run, which needs no read.
+	GitHub *githubapp.PullRequest
+	// RequestedTeam is the team a review_requested webhook names, or zero.
+	RequestedTeam records.TeamID
+	// LabelsWaited is set at the end of a wait for labels, so that the rules are
+	// tested although nothing changed.
+	LabelsWaited bool
+	// Run is the failed workflow run that a webhook reports, or nil.
+	Run *records.FailedRun
+
+	// Rules are all the rules, in number order, and Delivery is the delivery
+	// their channels are on.
+	Rules    []records.Rule
+	Delivery records.DeliveryName
+	Author   Author
+	// Shown is what the pull request's destinations have been told and shown.
+	Shown []records.Shown
+
+	// Happened is when the webhook took place, as Happened gives it. At the end
+	// of a wait for labels it is when the wait was due to end.
+	Happened time.Time
+	Now      time.Time
+	// Life is a random value, for the record if it has none.
+	Life string
+}
+
+// Author is what is known of a pull request's author. It is the zero value for
+// one who has not linked their account.
+type Author struct {
+	// Destinations are where the deliveries send the author's notifications, in
+	// the order the deliveries are shown.
+	Destinations []Destination
+	Person       records.Person
+	// Repo is their record for the pull request's repository, or the zero value
+	// if RepoFound is false.
+	Repo      records.PersonRepo
+	RepoFound bool
+}
+
+// Destination is one place that a delivery sends to.
+type Destination struct {
+	Delivery records.DeliveryName
+	// Name is the delivery's own name for the place.
+	Name string
+}
+
+// Decision is what follows from an Input.
+type Decision struct {
+	// Record is the pull request's new record. The entries to queue are the
+	// ones it owes, and it has its expiry.
+	Record records.PullRequest
+	// Save is whether the record has to be saved. It is false if nothing changed
+	// and nothing is owed, by the old record either.
+	Save bool
+
+	// Head is the commit to write a head pointer for, and OldHead the one whose
+	// pointer to delete. Merge is the commit to write a merge pointer for. Each
+	// is empty if there is nothing to do.
+	Head    string
+	OldHead string
+	Merge   string
+	// Wait is the wait for labels to write, if a rule has to wait.
+	Wait *records.Wait
+
+	// Skipped are the notifications that the author is not sent, for the log.
+	Skipped []Skipped
+}
+
+// Skipped is a notification that an author is not sent.
+type Skipped struct {
+	Destination Destination
+	Event       records.Event
+	Why         string
+}
+
+// Decide works out a pull request's new record from its old one and what GitHub
+// said, and who is told what. An entry is queued every time its event occurs,
+// for each destination that wants it. Whether the destination has been told
+// already is found out when the entry is handled.
+//
+// With neither a pull request read from GitHub nor a record there is nothing to
+// decide from, and the Decision is the zero value.
+func Decide(in Input) Decision {
+	if in.GitHub == nil && in.Old == nil {
+		return Decision{}
+	}
+	p := pass{Input: in, queued: map[Destination]int{}}
+	if in.Old != nil {
+		p.prev = *in.Old
+	}
+	p.now = in.Now.UTC().Truncate(time.Millisecond)
+	p.saved = p.now
+	if next := p.prev.Saved.UTC().Add(time.Millisecond); !p.prev.Saved.IsZero() && p.saved.Before(next) {
+		p.saved = next
+	}
+
+	p.read()
+	if p.next.Life == "" {
+		p.next.Life = in.Life
+	}
+	p.expire()
+	p.next.Owed = nil
+
+	p.personal()
+	p.channels()
+
+	p.Save = in.Old == nil || len(p.entries) > 0 || len(p.prev.Owed) > 0 || !p.next.Same(p.unowed())
+	if p.Save {
+		p.next.Saved, p.next.Owed = p.saved, p.entries
+	}
+	p.Record = p.next
+	return p.Decision
+}
+
+// pass is one call of Decide while it works.
+type pass struct {
+	Input
+	Decision
+	// prev is the old record, or an empty one, and next the new one.
+	prev, next records.PullRequest
+	changes    Changes
+	// now is the time of the pass and saved that of its save, both as a record
+	// holds them.
+	now, saved time.Time
+	entries    []records.Entry
+	// queued counts the entries for each destination.
+	queued map[Destination]int
+}
+
+// unowed is the old record as it is once what it owes is in the queue.
+func (p *pass) unowed() records.PullRequest {
+	old := p.prev
+	old.Owed = nil
+	return old
+}
+
+// queue adds an entry for a destination. The caller has set what depends on the
+// event.
+func (p *pass) queue(to Destination, e records.Entry) {
+	e.QueuePlace = records.QueuePlace{Delivery: to.Delivery, Destination: to.Name, Saved: p.saved, PR: p.Ref, N: p.queued[to]}
+	e.Life, e.Queued, e.Happened = p.next.Life, p.now, p.Happened.UTC()
+	p.queued[to]++
+	p.entries = append(p.entries, e)
+}
+
+// read works out the new record from what GitHub said, and which pointers have
+// to be written for it.
+func (p *pass) read() {
+	p.next = p.prev
+	if p.GitHub == nil {
+		p.addRun()
+		return
+	}
+	current := *p.GitHub
+	p.next, p.changes = Diff(p.Ref, p.Old, current, p.RequestedTeam)
+	p.next.Requests = requests(current.Reviews)
+	p.next.Description, p.next.DescriptionCut = cutDescription(current.Description)
+	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
+	for i := range p.next.Approvals {
+		a := &p.next.Approvals[i]
+		a.Approvers = nil
+		if a.Team != 0 && a.State == records.ApprovalGiven {
+			a.Approvers = TeamApprovers(p.next, []records.TeamID{a.Team}, current.Reviews)[a.Team]
+		}
+	}
+	switch {
+	case current.Checks != nil && p.next.State == records.PROpen:
+		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
+	case p.next.Checks.Head != p.next.HeadSHA:
+		p.next.Checks = records.HeadChecks{}
+	}
+
+	if p.changes.Has(NewHead) {
+		p.Head, p.OldHead = p.next.HeadSHA, p.prev.HeadSHA
+	}
+	if p.next.State == records.PRMerged && p.next.MergeSHA != p.prev.MergeSHA {
+		p.Merge = p.next.MergeSHA
+	}
+}
+
+// expire gives the record its expiry: none while the pull request is open, and
+// Retention after it closed. A record that has one keeps it.
+func (p *pass) expire() {
+	switch {
+	case p.next.State == records.PROpen:
+		p.next = p.next.ExpiringAt(time.Time{})
+	case p.next.Expires().IsZero():
+		closed := p.next.ClosedAt
+		if closed.IsZero() {
+			closed = p.now
+		}
+		p.next = p.next.ExpiringAt(closed.Add(Retention))
+	}
+}
+
+// requests gives the reviews that request changes as the record holds them.
+func requests(reviews []githubapp.Review) []records.ChangeRequest {
+	var out []records.ChangeRequest
+	for _, r := range reviews {
+		if r.State == githubapp.ReviewChangesRequested {
+			out = append(out, changeRequest(r))
+		}
+	}
+	slices.SortFunc(out, func(a, b records.ChangeRequest) int { return cmp.Compare(a.Reviewer(), b.Reviewer()) })
+	return out
+}
+
+func changeRequest(r githubapp.Review) records.ChangeRequest {
+	return records.ChangeRequest{Login: r.Login, Review: r.ID, URL: r.URL}
+}
+
+// maxDescription is how many characters of a pull request's description its
+// record holds. A channel post shows no more.
+const maxDescription = 2000
+
+// cutDescription gives a description, or if it is longer than maxDescription its
+// start, ending after a word unless it is all one word.
+func cutDescription(text string) (start string, cut bool) {
+	text = strings.TrimSpace(text)
+	runes := []rune(text)
+	if len(runes) <= maxDescription {
+		return text, false
+	}
+	end := maxDescription
+	for i := maxDescription; i > 0; i-- {
+		if unicode.IsSpace(runes[i]) {
+			end = i
+			break
+		}
+	}
+	return strings.TrimRightFunc(string(runes[:end]), unicode.IsSpace), true
+}

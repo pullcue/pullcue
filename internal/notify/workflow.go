@@ -7,34 +7,17 @@ import (
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
-// PostMergeWindow is how long after a pull request merges a workflow run on
-// its merge commit still counts as part of it. A run is judged by its own
-// start time, so a redelivered webhook is judged as the original was.
-const PostMergeWindow = 24 * time.Hour
-
-// RunFailed reports whether a workflow_run webhook says that the run completed
-// and failed. A run that was cancelled or skipped has not failed.
-func RunFailed(run githubapp.WorkflowRunEvent) bool {
-	if run.Action != "completed" {
-		return false
-	}
-	switch run.Conclusion {
-	case "failure", "timed_out", "startup_failure":
-		return true
-	}
-	return false
-}
-
 // WorkflowRunFinished handles a workflow_run webhook. If the run completed
 // and failed on the merge commit of a pull request, on its base branch and
-// within PostMergeWindow of the merge, it tells the pull request's author,
+// within router.PostMergeWindow of the merge, it tells the pull request's author,
 // once per run. lateFrom is as in Hint. It returns an error if
 // anything failed that trying again could fix.
 func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.WorkflowRunEvent, lateFrom time.Time) error {
-	if !RunFailed(run) || run.InstallationID <= 0 || run.Repository.ID <= 0 || run.HeadSHA == "" || run.RunID <= 0 {
+	if !router.RunFailed(run) || run.InstallationID <= 0 || run.Repository.ID <= 0 || run.HeadSHA == "" || run.RunID <= 0 {
 		return nil
 	}
 	ref, found, err := e.db.MergedPR(ctx, records.InstallationID(run.InstallationID), records.RepositoryID(run.Repository.ID), run.HeadSHA)
@@ -56,15 +39,8 @@ func (e *Engine) WorkflowRunFinished(ctx context.Context, run githubapp.Workflow
 		return err
 	}
 	key := records.WorkflowDM(ref, run.RunID)
-	switch {
-	case pr.MergeSHA != run.HeadSHA:
-		e.logNotification(key, link.Chat.ID, "skipped: not the merge commit")
-		return nil
-	case run.HeadBranch != pr.BaseBranch:
-		e.logNotification(key, link.Chat.ID, "skipped: not the base branch")
-		return nil
-	case pr.MergedAt.IsZero() || run.StartedAt.IsZero() || run.StartedAt.Sub(pr.MergedAt) > PostMergeWindow:
-		e.logNotification(key, link.Chat.ID, "skipped: outside the window")
+	if why := router.NotAfterMerge(pr, router.RunOf(run)); why != "" {
+		e.logNotification(key, link.Chat.ID, "skipped: "+why)
 		return nil
 	}
 	// The record's labels are the ones the pull request had when it merged.
@@ -103,7 +79,7 @@ func mergedExpiry(pr records.PullRequest) time.Time {
 		return t
 	}
 	if !pr.ClosedAt.IsZero() {
-		return pr.ClosedAt.Add(Retention)
+		return pr.ClosedAt.Add(router.Retention)
 	}
 	return time.Time{}
 }

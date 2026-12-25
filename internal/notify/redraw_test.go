@@ -12,6 +12,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -380,10 +381,10 @@ func TestAPostSentWhileThePullRequestMergesIsKept(t *testing.T) {
 	})
 	e.addRule(t, pinging(rule(chan1, true), pingUser))
 	e.deliver(t, open())
-	want := closedAt.Add(Retention)
+	want := closedAt.Add(router.Retention)
 	hook.f = func() {
 		old, _ := e.record(t)
-		next, _ := Diff(ref, &old, mergedTeamed(), Hint{})
+		next, _ := router.Diff(ref, &old, mergedTeamed(), 0)
 		if _, err := e.db.SavePR(ctx, next); err != nil {
 			t.Error(err)
 		}

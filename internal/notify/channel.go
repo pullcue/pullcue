@@ -9,7 +9,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/rules"
+	"github.com/pullcue/pullcue/internal/router"
 )
 
 // Reactions are the emoji names, without colons, that the reaction mode
@@ -21,34 +21,28 @@ type Reactions struct {
 	Closed   []string
 }
 
-// evaluateOn are the changes on which a pull request is tested against the
-// rules. A rule added later does not post the pull requests that already
-// match it.
-var evaluateOn = []Change{FirstSeen, ReadyForReview, ReviewerRequested, TeamRequested, LabelsChanged}
-
 // channels posts a pull request in the channels of the rules it now
 // matches, shows its state on the posts it has, and follows them up on
 // approval, merge and close, and when another review is required. approved
-// holds the teams whose approval is new, as teamApprovals gives them, each with
-// its approvers, and again
-// the teams that have to review again, as reReviews gives them. d is what a
-// post shows beside the record; its card style, ping, team and author's name
-// are each post's own, and are filled in here. It goes on past a failure, so
-// that one channel does not hold up another, and returns every error that
-// trying again could fix.
+// holds the teams whose approval is new, as router.TeamApprovals gives them,
+// each with its approvers, and again the teams that have to review again, as
+// router.ReReviews gives them. d is what a post shows beside the record; its
+// card style, ping, team and author's name are each post's own, and are filled
+// in here. It goes on past a failure, so that one channel does not hold up
+// another, and returns every error that trying again could fix.
 //
 // A rule that skips labels posts nothing until labelsBy, when the labels a
 // workflow adds are taken to be there. hint says whether that wait has ended,
 // and the rules are then tested whatever changed, and whether the webhook is
 // late, and a channel then gets one new post at most for the outage and the
 // follow-ups are only the emoji.
-func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
-	evaluate := pr.State == records.PROpen && !pr.Draft && (hint.LabelsWaited || slices.ContainsFunc(evaluateOn, changes.Has))
+func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes router.Changes, labelsBy time.Time, hint Hint, approved map[records.TeamID][]string, again []records.TeamID, d PostDetails) error {
+	evaluate := router.TestsRules(pr, changes, hint.LabelsWaited)
 	var events []FollowUp
 	for _, ev := range []struct {
-		change Change
+		change router.Change
 		event  FollowUp
-	}{{Approved, FollowApproved}, {Merged, FollowMerged}, {Closed, FollowClosed}} {
+	}{{router.Approved, FollowApproved}, {router.Merged, FollowMerged}, {router.Closed, FollowClosed}} {
 		if changes.Has(ev.change) {
 			events = append(events, ev.event)
 		}
@@ -60,7 +54,7 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 			return err
 		}
 		waiting := false
-		for _, r := range firstPerChannel(all, pr) {
+		for _, r := range router.FirstPerChannel(all, pr) {
 			if len(r.ExcludeLabels) > 0 && e.now().Before(labelsBy) {
 				waiting = true
 				e.logPost(pr.Ref, r.Channel, "waiting for labels")
@@ -74,22 +68,6 @@ func (e *Engine) channels(ctx context.Context, pr records.PullRequest, changes C
 	}
 	errs = append(errs, e.followUps(ctx, pr, events, approved, again, hint.late(), d))
 	return errors.Join(errs...)
-}
-
-// firstPerChannel returns the rules that match the pull request, one per
-// channel: the one with the lowest number, which decides the post and its
-// follow-ups. rs is in number order.
-func firstPerChannel(rs []records.Rule, pr records.PullRequest) []records.Rule {
-	var out []records.Rule
-	seen := map[chat.Channel]bool{}
-	for _, r := range rs {
-		if seen[r.Channel] || !rules.Match(r, pr) {
-			continue
-		}
-		seen[r.Channel] = true
-		out = append(out, r)
-	}
-	return out
 }
 
 // post posts a pull request in a rule's channel, once per channel. A post
@@ -131,11 +109,11 @@ func (e *Engine) post(ctx context.Context, pr records.PullRequest, r records.Rul
 	}
 	// The ping asks for a review, so a pull request that has every review it
 	// needs already, or the approval of the rule's team, is posted without one.
-	state := postState(pr, ruleTeam(r))
+	state := router.PostState(pr, r.TeamID())
 	if state == records.PostOpen {
 		p.Ping = r.Ping
 	}
-	if a := pr.Approval(ruleTeam(r)); a.State == records.ApprovalNeededAgain {
+	if a := pr.Approval(r.TeamID()); a.State == records.ApprovalNeededAgain {
 		p.Seq = a.Seq
 	}
 	ref, err := e.sender.Post(ctx, r.Channel, e.postMessage(ctx, pr, r, all, p, d))
@@ -260,7 +238,7 @@ func channelRepositories(rs []records.Rule, c chat.Channel) []string {
 // or pass edits the post again. An edit that cannot be made, such as of a
 // deleted message, is logged and not tried again for the same state.
 func (e *Engine) redraw(ctx context.Context, pr records.PullRequest, p records.Post, r records.Rule, all []records.Rule, d PostDetails) error {
-	state := postState(pr, ruleTeam(r))
+	state := router.PostState(pr, r.TeamID())
 	if p.Shown == state {
 		return nil
 	}
@@ -338,7 +316,7 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			// Nothing happened, so only a post that shows another state than
 			// its rule's needs anything.
 			i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
-			if i < 0 || p.Shown == postState(pr, ruleTeam(all[i])) {
+			if i < 0 || p.Shown == router.PostState(pr, all[i].TeamID()) {
 				continue
 			}
 		}
@@ -365,7 +343,7 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 			continue
 		}
 		errs = append(errs, e.redraw(ctx, pr, p, all[i], all, d))
-		team := ruleTeam(all[i])
+		team := all[i].TeamID()
 		if approvers, ok := approved[team]; ok && team != 0 {
 			errs = append(errs, e.followUp(ctx, pr, p, all[i], FollowTeamApproved, approvers, late))
 		}
@@ -384,14 +362,6 @@ func (e *Engine) followUps(ctx context.Context, pr records.PullRequest, events [
 	return errors.Join(errs...)
 }
 
-// ruleTeam is the team a rule names, or zero if it names none.
-func ruleTeam(r records.Rule) records.TeamID {
-	if r.Team == nil {
-		return 0
-	}
-	return r.Team.ID
-}
-
 // followUp follows up one post on one event, in the rule's mode for it.
 // approvers are those of the rule's team, for FollowTeamApproved. A late event
 // gets no message and no reply, only the emoji. What is left out is claimed all
@@ -404,10 +374,10 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	case FollowApproved:
 		mode, key, reactions = r.OnApproval, records.ChannelApproved(pr.Ref, p.Channel, pr.ApprovalSeq), e.reactions.Approved
 	case FollowTeamApproved:
-		team := ruleTeam(r)
+		team := r.TeamID()
 		mode, key, reactions = r.OnApproval, records.ChannelTeamApproved(pr.Ref, p.Channel, team, pr.Approval(team).Seq), e.reactions.Approved
 	case FollowReReview:
-		team := ruleTeam(r)
+		team := r.TeamID()
 		mode, key, reactions = r.OnReReview, records.ChannelReReview(pr.Ref, p.Channel, team, pr.Approval(team).Seq), e.reactions.ReReview
 	case FollowMerged:
 		mode, key, reactions = r.OnMerge, records.ChannelMerged(pr.Ref, p.Channel), e.reactions.Merged

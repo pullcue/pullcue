@@ -1,11 +1,8 @@
-// Package notify works out what changed on a pull request and sends the
-// personal and channel notifications that follow from it.
-package notify
+package router
 
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -52,24 +49,6 @@ type Changes []Change
 // Has reports whether c is among the changes.
 func (cs Changes) Has(c Change) bool { return slices.Contains(cs, c) }
 
-// Hint is what the engine takes from the webhook rather than from the pull
-// request's current state: the facts that cannot go stale.
-type Hint struct {
-	// RequestedTeam is the team a review_requested webhook names, or zero.
-	RequestedTeam records.TeamID
-	// LabelsWaited is set when it is no webhook but the end of a wait for
-	// labels, so that the rules are tested although nothing changed.
-	LabelsWaited bool
-	// LateFrom is when GitHub first attempted the webhook, if the webhook is
-	// late: PullCue asked GitHub for it again, and that first attempt was more
-	// than LateAfter ago. The end of a wait for labels is late if it is handled
-	// more than LateAfter after its time, which is then LateFrom. It is zero if
-	// neither is late.
-	LateFrom time.Time
-}
-
-func (h Hint) late() bool { return !h.LateFrom.IsZero() }
-
 // ReviewsComplete reports whether a pull request has every review it needs:
 // GitHub's review decision is approved, or GitHub gives no decision because
 // nothing requires reviews and the pull request has at least one approval,
@@ -113,12 +92,14 @@ func hasEveryReview(pr githubapp.PullRequest) bool {
 // old is nil when there is no record. The pull request is then compared with
 // an empty record, so a first sight also reports its head, its labels, its
 // review requests, and approval, changes requested, merge or close as they
-// are now.
+// are now. requested is a team that a webhook says was requested as a reviewer,
+// or zero: that cannot go stale, although GitHub may have removed the request
+// since.
 //
 // The new record keeps old's version and expiry, so that saving it is a
 // versioned write. Approval and changes requested are reported only for an
 // open pull request: one that has merged or closed reports that instead.
-func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullRequest, hint Hint) (records.PullRequest, Changes) {
+func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullRequest, requested records.TeamID) (records.PullRequest, Changes) {
 	var prev records.PullRequest
 	if old != nil {
 		prev = *old
@@ -137,9 +118,9 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	next.MergeSHA = current.MergeSHA
 	next.MergedAt = current.MergedAt
 	next.ClosedAt = current.ClosedAt
-	next.Labels = sortedLabels(current.Labels)
+	next.Labels = SortedLabels(current.Labels)
 	next.ReviewRequests = current.ReviewRequests
-	next.Teams = teamsEver(prev.Teams, current.RequestedTeams, hint.RequestedTeam)
+	next.Teams = teamsEver(prev.Teams, current.RequestedTeams, requested)
 	next.Approved = ReviewsComplete(current)
 	next.ApprovalSeq = prev.ApprovalSeq
 	if next.Approved && !prev.Approved {
@@ -149,8 +130,9 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	next.ApprovingReviews = reviewIDs(current.Reviews, githubapp.ReviewApproved)
 	next.Approvals = approvals(prev, current)
 	next.ChangeRequests = reviewIDs(current.Reviews, githubapp.ReviewChangesRequested)
-	requested := len(newChangeRequests(prev, current.Reviews)) > 0
-	if requested && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
+	asked := len(NewChangeRequests(prev, current.Reviews)) > 0
+	if asked && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
+		next.Round++
 		next.ChangesHead = next.HeadSHA
 		next.ChangesTold = nil
 	}
@@ -170,7 +152,7 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	add(NewHead, next.HeadSHA != "" && next.HeadSHA != prev.HeadSHA)
 	add(Approved, open && next.Approved && !prev.Approved)
 	add(ApprovalLost, open && !next.Approved && prev.Approved)
-	add(ChangesRequested, open && requested)
+	add(ChangesRequested, open && asked)
 	add(Merged, next.State == records.PRMerged && prev.State != records.PRMerged)
 	add(Closed, next.State == records.PRClosed && prev.State != records.PRClosed)
 	add(Reopened, open && prev.State == records.PRClosed)
@@ -187,9 +169,9 @@ func state(s githubapp.PRState) records.PRState {
 	return records.PROpen
 }
 
-// sortedLabels gives the labels in order, so that GitHub listing them in
+// SortedLabels gives the labels in order, so that GitHub listing them in
 // another order is not a change.
-func sortedLabels(labels []string) []string {
+func SortedLabels(labels []string) []string {
 	out := slices.Clone(nonNil(labels))
 	slices.Sort(out)
 	return slices.Compact(out)
@@ -197,13 +179,13 @@ func sortedLabels(labels []string) []string {
 
 // teamsEver adds the teams requested now, and the team a webhook named, to
 // the teams ever requested.
-func teamsEver(before []records.TeamID, now []githubapp.Team, hint records.TeamID) []records.TeamID {
+func teamsEver(before []records.TeamID, now []githubapp.Team, requested records.TeamID) []records.TeamID {
 	out := slices.Clone(nonNil(before))
 	for _, t := range now {
 		out = append(out, records.TeamID(t.ID))
 	}
-	if hint != 0 {
-		out = append(out, hint)
+	if requested != 0 {
+		out = append(out, requested)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
@@ -309,10 +291,10 @@ func standing(a records.Approval, reviews []githubapp.Review) (given, refused bo
 	return given, refused
 }
 
-// reReviews gives the teams whose approval is needed again and was not before,
+// ReReviews gives the teams whose approval is needed again and was not before,
 // or has been given and lost since, with zero for the approval of the pull
 // request as a whole.
-func reReviews(prev, next records.PullRequest) []records.TeamID {
+func ReReviews(prev, next records.PullRequest) []records.TeamID {
 	var out []records.TeamID
 	for _, a := range next.Approvals {
 		before := prev.Approval(a.Team)
@@ -323,13 +305,13 @@ func reReviews(prev, next records.PullRequest) []records.TeamID {
 	return out
 }
 
-// teamApprovals gives the teams whose approval stands on an open pull request
+// TeamApprovals gives the teams whose approval stands on an open pull request
 // that is not a draft, and did not before: it is new, it has been lost and
 // given again, or the pull request has been reopened or marked ready since. The
 // pull request as a whole is left out: its approval is the Approved change.
 // An approval given again across a draft or a close keeps its Seq, so the
 // follow-up's key stops it being told twice.
-func teamApprovals(prev, next records.PullRequest) []records.TeamID {
+func TeamApprovals(prev, next records.PullRequest) []records.TeamID {
 	reviewable := func(pr records.PullRequest) bool { return pr.State == records.PROpen && !pr.Draft }
 	if !reviewable(next) {
 		return nil
@@ -347,10 +329,10 @@ func teamApprovals(prev, next records.PullRequest) []records.TeamID {
 	return out
 }
 
-// teamApprovers gives, for each of the teams, the logins whose latest review
+// TeamApprovers gives, for each of the teams, the logins whose latest review
 // approves for it, in GitHub's order. A review that names no team yet counts
 // for a team its author has reviewed for before, as standing has it.
-func teamApprovers(pr records.PullRequest, teams []records.TeamID, reviews []githubapp.Review) map[records.TeamID][]string {
+func TeamApprovers(pr records.PullRequest, teams []records.TeamID, reviews []githubapp.Review) map[records.TeamID][]string {
 	out := map[records.TeamID][]string{}
 	for _, team := range teams {
 		out[team] = nil
@@ -381,10 +363,10 @@ func reviewIDs(reviews []githubapp.Review, state string) []string {
 	return out
 }
 
-// newChangeRequests gives the reviews that request changes and that the
+// NewChangeRequests gives the reviews that request changes and that the
 // record prev does not hold, in GitHub's order. Each is a review of its own,
 // so a reviewer who requests changes again is in it again.
-func newChangeRequests(prev records.PullRequest, reviews []githubapp.Review) []githubapp.Review {
+func NewChangeRequests(prev records.PullRequest, reviews []githubapp.Review) []githubapp.Review {
 	var out []githubapp.Review
 	for _, r := range reviews {
 		if r.State == githubapp.ReviewChangesRequested && !slices.Contains(prev.ChangeRequests, r.ID) {
@@ -399,4 +381,29 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// LackingTeams gives the teams that an approval may yet be named for: those
+// requested now or before that neither old holds as approved nor an approval
+// names. It gives none unless the pull request is open, is not a draft, and
+// has an approval that names no team and that old does not hold.
+func LackingTeams(old records.PullRequest, current githubapp.PullRequest) []records.TeamID {
+	if current.State != githubapp.PROpen || current.Draft {
+		return nil
+	}
+	if !slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+		return r.State == githubapp.ReviewApproved && len(r.Teams) == 0 && !slices.Contains(old.ApprovingReviews, r.ID)
+	}) {
+		return nil
+	}
+	var out []records.TeamID
+	for _, t := range teamsEver(old.Teams, current.RequestedTeams, 0) {
+		named := slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
+			return r.State == githubapp.ReviewApproved && slices.Contains(r.Teams, int64(t))
+		})
+		if !named && old.Approval(t).State != records.ApprovalGiven {
+			out = append(out, t)
+		}
+	}
+	return out
 }

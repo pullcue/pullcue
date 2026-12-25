@@ -2,7 +2,6 @@ package notify
 
 import (
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -11,103 +10,6 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 )
-
-// TestTeamApprovals runs pull requests through a series of states, each diffed
-// against the record the one before left, and checks which teams' approvals
-// are new.
-func TestTeamApprovals(t *testing.T) {
-	const (
-		tst = records.TeamID(9)
-		pay = records.TeamID(4)
-	)
-	alice, bob := approval("alice", "R1", testers), approval("bob", "R9", payments)
-	type step struct {
-		name     string
-		current  githubapp.PullRequest
-		approved []records.TeamID
-	}
-	for _, tc := range []struct {
-		name  string
-		steps []step
-	}{
-		{"two teams one at a time", []step{
-			{"open", waiting(), nil},
-			{"one team approves", waiting(alice), []records.TeamID{tst}},
-			{"the same again", waiting(alice), nil},
-			{"the other approves", complete(alice, bob), []records.TeamID{pay}},
-			{"pushed", waiting(), nil},
-			{"one approves again", waiting(bob), []records.TeamID{pay}},
-		}},
-		{"two teams at once", []step{
-			{"both approve", complete(alice, bob), []records.TeamID{pay, tst}},
-		}},
-		{"a second approver of the same team", []step{
-			{"one approves", waiting(alice), []records.TeamID{tst}},
-			{"another approves", waiting(alice, approval("carol", "R2", testers)), nil},
-		}},
-		{"the team is named a webhook late", []step{
-			{"approved, no team named", waiting(unnamed(alice)), nil},
-			{"named", waiting(alice), []records.TeamID{tst}},
-		}},
-		{"a draft and back", []step{
-			{"approved", waiting(alice), []records.TeamID{tst}},
-			{"a draft", draft(waiting(alice)), nil},
-			{"ready", waiting(alice), []records.TeamID{tst}},
-		}},
-		{"approved while a draft", []step{
-			{"approved", draft(waiting(alice)), nil},
-			{"ready", waiting(alice), []records.TeamID{tst}},
-		}},
-		{"reopened", []step{
-			{"approved", waiting(alice), []records.TeamID{tst}},
-			{"closed", closedPR(waiting(alice), closedAt), nil},
-			{"reopened", waiting(alice), []records.TeamID{tst}},
-		}},
-		{"merged as it is approved", []step{
-			{"open", waiting(), nil},
-			{"merged", with(func(pr *githubapp.PullRequest) {
-				pr.State, pr.MergedAt, pr.Reviews = githubapp.PRMerged, mergedAt, []githubapp.Review{alice}
-			}), nil},
-		}},
-		{"an approval that names no team", []step{
-			{"approved", complete(approve("dave")), nil},
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var rec records.PullRequest
-			old := (*records.PullRequest)(nil)
-			for _, s := range tc.steps {
-				next, _ := Diff(ref, old, s.current, Hint{})
-				if got := teamApprovals(rec, next); !slices.Equal(got, s.approved) {
-					t.Errorf("%s: approved by %v, want %v; record %+v", s.name, got, s.approved, next.Approvals)
-				}
-				rec = next
-				old = &rec
-			}
-		})
-	}
-}
-
-func TestTeamApprovers(t *testing.T) {
-	reviews := []githubapp.Review{approval("alice", "R1", testers), approval("bob", "R2", payments),
-		approval("carol", "R3", testers, payments), approve("dave")}
-	next, _ := Diff(ref, nil, complete(reviews...), Hint{})
-	got := teamApprovers(next, []records.TeamID{9, 4, 5}, reviews)
-	want := map[records.TeamID][]string{9: {"alice", "carol"}, 4: {"bob", "carol"}, 5: nil}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("approvers %q, want %q", got, want)
-	}
-
-	// Carol reviewed for testers before, and approves for payments alone now.
-	// Erin reviewed for testers before, and approves with no team named yet,
-	// which counts for the teams she reviewed for.
-	old, _ := Diff(ref, nil, waiting(approval("carol", "R1", testers), approval("erin", "R0", testers)), Hint{})
-	reviews = []githubapp.Review{approval("carol", "R2", payments), approval("alice", "R3", testers), unnamed(approval("erin", "R4"))}
-	next, _ = Diff(ref, &old, waiting(reviews...), Hint{})
-	if got, want := teamApprovers(next, []records.TeamID{9}, reviews)[9], []string{"alice", "erin"}; !slices.Equal(got, want) {
-		t.Errorf("testers' approvers %q, want %q", got, want)
-	}
-}
 
 // paymentsRule is a rule in c that names the payments team, with its approval
 // follow-up in mode.

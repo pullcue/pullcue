@@ -1,4 +1,4 @@
-package notify
+package router
 
 import (
 	"context"
@@ -124,7 +124,7 @@ func TestDiff(t *testing.T) {
 		name    string
 		old     *records.PullRequest
 		current githubapp.PullRequest
-		hint    Hint
+		team    records.TeamID
 		want    *records.PullRequest
 		changes Changes
 	}{
@@ -230,7 +230,7 @@ func TestDiff(t *testing.T) {
 				pr.ReviewRequests = 1
 				pr.RequestedTeams = []githubapp.Team{testers}
 			}),
-			hint: Hint{RequestedTeam: 9},
+			team: 9,
 			want: recorded(func(r *records.PullRequest) {
 				r.ReviewRequests = 1
 				r.Teams = []records.TeamID{9}
@@ -266,7 +266,7 @@ func TestDiff(t *testing.T) {
 			name:    "a stale hint: the team's request is gone, but it was requested",
 			old:     recorded(nil),
 			current: open(),
-			hint:    Hint{RequestedTeam: 9},
+			team:    9,
 			want:    recorded(func(r *records.PullRequest) { r.Teams = []records.TeamID{9} }),
 			changes: Changes{TeamRequested},
 		},
@@ -274,7 +274,7 @@ func TestDiff(t *testing.T) {
 			name:    "a stale hint for a team already remembered",
 			old:     recorded(func(r *records.PullRequest) { r.Teams = []records.TeamID{9} }),
 			current: open(),
-			hint:    Hint{RequestedTeam: 9},
+			team:    9,
 			want:    recorded(func(r *records.PullRequest) { r.Teams = []records.TeamID{9} }),
 		},
 		{
@@ -584,7 +584,7 @@ func TestDiff(t *testing.T) {
 				o := *tc.old
 				old = &o
 			}
-			got, changes := Diff(ref, old, tc.current, tc.hint)
+			got, changes := Diff(ref, old, tc.current, tc.team)
 			got.Approvals, got.ApprovingReviews = nil, nil // TestApprovals checks them.
 			if !reflect.DeepEqual(got, *tc.want) {
 				t.Errorf("record =\n%+v\nwant\n%+v", got, *tc.want)
@@ -617,7 +617,7 @@ func TestDiffSequence(t *testing.T) {
 	}
 	var rec *records.PullRequest
 	for i, s := range steps {
-		next, changes := Diff(ref, rec, s.current, Hint{})
+		next, changes := Diff(ref, rec, s.current, 0)
 		if !reflect.DeepEqual(changes, s.changes) || next.ApprovalSeq != s.seq {
 			t.Errorf("step %d: changes %v, seq %d; want %v, %d", i, changes, next.ApprovalSeq, s.changes, s.seq)
 		}
@@ -664,7 +664,7 @@ func TestDiffChangesRequested(t *testing.T) {
 	var rec *records.PullRequest
 	for _, s := range steps {
 		s.current.ReviewDecision = githubapp.ReviewRequired
-		next, changes := Diff(ref, rec, s.current, Hint{})
+		next, changes := Diff(ref, rec, s.current, 0)
 		if !reflect.DeepEqual(changes, s.changes) || !reflect.DeepEqual(next.ChangeRequests, s.ids) {
 			t.Errorf("%s: changes %v, recorded %q; want %v, %q", s.name, changes, next.ChangeRequests, s.changes, s.ids)
 		}
@@ -678,7 +678,7 @@ func TestDiffChangesRequested(t *testing.T) {
 
 	draft := reviewed(githubapp.PROpen, alice)
 	draft.Draft = true
-	if _, changes := Diff(ref, nil, draft, Hint{}); !changes.Has(ChangesRequested) {
+	if _, changes := Diff(ref, nil, draft, 0); !changes.Has(ChangesRequested) {
 		t.Errorf("first seen as a draft with changes requested: changes %v", changes)
 	}
 }
@@ -695,8 +695,8 @@ func TestDiffKeepsVersionForASave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, _ := Diff(ref, &read, with(approved), Hint{})
-	second, _ := Diff(ref, &read, with(func(pr *githubapp.PullRequest) { pr.HeadSHA = "bbb" }), Hint{})
+	first, _ := Diff(ref, &read, with(approved), 0)
+	second, _ := Diff(ref, &read, with(func(pr *githubapp.PullRequest) { pr.HeadSHA = "bbb" }), 0)
 	if _, err := db.SavePR(ctx, first); err != nil {
 		t.Fatal(err)
 	}
@@ -706,8 +706,8 @@ func TestDiffKeepsVersionForASave(t *testing.T) {
 
 	// A first sight is created, and only once.
 	other := records.PRRef{Installation: 7, Repository: 100, Number: 6}
-	a, _ := Diff(other, nil, open(), Hint{})
-	b, _ := Diff(other, nil, open(), Hint{})
+	a, _ := Diff(other, nil, open(), 0)
+	b, _ := Diff(other, nil, open(), 0)
 	if _, err := db.SavePR(ctx, a); err != nil {
 		t.Fatal(err)
 	}

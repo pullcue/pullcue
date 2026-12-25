@@ -13,6 +13,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 )
 
 var (
@@ -661,7 +662,7 @@ func TestPostsExpireWithThePullRequest(t *testing.T) {
 			t.Fatalf("no records under %s", prefix)
 		}
 		for _, r := range recs {
-			if want := closedAt.Add(Retention); !r.Expires.Equal(want) {
+			if want := closedAt.Add(router.Retention); !r.Expires.Equal(want) {
 				t.Errorf("%s expires %v, want %v", r.Key, r.Expires, want)
 			}
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/setup"
@@ -390,7 +391,7 @@ func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engin
 		case githubapp.StatusEvent:
 			return checkFinished(ctx, d.GUID, notify.Status(e))
 		case githubapp.WorkflowRunEvent:
-			if !notify.RunFailed(e) {
+			if !router.RunFailed(e) {
 				return nil
 			}
 			from, err := lateFrom(ctx, db, d.GUID, now())

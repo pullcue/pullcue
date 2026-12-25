@@ -1,3 +1,5 @@
+// Package notify sends the personal and channel notifications that follow from
+// what router finds has changed on a pull request.
 package notify
 
 import (
@@ -11,12 +13,9 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 )
-
-// Retention is how long the records of a pull request are kept after it
-// closes or merges.
-const Retention = 30 * 24 * time.Hour
 
 // LateAfter is how long after its time a webhook, or the end of a wait for
 // labels, counts as late.
@@ -25,6 +24,24 @@ const LateAfter = 30 * time.Minute
 // savePasses is how many times PullRequestChanged starts again when another
 // webhook saved the pull request's record while it was working.
 const savePasses = 3
+
+// Hint is what the engine takes from the webhook rather than from the pull
+// request's current state: the facts that cannot go stale.
+type Hint struct {
+	// RequestedTeam is the team a review_requested webhook names, or zero.
+	RequestedTeam records.TeamID
+	// LabelsWaited is set when it is no webhook but the end of a wait for
+	// labels, so that the rules are tested although nothing changed.
+	LabelsWaited bool
+	// LateFrom is when GitHub first attempted the webhook, if the webhook is
+	// late: PullCue asked GitHub for it again, and that first attempt was more
+	// than LateAfter ago. The end of a wait for labels is late if it is handled
+	// more than LateAfter after its time, which is then LateFrom. It is zero if
+	// neither is late.
+	LateFrom time.Time
+}
+
+func (h Hint) late() bool { return !h.LateFrom.IsZero() }
 
 // GitHub is what the engine asks GitHub, as the installation an event came
 // from.
@@ -149,9 +166,9 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 			return err
 		}
 	}
-	next, changes := Diff(ref, oldp, current, hint)
+	next, changes := router.Diff(ref, oldp, current, hint.RequestedTeam)
 
-	if changes.Has(NewHead) {
+	if changes.Has(router.NewHead) {
 		if err := e.db.PutHead(ctx, ref, next.HeadSHA); err != nil {
 			return err
 		}
@@ -161,7 +178,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 			}
 		}
 	}
-	if changes.Has(Merged) && next.MergeSHA != "" {
+	if changes.Has(router.Merged) && next.MergeSHA != "" {
 		if err := e.db.PutMerge(ctx, ref, next.MergeSHA); err != nil {
 			return err
 		}
@@ -188,7 +205,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 			}
 		}
 		if !offered && err == nil {
-			ns = e.personal(&next, changes, newChangeRequests(old, current.Reviews), a)
+			ns = e.personal(&next, changes, router.NewChangeRequests(old, current.Reviews), a)
 		}
 	}
 	for _, n := range ns {
@@ -209,7 +226,7 @@ func (e *Engine) pullRequestPass(ctx context.Context, pr PR, hint Hint, wait boo
 	if linked {
 		details.Author = &link.Chat
 	}
-	failed = append(failed, e.channels(ctx, next, changes, labelsBy(current), hint, teamApprovers(next, teamApprovals(old, next), current.Reviews), reReviews(old, next), details))
+	failed = append(failed, e.channels(ctx, next, changes, router.LabelsBy(current), hint, router.TeamApprovers(next, router.TeamApprovals(old, next), current.Reviews), router.ReReviews(old, next), details))
 	if err := errors.Join(failed...); err != nil {
 		return err
 	}
@@ -238,13 +255,13 @@ var teamWaits = []time.Duration{2 * time.Second, 3 * time.Second}
 // teamsNamed gives the pull request once GitHub names the teams of its new
 // approvals. GitHub names them a moment after the review, so the webhook about
 // an approval often comes first, and a team's approval would wait for the next
-// webhook. While lackingTeams finds a team, and the pull request has a channel
-// post whose rule names one of them, it pauses and reads the pull request
-// again, at most once for each of teamWaits. Then it gives what it has. If a
+// webhook. While router.LackingTeams finds a team, and the pull request has a
+// channel post whose rule names one of them, it pauses and reads the pull
+// request again, at most once for each of teamWaits. Then it gives what it has. If a
 // read again fails, it gives the first. ok is false if the pull request is no
 // longer found.
 func (e *Engine) teamsNamed(ctx context.Context, pr PR, old records.PullRequest, current githubapp.PullRequest) (githubapp.PullRequest, bool, error) {
-	lacking := lackingTeams(old, current)
+	lacking := router.LackingTeams(old, current)
 	if len(lacking) == 0 {
 		return current, true, nil
 	}
@@ -265,36 +282,11 @@ func (e *Engine) teamsNamed(ctx context.Context, pr PR, old records.PullRequest,
 			return githubapp.PullRequest{}, false, nil
 		}
 		current = again
-		if len(lackingTeams(old, current)) == 0 {
+		if len(router.LackingTeams(old, current)) == 0 {
 			break
 		}
 	}
 	return current, true, nil
-}
-
-// lackingTeams gives the teams that an approval may yet be named for: those
-// requested now or before that neither old holds as approved nor an approval
-// names. It gives none unless the pull request is open, is not a draft, and
-// has an approval that names no team and that old does not hold.
-func lackingTeams(old records.PullRequest, current githubapp.PullRequest) []records.TeamID {
-	if current.State != githubapp.PROpen || current.Draft {
-		return nil
-	}
-	if !slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
-		return r.State == githubapp.ReviewApproved && len(r.Teams) == 0 && !slices.Contains(old.ApprovingReviews, r.ID)
-	}) {
-		return nil
-	}
-	var out []records.TeamID
-	for _, t := range teamsEver(old.Teams, current.RequestedTeams, 0) {
-		named := slices.ContainsFunc(current.Reviews, func(r githubapp.Review) bool {
-			return r.State == githubapp.ReviewApproved && slices.Contains(r.Teams, int64(t))
-		})
-		if !named && old.Approval(t).State != records.ApprovalGiven {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // postedFor reports whether a pull request has a channel post whose rule names
@@ -310,7 +302,7 @@ func (e *Engine) postedFor(ctx context.Context, ref records.PRRef, teams []recor
 	}
 	for _, p := range posts {
 		i := slices.IndexFunc(all, func(r records.Rule) bool { return r.Number == p.Rule })
-		if i >= 0 && slices.Contains(teams, ruleTeam(all[i])) {
+		if i >= 0 && slices.Contains(teams, all[i].TeamID()) {
 			return true, nil
 		}
 	}
@@ -331,15 +323,15 @@ func (e *Engine) authorLink(ctx context.Context, pr records.PullRequest) (l reco
 // requests are the reviews that request changes and are new. Each has a DM of
 // its own, unless the author has been told about the same reviewer in this
 // round. personal adds the reviewers it tells the author about to the record.
-func (e *Engine) personal(pr *records.PullRequest, changes Changes, requests []githubapp.Review, a recipient) []Notification {
+func (e *Engine) personal(pr *records.PullRequest, changes router.Changes, requests []githubapp.Review, a recipient) []Notification {
 	var ns []Notification
-	if changes.Has(Approved) {
+	if changes.Has(router.Approved) {
 		key := records.ApprovedDM(pr.Ref, pr.ApprovalSeq)
 		if e.wanted(key, a, settings.ReviewsComplete, *pr) {
 			ns = append(ns, Notification{Key: key, To: a.link.Chat, Message: ReviewsCompleteMessage(*pr, e.githubWeb)})
 		}
 	}
-	if changes.Has(ChangesRequested) {
+	if changes.Has(router.ChangesRequested) {
 		for _, r := range requests {
 			key := records.ChangesDM(pr.Ref, r.ID)
 			if !e.wanted(key, a, settings.ChangesRequested, *pr) {
@@ -371,7 +363,7 @@ func (e *Engine) keepFor(ctx context.Context, pr records.PullRequest) error {
 		if closed.IsZero() {
 			closed = e.now()
 		}
-		return e.db.SetPRExpiry(ctx, pr.Ref, closed.Add(Retention))
+		return e.db.SetPRExpiry(ctx, pr.Ref, closed.Add(router.Retention))
 	case open && !pr.Expires().IsZero():
 		return e.db.ClearPRExpiry(ctx, pr.Ref)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 )
 
 // A checks failed DM is edited when more checks fail, and an edit takes less
@@ -203,24 +204,6 @@ var postIcons = map[records.PostState]chat.Icon{
 	records.PostClosed:   chat.IconClosed,
 }
 
-// postState is the state a pull request's post shows for a rule. team is the
-// team the rule names, or zero if it names none. A post shows approval while the
-// pull request has every review it needs, and a team's post also while the
-// team's own approval stands and the pull request is not a draft.
-func postState(pr records.PullRequest, team records.TeamID) records.PostState {
-	switch {
-	case pr.State == records.PRMerged:
-		return records.PostMerged
-	case pr.State == records.PRClosed:
-		return records.PostClosed
-	case pr.Approved:
-		return records.PostApproved
-	case team != 0 && !pr.Draft && pr.Approval(team).State == records.ApprovalGiven:
-		return records.PostApproved
-	}
-	return records.PostOpen
-}
-
 // PostDetails is what a channel post shows beside the pull request's record.
 type PostDetails struct {
 	// Card is the style of the rule that posts. Empty means the default.
@@ -261,7 +244,7 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 	card := &chat.Card{
 		Title:    chat.Line{chat.Strong(pr.Title)},
 		Subtitle: chat.Line{chat.Text(subtitle)},
-		Icon:     postIcons[postState(pr, d.TeamID)],
+		Icon:     postIcons[router.PostState(pr, d.TeamID)],
 	}
 	switch d.Card {
 	case records.CardLarge:

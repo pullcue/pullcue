@@ -6,15 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
 const (
-	// LabelsWait is how long after a pull request is opened, or marked ready
-	// for review, a rule that skips labels waits before it posts. Labels are
-	// often added by a workflow, which takes 10 to 30 seconds.
-	LabelsWait = time.Minute
 	// WaitInterval is how often PullCue looks for waits that have ended.
 	WaitInterval = 10 * time.Second
 	// waitRetry is how long after a failure a post that waited is tried
@@ -25,13 +20,6 @@ const (
 	// waitTimeout is how long ending one wait may take.
 	waitTimeout = 30 * time.Second
 )
-
-// labelsBy is when the labels that a workflow adds to a pull request are taken
-// to be there. It goes by GitHub's times alone, so that every webhook, retry
-// and copy of PullCue works out the same time.
-func labelsBy(pr githubapp.PullRequest) time.Time {
-	return pr.ReadyAt.Add(LabelsWait)
-}
 
 // WaitsOver tests the pull requests whose wait for labels has ended against
 // the rules again, with their labels as they are now, and posts those that

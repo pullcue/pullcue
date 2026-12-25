@@ -10,6 +10,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
@@ -41,30 +42,23 @@ type FinishedCheck struct {
 // CheckRun is the finished check of a check_run webhook. Only a completed
 // check run that concludes failure, timed_out or startup_failure has failed.
 func CheckRun(e githubapp.CheckRunEvent) FinishedCheck {
-	failed := false
-	if e.Action == "completed" {
-		switch e.Conclusion {
-		case "failure", "timed_out", "startup_failure":
-			failed = true
-		}
-	}
-	return finished(e.InstallationID, e.Repository, e.HeadSHA, failed)
+	return finished(e.Repository, router.CheckRun(e))
 }
 
 // Status is the finished check of a status webhook. A status of failure or
 // error has failed.
 func Status(e githubapp.StatusEvent) FinishedCheck {
-	return finished(e.InstallationID, e.Repository, e.SHA, e.State == "failure" || e.State == "error")
+	return finished(e.Repository, router.Status(e))
 }
 
-func finished(inst int64, repo githubapp.RepoRef, sha string, failed bool) FinishedCheck {
+func finished(repo githubapp.RepoRef, c router.FinishedCheck) FinishedCheck {
 	return FinishedCheck{
-		Installation: records.InstallationID(inst),
-		Repository:   records.RepositoryID(repo.ID),
+		Installation: c.Installation,
+		Repository:   c.Repository,
 		Owner:        repo.Owner,
 		Name:         repo.Name,
-		SHA:          sha,
-		Failed:       failed,
+		SHA:          c.SHA,
+		Failed:       c.Failed,
 	}
 }
 
@@ -128,7 +122,7 @@ func (e *Engine) checksFailed(ctx context.Context, c FinishedCheck, ref records.
 		e.logNotification(key, link.Chat.ID, "skipped: not the head commit")
 		return nil
 	}
-	pr.Title, pr.URL, pr.Labels = current.Title, current.URL, sortedLabels(current.Labels)
+	pr.Title, pr.URL, pr.Labels = current.Title, current.URL, router.SortedLabels(current.Labels)
 	if !e.wanted(key, author, settings.ChecksFailed, pr) {
 		return nil
 	}
