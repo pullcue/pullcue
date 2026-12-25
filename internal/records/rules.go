@@ -109,6 +109,14 @@ type Rule struct {
 	Version Version
 }
 
+// TeamID is the team the rule names, or zero if it names none.
+func (r Rule) TeamID() TeamID {
+	if r.Team == nil {
+		return 0
+	}
+	return r.Team.ID
+}
+
 // ruleDoc is a rule as stored.
 type ruleDoc struct {
 	Number        int              `json:"number"`
@@ -381,6 +389,8 @@ type PostState string
 
 // The states a post shows.
 const (
+	// PostDraft is a draft.
+	PostDraft PostState = "draft"
 	// PostOpen is a pull request that waits for review.
 	PostOpen PostState = "open"
 	// PostApproved is an open pull request with every review it needs.

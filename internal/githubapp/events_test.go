@@ -2,6 +2,7 @@ package githubapp
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -141,6 +142,36 @@ func TestParseIgnoresUnknownFields(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// The time an event took place is where GitHub's reference has it. A payload
+// whose time is missing, null or cannot be read is decoded without it.
+func TestParseEventTimes(t *testing.T) {
+	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		event, body string
+		time        func(Event) time.Time
+	}{
+		{"pull_request", `{"pull_request":{"updated_at":%s}}`, func(e Event) time.Time { return e.(PullRequestEvent).UpdatedAt }},
+		{"pull_request_review", `{"review":{"submitted_at":%s}}`, func(e Event) time.Time { return e.(PullRequestReviewEvent).SubmittedAt }},
+		{"check_run", `{"check_run":{"completed_at":%s}}`, func(e Event) time.Time { return e.(CheckRunEvent).CompletedAt }},
+		{"status", `{"updated_at":%s}`, func(e Event) time.Time { return e.(StatusEvent).UpdatedAt }},
+		{"workflow_run", `{"workflow_run":{"updated_at":%s}}`, func(e Event) time.Time { return e.(WorkflowRunEvent).UpdatedAt }},
+	} {
+		for value, want := range map[string]time.Time{`"2026-12-17T12:00:00Z"`: at, `null`: {}, `"yesterday"`: {}, `17`: {}, `{}`: {}} {
+			e, err := ParseEvent(tc.event, fmt.Appendf(nil, tc.body, value))
+			if err != nil {
+				t.Errorf("%s with the time %s: %v", tc.event, value, err)
+				continue
+			}
+			if got := tc.time(e); !got.Equal(want) {
+				t.Errorf("%s with the time %s gives %v, want %v", tc.event, value, got, want)
+			}
+		}
+		if e, err := ParseEvent(tc.event, []byte(`{}`)); err != nil || !tc.time(e).IsZero() {
+			t.Errorf("%s with no time: %+v, err %v", tc.event, e, err)
+		}
 	}
 }
 

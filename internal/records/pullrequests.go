@@ -1,7 +1,9 @@
 package records
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -58,6 +60,10 @@ type Approval struct {
 	// Reviewers are the logins of the people who have reviewed for the team,
 	// sorted.
 	Reviewers []string `json:"reviewers,omitempty"`
+	// Approvers are the logins whose latest review approves for the team, in
+	// GitHub's order. For the pull request as a whole it is empty, since
+	// PullRequest.Approvers holds them.
+	Approvers []string `json:"approvers,omitempty"`
 }
 
 // PullRequest is PullCue's record of a pull request, as last read from
@@ -116,8 +122,102 @@ type PullRequest struct {
 	// the author has been told about, in the order they were told.
 	ChangesTold []string
 
+	// Round counts the rounds of requested changes.
+	Round int
+	// Requests holds, for each reviewer whose latest review requests changes,
+	// that review, in the order of the reviewers' names.
+	Requests []ChangeRequest
+	// Channels holds each channel that a rule has matched the pull request
+	// for, in the order they were first matched.
+	Channels []PRChannel
+	// Checks are the checks that had failed when the pull request was last read
+	// with its checks.
+	Checks HeadChecks
+	// Runs are the workflow runs that failed on the merge commit.
+	Runs []FailedRun
+	// Description is the start of the pull request's description, as plain
+	// text, and DescriptionCut whether there is more of it.
+	Description    string
+	DescriptionCut bool
+	// AuthorURL and AuthorAvatar are the author's page and picture on GitHub.
+	AuthorURL    string
+	AuthorAvatar string
+
+	// Life is a random value given when the record is created. Entries and
+	// shown records carry it, which tells what was made for an earlier record
+	// of the same pull request apart.
+	Life string
+	// Saved is when the record last changed, to the millisecond. It only goes
+	// forward, whatever the clock says.
+	Saved time.Time
+	// Owed are the entries decided when the record last changed, until they are
+	// in the queue.
+	Owed []Entry
+
 	version store.Version
 	expires time.Time
+}
+
+// ChangeRequest is a review that requests changes, and that is its reviewer's
+// latest.
+type ChangeRequest struct {
+	// Login is empty if the reviewer's account has been deleted.
+	Login string `json:"login,omitempty"`
+	// Review is GitHub's ID for the review, and URL its page.
+	Review string `json:"review"`
+	URL    string `json:"url,omitempty"`
+}
+
+// Reviewer names the reviewer for an entry and its event key: by their login or,
+// since deleted accounts cannot be told apart, by their review.
+func (c ChangeRequest) Reviewer() string {
+	if c.Login == "" {
+		return c.Review
+	}
+	return c.Login
+}
+
+// PRChannel is a channel that a rule has matched a pull request for.
+type PRChannel struct {
+	Delivery DeliveryName `json:"delivery"`
+	Channel  string       `json:"channel"`
+	// Rule is the number of the rule that decides the post and its follow-ups.
+	Rule int `json:"rule"`
+	// Matched is whether that rule matched when the rules were last tested. A
+	// rule that waits for labels does not match until its wait is over.
+	Matched bool `json:"matched"`
+	// Queued is when an entry was last queued for the channel.
+	Queued time.Time `json:"queued,omitzero"`
+}
+
+// HeadChecks are the checks that had failed on a head commit.
+type HeadChecks struct {
+	Head   string        `json:"head"`
+	Failed []FailedCheck `json:"failed"`
+}
+
+// FailedCheck is a check run or commit status that failed.
+type FailedCheck struct {
+	// Name is the check run's name or the status's context.
+	Name string `json:"name"`
+	// Result is GitHub's, such as FAILURE or TIMED_OUT.
+	Result string `json:"result"`
+	// Required is whether the base branch requires the check.
+	Required bool `json:"required,omitempty"`
+	// URL is the check's page. It may be empty.
+	URL string `json:"url,omitempty"`
+}
+
+// FailedRun is a workflow run that failed.
+type FailedRun struct {
+	ID       int64  `json:"run"`
+	Workflow string `json:"workflow"`
+	Branch   string `json:"branch"`
+	Commit   string `json:"commit,omitempty"`
+	URL      string `json:"url,omitempty"`
+	// StartedAt is when the run, or its latest attempt, started. A pull
+	// request's record leaves it out: it holds only runs that started in time.
+	StartedAt time.Time `json:"started_at,omitzero"`
 }
 
 // prDoc is a pull request as stored.
@@ -148,11 +248,38 @@ type prDoc struct {
 	ChangeRequests []string       `json:"change_requests"`
 	ChangesHead    string         `json:"changes_head,omitempty"`
 	ChangesTold    []string       `json:"changes_told,omitempty"`
+
+	Round          int             `json:"round,omitempty"`
+	Requests       []ChangeRequest `json:"requests,omitempty"`
+	Channels       []PRChannel     `json:"channels,omitempty"`
+	Checks         *HeadChecks     `json:"checks,omitempty"`
+	Runs           []FailedRun     `json:"runs,omitempty"`
+	Description    string          `json:"description,omitempty"`
+	DescriptionCut bool            `json:"description_cut,omitempty"`
+	AuthorURL      string          `json:"author_url,omitempty"`
+	AuthorAvatar   string          `json:"author_avatar,omitempty"`
+	Life           string          `json:"life,omitempty"`
+	Saved          time.Time       `json:"saved,omitzero"`
+	Owed           []owedDoc       `json:"owed,omitempty"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
 // means it is kept.
 func (p PullRequest) Expires() time.Time { return p.expires }
+
+// ExpiringAt returns the record with the time it may be removed, or with zero,
+// as one that is kept. SavePR writes it.
+func (p PullRequest) ExpiringAt(t time.Time) PullRequest {
+	p.expires = t
+	return p
+}
+
+// Same reports whether two records would be stored alike, with the same expiry.
+func (p PullRequest) Same(q PullRequest) bool {
+	a, aerr := json.Marshal(p.doc())
+	b, berr := json.Marshal(q.doc())
+	return aerr == nil && berr == nil && bytes.Equal(a, b) && p.expires.Equal(q.expires)
+}
 
 // Approval is where the approval of a team stands, or, with zero, that of the
 // pull request as a whole.
@@ -202,7 +329,7 @@ func timeVal(t *time.Time) time.Time {
 }
 
 func (p PullRequest) doc() prDoc {
-	return prDoc{
+	d := prDoc{
 		Installation:   p.Ref.Installation,
 		RepositoryID:   p.Ref.Repository,
 		Number:         p.Ref.Number,
@@ -229,11 +356,29 @@ func (p PullRequest) doc() prDoc {
 		ChangeRequests: nonNil(p.ChangeRequests),
 		ChangesHead:    p.ChangesHead,
 		ChangesTold:    p.ChangesTold,
+
+		Round:          p.Round,
+		Requests:       p.Requests,
+		Channels:       p.Channels,
+		Runs:           p.Runs,
+		Description:    p.Description,
+		DescriptionCut: p.DescriptionCut,
+		AuthorURL:      p.AuthorURL,
+		AuthorAvatar:   p.AuthorAvatar,
+		Life:           p.Life,
+		Saved:          p.Saved.UTC(),
 	}
+	if p.Checks.Head != "" {
+		d.Checks = &HeadChecks{Head: p.Checks.Head, Failed: nonNil(p.Checks.Failed)}
+	}
+	for _, e := range p.Owed {
+		d.Owed = append(d.Owed, owedDoc{Delivery: e.Delivery, Destination: e.Destination, Saved: e.Saved.UTC(), N: e.N, entryDoc: e.doc()})
+	}
+	return d
 }
 
 func (d prDoc) pullRequest() PullRequest {
-	return PullRequest{
+	p := PullRequest{
 		Ref:            PRRef{Installation: d.Installation, Repository: d.RepositoryID, Number: d.Number},
 		Repository:     d.Repository,
 		Title:          d.Title,
@@ -259,7 +404,25 @@ func (d prDoc) pullRequest() PullRequest {
 		ChangeRequests:   nonNil(d.ChangeRequests),
 		ChangesHead:      d.ChangesHead,
 		ChangesTold:      d.ChangesTold,
+
+		Round:          d.Round,
+		Requests:       d.Requests,
+		Channels:       d.Channels,
+		Runs:           d.Runs,
+		Description:    d.Description,
+		DescriptionCut: d.DescriptionCut,
+		AuthorURL:      d.AuthorURL,
+		AuthorAvatar:   d.AuthorAvatar,
+		Life:           d.Life,
+		Saved:          d.Saved,
 	}
+	if d.Checks != nil {
+		p.Checks = *d.Checks
+	}
+	for _, o := range d.Owed {
+		p.Owed = append(p.Owed, o.entry(QueuePlace{Delivery: o.Delivery, Destination: o.Destination, Saved: o.Saved, PR: p.Ref, N: o.N}))
+	}
+	return p
 }
 
 // nonNil gives an empty slice for nil, so a record reads back as it was

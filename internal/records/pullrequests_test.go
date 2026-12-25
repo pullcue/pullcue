@@ -129,6 +129,117 @@ func TestPRWithNothingSetReadsBackEmpty(t *testing.T) {
 	}
 }
 
+// routedPR has every field that a pull request's record holds for the router.
+func routedPR() PullRequest {
+	pr := samplePR(pr5)
+	pr.ApprovingReviews, pr.ChangeRequests = []string{}, []string{"R2"}
+	pr.Approvals = []Approval{{Team: 9, State: ApprovalGiven, Seq: 1, Reviewers: []string{"alice"}, Approvers: []string{"alice"}}}
+	pr.Round = 2
+	pr.Requests = []ChangeRequest{{Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
+	pr.Channels = []PRChannel{{Delivery: "slack", Channel: "C1", Rule: 3, Matched: true, Queued: queuedAt}, {Delivery: "slack", Channel: "C2", Rule: 4}}
+	pr.Checks = HeadChecks{Head: "abc123", Failed: []FailedCheck{{Name: "lint", Result: "FAILURE", Required: true, URL: "https://ci/lint"}}}
+	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
+	pr.Description, pr.DescriptionCut = "Limits each client.", true
+	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
+	pr.Life, pr.Saved = "9f3k2c", queuedAt
+	pr.Owed = []Entry{{QueuePlace: QueuePlace{Delivery: "slack", Destination: "C1", Saved: queuedAt, PR: pr5, N: 1},
+		Event: EventMerged, Key: MergedKey, Life: "9f3k2c", Rule: 3, Queued: queuedAt, Happened: closed}}
+	return pr
+}
+
+func TestPRFieldsForTheRouter(t *testing.T) {
+	db, s := newDB(t)
+	want := routedPR()
+	mustSavePR(t, db, want)
+	got := mustPR(t, db, pr5)
+	got.version = ""
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read back\n%+v\nwant\n%+v", got, want)
+	}
+	r, err := s.Get(testCtx, "prs/7/100/5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(r.Value, &doc); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]string{
+		"approvals": `[{"team":9,"state":"given","seq":1,"reviewers":["alice"],"approvers":["alice"]}]`,
+		"round":     `2`,
+		"requests":  `[{"login":"bob","review":"R2","url":"https://github.com/r2"}]`,
+		"channels": `[{"delivery":"slack","channel":"C1","rule":3,"matched":true,"queued":"2026-12-24T10:15:02.123Z"},` +
+			`{"delivery":"slack","channel":"C2","rule":4,"matched":false}]`,
+		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}]}`,
+		"runs":            `[{"run":77,"workflow":"Deploy","branch":"main","commit":"mmm","url":"https://ci/77"}]`,
+		"description":     `"Limits each client."`,
+		"description_cut": `true`,
+		"author_url":      `"https://github.com/octocat"`,
+		"author_avatar":   `"https://avatars/42"`,
+		"life":            `"9f3k2c"`,
+		"saved":           `"2026-12-24T10:15:02.123Z"`,
+		"owed": `[{"delivery":"slack","destination":"C1","saved":"2026-12-24T10:15:02.123Z","n":1,` +
+			`"event":"merged","key":"merged","life":"9f3k2c","rule":3,"queued":"2026-12-24T10:15:02.123Z","happened":"2026-12-17T12:00:00Z"}]`,
+	}
+	for field, value := range fields {
+		if string(doc[field]) != value {
+			t.Errorf("%s =\n%s\nwant\n%s", field, doc[field], value)
+		}
+	}
+
+	// A record that has none of them holds none of the fields.
+	b := mustJSON(t, samplePR(pr5).doc())
+	doc = nil
+	if err := json.Unmarshal([]byte(b), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for field := range fields {
+		if v, found := doc[field]; found {
+			t.Errorf("%s is stored as %s with nothing to hold", field, v)
+		}
+	}
+}
+
+func TestSame(t *testing.T) {
+	db, _ := newDB(t)
+	mustSavePR(t, db, routedPR())
+	read := mustPR(t, db, pr5)
+	if !read.Same(routedPR()) {
+		t.Error("a record is not the same as what it was saved from")
+	}
+	for name, change := range map[string]func(*PullRequest){
+		"title":  func(pr *PullRequest) { pr.Title = "Another" },
+		"checks": func(pr *PullRequest) { pr.Checks.Failed = nil },
+		"saved":  func(pr *PullRequest) { pr.Saved = pr.Saved.Add(time.Millisecond) },
+		"expiry": func(pr *PullRequest) { *pr = pr.ExpiringAt(closed) },
+	} {
+		pr := routedPR()
+		change(&pr)
+		if read.Same(pr) {
+			t.Errorf("a change of the %s is the same", name)
+		}
+	}
+}
+
+func TestExpiringAt(t *testing.T) {
+	db, s := newDB(t)
+	pr := mustSavePR(t, db, samplePR(pr5).ExpiringAt(closed))
+	expires := func() time.Time {
+		r, err := s.Get(testCtx, "prs/7/100/5")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Expires
+	}
+	if got := expires(); !got.Equal(closed) {
+		t.Errorf("expires %v, want %v", got, closed)
+	}
+	mustSavePR(t, db, pr.ExpiringAt(time.Time{}))
+	if got := expires(); !got.IsZero() {
+		t.Errorf("expires %v, want never", got)
+	}
+}
+
 func TestSavePRRefusesNoRef(t *testing.T) {
 	db, _ := newDB(t)
 	for _, ref := range []PRRef{{}, {Installation: 7, Repository: 100}, {Installation: 7, Number: 5}, {Repository: 100, Number: 5}} {

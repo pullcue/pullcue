@@ -53,6 +53,9 @@ type PullRequestEvent struct {
 	// RequestedTeam is set only for the review_requested action, when the
 	// review was requested from a team rather than a person.
 	RequestedTeam *TeamRef
+	// UpdatedAt is when the pull request last changed. Like every time that an
+	// event has, it is zero if the payload gives none that can be read.
+	UpdatedAt time.Time
 }
 
 // PullRequestReviewEvent is a pull_request_review webhook.
@@ -61,6 +64,8 @@ type PullRequestReviewEvent struct {
 	InstallationID int64
 	Repository     RepoRef
 	Number         int
+	// SubmittedAt is when the review was submitted, whatever the action is.
+	SubmittedAt time.Time
 }
 
 // CheckRunEvent is a check_run webhook.
@@ -74,6 +79,8 @@ type CheckRunEvent struct {
 	// Conclusion is GitHub's, such as "success" or "failure", and empty
 	// until the check has completed.
 	Conclusion string
+	// CompletedAt is when the check completed.
+	CompletedAt time.Time
 }
 
 // StatusEvent is a status webhook: a commit status was set.
@@ -84,6 +91,8 @@ type StatusEvent struct {
 	Context        string
 	// State is "pending", "success", "failure" or "error".
 	State string
+	// UpdatedAt is when the status was set.
+	UpdatedAt time.Time
 }
 
 // WorkflowRunEvent is a workflow_run webhook.
@@ -101,6 +110,9 @@ type WorkflowRunEvent struct {
 	Conclusion string
 	// StartedAt is when the run, or its latest attempt, started.
 	StartedAt time.Time
+	// UpdatedAt is when the run last changed, which for one that has completed
+	// is when it did.
+	UpdatedAt time.Time
 	// URL is the run's page.
 	URL string
 }
@@ -175,6 +187,19 @@ type (
 	}
 )
 
+// wireTime is a time that says only when an event took place. One that cannot be
+// read is zero, since a webhook is worth handling without it.
+type wireTime struct{ time.Time }
+
+// UnmarshalJSON reads a time as GitHub writes it. It never fails.
+func (t *wireTime) UnmarshalJSON(b []byte) error {
+	var at time.Time
+	if json.Unmarshal(b, &at) == nil {
+		t.Time = at
+	}
+	return nil
+}
+
 func (r wireRepo) ref() RepoRef {
 	return RepoRef{ID: r.ID, Owner: r.Owner.Login, Name: r.Name, OwnerType: r.Owner.Type}
 }
@@ -240,7 +265,8 @@ func parsePullRequest(body []byte) (Event, error) {
 		wireCommon
 		Number      int `json:"number"`
 		PullRequest struct {
-			User wireAccount `json:"user"`
+			User      wireAccount `json:"user"`
+			UpdatedAt wireTime    `json:"updated_at"`
 		} `json:"pull_request"`
 		RequestedTeam *struct {
 			ID   int64  `json:"id"`
@@ -256,6 +282,7 @@ func parsePullRequest(body []byte) (Event, error) {
 		Repository:     p.Repository.ref(),
 		Number:         p.Number,
 		Author:         p.PullRequest.User.ref(),
+		UpdatedAt:      p.PullRequest.UpdatedAt.Time,
 	}
 	if p.Action == "review_requested" && p.RequestedTeam != nil {
 		ev.RequestedTeam = &TeamRef{ID: p.RequestedTeam.ID, Slug: p.RequestedTeam.Slug}
@@ -269,6 +296,9 @@ func parsePullRequestReview(body []byte) (Event, error) {
 		PullRequest struct {
 			Number int `json:"number"`
 		} `json:"pull_request"`
+		Review struct {
+			SubmittedAt wireTime `json:"submitted_at"`
+		} `json:"review"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, err
@@ -278,6 +308,7 @@ func parsePullRequestReview(body []byte) (Event, error) {
 		InstallationID: p.Installation.ID,
 		Repository:     p.Repository.ref(),
 		Number:         p.PullRequest.Number,
+		SubmittedAt:    p.Review.SubmittedAt.Time,
 	}, nil
 }
 
@@ -285,9 +316,10 @@ func parseCheckRun(body []byte) (Event, error) {
 	var p struct {
 		wireCommon
 		CheckRun struct {
-			HeadSHA    string `json:"head_sha"`
-			Name       string `json:"name"`
-			Conclusion string `json:"conclusion"`
+			HeadSHA     string   `json:"head_sha"`
+			Name        string   `json:"name"`
+			Conclusion  string   `json:"conclusion"`
+			CompletedAt wireTime `json:"completed_at"`
 		} `json:"check_run"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -300,15 +332,17 @@ func parseCheckRun(body []byte) (Event, error) {
 		HeadSHA:        p.CheckRun.HeadSHA,
 		Name:           p.CheckRun.Name,
 		Conclusion:     p.CheckRun.Conclusion,
+		CompletedAt:    p.CheckRun.CompletedAt.Time,
 	}, nil
 }
 
 func parseStatus(body []byte) (Event, error) {
 	var p struct {
 		wireCommon
-		SHA     string `json:"sha"`
-		Context string `json:"context"`
-		State   string `json:"state"`
+		SHA       string   `json:"sha"`
+		Context   string   `json:"context"`
+		State     string   `json:"state"`
+		UpdatedAt wireTime `json:"updated_at"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, err
@@ -319,6 +353,7 @@ func parseStatus(body []byte) (Event, error) {
 		SHA:            p.SHA,
 		Context:        p.Context,
 		State:          p.State,
+		UpdatedAt:      p.UpdatedAt.Time,
 	}, nil
 }
 
@@ -332,6 +367,7 @@ func parseWorkflowRun(body []byte) (Event, error) {
 			HeadBranch   string    `json:"head_branch"`
 			Conclusion   string    `json:"conclusion"`
 			RunStartedAt time.Time `json:"run_started_at"`
+			UpdatedAt    wireTime  `json:"updated_at"`
 			HTMLURL      string    `json:"html_url"`
 		} `json:"workflow_run"`
 	}
@@ -349,6 +385,7 @@ func parseWorkflowRun(body []byte) (Event, error) {
 		HeadBranch:     r.HeadBranch,
 		Conclusion:     r.Conclusion,
 		StartedAt:      r.RunStartedAt,
+		UpdatedAt:      r.UpdatedAt.Time,
 		URL:            r.HTMLURL,
 	}, nil
 }
