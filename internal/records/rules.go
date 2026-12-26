@@ -216,7 +216,7 @@ func readRule(rec store.Record) (Rule, error) {
 		return Rule{}, err
 	}
 	if rec.Key != ruleKey(d.Number) {
-		return Rule{}, fmt.Errorf("the rule %q holds the number %d", rec.Key, d.Number)
+		return Rule{}, &DamagedError{Key: rec.Key, Err: fmt.Errorf("it holds the rule %d", d.Number)}
 	}
 	return d.rule(rec.Version), nil
 }

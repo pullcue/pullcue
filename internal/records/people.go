@@ -278,7 +278,7 @@ func readPersonRepo(id GitHubUserID, rec store.Record) (PersonRepo, error) {
 		return PersonRepo{}, err
 	}
 	if rec.Key != personRepoKey(id, d.RepositoryID) {
-		return PersonRepo{}, fmt.Errorf("the person's repository %q holds the repository %d", rec.Key, d.RepositoryID)
+		return PersonRepo{}, &DamagedError{Key: rec.Key, Err: fmt.Errorf("it holds the repository %d", d.RepositoryID)}
 	}
 	return d.personRepo(id, rec.Version), nil
 }
@@ -309,7 +309,7 @@ func (db *DB) Person(ctx context.Context, id GitHubUserID) (p Person, found bool
 		return Person{}, false, err
 	}
 	if d.ID != id {
-		return Person{}, false, fmt.Errorf("the person %q holds the GitHub user %d", key, d.ID)
+		return Person{}, false, &DamagedError{Key: key, Err: fmt.Errorf("it holds the GitHub user %d", d.ID)}
 	}
 	return d.person(rec.Version), true, nil
 }

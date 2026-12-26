@@ -234,8 +234,13 @@ func parseQueueKey(key string) (QueuePlace, error) {
 			return bad(err)
 		}
 	}
-	return QueuePlace{Delivery: delivery, Destination: destination, Saved: saved,
-		PR: PRRef{Installation: InstallationID(ids[0]), Repository: RepositoryID(ids[1]), Number: int(ids[2])}, N: int(ids[3])}, nil
+	place := QueuePlace{Delivery: delivery, Destination: destination, Saved: saved,
+		PR: PRRef{Installation: InstallationID(ids[0]), Repository: RepositoryID(ids[1]), Number: int(ids[2])}, N: int(ids[3])}
+	if place.key() != key {
+		// DeleteEntry would delete that one.
+		return bad(fmt.Errorf("its entry's key is %q", place.key()))
+	}
+	return place, nil
 }
 
 // Shown is what one destination has been told and shown about one pull request.
@@ -496,7 +501,10 @@ func (db *DB) ShownOf(ctx context.Context, pr PRRef) ([]Shown, error) {
 	for _, r := range recs {
 		delivery, destination, err := parseDestinationPart(strings.TrimPrefix(r.Key, shownOf(pr)))
 		if err != nil {
-			return nil, fmt.Errorf("the record %q names no destination: %w", r.Key, err)
+			return nil, &DamagedError{Key: r.Key, Err: fmt.Errorf("its key names no destination: %w", err)}
+		}
+		if key := (Shown{PR: pr, Delivery: delivery, Destination: destination}).key(); key != r.Key {
+			return nil, &DamagedError{Key: r.Key, Err: fmt.Errorf("the key of what it names is %q", key)}
 		}
 		var doc shownDoc
 		if err := decode(r.Key, r, &doc); err != nil {

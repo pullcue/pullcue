@@ -44,9 +44,13 @@ func TestQueueKeys(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"queue/", "queue/slack/C1", "queue/slack/C1/now/7/100/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/7/100/x/000",
-		"queue/slack/%zz/2026-12-24T10:15:02.123Z/7/100/5/000"} {
-		if got, err := parseQueueKey(bad); err == nil {
-			t.Errorf("%q names %+v, want an error", bad, got)
+		"queue/slack/%zz/2026-12-24T10:15:02.123Z/7/100/5/000",
+		// These read as an entry whose key is another.
+		"queue/slack/C1/2026-12-24T10:15:02.123Z/7/100/5/0", "queue/slack/C1/2026-12-24T10:15:02.123Z/7/0100/5/000",
+		"queue/slack/%431/2026-12-24T10:15:02.123Z/7/100/5/000", "queue/slack/C1/2026-12-24T10:15:02,123Z/7/100/5/000"} {
+		got, err := parseQueueKey(bad)
+		if !isDamaged(err, bad) {
+			t.Errorf("%q names %+v, err %v; want it damaged", bad, got, err)
 		}
 	}
 }
@@ -260,13 +264,33 @@ func TestDamagedEntries(t *testing.T) {
 	}
 }
 
+// TestMisplaced reads records that hold what belongs under another key.
+func TestMisplaced(t *testing.T) {
+	db, m := newDB(t)
+	for _, tc := range []struct {
+		key, value string
+		read       func() error
+	}{
+		{"rules/1", `{"number":9}`, func() error { _, _, err := db.Rule(testCtx, 1); return err }},
+		{"people/42", `{"github_user_id":43}`, func() error { _, _, err := db.Person(testCtx, 42); return err }},
+		{"people_repos/42/100", `{"repository_id":101}`, func() error { _, _, err := db.PersonRepo(testCtx, 42, 100); return err }},
+	} {
+		if _, err := m.Put(testCtx, store.Record{Key: tc.key, Value: []byte(tc.value)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.read(); !isDamaged(err, tc.key) {
+			t.Errorf("%s: %v, want it damaged", tc.key, err)
+		}
+	}
+}
+
 func TestDamagedDest(t *testing.T) {
 	db, m := newDB(t)
 	if _, err := m.Put(testCtx, store.Record{Key: "dest/slack/C1", Value: []byte(`"damaged"`)}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := db.Dest(testCtx, "slack", "C1")
-	if bad, ok := errors.AsType[*DamagedError](err); !ok || bad.Key != "dest/slack/C1" {
+	if !isDamaged(err, "dest/slack/C1") {
 		t.Fatalf("Dest = %+v, %v", d, err)
 	}
 	d.Holder = "copy"
@@ -313,8 +337,14 @@ func TestDest(t *testing.T) {
 	}
 }
 
+// isDamaged says whether an error is about the damaged record with the key.
+func isDamaged(err error, key string) bool {
+	d, ok := errors.AsType[*DamagedError](err)
+	return ok && d.Key == key
+}
+
 func TestShown(t *testing.T) {
-	db, _ := newDB(t)
+	db, m := newDB(t)
 	none, err := db.Shown(testCtx, pr5, "slack", "C1")
 	if err != nil || none.Stored() || !reflect.DeepEqual(none, Shown{PR: pr5, Delivery: "slack", Destination: "C1"}) {
 		t.Fatalf("nothing shown = %+v, %v", none, err)
@@ -335,6 +365,13 @@ func TestShown(t *testing.T) {
 	}
 	if got, err := db.ShownOf(testCtx, pr5); err != nil || !reflect.DeepEqual(got, []Shown{saved, person}) {
 		t.Errorf("ShownOf = %+v, %v", got, err)
+	}
+	const odd = "shown/7/100/5/slack/%431"
+	if _, err := m.Put(testCtx, store.Record{Key: odd, Value: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.ShownOf(testCtx, pr5); !isDamaged(err, odd) {
+		t.Errorf("ShownOf beside a key that PullCue does not write = %+v, %v", got, err)
 	}
 	next := saved
 	next.State = PostUnknown
