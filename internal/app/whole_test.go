@@ -26,6 +26,7 @@ import (
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -241,7 +242,7 @@ func newSite(t *testing.T, st store.Store) *site {
 type replica struct {
 	handler http.Handler
 	catchUp *catchup.Runner
-	// stop stops the worker, and waits until it has.
+	// stop stops the worker and the timer, and waits until they have.
 	stop func()
 }
 
@@ -250,8 +251,9 @@ type replica struct {
 type parts struct {
 	passes, worker store.Store
 	sender         chat.Sender
-	// noWorker is a copy whose worker does not run.
-	noWorker bool
+	// noWorker is a copy whose worker does not run, and noTimer one that does not end
+	// waits for labels.
+	noWorker, noTimer bool
 }
 
 // start starts a copy, wired as build does it.
@@ -279,6 +281,17 @@ func (s *site) start(name string, p parts) *replica {
 	var running sync.WaitGroup
 	if !p.noWorker {
 		running.Go(func() { worker.Run(ctx) })
+	}
+	if !p.noTimer {
+		running.Go(func() {
+			for ctx.Err() == nil {
+				_ = passes.WaitsOver(ctx)
+				select {
+				case <-ctx.Done():
+				case <-time.After(pass.WaitInterval):
+				}
+			}
+		})
 	}
 	return &replica{
 		handler: githubapp.NewWebhooks(testSecret, receive(log, passDB, handleEvent(log, nil, passes), time.Now), log),
@@ -384,6 +397,12 @@ func wholeRule(channel string, team bool, approval, reReview, merge, closing rec
 	if team {
 		r.Team = &records.RuleTeam{ID: records.TeamID(wholeTesters.ID), Name: "pullcue/testers"}
 	}
+	return r
+}
+
+// skipping is a rule that also skips pull requests with a label.
+func skipping(label string, r records.Rule) records.Rule {
+	r.ExcludeLabels = []string{label}
 	return r
 }
 
@@ -507,6 +526,11 @@ var stories = []story{
 		{mergeNow, merging, []string{"C1 edit as merged: PR 7  Add events", "C1 post: Merged into main  ·  pullcue/sandbox #7  Add events",
 			"C2 edit as merged: PR 7  Add events", "C2 reaction: tada"}},
 	}},
+	{name: "a channel whose rule skips labels", rules: []records.Rule{skipping("wip",
+		wholeRule("C1", false, records.ModeThread, records.ModeThread, records.ModeThread, records.ModeThread))}, steps: []step{
+		{func(pr *githubapp.PullRequest) { pr.ReadyAt = time.Now() }, opened, []string{"C1 post as review-requested: PR 7  Add events"}},
+		{mergeNow, merging, []string{"C1 edit as merged: PR 7  Add events", "C1 reply: Merged into main"}},
+	}},
 	{name: "failures that arrive before the pull request", steps: []step{
 		{failCheck("required", true), checkFails, nil},
 		{nil, opened, []string{"DM: Required checks failed on PR 7"}},
@@ -514,6 +538,10 @@ var stories = []story{
 		{nil, merging, []string{"DM: A workflow failed after PR 7 merged"}},
 	}},
 }
+
+// settled is how long after a webhook everyone has been told, a channel whose post
+// waits for labels included.
+const settled = router.LabelsWait + 3*pass.WaitInterval
 
 // begin gives the site what the story has before it, and gets to the time that
 // the stories' workflow runs start at.
@@ -562,10 +590,10 @@ func TestWholeStories(t *testing.T) {
 					if code != http.StatusOK {
 						t.Fatalf("step %d: answered %d", i, code)
 					}
-					time.Sleep(time.Minute)
+					time.Sleep(settled)
 					s.wantLines(fmt.Sprintf("step %d, %s", i, x.hook.file), x.want...)
 					s.hub.deliver(guid)
-					time.Sleep(time.Minute)
+					time.Sleep(settled)
 					s.wantLines(fmt.Sprintf("step %d again", i))
 				}
 				s.wantDone()
@@ -603,7 +631,7 @@ func TestWholeAtOnce(t *testing.T) {
 						})
 					}
 					sent.Wait()
-					time.Sleep(time.Minute)
+					time.Sleep(settled)
 					s.wantLines(fmt.Sprintf("step %d, %s", i, x.hook.file), x.want...)
 				}
 				s.wantDone()
@@ -707,7 +735,7 @@ func TestWholeStopAtEachWrite(t *testing.T) {
 									t.Errorf("%s: answered %d the second time", when, code)
 								}
 							}
-							time.Sleep(time.Minute)
+							time.Sleep(settled)
 							s.wantLines(when, x.want...)
 						}
 						s.wantDone()
