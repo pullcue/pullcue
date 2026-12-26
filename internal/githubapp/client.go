@@ -22,8 +22,10 @@ type Repository struct {
 type Team struct {
 	ID   int64
 	Slug string
-	// Org is the login of the organisation the team belongs to.
-	Org string
+	// Org is the login of the organisation the team belongs to, and OrgID its
+	// ID. OrgID is 0 for a team that a pull request requests.
+	Org   string
+	OrgID int64
 	// Secret is whether only the team's members and the organisation's
 	// owners can see it. Every member of the organisation can see any
 	// other team.
@@ -67,15 +69,25 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 // Team reads a team by its organisation and slug. ok is false if there is
 // no such team.
 func (c *Client) Team(ctx context.Context, org, slug string) (team Team, ok bool, err error) {
+	return c.team(ctx, "/orgs/"+url.PathEscape(org)+"/teams/"+url.PathEscape(slug))
+}
+
+// TeamByID reads a team by its organisation's ID and its own. ok is false if
+// there is no such team.
+func (c *Client) TeamByID(ctx context.Context, org, id int64) (team Team, ok bool, err error) {
+	return c.team(ctx, "/organizations/"+strconv.FormatInt(org, 10)+"/team/"+strconv.FormatInt(id, 10))
+}
+
+func (c *Client) team(ctx context.Context, path string) (Team, bool, error) {
 	var body struct {
 		ID           int64   `json:"id"`
 		Slug         string  `json:"slug"`
 		Organization Account `json:"organization"`
 		Privacy      string  `json:"privacy"`
 	}
-	path := "/orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(slug)
-	_, err = c.call(ctx, http.MethodGet, path, nil, &body)
-	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login, Secret: body.Privacy == "secret"}, err)
+	_, err := c.call(ctx, http.MethodGet, path, nil, &body)
+	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login, OrgID: body.Organization.ID,
+		Secret: body.Privacy == "secret"}, err)
 }
 
 // IsMember reports whether a user is a member of an organisation.
@@ -88,25 +100,51 @@ func (c *Client) IsMember(ctx context.Context, org, login string) (bool, error) 
 	return err == nil, err
 }
 
+// Membership reports whether a user is a member of an organisation, and gives
+// the ID of the account that GitHub's answer is about, or 0 if it names none.
+// Someone who has been invited and has not accepted yet is not a member. GitHub
+// answers not found, which is an error, both for a user who is no member and for
+// a login that no account has. Only People calls it.
+func (c *Client) Membership(ctx context.Context, org, login string) (member bool, account int64, err error) {
+	var body struct {
+		State string  `json:"state"`
+		User  Account `json:"user"`
+	}
+	path := "/orgs/" + url.PathEscape(org) + "/memberships/" + url.PathEscape(login)
+	if _, err := c.call(ctx, http.MethodGet, path, nil, &body); err != nil {
+		return false, 0, err
+	}
+	member, err = active(path, body.State)
+	return member, body.User.ID, err
+}
+
+// active reads the state of a membership: active, or pending for someone who has
+// been invited and has not accepted yet.
+func active(path, state string) (bool, error) {
+	if state != "active" && state != "pending" {
+		return false, fmt.Errorf("GitHub GET %s: unknown membership state %q", path, state)
+	}
+	return state == "active", nil
+}
+
 // TeamMember reports whether a user is a member of a team, or of one of its
 // child teams. Someone who has been invited and has not accepted yet is not.
 // GitHub answers not found both for a user who is no member and for a team
-// that does not exist, and neither is an error.
+// that does not exist, and neither is an error. The answer does not name the
+// account it is about. Only People calls it.
 func (c *Client) TeamMember(ctx context.Context, org, slug, login string) (bool, error) {
 	var body struct {
 		State string `json:"state"`
 	}
 	path := "/orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(slug) + "/memberships/" + url.PathEscape(login)
 	_, err := c.call(ctx, http.MethodGet, path, nil, &body)
-	switch {
-	case IsNotFound(err):
+	if IsNotFound(err) {
 		return false, nil
-	case err != nil:
-		return false, err
-	case body.State != "active" && body.State != "pending":
-		return false, fmt.Errorf("GitHub GET %s: unknown membership state %q", path, body.State)
 	}
-	return body.State == "active", nil
+	if err != nil {
+		return false, err
+	}
+	return active(path, body.State)
 }
 
 // Permission levels, as Permission returns them. Anything but PermissionNone
@@ -119,23 +157,32 @@ const (
 )
 
 // Permission returns a user's permission on a repository: one of the levels
-// above. A user who is not a collaborator on a public repository has
+// above. account is the ID of the account that GitHub's answer is about, or 0 if
+// it names none. A user who is not a collaborator on a public repository has
 // PermissionRead. GitHub answers not found if the repository or the user does
-// not exist.
-func (c *Client) Permission(ctx context.Context, owner, name, login string) (string, error) {
+// not exist. Only People calls it.
+func (c *Client) Permission(ctx context.Context, owner, name, login string) (level string, account int64, err error) {
 	var body struct {
-		Permission string `json:"permission"`
+		Permission string  `json:"permission"`
+		User       Account `json:"user"`
 	}
 	path := repoPath(owner, name) + "/collaborators/" + url.PathEscape(login) + "/permission"
 	if _, err := c.call(ctx, http.MethodGet, path, nil, &body); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return body.Permission, nil
+	return body.Permission, body.User.ID, nil
 }
 
 // User reads a GitHub account by its login. ok is false if there is none.
 func (c *Client) User(ctx context.Context, login string) (user Account, ok bool, err error) {
 	_, err = c.call(ctx, http.MethodGet, "/users/"+url.PathEscape(login), nil, &user)
+	return found(user, err)
+}
+
+// UserByID reads a GitHub account by its ID. ok is false if there is none, or if
+// it is one that the app may not see.
+func (c *Client) UserByID(ctx context.Context, id int64) (user Account, ok bool, err error) {
+	_, err = c.call(ctx, http.MethodGet, "/user/"+strconv.FormatInt(id, 10), nil, &user)
 	return found(user, err)
 }
 

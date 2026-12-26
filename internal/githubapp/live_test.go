@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -161,8 +162,14 @@ func TestLiveClient(t *testing.T) {
 	}
 
 	team, ok, err := c.Team(ctx, "pullcue", "testers")
-	if err != nil || !ok || team.ID == 0 || team.Slug != "testers" || team.Org != "pullcue" {
+	if err != nil || !ok || team.ID == 0 || team.Slug != "testers" || team.Org != "pullcue" || team.OrgID != repo.Owner.ID {
 		t.Errorf("the testers team: %+v, ok %v, err %v", team, ok, err)
+	}
+	if byID, ok, err := c.TeamByID(ctx, team.OrgID, team.ID); err != nil || !ok || byID != team {
+		t.Errorf("the testers team by ID: %+v, ok %v, err %v", byID, ok, err)
+	}
+	if _, ok, err := c.TeamByID(ctx, team.OrgID, 1); err != nil || ok {
+		t.Errorf("an unknown team by ID: ok %v, err %v", ok, err)
 	}
 	if _, ok, err := c.Team(ctx, "pullcue", "no-such-team-here"); err != nil || ok {
 		t.Errorf("an unknown team: ok %v, err %v", ok, err)
@@ -171,11 +178,11 @@ func TestLiveClient(t *testing.T) {
 	if member, err := c.IsMember(ctx, "pullcue", "octocat"); err != nil || member {
 		t.Errorf("octocat a member: %v, err %v", member, err)
 	}
-	if perm, err := c.Permission(ctx, "pullcue", "sandbox", "octocat"); err != nil || perm != PermissionRead {
+	if perm, _, err := c.Permission(ctx, "pullcue", "sandbox", "octocat"); err != nil || perm != PermissionRead {
 		t.Errorf("octocat on the public sandbox: %q, err %v", perm, err)
 	}
 	// pullcue/pullcue is private, and octocat is no collaborator on it.
-	if perm, err := c.Permission(ctx, "pullcue", "pullcue", "octocat"); err != nil || perm != PermissionNone {
+	if perm, _, err := c.Permission(ctx, "pullcue", "pullcue", "octocat"); err != nil || perm != PermissionNone {
 		t.Errorf("octocat on a private repository: %q, err %v", perm, err)
 	}
 	if user, ok, err := c.User(ctx, "octocat"); err != nil || !ok || user.ID == 0 || user.Type != "User" {
@@ -252,6 +259,67 @@ func TestLiveTeamMember(t *testing.T) {
 	} {
 		if got, err := c.TeamMember(ctx, "pullcue", tt.slug, tt.login); err != nil || got != tt.want {
 			t.Errorf("%s in pullcue/%s: member %v, err %v", tt.login, tt.slug, got, err)
+		}
+	}
+}
+
+// livePeople makes People's calls with an App's clients.
+type livePeople struct{ *App }
+
+func (l livePeople) UserByID(ctx context.Context, installation, id int64) (Account, bool, error) {
+	return l.Client(installation).UserByID(ctx, id)
+}
+
+func (l livePeople) Permission(ctx context.Context, installation int64, owner, name, login string) (string, int64, error) {
+	return l.Client(installation).Permission(ctx, owner, name, login)
+}
+
+func (l livePeople) Membership(ctx context.Context, installation int64, org, login string) (bool, int64, error) {
+	return l.Client(installation).Membership(ctx, org, login)
+}
+
+func (l livePeople) TeamMember(ctx context.Context, installation int64, org, slug, login string) (bool, error) {
+	return l.Client(installation).TeamMember(ctx, org, slug, login)
+}
+
+// TestLivePeople asks about vibesquirrel and octocat with their own logins, with
+// one that belongs to the other, and with one that no account can have. The
+// answers are the same each time. It only reads.
+func TestLivePeople(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "sandbox")
+	if err != nil || !ok {
+		t.Fatalf("the sandbox's installation: %v, installed %v", err, ok)
+	}
+	const squirrel, octocat = 365590094, 583231
+	for _, tt := range []struct {
+		id     int64
+		login  string
+		member bool
+		now    string
+	}{
+		{squirrel, "vibesquirrel", true, ""},
+		{squirrel, "octocat", true, "vibesquirrel"},
+		{squirrel, "no--such--account", true, "vibesquirrel"},
+		{octocat, "octocat", false, ""},
+		{octocat, "vibesquirrel", false, "octocat"},
+	} {
+		var renamed string
+		p := NewPeople(livePeople{a}, slog.New(slog.DiscardHandler), func(_ context.Context, _ int64, login string) { renamed = login })
+		who := Account{ID: tt.id, Login: tt.login}
+		if got, err := p.CanRead(ctx, inst.ID, "pullcue", "pullcue", who); err != nil || got != tt.member {
+			t.Errorf("%d as %s reads pullcue/pullcue: %v, err %v", tt.id, tt.login, got, err)
+		}
+		if got, err := p.IsMember(ctx, inst.ID, "pullcue", who); err != nil || got != tt.member {
+			t.Errorf("%d as %s in pullcue: %v, err %v", tt.id, tt.login, got, err)
+		}
+		if got, err := p.IsTeamMember(ctx, inst.ID, "pullcue", "testers", who); err != nil || got != tt.member {
+			t.Errorf("%d as %s in pullcue/testers: %v, err %v", tt.id, tt.login, got, err)
+		}
+		if renamed != tt.now {
+			t.Errorf("%d as %s: new login %q, want %q", tt.id, tt.login, renamed, tt.now)
 		}
 	}
 }

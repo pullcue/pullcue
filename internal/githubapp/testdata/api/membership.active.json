@@ -1,0 +1,14 @@
+{
+  "url": "https://api.github.com/orgs/pullcue/memberships/vibesquirrel",
+  "state": "active",
+  "role": "member",
+  "organization": {
+    "login": "pullcue",
+    "id": 370073078
+  },
+  "user": {
+    "login": "vibesquirrel",
+    "id": 365590094,
+    "type": "User"
+  }
+}

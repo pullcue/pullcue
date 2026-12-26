@@ -401,7 +401,7 @@ func TestTeam(t *testing.T) {
 	})
 	c := f.app().Client(7)
 	team, ok, err := c.Team(context.Background(), "pullcue", "testers")
-	if err != nil || !ok || team != (Team{ID: 21222860, Slug: "testers", Org: "pullcue"}) {
+	if err != nil || !ok || team != (Team{ID: 21222860, Slug: "testers", Org: "pullcue", OrgID: 370073078}) {
 		t.Errorf("team = %+v, ok %v, err %v", team, ok, err)
 	}
 	if team, ok, err := c.Team(context.Background(), "pullcue", "hidden"); err != nil || !ok || !team.Secret {
@@ -409,6 +409,67 @@ func TestTeam(t *testing.T) {
 	}
 	if team, ok, err := c.Team(context.Background(), "pullcue", "nobody"); err != nil || ok || team != (Team{}) {
 		t.Errorf("unknown team = %+v, ok %v, err %v", team, ok, err)
+	}
+}
+
+func TestTeamByID(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /organizations/{org}/team/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("org") != "370073078" || r.PathValue("id") != "21222860" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "team.json"))
+	})
+	c := f.app().Client(7)
+	team, ok, err := c.TeamByID(context.Background(), 370073078, 21222860)
+	if err != nil || !ok || team != (Team{ID: 21222860, Slug: "testers", Org: "pullcue", OrgID: 370073078}) {
+		t.Errorf("team = %+v, ok %v, err %v", team, ok, err)
+	}
+	if team, ok, err := c.TeamByID(context.Background(), 370073078, 1); err != nil || ok || team != (Team{}) {
+		t.Errorf("unknown team = %+v, ok %v, err %v", team, ok, err)
+	}
+}
+
+func TestMembership(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /orgs/{org}/memberships/{login}", func(w http.ResponseWriter, r *http.Request) {
+		switch login := r.PathValue("login"); {
+		case r.PathValue("org") != "pullcue":
+			w.WriteHeader(http.StatusNotFound)
+		case login == "vibesquirrel":
+			_, _ = io.WriteString(w, apiFixture(t, "membership.active.json"))
+		case login == "invited":
+			_, _ = io.WriteString(w, strings.Replace(apiFixture(t, "membership.active.json"), `"active"`, `"pending"`, 1))
+		case login == "nameless":
+			_, _ = io.WriteString(w, `{"state":"active"}`)
+		case login == "odd":
+			_, _ = io.WriteString(w, `{"user":{"id":1}}`)
+		case login == "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+		}
+	})
+	c := f.app().Client(7)
+	for _, tt := range []struct {
+		login   string
+		member  bool
+		account int64
+	}{{"vibesquirrel", true, 365590094}, {"invited", false, 365590094}, {"nameless", true, 0}} {
+		member, account, err := c.Membership(context.Background(), "pullcue", tt.login)
+		if err != nil || member != tt.member || account != tt.account {
+			t.Errorf("%s: member %v, account %d, err %v", tt.login, member, account, err)
+		}
+	}
+	if _, _, err := c.Membership(context.Background(), "pullcue", "octocat"); !IsNotFound(err) {
+		t.Errorf("no member: %v", err)
+	}
+	for _, login := range []string{"odd", "broken"} {
+		if member, _, err := c.Membership(context.Background(), "pullcue", login); err == nil || IsNotFound(err) || member {
+			t.Errorf("%s: member %v, err %v", login, member, err)
+		}
 	}
 }
 
@@ -491,12 +552,16 @@ func TestPermission(t *testing.T) {
 		}
 	})
 	c := f.app().Client(7)
-	for login, want := range map[string]string{"vibesquirrel": PermissionAdmin, "octocat": PermissionRead} {
-		if got, err := c.Permission(context.Background(), "pullcue", "sandbox", login); err != nil || got != want {
-			t.Errorf("%s: permission %q, err %v", login, got, err)
+	for _, tt := range []struct {
+		login, level string
+		account      int64
+	}{{"vibesquirrel", PermissionAdmin, 365590094}, {"octocat", PermissionRead, 583231}} {
+		level, account, err := c.Permission(context.Background(), "pullcue", "sandbox", tt.login)
+		if err != nil || level != tt.level || account != tt.account {
+			t.Errorf("%s: permission %q, account %d, err %v", tt.login, level, account, err)
 		}
 	}
-	if _, err := c.Permission(context.Background(), "pullcue", "sandbox", "nobody"); !IsNotFound(err) {
+	if _, _, err := c.Permission(context.Background(), "pullcue", "sandbox", "nobody"); !IsNotFound(err) {
 		t.Errorf("an unknown user: %v", err)
 	}
 }
@@ -516,6 +581,25 @@ func TestUser(t *testing.T) {
 		t.Errorf("user = %+v, ok %v, err %v", user, ok, err)
 	}
 	if user, ok, err := c.User(context.Background(), "nobody"); err != nil || ok || user != (Account{}) {
+		t.Errorf("unknown user = %+v, ok %v, err %v", user, ok, err)
+	}
+}
+
+func TestUserByID(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /user/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != "365590094" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, apiFixture(t, "user.json"))
+	})
+	c := f.app().Client(7)
+	user, ok, err := c.UserByID(context.Background(), 365590094)
+	if err != nil || !ok || user != (Account{ID: 365590094, Login: "vibesquirrel", Type: "User"}) {
+		t.Errorf("user = %+v, ok %v, err %v", user, ok, err)
+	}
+	if user, ok, err := c.UserByID(context.Background(), 1); err != nil || ok || user != (Account{}) {
 		t.Errorf("unknown user = %+v, ok %v, err %v", user, ok, err)
 	}
 }

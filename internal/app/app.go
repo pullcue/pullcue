@@ -491,7 +491,8 @@ func (g installations) TeamMember(ctx context.Context, installation int64, org, 
 }
 
 func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {
-	return g.app.Client(installation).Permission(ctx, owner, name, login)
+	level, _, err := g.app.Client(installation).Permission(ctx, owner, name, login)
+	return level, err
 }
 
 // Run loads the configuration from configDir and environ and runs PullCue
