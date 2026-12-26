@@ -45,7 +45,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			webhooksSection(f.Webhooks),
 			installationsSection(f.Installations),
 			slackSection(f.Slack),
-			queueSection(f.Queue, now),
+			queueSection(f.Queue, c.Started, now),
 			catchUpSection(f.CatchUp, c.Started, now),
 			alertsSection(f.Alerts),
 			accessSection(f.Access),
@@ -245,18 +245,24 @@ func noWorkspace(sl Slack) string {
 	return "It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it."
 }
 
-// queueStale is how long after this copy last read the queue the page says that it
-// cannot. A copy reads it every 15 seconds.
+// queueStale is how long after this copy last read the queue, or after it started,
+// the page says that it cannot. A copy reads it every 15 seconds.
 const queueStale = time.Minute
 
 // queueSection shows what is waiting to be sent, and how this copy's sends go.
-func queueSection(q Queue, now time.Time) section {
+// started is when this copy started.
+func queueSection(q Queue, started, now time.Time) section {
 	s := section{Name: "Queue", Note: "The notifications that are waiting to be sent."}
+	read := q.ReadAt
+	if read.IsZero() {
+		read = started
+	}
+	unread := now.Sub(read) > queueStale
 	switch {
+	case unread:
+		s.problem("The queue could not be read since " + at(read) + ". The log says why.")
 	case q.ReadAt.IsZero():
 		s.line("Waiting: not read yet.")
-	case now.Sub(q.ReadAt) > queueStale:
-		s.problem("The queue could not be read since " + at(q.ReadAt) + ". The log says why.")
 	case q.Waiting == 0:
 		s.line("Waiting: nothing.")
 	default:
@@ -266,7 +272,7 @@ func queueSection(q Queue, now time.Time) section {
 	if q.Held > 0 {
 		s.line(fmt.Sprintf("Late: %s held, until %s at the latest.", count(q.Held, "entry", "entries"), at(q.HeldUntil)))
 	}
-	if len(q.Troubles) == 0 {
+	if len(q.Troubles) == 0 && !unread {
 		s.line("This copy: sending.")
 	}
 	for _, t := range q.Troubles {

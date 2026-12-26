@@ -351,9 +351,9 @@ func TestQueueSection(t *testing.T) {
 		lines, problems []string
 	}{
 		{"nothing waits", Queue{ReadAt: read}, []string{none, sending, dropped}, nil},
-		{"not read yet", Queue{}, []string{"Waiting: not read yet.", sending, dropped}, nil},
+		{"never read", Queue{}, []string{dropped}, []string{"The queue could not be read since 2026-12-17 09:00:00 UTC. The log says why."}},
 		{"unread for too long", Queue{ReadAt: drawn.Add(-2 * time.Minute), Waiting: 3},
-			[]string{sending, dropped}, []string{"The queue could not be read since 2026-12-17 09:58:00 UTC. The log says why."}},
+			[]string{dropped}, []string{"The queue could not be read since 2026-12-17 09:58:00 UTC. The log says why."}},
 		{"one waits", Queue{ReadAt: read, Waiting: 1, Destinations: 1, Oldest: drawn.Add(-time.Second)},
 			[]string{"Waiting: 1 entry for 1 person or channel. The oldest has waited 1 second.", sending, dropped}, nil},
 		{"held", Queue{ReadAt: read, Waiting: 9, Destinations: 2, Oldest: drawn.Add(-2 * time.Minute), Held: 9, HeldUntil: drawn.Add(8 * time.Minute)},
@@ -386,6 +386,16 @@ func TestQueueSection(t *testing.T) {
 				t.Error("the section is not between Slack and Catch-up")
 			}
 		})
+	}
+}
+
+// TestQueueSectionAtTheStart covers a copy that has not had the time to read the
+// queue.
+func TestQueueSectionAtTheStart(t *testing.T) {
+	got := queueSection(Queue{}, drawn.Add(-queueStale), drawn).Lines
+	want := []line{{Text: "Waiting: not read yet."}, {Text: "This copy: sending."}, {Text: "Since this copy started: 0 refused, 0 expired."}}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines %+v, want %+v", got, want)
 	}
 }
 
