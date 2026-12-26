@@ -131,4 +131,8 @@ type Result struct {
 	// Sent is whether a new message was sent, so that the next one waits a
 	// moment.
 	Sent bool
+	// Err is a failure of PullCue's own that kept the delivery from finishing the
+	// job, such as of the data store. The job is tried again as Again says, and
+	// the service is not blamed.
+	Err error
 }

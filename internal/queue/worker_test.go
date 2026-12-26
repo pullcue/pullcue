@@ -70,6 +70,7 @@ var scenarios = []struct {
 	{"a panic leaves the state unknown", testPanicState},
 	{"nothing is sent before a wait is over", testWaitIsKept},
 	{"what a failed job changed is recorded", testAgainRecorded},
+	{"a delivery that fails by itself does not blame its service", testDeliveryFails},
 	{"an empty queue forgets the tries that failed", testExpiredForgets},
 	{"a damaged entry stops nothing else", testDamagedEntry},
 	{"a damaged destination's record is written over", testDamagedDest},
@@ -967,6 +968,42 @@ func TestStoreFailsAfterRefusal(t *testing.T) {
 		}
 		fx.left(0)
 	})
+}
+
+// testDeliveryFails has the delivery fail by itself, after it edited a post. The
+// job is tried again, what the post shows is kept, and the service is not blamed.
+func testDeliveryFails(fx *fixture) {
+	n := fx.rule(nil)
+	pr := fx.pr(1, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+	_, err := fx.db.SaveShown(context.Background(), records.Shown{PR: ref(1), Delivery: fake, Destination: channel, Life: pr.Life, Rule: n,
+		Told: []string{records.PostKey}, State: records.PostOpen})
+	must(fx.t, err)
+	fx.queue(fx.forChannel(1, records.EventMerged, records.MergedKey, n))
+	fx.rec.answers(func(_ context.Context, _ Job, res Result) Result {
+		res.Again, res.Sent, res.Err = true, false, errors.New("the disk is full")
+		return res
+	})
+	w := fx.worker("a")
+	begin := time.Now()
+	fx.start(w)
+	fx.wait(5 * time.Second)
+	if s := fx.shown(1, fake, channel); s.State != records.PostMerged || s.HasTold(records.MergedKey) {
+		fx.t.Errorf("recorded %+v", s)
+	}
+	fx.wait(time.Minute)
+	if at := fx.after(begin); !slices.Equal(at, []time.Duration{0, 15 * second, 45 * second}) {
+		fx.t.Errorf("handed over after %v", at)
+	}
+	fx.left(1)
+	if h := w.Snapshot().Services[0]; !h.Failing.IsZero() || len(fx.rec.asked()) > 0 {
+		fx.t.Errorf("the service is blamed: %+v", h)
+	}
+	fx.rec.answers(nil)
+	fx.wait(time.Minute)
+	fx.left(0)
+	if s := fx.shown(1, fake, channel); !s.HasTold(records.MergedKey) {
+		fx.t.Errorf("recorded %+v", s)
+	}
 }
 
 // slow makes every job take a while, and then fail or not.

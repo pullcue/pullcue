@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -272,8 +273,8 @@ func jobLength(entries []records.Entry, now time.Time) int {
 // the delivery and records what came of it. It returns how many of the entries it
 // was about: if none that is to be told is late, those up to the first that is to
 // be told, so that each of those goes in a message of its own. It returns errStop
-// if the job has to be tried again, and records.ErrConflict if another copy has the
-// destination.
+// if the job has to be tried again, the delivery's own error if that is why, and
+// records.ErrConflict if another copy has the destination.
 func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.Entry, now time.Time) (n int, err error) {
 	d := w.deliveries[t.to.Delivery]
 	j := newJudge(w.Records, d, t.to)
@@ -419,6 +420,9 @@ func noResult(it Item) ItemResult {
 // shown first, and then the entries' deletion. If the job has to be tried again,
 // no entry is deleted or recorded as told.
 func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, job Job, res Result) error {
+	again := res.Again || res.Err != nil
+	// A failure of PullCue's own says nothing about the service.
+	res.Again = res.Again && res.Err == nil
 	refused := 0
 	for i, it := range job.Items {
 		s, r := j.subjects[it.Entry.PR], res.Items[i]
@@ -429,7 +433,7 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 				s.shown.State = r.State
 			}
 		}
-		if res.Again {
+		if again {
 			continue
 		}
 		switch {
@@ -453,12 +457,14 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 	case res.Again:
 		l.failed()
 	}
-	if res.Again {
-		w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
+	if again {
+		if res.Again {
+			w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
+		}
 		if err := w.saveShown(l.ctx, j); err != nil {
 			w.Log.Warn("could not record what a destination is shown", "to", t.to.Name, "err", err)
 		}
-		return errStop
+		return cmp.Or(res.Err, errStop)
 	}
 	if err := w.finish(l, j, entries); err != nil {
 		return err
