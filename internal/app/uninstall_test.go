@@ -371,7 +371,8 @@ func TestInstalledPageUninstalls(t *testing.T) {
 		body := w.Body.String()
 		if w.Code != http.StatusOK ||
 			!strings.Contains(body, "PullCue doesn&#39;t support multiple organisations for one PullCue installation, and will now uninstall itself from stranger.") ||
-			!strings.Contains(body, "This PullCue serves pullcue, which owns the GitHub App.") {
+			!strings.Contains(body, "This PullCue serves pullcue, which owns the GitHub App.") ||
+			!strings.Contains(body, "the enterprise has to own the GitHub App") || !strings.Contains(body, "/github-app-manual/") {
 			t.Errorf("request %d: %d\n%s", i, w.Code, body)
 		}
 	}
