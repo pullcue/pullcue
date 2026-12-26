@@ -24,7 +24,7 @@ const (
 	OpReact Op = "react"
 )
 
-// Call is one successful Sender call.
+// Call is one Sender call that was carried out.
 type Call struct {
 	Op Op
 	// User is a DM's recipient.
@@ -72,6 +72,8 @@ type Fake struct {
 	mu        sync.Mutex
 	fail      error
 	failOps   map[Op]error
+	loseOps   map[Op]error
+	tries     map[Op]int
 	calls     []Call
 	joins     []chat.Channel
 	messages  map[chat.MessageRef]chat.Message
@@ -104,23 +106,46 @@ func (f *Fake) FailOp(op Op, err error) {
 	f.failOps[op] = err
 }
 
-// failure is the error a call of op gives, if it is to fail. The caller holds
-// mu.
+// LoseOp makes every call of one operation from now on be carried out and
+// recorded, and give err all the same, as when the platform's answer is lost.
+// LoseOp(op, nil) lets the answers through again.
+func (f *Fake) LoseOp(op Op, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.loseOps == nil {
+		f.loseOps = make(map[Op]error)
+	}
+	f.loseOps[op] = err
+}
+
+// Tries counts the calls of one operation, those that failed included.
+func (f *Fake) Tries(op Op) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tries[op]
+}
+
+// failure counts a call of op, and is the error it gives if it is to fail. The
+// caller holds mu.
 func (f *Fake) failure(op Op) error {
+	if f.tries == nil {
+		f.tries = make(map[Op]int)
+	}
+	f.tries[op]++
 	if f.fail != nil {
 		return f.fail
 	}
 	return f.failOps[op]
 }
 
-// Calls returns the successful Sender calls in order.
+// Calls returns the Sender calls that were carried out, in order.
 func (f *Fake) Calls() []Call {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
 }
 
-// CallsOf returns the successful calls of one operation in order.
+// CallsOf returns the calls of one operation that were carried out, in order.
 func (f *Fake) CallsOf(op Op) []Call {
 	var out []Call
 	for _, c := range f.Calls() {
@@ -164,6 +189,9 @@ func (f *Fake) send(c Call, prefix string) (chat.MessageRef, error) {
 		c.Ref = ref
 	}
 	f.calls = append(f.calls, c)
+	if err := f.loseOps[c.Op]; err != nil {
+		return "", err
+	}
 	return ref, nil
 }
 
@@ -205,7 +233,7 @@ func (f *Fake) Edit(_ context.Context, ref chat.MessageRef, msg chat.Message) er
 	}
 	f.messages[ref] = msg
 	f.calls = append(f.calls, Call{Op: OpEdit, Ref: ref, Message: msg})
-	return nil
+	return f.loseOps[OpEdit]
 }
 
 // React records a reaction. Adding one that is already there succeeds and
@@ -226,7 +254,7 @@ func (f *Fake) React(_ context.Context, ref chat.MessageRef, name string) error 
 		f.reactions[ref] = append(f.reactions[ref], name)
 	}
 	f.calls = append(f.calls, Call{Op: OpReact, Ref: ref, Reaction: name})
-	return nil
+	return f.loseOps[OpReact]
 }
 
 // DisplayName gives the user's name from Names, or their ID.

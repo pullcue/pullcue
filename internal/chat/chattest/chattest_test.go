@@ -117,3 +117,35 @@ func TestFake(t *testing.T) {
 		t.Errorf("after two joins: can post %v, joins %v", ok, f.Joins())
 	}
 }
+
+// A call whose answer is lost is carried out all the same.
+func TestLoseOp(t *testing.T) {
+	ctx := context.Background()
+	var f Fake
+	msg := chat.NewMessage(chat.Line{chat.Text("hello")})
+	post, err := f.Post(ctx, chat.Channel{ID: "C1"}, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []Op{OpPost, OpEdit, OpReact} {
+		f.LoseOp(op, ErrRetryable)
+	}
+	_, perr := f.Post(ctx, chat.Channel{ID: "C1"}, msg)
+	eerr, rerr := f.Edit(ctx, post, chat.NewMessage()), f.React(ctx, post, "tada")
+	for _, err := range []error{perr, eerr, rerr} {
+		if !errors.Is(err, ErrRetryable) {
+			t.Errorf("a lost answer gives %v", err)
+		}
+	}
+	if len(f.CallsOf(OpPost)) != 2 || len(f.CallsOf(OpEdit)) != 1 || !slices.Equal(f.Reactions(post), []string{"tada"}) {
+		t.Errorf("calls %+v", f.Calls())
+	}
+	f.LoseOp(OpPost, nil)
+	f.FailOp(OpPost, ErrRetryable)
+	if _, err := f.Post(ctx, chat.Channel{ID: "C1"}, msg); err == nil {
+		t.Error("the post did not fail")
+	}
+	if n := f.Tries(OpPost); n != 3 {
+		t.Errorf("%d posts tried, want 3", n)
+	}
+}
