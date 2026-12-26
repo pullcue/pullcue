@@ -81,12 +81,12 @@ func (a *App) alertFailure() (status.AlertFailure, bool) {
 	return status.AlertFailure{At: f.At, Reason: f.Reason}, failed
 }
 
-// alertsTo says where alerts go and, for a channel, asks Slack whether the
-// bot is in it.
+// alertsTo says where alerts go and, for a channel, asks Slack for its name
+// and whether the bot is in it.
 func (a *App) alertsTo(ctx context.Context) status.AlertsTo {
 	to := status.AlertsTo{ChannelID: a.Config.AlertsTo.ChannelID, UserID: a.Config.AlertsTo.UserID}
 	if to.ChannelID != "" {
-		to.InChannel, to.Err = a.Slack.CanPost(ctx, chat.Channel{ID: to.ChannelID})
+		to.ChannelName, to.InChannel, to.Err = a.Slack.Membership(ctx, chat.Channel{ID: to.ChannelID})
 	}
 	return to
 }

@@ -1,7 +1,9 @@
 package status
 
 import (
+	"cmp"
 	"fmt"
+	"html/template"
 	"strconv"
 	"strings"
 	"time"
@@ -11,107 +13,285 @@ import (
 
 // page is what the template draws.
 type page struct {
-	Drawn string
-	// Danger is drawn above everything else.
-	Danger   []string
-	Sections []section
+	Drawn  string
+	Groups []group
+	// Note is drawn under the groups.
+	Note string
 }
 
-// section is one part of the page: lines, some of them problems, in the
-// order they are drawn.
-type section struct {
-	Name  string
-	Note  string
+// group is one table of the page: rows about the same thing.
+type group struct {
+	Name string
+	Rows []row
+}
+
+// row is one row of a table: what it is about, and lines that say how it
+// stands, some of them problems, in the order they are drawn.
+type row struct {
+	Name string
+	// ID is the row's anchor, which the summary links to.
+	ID string
+	// Off is whether the row is about something that is turned off.
+	Off   bool
 	Lines []line
 }
 
-// line is one line of a section.
+// line is one line of a row. Text between backticks is drawn as code.
 type line struct {
 	Text    string
 	Problem bool
 }
 
-func (s *section) line(text string)    { s.Lines = append(s.Lines, line{Text: text}) }
-func (s *section) problem(text string) { s.Lines = append(s.Lines, line{Text: text, Problem: true}) }
+func (r *row) line(text string)    { r.Lines = append(r.Lines, line{Text: text}) }
+func (r *row) problem(text string) { r.Lines = append(r.Lines, line{Text: text, Problem: true}) }
+
+// Problem is whether any of the row's lines is a problem.
+func (r row) Problem() bool {
+	for _, l := range r.Lines {
+		if l.Problem {
+			return true
+		}
+	}
+	return false
+}
+
+// mention is a row named in the summary, after Sep, which joins the names
+// as a sentence does.
+type mention struct{ Sep, Name, ID string }
+
+// Rows are all the rows of the page, in the order they are drawn.
+func (p page) Rows() []row {
+	var rows []row
+	for _, g := range p.Groups {
+		rows = append(rows, g.Rows...)
+	}
+	return rows
+}
+
+// Count says how many rows have a problem, or is "" when none has.
+func (p page) Count() string {
+	switch n := len(p.Mentions()); n {
+	case 0:
+		return ""
+	case 1:
+		return "1 thing needs attention"
+	default:
+		return strconv.Itoa(n) + " things need attention"
+	}
+}
+
+// Mentions are the rows with a problem, as the summary names them.
+func (p page) Mentions() []mention {
+	var m []mention
+	for _, r := range p.Rows() {
+		if r.Problem() {
+			m = append(m, mention{Sep: ", ", Name: r.Name, ID: r.ID})
+		}
+	}
+	if len(m) > 0 {
+		m[0].Sep = ""
+	}
+	if len(m) > 1 {
+		m[len(m)-1].Sep = " and "
+	}
+	return m
+}
+
+// copiesNote says which rows are about this copy alone.
+const copiesNote = "If you run several copies of PullCue, each has its own connection to Slack. " +
+	"“Connection to Slack”, “Version” and what “Notifications” says about sending are about the copy that answered this request."
 
 // view turns the facts, this copy's state and the time the page is drawn
 // into the page.
 func view(f Facts, c Copy, now time.Time) page {
 	return page{
-		Drawn:  at(now),
-		Danger: f.App.Danger,
-		Sections: []section{
-			appSection(f.App),
-			webhooksSection(f.Webhooks),
-			installationsSection(f.Installations),
-			slackSection(f.Slack),
-			queueSection(f.Queue, c.Started, now),
-			catchUpSection(f.CatchUp, c.Started, now),
-			alertsSection(f.Alerts),
-			accessSection(f.Access),
-			copySection(c),
+		Drawn: at(now),
+		Groups: []group{
+			{Name: "GitHub", Rows: []row{
+				appRow(f.App),
+				installedRow(f.Installations),
+				webhooksRow(f.Webhooks),
+				missedRow(f.CatchUp, c.Started, now),
+			}},
+			{Name: "Slack", Rows: []row{
+				slackRow(f.Slack),
+				connectionRow(c),
+				notificationsRow(f.Queue, c.Started, now),
+				alertsRow(f.Alerts, c),
+			}},
+			{Name: "PullCue", Rows: []row{
+				versionRow(c),
+				pageRow(f.Access),
+			}},
 		},
+		Note: copiesNote,
 	}
 }
+
+// rich draws a line's text, with what stands between backticks as code. A
+// backtick without its pair is drawn as it is.
+func rich(text string) template.HTML {
+	parts := strings.Split(text, "`")
+	var b strings.Builder
+	for i, part := range parts {
+		part = template.HTMLEscapeString(part)
+		switch {
+		case i%2 == 0:
+			b.WriteString(part)
+		case i == len(parts)-1:
+			b.WriteString("`" + part)
+		default:
+			b.WriteString("<code>" + part + "</code>")
+		}
+	}
+	return template.HTML(b.String()) //nolint:gosec // Every part is escaped above.
+}
+
+// code marks text that the page and an alert show as code.
+func code(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" }
 
 // unread is the line for a fact that could not be read.
-func unread(err error) string { return "Could not be read: " + err.Error() }
+func unread(err error) string { return "PullCue could not check this: " + err.Error() }
 
-func appSection(a App) section {
-	s := section{Name: "GitHub App"}
+func appRow(a App) row {
+	r := row{Name: "GitHub App", ID: "github-app"}
 	if a.Err != nil {
-		s.problem(unread(a.Err))
-		return s
+		r.problem(unread(a.Err))
+		return r
 	}
-	s.line(fmt.Sprintf("%s (%s), owned by %s.", a.Name, a.Slug, a.Owner))
-	if a.PublicErr != nil {
-		s.line("Whether the app is public, so that anyone can install it, could not be checked: " + a.PublicErr.Error())
-	}
+	who := fmt.Sprintf("%s, owned by %s.", cmp.Or(a.Name, a.Slug), a.Owner)
 	if len(a.Differences) == 0 {
-		s.line("Its permissions and events are what this release needs.")
-		return s
+		r.line(who + " It has every permission and event that this version of PullCue needs.")
+	} else {
+		r.line(who)
 	}
 	for _, d := range a.Differences {
-		s.problem(sentence(d))
+		r.problem(sentence(d))
 	}
-	return s
+	for _, p := range a.Public {
+		r.problem(p)
+	}
+	if a.PublicErr != nil {
+		r.line("PullCue could not check whether the GitHub App is public: " + a.PublicErr.Error())
+	}
+	return r
 }
 
-func webhooksSection(w Webhooks) section {
-	s := section{Name: "Webhooks", Note: "GitHub's most recent webhooks, and whether PullCue accepted them."}
+// place names where an installation is, such as github.com/acme.
+func (in Installations) place(i Installation) string {
+	return cmp.Or(in.Host, "github.com") + "/" + i.Account
+}
+
+func installedRow(in Installations) row {
+	r := row{Name: "Installed on", ID: "installed-on"}
+	if in.Err != nil {
+		r.problem(unread(in.Err))
+		return r
+	}
+	if p := notInstalled(in); p != "" {
+		r.problem(p)
+	}
+	for _, i := range in.List {
+		place := in.place(i)
+		switch {
+		case i.Suspended:
+			r.problem(suspended(place))
+		case i.RepositoriesErr != nil:
+			r.problem(place + ". PullCue could not count its repositories: " + i.RepositoriesErr.Error())
+		case i.Repositories == 0:
+			r.problem(place + ", with access to no repositories. Choose some in the installation's settings on GitHub.")
+		default:
+			r.line(place + ", with access to " + count(i.Repositories, "repository", "repositories") + ".")
+		}
+	}
+	if p := ignored(in); p != "" {
+		r.problem(p)
+	}
+	return r
+}
+
+// notInstalled is the sentence for an app with no installation that PullCue
+// works for, or "" if it has one.
+func notInstalled(in Installations) string {
+	switch {
+	case len(in.List) > 0:
+		return ""
+	case len(in.Ignored) > 0:
+		return "The GitHub App is not installed on the account that owns it. Open it on GitHub and choose Install App."
+	}
+	return "The GitHub App is not installed anywhere. Open it on GitHub and choose Install App."
+}
+
+// suspended is the sentence for a suspended installation at the place.
+func suspended(place string) string {
+	return "The installation on " + place + " is suspended, so GitHub sends PullCue nothing from it."
+}
+
+// ignored is the sentence that names the installations PullCue ignores, or
+// "" if there are none.
+func ignored(in Installations) string {
+	n := len(in.Ignored)
+	if n == 0 {
+		return ""
+	}
+	names := in.Ignored[:min(n, ignoredShown)]
+	text := "PullCue ignores the installations on these other accounts, because it works only for the account that owns the GitHub App: " +
+		strings.Join(names, ", ")
+	if more := n - len(names); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text + "."
+}
+
+// ignoredShown is how many of the ignored installations the page names.
+// Anyone can add to them while the app is public.
+const ignoredShown = 10
+
+func webhooksRow(w Webhooks) row {
+	r := row{Name: "Webhooks", ID: "webhooks"}
+	var accepted string
 	switch {
 	case w.Err != nil:
-		s.problem(unread(w.Err))
-		return s
+		r.problem(unread(w.Err))
+		return r
 	case w.Sent == 0:
-		s.problem("No webhook has arrived. GitHub's log of recent webhooks is empty.")
-		return s
+		r.problem("GitHub has sent PullCue no webhooks in the last 3 days, which is as far back as its log goes.")
+		return r
+	case w.Accepted == 0 && w.Sent == 1:
+		r.problem("PullCue did not accept the last webhook that GitHub sent.")
 	case w.Accepted == 0:
-		s.problem(fmt.Sprintf("No webhook has arrived. PullCue accepted none of GitHub's %s.", recent(w.Sent)))
+		r.problem(fmt.Sprintf("PullCue accepted none of the last %d webhooks that GitHub sent.", w.Sent))
+	case w.Sent == 1:
+		accepted = "PullCue accepted the last webhook that GitHub sent."
+	case w.Accepted == w.Sent:
+		accepted = fmt.Sprintf("PullCue accepted all of the last %d webhooks that GitHub sent.", w.Sent)
 	default:
-		s.line(fmt.Sprintf("PullCue accepted %d of GitHub's %s.", w.Accepted, recent(w.Sent)))
+		accepted = fmt.Sprintf("PullCue accepted %d of the last %d webhooks that GitHub sent.", w.Accepted, w.Sent)
 	}
 	d := w.Newest
 	if d.Accepted {
-		s.line(fmt.Sprintf("The newest, %s at %s, was accepted.", event(d), at(d.At)))
-	} else {
-		s.problem(refused(d) + ": " + answer(d) + ".")
+		r.line(strings.TrimSpace(accepted + " The latest, " + code(event(d)) + ", arrived at " + at(d.At) + "."))
+		return r
 	}
-	return s
+	if accepted != "" {
+		r.line(accepted)
+	}
+	text := latestFailed(d)
+	if advice := webhookAdvice(d.Code); advice != "" {
+		text += " " + advice
+	}
+	r.problem(text)
+	return r
 }
 
-// refused starts the sentence for a newest webhook that was not accepted. How
-// it was answered comes after it.
-func refused(d Delivery) string {
-	return fmt.Sprintf("The newest, %s at %s, was not accepted", event(d), at(d.At))
-}
-
-// recent names the number of recent webhooks.
-func recent(n int) string {
-	if n == 1 {
-		return "1 most recent webhook"
+// latestFailed is the sentences for a newest webhook that was not accepted,
+// with how it was answered.
+func latestFailed(d Delivery) string {
+	text := fmt.Sprintf("The latest, %s at %s, failed.", code(event(d)), at(d.At))
+	if a := answer(d); a != "" {
+		return text + " GitHub got the answer " + code(a) + "."
 	}
-	return strconv.Itoa(n) + " most recent webhooks"
+	return text + " GitHub got no answer."
 }
 
 // event names a delivery's event and action, as GitHub's log does.
@@ -123,13 +303,11 @@ func event(d Delivery) string {
 }
 
 // answer says how a delivery was answered, from GitHub's summary and the
-// status code.
+// status code, or is "" if there was no answer.
 func answer(d Delivery) string {
 	outcome := strings.TrimSpace(d.Outcome)
 	code := strconv.Itoa(d.Code)
 	switch {
-	case d.Code == 0 && outcome == "":
-		return "no answer"
 	case d.Code == 0, strings.HasPrefix(outcome, code):
 		return outcome
 	case outcome == "":
@@ -138,102 +316,82 @@ func answer(d Delivery) string {
 	return code + " " + outcome
 }
 
-func installationsSection(in Installations) section {
-	s := section{Name: "Installations"}
-	if in.Err != nil {
-		s.problem(unread(in.Err))
-		return s
-	}
-	if p := notInstalled(in); p != "" {
-		s.problem(p)
-	}
-	for _, i := range in.List {
-		switch {
-		case i.Suspended:
-			s.problem(suspended(i))
-		case i.RepositoriesErr != nil:
-			s.problem(i.Account + ": the repositories could not be counted: " + i.RepositoriesErr.Error())
-		case i.Repositories == 0:
-			s.problem(i.Account + ": no repositories. Choose some in the installation's settings in GitHub.")
-		case i.Repositories == 1:
-			s.line(i.Account + ": 1 repository.")
-		default:
-			s.line(fmt.Sprintf("%s: %d repositories.", i.Account, i.Repositories))
+// catchUpEvery is how often catch-up runs. CatchUpStale is four of its
+// intervals.
+const catchUpEvery = CatchUpStale / 4
+
+// catchUpProblem is the sentence for a deployment where no check for missed
+// webhooks has finished for longer than CatchUpStale, or "" if one has. A
+// copy that started later than the last check is given the same time from
+// its start, since PullCue may have been stopped in between.
+func catchUpProblem(c CatchUp, started, now time.Time) string {
+	from, since := started, "PullCue started at "+at(started)
+	if c.Found {
+		since = at(c.FinishedAt)
+		if c.FinishedAt.After(started) {
+			from = c.FinishedAt
 		}
 	}
-	if p := ignored(in); p != "" {
-		s.problem(p)
+	if now.Sub(from) <= CatchUpStale {
+		return ""
 	}
-	return s
+	return "No check for missed webhooks has finished since " + since +
+		", so PullCue is not asking GitHub for the webhooks it missed. The log says why."
 }
 
-// notInstalled is the sentence for an app with no installation that PullCue
-// serves, or "" if it has one.
-func notInstalled(in Installations) string {
+// missedRow shows the last finished check for missed webhooks. started is
+// when this copy started.
+func missedRow(c CatchUp, started, now time.Time) row {
+	r := row{Name: "Missed webhooks", ID: "missed-webhooks"}
+	what := "Every " + waited(catchUpEvery) + " PullCue checks with GitHub for webhooks it missed, and asks for them again."
 	switch {
-	case len(in.List) > 0:
-		return ""
-	case len(in.Ignored) > 0:
-		return "The app is not installed on the account that owns it. Open the app in GitHub and choose Install App."
+	case c.Err != nil:
+		r.problem(unread(c.Err))
+		return r
+	case !c.Found:
+		r.line(what + " The first check has not finished yet.")
+	default:
+		r.line(what + " The last check finished at " + at(c.FinishedAt) + ".")
 	}
-	return "The app is installed nowhere. Open the app in GitHub and choose Install App."
+	if p := catchUpProblem(c, started, now); p != "" {
+		r.problem(p)
+	}
+	return r
 }
 
-// suspended is the sentence for a suspended installation.
-func suspended(i Installation) string {
-	return i.Account + ": suspended, so GitHub sends PullCue nothing from it."
-}
-
-// ignored is the sentence that names the installations PullCue ignores, or
-// "" if there are none.
-func ignored(in Installations) string {
-	n := len(in.Ignored)
-	if n == 0 {
-		return ""
-	}
-	names := in.Ignored[:min(n, ignoredShown)]
-	text := "Ignored, because PullCue serves only the account that owns the app: " + strings.Join(names, ", ")
-	if more := n - len(names); more > 0 {
-		text += fmt.Sprintf(" and %d more", more)
-	}
-	return text + "."
-}
-
-// ignoredShown is how many of the ignored installations the page names.
-// Anyone can add to them while the app is public.
-const ignoredShown = 10
-
-func slackSection(sl Slack) section {
-	s := section{Name: "Slack"}
+func slackRow(sl Slack) row {
+	r := row{Name: "Slack App", ID: "slack-app"}
 	if sl.Err != nil {
-		s.problem(unread(sl.Err))
 		if sl.Reason != "" {
-			s.problem(sl.Reason)
+			r.problem(sl.Reason)
 		}
-		return s
+		r.problem(unread(sl.Err))
+		return r
 	}
-	if sl.OrgLevel {
-		s.line(fmt.Sprintf("%s, as %s.", capital(sl.Model), sl.Bot))
-	} else {
-		s.line(fmt.Sprintf("%s, in the %s workspace, as %s.", capital(sl.Model), sl.Workspace, sl.Bot))
+	posts := " It posts as " + sl.Bot + "."
+	switch {
+	case sl.OrgLevel:
+		r.line("Installed for a whole Enterprise Grid organisation." + posts)
+	case sl.Grid:
+		r.line("Installed in the " + sl.Workspace + " workspace, which belongs to an Enterprise Grid organisation." + posts)
+	default:
+		r.line("Installed in the " + sl.Workspace + " workspace." + posts)
 	}
 	for _, p := range sl.Problems {
-		s.problem(p)
+		r.problem(p)
 	}
 	if !sl.OrgLevel {
-		return s
+		return r
 	}
 	switch {
 	case sl.WorkspacesErr != nil:
-		s.problem("The workspaces it has been added to could not be read: " + sl.WorkspacesErr.Error())
+		r.problem("PullCue could not check which workspaces the Slack App has been added to: " + sl.WorkspacesErr.Error())
 	case len(sl.Workspaces) == 0:
-		s.problem(noWorkspace(sl))
-	case len(sl.Workspaces) == 1:
-		s.line("Added to 1 workspace: " + sl.Workspaces[0] + ".")
+		r.problem(noWorkspace(sl))
 	default:
-		s.line(fmt.Sprintf("Added to %d workspaces: %s.", len(sl.Workspaces), strings.Join(sl.Workspaces, ", ")))
+		r.line("It has been added to " + count(len(sl.Workspaces), "workspace", "workspaces") + ": " + and(sl.Workspaces) + ".")
 	}
-	return s
+	return r
 }
 
 // noWorkspace is the sentence for an org-level install that has been added to
@@ -242,51 +400,91 @@ func noWorkspace(sl Slack) string {
 	if !sl.OrgLevel || len(sl.Workspaces) > 0 {
 		return ""
 	}
-	return "It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it."
+	return "Nobody can use PullCue yet, because the Slack App has not been added to a workspace. An Org Admin adds it to each workspace that should have it."
+}
+
+// notAnswering says what a copy without its connection to Slack cannot do.
+const notAnswering = "so `/pullcue` and the Home tab may not answer. Notifications are still sent. The log says why."
+
+// connectionRow shows this copy's connection to Slack.
+func connectionRow(c Copy) row {
+	r := row{Name: "Connection to Slack", ID: "connection"}
+	switch {
+	case c.Since.IsZero():
+		r.problem("Not connected yet. PullCue has just started.")
+	case c.Connected:
+		r.line("Connected since " + at(c.Since) + ".")
+	default:
+		r.problem("Not connected since " + at(c.Since) + ", " + notAnswering)
+	}
+	return r
 }
 
 // queueStale is how long after this copy last read the queue, or after it started,
 // the page says that it cannot. A copy reads it every 15 seconds.
 const queueStale = time.Minute
 
-// queueSection shows what is waiting to be sent, and how this copy's sends go.
-// started is when this copy started.
-func queueSection(q Queue, started, now time.Time) section {
-	s := section{Name: "Queue", Note: "The notifications that are waiting to be sent."}
+// notificationsRow shows what is waiting to be sent, and how this copy's sends
+// go. started is when this copy started.
+func notificationsRow(q Queue, started, now time.Time) row {
+	r := row{Name: "Notifications", ID: "notifications"}
 	read := q.ReadAt
 	if read.IsZero() {
 		read = started
 	}
-	unread := now.Sub(read) > queueStale
 	switch {
-	case unread:
-		s.problem("The queue could not be read since " + at(read) + ". The log says why.")
+	case now.Sub(read) > queueStale:
+		r.problem("PullCue has not been able to read the waiting notifications from its data store since " + at(read) + ". The log says why.")
 	case q.ReadAt.IsZero():
-		s.line("Waiting: not read yet.")
+		r.line("PullCue has just started and has not looked for waiting notifications yet.")
 	case q.Waiting == 0:
-		s.line("Waiting: nothing.")
+		r.line("No notifications are waiting to be sent.")
+	case q.Waiting == 1:
+		r.line("1 notification is waiting to be sent. It has waited " + waited(now.Sub(q.Oldest)) + ".")
 	default:
-		s.line(fmt.Sprintf("Waiting: %s for %s. The oldest has waited %s.",
-			count(q.Waiting, "entry", "entries"), count(q.Destinations, "person or channel", "people and channels"), waited(now.Sub(q.Oldest))))
+		r.line(fmt.Sprintf("%d notifications are waiting to be sent, to %s. The oldest has waited %s.",
+			q.Waiting, count(q.Destinations, "person or channel", "people or channels"), waited(now.Sub(q.Oldest))))
 	}
 	if q.Held > 0 {
-		s.line(fmt.Sprintf("Late: %s held, until %s at the latest.", count(q.Held, "entry", "entries"), at(q.HeldUntil)))
-	}
-	if len(q.Troubles) == 0 && !unread {
-		s.line("This copy: sending.")
+		held := strconv.Itoa(q.Held) + " late notifications are"
+		if q.Held == 1 {
+			held = "1 late notification is"
+		}
+		r.line(held + " held back until " + at(q.HeldUntil) + " at the latest, while PullCue catches up after an outage.")
 	}
 	for _, t := range q.Troubles {
-		text := "This copy: sending to " + t.Service + " has failed since " + at(t.Since) + "."
+		text := "PullCue has not been able to send to " + t.Service + " since " + at(t.Since) + ", and keeps trying."
 		if t.Answer != "" {
-			text += " The last answer from " + t.Service + ": " + strings.TrimSuffix(t.Answer, ".") + "."
+			text += " " + t.Service + "'s last answer was " + code(strings.TrimSuffix(t.Answer, ".")) + "."
 		}
 		if t.Diagnosis != "" {
 			text += " " + sentence(t.Diagnosis)
 		}
-		s.problem(text)
+		r.problem(text)
 	}
-	s.line(fmt.Sprintf("Since this copy started: %d refused, %d expired.", q.Refused, q.Expired))
-	return s
+	if d := dropped(q); d != "" {
+		r.line(d)
+	}
+	return r
+}
+
+// dropped says how many notifications this copy has given up on since it
+// started, or is "" if it has given up on none.
+func dropped(q Queue) string {
+	var parts []string
+	if q.Refused > 0 {
+		parts = append(parts, count(q.Refused, "notification", "notifications")+" that Slack refused")
+	}
+	switch {
+	case q.Expired > 0 && len(parts) > 0:
+		parts = append(parts, strconv.Itoa(q.Expired)+" that had waited 24 hours")
+	case q.Expired > 0:
+		parts = append(parts, count(q.Expired, "notification", "notifications")+" that had waited 24 hours")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Since it started, PullCue has dropped " + and(parts) + ". The log has a line for each."
 }
 
 // count writes a number of things.
@@ -308,104 +506,91 @@ func waited(d time.Duration) string {
 	return count(int(d/time.Hour), "hour", "hours")
 }
 
-// catchUpProblem is the sentence for a deployment where no catch-up pass has
-// finished for longer than CatchUpStale, or "" if one has. A copy that
-// started later than the last pass is given the same time from its start,
-// since PullCue may have been stopped in between.
-func catchUpProblem(c CatchUp, started, now time.Time) string {
-	from, since := started, "PullCue started at "+at(started)
-	if c.Found {
-		since = at(c.FinishedAt)
-		if c.FinishedAt.After(started) {
-			from = c.FinishedAt
-		}
-	}
-	if now.Sub(from) <= CatchUpStale {
-		return ""
-	}
-	return "No catch-up pass has finished since " + since +
-		", so webhooks PullCue missed are not being asked for again. The log says why."
-}
-
-// catchUpSection shows the last finished pass. started is when this copy
-// started.
-func catchUpSection(c CatchUp, started, now time.Time) section {
-	s := section{Name: "Catch-up", Note: "PullCue asks GitHub to send again the webhooks it missed."}
-	switch {
-	case c.Err != nil:
-		s.problem(unread(c.Err))
-		return s
-	case !c.Found:
-		s.line("No pass has finished yet.")
-	default:
-		s.line("The last pass finished at " + at(c.FinishedAt) + ".")
-	}
-	if p := catchUpProblem(c, started, now); p != "" {
-		s.problem(p)
-	}
-	return s
-}
-
-func alertsSection(a AlertsTo) section {
-	s := section{Name: "Alerts"}
+// alertsRow says where alerts go, and what keeps this copy from posting
+// them.
+func alertsRow(a AlertsTo, c Copy) row {
+	r := row{Name: "Alerts", ID: "alerts"}
+	const when = " when something on this page goes wrong"
 	switch {
 	case a.UserID != "":
-		s.line("Problems are sent to the user " + a.UserID + ".")
-		return s
+		r.line("PullCue sends the Slack user " + code(a.UserID) + " a direct message" + when + ".")
 	case a.ChannelID == "":
-		s.line("Alerts are off. PullCue posts in Slack when something here needs attention, once PULLCUE_ALERTS_TO names a channel or a user.")
-		return s
+		r.Off = true
+		r.line("Alerts are off. To be told in Slack" + when + ", set `PULLCUE_ALERTS_TO` to a channel or a user.")
+	default:
+		channel := code(a.ChannelID)
+		if a.ChannelName != "" {
+			channel = code("#" + a.ChannelName)
+		}
+		r.line("PullCue posts in the Slack channel " + channel + when + ".")
+		switch {
+		case a.Err != nil:
+			r.problem("PullCue could not check whether it is in that channel: " + a.Err.Error())
+		case !a.InChannel:
+			r.problem("PullCue is not in that channel, so it cannot post there. It joins a public channel by itself. In a private one, type `/invite @PullCue`.")
+		}
 	}
-	s.line("Problems are posted to the channel " + a.ChannelID + ".")
-	switch {
-	case a.Err != nil:
-		s.problem(unread(a.Err))
-	case !a.InChannel:
-		s.problem("PullCue is not in the channel. It joins a public channel by itself. If the channel is private, type /invite @PullCue there.")
+	if c.AlertFailed {
+		r.problem("The last alert could not be posted, at " + at(c.AlertFailure.At) + ": " + c.AlertFailure.Reason)
 	}
-	return s
+	return r
 }
 
-// accessSection says who can read the page, on the local port and then on the
-// main port.
-func accessSection(a Access) section {
-	s := section{Name: "This page"}
+func versionRow(c Copy) row {
+	r := row{Name: "Version", ID: "version"}
+	r.line(c.Version + ", running since " + at(c.Started) + ".")
+	return r
+}
+
+// pageRow says who can open the page, on the local port and then at
+// PullCue's address.
+func pageRow(a Access) row {
+	r := row{Name: "This page", ID: "this-page"}
 	if a.Loopback {
-		s.line("Served without sign-in on the local port, " + a.LocalAddr + ".")
+		r.line("On the machine PullCue runs on, anyone can open it at " + code(a.LocalAddr) + " without signing in.")
 	} else {
-		s.problem("Served without sign-in on " + a.LocalAddr +
-			", which is not a loopback address, so anyone who can reach that port can read this page.")
+		r.problem("Anyone who can reach " + code(a.LocalAddr) +
+			" can open it without signing in. That may include other machines, because the address is not a loopback one.")
+	}
+	url := "PullCue's own address"
+	if a.URL != "" {
+		url = code(a.URL)
 	}
 	switch {
 	case a.BehindProxy:
-		s.line("Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set. What is in front of PullCue must protect it.")
+		r.line("At " + url + ", anyone your proxy lets through can open it. PullCue asks for no sign-in there, because `PULLCUE_STATUS_BEHIND_PROXY` is set.")
 	case a.SignIn != nil:
-		s.Lines = append(s.Lines, signInLine(*a.SignIn))
+		r.Lines = append(r.Lines, signInLine(*a.SignIn, url))
 	default:
-		s.line("Not served on the main port.")
+		r.line("It cannot be opened at " + url + ".")
 	}
-	return s
+	return r
 }
 
-// signInLine says who can sign in to see the page on the main port, or why
-// nobody can.
-func signInLine(in SignIn) line {
-	const check = ", so nobody can sign in. Check PULLCUE_STATUS_GITHUB_TEAM."
+// signInLine says who can sign in to see the page at url, or why nobody can.
+func signInLine(in SignIn, url string) line {
+	nobody := "Nobody can sign in to open it at " + url + ", because "
+	const check = ". Check `PULLCUE_STATUS_GITHUB_TEAM`."
+	who := ""
 	switch {
 	case in.Err != nil:
-		return line{"Who can sign in could not be read: " + in.Err.Error(), true}
+		return line{"PullCue could not check who can sign in: " + in.Err.Error(), true}
 	case in.Team != "" && !in.Installed:
-		return line{"The GitHub App is not installed on " + in.Org + check, true}
+		return line{nobody + "the GitHub App is not installed on " + in.Org + check, true}
 	case in.Team != "" && !in.Found:
-		return line{in.Org + " has no team " + in.Team + " that PullCue can see" + check, true}
+		return line{nobody + "PullCue cannot find the GitHub team " + code(in.Org+"/"+in.Team) + check, true}
 	case in.Team != "":
-		return line{"Served on the main port to members of the GitHub team " + in.Org + "/" + in.Team + ", who sign in with GitHub.", false}
+		who = "members of the GitHub team " + code(in.Org+"/"+in.Team)
 	case len(in.Accounts) == 0:
-		return line{"PullCue serves no installation, so nobody can sign in.", true}
+		return line{nobody + "the GitHub App is not installed on any account that PullCue works for.", true}
 	case in.Personal:
-		return line{"Served on the main port to " + in.Accounts[0] + ", who signs in with GitHub.", false}
+		who = "the GitHub user " + in.Accounts[0]
+	case len(in.Accounts) == 1:
+		who = "members of the GitHub organisation " + in.Accounts[0]
+	default:
+		who = "members of the GitHub organisations " + and(in.Accounts)
 	}
-	return line{"Served on the main port to members of " + and(in.Accounts) + ", who sign in with GitHub.", false}
+	return line{"At " + url + ", " + who + " can open it after signing in with GitHub.", false}
 }
 
 // and joins names as a sentence does: "a", "a and b", "a, b and c".
@@ -415,23 +600,6 @@ func and(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:last], ", ") + " and " + names[last]
-}
-
-func copySection(c Copy) section {
-	s := section{Name: "This copy", Note: "Each running copy of PullCue has its own connection to Slack. This is the copy that drew this page."}
-	s.line("Version " + c.Version + ", started at " + at(c.Started) + ".")
-	switch {
-	case c.Since.IsZero():
-		s.problem("Slack socket: not connected yet.")
-	case c.Connected:
-		s.line("Slack socket: connected since " + at(c.Since) + ".")
-	default:
-		s.problem("Slack socket: not connected since " + at(c.Since) + ". The log says why.")
-	}
-	if c.AlertFailed {
-		s.problem("Alerts: the last post failed at " + at(c.AlertFailure.At) + ": " + c.AlertFailure.Reason)
-	}
-	return s
 }
 
 // at writes a time for the page, in UTC to the second.

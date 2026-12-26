@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"slices"
 	"sync"
@@ -86,16 +87,21 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 }
 
 // githubFacts turns the GitHub check into the registration and the
-// installations. web is GitHub's web address.
+// installations. web is GitHub's web address, whose host says where the
+// installations are.
 func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installations) {
 	if c.Err != nil {
 		return status.App{Err: c.Err, Refused: c.Refused(), NoSuchApp: c.NoSuchApp()},
-			status.Installations{Err: errors.New("not listed, since the GitHub App's registration could not be read")}
+			status.Installations{Err: errors.New("the GitHub App itself could not be read")}
 	}
 	reg := c.Registration
 	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences, PublicErr: c.PublicErr}
 	if c.Public {
-		app.Danger = reg.PublicWarning(web).Lines()
+		app.Public = reg.PublicWarning(web).Lines()
+	}
+	host := ""
+	if u, err := url.Parse(web); err == nil {
+		host = u.Host
 	}
 	if c.InstallationsErr != nil {
 		return app, status.Installations{Err: c.InstallationsErr}
@@ -113,7 +119,7 @@ func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installat
 	for _, i := range c.Ignored {
 		ignored = append(ignored, i.Account.Login)
 	}
-	return app, status.Installations{List: list, Ignored: ignored}
+	return app, status.Installations{Host: host, List: list, Ignored: ignored}
 }
 
 // webhook is one webhook in a page of GitHub's delivery log. A place is an
@@ -243,8 +249,8 @@ func slackFacts(ctx context.Context, c *slackapp.Client) status.Slack {
 		return status.Slack{Err: err, Reason: res.Bot.Reason}
 	}
 	s := status.Slack{
-		Model:     res.Install.Model(),
 		OrgLevel:  res.Install.OrgLevel,
+		Grid:      res.Install.EnterpriseID != "",
 		Workspace: res.Workspace,
 		Bot:       res.BotName,
 		Problems:  res.Problems(),

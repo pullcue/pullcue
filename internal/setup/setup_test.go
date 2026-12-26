@@ -344,7 +344,7 @@ func TestGitHubHalf(t *testing.T) {
 	uncounted := inst("acme", 0)
 	uncounted.RepositoriesErr = errors.New("count failed")
 	differs := accepted(inst("acme", 2))
-	differs.Differences = []string{"event status: this release needs it, and the GitHub App is not subscribed to it"}
+	differs.Differences = []string{"this version of PullCue needs the event status, and the GitHub App is not subscribed to it"}
 	noList := accepted()
 	noList.InstallationsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
 	pill := `<p><a class="pill" href="` + testWeb + `/apps/pullcue-acme" target="_blank" rel="noopener">PullCue acme</a></p>`
@@ -371,7 +371,7 @@ func TestGitHubHalf(t *testing.T) {
 		{"no app with the app ID", allGitHub, &githubapp.AppCheck{Err: githubError(404)}, Wrong,
 			append(wrong, "No GitHub App has this App ID", "mistyped, or the GitHub App has been deleted"), []string{"could not check", "asks again"}},
 		{"unreachable", allGitHub, &githubapp.AppCheck{Err: githubError(502)}, Wrong, append(wrong, "PullCue could not check the GitHub App with GitHub", "502"), nil},
-		{"a difference", allGitHub, differs, Wrong, append(wrong, "event status: this release needs it",
+		{"a difference", allGitHub, differs, Wrong, append(wrong, "This version of PullCue needs the event status, and the GitHub App is not subscribed to it.</p>",
 			"<p>GitHub accepted the credentials of the GitHub App PullCue acme, owned by acme.</p>"), []string{"Working", "class=\"pill\""}},
 		{"installations not listed", allGitHub, noList, Wrong, append(wrong, "could not list the GitHub App&#39;s installations"), nil},
 		{"working, installed nowhere", allGitHub, accepted(), Working,

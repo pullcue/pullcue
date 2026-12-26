@@ -73,7 +73,7 @@ func githubView(h Half, c *githubapp.AppCheck) halfView {
 		return v
 	}
 	for _, d := range c.Differences {
-		v.Reasons = append(v.Reasons, "The GitHub App's registration lacks what this release needs: "+d+".")
+		v.Reasons = append(v.Reasons, sentence(d))
 	}
 	if c.InstallationsErr != nil {
 		v.Reasons = append(v.Reasons, fmt.Sprintf("GitHub could not list the GitHub App's installations: %v. This page asks again when it is reloaded.", c.InstallationsErr))

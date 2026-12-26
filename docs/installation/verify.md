@@ -60,14 +60,14 @@ If the log ends with an error, PullCue exited. The error says why, and [Troubles
 
 If you set `PULLCUE_STATUS_GITHUB_TEAM`, and `/status` on your address is routed to PullCue, open it there instead and sign in with GitHub. Getting in also proves that the GitHub App's client secret is right. If you cannot get in, open the page on port 8081. It needs no sign-in, and says who can sign in.
 
-Check these on the page:
+When nothing is wrong, the page starts with "Everything is working." Check these rows:
 
-- **GitHub App:** no permission or event is reported missing, and there is no red warning at the top of the page that the GitHub App is public.
-- **Webhooks:** the newest was accepted. This proves that GitHub can reach your address and that the webhook secret is right.
-- **Installations:** each organisation you expect is there, with its repositories.
-- **This copy:** the Slack socket is connected.
+- **GitHub App:** no permission or event is reported missing, and no red line says that the GitHub App is public.
+- **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right.
+- **Installed on:** each organisation you expect is there, with its repositories.
+- **Connection to Slack:** PullCue is connected.
 
-Nothing else should be in red, with one exception. In a container, the section "This page" has the local port in red, which is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every section.
+Nothing else should be in red, with one exception. In a container, the row "This page" has the local port in red, and the page starts with "1 thing needs attention". That is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every row.
 
 ## 4. Try it in Slack
 

@@ -257,7 +257,7 @@ func TestStartWithAlerts(t *testing.T) {
 				return
 			}
 			wantCalls(t, "on", calls, "conversations.info C1", "conversations.join C1",
-				"chat.postMessage C1 "+helloPost, "chat.postMessage C1 🚨 *Error:* The GitHub App is public\n\nDANGER: ")
+				"chat.postMessage C1 "+helloPost, "chat.postMessage C1 🚨 *Error:* The GitHub App is public\n\nThe GitHub App pullcue is public, so anyone on GitHub can install it. ")
 			if !strings.Contains(calls[len(calls)-1], "\n*Server:* PullCue 1.2.3-test at pullcue.example.com\n") {
 				t.Errorf("the alert does not say which PullCue sent it: %q", calls[len(calls)-1])
 			}
@@ -386,8 +386,8 @@ func TestStatusPageAlerts(t *testing.T) {
 			}
 		}
 	}
-	const posted = "Problems are posted to the channel C1."
-	failures := []string{"PullCue is not in the channel.", "Alerts: the last post failed at "}
+	const posted = "PullCue posts in the Slack channel <code>C1</code> when something on this page goes wrong."
+	failures := []string{"PullCue is not in that channel, so it cannot post there.", "The last alert could not be posted, at "}
 	check("not invited", append([]string{posted, "PullCue could not join the alerts channel C1: "}, failures...), nil)
 	slack.invite()
 	check("invited", []string{posted}, failures)
@@ -395,7 +395,7 @@ func TestStatusPageAlerts(t *testing.T) {
 	// A user needs no channel, and is sent direct messages.
 	slack = newAlertSlack()
 	a = alertApp(t, config.AlertsTo{UserID: "U1"}, slack, quietLog())
-	check("a user", []string{"Problems are sent to the user U1."}, failures)
+	check("a user", []string{"PullCue sends the Slack user <code>U1</code> a direct message when something on this page goes wrong."}, failures)
 	wantCalls(t, "a user", slack.taken(), "chat.postMessage U1 "+helloPost)
 }
 
@@ -438,7 +438,7 @@ func TestAlertForTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls(t, "after 10 minutes", slack.taken(),
-		"chat.postMessage U1 🚨 *Error:* A copy of PullCue is not connected to Slack\n\nThe Slack socket of the copy "+copyName()+" has not been connected since ")
+		"chat.postMessage U1 🚨 *Error:* A copy of PullCue is not connected to Slack\n\nThe copy of PullCue on "+copyName()+" has not been connected to Slack since ")
 }
 
 // factsRunner is a copy that started at the given time, whose checks judge
@@ -585,7 +585,7 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 		wantAlerts(t, platform, when, messages...)
 	}
 
-	const open = "⚠️ Warning: Catch-up is not finishing"
+	const open = "⚠️ Warning: PullCue cannot check for missed webhooks"
 	run(2 * time.Hour)
 	want("after two hours with no pass", open)
 	for range 4 {
@@ -603,5 +603,5 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 	now = now.Add(catchup.Interval)
 	finished = now
 	run(15 * time.Minute)
-	want("after a pass", "✅ Resolved: Catch-up is not finishing")
+	want("after a pass", "✅ Resolved: PullCue cannot check for missed webhooks")
 }

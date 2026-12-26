@@ -109,7 +109,7 @@ func (a *App) public(ctx context.Context, reg Registration, fresh bool) (bool, e
 // PublicWarning is what to tell whoever runs PullCue when the app is public,
 // in parts, each a sentence or more.
 type PublicWarning struct {
-	// Danger says what is wrong and what to do, and Why what it leads to.
+	// Danger says what is wrong, and Why what it leads to.
 	Danger string
 	Why    string
 	// Fix says how to make the app private, from its settings on GitHub,
@@ -141,10 +141,10 @@ func (r Registration) PublicWarning(web string) PublicWarning {
 		name = r.Slug
 	}
 	return PublicWarning{
-		Danger: "DANGER: the GitHub App " + name + " is public, so anyone on " + place + " can install it. This is a very bad idea. Make it private now.",
-		Why: "Everyone who installs it sends their webhooks to this PullCue, and the GitHub App's private key gives whoever holds it access to their " +
-			"pull requests, checks and members. PullCue ignores their installations, but it cannot stop them from installing the GitHub App.",
-		Fix: "To fix it, open the GitHub App's settings on GitHub, choose Advanced, and under \"Danger zone\" click Make private. " +
+		Danger: "The GitHub App " + name + " is public, so anyone on " + place + " can install it. It has no need to be public, and should be private.",
+		Why: "PullCue works only for the account that owns the GitHub App. It ignores an installation on any other account, " +
+			"but that account's webhooks are still sent here, and PullCue cannot remove the installation.",
+		Fix: "To make it private, open the GitHub App's settings on GitHub, choose Advanced, and under \"Danger zone\" click Make private. " +
 			"GitHub refuses while another account has the GitHub App installed.",
 		SettingsURL: r.Owner.AppSettingsURL(web, r.Slug),
 	}

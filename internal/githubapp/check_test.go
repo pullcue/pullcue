@@ -501,7 +501,7 @@ func TestCheckPublicBesideInstallations(t *testing.T) {
 // name is not known is called by its slug.
 func TestPublicWarningEnterpriseServer(t *testing.T) {
 	reg := Registration{Slug: "pullcue", Owner: Account{Login: "acme", Type: "Organization"}}
-	if got := reg.PublicWarning("https://github.example.com").Danger; !strings.Contains(got, "the GitHub App pullcue is public, so anyone on github.example.com can install it") {
+	if got := reg.PublicWarning("https://github.example.com").Danger; !strings.Contains(got, "The GitHub App pullcue is public, so anyone on github.example.com can install it") {
 		t.Errorf("%s", got)
 	}
 }
@@ -515,7 +515,7 @@ func TestPublicWarning(t *testing.T) {
 		{Account{Login: "jane", Type: "User"}, "https://github.com/settings/apps/pullcue-acme"},
 	} {
 		text := strings.Join(Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: tt.owner}.PublicWarning("https://github.com/").Lines(), " ")
-		for _, want := range []string{"DANGER", "anyone on GitHub can install it", "very bad idea", "Make it private now", "the GitHub App PullCue acme is public", " " + tt.url + " ", "click Make private"} {
+		for _, want := range []string{"anyone on GitHub can install it", "should be private", "PullCue cannot remove the installation", "The GitHub App PullCue acme is public", " " + tt.url + " ", "click Make private"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the warning lacks %q: %s", want, text)
 			}

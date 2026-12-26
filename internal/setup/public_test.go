@@ -12,9 +12,9 @@ import (
 
 // The warning that a GitHub App is public, as the setup home draws it.
 const (
-	alarm       = `<div class="notice alarm" role="alert">`
+	alarm       = `<div class="notice danger" role="alert">`
 	publicAlarm = alarm + `
-<p><strong>DANGER: the GitHub App PullCue acme is public, so anyone on github.example can install it. This is a very bad idea. Make it private now.</strong></p>`
+<p><strong>The GitHub App PullCue acme is public, so anyone on github.example can install it. It has no need to be public, and should be private.</strong></p>`
 	alarmSettings = `<a class="button" href="` + testWeb + `/organizations/acme/settings/apps/pullcue-acme" target="_blank" rel="noopener">Open the GitHub App's settings</a>`
 	alarmHelp     = `<a href="https://pullcue.dev/docs/installation/troubleshooting/" target="_blank" rel="noopener">Troubleshooting</a>`
 )
@@ -39,7 +39,7 @@ func TestCreatedAppPublic(t *testing.T) {
 	}
 	f.set(func() { f.ahead = privateFor })
 	body := home()
-	for _, want := range []string{publicAlarm, alarmSettings, alarmHelp, "Everyone who installs it sends their webhooks to this PullCue", "click Make private"} {
+	for _, want := range []string{publicAlarm, alarmSettings, alarmHelp, "PullCue works only for the account that owns the GitHub App", "click Make private"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the home lacks %q:\n%s", want, body)
 		}
@@ -86,7 +86,7 @@ func TestStoredAppPublic(t *testing.T) {
 		return c
 	}
 	differs := public()
-	differs.Differences = []string{"event status: this release needs it, and the GitHub App is not subscribed to it"}
+	differs.Differences = []string{"this version of PullCue needs the event status, and the GitHub App is not subscribed to it"}
 	for name, first := range map[string]githubapp.AppCheck{"working": public(), "wrong": differs} {
 		t.Run(name, func(t *testing.T) {
 			// GitHub cannot be reached, so the warning is the startup check's.
@@ -187,7 +187,7 @@ func TestPublicWarningNeedsSignIn(t *testing.T) {
 	check := accepted()
 	check.Public = true
 	w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHub: allGitHub, GitHubCheck: check})
-	if body := get(w, nil).Body.String(); strings.Contains(body, "DANGER") || strings.Contains(body, "PullCue acme") {
+	if body := get(w, nil).Body.String(); strings.Contains(body, "is public") || strings.Contains(body, "PullCue acme") {
 		t.Errorf("the sign-in page:\n%s", body)
 	}
 }

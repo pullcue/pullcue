@@ -114,18 +114,17 @@ func TestStatusPage(t *testing.T) {
 	a.Socket.OnConnection(true)
 	body := getStatus(t, a)
 	for _, want := range []string{
-		"(pullcue), owned by pullcue.",
-		"Its permissions and events are what this release needs.",
-		"PullCue accepted 1 of GitHub&#39;s 2 most recent webhooks.",
-		"The newest, pull_request.closed at 2026-12-17 09:58:07 UTC, was accepted.",
-		"pullcue: 2 repositories.",
-		"Workspace install, in the Example workspace, as PullCue.",
-		"Waiting: not read yet.",
-		"The last pass finished at 2026-12-17 09:55:00 UTC.",
-		"Served without sign-in on the local port, 127.0.0.1:8081.",
-		"Not served on the main port.",
-		"Version 1.2.3-test, started at",
-		"Slack socket: connected since",
+		"Everything is working.",
+		", owned by pullcue. It has every permission and event that this version of PullCue needs.",
+		"PullCue accepted 1 of the last 2 webhooks that GitHub sent. The latest, <code>pull_request.closed</code>, arrived at 2026-12-17 09:58:07 UTC.",
+		"github.com/pullcue, with access to 2 repositories.",
+		"Installed in the Example workspace. It posts as PullCue.",
+		"PullCue has just started and has not looked for waiting notifications yet.",
+		"The last check finished at 2026-12-17 09:55:00 UTC.",
+		"On the machine PullCue runs on, anyone can open it at <code>127.0.0.1:8081</code> without signing in.",
+		"<p>It cannot be opened at <code>",
+		"<p>1.2.3-test, running since",
+		"<p>Connected since",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q:\n%s", want, body)
@@ -142,7 +141,7 @@ func TestStatusPage(t *testing.T) {
 
 	// The socket losing its connection shows on the next draw.
 	a.Socket.OnConnection(false)
-	if body := getStatus(t, a); !strings.Contains(body, "Slack socket: not connected since") {
+	if body := getStatus(t, a); !strings.Contains(body, `<p class="problem">Not connected since`) {
 		t.Errorf("after the socket lost its connection:\n%s", body)
 	}
 
@@ -160,10 +159,10 @@ func TestStatusPageDeliveriesUnreadable(t *testing.T) {
 	a := statusApp(t, gh, slack)
 	body := getStatus(t, a)
 	for _, want := range []string{
-		`<p class="problem">Could not be read: `,
-		"pullcue: 2 repositories.",
-		"Workspace install, in the Example workspace, as PullCue.",
-		"The last pass finished at",
+		`<p class="problem">PullCue could not check this: `,
+		"github.com/pullcue, with access to 2 repositories.",
+		"Installed in the Example workspace. It posts as PullCue.",
+		"The last check finished at",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q:\n%s", want, body)
@@ -176,7 +175,7 @@ func TestStatusPageOrgLevel(t *testing.T) {
 	auth := `{"ok":true,"team":"","user":"pull_cue","team_id":"","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`
 	gh, slack := statusStandIns(t, auth, http.StatusOK)
 	body := getStatus(t, statusApp(t, gh, slack))
-	for _, want := range []string{"Org-level install, as PullCue.", "Added to 2 workspaces: Alpha, Beta."} {
+	for _, want := range []string{"Installed for a whole Enterprise Grid organisation. It posts as PullCue.", "It has been added to 2 workspaces: Alpha and Beta."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q:\n%s", want, body)
 		}
@@ -453,7 +452,7 @@ func TestGitHubFactsUnread(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app, inst := githubFacts(githubapp.AppCheck{Err: tt.err}, "")
-			if app.Err == nil || inst.Err == nil || !strings.Contains(inst.Err.Error(), "registration could not be read") {
+			if app.Err == nil || inst.Err == nil || !strings.Contains(inst.Err.Error(), "the GitHub App itself could not be read") {
 				t.Errorf("app %+v, installations %+v", app, inst)
 			}
 			if app.Refused != tt.refused || app.NoSuchApp != tt.noSuchApp {

@@ -229,8 +229,8 @@ func TestStartSignIn(t *testing.T) {
 	mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
 	local := logged(t, logs.String(), `msg="status page" local=(\S+) main_port="sign in with GitHub"`)
 	const page, start = "http://pullcue.test/status", "http://pullcue.test/status/signin"
-	const asks, drawn = "Sign in with GitHub to see this page.", "Slack socket:"
-	const who = "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub."
+	const asks, drawn = "Sign in with GitHub to see this page.", "Connection to Slack"
+	const who = "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>"
 
 	member := browser(t, mainPort)
 	if body := visit(t, member, page, "/status", 401, asks); strings.Contains(body, drawn) || strings.Contains(body, "acme") {
@@ -401,12 +401,12 @@ func TestSignInOff(t *testing.T) {
 	draw := func(a *App, says string) {
 		t.Helper()
 		site.asked()
-		if body := getStatus(t, a); !strings.Contains(body, "<p>"+says+"</p>") {
+		if body := getStatus(t, a); !strings.Contains(body, says) {
 			t.Errorf("the page lacks %q:\n%s", says, body)
 		}
 	}
 	a, _ := site.build(t, site.config(t, config.StatusTeam{}), quietLog())
-	draw(a, "Not served on the main port.")
+	draw(a, "/status</code>.</p>")
 	if got := site.asked(); !slices.Equal(got, facts) {
 		t.Errorf("drawing the page asked GitHub for\n%q, want\n%q", got, facts)
 	}
@@ -430,7 +430,7 @@ func TestSignInOff(t *testing.T) {
 	}
 
 	on, _ := site.build(t, site.config(t, platform), quietLog())
-	draw(on, "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.")
+	draw(on, "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>")
 	want := slices.Sorted(slices.Values(append(slices.Clone(facts), "GET /orgs/Acme/teams/platform")))
 	if got := site.asked(); !slices.Equal(got, want) {
 		t.Errorf("with a team, drawing the page asked GitHub for\n%q, want\n%q", got, want)
@@ -444,14 +444,14 @@ func TestSignInOff(t *testing.T) {
 	}
 	// Drawing the page uses the answer, until the alert that the app is
 	// public is open.
-	draw(on, "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.")
+	draw(on, "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>")
 	if got := site.asked(); slices.Contains(got, "GET /apps/pullcue") {
 		t.Errorf("after a check for alerts, drawing the page asked GitHub for\n%q", got)
 	}
 	if _, err := on.Records.CreateAlert(t.Context(), records.Alert{Key: status.KeyGitHubPublic, FirstSeen: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	draw(on, "Served on the main port to members of the GitHub team acme/platform, who sign in with GitHub.")
+	draw(on, "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>")
 	if got := site.asked(); !slices.Contains(got, "GET /apps/pullcue") {
 		t.Errorf("with the alert open, drawing the page asked GitHub for\n%q", got)
 	}

@@ -65,9 +65,9 @@ var presentCases = []struct {
 	wait  time.Duration
 	lines []string
 }{
-	{"public", KeyGitHubPublic, func(f *Facts) { f.App.Danger = []string{"DANGER: public.", "Make it private."} },
+	{"public", KeyGitHubPublic, func(f *Facts) { f.App.Public = []string{"The GitHub App is public.", "Make it private."} },
 		LevelError, "The GitHub App is public", 0,
-		[]string{"DANGER: public.", "Make it private."}},
+		[]string{"The GitHub App is public.", "Make it private."}},
 	{"wrong key", KeyGitHubCredentials, func(f *Facts) { f.App = App{Err: errRead, Refused: true} },
 		LevelError, "GitHub refuses the GitHub App's credentials", UsualWait,
 		[]string{"The private key PullCue has is not the GitHub App's.",
@@ -84,35 +84,35 @@ var presentCases = []struct {
 			"An owner of the account approves a new permission in the GitHub App's settings.", seeGuide}},
 	{"installed nowhere", KeyGitHubInstallations, func(f *Facts) { f.Installations.List = nil },
 		LevelError, "The GitHub App is not installed", UsualWait,
-		[]string{"The app is installed nowhere. Open the app in GitHub and choose Install App.", seeGuide}},
+		[]string{"The GitHub App is not installed anywhere. Open it on GitHub and choose Install App.", seeGuide}},
 	{"suspended", KeyGitHubSuspended, func(f *Facts) { f.Installations.List[1].Suspended = true },
 		LevelWarning, "An installation of the GitHub App is suspended", UsualWait,
-		[]string{"octocat: suspended, so GitHub sends PullCue nothing from it.", seeGuide}},
+		[]string{"The installation on github.com/octocat is suspended, so GitHub sends PullCue nothing from it.", seeGuide}},
 	{"ignored", KeyGitHubIgnored, func(f *Facts) { f.Installations.Ignored = []string{"stranger", "someone"} },
 		LevelWarning, "Installations on other accounts are being ignored", UsualWait,
-		[]string{"Ignored, because PullCue serves only the account that owns the app: stranger, someone.", seeGuide}},
+		[]string{"PullCue ignores the installations on these other accounts, because it works only for the account that owns the GitHub App: stranger, someone.", seeGuide}},
 	{"webhooks", KeyWebhooks, failing,
 		LevelError, "Webhooks are failing", WebhooksWait,
-		[]string{"GitHub's last 2 webhooks were not accepted, the first at 2026-12-17 09:30:00 UTC. The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted with:",
-			"`503 Service Unavailable`.",
-			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
+		[]string{"PullCue has not accepted GitHub's last 2 webhooks, the first of them at 2026-12-17 09:30:00 UTC. " +
+			"The latest, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
+			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
 	{"one webhook", KeyWebhooks, func(f *Facts) { failing(f); f.Webhooks.Failing = 1 },
 		LevelError, "Webhooks are failing", WebhooksWait,
-		[]string{"GitHub's last webhook was not accepted, at 2026-12-17 09:30:00 UTC. The newest, pull_request.opened at 2026-12-17 09:55:00 UTC, was not accepted with:",
-			"`503 Service Unavailable`.",
-			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.", seeGuide}},
+		[]string{"PullCue did not accept GitHub's last webhook. " +
+			"The latest, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
+			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
 	{"Slack install", KeySlackInstall, func(f *Facts) { f.Slack.Problems = []string{"The bot token lacks the scopes users:read."} },
-		LevelWarning, "The Slack App is not as this release needs", UsualWait,
+		LevelWarning, "The Slack App lacks something this release needs", UsualWait,
 		[]string{"The bot token lacks the scopes users:read.", seeGuide}},
-	{"no workspace", KeySlackWorkspaces, func(f *Facts) { f.Slack = Slack{Model: "org-level install", OrgLevel: true, Bot: "PullCue"} },
+	{"no workspace", KeySlackWorkspaces, func(f *Facts) { f.Slack = Slack{OrgLevel: true, Grid: true, Bot: "PullCue"} },
 		LevelError, "The Slack App has been added to no workspace", UsualWait,
-		[]string{"It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it.", seeGuide}},
+		[]string{"Nobody can use PullCue yet, because the Slack App has not been added to a workspace. An Org Admin adds it to each workspace that should have it.", seeGuide}},
 	{"catch-up", KeyCatchUp, func(f *Facts) { f.CatchUp.FinishedAt = started.Add(-time.Hour) },
-		LevelWarning, "Catch-up is not finishing", 0,
-		[]string{"No catch-up pass has finished since 2026-12-17 08:00:00 UTC, so webhooks PullCue missed are not being asked for again. The log says why.", seeGuide}},
+		LevelWarning, "PullCue cannot check for missed webhooks", 0,
+		[]string{"No check for missed webhooks has finished since 2026-12-17 08:00:00 UTC, so PullCue is not asking GitHub for the webhooks it missed. The log says why.", seeGuide}},
 	{"catch-up, no record", KeyCatchUp, func(f *Facts) { f.CatchUp = CatchUp{} },
-		LevelWarning, "Catch-up is not finishing", 0,
-		[]string{"No catch-up pass has finished since PullCue started at 2026-12-17 09:00:00 UTC, so webhooks PullCue missed are not being asked for again. The log says why.", seeGuide}},
+		LevelWarning, "PullCue cannot check for missed webhooks", 0,
+		[]string{"No check for missed webhooks has finished since PullCue started at 2026-12-17 09:00:00 UTC, so PullCue is not asking GitHub for the webhooks it missed. The log says why.", seeGuide}},
 }
 
 func TestAlertsPresent(t *testing.T) {
@@ -263,7 +263,7 @@ func TestAlertsManySuspended(t *testing.T) {
 			}
 			continue
 		}
-		if len(s) != suspendedShown+2 || !strings.HasPrefix(s[suspendedShown-1], "org-9: ") || s[suspendedShown] != "And 2 more." {
+		if len(s) != suspendedShown+2 || !strings.HasPrefix(s[suspendedShown-1], "The installation on github.com/org-9 ") || s[suspendedShown] != "And 2 more." {
 			t.Errorf("%d suspended: %q", n, s)
 		}
 	}
@@ -303,11 +303,11 @@ func TestAlertsWebhooks(t *testing.T) {
 }
 
 func TestWebhookAdvice(t *testing.T) {
-	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook."
+	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`."
 	for code, want := range map[int]string{
-		401: "The webhook secret that PullCue has differs from the one set in the PullCue GitHub App.",
-		404: "Something in front of PullCue does not route /github/webhook to it.",
-		500: "PullCue failed to handle them. The log says why.",
+		401: "The webhook secret that PullCue has differs from the one set in the GitHub App.",
+		404: "Something in front of PullCue does not route `/github/webhook` to it.",
+		500: "PullCue itself failed. The log says why.",
 		0:   unreachable, 502: unreachable, 503: unreachable, 504: unreachable,
 		403: "", 301: "",
 	} {
@@ -316,13 +316,13 @@ func TestWebhookAdvice(t *testing.T) {
 		f.Webhooks.FailingNewest.Code = code
 		s := judgeAt(f, drawn).present[KeyWebhooks].Lines
 		if want == "" {
-			if len(s) != 3 || s[2] != seeGuide {
+			if len(s) != 2 || s[1] != seeGuide {
 				t.Errorf("%d: %q", code, s)
 			}
 			continue
 		}
-		if len(s) != 4 || s[2] != want {
-			t.Errorf("%d: %q, want %q third", code, s, want)
+		if len(s) != 3 || s[1] != want {
+			t.Errorf("%d: %q, want %q second", code, s, want)
 		}
 	}
 }
@@ -332,8 +332,8 @@ func TestWebhookAnswerIsOnePieceOfCode(t *testing.T) {
 	f := healthy()
 	failing(&f)
 	f.Webhooks.FailingNewest.Outcome = "Bad `quoted` answer"
-	if s, want := judgeAt(f, drawn).present[KeyWebhooks].Lines, "`503 Bad 'quoted' answer`."; len(s) != 4 || s[1] != want {
-		t.Errorf("%q, want %q second", s, want)
+	if s, want := judgeAt(f, drawn).present[KeyWebhooks].Lines, "GitHub got the answer `503 Bad 'quoted' answer`."; len(s) != 3 || !strings.HasSuffix(s[0], want) {
+		t.Errorf("%q, want %q at the end of the first", s, want)
 	}
 }
 
@@ -388,8 +388,8 @@ func TestSocketAlert(t *testing.T) {
 				return
 			}
 			want := Alert{Key: KeySocket, Level: LevelError, Title: "A copy of PullCue is not connected to Slack", Lines: []string{
-				"The Slack socket of the copy pullcue-0 has not been connected since " + tt.want +
-					", so /pullcue and the Home tab may not answer. Notifications are still sent. The log says why.", seeGuide}}
+				"The copy of PullCue on pullcue-0 has not been connected to Slack since " + tt.want +
+					", so `/pullcue` and the Home tab may not answer. Notifications are still sent. The log says why.", seeGuide}}
 			if fmt.Sprintf("%#v", a) != fmt.Sprintf("%#v", want) {
 				t.Errorf("got  %+v\nwant %+v", a, want)
 			}

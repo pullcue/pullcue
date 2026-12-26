@@ -3,7 +3,6 @@ package status
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -99,9 +98,9 @@ var kinds = []kind{
 	{KeyGitHubSuspended, LevelWarning, "An installation of the GitHub App is suspended", UsualWait, judgeSuspended},
 	{KeyGitHubIgnored, LevelWarning, "Installations on other accounts are being ignored", UsualWait, judgeIgnored},
 	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
-	{KeySlackInstall, LevelWarning, "The Slack App is not as this release needs", UsualWait, judgeSlackInstall},
+	{KeySlackInstall, LevelWarning, "The Slack App lacks something this release needs", UsualWait, judgeSlackInstall},
 	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},
-	{KeyCatchUp, LevelWarning, "Catch-up is not finishing", 0, judgeCatchUp},
+	{KeyCatchUp, LevelWarning, "PullCue cannot check for missed webhooks", 0, judgeCatchUp},
 }
 
 // socketKind is the problem SocketAlert judges.
@@ -155,12 +154,12 @@ func SocketAlert(c Copy, now time.Time) (alert Alert, ok bool) {
 	if c.Connected || now.Sub(since) < SocketDownFor {
 		return Alert{}, false
 	}
-	return socketKind.alert([]string{fmt.Sprintf("The Slack socket of the copy %s has not been connected since %s, so /pullcue and the Home tab may not answer. "+
-		"Notifications are still sent. The log says why.", c.Name, at(since))}), true
+	return socketKind.alert([]string{fmt.Sprintf("The copy of PullCue on %s has not been connected to Slack since %s, %s",
+		c.Name, at(since), notAnswering)}), true
 }
 
 func judgePublic(m moment) ([]string, bool) {
-	return m.App.Danger, m.App.Err == nil && m.App.PublicErr == nil
+	return m.App.Public, m.App.Err == nil && m.App.PublicErr == nil
 }
 
 func judgeCredentials(m moment) ([]string, bool) {
@@ -193,7 +192,7 @@ func judgeSuspended(m moment) ([]string, bool) {
 	var s []string
 	for _, i := range m.Installations.List {
 		if i.Suspended {
-			s = append(s, suspended(i))
+			s = append(s, suspended(m.Installations.place(i)))
 		}
 	}
 	if more := len(s) - suspendedShown; more > 0 {
@@ -223,29 +222,26 @@ func judgeWebhooks(m moment) ([]string, bool) {
 	if !w.Lasting {
 		return nil, false
 	}
-	first := fmt.Sprintf("GitHub's last %d webhooks were not accepted, the first at %s.", w.Failing, at(w.FailingSince))
+	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s.", w.Failing, at(w.FailingSince))
 	if w.Failing == 1 {
-		first = "GitHub's last webhook was not accepted, at " + at(w.FailingSince) + "."
+		first = "PullCue did not accept GitHub's last webhook."
 	}
 	d := w.FailingNewest
-	return append([]string{first + " " + refused(d) + " with:", code(answer(d)) + "."}, some(webhookAdvice(d.Code))...), true
+	return append([]string{first + " " + latestFailed(d)}, some(webhookAdvice(d.Code))...), true
 }
-
-// code marks text that an alert shows as code.
-func code(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" }
 
 // webhookAdvice says what is likely wrong when GitHub got the status code
 // for a webhook, or "" if the code does not tell.
 func webhookAdvice(code int) string {
 	switch code {
 	case 401:
-		return "The webhook secret that PullCue has differs from the one set in the PullCue GitHub App."
+		return "The webhook secret that PullCue has differs from the one set in the GitHub App."
 	case 404:
-		return "Something in front of PullCue does not route /github/webhook to it."
+		return "Something in front of PullCue does not route `/github/webhook` to it."
 	case 500:
-		return "PullCue failed to handle them. The log says why."
+		return "PullCue itself failed. The log says why."
 	case 0, 502, 503, 504:
-		return "GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook."
+		return "GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`."
 	}
 	return ""
 }

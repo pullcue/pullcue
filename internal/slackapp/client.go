@@ -539,17 +539,24 @@ var membershipScopes = []string{"channels:read", "groups:read"}
 // the app was not reinstalled after the scopes were added, the error names
 // the scopes to add.
 func (c *Client) CanPost(ctx context.Context, ch chat.Channel) (bool, error) {
+	_, member, err := c.Membership(ctx, ch)
+	return member, err
+}
+
+// Membership is CanPost with the channel's name, without its #. The name is
+// empty for a channel the bot cannot see.
+func (c *Client) Membership(ctx context.Context, ch chat.Channel) (name string, member bool, err error) {
 	info, err := c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: ch.ID})
 	switch code := errorCode(err); {
 	case code == "channel_not_found":
-		return false, nil
+		return "", false, nil
 	case code == "missing_scope":
-		return false, fmt.Errorf("%w: the Slack App needs the bot scopes %s, and must be reinstalled after they are added",
+		return "", false, fmt.Errorf("%w: the Slack App needs the bot scopes %s, and must be reinstalled after they are added",
 			wrap("conversations.info", err), strings.Join(membershipScopes, " and "))
 	case err != nil:
-		return false, wrap("conversations.info", err)
+		return "", false, wrap("conversations.info", err)
 	}
-	return info.IsMember, nil
+	return info.Name, info.IsMember, nil
 }
 
 // joinScope is the bot scope Join needs. It lets the bot join public

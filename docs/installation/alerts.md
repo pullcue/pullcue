@@ -103,7 +103,7 @@ PullCue looks for problems every five minutes. How soon it tells you depends on 
 |---|---|
 | The GitHub App is public | At the next check after it is made public, and at once when PullCue starts |
 | Webhooks are failing | 20 to 40 minutes after the first failure. PullCue first asks GitHub to send them again, which often puts it right |
-| Catch-up is not finishing | After about an hour |
+| PullCue cannot check for missed webhooks | After about an hour |
 | Any other | After 10 to 15 minutes, so that one that comes and goes is not reported |
 
 ## What is reported
@@ -112,16 +112,16 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 
 | Alert | Level | What it means | In the log |
 |---|---|---|---|
-| The GitHub App is public | Error | Anyone can install your GitHub App and send you their webhooks. Make it private straight away | `github-public` |
+| The GitHub App is public | Error | Anyone can install your GitHub App and send you their webhooks. PullCue ignores them, and the GitHub App should be private | `github-public` |
 | GitHub refuses the GitHub App's credentials | Error | The private key has been deleted, or the GitHub App has. PullCue sends no notifications | `github-credentials` |
 | The GitHub App lacks something this release needs | Warning | A permission or an event is missing. After an upgrade, an owner may still have to [approve it](maintenance.md#new-permissions-after-an-upgrade) | `github-registration` |
 | The GitHub App is not installed | Error | It is installed nowhere, or not on the account that owns it, so PullCue sees no repositories | `github-installations` |
 | An installation of the GitHub App is suspended | Warning | Someone suspended it on one of your accounts, and GitHub sends nothing from there | `github-suspended` |
 | Installations on other accounts are being ignored | Warning | The GitHub App is installed on an account that does not own it. PullCue ignores everything from there | `github-ignored` |
 | Webhooks are failing | Error | GitHub cannot reach PullCue, or PullCue does not accept what it sends | `webhooks` |
-| The Slack App is not as this release needs | Warning | The bot lacks a scope | `slack-install` |
+| The Slack App lacks something this release needs | Warning | The bot lacks a scope | `slack-install` |
 | The Slack App has been added to no workspace | Error | On Enterprise Grid, an Org Admin has still to add it to a workspace. Nobody can use it until then. PullCue may not be able to post this one, but the status page shows it | `slack-workspaces` |
-| Catch-up is not finishing | Warning | PullCue cannot ask GitHub for the webhooks it missed, so some notifications may never be sent | `catchup` |
+| PullCue cannot check for missed webhooks | Warning | PullCue cannot ask GitHub for the webhooks it missed, so some notifications may never be sent | `catchup` |
 | A copy of PullCue is not connected to Slack | Error | `/pullcue` and the Home tab may not answer. Notifications are still sent | `socket` |
 
 ## What alerts cannot tell you
@@ -130,7 +130,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 
 - **PullCue is stopped, or keeps exiting.** Have something else watch it: your orchestrator's own alerting, or a monitor on your network that asks `/healthz`, which answers 200 while PullCue is running.
 - **PullCue is in setup mode.** `/healthz` answers then too. PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token). Without the token, it exits when its credentials are missing or refused, and your monitor sees that.
-- **Slack is down, or refuses the bot token.** The log says so, and so does the status page, whose section "Queue" says how many notifications are waiting.
+- **Slack is down, or refuses the bot token.** The log says so, and so does the status page, whose row "Notifications" says how many are waiting.
 - **PullCue cannot read its data store.** It cannot know what it has already posted, so it posts nothing rather than repeat itself. The log says so.
 - **Only some webhooks fail.** The alert is for when none is accepted any more. If every `pull_request` webhook fails while `check_run` webhooks are accepted, there is no alert. The status page says how many of the recent webhooks were accepted, and [GitHub's own record](troubleshooting.md#github) shows each one.
 - **A proxy in front of PullCue answers webhooks with 400.** PullCue takes that for its own answer to a webhook it cannot read, which is not worth sending again. The status page does show it.

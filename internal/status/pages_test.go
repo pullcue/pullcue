@@ -51,22 +51,22 @@ func TestAlertsPageProblems(t *testing.T) {
 	}
 }
 
-// The table on status-page.md has a row for every section the status page
+// The table on status-page.md has a row for every row the status page
 // draws, and no other, in the page's order.
-func TestStatusPageSections(t *testing.T) {
+func TestStatusPageRows(t *testing.T) {
 	page := installpages.Read(t, "status-page.md")
-	tables := page.Section(t, "What the page shows").TablesHeaded("Section")
+	tables := page.Section(t, "What the page shows").TablesHeaded("Row")
 	if len(tables) != 1 {
-		t.Fatalf("%s has %d tables headed Section under \"What the page shows\", want 1", page.Path(), len(tables))
+		t.Fatalf("%s has %d tables headed Row under \"What the page shows\", want 1", page.Path(), len(tables))
 	}
 	var listed, drawn []string
 	for _, row := range tables[0].Rows {
 		listed = append(listed, row[0])
 	}
-	for _, s := range view(Facts{}, Copy{}, time.Now()).Sections {
-		drawn = append(drawn, s.Name)
+	for _, r := range view(Facts{}, Copy{}, time.Now()).Rows() {
+		drawn = append(drawn, r.Name)
 	}
 	if !slices.Equal(listed, drawn) {
-		t.Errorf("%s's table lists the sections %q, and the status page draws %q", page.Path(), listed, drawn)
+		t.Errorf("%s's table lists the rows %q, and the status page draws %q", page.Path(), listed, drawn)
 	}
 }

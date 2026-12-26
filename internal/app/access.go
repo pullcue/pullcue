@@ -22,6 +22,7 @@ func (a *App) access(ctx context.Context, check githubapp.AppCheck) status.Acces
 	return status.Access{
 		LocalAddr:   a.Config.StatusListenAddr,
 		Loopback:    isLoopback(a.statusAddr),
+		URL:         a.Config.BaseURL + status.Path,
 		BehindProxy: a.Config.StatusBehindProxy,
 		SignIn:      a.signInFacts(ctx, check),
 	}

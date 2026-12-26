@@ -6,26 +6,49 @@
 <meta name="referrer" content="no-referrer">
 <title>Status - PullCue</title>
 <style>
-body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
-h1 { font-size: 1.4rem; }
-h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
-section { border: 1px solid #d1d9e0; border-radius: 6px; padding: 0.5rem 1rem; margin: 1.5rem 0; }
-.problem { color: #d1242f; }
-.danger { background: #d1242f; border-color: #d1242f; color: #fff; }
-.danger p:first-child { font-size: 1.25rem; font-weight: 700; }
-.note { color: #59636e; font-size: 0.9rem; }
+body { font-family: system-ui, sans-serif; max-width: 50rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
+h1 { font-size: 1.4rem; margin-bottom: 0.75rem; }
+h2 { font-size: 1.05rem; margin: 1.75rem 0 0.25rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: #eff2f5; border-radius: 4px; padding: 0.1em 0.3em; overflow-wrap: anywhere; }
+.note { color: #59636e; font-size: 0.9rem; margin: 0.5rem 0 0; }
+.summary { border: 1px solid; border-left-width: 6px; border-radius: 6px; padding: 0.6rem 0.9rem; font-weight: 600; margin: 0; }
+.summary.ok { border-color: #1a7f37; background: #f0f9f2; }
+.summary.bad { border-color: #cf222e; background: #fff5f5; }
+.summary a { color: inherit; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.5rem; border-top: 1px solid #d1d9e0; }
+tr:last-child th, tr:last-child td { border-bottom: 1px solid #d1d9e0; }
+th { width: 11rem; font-weight: 600; white-space: nowrap; }
+td.mark { width: 1.5rem; padding-right: 0; font-weight: 700; color: #1a7f37; }
+td.mark.off { color: #59636e; }
+td p { margin: 0 0 0.35rem; overflow-wrap: anywhere; }
+td p:last-child { margin-bottom: 0; }
+.problem, tr.bad td.mark { color: #b3131f; }
+p.problem { font-weight: 600; }
+tr.bad th, tr.bad td { background: #fff5f5; }
+.hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 40rem) {
+  th, td { display: block; width: auto; border-top: 0; padding: 0 0.5rem 0.5rem 2rem; }
+  td.mark { float: left; padding: 0.55rem 0 0 0.5rem; }
+  th { padding-top: 0.55rem; border-top: 1px solid #d1d9e0; white-space: normal; }
+}
 </style>
 </head>
 <body>
 <h1>PullCue status</h1>
-<p class="note">Read at {{.Drawn}}.</p>
-{{with .Danger}}<section class="danger" role="alert">
-{{range .}}<p>{{.}}</p>
-{{end}}</section>
-{{end}}{{range .Sections}}<section>
-<h2>{{.Name}}</h2>
-{{with .Note}}<p class="note">{{.}}</p>
-{{end}}{{range .Lines}}<p{{if .Problem}} class="problem"{{end}}>{{.Text}}</p>
-{{end}}</section>
-{{end}}</body>
+{{with .Count}}<p class="summary bad">{{.}}: {{range $.Mentions}}{{.Sep}}<a href="#{{.ID}}">{{.Name}}</a>{{end}}.</p>
+{{else}}<p class="summary ok">Everything is working.</p>
+{{end}}<p class="note">Checked at {{.Drawn}}. Reload the page to check again.</p>
+{{range .Groups}}<h2>{{.Name}}</h2>
+<table>
+{{range .Rows}}<tr id="{{.ID}}"{{if .Problem}} class="bad"{{end}}>
+{{if .Problem}}<td class="mark">✗<span class="hide"> Problem</span></td>{{else if .Off}}<td class="mark off">–<span class="hide"> Off</span></td>{{else}}<td class="mark">✓<span class="hide"> Working</span></td>{{end}}
+<th scope="row">{{.Name}}</th>
+<td>
+{{range .Lines}}<p{{if .Problem}} class="problem"{{end}}>{{rich .Text}}</p>
+{{end}}</td>
+</tr>
+{{end}}</table>
+{{end}}<p class="note">{{.Note}}</p>
+</body>
 </html>

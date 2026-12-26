@@ -44,9 +44,9 @@ func TestStartStatusPort(t *testing.T) {
 		mainPort, mainLine string
 		get, post          int
 	}{
-		{"main port over http", "http", false, "not served", "Not served on the main port.", 404, 404},
-		{"main port over https", "https", false, "not served", "Not served on the main port.", 404, 404},
-		{"behind a proxy", "http", true, "behind a proxy", "Served on the main port without sign-in, because PULLCUE_STATUS_BEHIND_PROXY is set.", 200, 405},
+		{"main port over http", "http", false, "not served", "<p>It cannot be opened at <code>", 404, 404},
+		{"main port over https", "https", false, "not served", "<p>It cannot be opened at <code>", 404, 404},
+		{"behind a proxy", "http", true, "behind a proxy", "PullCue asks for no sign-in there, because <code>PULLCUE_STATUS_BEHIND_PROXY</code> is set.", 200, 405},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			cfg := fullConfig(t)
@@ -99,10 +99,10 @@ func TestStartStatusPort(t *testing.T) {
 				if resp.StatusCode != tt.want {
 					t.Errorf("%s %s: status %d, want %d", tt.method, tt.url, resp.StatusCode, tt.want)
 				}
-				if drawn := strings.Contains(string(body), "Slack socket:"); drawn != (tt.want == 200 && strings.HasSuffix(tt.url, "/status")) {
+				if drawn := strings.Contains(string(body), "Connection to Slack"); drawn != (tt.want == 200 && strings.HasSuffix(tt.url, "/status")) {
 					t.Errorf("%s %s: the status page drawn: %v", tt.method, tt.url, drawn)
 				} else if drawn {
-					for _, want := range []string{"Served without sign-in on the local port, 127.0.0.1:0.", mode.mainLine} {
+					for _, want := range []string{"On the machine PullCue runs on, anyone can open it at <code>127.0.0.1:0</code> without signing in.", mode.mainLine} {
 						if !strings.Contains(string(body), want) {
 							t.Errorf("%s: the page lacks %q:\n%s", tt.url, want, body)
 						}
@@ -180,8 +180,8 @@ func TestAccess(t *testing.T) {
 		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 8081}, false},
 		{&net.TCPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 8081}, false},
 	} {
-		a := &App{Config: config.Config{StatusListenAddr: "as configured"}, statusAddr: tt.addr}
-		if got, want := a.access(t.Context(), githubapp.AppCheck{}), (status.Access{LocalAddr: "as configured", Loopback: tt.loopback}); got != want {
+		a := &App{Config: config.Config{StatusListenAddr: "as configured", BaseURL: "https://pullcue.example.com"}, statusAddr: tt.addr}
+		if got, want := a.access(t.Context(), githubapp.AppCheck{}), (status.Access{LocalAddr: "as configured", Loopback: tt.loopback, URL: "https://pullcue.example.com/status"}); got != want {
 			t.Errorf("%s: %+v, want %+v", tt.addr, got, want)
 		}
 	}

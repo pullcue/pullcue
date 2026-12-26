@@ -1,6 +1,6 @@
 {{define "title"}}Set up PullCue{{end}}
 
-{{define "body"}}{{range .Page.Public}}<div class="notice alarm" role="alert">
+{{define "body"}}{{range .Page.Public}}<div class="notice danger" role="alert">
 <p><strong>{{.Danger}}</strong></p>
 <p>{{.Why}}</p>
 <p>{{.Fix}} {{template "link" $.Page.Trouble}}</p>

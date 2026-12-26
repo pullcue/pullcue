@@ -53,16 +53,18 @@ type App struct {
 	// Differences are the ways the registration falls short of what this
 	// release needs, as sentences.
 	Differences []string
-	// Danger is the warning, as sentences, that anyone can install the
-	// app. It is empty when nobody else can. PublicErr is why that could
-	// not be found out.
-	Danger    []string
+	// Public is the notice, as sentences, that anyone can install the app.
+	// It is empty when nobody else can. PublicErr is why that could not be
+	// found out.
+	Public    []string
 	PublicErr error
 }
 
 // Installations are the GitHub App's installations.
 type Installations struct {
 	Err error
+	// Host is the host of GitHub's web address, such as github.com.
+	Host string
 	// List are the installations PullCue serves.
 	List []Installation
 	// Ignored are the accounts of the installations PullCue ignores,
@@ -130,10 +132,10 @@ type Slack struct {
 	Err error
 	// Reason says, when Slack refused the bot token, what is likely wrong.
 	Reason string
-	// Model is the install model, such as "workspace install". OrgLevel is
-	// true for an org-level install.
-	Model     string
+	// OrgLevel is true for an org-level install, and Grid for an install to
+	// one workspace of a Grid organisation.
 	OrgLevel  bool
+	Grid      bool
 	Workspace string
 	Bot       string
 	// Problems are the ways the install falls short, as sentences.
@@ -191,6 +193,9 @@ type CatchUp struct {
 type AlertsTo struct {
 	ChannelID string
 	UserID    string
+	// ChannelName is the channel's name, without its #. It is empty when
+	// Slack did not give it.
+	ChannelName string
 	// InChannel is whether the bot is in the channel. Err is why that could
 	// not be found out.
 	InChannel bool
@@ -204,6 +209,9 @@ type Access struct {
 	// no sign-in.
 	LocalAddr string
 	Loopback  bool
+	// URL is the page's address on the main port, whether or not the page
+	// is served there.
+	URL string
 	// BehindProxy is whether the main port serves the page too, without
 	// sign-in, because something in front of PullCue protects it.
 	BehindProxy bool
@@ -322,4 +330,4 @@ func (s *Status) Page(w http.ResponseWriter, r *http.Request) {
 //go:embed page.html
 var pageFS embed.FS
 
-var pageTemplate = template.Must(template.ParseFS(pageFS, "page.html"))
+var pageTemplate = template.Must(template.New("page.html").Funcs(template.FuncMap{"rich": rich}).ParseFS(pageFS, "page.html"))

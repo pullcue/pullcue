@@ -202,7 +202,7 @@ func TestReportPublic(t *testing.T) {
 		want []string
 	}{
 		{"public", githubapp.AppCheck{Registration: reg, Public: true},
-			[]string{"level=WARN", "DANGER", "Make it private now", "https://github.com/organizations/acme/settings/apps/pullcue"}},
+			[]string{"level=WARN", "The GitHub App pullcue is public", "should be private", "https://github.com/organizations/acme/settings/apps/pullcue"}},
 		{"unknown", githubapp.AppCheck{Registration: reg, PublicErr: errors.New("rate limited")},
 			[]string{"level=INFO", "could not check whether the GitHub App is public", "rate limited"}},
 		{"private", githubapp.AppCheck{Registration: reg}, nil},
@@ -261,14 +261,14 @@ func TestStartPublicApp(t *testing.T) {
 			log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 				return start(ctx, log, "dev", tt.cfg, publicApp(t, false), slack)
 			})
-			if !strings.Contains(log, tt.mode) || strings.Count(log, "DANGER") != 1 {
+			if !strings.Contains(log, tt.mode) || strings.Count(log, "The GitHub App pullcue is public") != 1 {
 				t.Errorf("log:\n%s", log)
 			}
 		})
 	}
 }
 
-// The status page warns about a public app, with the address of its
+// The status page says that the app is public, with the address of its
 // settings, and says when it could not find out.
 func TestStatusPagePublicApp(t *testing.T) {
 	_, slack, _ := standIns(t, http.StatusOK)
@@ -281,7 +281,7 @@ func TestStatusPagePublicApp(t *testing.T) {
 		want       string
 	}{
 		{false, "https://github.com/organizations/pullcue/settings/apps/pullcue and what to do"},
-		{true, "could not be checked: "},
+		{true, "PullCue could not check whether the GitHub App is public: "},
 	} {
 		a, err := buildOver(t, cfg, quietLog(), "dev", publicApp(t, tt.checkFails), slack)
 		if err != nil {
@@ -289,7 +289,7 @@ func TestStatusPagePublicApp(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = a.Close() })
 		body := getStatus(t, a)
-		if !strings.Contains(body, tt.want) || strings.Contains(body, "DANGER") == tt.checkFails {
+		if !strings.Contains(body, tt.want) || strings.Contains(body, "should be private") == tt.checkFails {
 			t.Errorf("with a failing check %v:\n%s", tt.checkFails, body)
 		}
 	}
