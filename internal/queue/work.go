@@ -263,7 +263,7 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 		return err
 	}
 	if len(job.Items) == 0 {
-		return w.finish(l.ctx, j, entries)
+		return w.finish(l, j, entries)
 	}
 	if ctx.Err() != nil {
 		return errStop
@@ -362,8 +362,6 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		l.notBefore(res.Wait)
 	case res.Again:
 		l.failed()
-	default:
-		l.rec.Fails, l.rec.RetryAt = 0, time.Time{}
 	}
 	if res.Again {
 		w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
@@ -372,7 +370,7 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		}
 		return errStop
 	}
-	return w.finish(l.ctx, j, entries)
+	return w.finish(l, j, entries)
 }
 
 // observe takes a job's result into what is known of the delivery's service. A
@@ -395,24 +393,25 @@ func (w *Worker) observe(t *turn, res Result, refused bool) {
 }
 
 // finish records what the destination has been told and shown, and then deletes
-// a job's entries.
-func (w *Worker) finish(ctx context.Context, j *judge, entries []records.Entry) error {
-	if err := w.saveShown(ctx, j); err != nil {
+// a job's entries. The tries that failed before count no longer.
+func (w *Worker) finish(l *lease, j *judge, entries []records.Entry) error {
+	if err := w.saveShown(l.ctx, j); err != nil {
 		return err
 	}
 	for _, e := range entries {
 		if s := j.subjects[e.PR]; s.stored.Stored() && s.stored.Life == e.Life && (!s.found || s.pr.Life != e.Life) {
 			// It was made for a record that has gone, by a copy that stopped before
 			// it could find that out.
-			if err := w.Records.DeleteShown(ctx, s.stored); err != nil {
+			if err := w.Records.DeleteShown(l.ctx, s.stored); err != nil {
 				return err
 			}
 			s.stored = records.Shown{}
 		}
-		if err := w.Records.DeleteEntry(ctx, e); err != nil {
+		if err := w.Records.DeleteEntry(l.ctx, e); err != nil {
 			return err
 		}
 	}
+	l.rec.Fails, l.rec.RetryAt = 0, time.Time{}
 	return nil
 }
 

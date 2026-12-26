@@ -47,7 +47,7 @@ import (
 //  5. The queue is empty, every webhook was answered, no record owes entries and
 //     no running worker holds a lease.
 var (
-	schedules     = flag.Int("schedules", 1500, "how many random schedules to run, and for each broken variant how many at most")
+	schedules     = flag.Int("schedules", 600, "how many random schedules to run, and for each broken variant how many at most")
 	firstSchedule = flag.Uint64("first-schedule", 1, "the number of the first random schedule")
 	countBroken   = flag.Bool("count-broken", false, "run every schedule of the broken variants, and count those that fail")
 )

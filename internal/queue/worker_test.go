@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -869,4 +870,52 @@ func testOwed(fx *fixture) {
 	if len(fx.jobs()) == 0 || !fx.jobs()[0].job.Late {
 		fx.t.Errorf("told %+v", fx.jobs())
 	}
+}
+
+// failing is a store that fails to write what a destination was shown.
+type failing struct {
+	store.Store
+	mu    sync.Mutex
+	times int
+}
+
+func (f *failing) Create(ctx context.Context, r store.Record) (store.Version, error) {
+	f.mu.Lock()
+	fail := f.times > 0 && strings.HasPrefix(r.Key, "shown/")
+	if fail {
+		f.times--
+	}
+	f.mu.Unlock()
+	if fail {
+		return "", errors.New("the disk is full")
+	}
+	return f.Store.Create(ctx, r)
+}
+
+// TestStoreFails checks that a message whose result cannot be recorded is not
+// sent again at every reading of the queue.
+func TestStoreFails(t *testing.T) {
+	scenario(t, &failing{Store: store.NewMemory(), times: 4}, func(fx *fixture) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.queue(fx.forSarah(1, run(1)))
+		w := fx.worker("a")
+		fx.start(w)
+		begin := time.Now()
+		fx.wait(time.Hour)
+		var at []time.Duration
+		for _, j := range fx.jobs() {
+			at = append(at, j.at.Sub(begin))
+		}
+		if want := []time.Duration{0, 15 * time.Second, 45 * time.Second, 90 * time.Second, 3 * time.Minute}; !slices.Equal(at, want) {
+			t.Errorf("sent after %v, want %v", at, want)
+		}
+		fx.left(0)
+		if s := fx.shown(1, fake, dm); !s.HasTold("run/1") {
+			t.Errorf("recorded %+v", s)
+		}
+		if h := w.Snapshot().Services[0]; !h.Failing.IsZero() {
+			t.Errorf("the service is blamed: %+v", h)
+		}
+	})
 }
