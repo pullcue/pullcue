@@ -21,8 +21,9 @@ Firestore PullCue sends nothing and does not use the file, so it can keep
 running during a copy in either direction.
 
 Nothing in the destination is overwritten. A record that is already there
-with the same value is left as it is, and one with another value stops the
-copy. To check a copy, run the same command again: it then copies 0 records.
+with the same value and expiry is left as it is, and one with another value
+or expiry stops the copy. To check a copy, run the same command again: it
+then copies 0 records.
 
 The default file store is written out in full, as file:pullcue.db.
 
