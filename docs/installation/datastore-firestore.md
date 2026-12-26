@@ -23,7 +23,7 @@ PullCue is out of action for part of that time. It keeps working through steps 1
 
 You need:
 
-- **A Google Cloud project.** The commands on this page use the project ID `my-project`, so put your own in its place. Use a project for PullCue alone if you can, because the role in step 2 lets PullCue read and write every Firestore database in the project.
+- **A Google Cloud project.** The commands on this page use the project ID `my-project`, so put your own in its place. Use a project for PullCue alone if you can, because the role in step 2 lets PullCue read and write every Firestore database in the project. In a project that you share, you can [limit the role to one database](#if-the-project-has-other-databases).
 - **The `gcloud` command,** signed in as an owner of that project, or as someone who can create databases and service accounts and grant roles in it.
 
 Tell `gcloud` which project the commands that follow are for:
@@ -38,7 +38,7 @@ A project has one default database, and can have more, each with a name. The com
 
 Choose the database's location with care, because it cannot be changed later. The one nearest to where PullCue runs is best. This example uses London, `europe-west2`.
 
-**If the project already has a default database** that something else uses, or that is in Datastore mode, give PullCue a database of its own. Add `--database=pullcue` to the second command below, which names the new database `pullcue`. Google requires billing on the project for a named database, and Firestore's free tier does not cover one.
+**If the project already has a default database** that something else uses, or that is in Datastore mode, give PullCue a database of its own. Add `--database=pullcue` to the second command below, which names the new database `pullcue`. Google requires billing on the project for a second database. Firestore's free tier covers one database in each project, the first one created, so it does not cover this one.
 
 ```sh
 gcloud services enable firestore.googleapis.com
@@ -58,6 +58,27 @@ gcloud projects add-iam-policy-binding my-project \
   --member=serviceAccount:pullcue@my-project.iam.gserviceaccount.com \
   --role=roles/datastore.user
 ```
+
+### If the project has other databases
+
+The role above covers every Firestore database in the project. To limit it to PullCue's own, run this in place of the second command. It is for a database named `pullcue`:
+
+```sh
+gcloud projects add-iam-policy-binding my-project \
+  --member=serviceAccount:pullcue@my-project.iam.gserviceaccount.com \
+  --role=roles/datastore.user \
+  --condition='expression=resource.name=="projects/my-project/databases/pullcue",title=pullcue-database'
+```
+
+If you have already given PullCue the role for the whole project, run the command above, then take the wider role away:
+
+```sh
+gcloud projects remove-iam-policy-binding my-project \
+  --member=serviceAccount:pullcue@my-project.iam.gserviceaccount.com \
+  --role=roles/datastore.user --condition=None
+```
+
+Google can take a few minutes to apply a change of role.
 
 ## 3. Give PullCue the identity
 
@@ -88,7 +109,7 @@ serviceAccount:
 
 The Kubernetes service account has the name of the Helm release, unless you set `serviceAccount.name` in `values.yaml`. If yours has another name, or PullCue is in another namespace, use them in the command above, in place of `[pullcue/pullcue]`: the namespace comes first. To use a service account that already exists, set `serviceAccount.create: false` and its name, and annotate it yourself, because the chart changes only an account it created.
 
-Do not run `helm upgrade` yet. Step 4 applies these values together with its own.
+Do not run `helm upgrade` yet. Step 4 applies these values together with its own. Google can take a minute or two to apply the first command, so if the setup page in step 4 says "Unable to generate access token", wait and load it again.
 
 ### On a Compute Engine VM
 
@@ -368,7 +389,7 @@ The same steps move the data from Firestore to the file, with the copy in the ot
 
 Google Cloud's Firestore is very cost effective, and includes a free tier that makes it more so. In almost all cases you will not exceed the free tier, and even if you do, it costs cents per day. With one copy of PullCue, the free tier covers about 250 pull requests a day.
 
-If you pay full rates, as you do for a database that you named in step 1, a very busy repository of 2,000 pull requests _per day_ would use fewer than 400,000 Firestore operations a day. Google charges per 100,000 operations, and at typical prices that comes to less than $0.20 a day.
+If you pay full rates, as you do for a second database in a project, a very busy repository of 2,000 pull requests _per day_ would use fewer than 400,000 Firestore operations a day. Google charges per 100,000 operations, and at typical prices that comes to less than $0.20 a day.
 
 These figures are estimates, and prices can differ between locations. Always [check the prices with Google](https://cloud.google.com/firestore/pricing).
 
