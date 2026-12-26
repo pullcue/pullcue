@@ -64,9 +64,9 @@ func newFakeGitHub() *fakeGitHub {
 		Accounts: githubtest.NewAccounts(map[string]int64{"octocat": 1, "hubot": 2, "monalisa": 3}),
 		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7, "solo/tool": 8},
 		repos: map[string]githubapp.Repository{
-			"acme/api":    {ID: 100, FullName: "acme/api", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
-			"acme/web":    {ID: 101, FullName: "acme/web", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
-			"acme/secret": {ID: 102, FullName: "acme/secret", Private: true, Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
+			"acme/api":    {ID: 100, FullName: "acme/api", Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}},
+			"acme/web":    {ID: 101, FullName: "acme/web", Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}},
+			"acme/secret": {ID: 102, FullName: "acme/secret", Private: true, Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}},
 			"solo/tool":   {ID: 200, FullName: "solo/tool", Owner: githubapp.Account{Login: "solo", Type: "User"}},
 		},
 		perms: map[string]string{
@@ -78,14 +78,14 @@ func newFakeGitHub() *fakeGitHub {
 			"acme/web hubot":      githubapp.PermissionRead,
 		},
 		teams: map[string]githubapp.Team{
-			"acme/payments": {ID: 9, Slug: "payments", Org: "acme"},
-			"acme/hidden":   {ID: 11, Slug: "hidden", Org: "acme", Secret: true},
-			"acme/covert":   {ID: 12, Slug: "covert", Org: "acme", Secret: true},
+			"acme/payments": {ID: 9, Slug: "payments", Org: "acme", OrgID: 50},
+			"acme/hidden":   {ID: 11, Slug: "hidden", Org: "acme", OrgID: 50, Secret: true},
+			"acme/covert":   {ID: 12, Slug: "covert", Org: "acme", OrgID: 50, Secret: true},
 		},
 		members: map[string]bool{"acme/hidden hubot": true},
 		insts: []githubapp.Installation{
 			{ID: 8, Account: githubapp.Account{Login: "solo", Type: "User"}},
-			{ID: 7, Account: githubapp.Account{Login: "acme", Type: "Organization"}},
+			{ID: 7, Account: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}},
 		},
 	}
 }
@@ -196,6 +196,18 @@ func (f *fakeGitHub) Team(_ context.Context, inst int64, org, slug string) (gith
 	}
 	t, ok := f.teams[strings.ToLower(org+"/"+slug)]
 	return t, ok, nil
+}
+
+func (f *fakeGitHub) TeamByID(_ context.Context, _, org, id int64) (githubapp.Team, bool, error) {
+	if err := f.call(); err != nil {
+		return githubapp.Team{}, false, err
+	}
+	for _, t := range f.teams {
+		if t.ID == id && t.OrgID == org {
+			return t, true, nil
+		}
+	}
+	return githubapp.Team{}, false, nil
 }
 
 func (f *fakeGitHub) TeamMember(_ context.Context, inst int64, org, slug, login string) (bool, error) {
@@ -634,7 +646,7 @@ func TestChangeOfARepositoryWhoseNameNowFindsAnother(t *testing.T) {
 	rename(fx.gh, "acme/web", "acme/web-old")
 	delete(fx.gh.perms, "acme/web-old octocat")
 	fx.gh.installs["acme/web"] = 7
-	fx.gh.repos["acme/web"] = githubapp.Repository{ID: 999, FullName: "acme/web", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+	fx.gh.repos["acme/web"] = githubapp.Repository{ID: 999, FullName: "acme/web", Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}}
 	fx.gh.perms["acme/web octocat"] = githubapp.PermissionRead
 	e := EditOf(added)
 	e.Repositories = "acme/api"
@@ -933,7 +945,7 @@ func TestRefusalError(t *testing.T) {
 func withOld(gh *fakeGitHub) {
 	gh.installs["acme/old"] = 7
 	gh.repos["acme/old"] = githubapp.Repository{ID: 103, FullName: "acme/old", Private: true,
-		Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+		Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}}
 	gh.perms["acme/old hubot"] = githubapp.PermissionRead
 	gh.perms["acme/secret hubot"] = githubapp.PermissionRead
 }
@@ -990,7 +1002,7 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 				rename(gh, "acme/old", "acme/renamed")
 				gh.installs["acme/old"] = 7
 				gh.repos["acme/old"] = githubapp.Repository{ID: 999, FullName: "acme/old",
-					Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+					Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}}
 				gh.perms["acme/old octocat"] = githubapp.PermissionRead
 			},
 			reason: ReasonCheck, msg: cannotDelete("acme/old")},
@@ -1104,7 +1116,7 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 			withOld(fx.gh)
 			fx.gh.installs["acme/older"] = 7
 			fx.gh.repos["acme/older"] = githubapp.Repository{ID: 104, FullName: "acme/older",
-				Owner: githubapp.Account{Login: "acme", Type: "Organization"}}
+				Owner: githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}}
 			fx.gh.perms["acme/older hubot"] = githubapp.PermissionRead
 			added, err := fx.svc.Add(ctx, other, Edit{Channel: channel, Org: "acme", Repositories: "acme/old, acme/older, acme/api"})
 			if err != nil {
@@ -1318,3 +1330,90 @@ func TestRenamedAccountInASecretTeam(t *testing.T) {
 
 // second is the error of a call that gives two results.
 func second[T any](_ T, err error) error { return err }
+
+// A change that leaves the team as it was written keeps the rule's own team,
+// whatever has been renamed since.
+func TestChangeFollowsTheTeam(t *testing.T) {
+	const missing = "PullCue cannot find the team acme/payments."
+	acme := githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}
+	// move has a repository belong to another account, under its stored ID.
+	move := func(f *fakeGitHub, from, to string, owner githubapp.Account, inst int64) {
+		r := f.repos[from]
+		r.FullName, r.Owner = to, owner
+		delete(f.repos, from)
+		delete(f.installs, from)
+		f.repos[to], f.installs[to] = r, inst
+		f.perms[to+" octocat"] = githubapp.PermissionRead
+	}
+	renameTeam := func(f *fakeGitHub) {
+		delete(f.teams, "acme/payments")
+		f.teams["acme/billing"] = githubapp.Team{ID: 9, Slug: "billing", Org: "acme", OrgID: 50}
+	}
+	for _, tt := range []struct {
+		name string
+		now  func(*fakeGitHub)
+		edit func(*Edit)
+		want records.RuleTeam
+		msg  string
+	}{
+		{"nothing renamed", func(*fakeGitHub) {}, nil, records.RuleTeam{ID: 9, Name: "acme/payments"}, ""},
+		{"the team renamed", renameTeam, nil, records.RuleTeam{ID: 9, Name: "acme/billing"}, ""},
+		{"the team written in another case", renameTeam, func(e *Edit) { e.Org, e.Team = "Acme", "ACME/Payments" }, records.RuleTeam{ID: 9, Name: "acme/billing"}, ""},
+		{"another team has the old name", func(f *fakeGitHub) {
+			renameTeam(f)
+			f.teams["acme/payments"] = githubapp.Team{ID: 20, Slug: "payments", Org: "acme", OrgID: 50}
+		}, nil, records.RuleTeam{ID: 9, Name: "acme/billing"}, ""},
+		{"a secret team has the old name", func(f *fakeGitHub) {
+			renameTeam(f)
+			f.teams["acme/payments"] = githubapp.Team{ID: 20, Slug: "payments", Org: "acme", OrgID: 50, Secret: true}
+		}, nil, records.RuleTeam{ID: 9, Name: "acme/billing"}, ""},
+		{"the organisation renamed", func(f *fakeGitHub) {
+			acme := acme
+			acme.Login = "acme-new"
+			move(f, "acme/api", "acme-new/api", acme, 7)
+			move(f, "acme/web", "acme-new/web", acme, 7)
+			delete(f.teams, "acme/payments")
+			f.teams["acme-new/payments"] = githubapp.Team{ID: 9, Slug: "payments", Org: "acme-new", OrgID: 50}
+		}, nil, records.RuleTeam{ID: 9, Name: "acme-new/payments"}, ""},
+		{"the team deleted", func(f *fakeGitHub) { delete(f.teams, "acme/payments") }, nil, records.RuleTeam{}, missing},
+		{"the team deleted, and another has its name", func(f *fakeGitHub) {
+			f.teams["acme/payments"] = githubapp.Team{ID: 20, Slug: "payments", Org: "acme", OrgID: 50}
+		}, nil, records.RuleTeam{}, missing},
+		{"another team written", renameTeam, func(e *Edit) { e.Team = "billing" }, records.RuleTeam{ID: 9, Name: "acme/billing"}, ""},
+		{"the first repository moved to another organisation", func(f *fakeGitHub) {
+			move(f, "acme/api", "globex/api", githubapp.Account{ID: 60, Login: "globex", Type: "Organization"}, 9)
+		}, nil, records.RuleTeam{}, "The team must be in the same organisation as the repositories. It is in acme, which does not own globex/api."},
+		{"another repository moved to another organisation", func(f *fakeGitHub) {
+			move(f, "acme/web", "globex/web", githubapp.Account{ID: 60, Login: "globex", Type: "Organization"}, 9)
+		}, nil, records.RuleTeam{}, "The team must be in the same organisation as the repositories. It is in acme, which does not own globex/web."},
+		{"another organisation has the login now", func(f *fakeGitHub) {
+			move(f, "acme/web", "acme/web", githubapp.Account{ID: 60, Login: "acme", Type: "Organization"}, 9)
+		}, nil, records.RuleTeam{}, "The team must be in the same organisation as the repositories. It is in acme, which does not own acme/web."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			r, err := fx.svc.Add(ctx, dev, goodEdit())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.now(fx.gh)
+			e := EditOf(r)
+			if tt.edit != nil {
+				tt.edit(&e)
+			}
+			changed, err := fx.svc.Change(ctx, dev, e)
+			if tt.msg != "" {
+				if ref := refusal(t, err); ref.Fields[FieldTeam] != tt.msg || len(ref.Fields) != 1 {
+					t.Errorf("refused with %v, want %q", ref.Fields, tt.msg)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *changed.Team != tt.want {
+				t.Errorf("team %+v, want %+v", *changed.Team, tt.want)
+			}
+		})
+	}
+}

@@ -490,6 +490,10 @@ func (g installations) Team(ctx context.Context, installation int64, org, slug s
 	return g.app.Client(installation).Team(ctx, org, slug)
 }
 
+func (g installations) TeamByID(ctx context.Context, installation, org, id int64) (githubapp.Team, bool, error) {
+	return g.app.Client(installation).TeamByID(ctx, org, id)
+}
+
 func (g installations) TeamMember(ctx context.Context, installation int64, org, slug, login string) (bool, error) {
 	return g.app.Client(installation).TeamMember(ctx, org, slug, login)
 }

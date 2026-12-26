@@ -138,7 +138,7 @@ type fakeGitHub struct {
 }
 
 func newFakeGitHub() *fakeGitHub {
-	org := githubapp.Account{Login: "acme", Type: "Organization"}
+	org := githubapp.Account{ID: 50, Login: "acme", Type: "Organization"}
 	return &fakeGitHub{
 		Accounts: githubtest.NewAccounts(map[string]int64{"octocat": 101, "octocat-work": 102, "hubber": 103}),
 		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7},
@@ -152,7 +152,7 @@ func newFakeGitHub() *fakeGitHub {
 			"acme/web octocat":    githubapp.PermissionRead,
 			"acme/secret octocat": githubapp.PermissionNone,
 		},
-		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme"}},
+		teams: map[string]githubapp.Team{"acme/payments": {ID: 9, Slug: "payments", Org: "acme", OrgID: 50}},
 		insts: []githubapp.Installation{{ID: 7, Account: org}},
 	}
 }
@@ -219,6 +219,17 @@ func (f *fakeGitHub) Team(_ context.Context, _ int64, org, slug string) (githuba
 	defer f.mu.Unlock()
 	t, ok := f.teams[strings.ToLower(org+"/"+slug)]
 	return t, ok, nil
+}
+
+func (f *fakeGitHub) TeamByID(_ context.Context, _, org, id int64) (githubapp.Team, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, t := range f.teams {
+		if t.ID == id && t.OrgID == org {
+			return t, true, nil
+		}
+	}
+	return githubapp.Team{}, false, nil
 }
 
 func (f *fakeGitHub) TeamMember(context.Context, int64, string, string, string) (bool, error) {

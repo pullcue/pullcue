@@ -37,6 +37,9 @@ type GitHub interface {
 	// Team reads a team by its organisation and slug, asking as an
 	// installation. ok is false if there is no such team.
 	Team(ctx context.Context, installation int64, org, slug string) (team githubapp.Team, ok bool, err error)
+	// TeamByID reads a team by its organisation's ID and its own, asking as an
+	// installation. ok is false if there is no such team.
+	TeamByID(ctx context.Context, installation, org, id int64) (team githubapp.Team, ok bool, err error)
 	// Installations lists the app's installations, asking as the app.
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 }
@@ -566,15 +569,15 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 					ID: records.RepositoryID(c.Repository.ID), Name: c.Repository.FullName})
 			}
 			if team != nil {
-				if msg := teamOrg(*team, now); msg != "" {
+				if msg := noTeams(now); msg != "" {
 					bad[FieldTeam] = msg
 				} else {
-					t, ok, err := s.seeTeam(ctx, people, now[0].Installation, *team, accounts, old)
+					t, ok, err := s.seeTeam(ctx, people, now[0], *team, accounts, old)
 					if err != nil {
 						return records.Rule{}, err
 					}
-					if !ok {
-						bad[FieldTeam] = fmt.Sprintf("PullCue cannot find the team %s.", team)
+					if msg := teamOrg(*team, t, ok, now); msg != "" {
+						bad[FieldTeam] = msg
 					} else {
 						r.Team = &records.RuleTeam{ID: records.TeamID(t.ID), Name: t.Org + "/" + t.Slug}
 					}
@@ -597,8 +600,21 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 // were no such team, and the form does not tell them that it exists. A
 // secret team that the rule names already is seen by anyone who may change
 // the rule, since the rule shows it to them.
-func (s *Service) seeTeam(ctx context.Context, people *githubapp.People, installation int64, team access.Repo, accounts []githubapp.Account, old *records.Rule) (githubapp.Team, bool, error) {
-	t, ok, err := s.github.Team(ctx, installation, team.Owner, team.Name)
+//
+// A team that is still written as the rule was saved with it is read by its
+// stored ID, in the organisation that owns repo, one of the rule's repositories.
+// So the rule keeps its team when the team or the organisation has been renamed.
+// Any other is read by its name.
+func (s *Service) seeTeam(ctx context.Context, people *githubapp.People, repo access.Result, team access.Repo, accounts []githubapp.Account, old *records.Rule) (githubapp.Team, bool, error) {
+	installation := repo.Installation
+	var t githubapp.Team
+	var ok bool
+	var err error
+	if old != nil && old.Team != nil && strings.EqualFold(old.Team.Name, team.String()) {
+		t, ok, err = s.github.TeamByID(ctx, installation, repo.Repository.Owner.ID, int64(old.Team.ID))
+	} else {
+		t, ok, err = s.github.Team(ctx, installation, team.Owner, team.Name)
+	}
 	if err != nil || !ok || !t.Secret {
 		return t, ok, err
 	}
@@ -650,23 +666,39 @@ func missingNow(now []access.Result, old *records.Rule) string {
 	return strings.Join(msgs, " ")
 }
 
-// teamOrg checks that a team can be requested on every repository: each is
-// owned by the team's organisation, and not by a personal account.
-func teamOrg(team access.Repo, repos []access.Result) string {
+// noTeams says so if a repository belongs to a personal account, which has no
+// teams.
+func noTeams(repos []access.Result) string {
 	for _, c := range repos {
 		if c.Repository.Owner.Type == "User" {
 			return fmt.Sprintf("%s belongs to a personal account, which has no teams. Leave the team empty.", c.Repository.FullName)
 		}
 	}
+	return ""
+}
+
+// teamOrg checks that a team was found and can be requested on every repository:
+// its organisation owns each of them. asked is the team as the user wrote it.
+// For one that was not found, only the name of its organisation is known. If a
+// repository has another owner, that is the likely reason, and is what is said.
+func teamOrg(asked access.Repo, team githubapp.Team, found bool, repos []access.Result) string {
+	org := asked.Owner
+	if found {
+		org = team.Org
+	}
 	var others []string
 	for _, c := range repos {
-		if !strings.EqualFold(c.Repository.Owner.Login, team.Owner) {
+		owner := c.Repository.Owner
+		if found && owner.ID != team.OrgID || !found && !strings.EqualFold(owner.Login, org) {
 			others = append(others, c.Repository.FullName)
 		}
 	}
 	if len(others) > 0 {
 		return fmt.Sprintf("The team must be in the same organisation as the repositories. It is in %s, which does not own %s.",
-			team.Owner, joinOr(others))
+			org, joinOr(others))
+	}
+	if !found {
+		return fmt.Sprintf("PullCue cannot find the team %s.", asked)
 	}
 	return ""
 }
