@@ -15,6 +15,8 @@ The first release of PullCue.
 - **Direct messages to a pull request's author** in Slack: when it has every approval it needs, when a reviewer requests changes, when its checks fail, and when a workflow fails after it merges. Each person chooses which they want, for every repository or for one, on the App Home tab.
 - **Posts to Slack channels** for the pull requests that match a channel's rules, by repository, by the GitHub team asked to review, and by label. PullCue follows up when a pull request is approved, needs another review, is merged or is closed. `/pullcue add` and `/pullcue list` manage the rules.
 - **Catching up after a stop.** PullCue asks GitHub for the webhooks it missed, up to 3 days back.
+- **Waiting for Slack.** While Slack takes no messages, PullCue keeps what it has to send in its data store, for up to 24 hours, and sends it afterwards.
+- **Fewer messages after a long outage.** When PullCue or Slack was down for more than 30 minutes, each person and each channel usually gets one late message, which says that others may have been missed.
 - **A setup page** that creates the GitHub App and the Slack App and shows the credentials to store.
 - **A status page, and alerts in Slack,** for whoever runs PullCue.
 - **Three ways to install:** a Helm chart for Kubernetes, a container image, and deb and rpm packages or a tarball for Linux. Each is for amd64 and arm64.
