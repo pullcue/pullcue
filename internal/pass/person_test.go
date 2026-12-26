@@ -1,14 +1,12 @@
-package notify
+package pass
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -46,7 +44,7 @@ func (e *env) chosen(t *testing.T) (records.PersonRepo, bool) {
 
 func TestOfferSentOnceForANewPR(t *testing.T) {
 	e := newEnv(t)
-	e.engine.githubWeb = "https://github.com"
+	e.web = "https://github.com"
 	e.noRecord(t)
 	e.deliver(t, open())
 
@@ -85,42 +83,23 @@ func TestOffersAtOnceSendOne(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)
 	e.gh.set(open())
-
-	const n = 8
-	errs := make(chan error, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() { errs <- e.engine.PullRequestChanged(ctx, target, Hint{}) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil && !errors.Is(err, records.ErrConflict) {
-			t.Errorf("PullRequestChanged: %v", err)
-		}
-	}
+	e.atOnce(8, aboutPR)
 	if got := e.offers(); len(got) != 1 {
 		t.Errorf("%d offers, want 1", len(got))
 	}
 }
 
-func TestOfferThatFailsIsSentByTheNextDelivery(t *testing.T) {
+func TestAnOfferWaitsWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)
-	e.gh.set(open())
 	e.chat.Fail(chattest.ErrRetryable)
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err == nil {
-		t.Fatal("PullRequestChanged = nil, want the send's error")
-	}
-	if _, found := e.chosen(t); found {
-		t.Error("the record is left after the offer failed")
-	}
-	if _, found := e.record(t); found {
-		t.Error("the pull request's record was saved after the offer failed")
+	e.deliverFailing(t, open())
+	if _, found := e.record(t); !found {
+		t.Error("the pull request's record was not saved")
 	}
 
 	e.chat.Fail(nil)
-	e.deliver(t, open())
+	e.catchUp(t)
 	e.deliver(t, open())
 	if got := e.offers(); !slices.Equal(got, []string{offerDM}) {
 		t.Errorf("offers = %q, want one", got)
@@ -148,7 +127,7 @@ func (s answeredSender) DM(ctx context.Context, to chat.User, msg chat.Message) 
 func TestOfferAnsweredAlthoughTheSendFailed(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)
-	e.engine.sender = answeredSender{e.chat, func() {
+	e.sender = answeredSender{e.chat, func() {
 		r, _ := e.chosen(t)
 		r.State = records.RepoOn
 		if _, err := e.db.PutPersonRepo(ctx, r); err != nil {
@@ -165,7 +144,7 @@ func TestOfferAnsweredAlthoughTheSendFailed(t *testing.T) {
 	}
 }
 
-func TestOfferThatCannotBeSentKeepsItsRecord(t *testing.T) {
+func TestARefusedOfferIsNotMadeAgain(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)
 	e.chat.Fail(chattest.ErrPermanent)
@@ -177,7 +156,7 @@ func TestOfferThatCannotBeSentKeepsItsRecord(t *testing.T) {
 	e.chat.Fail(nil)
 	e.deliver(t, open())
 	if got := e.dms(); len(got) != 0 {
-		t.Errorf("DMs = %q, want none: the offer counts as sent", got)
+		t.Errorf("DMs = %q, want none: the offer is made once", got)
 	}
 }
 
@@ -268,9 +247,7 @@ func TestOfferIsNotRetroactive(t *testing.T) {
 	if got := e.dms(); !slices.Equal(got, []string{offerDM}) {
 		t.Errorf("DMs = %q, want only the offer", got)
 	}
-	if got := e.keys(t, "sent/"); len(got) != 0 {
-		t.Errorf("sent records = %q, want none claimed", got)
-	}
+	e.wantTold(t)
 
 	e.choose(t, func(r *records.PersonRepo) { r.State = records.RepoOn })
 	e.deliver(t, approvedPR())
@@ -348,7 +325,7 @@ func TestStoredNameIsNotTakenFromAnOldRecord(t *testing.T) {
 }
 
 // A conflict when the new name is written is ignored: whatever changed the
-// record wins, and the event is handled as usual.
+// record wins, and the webhook is handled.
 func TestStoredNameConflictIsIgnored(t *testing.T) {
 	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store {
 		return &ignoredUnder{Store: s, key: "people_repos/42/100"}
@@ -359,8 +336,9 @@ func TestStoredNameConflictIsIgnored(t *testing.T) {
 	if s.State != records.RepoIgnored || s.RepositoryName != "acme/old-name" {
 		t.Errorf("record = %+v, want the change that won", s)
 	}
-	if got := e.dms(); !slices.Equal(got, []string{approvedDM}) {
-		t.Errorf("DMs = %q, want reviews complete, by the record as read", got)
+	// The author ignored the repository before the worker came to the DM.
+	if got := e.dms(); len(got) != 0 {
+		t.Errorf("DMs = %q, want none", got)
 	}
 }
 
@@ -438,7 +416,7 @@ func TestTwoAccountsOfOneChatUser(t *testing.T) {
 	}
 }
 
-// The engine goes by the boxes of the delivery it sends to, and no other.
+// A notification goes by the boxes of the delivery it is for, and no other.
 func TestDecisionIsTheDeliverys(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -494,7 +472,8 @@ func TestLogSaysWhyNothingWasSent(t *testing.T) {
 	} {
 		e := newEnv(t)
 		var buf bytes.Buffer
-		e.engine.log = slog.New(slog.NewTextHandler(&buf, nil))
+		e.log = slog.New(slog.NewTextHandler(&buf, nil))
+		e.r = e.runner()
 		e.choose(t, set)
 		e.deliver(t, approvedPR())
 		if !strings.Contains(buf.String(), `outcome="skipped: `+why+`"`) || strings.Contains(buf.String(), "LABELMARKER") {

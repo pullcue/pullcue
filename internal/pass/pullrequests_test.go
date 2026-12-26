@@ -1,4 +1,4 @@
-package notify
+package pass
 
 import (
 	"github.com/pullcue/pullcue/internal/githubapp"

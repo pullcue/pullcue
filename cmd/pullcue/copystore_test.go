@@ -82,16 +82,25 @@ func TestCopyStoreCredentialsWithFileURL(t *testing.T) {
 }
 
 // A store that a later version of PullCue has converted is copied neither from
-// nor to.
-func TestCopyStoreNewer(t *testing.T) {
-	for _, newer := range []string{"a.db", "b.db"} {
+// nor to, and nor is one from an earlier build.
+func TestCopyStoreOfAnotherFormat(t *testing.T) {
+	for _, tt := range []struct {
+		db  string
+		rec store.Record
+		why string
+	}{
+		{"a.db", store.Record{Key: "format", Value: json.RawMessage(`{"format":3}`)}, "the data store is newer than this version of PullCue"},
+		{"b.db", store.Record{Key: "format", Value: json.RawMessage(`{"format":3}`)}, "the data store is newer than this version of PullCue"},
+		{"a.db", store.Record{Key: "prs/7/100/5", Value: json.RawMessage(`{}`)}, "the data store is from a build of PullCue before the first release"},
+		{"b.db", store.Record{Key: "prs/7/100/5", Value: json.RawMessage(`{}`)}, "the data store is from a build of PullCue before the first release"},
+	} {
 		dir := t.TempDir()
 		ctx := context.Background()
-		s, err := store.Open(ctx, "file:"+filepath.Join(dir, newer), store.Options{})
+		s, err := store.Open(ctx, "file:"+filepath.Join(dir, tt.db), store.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Create(ctx, store.Record{Key: "format", Value: json.RawMessage(`{"format":2}`)}); err != nil {
+		if _, err := s.Create(ctx, tt.rec); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Close(); err != nil {
@@ -100,8 +109,8 @@ func TestCopyStoreNewer(t *testing.T) {
 		args := []string{"--from", "file:" + filepath.Join(dir, "a.db"), "--to", "file:" + filepath.Join(dir, "b.db"), "--config-dir", dir}
 		var out, errOut bytes.Buffer
 		if code := copyStore(ctx, args, nil, &out, &errOut); code != 1 || out.Len() > 0 ||
-			!strings.Contains(errOut.String(), newer+": the data store is newer than this version of PullCue") {
-			t.Errorf("%s newer: exit %d, printed %q and %q", newer, code, out.String(), errOut.String())
+			!strings.Contains(errOut.String(), tt.db+": "+tt.why) {
+			t.Errorf("%s with %s: exit %d, printed %q and %q", tt.db, tt.rec.Key, code, out.String(), errOut.String())
 		}
 	}
 }

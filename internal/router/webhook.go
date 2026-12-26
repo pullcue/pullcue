@@ -120,21 +120,24 @@ func CheckFate(c FinishedCheck, pr *records.PullRequest, a Author) Fate {
 		return Ignored
 	case !c.Failed && hasFailed(pr.Checks, c.SHA, c.Name):
 		return Passed
-	case c.Failed && pr.AuthorID > 0 && wantsChecks(a, *pr):
+	case c.Failed && pr.AuthorID > 0 && len(NoChecks(a, *pr)) < len(a.Destinations):
 		return Passed
 	}
 	return Ignored
 }
 
-// wantsChecks says whether an author is told about failed checks on any
-// delivery, whatever the pull request's labels are.
-func wantsChecks(a Author, pr records.PullRequest) bool {
+// NoChecks gives the destinations where an author is not told about failed checks,
+// whatever the pull request's labels are, and why.
+func NoChecks(a Author, pr records.PullRequest) []Skipped {
 	repo := a.Repo
 	repo.Filters.RequireLabels, repo.Filters.ExcludeLabels = nil, nil
-	return slices.ContainsFunc(a.Destinations, func(d Destination) bool {
-		send, _ := settings.Decide(a.Person, repo, d.Delivery, settings.ChecksFailed, pr)
-		return send
-	})
+	var out []Skipped
+	for _, d := range a.Destinations {
+		if send, why := settings.Decide(a.Person, repo, d.Delivery, settings.ChecksFailed, pr); !send {
+			out = append(out, Skipped{Destination: d, Event: records.EventChecksFailed, Why: why})
+		}
+	}
+	return out
 }
 
 // PostMergeWindow is how long after a pull request merges a workflow run on

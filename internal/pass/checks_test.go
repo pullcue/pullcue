@@ -1,12 +1,8 @@
-package notify
+package pass
 
 import (
-	"errors"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -15,7 +11,6 @@ import (
 )
 
 var (
-	repoRef        = githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}
 	requiredFailed = githubapp.Check{Name: "required", Result: "FAILURE", Required: true, URL: "https://github.com/acme/api/runs/1"}
 	optionalFailed = githubapp.Check{Name: "optional", Result: "FAILURE", URL: "https://github.com/acme/api/runs/2"}
 	buildPassed    = githubapp.Check{Name: "build", Result: "SUCCESS", Required: true, URL: "https://github.com/acme/api/runs/3"}
@@ -23,10 +18,10 @@ var (
 )
 
 // failedOn is a failed check run on a commit, as its webhook reports it.
-func failedOn(sha string) FinishedCheck {
-	return CheckRun(githubapp.CheckRunEvent{
+func failedOn(sha string) githubapp.CheckRunEvent {
+	return githubapp.CheckRunEvent{
 		Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: sha, Name: "required", Conclusion: "failure",
-	})
+	}
 }
 
 // withChecks is the open pull request with these checks on its head.
@@ -36,33 +31,23 @@ func withChecks(checks ...githubapp.Check) githubapp.PullRequest {
 	return pr
 }
 
-// check hands the engine a finished check, with GitHub answering pr.
-func (e *env) check(t *testing.T, pr githubapp.PullRequest, c FinishedCheck) {
+// check hands the passes a finished check, with GitHub answering pr.
+func (e *env) check(t *testing.T, pr githubapp.PullRequest, ev githubapp.Event) {
 	t.Helper()
+	e.t = t
 	e.gh.set(pr)
-	if err := e.engine.CheckFinished(ctx, c); err != nil {
-		t.Fatalf("CheckFinished: %v", err)
-	}
-}
-
-func (e *env) edits() []string {
-	var out []string
-	for _, c := range e.chat.CallsOf(chattest.OpEdit) {
-		out = append(out, c.Message.PlainText())
-	}
-	return out
+	e.event(ev)
 }
 
 func allChecks(r *records.PersonRepo) { r.Filters.RequiredChecksOnly = false }
 
 const (
-	prLineText  = "acme/api #5  Add rate limiting"
-	prCardText  = "\nacme/api\nAdd rate limiting" // a DM's card below its title
-	failedText  = "\nThe following checks failed:"
-	requiredDM  = "Required checks failed on PR 5" + prCardText + failedText + "\n• required: failed"
-	optionalDM  = "Checks failed on PR 5" + prCardText + failedText + "\n• optional: failed"
-	bothDM      = "Required checks failed on PR 5" + prCardText + failedText + "\n• required: failed\n• optional: failed"
-	requiredKey = "sent/7/100/5/dm/checks/aaa"
+	prLineText = "acme/api #5  Add rate limiting"
+	prCardText = "\nacme/api\nAdd rate limiting" // a DM's card below its title
+	failedText = "\nThe following checks failed:"
+	requiredDM = "Required checks failed on PR 5" + prCardText + failedText + "\n• required: failed"
+	optionalDM = "Checks failed on PR 5" + prCardText + failedText + "\n• optional: failed"
+	bothDM     = "Required checks failed on PR 5" + prCardText + failedText + "\n• required: failed\n• optional: failed"
 )
 
 func TestFailedRequiredCheckSendsOneDM(t *testing.T) {
@@ -80,16 +65,7 @@ func TestFailedRequiredCheckSendsOneDM(t *testing.T) {
 	if got := calls[0].Message.Card.Body[2][1]; got.URL != requiredFailed.URL {
 		t.Errorf("the check links to %q, want its page", got.URL)
 	}
-	s, found, err := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-	if err != nil || !found {
-		t.Fatalf("sent record: found %v, err %v", found, err)
-	}
-	if s.Ref != calls[0].Ref || !slices.Equal(s.Checks, []string{"required"}) {
-		t.Errorf("sent record = %+v, want the DM's ref and the check it lists", s)
-	}
-	if got := e.keys(t, "sent/"); !slices.Equal(got, []string{requiredKey}) {
-		t.Errorf("sent records = %q", got)
-	}
+	e.wantTold(t, records.CheckFailedKey("aaa", "required"))
 }
 
 func TestFailedOptionalCheck(t *testing.T) {
@@ -114,9 +90,7 @@ func TestFailedOptionalCheck(t *testing.T) {
 				t.Errorf("DMs = %q, want %q", got, tc.want)
 			}
 			if tc.want == nil {
-				if got := e.keys(t, "sent/"); len(got) != 0 {
-					t.Errorf("sent records = %q, want none claimed", got)
-				}
+				e.wantTold(t)
 			}
 		})
 	}
@@ -153,9 +127,7 @@ func TestFailedCheckWithNoDM(t *testing.T) {
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
-			if got := e.keys(t, "sent/"); len(got) != 0 {
-				t.Errorf("sent records = %q, want none claimed", got)
-			}
+			e.wantTold(t)
 		})
 	}
 }
@@ -204,10 +176,7 @@ func TestASecondFailureEditsTheDM(t *testing.T) {
 	if m, _ := e.chat.Message(dm.Ref); m.PlainText() != bothDM {
 		t.Errorf("DM now =\n%s\nwant\n%s", m.PlainText(), bothDM)
 	}
-	s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-	if !slices.Equal(s.Checks, []string{"required", "optional"}) {
-		t.Errorf("listed checks = %q, want both", s.Checks)
-	}
+	e.wantTold(t, records.CheckFailedKey("aaa", "required"), records.CheckFailedKey("aaa", "optional"))
 
 	// The second failure's webhook again, and the first's: nothing new.
 	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
@@ -235,23 +204,7 @@ func TestFailuresAtOnceSendOnce(t *testing.T) {
 	e.choose(t, allChecks)
 	e.deliver(t, open())
 	e.gh.set(withChecks(requiredFailed, optionalFailed))
-
-	const n = 8
-	errs := make(chan error, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() { errs <- e.engine.CheckFinished(ctx, failedOn("aaa")) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		// A webhook that finds the DM still being sent after its wait fails,
-		// and GitHub sends it again. That is allowed; a second DM is not.
-		if err != nil && !strings.Contains(err.Error(), "still being sent") {
-			t.Errorf("CheckFinished: %v", err)
-		}
-	}
-	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
+	e.atOnce(8, failedOn("aaa"))
 	if got := e.dms(); !slices.Equal(got, []string{bothDM}) {
 		t.Errorf("DMs = %q, want one", got)
 	}
@@ -271,13 +224,13 @@ func TestNoChecksDM(t *testing.T) {
 		setup func(t *testing.T, e *env)
 		// pr is what GitHub answers when the check finishes.
 		pr    githubapp.PullRequest
-		check FinishedCheck
+		check githubapp.Event
 		// read is whether the checks should have been read.
 		read bool
 	}{
-		{"a check that passed", nil, withChecks(requiredFailed), CheckRun(githubapp.CheckRunEvent{
+		{"a check that passed", nil, withChecks(requiredFailed), githubapp.CheckRunEvent{
 			Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Conclusion: "success",
-		}), false},
+		}, false},
 		{"a failure on an old commit after a push", func(t *testing.T, e *env) {
 			pushed := open()
 			pushed.HeadSHA = "bbb"
@@ -289,7 +242,7 @@ func TestNoChecksDM(t *testing.T) {
 		}(), failedOn("aaa"), false},
 		{"a commit that is no pull request's head", nil, withChecks(requiredFailed), failedOn("ccc"), false},
 		{"pushed since, and the push not yet seen", nil, func() githubapp.PullRequest {
-			pr := withChecks(requiredFailed)
+			pr := open()
 			pr.HeadSHA = "bbb"
 			return pr
 		}(), failedOn("aaa"), true},
@@ -306,9 +259,9 @@ func TestNoChecksDM(t *testing.T) {
 			pr.RepositoryID = 999
 			return pr
 		}(), failedOn("aaa"), true},
-		{"a failing status not required", nil, withChecks(statusError), Status(githubapp.StatusEvent{
+		{"a failing status not required", nil, withChecks(statusError), githubapp.StatusEvent{
 			InstallationID: 7, Repository: repoRef, SHA: "aaa", Context: "test/status", State: "error",
-		}), true},
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -320,9 +273,7 @@ func TestNoChecksDM(t *testing.T) {
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
-			if got := e.keys(t, "sent/"); len(got) != 0 {
-				t.Errorf("sent records = %q, want none claimed", got)
-			}
+			e.wantTold(t)
 			if _, checkReads := e.gh.counts(); (checkReads > 0) != tc.read {
 				t.Errorf("%d reads of the checks, want read %v", checkReads, tc.read)
 			}
@@ -334,9 +285,9 @@ func TestFailedStatusWithAllChecks(t *testing.T) {
 	e := newEnv(t)
 	e.choose(t, allChecks)
 	e.deliver(t, open())
-	e.check(t, withChecks(buildPassed, statusError), Status(githubapp.StatusEvent{
+	e.check(t, withChecks(buildPassed, statusError), githubapp.StatusEvent{
 		InstallationID: 7, Repository: repoRef, SHA: "aaa", Context: "test/status", State: "error",
-	}))
+	})
 	want := "Checks failed on PR 5" + prCardText + failedText + "\n• test/status: error"
 	if got := e.dms(); !slices.Equal(got, []string{want}) {
 		t.Errorf("DMs = %q, want %q", got, want)
@@ -350,9 +301,7 @@ func TestTwoPullRequestsWithTheSameHead(t *testing.T) {
 	e.gh.others = map[int]githubapp.PullRequest{6: other}
 	e.deliver(t, open())
 	e.gh.set(open())
-	if err := e.engine.PullRequestChanged(ctx, PR{Ref: records.PRRef{Installation: 7, Repository: 100, Number: 6}, Owner: "acme", Name: "api"}, Hint{}); err != nil {
-		t.Fatal(err)
-	}
+	e.event(githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 6})
 	other.Checks = []githubapp.Check{requiredFailed}
 	e.gh.others[6] = other
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
@@ -361,13 +310,13 @@ func TestTwoPullRequestsWithTheSameHead(t *testing.T) {
 	if got := e.dms(); !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}
-	if got, want := e.keys(t, "sent/"), []string{"sent/7/100/5/dm/checks/aaa", "sent/7/100/6/dm/checks/aaa"}; !slices.Equal(got, want) {
-		t.Errorf("sent records = %q, want %q", got, want)
+	if got := e.keys(t, "shown/"); len(got) != 2 {
+		t.Errorf("shown records = %q, want one for each pull request", got)
 	}
 }
 
-func TestEditFailures(t *testing.T) {
-	t.Run("permanent", func(t *testing.T) {
+func TestAnEditOfTheChecksDMThatFails(t *testing.T) {
+	t.Run("refused", func(t *testing.T) {
 		e := newEnv(t)
 		e.choose(t, allChecks)
 		e.deliver(t, open())
@@ -375,34 +324,27 @@ func TestEditFailures(t *testing.T) {
 		e.chat.Fail(chattest.ErrPermanent)
 		e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
 		e.chat.Fail(nil)
-
-		s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-		if !slices.Equal(s.Checks, []string{"required", "optional"}) {
-			t.Errorf("listed checks = %q, want the list stored although the edit failed", s.Checks)
-		}
 		e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
 		if got := e.edits(); len(got) != 0 {
-			t.Errorf("edits = %q, want the failed edit not tried again", got)
+			t.Errorf("edits = %q, want the refused edit not tried again", got)
 		}
 	})
-	t.Run("retryable", func(t *testing.T) {
+	t.Run("tried again", func(t *testing.T) {
 		e := newEnv(t)
 		e.choose(t, allChecks)
 		e.deliver(t, open())
 		e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 		e.chat.Fail(chattest.ErrRetryable)
 		e.gh.set(withChecks(requiredFailed, optionalFailed))
-		if err := e.engine.CheckFinished(ctx, failedOn("aaa")); !errors.Is(err, chattest.ErrRetryable) {
-			t.Fatalf("CheckFinished = %v, want the edit's error", err)
+		if err := e.handle(failedOn("aaa")); err != nil {
+			t.Fatal(err)
 		}
+		e.settle()
+		e.wantTold(t, records.CheckFailedKey("aaa", "required"))
 		e.chat.Fail(nil)
-		s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-		if !slices.Equal(s.Checks, []string{"required"}) {
-			t.Errorf("listed checks = %q, want them unchanged after a failed edit", s.Checks)
-		}
-		e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
+		e.catchUp(t)
 		if got := e.edits(); !slices.Equal(got, []string{bothDM}) {
-			t.Errorf("edits = %q, want one on the redelivery", got)
+			t.Errorf("edits = %q, want one once the platform works", got)
 		}
 		if got := len(e.dms()); got != 1 {
 			t.Errorf("%d DMs, want 1", got)
@@ -410,105 +352,34 @@ func TestEditFailures(t *testing.T) {
 	})
 }
 
-func TestRetryableSendFailureReleasesTheClaim(t *testing.T) {
-	e := newEnv(t)
-	e.deliver(t, open())
-	e.chat.Fail(chattest.ErrRetryable)
-	e.gh.set(withChecks(requiredFailed))
-	if err := e.engine.CheckFinished(ctx, failedOn("aaa")); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("CheckFinished = %v, want the send's error", err)
-	}
-	if got := e.keys(t, "sent/"); len(got) != 0 {
-		t.Errorf("sent records = %q, want the claim released", got)
-	}
-	e.chat.Fail(nil)
-	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
-	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
-		t.Errorf("DMs = %q, want one on the redelivery", got)
-	}
-}
-
-func TestADMStillBeingSent(t *testing.T) {
-	// claimPending claims the DM as another webhook would before sending it.
-	claimPending := func(t *testing.T, e *env, at time.Time) records.Sent {
-		t.Helper()
-		s, claimed, err := e.db.Claim(ctx, records.ChecksDM(ref, "aaa"), at, time.Time{})
-		if err != nil || !claimed {
-			t.Fatalf("claim: %v, %v", claimed, err)
-		}
-		return s
-	}
-
-	t.Run("sent during the wait", func(t *testing.T) {
+// A checks failed DM that waited lists the checks that are failing when it goes
+// out, and is not sent if none is.
+func TestAChecksDMThatWaited(t *testing.T) {
+	wait := func(t *testing.T, checks ...githubapp.Check) *env {
 		e := newEnv(t)
 		e.choose(t, allChecks)
 		e.deliver(t, open())
-		s := claimPending(t, e, clock.Add(-time.Second))
-		e.onWait = func() {
-			// The other webhook sends its DM, listing the one check it saw.
-			ref, err := e.chat.DM(ctx, author, ChecksFailedMessage(records.PullRequest{}, []githubapp.Check{requiredFailed}))
-			if err != nil {
-				t.Error(err)
-			}
-			s.Ref, s.Checks = ref, []string{"required"}
-			if _, err := e.db.PutSent(ctx, s); err != nil {
-				t.Error(err)
-			}
+		e.chat.Fail(chattest.ErrRetryable)
+		e.gh.set(withChecks(requiredFailed, optionalFailed))
+		if err := e.handle(failedOn("aaa")); err != nil {
+			t.Fatal(err)
 		}
-		e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
-		if !slices.Equal(e.waits, []time.Duration{pendingWait}) {
-			t.Errorf("waits = %v, want one of %v", e.waits, pendingWait)
+		e.settle()
+		e.gh.set(withChecks(checks...))
+		if err := e.handle(githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Name: "required", Conclusion: "success"}); err != nil {
+			t.Fatal(err)
 		}
-		if got := e.edits(); !slices.Equal(got, []string{bothDM}) {
-			t.Errorf("edits = %q, want the DM edited to list both", got)
-		}
-		if got := len(e.dms()); got != 1 {
-			t.Errorf("%d DMs, want only the other webhook's", got)
-		}
-	})
-	t.Run("still not sent after the wait", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, open())
-		claimPending(t, e, clock.Add(-time.Second))
-		e.gh.set(withChecks(requiredFailed))
-		err := e.engine.CheckFinished(ctx, failedOn("aaa"))
-		if err == nil || !strings.Contains(err.Error(), "still being sent") {
-			t.Errorf("CheckFinished = %v, want the webhook failed so it comes again", err)
-		}
-		if len(e.waits) != 1 {
-			t.Errorf("waits = %v, want one", e.waits)
-		}
-		if got := len(e.chat.Calls()); got != 0 {
-			t.Errorf("%d chat calls, want none", got)
-		}
-	})
-	t.Run("released during the wait", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, open())
-		claimPending(t, e, clock.Add(-time.Second))
-		e.onWait = func() {
-			if err := e.db.Release(ctx, records.ChecksDM(ref, "aaa")); err != nil {
-				t.Error(err)
-			}
-		}
-		// The other webhook's send failed; its redelivery sends the DM.
-		e.check(t, withChecks(requiredFailed), failedOn("aaa"))
-		if got := len(e.chat.Calls()); got != 0 {
-			t.Errorf("%d chat calls, want none", got)
-		}
-	})
-	t.Run("claimed more than a minute ago", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, open())
-		claimPending(t, e, clock.Add(-pendingLost))
-		e.check(t, withChecks(requiredFailed), failedOn("aaa"))
-		if len(e.waits) != 0 {
-			t.Errorf("waits = %v, want none for a lost DM", e.waits)
-		}
-		if got := len(e.chat.Calls()); got != 0 {
-			t.Errorf("%d chat calls, want none", got)
-		}
-	})
+		e.chat.Fail(nil)
+		e.catchUp(t)
+		return e
+	}
+	passed := func(c githubapp.Check) githubapp.Check { c.Result = "SUCCESS"; return c }
+	if got := wait(t, passed(requiredFailed), optionalFailed).dms(); !slices.Equal(got, []string{optionalDM}) {
+		t.Errorf("DMs = %q, want one that leaves out the check that passed", got)
+	}
+	if got := wait(t, passed(requiredFailed), passed(optionalFailed)).dms(); len(got) != 0 {
+		t.Errorf("DMs = %q, want none once both have passed", got)
+	}
 }
 
 func TestAPushStartsAgain(t *testing.T) {
@@ -522,46 +393,15 @@ func TestAPushStartsAgain(t *testing.T) {
 	if got := e.dms(); !slices.Equal(got, []string{requiredDM, requiredDM}) {
 		t.Errorf("DMs = %q, want one per commit", got)
 	}
-	if got, want := e.keys(t, "sent/"), []string{"sent/7/100/5/dm/checks/aaa", "sent/7/100/5/dm/checks/bbb"}; !slices.Equal(got, want) {
-		t.Errorf("sent records = %q, want %q", got, want)
-	}
+	// What was told about the commit before is forgotten.
+	e.wantTold(t, records.CheckFailedKey("bbb", "required"))
 }
 
-func TestFinishedCheckFromWebhooks(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		got  FinishedCheck
-		want bool
-	}{
-		{"check run failure", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "failure"}), true},
-		{"check run timed out", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "timed_out"}), true},
-		{"check run failed to start", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "startup_failure"}), true},
-		{"check run success", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "success"}), false},
-		{"check run cancelled", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "cancelled"}), false},
-		{"check run skipped", CheckRun(githubapp.CheckRunEvent{Action: "completed", Conclusion: "skipped"}), false},
-		{"check run created", CheckRun(githubapp.CheckRunEvent{Action: "created"}), false},
-		{"check run re-requested", CheckRun(githubapp.CheckRunEvent{Action: "rerequested", Conclusion: "failure"}), false},
-		{"status failure", Status(githubapp.StatusEvent{State: "failure"}), true},
-		{"status error", Status(githubapp.StatusEvent{State: "error"}), true},
-		{"status pending", Status(githubapp.StatusEvent{State: "pending"}), false},
-		{"status success", Status(githubapp.StatusEvent{State: "success"}), false},
-	} {
-		if tc.got.Failed != tc.want {
-			t.Errorf("%s: failed = %v, want %v", tc.name, tc.got.Failed, tc.want)
-		}
-	}
-	got := CheckRun(githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Conclusion: "failure"})
-	want := FinishedCheck{Installation: 7, Repository: 100, Owner: "acme", Name: "api", SHA: "aaa", Failed: true}
-	if got != want {
-		t.Errorf("CheckRun = %+v, want %+v", got, want)
-	}
-}
-
-func TestAPassedCheckCostsNothing(t *testing.T) {
+func TestAPassedCheckIsNotReadForOnAHeadWithNoFailure(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	reads, _ := e.gh.counts()
-	e.check(t, withChecks(requiredFailed), Status(githubapp.StatusEvent{InstallationID: 7, Repository: repoRef, SHA: "aaa", State: "success"}))
+	e.check(t, withChecks(requiredFailed), githubapp.StatusEvent{InstallationID: 7, Repository: repoRef, SHA: "aaa", State: "success"})
 	if after, _ := e.gh.counts(); after != reads {
 		t.Errorf("%d GitHub reads for a check that passed, want none", after-reads)
 	}
@@ -606,9 +446,7 @@ func TestIgnoredChecks(t *testing.T) {
 				t.Errorf("DMs = %q, want %q", got, tc.want)
 			}
 			if tc.want == nil {
-				if got := e.keys(t, "sent/"); len(got) != 0 {
-					t.Errorf("sent records = %q, want none claimed", got)
-				}
+				e.wantTold(t)
 			}
 		})
 	}
@@ -631,10 +469,7 @@ func TestAnIgnoredCheckDoesNotEditTheDM(t *testing.T) {
 	if got := e.edits(); len(got) != 0 {
 		t.Errorf("edits = %q, want none", got)
 	}
-	s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-	if !slices.Equal(s.Checks, []string{"required"}) {
-		t.Errorf("listed checks = %q, want the first only", s.Checks)
-	}
+	e.wantTold(t, records.CheckFailedKey("aaa", "required"))
 }
 
 // A check the DM lists stays listed if the user ignores it afterwards, and
@@ -660,10 +495,7 @@ func TestACheckIgnoredAfterItWasListedStaysListed(t *testing.T) {
 	if got := e.edits(); !slices.Equal(got, []string{bothDM}) {
 		t.Errorf("edits = %q, want one listing both", got)
 	}
-	s, _, _ := e.db.Sent(ctx, records.ChecksDM(ref, "aaa"))
-	if !slices.Equal(s.Checks, []string{"required", "optional"}) {
-		t.Errorf("listed checks = %q, want both", s.Checks)
-	}
+	e.wantTold(t, records.CheckFailedKey("aaa", "required"), records.CheckFailedKey("aaa", "optional"))
 
 	// Another ignored check fails after the edit: nothing.
 	other := githubapp.Check{Name: "required-too", Result: "FAILURE", Required: true}

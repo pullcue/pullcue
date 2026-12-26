@@ -668,11 +668,9 @@ func TestDiffChangesRequested(t *testing.T) {
 		if !reflect.DeepEqual(changes, s.changes) || !reflect.DeepEqual(next.ChangeRequests, s.ids) {
 			t.Errorf("%s: changes %v, recorded %q; want %v, %q", s.name, changes, next.ChangeRequests, s.changes, s.ids)
 		}
-		// A new round has told the author about nobody.
-		if started := len(next.ChangesTold) == 0; rec != nil && started != s.round || next.ChangesHead != s.head {
+		if started := rec == nil || next.Round != rec.Round; rec != nil && started != s.round || next.ChangesHead != s.head {
 			t.Errorf("%s: round started %v, on %q, want %v, on %q", s.name, started, next.ChangesHead, s.round, s.head)
 		}
-		next.ChangesTold = []string{"alice"}
 		rec = &next
 	}
 

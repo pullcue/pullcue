@@ -10,6 +10,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
@@ -78,6 +79,7 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 	}
 	wg.Wait()
 	if forPage {
+		f.Queue = queueFacts(a.Worker.Snapshot())
 		f.Access = a.access(ctx, check)
 	}
 	return f
@@ -255,6 +257,19 @@ func slackFacts(ctx context.Context, c *slackapp.Client) status.Slack {
 		}
 	}
 	return s
+}
+
+// queueFacts turns how the queue stands into what the page shows of it.
+func queueFacts(s queue.Snapshot) status.Queue {
+	q := status.Queue{ReadAt: s.At, Waiting: s.Entries, Destinations: s.Destinations, Oldest: s.Oldest, Held: s.Held, HeldUntil: s.HeldUntil}
+	for _, sv := range s.Services {
+		q.Refused += sv.Refused
+		q.Expired += sv.Expired
+		if !sv.Failing.IsZero() {
+			q.Troubles = append(q.Troubles, status.Trouble{Service: deliveryLabels[sv.Delivery], Since: sv.Failing, Answer: sv.Answer, Diagnosis: sv.Diagnosis})
+		}
+	}
+	return q
 }
 
 // catchUpFacts turns the catch-up record into its last finished pass.

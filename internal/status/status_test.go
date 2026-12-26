@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func healthy() Facts {
 		Webhooks: Webhooks{Sent: 5, Accepted: 4, Proven: true, Newest: Delivery{
 			At: time.Date(2026, 12, 17, 9, 58, 7, 0, time.UTC), Event: "pull_request", Action: "closed", Accepted: true, Outcome: "OK", Code: 200}},
 		Slack:   Slack{Model: "workspace install", Workspace: "Example", Bot: "PullCue"},
+		Queue:   Queue{ReadAt: drawn.Add(-10 * time.Second)},
 		CatchUp: CatchUp{Found: true, FinishedAt: time.Date(2026, 12, 17, 9, 50, 0, 0, time.UTC)},
 		Access:  Access{LocalAddr: "127.0.0.1:8081", Loopback: true},
 	}
@@ -112,6 +114,8 @@ func TestHealthyPage(t *testing.T) {
 		"The newest, pull_request.closed at 2026-12-17 09:58:07 UTC, was accepted.")
 	expectIn(t, "Installations", sectionOf(t, body, "Installations"), "acme: 12 repositories.", "octocat: 1 repository.")
 	expectIn(t, "Slack", sectionOf(t, body, "Slack"), "Workspace install, in the Example workspace, as PullCue.")
+	expectIn(t, "Queue", sectionOf(t, body, "Queue"), "The notifications that are waiting to be sent.",
+		"<p>Waiting: nothing.</p>", "<p>This copy: sending.</p>", "<p>Since this copy started: 0 refused, 0 expired.</p>")
 	expectIn(t, "Catch-up", sectionOf(t, body, "Catch-up"), "The last pass finished at 2026-12-17 09:50:00 UTC.")
 	expectIn(t, "This copy", sectionOf(t, body, "This copy"),
 		"Version 1.2.3, started at 2026-12-17 09:00:00 UTC.", "Slack socket: connected since 2026-12-17 09:01:00 UTC.")
@@ -333,6 +337,55 @@ func TestOrgLevelInstall(t *testing.T) {
 	f.Slack.Problems = []string{"The bot token lacks the scopes users:read."}
 	if p := problems(sectionOf(t, draw(t, f, true).Body.String(), "Slack")); len(p) != 1 || p[0] != f.Slack.Problems[0] {
 		t.Errorf("problems %q", p)
+	}
+}
+
+func TestQueueSection(t *testing.T) {
+	const none, sending, dropped = "Waiting: nothing.", "This copy: sending.", "Since this copy started: 0 refused, 0 expired."
+	read := drawn.Add(-15 * time.Second)
+	since := time.Date(2026, 12, 17, 9, 48, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		q    Queue
+		// lines and problems are what the section says.
+		lines, problems []string
+	}{
+		{"nothing waits", Queue{ReadAt: read}, []string{none, sending, dropped}, nil},
+		{"not read yet", Queue{}, []string{"Waiting: not read yet.", sending, dropped}, nil},
+		{"unread for too long", Queue{ReadAt: drawn.Add(-2 * time.Minute), Waiting: 3},
+			[]string{sending, dropped}, []string{"The queue could not be read since 2026-12-17 09:58:00 UTC. The log says why."}},
+		{"one waits", Queue{ReadAt: read, Waiting: 1, Destinations: 1, Oldest: drawn.Add(-time.Second)},
+			[]string{"Waiting: 1 entry for 1 person or channel. The oldest has waited 1 second.", sending, dropped}, nil},
+		{"held", Queue{ReadAt: read, Waiting: 9, Destinations: 2, Oldest: drawn.Add(-2 * time.Minute), Held: 9, HeldUntil: drawn.Add(8 * time.Minute)},
+			[]string{"Waiting: 9 entries for 2 people and channels. The oldest has waited 2 minutes.",
+				"Late: 9 entries held, until 2026-12-17 10:08:00 UTC at the latest.", sending, dropped}, nil},
+		{"Slack is down", Queue{ReadAt: read, Waiting: 14, Destinations: 6, Oldest: drawn.Add(-150 * time.Minute), Refused: 2, Expired: 1,
+			Troubles: []Trouble{{Service: "Slack", Since: since, Answer: "HTTP 503 to chat.postMessage", Diagnosis: "Slack answers and takes no messages"}}},
+			[]string{"Waiting: 14 entries for 6 people and channels. The oldest has waited 2 hours.", "Since this copy started: 2 refused, 1 expired."},
+			[]string{"This copy: Slack has taken no message since 2026-12-17 09:48:00 UTC. Its last answer: HTTP 503 to chat.postMessage. Slack answers and takes no messages."}},
+		{"Slack is down, and not asked why", Queue{ReadAt: read, Troubles: []Trouble{{Service: "Slack", Since: since}}},
+			[]string{none, dropped}, []string{"This copy: Slack has taken no message since 2026-12-17 09:48:00 UTC."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Queue = tt.q
+			body := draw(t, f, true).Body.String()
+			sec := sectionOf(t, body, "Queue")
+			var lines []string
+			for _, m := range regexp.MustCompile("<p>(.*?)</p>").FindAllStringSubmatch(sec, -1) {
+				lines = append(lines, m[1])
+			}
+			if !slices.Equal(lines, tt.lines) {
+				t.Errorf("lines %q, want %q", lines, tt.lines)
+			}
+			if got := problems(sec); !slices.Equal(got, tt.problems) {
+				t.Errorf("problems %q, want %q", got, tt.problems)
+			}
+			if s, q, c := strings.Index(body, "<h2>Slack</h2>"), strings.Index(body, "<h2>Queue</h2>"), strings.Index(body, "<h2>Catch-up</h2>"); q < s || c < q {
+				t.Error("the section is not between Slack and Catch-up")
+			}
+		})
 	}
 }
 

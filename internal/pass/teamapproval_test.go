@@ -1,4 +1,4 @@
-package notify
+package pass
 
 import (
 	"errors"
@@ -31,7 +31,7 @@ func (e *env) repliesIn(t *testing.T, c chat.Channel) []string {
 	p, _ := e.post(t, c)
 	var out []string
 	for _, r := range e.replies() {
-		if r.Ref == p.Ref {
+		if r.Ref == p.Message {
 			out = append(out, r.Message.PlainText())
 		}
 	}
@@ -174,7 +174,7 @@ func TestATeamsApprovalAcrossADraft(t *testing.T) {
 	e.deliver(t, teamed(waiting()))
 	e.deliver(t, waiting(approveFor("alice", testers)))
 	e.deliver(t, draft(waiting(approveFor("alice", testers))))
-	e.shows(t, chan1, records.PostOpen, chat.IconReviewRequested)
+	e.shows(t, chan1, records.PostDraft, chat.IconReviewRequested)
 	e.deliver(t, waiting(approveFor("alice", testers)))
 	e.shows(t, chan1, records.PostApproved, chat.IconApproved)
 	if got := len(e.replies()); got != 1 {
@@ -201,7 +201,7 @@ func TestAPostMadeAfterTheTeamApproved(t *testing.T) {
 	}
 }
 
-// GitHub names a review's teams a moment after the review. The engine waits
+// GitHub names a review's teams a moment after the review. The pass waits
 // and reads the pull request again, so that the approval's own webhook tells
 // the team.
 func TestTheWaitForGitHubToNameTheTeam(t *testing.T) {
@@ -253,7 +253,7 @@ func TestTheWaitForGitHubToNameTheTeam(t *testing.T) {
 	}
 }
 
-// The engine waits only for an approval that may yet be named for a team that
+// A pass waits only for an approval that may yet be named for a team that
 // has not approved and that a post's rule names.
 func TestNoWaitForGitHubToNameTheTeam(t *testing.T) {
 	for _, tc := range []struct {
@@ -329,9 +329,9 @@ func TestThePullRequestGoneDuringTheWait(t *testing.T) {
 }
 
 // Another webhook saves the record during the wait, so the pass starts again.
-// The second pass does not wait again, so that the webhook stays within
+// The second try does not wait again, so that the webhook stays within
 // GitHub's time.
-func TestOnlyTheFirstPassWaits(t *testing.T) {
+func TestOnlyTheFirstTryWaits(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
 	e.deliver(t, teamed(waiting()))
@@ -349,7 +349,7 @@ func TestOnlyTheFirstPassWaits(t *testing.T) {
 	}
 	e.deliver(t, teamed(waiting(approval("alice", "R1"))))
 	if !slices.Equal(e.waits, teamWaits) {
-		t.Errorf("waits = %v, want the first pass's %v alone", e.waits, teamWaits)
+		t.Errorf("waits = %v, want the first try's %v alone", e.waits, teamWaits)
 	}
 	if pr, _ := e.record(t); !slices.Equal(pr.ApprovingReviews, []string{"R1"}) {
 		t.Errorf("the record holds %q, want the approval", pr.ApprovingReviews)

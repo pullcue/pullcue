@@ -15,6 +15,7 @@
 //	go run ./dev/tool home <user>          publishes a chat user's App Home tab
 //	go run ./dev/tool subs <login> [...]   prints what a GitHub login has chosen, or changes one repository
 //	go run ./dev/tool convert-subs [...]   copies the subscriptions an older PullCue stored, or removes them
+//	go run ./dev/tool remove-prs           removes the records about pull requests that a build from before the first release left
 //	go run ./dev/tool rule ...             lists, adds, changes or deletes channel rules
 //	go run ./dev/tool setup-run <half>     runs PullCue from local/setup-run with none, one or both halves
 //
@@ -95,6 +96,10 @@ const usage = `usage:
                          leaving out offers with no answer, and leave the old
                          records; or, with remove, delete the old records,
                          copied or not
+  tool remove-prs        make a data store that a build from before the first
+                         release used fit for this one: remove its records
+                         about pull requests, and keep its links, people's
+                         settings and rules. Any other store is left alone
   tool rule list [<channel ID>]
                          print every rule, or those that post to a channel
   tool rule add <chat user ID> <channel ID> [<field>=<value> ...]
@@ -223,6 +228,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			return convertSubs(ctx, a.Store, a.Records, a.Settings, app.SlackDelivery, out)
 		})
+	case "remove-prs":
+		if len(args) != 0 {
+			return errors.New(usage)
+		}
+		st, err := openStore(ctx)
+		if err != nil {
+			return err
+		}
+		return errors.Join(removePRs(ctx, st, out), st.Close())
 	case "rule":
 		if len(args) < 1 {
 			return errors.New(usage)

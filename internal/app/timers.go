@@ -9,7 +9,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/alerts"
 	"github.com/pullcue/pullcue/internal/catchup"
-	"github.com/pullcue/pullcue/internal/notify"
+	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
@@ -43,7 +43,7 @@ func (a *App) timers() []timer {
 	ts := []timer{
 		{what: "catch-up", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
 		{what: "sweep", interval: sweepInterval, first: a.sweep, next: a.sweep},
-		{what: "posting what waited for labels", interval: notify.WaitInterval, first: a.Engine.WaitsOver, next: a.Engine.WaitsOver},
+		{what: "posting what waited for labels", interval: pass.WaitInterval, first: a.Passes.WaitsOver, next: a.Passes.WaitsOver},
 	}
 	if a.Alerts != nil {
 		ts = append(ts, timer{what: "alerts check", interval: alerts.Interval, first: a.Alerts.Check, next: a.Alerts.TimedCheck})

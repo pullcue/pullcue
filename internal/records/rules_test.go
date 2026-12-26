@@ -122,11 +122,11 @@ func TestRuleKeyAndDocument(t *testing.T) {
 	}
 }
 
-// A ping is stored by what it names, and a rule or a post without one has
-// none in its document.
+// A ping is stored by what it names, and a rule without one has none in its
+// document.
 func TestPingIsStored(t *testing.T) {
 	db, m := newDB(t)
-	for i, tt := range []struct {
+	for _, tt := range []struct {
 		ping Ping
 		doc  string
 	}{
@@ -140,26 +140,12 @@ func TestPingIsStored(t *testing.T) {
 		if got, _, err := db.Rule(testCtx, n); err != nil || got.Ping != tt.ping {
 			t.Errorf("rule %d: ping %+v, err %v; want %+v", n, got.Ping, err, tt.ping)
 		}
-		pr := PRRef{Installation: 1, Repository: 100, Number: i + 1}
-		p, _, err := db.ClaimPost(testCtx, pr, chat.Channel{ID: "C1"}, n, time.Now(), time.Time{})
+		rec, err := m.Get(testCtx, ruleKey(n))
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.Ping, p.Seq = tt.ping, 3
-		if _, err := db.PutPost(testCtx, p); err != nil {
-			t.Fatal(err)
-		}
-		if got, _, err := db.Post(testCtx, pr, p.Channel); err != nil || got.Ping != tt.ping || got.Seq != 3 {
-			t.Errorf("post: ping %+v and count %d, err %v; want %+v and 3", got.Ping, got.Seq, err, tt.ping)
-		}
-		for _, key := range []string{ruleKey(n), postKey(pr, p.Channel)} {
-			rec, err := m.Get(testCtx, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if doc := string(rec.Value); !strings.Contains(doc, tt.doc) || (tt.doc == "" && strings.Contains(doc, "ping")) {
-				t.Errorf("%s is %s, want %q in it", key, doc, tt.doc)
-			}
+		if doc := string(rec.Value); !strings.Contains(doc, tt.doc) || (tt.doc == "" && strings.Contains(doc, "ping")) {
+			t.Errorf("rule %d is %s, want %q in it", n, doc, tt.doc)
 		}
 	}
 }
@@ -430,104 +416,5 @@ func TestDeleteRule(t *testing.T) {
 	rs, _ := db.Rules(testCtx)
 	if !slices.Equal(numbers(rs), []int{2}) {
 		t.Errorf("numbers %v", numbers(rs))
-	}
-}
-
-func TestPosts(t *testing.T) {
-	db, m := newDB(t)
-	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	odd := chat.Channel{ID: "C/2"}
-
-	p, claimed, err := db.ClaimPost(testCtx, pr5, devChannel, 3, at, time.Time{})
-	if err != nil || !claimed {
-		t.Fatalf("claimed %v, err %v", claimed, err)
-	}
-	if _, again, err := db.ClaimPost(testCtx, pr5, devChannel, 1, at, time.Time{}); err != nil || again {
-		t.Errorf("second claim: claimed %v, err %v", again, err)
-	}
-	if _, err := m.Get(testCtx, "posts/7/100/5/C1"); err != nil {
-		t.Errorf("key: %v", err)
-	}
-
-	p.Ref, p.Shown = "C1/1.0001", PostApproved
-	if p, err = db.PutPost(testCtx, p); err != nil {
-		t.Fatal(err)
-	}
-	if _, claimed, err := db.ClaimPost(testCtx, pr5, odd, 4, at, time.Time{}); err != nil || !claimed {
-		t.Fatalf("claim in C/2: claimed %v, err %v", claimed, err)
-	}
-	if _, claimed, err := db.ClaimPost(testCtx, pr15, devChannel, 4, at, time.Time{}); err != nil || !claimed {
-		t.Fatalf("claim for PR 15: claimed %v, err %v", claimed, err)
-	}
-
-	got, found, err := db.Post(testCtx, pr5, devChannel)
-	if err != nil || !found {
-		t.Fatalf("found %v, err %v", found, err)
-	}
-	if got.Rule != 3 || got.Ref != "C1/1.0001" || !got.ClaimedAt.Equal(at) || got.Channel != devChannel || got.PR != pr5 || got.Shown != PostApproved {
-		t.Errorf("read %+v", got)
-	}
-
-	posts, err := db.Posts(testCtx, pr5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var channels []string
-	for _, p := range posts {
-		channels = append(channels, p.Channel.ID)
-	}
-	if !slices.Equal(channels, []string{"C/2", "C1"}) {
-		t.Errorf("channels %v, want only PR 5's, the slash read back", channels)
-	}
-
-	if err := db.ReleasePost(testCtx, pr5, devChannel); err != nil {
-		t.Fatal(err)
-	}
-	if _, found, _ := db.Post(testCtx, pr5, devChannel); found {
-		t.Error("released post still there")
-	}
-	if _, err := db.PutPost(testCtx, p); !errors.Is(err, ErrConflict) {
-		t.Errorf("write after release: %v, want ErrConflict", err)
-	}
-	if _, err := db.PutPost(testCtx, Post{PR: pr5, Channel: devChannel}); err == nil {
-		t.Error("an unclaimed post was written")
-	}
-}
-
-// A post recorded before posts showed a state has an open card.
-func TestAPostThatNamesNoStateShowsOpen(t *testing.T) {
-	db, m := newDB(t)
-	old := `{"rule":3,"claimed_at":"2026-12-17T10:00:00Z","message_ref":"C1/1.0001"}`
-	if _, err := m.Put(testCtx, store.Record{Key: "posts/7/100/5/C1", Value: []byte(old)}); err != nil {
-		t.Fatal(err)
-	}
-	got, found, err := db.Post(testCtx, pr5, devChannel)
-	if err != nil || !found || got.Shown != PostOpen || got.Ref != "C1/1.0001" {
-		t.Errorf("read %+v, found %v, err %v", got, found, err)
-	}
-}
-
-func TestPostsExpireAndAreDeletedWithTheirPullRequest(t *testing.T) {
-	db, m := newDB(t)
-	mustSavePR(t, db, samplePR(pr5))
-	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	if _, _, err := db.ClaimPost(testCtx, pr5, devChannel, 1, at, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.ClaimPost(testCtx, otherPR, devChannel, 1, at, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-		t.Fatal(err)
-	}
-	r, err := m.Get(testCtx, "posts/7/100/5/C1")
-	if err != nil || !r.Expires.Equal(closed) {
-		t.Errorf("post expiry %v, err %v", r.Expires, err)
-	}
-	if err := db.DeleteRepository(testCtx, pr5.Installation, pr5.Repository); err != nil {
-		t.Fatal(err)
-	}
-	if ks := keys(t, m, postsPrefix); !slices.Equal(ks, []string{"posts/7/200/5/C1"}) {
-		t.Errorf("posts left %v, want only the other repository's", ks)
 	}
 }

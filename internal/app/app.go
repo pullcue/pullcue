@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/alerts"
@@ -20,6 +21,8 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/notify"
+	"github.com/pullcue/pullcue/internal/pass"
+	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/rules"
@@ -45,8 +48,10 @@ type App struct {
 	Slack    *slackapp.Client
 	// Linker links GitHub accounts to chat users, and serves the callback.
 	Linker *linking.Linker
-	// Engine turns GitHub events into notifications.
-	Engine *notify.Engine
+	// Passes handles GitHub's webhooks about pull requests, and puts what people
+	// are to be told in the queue. Worker tells them.
+	Passes *pass.Runner
+	Worker *queue.Worker
 	// Rules lists, adds, changes and deletes channel rules.
 	Rules *rules.Service
 	// Settings reads and changes what people have chosen to be told.
@@ -119,9 +124,9 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		GitHubWeb: cfg.GitHub.WebURL,
 	})
 	places := deliveries(db)
-	engine := notify.NewEngine(notify.Deps{
+	slackDelivery := notify.NewDelivery(notify.DeliveryDeps{
+		Name:      SlackDelivery,
 		Records:   db,
-		GitHub:    installations{gh},
 		Sender:    slack,
 		Directory: slack,
 		Reactions: notify.Reactions{
@@ -130,9 +135,25 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 			Merged:   cfg.Reactions.Merged,
 			Closed:   cfg.Reactions.Closed,
 		},
-		GitHubWeb:  cfg.GitHub.WebURL,
-		Deliveries: places,
-		Delivery:   SlackDelivery,
+		GitHubWeb: cfg.GitHub.WebURL,
+		Diagnose:  slack.Diagnose,
+		Now:       time.Now,
+		Log:       log,
+	})
+	worker := queue.NewWorker(queue.Deps{
+		Records:    db,
+		Deliveries: []queue.Delivery{slackDelivery},
+		Name:       copyName(),
+		Now:        time.Now,
+		Log:        log,
+	})
+	passes := pass.NewRunner(pass.Deps{
+		Records:    db,
+		GitHub:     installations{gh},
+		Deliveries: []pass.Delivery{slackDelivery},
+		Settings:   places,
+		Channels:   SlackDelivery,
+		Wake:       worker.Wake,
 		Now:        time.Now,
 		Log:        log,
 	})
@@ -158,10 +179,11 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Store:    st,
 		Records:  db,
 		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), servedOnly(gh, handleEvent(log, db, linker, engine, time.Now)), log),
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(gh, handleEvent(log, linker, passes)), time.Now), log),
 		Slack:    slack,
 		Linker:   linker,
-		Engine:   engine,
+		Passes:   passes,
+		Worker:   worker,
 		Rules:    ruleService,
 		Settings: settingsService,
 		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
@@ -193,13 +215,14 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 }
 
 // openStore opens the store the configuration names. It fails with a
-// *records.NewerError if a later version of PullCue has converted the store.
+// *records.NewerError if a later version of PullCue has converted the store, and
+// with records.ErrEarlier if a build from before the first release wrote it.
 func openStore(ctx context.Context, cfg config.Config, opts store.Options) (store.Store, error) {
 	st, err := store.Open(ctx, cfg.StoreURL, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := records.New(st).CheckFormat(ctx); err != nil {
+	if err := records.New(st).OpenFormat(ctx); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
 	return st, nil
@@ -326,14 +349,43 @@ func reportSlack(log *slog.Logger, res slackapp.Check) error {
 // Close releases what Build opened.
 func (a *App) Close() error { return a.Store.Close() }
 
+// eventHandler handles a webhook that took place at a time.
+type eventHandler func(ctx context.Context, d githubapp.Delivery, happened time.Time) error
+
+// receive receives every verified webhook of an event PullCue uses, and passes it
+// on with the time it took place. That is GitHub's first attempt if PullCue asked
+// for the webhook again, which the retried-delivery record holds. Once the webhook
+// has been handled or ignored, receive deletes the record, so that those that are
+// left are of the webhooks still to come.
+//
+// If the record cannot be read the webhook fails, and so is asked for again. One
+// that cannot be deleted holds late notifications for a few minutes at most, and
+// is logged.
+func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() time.Time) githubapp.HandlerFunc {
+	return func(ctx context.Context, d githubapp.Delivery) error {
+		received := now()
+		first, asked, err := db.Retry(ctx, d.GUID)
+		if err != nil {
+			return fmt.Errorf("reading when the webhook was first sent: %w", err)
+		}
+		err = next(ctx, d, router.Happened(first, d.Event, received))
+		if asked && (err == nil || errors.Is(err, githubapp.ErrIgnored)) {
+			if derr := db.DeleteRetry(ctx, d.GUID); derr != nil {
+				log.Warn("could not delete the record of a webhook that was asked for again", "delivery", d.GUID, "err", derr)
+			}
+		}
+		return err
+	}
+}
+
 // servedOnly passes on the webhooks that come from an installation PullCue
 // serves, and the ping, which comes from none. Any other is ignored, whatever
 // it says. If GitHub cannot say who owns the app, the webhook fails, and so
 // is asked for again.
-func servedOnly(gh *githubapp.App, next githubapp.HandlerFunc) githubapp.HandlerFunc {
-	return func(ctx context.Context, d githubapp.Delivery) error {
+func servedOnly(gh *githubapp.App, next eventHandler) eventHandler {
+	return func(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 		if _, ping := d.Event.(githubapp.PingEvent); ping {
-			return next(ctx, d)
+			return next(ctx, d, happened)
 		}
 		ok, err := gh.Serves(ctx, d.From.ID)
 		if err != nil {
@@ -342,112 +394,30 @@ func servedOnly(gh *githubapp.App, next githubapp.HandlerFunc) githubapp.Handler
 		if !ok {
 			return githubapp.ErrIgnored
 		}
-		return next(ctx, d)
+		return next(ctx, d, happened)
 	}
 }
 
-// handleEvent receives every verified webhook of an event PullCue uses. It
-// notes a ping, passes events about a pull request, finished checks and
-// workflow runs, and a removed installation or repository to the engine,
-// and a member leaving an organisation to the linker. The engine is told
-// whether a webhook that may send a notification is late. If that cannot be
-// read, the webhook fails, and so is asked for again. The webhook's log line
-// already names the event's fields.
-func handleEvent(log *slog.Logger, db *records.DB, linker *linking.Linker, engine *notify.Engine, now func() time.Time) githubapp.HandlerFunc {
-	checkFinished := func(ctx context.Context, guid string, c notify.FinishedCheck) error {
-		// Most checks pass, and the engine does nothing with those, so
-		// they cost no read.
-		if !c.Failed {
-			return nil
-		}
-		var err error
-		if c.LateFrom, err = lateFrom(ctx, db, guid, now()); err != nil {
-			return err
-		}
-		return engine.CheckFinished(ctx, c)
-	}
-	return func(ctx context.Context, d githubapp.Delivery) error {
+// handleEvent notes a ping, tells the linker of a member who left an
+// organisation, and passes everything else on to the passes. The webhook's log
+// line already names the event's fields.
+func handleEvent(log *slog.Logger, linker *linking.Linker, passes *pass.Runner) eventHandler {
+	return func(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 		switch e := d.Event.(type) {
 		case githubapp.PingEvent:
 			log.Info("GitHub ping received", "delivery", d.GUID)
-		case githubapp.PullRequestEvent:
-			var hint notify.Hint
-			if e.RequestedTeam != nil {
-				hint.RequestedTeam = records.TeamID(e.RequestedTeam.ID)
-			}
-			var err error
-			if hint.LateFrom, err = lateFrom(ctx, db, d.GUID, now()); err != nil {
-				return err
-			}
-			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, hint)
-		case githubapp.PullRequestReviewEvent:
-			from, err := lateFrom(ctx, db, d.GUID, now())
-			if err != nil {
-				return err
-			}
-			return pullRequestChanged(ctx, engine, e.InstallationID, e.Repository, e.Number, notify.Hint{LateFrom: from})
-		case githubapp.CheckRunEvent:
-			return checkFinished(ctx, d.GUID, notify.CheckRun(e))
-		case githubapp.StatusEvent:
-			return checkFinished(ctx, d.GUID, notify.Status(e))
-		case githubapp.WorkflowRunEvent:
-			if !router.RunFailed(e) {
-				return nil
-			}
-			from, err := lateFrom(ctx, db, d.GUID, now())
-			if err != nil {
-				return err
-			}
-			return engine.WorkflowRunFinished(ctx, e, from)
-		case githubapp.InstallationEvent:
-			if e.Action == "deleted" {
-				return engine.InstallationRemoved(ctx, records.InstallationID(e.InstallationID))
-			}
-		case githubapp.InstallationRepositoriesEvent:
-			if e.Action == "removed" {
-				repos := make([]records.RepositoryID, 0, len(e.RemovedRepositoryIDs))
-				for _, id := range e.RemovedRepositoryIDs {
-					repos = append(repos, records.RepositoryID(id))
-				}
-				return engine.RepositoryRemoved(ctx, records.InstallationID(e.InstallationID), repos)
-			}
+			return nil
 		case githubapp.OrganizationEvent:
 			if e.Action == "member_removed" && e.Member.ID > 0 {
 				return linker.MemberRemoved(ctx, records.GitHubUserID(e.Member.ID), e.Member.Login)
 			}
+			return nil
 		}
-		return nil
+		return passes.Handle(ctx, d.Event, happened)
 	}
 }
 
-// lateFrom gives when GitHub first attempted the delivery with the GUID, if the
-// delivery is late: catch-up asked GitHub for it again, and that first attempt
-// was more than notify.LateAfter before now. It is zero for one that is not late.
-func lateFrom(ctx context.Context, db *records.DB, guid string, now time.Time) (time.Time, error) {
-	first, asked, err := db.Retry(ctx, guid)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("reading whether the webhook is late: %w", err)
-	}
-	if !asked || now.Sub(first) <= notify.LateAfter {
-		return time.Time{}, nil
-	}
-	return first, nil
-}
-
-// pullRequestChanged passes an event about a pull request to the engine. An
-// event with no installation or no pull request names nothing to read.
-func pullRequestChanged(ctx context.Context, engine *notify.Engine, inst int64, repo githubapp.RepoRef, number int, hint notify.Hint) error {
-	if inst <= 0 || repo.ID <= 0 || number <= 0 {
-		return nil
-	}
-	return engine.PullRequestChanged(ctx, notify.PR{
-		Ref:   records.PRRef{Installation: records.InstallationID(inst), Repository: records.RepositoryID(repo.ID), Number: number},
-		Owner: repo.Owner,
-		Name:  repo.Name,
-	}, hint)
-}
-
-// installations makes the GitHub calls of the linker, the engine, the rule
+// installations makes the GitHub calls of the linker, the passes, the rule
 // service and the sign-in, each as the installation it names, or as the app. An
 // installation PullCue does not serve is to them one that does not exist.
 type installations struct{ app *githubapp.App }
@@ -683,15 +653,20 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	}
 	a.statusAddr = statusLn.Addr()
 
-	// The local port, the socket and the timers run beside the HTTP server. If
-	// the local port fails, Slack refuses the app-level token, or a later version
-	// of PullCue converts the store, everything stops. The first catch-up pass
-	// runs now that the listener is open, so the webhooks it asks for can be
-	// received.
+	// The local port, the socket, the queue's worker and the timers run beside the
+	// HTTP server. If the local port fails, Slack refuses the app-level token, or a
+	// later version of PullCue converts the store, everything stops. The first
+	// catch-up pass runs now that the listener is open, so the webhooks it asks for
+	// can be received.
+	//
+	// The worker stops as the requests in flight do, and within their time. What
+	// they queue meanwhile waits for another copy, or for the next start.
 	ctx, stop := context.WithCancelCause(ctx)
 	cancel := func() { stop(nil) }
 	defer cancel()
 	waitTimers := startTimers(ctx, log, realTicker, append(a.timers(), formatTimer(a.Records, stop)))
+	var working sync.WaitGroup
+	working.Go(func() { a.Worker.Run(ctx) })
 	socketErr := make(chan error, 1)
 	go func() {
 		err := a.Socket.Run(ctx)
@@ -713,6 +688,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	err = serve(ctx, log, srv, ln, shutdownWait)
 	cancel()
 	waitTimers()
+	working.Wait()
 	err = errors.Join(<-socketErr, <-statusErr, err)
 	if newer, ok := errors.AsType[*records.NewerError](context.Cause(ctx)); ok {
 		err = errors.Join(newer, err)
@@ -721,7 +697,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 }
 
 // runSetup serves the setup page and the paths setup mode answers until
-// ctx is done. It starts no socket and no timer. storeOpen is whether the
+// ctx is done. It starts no socket, no worker and no timer. storeOpen is whether the
 // data store could be opened, which is only logged.
 func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard, storeOpen bool) error {
 	gh, sl := wiz.States()

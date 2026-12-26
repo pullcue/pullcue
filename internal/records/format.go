@@ -9,18 +9,19 @@ import (
 	"github.com/pullcue/pullcue/internal/store"
 )
 
-// Format is the format of the records this version reads and writes. A store
-// is at format 1 unless its format record says otherwise. A later version that
-// changes the records raises the number, and converts a store of an earlier
-// format before it uses it.
-const Format = 1
+// Format is the format of the records this version reads and writes. A later
+// version that changes the records raises the number, and converts a store of an
+// earlier format before it uses it.
+//
+// Format 1 is what builds before the first release wrote. They kept no record of
+// it.
+const Format = 2
 
-// formatKey is the record of the store's format. This version reads it and
-// never writes it.
+// formatKey is the record of the store's format.
 const formatKey = "format"
 
-// formatDoc is the format record as a later version writes it. Its fields are
-// fixed: the versions already released read them to know that they must stop.
+// formatDoc is the format record. Its fields are fixed: the versions already
+// released read them to know that they must stop.
 type formatDoc struct {
 	// Format is the format the store's records are in.
 	Format int `json:"format"`
@@ -56,24 +57,71 @@ func (e *NewerError) Error() string {
 		" with this data store. To go back to this version, first restore a backup of the data store made before the upgrade"
 }
 
+// ErrEarlier means that the store was used with a build of PullCue from before the
+// first release, whose records about pull requests this version cannot use.
+var ErrEarlier = errors.New("the data store is from a build of PullCue before the first release. " +
+	"Its records about pull requests have to be removed before this version can use it. Stop PullCue, and run " +
+	"\"go run ./dev/tool remove-prs\" in a checkout of PullCue's source, from the directory with this configuration. " +
+	"It keeps the links, people's settings and the channel rules. Or start with an empty data store")
+
 // CheckFormat returns a *NewerError if a later version of PullCue has
-// converted the store, or has begun to. Any other error means that the format
-// could not be read. A format record this version cannot understand was written
-// by a later one.
+// converted the store, or has begun to, and ErrEarlier if the store is of an
+// earlier format. Any other error means that the format could not be read. A
+// format record this version cannot understand was written by a later one. A store
+// without the record is of the format before there was one if it has records about
+// pull requests, and new if it has none.
 func (db *DB) CheckFormat(ctx context.Context) error {
-	r, err := db.s.Get(ctx, formatKey)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
+	_, err := db.checkFormat(ctx)
+	return err
+}
+
+// OpenFormat checks the format of a store that has just been opened, as
+// CheckFormat does, and gives a new store this version's.
+func (db *DB) OpenFormat(ctx context.Context) error {
+	found, err := db.checkFormat(ctx)
+	if err != nil || found {
+		return err
+	}
+	rec, err := record(formatKey, formatDoc{Format: Format})
+	if err != nil {
+		return err
+	}
+	_, err = db.s.Create(ctx, rec)
+	if errors.Is(err, store.ErrExists) {
+		// Another copy has written it meanwhile.
+		return db.CheckFormat(ctx)
 	}
 	if err != nil {
-		return fmt.Errorf("reading the data store's format: %w", err)
+		return fmt.Errorf("writing the data store's format: %w", err)
+	}
+	return nil
+}
+
+// checkFormat checks the format. found is false if the store is new.
+func (db *DB) checkFormat(ctx context.Context) (found bool, err error) {
+	r, err := db.s.Get(ctx, formatKey)
+	if errors.Is(err, store.ErrNotFound) {
+		prs, err := db.s.List(ctx, prsPrefix)
+		if err != nil {
+			return false, fmt.Errorf("looking for the records of an earlier build: %w", err)
+		}
+		if len(prs) > 0 {
+			return false, ErrEarlier
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading the data store's format: %w", err)
 	}
 	var d formatDoc
 	if err := json.Unmarshal(r.Value, &d); err != nil || d.Format <= 0 {
-		return &NewerError{}
+		return true, &NewerError{}
 	}
 	if f := max(d.Format, d.ConvertingTo); f > Format {
-		return &NewerError{Format: f, Version: d.Version}
+		return true, &NewerError{Format: f, Version: d.Version}
 	}
-	return nil
+	if d.Format < Format {
+		return true, ErrEarlier
+	}
+	return true, nil
 }

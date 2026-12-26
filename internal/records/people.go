@@ -99,7 +99,8 @@ type PersonRepo struct {
 	Filters RepoFilters
 	// Offer is the message that offered the repository, if one was sent.
 	Offer chat.MessageRef
-	// ChangedAt is when the record was last written.
+	// ChangedAt is when the record last changed in anything but the repository's
+	// name. For one that is offered it dates the offer.
 	ChangedAt time.Time
 	Version   Version
 }

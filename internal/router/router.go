@@ -3,10 +3,6 @@
 // what. It reads and writes nothing. What it needs is handed to it, and what it
 // decides is handed back, so that every rule about what is sent, to whom and
 // when can be tested as a function.
-//
-// The functions that compare a pull request with its record and with the rules
-// are the ones notify goes by. Decide, with what surrounds it, is not in use
-// yet.
 package router
 
 import (

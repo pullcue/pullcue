@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
@@ -118,6 +120,7 @@ func TestStatusPage(t *testing.T) {
 		"The newest, pull_request.closed at 2026-12-17 09:58:07 UTC, was accepted.",
 		"pullcue: 2 repositories.",
 		"Workspace install, in the Example workspace, as PullCue.",
+		"Waiting: not read yet.",
 		"The last pass finished at 2026-12-17 09:55:00 UTC.",
 		"Served without sign-in on the local port, 127.0.0.1:8081.",
 		"Not served on the main port.",
@@ -457,5 +460,20 @@ func TestGitHubFactsUnread(t *testing.T) {
 				t.Errorf("refused %v, no such app %v", app.Refused, app.NoSuchApp)
 			}
 		})
+	}
+}
+
+func TestQueueFacts(t *testing.T) {
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	got := queueFacts(queue.Snapshot{At: at, Entries: 14, Destinations: 6, Oldest: at.Add(-time.Hour), Held: 9, HeldUntil: at.Add(time.Minute),
+		Services: []queue.Service{
+			{Delivery: SlackDelivery, Failing: at.Add(-time.Minute), Answer: "HTTP 503 to chat.postMessage", Diagnosis: "Slack cannot be reached", Refused: 2, Expired: 1},
+			{Delivery: "other", Refused: 3, Expired: 4},
+		}})
+	want := status.Queue{ReadAt: at, Waiting: 14, Destinations: 6, Oldest: at.Add(-time.Hour), Held: 9, HeldUntil: at.Add(time.Minute),
+		Troubles: []status.Trouble{{Service: "Slack", Since: at.Add(-time.Minute), Answer: "HTTP 503 to chat.postMessage", Diagnosis: "Slack cannot be reached"}},
+		Refused:  5, Expired: 5}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
 	}
 }

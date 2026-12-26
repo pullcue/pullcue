@@ -11,6 +11,9 @@ import (
 // SlackDelivery is what Slack is stored as in people's settings.
 const SlackDelivery records.DeliveryName = "slack"
 
+// deliveryLabels are the deliveries' names as people see them.
+var deliveryLabels = map[records.DeliveryName]string{SlackDelivery: "Slack"}
+
 // deliveries are the places this deployment sends a person's notifications.
 // Slack is the only one. It is connected while the GitHub account has a link.
 // The first delivery a person connects starts with every box ticked.
@@ -22,7 +25,7 @@ func deliveries(db *records.DB) settings.Deliveries {
 	return settings.Deliveries{
 		All: []settings.Delivery{{
 			Name:         SlackDelivery,
-			Label:        "Slack",
+			Label:        deliveryLabels[SlackDelivery],
 			HowToConnect: "Run " + slackapp.CurrentSpec().Command + " connect in Slack.",
 			Connected: func(ctx context.Context, id records.GitHubUserID) (bool, error) {
 				_, found, err := db.Link(ctx, id)

@@ -305,23 +305,22 @@ func TestTeamApprovals(t *testing.T) {
 	}
 }
 
-func TestTeamApprovers(t *testing.T) {
+func TestTheApproversOfATeam(t *testing.T) {
 	reviews := []githubapp.Review{approval("alice", "R1", testers), approval("bob", "R2", payments),
 		approval("carol", "R3", testers, payments), approve("dave")}
 	next, _ := Diff(ref, nil, complete(reviews...), 0)
-	got := TeamApprovers(next, []records.TeamID{9, 4, 5}, reviews)
-	want := map[records.TeamID][]string{9: {"alice", "carol"}, 4: {"bob", "carol"}, 5: nil}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("approvers %q, want %q", got, want)
+	for team, want := range map[records.TeamID][]string{9: {"alice", "carol"}, 4: {"bob", "carol"}, 5: nil} {
+		if got := next.Approval(team).Approvers; !slices.Equal(got, want) {
+			t.Errorf("team %d: approvers %q, want %q", team, got, want)
+		}
 	}
 
 	// Carol reviewed for testers before, and approves for payments alone now.
 	// Erin reviewed for testers before, and approves with no team named yet,
 	// which counts for the teams she reviewed for.
 	old, _ := Diff(ref, nil, waiting(approval("carol", "R1", testers), approval("erin", "R0", testers)), 0)
-	reviews = []githubapp.Review{approval("carol", "R2", payments), approval("alice", "R3", testers), unnamed(approval("erin", "R4"))}
-	next, _ = Diff(ref, &old, waiting(reviews...), 0)
-	if got, want := TeamApprovers(next, []records.TeamID{9}, reviews)[9], []string{"alice", "erin"}; !slices.Equal(got, want) {
+	next, _ = Diff(ref, &old, waiting(approval("carol", "R2", payments), approval("alice", "R3", testers), unnamed(approval("erin", "R4"))), 0)
+	if got, want := next.Approval(9).Approvers, []string{"alice", "erin"}; !slices.Equal(got, want) {
 		t.Errorf("testers' approvers %q, want %q", got, want)
 	}
 }

@@ -1,3 +1,6 @@
+// Package notify is the delivery that tells people about pull requests on a chat
+// platform, as DMs to authors and posts in channels. The queue hands a Delivery
+// what the router decided, and it sends the messages through the chat package.
 package notify
 
 import (
@@ -47,6 +50,15 @@ type DeliveryDeps struct {
 	Diagnose func(context.Context) string
 	Now      func() time.Time
 	Log      *slog.Logger
+}
+
+// Reactions are the emoji names, without colons, that the reaction mode
+// adds to a channel post for each follow-up event.
+type Reactions struct {
+	Approved []string
+	ReReview []string
+	Merged   []string
+	Closed   []string
 }
 
 var _ queue.Delivery = (*Delivery)(nil)
@@ -277,6 +289,5 @@ func (h *handling) refuse(i int, why string) {
 // logRefused logs a call that was refused for an item which something else was
 // done for, so that the item itself is not refused.
 func (h *handling) logRefused(it queue.Item, what, why string) {
-	h.Log.Warn("notification", "event", string(it.Entry.Event), "pr", refAttr(it.Entry.PR), "delivery", string(h.Name()), "to", h.job.Destination,
-		"outcome", what+" refused", "err", why)
+	h.Log.Warn("notification", append(queue.LogAttrs(it.Entry), "outcome", what+" refused", "err", why)...)
 }

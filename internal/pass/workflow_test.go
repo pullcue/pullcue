@@ -1,4 +1,4 @@
-package notify
+package pass
 
 import (
 	"slices"
@@ -15,7 +15,6 @@ import (
 const (
 	mergeSHA   = "mmm0000111122223333444455556666777788889"
 	workflowDM = "A workflow failed after PR 5 merged" + prCardText + "\nThe post-merge workflow failed on main at mmm0000."
-	runKey     = "sent/7/100/5/dm/workflow/900"
 )
 
 // mergedPR is the pull request of open(), approved and merged at closedAt.
@@ -36,7 +35,7 @@ func failedRun(d time.Duration) githubapp.WorkflowRunEvent {
 	}
 }
 
-// merged returns an engine whose pull request has merged, with nothing sent.
+// merged returns an env whose pull request has merged, with nothing sent.
 func merged(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
@@ -50,9 +49,8 @@ func merged(t *testing.T) *env {
 
 func (e *env) run(t *testing.T, run githubapp.WorkflowRunEvent) {
 	t.Helper()
-	if err := e.engine.WorkflowRunFinished(ctx, run, time.Time{}); err != nil {
-		t.Fatalf("WorkflowRunFinished: %v", err)
-	}
+	e.t = t
+	e.event(run)
 }
 
 func TestFailedRunAfterMergeSendsOneDM(t *testing.T) {
@@ -70,19 +68,7 @@ func TestFailedRunAfterMergeSendsOneDM(t *testing.T) {
 	if after, _ := e.gh.counts(); after != reads {
 		t.Errorf("%d reads of GitHub for the run, want none", after-reads)
 	}
-	s, found, err := e.db.Sent(ctx, records.WorkflowDM(ref, 900))
-	if err != nil || !found || s.Ref != calls[0].Ref {
-		t.Fatalf("sent record = %+v, found %v, err %v; want the DM's ref", s, found, err)
-	}
-	// The pull request has merged, so the claim expires with its records
-	// rather than being kept for ever.
-	r, err := e.mem.Get(ctx, runKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := closedAt.Add(router.Retention); !r.Expires.Equal(want) {
-		t.Errorf("claim expires %v, want %v", r.Expires, want)
-	}
+	e.wantTold(t, records.WorkflowFailedKey(900))
 }
 
 func TestRunsThatSendNothing(t *testing.T) {
@@ -110,9 +96,7 @@ func TestRunsThatSendNothing(t *testing.T) {
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
-			if got := e.keys(t, "sent/"); len(got) != 0 {
-				t.Errorf("sent records = %q, want none claimed", got)
-			}
+			e.wantTold(t)
 		})
 	}
 }
@@ -130,7 +114,7 @@ func TestTheWindowGoesByTheRunsStartNotTheClock(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := merged(t)
 			// The webhook is handled a week later, as a redelivery could be.
-			e.engine.now = func() time.Time { return clock.Add(7 * 24 * time.Hour) }
+			e.now = clock.Add(7 * 24 * time.Hour)
 			e.run(t, failedRun(tc.started))
 			if got := len(e.dms()); got != tc.want {
 				t.Errorf("%d DMs, want %d", got, tc.want)
@@ -167,10 +151,7 @@ func TestAnotherFailedRunOnTheMergeSendsAnother(t *testing.T) {
 	if got := len(e.dms()); got != 2 {
 		t.Errorf("%d DMs, want one per run", got)
 	}
-	want := []string{runKey, "sent/7/100/5/dm/workflow/901"}
-	if got := e.keys(t, "sent/"); !slices.Equal(got, want) {
-		t.Errorf("sent records = %q, want %q", got, want)
-	}
+	e.wantTold(t, records.WorkflowFailedKey(900), records.WorkflowFailedKey(901))
 }
 
 func TestFailedRunWithNoDM(t *testing.T) {
@@ -213,28 +194,26 @@ func TestFailedRunWithNoDM(t *testing.T) {
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
-			if got := e.keys(t, "sent/"); len(got) != 0 {
-				t.Errorf("sent records = %q, want none claimed", got)
-			}
+			e.wantTold(t)
 		})
 	}
 }
 
-func TestRunBeforeTheMergeIsSavedFailsTheWebhook(t *testing.T) {
+// A run that fails while the merge's webhook is being handled is told once the
+// merge is saved, and its webhook does not fail.
+func TestARunBeforeTheMergeIsSaved(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	// The merge pointer is written, and the record not yet saved as merged.
 	if err := e.db.PutMerge(ctx, ref, mergeSHA); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), time.Time{}); err == nil {
-		t.Fatal("WorkflowRunFinished returned nil, want an error so that the run comes again")
-	}
+	e.run(t, failedRun(time.Minute))
 	if got := e.dms(); len(got) != 0 {
-		t.Errorf("DMs = %q, want none", got)
+		t.Errorf("DMs = %q, want none before the merge is saved", got)
 	}
 
-	// The merge's webhook finishes, and the run comes again.
+	e.deliver(t, mergedPR())
 	e.deliver(t, mergedPR())
 	e.run(t, failedRun(time.Minute))
 	if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
@@ -242,39 +221,30 @@ func TestRunBeforeTheMergeIsSavedFailsTheWebhook(t *testing.T) {
 	}
 }
 
-func TestRetryableRunDMFailure(t *testing.T) {
-	e := merged(t)
-	e.chat.Fail(chattest.ErrRetryable)
-	if err := e.engine.WorkflowRunFinished(ctx, failedRun(time.Minute), time.Time{}); err == nil {
-		t.Fatal("WorkflowRunFinished returned nil, want the send's error")
-	}
-	if got := e.keys(t, "sent/"); len(got) != 0 {
-		t.Errorf("sent records = %q, want the claim released", got)
-	}
-	e.chat.Fail(nil)
-	e.run(t, failedRun(time.Minute))
-	e.run(t, failedRun(time.Minute))
-	if got := len(e.dms()); got != 1 {
-		t.Errorf("%d DMs, want 1", got)
-	}
-}
-
-func TestPermanentRunDMFailure(t *testing.T) {
-	e := merged(t)
-	e.chat.Fail(chattest.ErrPermanent)
-	e.run(t, failedRun(time.Minute))
-	e.chat.Fail(nil)
-	e.run(t, failedRun(time.Minute))
-	if got := len(e.dms()); got != 0 {
-		t.Errorf("%d DMs, want none after a permanent failure", got)
-	}
-	if got := e.keys(t, "sent/"); !slices.Equal(got, []string{runKey}) {
-		t.Errorf("sent records = %q, want the claim kept", got)
+func TestARunsDMThatFails(t *testing.T) {
+	// One that is refused is not told, so the webhook that GitHub delivers again
+	// has a DM.
+	for name, fail := range map[string]error{"tried again": chattest.ErrRetryable, "refused": chattest.ErrPermanent} {
+		t.Run(name, func(t *testing.T) {
+			e := merged(t)
+			e.chat.Fail(fail)
+			if err := e.handle(failedRun(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			e.settle()
+			e.wantTold(t)
+			e.chat.Fail(nil)
+			e.catchUp(t)
+			e.run(t, failedRun(time.Minute))
+			if got := len(e.dms()); got != 1 {
+				t.Errorf("%d DMs, want 1", got)
+			}
+		})
 	}
 }
 
-// seedOther stores a pull request with a head pointer, a merge pointer and a
-// sent notification under another ref.
+// seedOther stores a pull request with a head pointer, a merge pointer, what the
+// author has been told and a failure on an unknown commit under another ref.
 func seedOther(t *testing.T, e *env, other records.PRRef) {
 	t.Helper()
 	pr := records.PullRequest{Ref: other, State: records.PRMerged, HeadSHA: "hhh", MergeSHA: "mmm"}
@@ -287,7 +257,17 @@ func seedOther(t *testing.T, e *env, other records.PRRef) {
 	if err := e.db.PutMerge(ctx, other, "mmm"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.db.Claim(ctx, records.WorkflowDM(other, 1), clock, time.Time{}); err != nil {
+	if _, err := e.db.SaveShown(ctx, records.Shown{PR: other, Delivery: desk, Destination: "C1", Life: "life"}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, e, other)
+}
+
+// keep keeps a failure on a commit that no pull request is known for.
+func keep(t *testing.T, e *env, ref records.PRRef) {
+	t.Helper()
+	u := records.Unmatched{Installation: ref.Installation, Repository: ref.Repository, Commit: "ccc", Happened: clock}
+	if err := e.db.Keep(ctx, u, clock.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -296,7 +276,7 @@ func seedOther(t *testing.T, e *env, other records.PRRef) {
 func (e *env) stored(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	for _, p := range []string{"prs/", "heads/", "merges/", "sent/"} {
+	for _, p := range []string{"prs/", "heads/", "merges/", "shown/", "unmatched/"} {
 		out = append(out, e.keys(t, p)...)
 	}
 	return out
@@ -305,28 +285,23 @@ func (e *env) stored(t *testing.T) []string {
 func TestRemovals(t *testing.T) {
 	otherRepo := records.PRRef{Installation: 7, Repository: 200, Number: 1}
 	otherInst := records.PRRef{Installation: 8, Repository: 100, Number: 5}
-	otherRepoKeys := []string{"prs/7/200/1", "heads/7/200/hhh/1", "merges/7/200/mmm", "sent/7/200/1/dm/workflow/1"}
-	otherInstKeys := []string{"prs/8/100/5", "heads/8/100/hhh/5", "merges/8/100/mmm", "sent/8/100/5/dm/workflow/1"}
+	otherRepoKeys := []string{"prs/7/200/1", "heads/7/200/hhh/1", "merges/7/200/mmm", "shown/7/200/1/desk/C1", "unmatched/7/200/ccc/checks"}
+	otherInstKeys := []string{"prs/8/100/5", "heads/8/100/hhh/5", "merges/8/100/mmm", "shown/8/100/5/desk/C1", "unmatched/8/100/ccc/checks"}
 	for _, tc := range []struct {
 		name   string
-		remove func(*Engine) error
+		remove githubapp.Event
 		want   []string
 	}{
-		{"repository", func(en *Engine) error {
-			return en.RepositoryRemoved(ctx, 7, []records.RepositoryID{100})
-		}, append(slices.Clone(otherRepoKeys), otherInstKeys...)},
-		{"installation", func(en *Engine) error {
-			return en.InstallationRemoved(ctx, 7)
-		}, otherInstKeys},
+		{"repository", githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{0, 100}}, append(slices.Clone(otherRepoKeys), otherInstKeys...)},
+		{"installation", githubapp.InstallationEvent{Action: "deleted", InstallationID: 7}, otherInstKeys},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := merged(t)
 			e.run(t, failedRun(time.Minute))
 			seedOther(t, e, otherRepo)
 			seedOther(t, e, otherInst)
-			if err := tc.remove(e.engine); err != nil {
-				t.Fatal(err)
-			}
+			keep(t, e, ref)
+			e.event(tc.remove)
 			got := e.stored(t)
 			want := slices.Clone(tc.want)
 			slices.Sort(got)

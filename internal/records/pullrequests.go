@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -119,10 +119,6 @@ type PullRequest struct {
 	// review was outstanding or the head commit has moved since the last round
 	// started, and otherwise belongs to the last.
 	ChangesHead string
-	// ChangesTold are the logins of the reviewers whose requests in that round
-	// the author has been told about, in the order they were told.
-	ChangesTold []string
-
 	// Round counts the rounds of requested changes.
 	Round int
 	// Requests holds, for each reviewer whose latest review requests changes,
@@ -226,33 +222,31 @@ type FailedRun struct {
 
 // prDoc is a pull request as stored.
 type prDoc struct {
-	Installation   InstallationID `json:"installation_id"`
-	RepositoryID   RepositoryID   `json:"repository_id"`
-	Number         int            `json:"number"`
-	Repository     string         `json:"repository"`
-	Title          string         `json:"title"`
-	URL            string         `json:"url"`
-	BaseBranch     string         `json:"base_branch"`
-	AuthorID       GitHubUserID   `json:"author_id"`
-	AuthorLogin    string         `json:"author_login"`
-	State          PRState        `json:"state"`
-	Draft          bool           `json:"draft"`
-	HeadSHA        string         `json:"head_sha"`
-	MergeSHA       string         `json:"merge_sha,omitempty"`
-	MergedAt       *time.Time     `json:"merged_at,omitempty"`
-	ClosedAt       *time.Time     `json:"closed_at,omitempty"`
-	Labels         []string       `json:"labels"`
-	ReviewRequests int            `json:"review_requests"`
-	Teams          []TeamID       `json:"teams"`
-	Approved       bool           `json:"approved"`
-	ApprovalSeq    int            `json:"approval_seq"`
-	Approvers      []string       `json:"approvers"`
-	Approving      []string       `json:"approving_reviews,omitempty"`
-	Approvals      []Approval     `json:"approvals,omitempty"`
-	ChangeRequests []string       `json:"change_requests"`
-	ChangesHead    string         `json:"changes_head,omitempty"`
-	ChangesTold    []string       `json:"changes_told,omitempty"`
-
+	Installation   InstallationID  `json:"installation_id"`
+	RepositoryID   RepositoryID    `json:"repository_id"`
+	Number         int             `json:"number"`
+	Repository     string          `json:"repository"`
+	Title          string          `json:"title"`
+	URL            string          `json:"url"`
+	BaseBranch     string          `json:"base_branch"`
+	AuthorID       GitHubUserID    `json:"author_id"`
+	AuthorLogin    string          `json:"author_login"`
+	State          PRState         `json:"state"`
+	Draft          bool            `json:"draft"`
+	HeadSHA        string          `json:"head_sha"`
+	MergeSHA       string          `json:"merge_sha,omitempty"`
+	MergedAt       *time.Time      `json:"merged_at,omitempty"`
+	ClosedAt       *time.Time      `json:"closed_at,omitempty"`
+	Labels         []string        `json:"labels"`
+	ReviewRequests int             `json:"review_requests"`
+	Teams          []TeamID        `json:"teams"`
+	Approved       bool            `json:"approved"`
+	ApprovalSeq    int             `json:"approval_seq"`
+	Approvers      []string        `json:"approvers"`
+	Approving      []string        `json:"approving_reviews,omitempty"`
+	Approvals      []Approval      `json:"approvals,omitempty"`
+	ChangeRequests []string        `json:"change_requests"`
+	ChangesHead    string          `json:"changes_head,omitempty"`
 	Round          int             `json:"round,omitempty"`
 	Requests       []ChangeRequest `json:"requests,omitempty"`
 	Channels       []PRChannel     `json:"channels,omitempty"`
@@ -360,8 +354,6 @@ func (p PullRequest) doc() prDoc {
 		Approvals:      p.Approvals,
 		ChangeRequests: nonNil(p.ChangeRequests),
 		ChangesHead:    p.ChangesHead,
-		ChangesTold:    p.ChangesTold,
-
 		Round:          p.Round,
 		Requests:       p.Requests,
 		Channels:       p.Channels,
@@ -409,7 +401,6 @@ func (d prDoc) pullRequest() PullRequest {
 		ApprovingReviews: nonNil(d.Approving),
 		ChangeRequests:   nonNil(d.ChangeRequests),
 		ChangesHead:      d.ChangesHead,
-		ChangesTold:      d.ChangesTold,
 
 		Round:          d.Round,
 		Requests:       d.Requests,
@@ -447,14 +438,7 @@ const (
 	prsPrefix   = "prs/"
 	headsPrefix = "heads/"
 	mergePrefix = "merges/"
-	postsPrefix = "posts/"
-	sentPrefix  = "sent/"
 )
-
-// prKinds are the prefixes of everything stored about a pull request, in the
-// order they are deleted: pointers last. What its destinations have been shown is
-// apart from them, because it carries no expiry: see Sweep.
-var prKinds = []string{prsPrefix, postsPrefix, sentPrefix, headsPrefix, mergePrefix}
 
 func installationPart(inst InstallationID) string { return inst.String() + "/" }
 
@@ -521,9 +505,8 @@ func (db *DB) SavePR(ctx context.Context, pr PullRequest) (PullRequest, error) {
 }
 
 // PutHead writes the pointer from a pull request's head commit to the pull
-// request, unless it is already there. A pointer already there is left as it
-// is, so that one written by a webhook that is still working cannot clear
-// the expiry another webhook has just given it on closing the pull request.
+// request, unless it is already there. It has no expiry: it is deleted with the
+// pull request's record.
 func (db *DB) PutHead(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a head pointer needs a commit")
@@ -583,100 +566,6 @@ func (db *DB) MergedPR(ctx context.Context, inst InstallationID, repo Repository
 	return PRRef{Installation: inst, Repository: repo, Number: d.Number}, true, nil
 }
 
-// SetPRExpiry marks the record of a pull request, and everything stored for
-// it, as removable after t. The pull request's own record is written last,
-// so while it has no expiry, some of the rest may not have one either. Each
-// record is written with the version it was read at, and ErrConflict means
-// another write got in between.
-func (db *DB) SetPRExpiry(ctx context.Context, ref PRRef, t time.Time) error {
-	if t.IsZero() {
-		return errors.New("an expiry needs a time")
-	}
-	return db.setPRExpiry(ctx, ref, t)
-}
-
-// ClearPRExpiry keeps the record of a pull request, and everything stored for
-// it, until an expiry is set again. Like SetPRExpiry, it writes the pull
-// request's own record last.
-func (db *DB) ClearPRExpiry(ctx context.Context, ref PRRef) error {
-	return db.setPRExpiry(ctx, ref, time.Time{})
-}
-
-func (db *DB) setPRExpiry(ctx context.Context, ref PRRef, t time.Time) error {
-	keys, err := db.prKeys(ctx, ref)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		if err := db.setExpiry(ctx, key, t); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// prKeys lists the keys of everything stored for a pull request, its record
-// last. The record's expiry is how the engine tells whether the rest still
-// needs it, so it changes only once the rest has.
-func (db *DB) prKeys(ctx context.Context, ref PRRef) ([]string, error) {
-	var keys []string
-	for _, prefix := range []string{postsPrefix, sentPrefix} {
-		recs, err := db.s.List(ctx, prefix+prPart(ref)+"/")
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range recs {
-			keys = append(keys, r.Key)
-		}
-	}
-	heads, err := db.s.List(ctx, headsPrefix+repoPart(ref.Installation, ref.Repository))
-	if err != nil {
-		return nil, err
-	}
-	suffix := "/" + strconv.Itoa(ref.Number)
-	for _, r := range heads {
-		if strings.HasSuffix(r.Key, suffix) {
-			keys = append(keys, r.Key)
-		}
-	}
-	merges, err := db.s.List(ctx, mergePrefix+repoPart(ref.Installation, ref.Repository))
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range merges {
-		var d mergeDoc
-		if err := decode(r.Key, r, &d); err != nil {
-			return nil, err
-		}
-		if d.Number == ref.Number {
-			keys = append(keys, r.Key)
-		}
-	}
-	return append(keys, prKey(ref)), nil
-}
-
-// setExpiry gives the record with the key a new expiry and leaves its value
-// as it is, with the version it read. A record that is not there is left
-// alone. If another write gets in between, it returns ErrConflict, and the
-// caller starts again from reading the pull request.
-func (db *DB) setExpiry(ctx context.Context, key string, t time.Time) error {
-	r, err := db.s.Get(ctx, key)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if r.Expires.Equal(t) {
-		return nil
-	}
-	r.Expires = t
-	if _, err := db.s.Put(ctx, r); err != nil {
-		return fmt.Errorf("setting the expiry of %q: %w", key, err)
-	}
-	return nil
-}
-
 // DeleteRepository deletes everything stored about the pull requests of a
 // repository.
 func (db *DB) DeleteRepository(ctx context.Context, inst InstallationID, repo RepositoryID) error {
@@ -696,8 +585,7 @@ func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error
 // in between. From then on a worker that writes one finds that the pull
 // request's record has gone, and deletes it.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
-	kinds := slices.Concat([]string{waitsPrefix, shownPrefix, prsPrefix, shownPrefix, unmatchedPrefix}, prKinds[1:])
-	for _, kind := range kinds {
+	for _, kind := range []string{waitsPrefix, shownPrefix, prsPrefix, shownPrefix, unmatchedPrefix, headsPrefix, mergePrefix} {
 		if err := db.deleteAll(ctx, kind+part); err != nil {
 			return err
 		}
@@ -705,162 +593,48 @@ func (db *DB) deleteUnder(ctx context.Context, part string) error {
 	return nil
 }
 
-// SentKey names one notification about a pull request. A notification is
-// sent at most once per key.
-type SentKey struct {
-	PR   PRRef
-	name string
-}
-
-func (k SentKey) key() string { return sentPrefix + prPart(k.PR) + "/" + k.name }
-
-// String gives the key's name below its pull request, for logs.
-func (k SentKey) String() string { return k.name }
-
-// ApprovedDM is the key of the reviews complete DM for the seq'th approval.
-func ApprovedDM(pr PRRef, seq int) SentKey {
-	return SentKey{PR: pr, name: "dm/approved/" + strconv.Itoa(seq)}
-}
-
-// ChangesDM is the key of the DM about a review that requests changes. It
-// names the review, not the round it belongs to, because a push can move a
-// review that has been told but not yet recorded into another round.
-func ChangesDM(pr PRRef, review string) SentKey {
-	return SentKey{PR: pr, name: "dm/changes/" + segment(review)}
-}
-
-// ChecksDM is the key of the checks failed DM for a head commit.
-func ChecksDM(pr PRRef, sha string) SentKey {
-	return SentKey{PR: pr, name: "dm/checks/" + segment(sha)}
-}
-
-// WorkflowDM is the key of the DM about a failed workflow run.
-func WorkflowDM(pr PRRef, runID int64) SentKey {
-	return SentKey{PR: pr, name: "dm/workflow/" + strconv.FormatInt(runID, 10)}
-}
-
-// ChannelApproved is the key of a channel's follow-up to a pull request's
-// seq'th approval.
-func ChannelApproved(pr PRRef, c chat.Channel, seq int) SentKey {
-	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + strconv.Itoa(seq)}
-}
-
-// ChannelTeamApproved is the key of a channel's follow-up to the seq'th
-// approval of a team.
-func ChannelTeamApproved(pr PRRef, c chat.Channel, team TeamID, seq int) SentKey {
-	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/approved/" + team.String() + "/" + strconv.Itoa(seq)}
-}
-
-// ChannelReReview is the key of a channel's follow-up to a pull request that
-// has lost the seq'th approval of a team, or with team zero of the pull
-// request as a whole, and needs another.
-func ChannelReReview(pr PRRef, c chat.Channel, team TeamID, seq int) SentKey {
-	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/re_review/" + team.String() + "/" + strconv.Itoa(seq)}
-}
-
-// ChannelMerged is the key of a channel's follow-up to a pull request's
-// merge.
-func ChannelMerged(pr PRRef, c chat.Channel) SentKey {
-	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/merged"}
-}
-
-// ChannelClosed is the key of a channel's follow-up to a pull request closed
-// at closedAt, so that closing it again after a reopen is a new follow-up.
-func ChannelClosed(pr PRRef, c chat.Channel, closedAt time.Time) SentKey {
-	return SentKey{PR: pr, name: "ch/" + segment(c.ID) + "/closed/" + strconv.FormatInt(closedAt.Unix(), 10)}
-}
-
-// Sent is the record of a notification that was claimed and perhaps sent.
-//
-// A record returned by Claim or Sent remembers its version and expiry, so a
-// copy that is changed and passed to PutSent is a versioned write.
-type Sent struct {
-	Key SentKey
-	// ClaimedAt is when the notification was claimed. One that is not to be
-	// sent has an earlier time, so that nothing waits for its message.
-	ClaimedAt time.Time
-	// Ref is the message sent. It is empty until the message has gone.
-	Ref chat.MessageRef
-	// Checks are the checks a checks failed DM lists.
-	Checks []string
-	// Late is whether the message says that it is late.
-	Late bool
-
-	version store.Version
-	expires time.Time
-}
-
-// sentDoc is a sent notification as stored.
-type sentDoc struct {
-	ClaimedAt time.Time       `json:"claimed_at"`
-	Ref       chat.MessageRef `json:"message_ref,omitempty"`
-	Checks    []string        `json:"checks,omitempty"`
-	Late      bool            `json:"late,omitempty"`
-}
-
-// Claim claims a notification before it is sent. claimed is false if it was
-// claimed already, which means it has been sent, is being sent or is not to be.
-// The record may be removed after expires; zero means never.
-func (db *DB) Claim(ctx context.Context, key SentKey, at, expires time.Time) (s Sent, claimed bool, err error) {
-	if key.name == "" {
-		return Sent{}, false, errors.New("a sent notification needs a key")
-	}
-	s = Sent{Key: key, ClaimedAt: at.UTC(), expires: expires}
-	rec, err := record(key.key(), sentDoc{ClaimedAt: s.ClaimedAt})
-	if err != nil {
-		return Sent{}, false, err
-	}
-	rec.Expires = expires
-	v, err := db.s.Create(ctx, rec)
-	if errors.Is(err, store.ErrExists) {
-		return Sent{}, false, nil
-	}
-	if err != nil {
-		return Sent{}, false, err
-	}
-	s.version = v
-	return s, true, nil
-}
-
-// Release gives up a claim, so that the notification can be sent later.
-func (db *DB) Release(ctx context.Context, key SentKey) error {
-	return db.s.Delete(ctx, key.key())
-}
-
-// Sent reads the record of a notification. found is false if it has not been
-// claimed.
-func (db *DB) Sent(ctx context.Context, key SentKey) (s Sent, found bool, err error) {
-	k := key.key()
-	r, err := db.s.Get(ctx, k)
+// sweepPR deletes the record of a pull request whose expiry has passed, by its
+// key, and everything else stored about the pull request. The record goes last, so
+// that a failure part way leaves the rest to the next sweep. What its destinations
+// have been shown is deleted once more after it, as deleteUnder does.
+func (db *DB) sweepPR(ctx context.Context, key string, now time.Time) error {
+	r, err := db.s.Get(ctx, key)
 	if errors.Is(err, store.ErrNotFound) {
-		return Sent{}, false, nil
+		return nil
 	}
 	if err != nil {
-		return Sent{}, false, err
+		return err
 	}
-	var d sentDoc
-	if err := decode(k, r, &d); err != nil {
-		return Sent{}, false, err
+	if r.Expires.IsZero() || !r.Expires.Before(now) {
+		// It has been opened again.
+		return nil
 	}
-	return Sent{Key: key, ClaimedAt: d.ClaimedAt, Ref: d.Ref, Checks: d.Checks, Late: d.Late, version: r.Version, expires: r.Expires}, true, nil
-}
-
-// PutSent writes a claimed notification's record back, with the message
-// sent. It returns ErrConflict if the record changed or went since it was
-// read.
-func (db *DB) PutSent(ctx context.Context, s Sent) (Sent, error) {
-	if s.version == "" {
-		return Sent{}, errors.New("a sent notification must be claimed or read before it is written")
+	part := strings.TrimPrefix(key, prsPrefix)
+	if err := db.deleteAll(ctx, shownPrefix+part+"/"); err != nil {
+		return err
 	}
-	rec, err := record(s.Key.key(), sentDoc{ClaimedAt: s.ClaimedAt.UTC(), Ref: s.Ref, Checks: s.Checks, Late: s.Late})
+	// A pass that lost its save to another can have left the pointer from a commit
+	// that no record has named.
+	repo, number := path.Split(part)
+	heads, err := db.s.List(ctx, headsPrefix+repo)
 	if err != nil {
-		return Sent{}, err
+		return err
 	}
-	rec.Version, rec.Expires = s.version, s.expires
-	v, err := db.s.Put(ctx, rec)
-	if err != nil {
-		return Sent{}, err
+	for _, h := range heads {
+		if strings.HasSuffix(h.Key, "/"+number) {
+			if err := db.s.Delete(ctx, h.Key); err != nil {
+				return err
+			}
+		}
 	}
-	s.version = v
-	return s, nil
+	var d prDoc
+	if err := decode(key, r, &d); err == nil && d.MergeSHA != "" {
+		if err := db.s.Delete(ctx, mergeKey(d.Installation, d.RepositoryID, d.MergeSHA)); err != nil {
+			return err
+		}
+	}
+	if err := db.s.Delete(ctx, key); err != nil {
+		return err
+	}
+	return db.deleteAll(ctx, shownPrefix+part+"/")
 }

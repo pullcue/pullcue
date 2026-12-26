@@ -54,31 +54,21 @@ func New(s store.Store) *DB {
 
 // expiringPrefixes returns the prefixes of every kind of record that can carry
 // an expiry, which are the ones the sweep reads: used linking states, retried
-// deliveries, late notices, the setup progress, the queue's entries, the records
-// of its destinations, the failures kept for a commit, and everything stored
-// about a pull request but for what its destinations have been shown. No other
-// record is ever given an expiry.
+// deliveries, the setup progress, the queue's entries, the records of its
+// destinations, the failures kept for a commit, and pull requests. No other record
+// is ever given an expiry.
 func expiringPrefixes() []string {
-	return append([]string{linkStatesPrefix, retriesPrefix, latePrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix}, prKinds...)
+	return []string{linkStatesPrefix, retriesPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix}
 }
 
-// Sweep deletes the records whose expiry has passed. What a pull request's
-// destinations have been shown has no expiry of its own. It is deleted just
-// before the pull request's record, so that a failure in between leaves none that
-// nothing leads to, and once more after it, as deleteUnder does.
+// Sweep deletes the records whose expiry has passed. The rest of what is stored
+// about a pull request has no expiry of its own, and goes with its record.
 func (db *DB) Sweep(ctx context.Context, now time.Time) error {
 	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
-		pr, ok := strings.CutPrefix(key, prsPrefix)
-		if !ok {
-			return db.s.Delete(ctx, key)
+		if strings.HasPrefix(key, prsPrefix) {
+			return db.sweepPR(ctx, key, now)
 		}
-		if err := db.deleteAll(ctx, shownPrefix+pr+"/"); err != nil {
-			return err
-		}
-		if err := db.s.Delete(ctx, key); err != nil {
-			return err
-		}
-		return db.deleteAll(ctx, shownPrefix+pr+"/")
+		return db.s.Delete(ctx, key)
 	})
 }
 

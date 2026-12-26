@@ -1,11 +1,10 @@
-package notify
+package pass
 
 import (
 	"context"
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/router"
 )
 
 var (
@@ -85,20 +83,6 @@ func mergedTeamed() githubapp.PullRequest {
 	return pr
 }
 
-func (e *env) posts() []chattest.Call { return e.chat.CallsOf(chattest.OpPost) }
-
-func (e *env) replies() []chattest.Call { return e.chat.CallsOf(chattest.OpReply) }
-
-// post reads the pull request's post in a channel.
-func (e *env) post(t *testing.T, c chat.Channel) (records.Post, bool) {
-	t.Helper()
-	p, found, err := e.db.Post(ctx, ref, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p, found
-}
-
 func TestAMatchPostsOnce(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
@@ -122,7 +106,7 @@ func TestAMatchPostsOnce(t *testing.T) {
 		t.Errorf("post =\n%s\nwant\n%s", got, postText)
 	}
 	p, found := e.post(t, chan1)
-	if !found || p.Rule != 1 || p.Ref != posts[0].Ref {
+	if !found || p.Rule != 1 || p.Message != posts[0].Ref {
 		t.Errorf("post record = %+v, %v; want rule 1 and the message's ref", p, found)
 	}
 }
@@ -157,6 +141,7 @@ func TestAPostFollowsItsRulesCardAndNamesTheAuthor(t *testing.T) {
 	if len(posts) != 2 {
 		t.Fatalf("%d posts, want 2", len(posts))
 	}
+	byChannel(posts)
 	for i, want := range []string{
 		"PR 5  Add rate limiting\nacme/api  ·  for acme/testers\nOne.\nTwo.\nThree.\noctocat (@Octo)",
 		// The second post keeps nothing of the first's rule.
@@ -183,7 +168,7 @@ func (namelessDirectory) DisplayName(context.Context, chat.User) (string, error)
 
 func TestAPostGoesWithoutANameThatCannotBeRead(t *testing.T) {
 	e := newEnv(t)
-	e.engine.dir = namelessDirectory{e.chat}
+	e.dir = namelessDirectory{e.chat}
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, teamed(open()))
 	posts := e.posts()
@@ -228,7 +213,9 @@ func TestTwoRulesInTwoChannelsPostTwice(t *testing.T) {
 	e.deliver(t, teamed(open()))
 	e.deliver(t, teamed(open()))
 	var got []chat.Channel
-	for _, c := range e.posts() {
+	posts := e.posts()
+	byChannel(posts)
+	for _, c := range posts {
 		got = append(got, c.Channel)
 	}
 	if !slices.Equal(got, []chat.Channel{chan1, chan2}) {
@@ -292,9 +279,7 @@ func TestATeamRemovedByGitHubStillMatches(t *testing.T) {
 	pr := open()
 	pr.Reviews = []githubapp.Review{{Login: "alice", State: "COMMENTED"}}
 	e.gh.set(pr)
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{RequestedTeam: records.TeamID(testers.ID)}); err != nil {
-		t.Fatal(err)
-	}
+	e.event(githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 5, RequestedTeam: &githubapp.TeamRef{ID: testers.ID}})
 	if got := len(e.posts()); got != 1 {
 		t.Errorf("%d posts, want 1", got)
 	}
@@ -312,8 +297,8 @@ func TestAClosedPullRequestIsNeverPostedFirst(t *testing.T) {
 			if got := len(e.chat.Calls()); got != 0 {
 				t.Errorf("%d chat calls, want none", got)
 			}
-			if keys := e.keys(t, "posts/"); len(keys) != 0 {
-				t.Errorf("post records %q, want none", keys)
+			if keys := e.keys(t, "shown/"); len(keys) != 0 {
+				t.Errorf("shown records %q, want none", keys)
 			}
 		})
 	}
@@ -400,7 +385,7 @@ func TestApprovedTwiceRepliesTwiceAndReactsOnce(t *testing.T) {
 		t.Errorf("%d replies in C1, want 2", got)
 	}
 	p, _ := e.post(t, chan2)
-	if got := e.chat.Reactions(p.Ref); !slices.Equal(got, []string{"white_check_mark"}) {
+	if got := e.chat.Reactions(p.Message); !slices.Equal(got, []string{"white_check_mark"}) {
 		t.Errorf("reactions in C2 = %q, want one", got)
 	}
 }
@@ -453,7 +438,9 @@ func TestAPostWhoseRuleIsGoneGetsNoFollowUp(t *testing.T) {
 	})
 }
 
-func TestAPostThatFailsPermanentlyIsTriedOnTheNextChange(t *testing.T) {
+// A post that the platform refuses leaves the channel with none, and the pull
+// request's next change posts it.
+func TestARefusedPostIsMadeAtTheNextChange(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, open())
@@ -464,7 +451,7 @@ func TestAPostThatFailsPermanentlyIsTriedOnTheNextChange(t *testing.T) {
 		t.Errorf("record teams = %v, want it saved", pr.Teams)
 	}
 	if _, found := e.post(t, chan1); found {
-		t.Error("the post's claim was kept after a permanent failure")
+		t.Error("the channel is recorded as having a post that was refused")
 	}
 
 	e.chat.Fail(nil)
@@ -478,143 +465,63 @@ func TestAPostThatFailsPermanentlyIsTriedOnTheNextChange(t *testing.T) {
 	}
 }
 
-func TestAPostThatFailsRetryablyFailsTheWebhook(t *testing.T) {
+// A post waits while the platform fails, and the webhook does not fail.
+func TestAPostWaitsWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, open())
 
 	e.chat.Fail(chattest.ErrRetryable)
-	e.gh.set(teamed(open()))
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the post's error", err)
-	}
-	if pr, _ := e.record(t); len(pr.Teams) != 0 {
-		t.Errorf("record teams = %v, want it unchanged", pr.Teams)
+	e.deliverFailing(t, teamed(open()))
+	if pr, _ := e.record(t); len(pr.Teams) != 1 {
+		t.Errorf("record teams = %v, want it saved", pr.Teams)
 	}
 	if _, found := e.post(t, chan1); found {
-		t.Error("the post's claim was kept")
+		t.Error("the channel is recorded as having a post that was not made")
 	}
 
 	e.chat.Fail(nil)
-	e.deliver(t, teamed(open()))
+	e.catchUp(t)
 	e.deliver(t, teamed(open()))
 	if got := len(e.posts()); got != 1 {
-		t.Errorf("%d posts after the redelivery, want 1", got)
+		t.Errorf("%d posts once the platform works, want 1", got)
 	}
 }
 
-func TestAFollowUpThatFailsIsSentByTheRedelivery(t *testing.T) {
+func TestFollowUpsWaitWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, modes(rule(chan1, true), records.ModeNone, records.ModeThread, records.ModeNone))
 	e.addRule(t, modes(rule(chan2, true), records.ModeNone, records.ModeEmoji, records.ModeNone))
 	e.deliver(t, teamed(open()))
 
 	e.chat.Fail(chattest.ErrRetryable)
-	e.gh.set(mergedTeamed())
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the follow-ups' error", err)
-	}
-	if pr, _ := e.record(t); pr.State != records.PROpen {
-		t.Error("the record was saved as merged")
-	}
+	e.deliverFailing(t, mergedTeamed())
 	e.chat.Fail(nil)
-	e.deliver(t, mergedTeamed())
+	e.catchUp(t)
 	e.deliver(t, mergedTeamed())
 	if got := len(e.replies()); got != 1 {
 		t.Errorf("%d replies, want 1", got)
 	}
 	p, _ := e.post(t, chan2)
-	if got := e.chat.Reactions(p.Ref); !slices.Equal(got, []string{"tada", "merged"}) {
+	if got := e.chat.Reactions(p.Message); !slices.Equal(got, []string{"tada", "merged"}) {
 		t.Errorf("reactions = %q", got)
 	}
 }
 
-func TestAPostStillBeingPosted(t *testing.T) {
-	claimPending := func(t *testing.T, e *env) records.Post {
-		t.Helper()
-		p, claimed, err := e.db.ClaimPost(ctx, ref, chan1, 1, clock.Add(-time.Second), time.Time{})
-		if err != nil || !claimed {
-			t.Fatalf("claim: %v, %v", claimed, err)
-		}
-		return p
+// A post and the reply to it that wait together go in that order.
+func TestAPostAndItsFollowUpWaitTogether(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeThread, records.ModeNone))
+	e.chat.Fail(chattest.ErrRetryable)
+	e.deliverFailing(t, teamed(open()))
+	e.deliverFailing(t, teamed(approvedPR()))
+	e.chat.Fail(nil)
+	e.catchUp(t)
+	posts, replies := e.posts(), e.replies()
+	if len(posts) != 1 || len(replies) != 1 || replies[0].Ref != posts[0].Ref {
+		t.Fatalf("posts %+v and replies %+v, want a post and a reply to it", posts, replies)
 	}
-	t.Run("posted during the wait", func(t *testing.T) {
-		e := newEnv(t)
-		e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone))
-		e.deliver(t, open())
-		p := claimPending(t, e)
-		e.onWait = func() {
-			ref, err := e.chat.Post(ctx, chan1, chat.NewMessage())
-			if err != nil {
-				t.Error(err)
-			}
-			p.Ref = ref
-			if _, err := e.db.PutPost(ctx, p); err != nil {
-				t.Error(err)
-			}
-		}
-		// Teamed and approved at once: the post waits, then the follow-up
-		// replies to the other webhook's post.
-		e.deliver(t, teamed(approvedPR()))
-		if got := len(e.posts()); got != 1 {
-			t.Errorf("%d posts, want only the other webhook's", got)
-		}
-		if r := e.replies(); len(r) != 1 || r[0].Ref != e.posts()[0].Ref {
-			t.Errorf("replies = %+v, want one to the other webhook's post", r)
-		}
-		if pr, _ := e.record(t); !pr.Approved {
-			t.Error("the record was not saved")
-		}
-	})
-	t.Run("given up during the wait", func(t *testing.T) {
-		e := newEnv(t)
-		e.addRule(t, rule(chan1, true))
-		e.deliver(t, open())
-		claimPending(t, e)
-		e.onWait = func() {
-			if err := e.db.ReleasePost(ctx, ref, chan1); err != nil {
-				t.Error(err)
-			}
-		}
-		e.gh.set(teamed(open()))
-		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err == nil {
-			t.Fatal("PullRequestChanged = nil, want the webhook failed")
-		}
-		if pr, _ := e.record(t); len(pr.Teams) != 0 {
-			t.Error("the record was saved")
-		}
-		e.onWait = nil
-		e.deliver(t, teamed(open()))
-		if got := len(e.posts()); got != 1 {
-			t.Errorf("%d posts after the redelivery, want 1", got)
-		}
-	})
-	t.Run("still not posted after the wait", func(t *testing.T) {
-		e := newEnv(t)
-		e.addRule(t, rule(chan1, true))
-		e.deliver(t, open())
-		claimPending(t, e)
-		e.gh.set(teamed(open()))
-		err := e.engine.PullRequestChanged(ctx, target, Hint{})
-		if err == nil || !strings.Contains(err.Error(), "still being posted") {
-			t.Errorf("PullRequestChanged = %v, want the webhook failed so it comes again", err)
-		}
-		if got := len(e.chat.Calls()); got != 0 {
-			t.Errorf("%d chat calls, want none", got)
-		}
-	})
-	t.Run("a follow-up to a post claimed more than a minute ago", func(t *testing.T) {
-		e := newEnv(t)
-		e.addRule(t, modes(rule(chan1, true), records.ModeThread, records.ModeThread, records.ModeThread))
-		e.deliver(t, open())
-		if _, _, err := e.db.ClaimPost(ctx, ref, chan1, 1, clock.Add(-pendingLost), time.Time{}); err != nil {
-			t.Fatal(err)
-		}
-		e.deliver(t, mergedTeamed())
-		if len(e.waits) != 0 || len(e.chat.Calls()) != 0 {
-			t.Errorf("waits %v, calls %+v; want none for a lost post", e.waits, e.chat.Calls())
-		}
-	})
+	e.shows(t, chan1, records.PostApproved, chat.IconApproved)
 }
 
 func TestChannelEventsAtOnceSendOnce(t *testing.T) {
@@ -622,21 +529,7 @@ func TestChannelEventsAtOnceSendOnce(t *testing.T) {
 	e.addRule(t, modes(rule(chan1, true), records.ModeThreadChannel, records.ModeNone, records.ModeNone))
 	e.deliver(t, open())
 	e.gh.set(teamed(approvedPR()))
-
-	const n = 8
-	errs := make(chan error, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() { errs <- e.engine.PullRequestChanged(ctx, target, Hint{}) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil && !errors.Is(err, records.ErrConflict) && !strings.Contains(err.Error(), "still being") {
-			t.Errorf("PullRequestChanged: %v", err)
-		}
-	}
-	e.deliver(t, teamed(approvedPR()))
+	e.atOnce(8, aboutPR)
 	if got := len(e.posts()); got != 1 {
 		t.Errorf("%d posts, want 1", got)
 	}
@@ -645,26 +538,5 @@ func TestChannelEventsAtOnceSendOnce(t *testing.T) {
 	}
 	if got := len(e.dms()); got != 1 {
 		t.Errorf("%d DMs, want 1", got)
-	}
-}
-
-func TestPostsExpireWithThePullRequest(t *testing.T) {
-	e := newEnv(t)
-	e.addRule(t, modes(rule(chan1, true), records.ModeNone, records.ModeThread, records.ModeNone))
-	e.deliver(t, teamed(open()))
-	e.deliver(t, mergedTeamed())
-	for _, prefix := range []string{"posts/", "sent/"} {
-		recs, err := e.mem.List(ctx, prefix)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(recs) == 0 {
-			t.Fatalf("no records under %s", prefix)
-		}
-		for _, r := range recs {
-			if want := closedAt.Add(router.Retention); !r.Expires.Equal(want) {
-				t.Errorf("%s expires %v, want %v", r.Key, r.Expires, want)
-			}
-		}
 	}
 }

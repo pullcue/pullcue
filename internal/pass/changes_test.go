@@ -1,11 +1,8 @@
-package notify
+package pass
 
 import (
 	"context"
-	"errors"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -44,13 +41,7 @@ func TestChangesRequestedSendsOneDM(t *testing.T) {
 	if got, want := calls[0].Message.PlainText(), changesDM("bob"); got != want {
 		t.Errorf("DM =\n%s\nwant\n%s", got, want)
 	}
-	s, found, err := e.db.Sent(ctx, records.ChangesDM(ref, "R1"))
-	if err != nil || !found || s.Ref != calls[0].Ref {
-		t.Errorf("sent record = %+v, found %v, err %v; want the DM's ref", s, found, err)
-	}
-	if got, want := e.keys(t, "sent/"), []string{"sent/7/100/5/dm/changes/R1"}; !slices.Equal(got, want) {
-		t.Errorf("sent records = %q, want %q", got, want)
-	}
+	e.wantTold(t, records.ChangesRequestedKey("bob", 1))
 }
 
 // After a DM about a reviewer's request, another request from them sends
@@ -166,23 +157,7 @@ func TestChangesRequestedAtOnceSendsOnce(t *testing.T) {
 	e.deliver(t, open())
 	pr := reviewed(changesReview("bob", "R1"), changesReview("carol", "R2"))
 	e.gh.set(pr)
-
-	const n = 8
-	errs := make(chan error, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() { errs <- e.engine.PullRequestChanged(ctx, target, Hint{}) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		// As in TestEventsAtOnceSendOnce, a webhook may fail and be sent
-		// again.
-		if err != nil && !errors.Is(err, records.ErrConflict) && !strings.Contains(err.Error(), "still being sent") {
-			t.Errorf("PullRequestChanged: %v", err)
-		}
-	}
-	e.deliver(t, pr)
+	e.atOnce(8, aboutPR)
 	got := e.dms()
 	slices.Sort(got)
 	if want := []string{changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
@@ -190,23 +165,18 @@ func TestChangesRequestedAtOnceSendsOnce(t *testing.T) {
 	}
 }
 
-func TestChangesRequestedAfterAFailedSend(t *testing.T) {
+func TestChangesRequestedWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	pr := reviewed(changesReview("bob", "R1"))
-	e.gh.set(pr)
 	e.chat.Fail(chattest.ErrRetryable)
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the send's error", err)
-	}
-	if r, _ := e.record(t); len(r.ChangeRequests) != 0 {
-		t.Errorf("recorded %q after a failed send", r.ChangeRequests)
-	}
+	e.deliverFailing(t, pr)
+	e.deliverFailing(t, pr)
 	e.chat.Fail(nil)
-	e.deliver(t, pr)
+	e.catchUp(t)
 	e.deliver(t, pr)
 	if got, want := e.dms(), []string{changesDM("bob")}; !slices.Equal(got, want) {
-		t.Errorf("DMs after the redelivery = %q, want %q", got, want)
+		t.Errorf("DMs once the platform works = %q, want %q", got, want)
 	}
 }
 
@@ -224,99 +194,47 @@ func (s *failingDM) DM(ctx context.Context, to chat.User, m chat.Message) (chat.
 	return s.Sender.DM(ctx, to, m)
 }
 
-// When one of two DMs fails, the redelivery sends that one and not the other
-// again.
+// When one of two DMs fails, the next try sends that one and not the other again.
 func TestChangesRequestedByTwoWhenOneSendFails(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
-	pr := reviewed(changesReview("bob", "R1"), changesReview("carol", "R2"))
-	e.gh.set(pr)
-	e.engine.sender = &failingDM{Sender: e.chat, n: 2}
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the send's error", err)
-	}
-	e.deliver(t, pr)
+	e.sender = &failingDM{Sender: e.chat, n: 2}
+	e.deliver(t, reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")))
 	if got, want := e.dms(), []string{changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
 	}
 }
 
-// A push between a DM and the save of the pull request's record does not send
-// the DM again, whether the webhook that sent it failed or is still working.
-func TestChangesRequestedThenAPushBeforeTheSave(t *testing.T) {
+// A push while the DMs wait does not send one again, and starts a new round.
+func TestChangesRequestedThenAPushWhileTheDMsWait(t *testing.T) {
 	bob, carol := changesReview("bob", "R1"), changesReview("carol", "R2")
-	pushed := func(reviews ...githubapp.Review) githubapp.PullRequest {
-		pr := reviewed(reviews...)
-		pr.HeadSHA = "bbb"
-		return pr
+	waiting := func(t *testing.T) *env {
+		e := newEnv(t)
+		e.deliver(t, open())
+		e.chat.Fail(chattest.ErrRetryable)
+		e.deliverFailing(t, reviewed(bob, carol))
+		return e
 	}
-
-	t.Run("after a failure", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, open())
-		e.gh.set(reviewed(bob, carol))
-		e.engine.sender = &failingDM{Sender: e.chat, n: 2}
-		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-			t.Fatalf("PullRequestChanged = %v, want the send's error", err)
-		}
-		// Bob, whose DM has gone, asks again after the push.
-		e.deliver(t, pushed(changesReview("bob", "R3"), carol))
-		if got, want := e.dms(), []string{changesDM("bob"), changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
-			t.Errorf("DMs = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("after a failure, with no new review", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, open())
-		e.gh.set(reviewed(bob, carol))
-		e.engine.sender = &failingDM{Sender: e.chat, n: 2}
-		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-			t.Fatalf("PullRequestChanged = %v, want the send's error", err)
-		}
-		e.deliver(t, pushed(bob, carol))
+	t.Run("and a new review", func(t *testing.T) {
+		e := waiting(t)
+		e.deliverFailing(t, pushed("bbb", reviewed(changesReview("bob", "R3"), carol)))
+		e.chat.Fail(nil)
+		e.catchUp(t)
+		// Bob has asked twice, before the push and after it, and his DM shows the
+		// later one.
 		if got, want := e.dms(), []string{changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
 			t.Errorf("DMs = %q, want %q", got, want)
 		}
 	})
-
-	t.Run("while another webhook works", func(t *testing.T) {
-		e := newEnv(t)
-		e.deliver(t, reviewed(bob))
-		e.gh.set(reviewed(bob, carol))
-		// The push's webhook is handled between carol's DM and the save.
-		e.engine.sender = &pushingDM{Sender: e.chat, push: func() {
-			second := *e.engine
-			second.sender = e.chat
-			e.gh.set(pushed(bob, carol))
-			if err := second.PullRequestChanged(ctx, target, Hint{}); err != nil && !strings.Contains(err.Error(), "still being sent") {
-				t.Errorf("the push's webhook: %v", err)
-			}
-		}}
-		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err != nil {
-			t.Fatal(err)
-		}
-		e.deliver(t, pushed(bob, carol))
+	t.Run("and no new review", func(t *testing.T) {
+		e := waiting(t)
+		e.deliverFailing(t, pushed("bbb", reviewed(bob, carol)))
+		e.chat.Fail(nil)
+		e.catchUp(t)
 		if got, want := e.dms(), []string{changesDM("bob"), changesDM("carol")}; !slices.Equal(got, want) {
 			t.Errorf("DMs = %q, want %q", got, want)
 		}
 	})
-}
-
-// pushingDM is a sender that calls push after its first DM has gone and before
-// the engine hears that it has.
-type pushingDM struct {
-	chat.Sender
-	push func()
-}
-
-func (s *pushingDM) DM(ctx context.Context, to chat.User, m chat.Message) (chat.MessageRef, error) {
-	ref, err := s.Sender.DM(ctx, to, m)
-	if push := s.push; push != nil {
-		s.push = nil
-		push()
-	}
-	return ref, err
 }
 
 func TestNoChangesRequestedDM(t *testing.T) {
@@ -359,9 +277,7 @@ func TestNoChangesRequestedDM(t *testing.T) {
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
-			if got := e.keys(t, "sent/"); len(got) != 0 {
-				t.Errorf("sent records = %q, want none claimed", got)
-			}
+			e.wantTold(t)
 		})
 	}
 }

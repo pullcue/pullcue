@@ -85,11 +85,11 @@ func TestServedOnly(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			called := false
-			h := servedOnly(ownedApp(t, tt.owner, nil), func(context.Context, githubapp.Delivery) error {
+			h := servedOnly(ownedApp(t, tt.owner, nil), func(context.Context, githubapp.Delivery, time.Time) error {
 				called = true
 				return nil
 			})
-			err := h(t.Context(), tt.d)
+			err := h(t.Context(), tt.d, time.Now())
 			if called != tt.passed || errors.Is(err, githubapp.ErrIgnored) == tt.passed || (tt.passed && err != nil) {
 				t.Errorf("passed on %v, err %v", called, err)
 			}
@@ -109,14 +109,14 @@ func TestServedOnlyOwnerUnknown(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"owner":`+orgOwner+`}`)
 	})
-	h := servedOnly(gh, func(context.Context, githubapp.Delivery) error { called++; return nil })
+	h := servedOnly(gh, func(context.Context, githubapp.Delivery, time.Time) error { called++; return nil })
 	d := githubapp.Delivery{From: githubapp.UserRef{ID: 370073078}, Event: githubapp.PullRequestEvent{}}
-	if err := h(t.Context(), d); err == nil || errors.Is(err, githubapp.ErrIgnored) || called != 0 {
+	if err := h(t.Context(), d, time.Now()); err == nil || errors.Is(err, githubapp.ErrIgnored) || called != 0 {
 		t.Errorf("err %v, handler called %d times", err, called)
 	}
 	up = true
 	for range 2 {
-		if err := h(t.Context(), d); err != nil {
+		if err := h(t.Context(), d, time.Now()); err != nil {
 			t.Error(err)
 		}
 	}

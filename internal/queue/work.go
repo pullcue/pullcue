@@ -244,7 +244,7 @@ func (w *Worker) dropExpired(ctx context.Context, entries []records.Entry) ([]re
 		if err := w.Records.DeleteEntry(ctx, e); err != nil {
 			return nil, err
 		}
-		w.Log.Warn("notification", append(logTo(e), "outcome", "expired", "queued", e.Queued)...)
+		w.Log.Warn("notification", append(LogAttrs(e), "outcome", "expired", "queued", e.Queued)...)
 		w.mu.Lock()
 		w.health[e.Delivery].expired++
 		w.mu.Unlock()
@@ -359,10 +359,10 @@ func (w *Worker) dropped(entries []records.Entry, ds []decision) {
 	for i, e := range entries {
 		switch d := ds[i]; {
 		case d.err != nil:
-			w.Log.Warn("notification", append(logTo(e), "outcome", "refused", "err", d.err)...)
+			w.Log.Warn("notification", append(LogAttrs(e), "outcome", "refused", "err", d.err)...)
 			w.refused(e.Delivery, 1)
 		case d.item.Level != Tell && e.Event != records.EventChanged:
-			w.Log.Info("notification", append(logTo(e), "outcome", "not told: "+d.why)...)
+			w.Log.Info("notification", append(LogAttrs(e), "outcome", "not told: "+d.why)...)
 		}
 	}
 }
@@ -447,12 +447,12 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		switch {
 		case r.Outcome == Refused:
 			refused++
-			w.Log.Warn("notification", append(logTo(it.Entry), "outcome", "refused", "err", r.Why)...)
+			w.Log.Warn("notification", append(LogAttrs(it.Entry), "outcome", "refused", "err", r.Why)...)
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
-			w.Log.Info("notification", append(logTo(it.Entry), "outcome", "told", "late", job.Late)...)
+			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "told", "late", job.Late)...)
 		case it.Level == Tell:
-			w.Log.Info("notification", append(logTo(it.Entry), "outcome", "nothing to tell")...)
+			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "nothing to tell")...)
 		}
 	}
 	w.observe(t, res, refused > 0)

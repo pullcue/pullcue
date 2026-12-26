@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -76,7 +75,7 @@ func TestPRRoundTrip(t *testing.T) {
 	want.ApprovingReviews = []string{"PRR_c", "PRR_d"}
 	want.Approvals = []Approval{{State: ApprovalGiven, Seq: 2}, {Team: 9, State: ApprovalNeededAgain, Seq: 1, Reviewers: []string{"alice"}}}
 	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
-	want.ChangesHead, want.ChangesTold = "abc", []string{"carol", "bob"}
+	want.ChangesHead = "abc"
 	mustSavePR(t, db, want)
 
 	got := mustPR(t, db, pr5)
@@ -102,7 +101,7 @@ func TestPRRoundTrip(t *testing.T) {
 			map[string]any{"team": 0.0, "state": "given", "seq": 2.0},
 			map[string]any{"team": 9.0, "state": "needed_again", "seq": 1.0, "reviewers": []any{"alice"}},
 		},
-		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_head": "abc", "changes_told": []any{"carol", "bob"}, "teams": []any{9.0},
+		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_head": "abc", "teams": []any{9.0},
 	} {
 		if !reflect.DeepEqual(doc[field], value) {
 			t.Errorf("%s = %#v, want %#v", field, doc[field], value)
@@ -314,21 +313,6 @@ func TestSavePRAtOnce(t *testing.T) {
 	}
 }
 
-func TestSavePRKeepsExpiry(t *testing.T) {
-	db, s := newDB(t)
-	mustSavePR(t, db, samplePR(pr5))
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-		t.Fatal(err)
-	}
-	pr := mustPR(t, db, pr5)
-	pr.Title = "changed"
-	mustSavePR(t, db, pr)
-	r, _ := s.Get(testCtx, "prs/7/100/5")
-	if !r.Expires.Equal(closed) {
-		t.Errorf("expiry after a save = %v, want %v", r.Expires, closed)
-	}
-}
-
 func TestHeadPointers(t *testing.T) {
 	db, s := newDB(t)
 	for _, step := range []struct {
@@ -398,223 +382,147 @@ func TestMergePointer(t *testing.T) {
 	}
 }
 
-// A webhook still working on a pull request can write its pointers after
-// another has closed the pull request and given them an expiry. Writing a
-// pointer that is already there keeps that expiry, so the pointer is still
-// swept.
-func TestPointersWrittenAgainKeepTheirExpiry(t *testing.T) {
-	db, s := newDB(t)
-	mustSavePR(t, db, samplePR(pr5))
-	if err := db.PutHead(testCtx, pr5, "hhh"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.PutMerge(testCtx, pr5, "mmm"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.PutHead(testCtx, pr5, "hhh"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.PutMerge(testCtx, pr5, "mmm"); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"heads/7/100/hhh/5", "merges/7/100/mmm"} {
-		r, err := s.Get(testCtx, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !r.Expires.Equal(closed) {
-			t.Errorf("%s expires %v after being written again, want %v", key, r.Expires, closed)
-		}
-	}
-	if ref, found, err := db.MergedPR(testCtx, 7, 100, "mmm"); err != nil || !found || ref != pr5 {
-		t.Errorf("merged PR = %v, %v, %v", ref, found, err)
-	}
+// mergeOf is the merge commit that seedPR gives a pull request.
+func mergeOf(ref PRRef) string {
+	return "merge-" + ref.Repository.String() + "-" + strconv.Itoa(ref.Number)
 }
 
-// seedPR writes a PR and every kind of record stored for it.
-func seedPR(t *testing.T, db *DB, s store.Store, ref PRRef) {
+// seedPR writes a pull request and every kind of record that is stored for it and
+// goes with it.
+func seedPR(t *testing.T, db *DB, ref PRRef) {
 	t.Helper()
 	mustSavePR(t, db, samplePR(ref))
-	if err := db.PutHead(testCtx, ref, "head1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.PutHead(testCtx, ref, "head2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.PutMerge(testCtx, ref, "merge-"+ref.Repository.String()+"-"+strconv.Itoa(ref.Number)); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := db.Claim(testCtx, ApprovedDM(ref, 1), closed, time.Time{}); !ok || err != nil {
-		t.Fatalf("claim: %v %v", ok, err)
-	}
-	// Channel posts are written by the rules code. Their key is all that
-	// matters here.
-	if _, err := s.Put(testCtx, store.Record{Key: postsPrefix + prPart(ref) + "/C1", Value: emptyValue}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSetAndClearPRExpiry(t *testing.T) {
-	db, s := newDB(t)
-	seedPR(t, db, s, pr5)
-	seedPR(t, db, s, pr15)
-	seedPR(t, db, s, otherPR)
-	mine := []string{
-		"heads/7/100/head1/5", "heads/7/100/head2/5", "merges/7/100/merge-100-5",
-		"posts/7/100/5/C1", "prs/7/100/5", "sent/7/100/5/dm/approved/1",
-	}
-
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-		t.Fatal(err)
-	}
-	expiring := func() []string {
-		recs, err := s.List(testCtx, "")
-		if err != nil {
+	for _, sha := range []string{"head1", "head2"} {
+		if err := db.PutHead(testCtx, ref, sha); err != nil {
 			t.Fatal(err)
 		}
-		var out []string
-		for _, r := range recs {
-			if !r.Expires.IsZero() {
-				if !r.Expires.Equal(closed) {
-					t.Errorf("%s expires %v", r.Key, r.Expires)
-				}
-				out = append(out, r.Key)
-			}
+	}
+	if err := db.PutMerge(testCtx, ref, mergeOf(ref)); err != nil {
+		t.Fatal(err)
+	}
+	mustSaveShown(t, db, Shown{PR: ref, Delivery: "slack", Destination: "C1", Life: "x"})
+}
+
+// sweptPR seeds a pull request that expires at closed, and one that does not.
+func sweptPR(t *testing.T, db *DB) {
+	t.Helper()
+	for _, ref := range []PRRef{pr5, pr15} {
+		seedPR(t, db, ref)
+		pr := mustPR(t, db, ref)
+		pr.MergeSHA = mergeOf(ref)
+		if ref == pr5 {
+			pr = pr.ExpiringAt(closed)
 		}
-		return out
-	}
-	if got := expiring(); !slices.Equal(got, mine) {
-		t.Errorf("expiring after set =\n%v\nwant\n%v", got, mine)
-	}
-
-	// Setting it again writes nothing.
-	before := mustPR(t, db, pr5)
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-		t.Fatal(err)
-	}
-	if after := mustPR(t, db, pr5); after.version != before.version {
-		t.Error("setting the same expiry wrote the record again")
-	}
-
-	// The values are untouched.
-	if got := mustPR(t, db, pr5); got.Title != "Add rate limiting" || !got.expires.Equal(closed) {
-		t.Errorf("PR after expiry = %+v", got)
-	}
-
-	if err := db.ClearPRExpiry(testCtx, pr5); err != nil {
-		t.Fatal(err)
-	}
-	if got := expiring(); len(got) != 0 {
-		t.Errorf("expiring after clear = %v", got)
-	}
-	if err := db.SetPRExpiry(testCtx, pr5, time.Time{}); err == nil {
-		t.Error("SetPRExpiry took a zero time")
+		mustSavePR(t, db, pr)
 	}
 }
 
-func TestSetPRExpiryWithNothingStored(t *testing.T) {
+// The sweep deletes with a pull request's record everything stored about it, and
+// nothing about another.
+func TestSweepPR(t *testing.T) {
 	db, s := newDB(t)
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+	sweptPR(t, db)
+	all := keys(t, s, "")
+	if err := db.Sweep(testCtx, closed); err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(t, s, ""); len(got) != 0 {
-		t.Errorf("created %v", got)
+	if got := keys(t, s, ""); !slices.Equal(got, all) {
+		t.Errorf("left before the expiry %v, want %v", got, all)
 	}
-}
-
-// racingStore changes a record between setExpiry's read and its write.
-type racingStore struct {
-	store.Store
-	key   string
-	races int
-}
-
-func (r *racingStore) Put(ctx context.Context, rec store.Record) (store.Version, error) {
-	if rec.Key == r.key && rec.Version != "" && r.races > 0 {
-		r.races--
-		cur, err := r.Get(ctx, rec.Key)
-		if err != nil {
-			return "", err
-		}
-		if _, err := r.Store.Put(ctx, store.Record{Key: cur.Key, Value: cur.Value, Expires: cur.Expires}); err != nil {
-			return "", err
-		}
-	}
-	return r.Store.Put(ctx, rec)
-}
-
-func TestSetPRExpiryConflict(t *testing.T) {
-	m := store.NewMemory()
-	rs := &racingStore{Store: m, key: "prs/7/100/5", races: 1}
-	db := New(rs)
-	mustSavePR(t, db, samplePR(pr5))
-	if err := db.SetPRExpiry(testCtx, pr5, closed); !errors.Is(err, ErrConflict) {
-		t.Fatalf("err = %v, want ErrConflict", err)
-	}
-	if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.IsZero() {
-		t.Errorf("expiry = %v after a conflict, want the other write kept", r.Expires)
-	}
-	if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
+	if err := db.Sweep(testCtx, closed.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.Equal(closed) {
-		t.Errorf("expiry = %v", r.Expires)
+	want := []string{"heads/7/100/head1/15", "heads/7/100/head2/15", "merges/7/100/merge-100-15", "prs/7/100/15", "shown/7/100/15/slack/C1"}
+	if got := keys(t, s, ""); !slices.Equal(got, want) {
+		t.Errorf("left %v, want %v", got, want)
 	}
 }
 
-// The pull request's record changes last, so a failure part-way leaves it as
-// it was, and the next try does the rest.
-func TestPRExpiryWritesThePullRequestLast(t *testing.T) {
-	for _, set := range []bool{true, false} {
+// The record goes last. A sweep that stops at any delete leaves it, and the next
+// sweep does the rest.
+func TestSweepPRThatStops(t *testing.T) {
+	stopped := errors.New("stopped")
+	for n := 0; ; n++ {
 		m := store.NewMemory()
-		rs := &racingStore{Store: m, key: "sent/7/100/5/dm/approved/1"}
-		db := New(rs)
-		seedPR(t, db, m, pr5)
-		if !set {
-			if err := db.SetPRExpiry(testCtx, pr5, closed); err != nil {
-				t.Fatal(err)
+		s := &stoppingStore{Memory: m, left: n, err: stopped}
+		sweptPR(t, New(m))
+		err := New(s).Sweep(testCtx, closed.Add(time.Second))
+		if err == nil {
+			if n < 5 {
+				t.Errorf("the sweep made %d deletes, want 5 or more", n)
 			}
+			return
 		}
-		before, after := closed, time.Time{}
-		change := db.ClearPRExpiry
-		if set {
-			before, after = time.Time{}, closed
-			change = func(ctx context.Context, ref PRRef) error { return db.SetPRExpiry(ctx, ref, closed) }
-		}
-
-		rs.races = 1
-		if err := change(testCtx, pr5); !errors.Is(err, ErrConflict) {
-			t.Fatalf("set %v: err = %v, want ErrConflict", set, err)
-		}
-		if r, _ := m.Get(testCtx, "prs/7/100/5"); !r.Expires.Equal(before) {
-			t.Errorf("set %v: the pull request's expiry = %v after a failure part-way, want %v", set, r.Expires, before)
-		}
-		if err := change(testCtx, pr5); err != nil {
+		if !errors.Is(err, stopped) {
 			t.Fatal(err)
 		}
-		for _, k := range keys(t, m, "") {
-			if r, _ := m.Get(testCtx, k); !r.Expires.Equal(after) {
-				t.Errorf("set %v: %s expires %v, want %v", set, k, r.Expires, after)
-			}
+		if _, found, err := New(m).PR(testCtx, pr5); err != nil || !found {
+			t.Errorf("stopped after %d deletes: the record is found %v, %v", n, found, err)
 		}
+		if err := New(m).Sweep(testCtx, closed.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(t, m, ""); len(got) != 5 {
+			t.Errorf("stopped after %d deletes, and swept again: left %v", n, got)
+		}
+	}
+}
+
+// stoppingStore makes left deletes, and then none.
+type stoppingStore struct {
+	*store.Memory
+	left int
+	err  error
+}
+
+func (s *stoppingStore) Delete(ctx context.Context, key string) error {
+	if s.left == 0 {
+		return s.err
+	}
+	s.left--
+	return s.Memory.Delete(ctx, key)
+}
+
+// A pull request that is opened again between the sweep's read of the keys and
+// its turn is kept.
+func TestSweepPROpenedAgain(t *testing.T) {
+	m := &onDelete{Memory: store.NewMemory()}
+	db := New(m)
+	m.before = func(string) {}
+	sweptPR(t, db)
+	// The state of a link goes first, and pr5 is opened again then.
+	if _, err := db.ClaimLinkState(testCtx, "state-1", closed); err != nil {
+		t.Fatal(err)
+	}
+	m.before = func(key string) {
+		if !strings.HasPrefix(key, linkStatesPrefix) {
+			t.Errorf("deleted %s", key)
+			return
+		}
+		mustSavePR(t, db, mustPR(t, db, pr5).ExpiringAt(time.Time{}))
+	}
+	if err := db.sweepPR(testCtx, "prs/7/100/99", closed.Add(time.Hour)); err != nil {
+		t.Errorf("sweeping a record that has gone: %v", err)
+	}
+	if err := db.Sweep(testCtx, closed.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(t, m, "shown/"); len(got) != 2 {
+		t.Errorf("shown records %v, want both", got)
 	}
 }
 
 func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	db, s := newDB(t)
-	seedPR(t, db, s, pr5)
-	seedPR(t, db, s, pr15)
-	seedPR(t, db, s, otherPR)
-	seedPR(t, db, s, otherIn)
+	seedPR(t, db, pr5)
+	seedPR(t, db, pr15)
+	seedPR(t, db, otherPR)
+	seedPR(t, db, otherIn)
 	if _, _, err := db.PutLink(testCtx, link(42, "octocat", alice)); err != nil {
 		t.Fatal(err)
 	}
 	mustCreatePersonRepo(t, db, samplePersonRepo(42, 100))
 	for _, ref := range []PRRef{pr5, otherPR, otherIn} {
-		mustSaveShown(t, db, Shown{PR: ref, Delivery: "slack", Destination: "C1", Life: "x"})
 		if err := db.Keep(testCtx, Unmatched{Installation: ref.Installation, Repository: ref.Repository, Commit: "aaa"}, closed); err != nil {
 			t.Fatal(err)
 		}
@@ -634,8 +542,8 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	if _, found, _ := db.PR(testCtx, otherPR); !found {
 		t.Error("another repository's PR was deleted")
 	}
-	if got := keys(t, s, "sent/7/200/"); len(got) != 1 {
-		t.Errorf("another repository's sent records = %v", got)
+	if got := keys(t, s, "shown/7/200/"); len(got) != 1 {
+		t.Errorf("another repository's shown records = %v", got)
 	}
 
 	if err := db.DeleteInstallation(testCtx, 7); err != nil {
@@ -643,10 +551,10 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	}
 	want := []string{
 		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
-		"merges/8/300/merge-300-5", "people_repos/42/100", "posts/8/300/5/C1", "prs/8/300/5",
+		"merges/8/300/merge-300-5", "people_repos/42/100", "prs/8/300/5",
 		// The queue's entries stay. A worker finds that their pull requests have gone.
 		"queue/slack/C1/2026-12-24T10:15:02.123Z/7/100/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/7/200/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/8/300/5/000",
-		"repo_people/100/42", "sent/8/300/5/dm/approved/1", "shown/8/300/5/slack/C1", "unmatched/8/300/aaa/checks",
+		"repo_people/100/42", "shown/8/300/5/slack/C1", "unmatched/8/300/aaa/checks",
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, want) {
 		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
@@ -681,140 +589,6 @@ type onDelete struct {
 func (s *onDelete) Delete(ctx context.Context, key string) error {
 	s.before(key)
 	return s.Memory.Delete(ctx, key)
-}
-
-func TestSentKeys(t *testing.T) {
-	for _, tc := range []struct {
-		key  SentKey
-		want string
-	}{
-		{ApprovedDM(pr5, 3), "sent/7/100/5/dm/approved/3"},
-		{ChangesDM(pr5, "PRR_a"), "sent/7/100/5/dm/changes/PRR_a"},
-		{ChecksDM(pr5, "abc123"), "sent/7/100/5/dm/checks/abc123"},
-		{ChecksDM(pr5, "a/b"), "sent/7/100/5/dm/checks/a%2Fb"},
-		{WorkflowDM(pr15, 49955157932), "sent/7/100/15/dm/workflow/49955157932"},
-		{ChannelApproved(pr5, chat.Channel{ID: "C1"}, 2), "sent/7/100/5/ch/C1/approved/2"},
-		{ChannelTeamApproved(pr5, chat.Channel{ID: "C1"}, 9, 2), "sent/7/100/5/ch/C1/approved/9/2"},
-		{ChannelReReview(pr5, chat.Channel{ID: "C/1"}, 9, 2), "sent/7/100/5/ch/C%2F1/re_review/9/2"},
-		{ChannelReReview(pr5, chat.Channel{ID: "C1"}, 0, 1), "sent/7/100/5/ch/C1/re_review/0/1"},
-		{ChannelMerged(pr5, chat.Channel{ID: "C/1"}), "sent/7/100/5/ch/C%2F1/merged"},
-		{ChannelClosed(pr5, chat.Channel{ID: "C1"}, time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC)), "sent/7/100/5/ch/C1/closed/1797516000"},
-	} {
-		if got := tc.key.key(); got != tc.want {
-			t.Errorf("key = %q, want %q", got, tc.want)
-		}
-	}
-	if got := ApprovedDM(pr5, 3).String(); got != "dm/approved/3" {
-		t.Errorf("String = %q", got)
-	}
-}
-
-func TestClaimAndRelease(t *testing.T) {
-	db, s := newDB(t)
-	key := ApprovedDM(pr5, 1)
-	if _, found, err := db.Sent(testCtx, key); found || err != nil {
-		t.Fatalf("unclaimed: found %v, err %v", found, err)
-	}
-
-	sent, claimed, err := db.Claim(testCtx, key, linked, closed)
-	if err != nil || !claimed {
-		t.Fatalf("first claim: %v %v", claimed, err)
-	}
-	if _, claimed, err := db.Claim(testCtx, key, linked, time.Time{}); err != nil || claimed {
-		t.Fatalf("second claim: %v %v", claimed, err)
-	}
-	r, _ := s.Get(testCtx, "sent/7/100/5/dm/approved/1")
-	if !r.Expires.Equal(closed) {
-		t.Errorf("claim expires %v", r.Expires)
-	}
-
-	// The message goes, and its reference is stored with the claim's version.
-	sent.Ref = "D1/1.2"
-	sent, err = db.PutSent(testCtx, sent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, found, err := db.Sent(testCtx, key)
-	if err != nil || !found || got.Ref != "D1/1.2" || !got.ClaimedAt.Equal(linked) || got.Key != key {
-		t.Errorf("sent = %+v, %v, %v", got, found, err)
-	}
-	if r, _ := s.Get(testCtx, "sent/7/100/5/dm/approved/1"); !r.Expires.Equal(closed) {
-		t.Errorf("expiry lost on PutSent: %v", r.Expires)
-	}
-
-	// Release lets it be claimed again.
-	if err := db.Release(testCtx, key); err != nil {
-		t.Fatal(err)
-	}
-	if _, claimed, err := db.Claim(testCtx, key, linked, time.Time{}); err != nil || !claimed {
-		t.Fatalf("claim after release: %v %v", claimed, err)
-	}
-}
-
-func TestClaimAtOnce(t *testing.T) {
-	db, _ := newDB(t)
-	const n = 20
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	wins := 0
-	for range n {
-		wg.Go(func() {
-			_, claimed, err := db.Claim(testCtx, ApprovedDM(pr5, 1), linked, time.Time{})
-			if err != nil {
-				t.Error(err)
-			}
-			if claimed {
-				mu.Lock()
-				wins++
-				mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
-	if wins != 1 {
-		t.Errorf("%d claims succeeded, want 1", wins)
-	}
-}
-
-func TestPutSentWithAStaleVersion(t *testing.T) {
-	db, _ := newDB(t)
-	key := ChecksDM(pr5, "abc")
-	claim, _, err := db.Claim(testCtx, key, linked, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	claim.Ref = "D1/1.2"
-	claim.Checks = []string{"build"}
-	if _, err := db.PutSent(testCtx, claim); err != nil {
-		t.Fatal(err)
-	}
-
-	// Two webhooks read the record and each add a check: the second loses.
-	a, _, _ := db.Sent(testCtx, key)
-	b, _, _ := db.Sent(testCtx, key)
-	a.Checks = append(a.Checks, "test")
-	if _, err := db.PutSent(testCtx, a); err != nil {
-		t.Fatal(err)
-	}
-	b.Checks = append(b.Checks, "lint")
-	if _, err := db.PutSent(testCtx, b); !errors.Is(err, ErrConflict) {
-		t.Errorf("stale write: err %v, want ErrConflict", err)
-	}
-	if got, _, _ := db.Sent(testCtx, key); !slices.Equal(got.Checks, []string{"build", "test"}) {
-		t.Errorf("checks = %v", got.Checks)
-	}
-
-	// A record that was released since it was read is not written back.
-	if err := db.Release(testCtx, key); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.PutSent(testCtx, a); !errors.Is(err, ErrConflict) {
-		t.Errorf("write after release: err %v, want ErrConflict", err)
-	}
-
-	if _, err := db.PutSent(testCtx, Sent{Key: key}); err == nil {
-		t.Error("wrote a sent record that was neither claimed nor read")
-	}
 }
 
 func TestLabelsMatch(t *testing.T) {

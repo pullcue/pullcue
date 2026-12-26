@@ -23,7 +23,7 @@ import (
 // convert writes the format record as a later version of PullCue does.
 func convert(t *testing.T, s store.Store) {
 	t.Helper()
-	if _, err := s.Put(t.Context(), store.Record{Key: "format", Value: json.RawMessage(`{"format":2,"version":"0.3.0"}`)}); err != nil {
+	if _, err := s.Put(t.Context(), store.Record{Key: "format", Value: json.RawMessage(`{"format":3,"version":"0.3.0"}`)}); err != nil {
 		t.Fatal(err)
 	}
 }

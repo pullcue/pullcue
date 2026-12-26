@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,4 +116,72 @@ func TestConvertSubs(t *testing.T) {
 	if repos, _ := db.PersonRepos(ctx, 42); len(repos) != 2 {
 		t.Errorf("the copies went too: %+v", repos)
 	}
+}
+
+func TestRemovePRs(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	earlier := []string{"heads/7/100/aaa/5", "late/dm/42", "merges/7/100/mmm", "posts/7/100/5/C1", "prs/7/100/5", "sent/7/100/5/dm/approved/1"}
+	kept := []string{"catchup", "links/42", "people/42", "people_repos/42/100", "rules/1"}
+	for _, key := range slices.Concat(earlier, kept) {
+		if _, err := st.Create(ctx, store.Record{Key: key, Value: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := records.New(st).OpenFormat(ctx); !errors.Is(err, records.ErrEarlier) {
+		t.Fatalf("OpenFormat before = %v, want ErrEarlier", err)
+	}
+	// The second time, the store is fit already.
+	for _, want := range []string{"removed 6 records", "nothing was removed"} {
+		var out bytes.Buffer
+		if err := removePRs(ctx, st, &out); err != nil || !strings.Contains(out.String(), want) {
+			t.Errorf("printed %q, %v; want %q", out.String(), err, want)
+		}
+		recs, err := st.List(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range recs {
+			got = append(got, r.Key)
+		}
+		if want := []string{"catchup", "format", "links/42", "people/42", "people_repos/42/100", "rules/1"}; !slices.Equal(got, want) {
+			t.Errorf("left %q, want %q", got, want)
+		}
+	}
+	if err := records.New(st).OpenFormat(ctx); err != nil {
+		t.Errorf("OpenFormat after = %v", err)
+	}
+}
+
+// A removal that stops part way can be made again.
+func TestRemovePRsThatStops(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	for _, key := range []string{"heads/7/100/aaa/5", "prs/7/100/5", "sent/7/100/5/dm/approved/1"} {
+		if _, err := st.Create(ctx, store.Record{Key: key, Value: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removePRs(ctx, &oneDelete{Memory: st}, io.Discard); err == nil {
+		t.Fatal("the removal did not stop")
+	}
+	var out bytes.Buffer
+	if err := removePRs(ctx, st, &out); err != nil || !strings.Contains(out.String(), "removed 2 records") {
+		t.Errorf("the second removal printed %q, %v", out.String(), err)
+	}
+}
+
+// oneDelete makes one delete, and then none.
+type oneDelete struct {
+	*store.Memory
+	done bool
+}
+
+func (s *oneDelete) Delete(ctx context.Context, key string) error {
+	if s.done {
+		return errors.New("the store is down")
+	}
+	s.done = true
+	return s.Memory.Delete(ctx, key)
 }

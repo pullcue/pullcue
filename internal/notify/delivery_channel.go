@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -262,7 +263,7 @@ func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.
 	if pr.AuthorID > 0 {
 		link, linked, err := h.Records.Link(ctx, pr.AuthorID)
 		if damaged(err) {
-			h.Log.Warn("could not read the author's link, so the post leaves out their name in the chat app", "pr", refAttr(pr.Ref), "err", err)
+			h.Log.Warn("could not read the author's link, so the post leaves out their name in the chat app", "pr", queue.RefAttr(pr.Ref), "err", err)
 		} else if err != nil {
 			return chat.Message{}, err
 		}
@@ -278,7 +279,7 @@ func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.
 		all, err := h.Records.Rules(ctx)
 		if damaged(err) {
 			// The link then leads to the repositories of this rule alone.
-			h.Log.Warn("could not read every rule, so a late post links to the pull requests of one", "pr", refAttr(pr.Ref), "rule", it.Rule.Number, "err", err)
+			h.Log.Warn("could not read every rule, so a late post links to the pull requests of one", "pr", queue.RefAttr(pr.Ref), "rule", it.Rule.Number, "err", err)
 			return latePostMessage(m, h.GitHubWeb, channelRepositories([]records.Rule{it.Rule}, it.Rule.Channel)), nil
 		}
 		if err != nil {
@@ -287,6 +288,23 @@ func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.
 		h.rules = all
 	}
 	return latePostMessage(m, h.GitHubWeb, channelRepositories(h.rules, it.Rule.Channel)), nil
+}
+
+// channelRepositories returns the full names of the repositories that a
+// channel's rules name, each once.
+func channelRepositories(rs []records.Rule, c chat.Channel) []string {
+	var out []string
+	for _, r := range rs {
+		if r.Channel != c {
+			continue
+		}
+		for _, repo := range r.Repositories {
+			if !slices.Contains(out, repo.Name) {
+				out = append(out, repo.Name)
+			}
+		}
+	}
+	return out
 }
 
 func damaged(err error) bool {
@@ -305,7 +323,7 @@ func (h *handling) nameOf(ctx context.Context, pr records.PRRef, u chat.User) st
 	}
 	name, err := h.Directory.DisplayName(ctx, u)
 	if err != nil {
-		h.Log.Warn("could not read the author's name in the chat app, so the post leaves it out", "pr", refAttr(pr), "chat_user", u.ID, "err", err)
+		h.Log.Warn("could not read the author's name in the chat app, so the post leaves it out", "pr", queue.RefAttr(pr), "chat_user", u.ID, "err", err)
 		if wait, limited := chat.IsRateLimited(err); limited {
 			h.hold(callName, wait)
 		}

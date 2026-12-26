@@ -32,6 +32,7 @@ type Facts struct {
 	Installations Installations
 	Webhooks      Webhooks
 	Slack         Slack
+	Queue         Queue
 	CatchUp       CatchUp
 	Alerts        AlertsTo
 	Access        Access
@@ -141,6 +142,40 @@ type Slack struct {
 	// to, read only for one. WorkspacesErr is why they could not be read.
 	Workspaces    []string
 	WorkspacesErr error
+}
+
+// Queue is the queue of notifications to tell people, as this copy last read it,
+// and how this copy's sends go. It is read from the copy's memory, so nothing
+// keeps it from being read.
+type Queue struct {
+	// ReadAt is when this copy last read the queue, or zero if it has not yet.
+	ReadAt time.Time
+	// Waiting is how many entries were waiting, for how many Destinations, and
+	// Oldest when the one that had waited longest was queued.
+	Waiting      int
+	Destinations int
+	Oldest       time.Time
+	// Held is how many late entries were waiting for more to come, until HeldUntil
+	// at the latest.
+	Held      int
+	HeldUntil time.Time
+	// Troubles are the services that take no messages from this copy.
+	Troubles []Trouble
+	// Refused and Expired count the entries this copy has dropped since it started:
+	// those that a service refused, and those that waited too long.
+	Refused int
+	Expired int
+}
+
+// Trouble is a service that takes no messages.
+type Trouble struct {
+	// Service is its name, and Since when it began.
+	Service string
+	Since   time.Time
+	// Answer is its last answer, and Diagnosis what was found out about it, which
+	// is empty until it is known.
+	Answer    string
+	Diagnosis string
 }
 
 // CatchUp is the catch-up record's last finished pass.

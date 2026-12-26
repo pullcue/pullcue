@@ -1,7 +1,6 @@
-package notify
+package pass
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -126,20 +125,17 @@ func TestTheFirstRuleDecidesThePing(t *testing.T) {
 	wantMentions(t, "the post", e.posts()[0].Message, pingGroup)
 }
 
-// A post that fails is made again by the redelivery, with its ping.
-func TestAPostMadeAgainPings(t *testing.T) {
+// A post that waited goes out with its ping.
+func TestAPostThatWaitedPings(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, pinging(rule(chan1, true), pingUser))
 	e.chat.Fail(chattest.ErrRetryable)
-	e.gh.set(teamed(open()))
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the post's error", err)
-	}
+	e.deliverFailing(t, teamed(open()))
 	e.chat.Fail(nil)
-	e.deliver(t, teamed(open()))
+	e.catchUp(t)
 	p, found := e.post(t, chan1)
-	m, ok := e.chat.Message(p.Ref)
-	if !found || !ok || p.Ping != pingUser {
+	m, ok := e.chat.Message(p.Message)
+	if !found || !ok {
 		t.Fatalf("post %+v, found %v, message %v", p, found, ok)
 	}
 	wantMentions(t, "the post", m, pingUser)

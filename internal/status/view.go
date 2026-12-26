@@ -45,6 +45,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			webhooksSection(f.Webhooks),
 			installationsSection(f.Installations),
 			slackSection(f.Slack),
+			queueSection(f.Queue, now),
 			catchUpSection(f.CatchUp, c.Started, now),
 			alertsSection(f.Alerts),
 			accessSection(f.Access),
@@ -242,6 +243,63 @@ func noWorkspace(sl Slack) string {
 		return ""
 	}
 	return "It has been added to no workspace, so nobody can use it. An Org Admin adds it to each workspace that should have it."
+}
+
+// queueStale is how long after this copy last read the queue the page says that it
+// cannot. A copy reads it every 15 seconds.
+const queueStale = time.Minute
+
+// queueSection shows what is waiting to be sent, and how this copy's sends go.
+func queueSection(q Queue, now time.Time) section {
+	s := section{Name: "Queue", Note: "The notifications that are waiting to be sent."}
+	switch {
+	case q.ReadAt.IsZero():
+		s.line("Waiting: not read yet.")
+	case now.Sub(q.ReadAt) > queueStale:
+		s.problem("The queue could not be read since " + at(q.ReadAt) + ". The log says why.")
+	case q.Waiting == 0:
+		s.line("Waiting: nothing.")
+	default:
+		s.line(fmt.Sprintf("Waiting: %s for %s. The oldest has waited %s.",
+			count(q.Waiting, "entry", "entries"), count(q.Destinations, "person or channel", "people and channels"), waited(now.Sub(q.Oldest))))
+	}
+	if q.Held > 0 {
+		s.line(fmt.Sprintf("Late: %s held, until %s at the latest.", count(q.Held, "entry", "entries"), at(q.HeldUntil)))
+	}
+	if len(q.Troubles) == 0 {
+		s.line("This copy: sending.")
+	}
+	for _, t := range q.Troubles {
+		text := "This copy: " + t.Service + " has taken no message since " + at(t.Since) + "."
+		if t.Answer != "" {
+			text += " Its last answer: " + strings.TrimSuffix(t.Answer, ".") + "."
+		}
+		if t.Diagnosis != "" {
+			text += " " + sentence(t.Diagnosis)
+		}
+		s.problem(text)
+	}
+	s.line(fmt.Sprintf("Since this copy started: %d refused, %d expired.", q.Refused, q.Expired))
+	return s
+}
+
+// count writes a number of things.
+func count(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + more
+}
+
+// waited writes how long something has waited, in seconds, minutes or hours.
+func waited(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return count(int(max(d, 0)/time.Second), "second", "seconds")
+	case d < 2*time.Hour:
+		return count(int(d/time.Minute), "minute", "minutes")
+	}
+	return count(int(d/time.Hour), "hour", "hours")
 }
 
 // catchUpProblem is the sentence for a deployment where no catch-up pass has

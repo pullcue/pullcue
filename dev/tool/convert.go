@@ -153,3 +153,43 @@ func removeSubs(ctx context.Context, st store.Store, out io.Writer) error {
 	_, err = fmt.Fprintf(out, "removed %d old records, with any that were not copied\n", len(recs))
 	return err
 }
+
+// earlierPrefixes are where a build from before the first release kept what it
+// knew of pull requests and what it had sent about them. The pull requests come
+// last: while there is one, the store counts as an earlier build's, so that a
+// removal which stopped part way can be made again.
+var earlierPrefixes = []string{"posts/", "sent/", "late/", "heads/", "merges/", "prs/"}
+
+// removePRs removes the records about pull requests from a store that a build
+// from before the first release used, so that PullCue can use it. Links, people's
+// settings and rules stay as they are. Any other store is left alone.
+func removePRs(ctx context.Context, st store.Store, out io.Writer) error {
+	db := records.New(st)
+	err := db.OpenFormat(ctx)
+	if err == nil {
+		_, err = fmt.Fprintln(out, "this data store is not from an earlier build, so nothing was removed")
+		return err
+	}
+	if !errors.Is(err, records.ErrEarlier) {
+		return err
+	}
+	removed := 0
+	for _, prefix := range earlierPrefixes {
+		recs, err := st.List(ctx, prefix)
+		if err != nil {
+			return err
+		}
+		for _, r := range recs {
+			if err := st.Delete(ctx, r.Key); err != nil {
+				return err
+			}
+			removed++
+		}
+	}
+	// It has none of an earlier build's records now, and is given the format.
+	if err := db.OpenFormat(ctx); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "removed %d records about pull requests, and PullCue can use the data store now\n", removed)
+	return err
+}

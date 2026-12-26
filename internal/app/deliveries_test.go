@@ -3,15 +3,17 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
-	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/settings"
 	"github.com/pullcue/pullcue/internal/store"
@@ -70,6 +72,7 @@ func TestDeliveriesFail(t *testing.T) {
 func TestBuiltForSlacksBoxes(t *testing.T) {
 	var mu sync.Mutex
 	sent := map[string]string{}
+	told := make(chan string, 1)
 	slack := slackStandIn(t, func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
 		case "/api/views.publish", "/api/chat.postMessage", "/api/conversations.open":
@@ -80,6 +83,9 @@ func TestBuiltForSlacksBoxes(t *testing.T) {
 		mu.Lock()
 		sent[r.URL.Path] += string(body)
 		mu.Unlock()
+		if r.URL.Path == "/api/chat.postMessage" {
+			told <- string(body)
+		}
 		channel := `"D1"`
 		if r.URL.Path == "/api/conversations.open" {
 			channel = `{"id":"D1"}`
@@ -88,7 +94,9 @@ func TestBuiltForSlacksBoxes(t *testing.T) {
 		return true
 	})
 	gh := ownedApp(t, orgOwner, map[string]string{"/repositories/100/installation": `{"id":7,"account":` + orgOwner + `}`})
-	a, err := buildOver(t, fullConfig(t), quietLog(), "dev", gh, slack)
+	cfg := fullConfig(t)
+	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
+	a, err := buildOver(t, cfg, quietLog(), "dev", gh, slack)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +119,28 @@ func TestBuiltForSlacksBoxes(t *testing.T) {
 	if err := a.Records.PutMerge(t.Context(), pr, "mmm"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Engine.WorkflowRunFinished(t.Context(), githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7,
-		Repository: githubapp.RepoRef{ID: 100, Owner: "acme", Name: "api"}, RunID: 9, Name: "post-merge",
-		HeadSHA: "mmm", HeadBranch: "main", Conclusion: "failure", StartedAt: merged.Add(time.Minute)}, time.Time{}); err != nil {
-		t.Fatal(err)
+	// The webhook is answered before anything is sent, and the worker sends it.
+	body := fmt.Appendf(nil, `{"action":"completed","installation":{"id":7},"repository":{"id":100,"name":"api","owner":%s},
+		"workflow_run":{"id":9,"name":"post-merge","head_sha":"mmm","head_branch":"main","conclusion":"failure","run_started_at":%q}}`,
+		orgOwner, merged.Add(time.Minute).Format(time.RFC3339))
+	w := httptest.NewRecorder()
+	a.Handler.ServeHTTP(w, webhookRequest("workflow_run", body))
+	mu.Lock()
+	early := sent["/api/chat.postMessage"]
+	mu.Unlock()
+	if w.Code != http.StatusOK || early != "" {
+		t.Fatalf("answered %d, with %q sent; want 200 and nothing sent yet", w.Code, early)
 	}
-	if got := sent["/api/chat.postMessage"]; !strings.Contains(got, "post-merge") {
-		t.Errorf("no message about the failed workflow was sent: %q", got)
+	ctx, stop := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { a.Worker.Run(ctx); close(stopped) }()
+	defer func() { stop(); <-stopped }()
+	select {
+	case got := <-told:
+		if !strings.Contains(got, "post-merge") {
+			t.Errorf("sent %q, want a message about the failed workflow", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("nothing was sent in 30 seconds")
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -23,16 +22,9 @@ type CatchUp struct {
 const (
 	catchUpKey    = "catchup"
 	retriesPrefix = "retries/"
-	latePrefix    = "late/"
-	// lateChannelsPrefix cannot be a person's key, which is a number.
-	lateChannelsPrefix = latePrefix + "channels/"
 )
 
 func retryKey(guid string) string { return retriesPrefix + segment(guid) }
-
-func lateKey(person GitHubUserID) string { return latePrefix + person.String() }
-
-func lateChannelKey(c chat.Channel) string { return lateChannelsPrefix + segment(c.ID) }
 
 // CatchUp reads the catch-up record. found is false if there is none, which
 // means catch-up has never run.
@@ -92,19 +84,25 @@ func (db *DB) FirstRetry(ctx context.Context, guid string, delivered, at, expire
 	return r.FirstAsked, nil
 }
 
-// Retry reads when GitHub first attempted a delivery that PullCue has asked
-// for again. found is false if PullCue has not asked for it, or if the record
-// has no such time.
+// Retry reads when GitHub first attempted a delivery that PullCue has asked for
+// again, which is zero if the record does not say. found is false if PullCue has
+// not asked for it.
 func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time, found bool, err error) {
 	if guid == "" {
 		return time.Time{}, false, nil
 	}
 	var r retry
 	found, err = db.get(ctx, retryKey(guid), &r)
-	if err != nil || !found || r.FirstDelivered.IsZero() {
+	if err != nil || !found {
 		return time.Time{}, false, err
 	}
 	return r.FirstDelivered, true, nil
+}
+
+// DeleteRetry deletes the record of a delivery that PullCue asked for again, once
+// it has come and has been handled.
+func (db *DB) DeleteRetry(ctx context.Context, guid string) error {
+	return db.s.Delete(ctx, retryKey(guid))
 }
 
 // Retrying reports whether there is a delivery that PullCue first asked GitHub
@@ -121,88 +119,4 @@ func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// lateNoticeTries is how many times claimLate starts again when the record
-// changes while it works.
-const lateNoticeTries = 3
-
-// lateNotice is the document of a late notice.
-type lateNotice struct {
-	ClaimedAt time.Time `json:"claimed_at"`
-}
-
-// ClaimLateNotice claims the one late DM that a person, by their GitHub
-// account, is sent after an outage. from is when GitHub first attempted the
-// webhook that the DM is about. claimed is false if the late DM was claimed
-// at from or later, which means that it has been sent, or is being sent, for the
-// outage that the webhook was missed in. One claimed before from was for an
-// earlier outage, and is claimed afresh. The record may be removed after expires.
-func (db *DB) ClaimLateNotice(ctx context.Context, person GitHubUserID, from, now, expires time.Time) (claimed bool, err error) {
-	if person <= 0 {
-		return false, errors.New("a late notice needs a GitHub account")
-	}
-	return db.claimLate(ctx, lateKey(person), from, now, expires)
-}
-
-// ClaimLatePost claims the one late post that a channel is sent after an
-// outage, as ClaimLateNotice does for a person's late DM.
-func (db *DB) ClaimLatePost(ctx context.Context, c chat.Channel, from, now, expires time.Time) (claimed bool, err error) {
-	if c.ID == "" {
-		return false, errors.New("a late post needs a channel")
-	}
-	return db.claimLate(ctx, lateChannelKey(c), from, now, expires)
-}
-
-func (db *DB) claimLate(ctx context.Context, key string, from, now, expires time.Time) (claimed bool, err error) {
-	rec, err := record(key, lateNotice{ClaimedAt: now.UTC()})
-	if err != nil {
-		return false, err
-	}
-	rec.Expires = expires
-	for range lateNoticeTries {
-		_, err = db.s.Create(ctx, rec)
-		if !errors.Is(err, store.ErrExists) {
-			return err == nil, err
-		}
-		old, err := db.s.Get(ctx, key)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		var n lateNotice
-		if err := decode(key, old, &n); err != nil {
-			return false, err
-		}
-		if !n.ClaimedAt.Before(from) {
-			return false, nil
-		}
-		renewed := rec
-		renewed.Version = old.Version
-		// A conflict means that another webhook has claimed it, or that the
-		// sweep has removed it. The next try finds out which.
-		if _, err = db.s.Put(ctx, renewed); !errors.Is(err, store.ErrConflict) {
-			return err == nil, err
-		}
-	}
-	return false, fmt.Errorf("the late notice %q kept changing while it was claimed", key)
-}
-
-// LateNotice reports whether a person's late DM is claimed.
-func (db *DB) LateNotice(ctx context.Context, person GitHubUserID) (claimed bool, err error) {
-	return db.get(ctx, lateKey(person), &struct{}{})
-}
-
-// ReleaseLateNotice gives up the claim on a person's late DM, so that another
-// can be sent.
-func (db *DB) ReleaseLateNotice(ctx context.Context, person GitHubUserID) error {
-	return db.s.Delete(ctx, lateKey(person))
-}
-
-// ReleaseLatePost gives up the claim on a channel's late post, so that another
-// can be sent.
-func (db *DB) ReleaseLatePost(ctx context.Context, c chat.Channel) error {
-	return db.s.Delete(ctx, lateChannelKey(c))
 }

@@ -134,7 +134,6 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	if asked && (len(prev.ChangeRequests) == 0 || prev.ChangesHead != next.HeadSHA) {
 		next.Round++
 		next.ChangesHead = next.HeadSHA
-		next.ChangesTold = nil
 	}
 
 	open := next.State == records.PROpen
@@ -349,28 +348,6 @@ func TeamApprovals(prev, next records.PullRequest) []records.TeamID {
 		before := prev.Approval(a.Team)
 		if !reviewable(prev) || before.State != records.ApprovalGiven || before.Seq != a.Seq {
 			out = append(out, a.Team)
-		}
-	}
-	return out
-}
-
-// TeamApprovers gives, for each of the teams, the logins whose latest review
-// approves for it, in GitHub's order, when the approval is new. A review that
-// names no team yet counts for a team its author has reviewed for before, as
-// standing has it. For as long as an approval stands, Approval.Approvers has them.
-func TeamApprovers(pr records.PullRequest, teams []records.TeamID, reviews []githubapp.Review) map[records.TeamID][]string {
-	out := map[records.TeamID][]string{}
-	for _, team := range teams {
-		out[team] = nil
-		for _, r := range reviews {
-			if r.State != githubapp.ReviewApproved || r.Login == "" {
-				continue
-			}
-			named := slices.Contains(r.Teams, int64(team))
-			known := len(r.Teams) == 0 && slices.Contains(pr.Approval(team).Reviewers, r.Login)
-			if named || known {
-				out[team] = append(out[team], r.Login)
-			}
 		}
 	}
 	return out

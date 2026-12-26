@@ -1,13 +1,11 @@
-package notify
+package pass
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -29,9 +27,11 @@ func created(pr githubapp.PullRequest, at time.Time) githubapp.PullRequest {
 func (e *env) waitsOver(t *testing.T, after time.Duration) {
 	t.Helper()
 	e.now = clock.Add(after)
-	if err := e.engine.WaitsOver(ctx); err != nil {
+	if err := e.r.WaitsOver(ctx); err != nil {
 		t.Fatalf("WaitsOver: %v", err)
 	}
+	e.t = t
+	e.settle()
 }
 
 func (e *env) wantPosts(t *testing.T, when string, want int) {
@@ -173,7 +173,7 @@ func TestAnApprovalDuringTheWait(t *testing.T) {
 	e.deliver(t, created(open(), clock))
 	e.deliver(t, created(approvedPR(), clock))
 	e.waitsOver(t, time.Minute)
-	if p, found := e.post(t, chan1); !found || p.Shown != records.PostApproved {
+	if p, found := e.post(t, chan1); !found || p.State != records.PostApproved {
 		t.Errorf("post %+v, found %v; want one that shows approved", p, found)
 	}
 	if got := len(e.replies()); got != 0 {
@@ -218,52 +218,31 @@ func TestAWaitEndsWithItsRepository(t *testing.T) {
 	if want := []string{"waits/7/100/5/" + "1797519660"}; !slices.Equal(e.keys(t, "waits/"), want) {
 		t.Errorf("waits %q, want %q", e.keys(t, "waits/"), want)
 	}
-	if err := e.engine.RepositoryRemoved(ctx, ref.Installation, []records.RepositoryID{ref.Repository}); err != nil {
-		t.Fatal(err)
-	}
+	e.event(githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}})
 	e.wantNoWaits(t)
 }
 
-// failingIn is the chat platform with posts in one channel failing.
-type failingIn struct {
-	*chattest.Fake
-	channel chat.Channel
-}
-
-func (f failingIn) Post(ctx context.Context, c chat.Channel, m chat.Message) (chat.MessageRef, error) {
-	if c == f.channel {
-		return "", chattest.ErrRetryable
-	}
-	return f.Fake.Post(ctx, c, m)
-}
-
-// A channel that keeps failing neither moves the end of the wait of another,
-// nor makes waits pile up.
-func TestAFailingChannelDoesNotExtendTheWait(t *testing.T) {
+// Trouble with the chat platform neither moves the end of a wait nor makes waits
+// pile up, and the post that waited for the labels waits for the platform then.
+func TestAWaitForLabelsWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, skipping(rule(chan1, false), "wip"))
 	e.addRule(t, rule(chan2, false))
-	draft := created(open(), clock.Add(-time.Hour))
-	draft.Draft = true
-	e.deliver(t, draft)
-	e.engine.sender = failingIn{e.chat, chan2}
-	e.gh.set(created(open(), clock))
+	pr := created(open(), clock)
+	e.chat.Fail(chattest.ErrRetryable)
+	e.gh.set(pr)
 	for i := range 3 {
 		e.now = clock.Add(time.Duration(i) * 10 * time.Second)
-		if err := e.engine.PullRequestChanged(ctx, target, Hint{}); err == nil {
-			t.Fatal("the webhook was handled although a post failed")
+		if err := e.handle(aboutPR); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if ks := e.keys(t, "waits/"); len(ks) != 1 {
 		t.Errorf("waits %q, want one", ks)
 	}
-	for i := range 5 {
-		e.waitsOver(t, time.Duration(i+1)*time.Minute)
-	}
-	if _, found := e.post(t, chan1); !found {
-		t.Error("no post in C1")
-	}
-	if ks := e.keys(t, "waits/"); len(ks) != 1 {
-		t.Errorf("waits %q, want one", ks)
-	}
+	e.waitsOver(t, time.Minute)
+	e.wantNoWaits(t)
+	e.chat.Fail(nil)
+	e.catchUp(t)
+	e.wantPosts(t, "once the platform works", 2)
 }

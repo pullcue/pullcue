@@ -1,7 +1,6 @@
-package notify
+package pass
 
 import (
-	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/store"
 )
 
 // reReviewing returns r with its follow-up for another review set.
@@ -157,7 +155,7 @@ func TestNoReReviewBesideANewPostFromAnotherWebhook(t *testing.T) {
 		e.gh.set(teamed(waiting()))
 		var wg sync.WaitGroup
 		for range 3 {
-			wg.Go(func() { _ = e.engine.PullRequestChanged(ctx, target, Hint{}) })
+			wg.Go(func() { _ = e.handle(aboutPR) })
 		}
 		wg.Wait()
 		e.deliver(t, teamed(waiting()))
@@ -206,29 +204,6 @@ func TestReReviewOfAPostMadeWhileApproved(t *testing.T) {
 	}
 }
 
-// Another webhook rewrites the post's record while the post is being sent. The
-// record must still say which review the post asks for.
-func TestAPostWhoseRecordWasRewrittenKeepsItsReview(t *testing.T) {
-	hook := &beforePut{key: "posts/7/100/5/C1"}
-	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store {
-		hook.Store = s
-		return hook
-	})
-	e.addRule(t, reReviewing(rule(chan1, true), records.ModeMessage))
-	e.deliver(t, teamed(draft(waiting(approveFor("alice", testers)))))
-	e.deliver(t, teamed(draft(waiting())))
-	hook.f = func() {
-		p, _ := e.post(t, chan1)
-		if _, err := e.db.PutPost(ctx, p); err != nil {
-			t.Error(err)
-		}
-	}
-	e.deliver(t, teamed(waiting()))
-	if p, _ := e.post(t, chan1); p.Seq != 1 || p.Ref == "" {
-		t.Errorf("the post's record is %+v, want its message and the count 1", p)
-	}
-}
-
 // Webhooks about one push that arrive at once send one message.
 func TestReReviewsAtOnceSendOnce(t *testing.T) {
 	e := newEnv(t)
@@ -240,7 +215,7 @@ func TestReReviewsAtOnceSendOnce(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			// One that loses every race is redelivered, as below.
-			_ = e.engine.PullRequestChanged(ctx, target, Hint{})
+			_ = e.handle(aboutPR)
 		})
 	}
 	wg.Wait()
@@ -250,19 +225,15 @@ func TestReReviewsAtOnceSendOnce(t *testing.T) {
 	}
 }
 
-// A message that fails is sent by the redelivery.
-func TestAReReviewThatFailsIsSentByTheRedelivery(t *testing.T) {
+func TestAReReviewWaitsWhileThePlatformFails(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, reReviewing(rule(chan1, true), records.ModeThread))
 	e.deliver(t, teamed(waiting()))
 	e.deliver(t, waiting(approveFor("alice", testers)))
 	e.chat.Fail(chattest.ErrRetryable)
-	e.gh.set(waiting())
-	if err := e.engine.PullRequestChanged(ctx, target, Hint{}); !errors.Is(err, chattest.ErrRetryable) {
-		t.Fatalf("PullRequestChanged = %v, want the reply's error", err)
-	}
+	e.deliverFailing(t, waiting())
 	e.chat.Fail(nil)
-	e.deliver(t, waiting())
+	e.catchUp(t)
 	e.deliver(t, waiting())
 	if got := len(e.replies()); got != 1 {
 		t.Errorf("%d replies, want 1", got)

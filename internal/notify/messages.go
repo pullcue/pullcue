@@ -389,6 +389,24 @@ func ReReviewMessage(pr records.PullRequest, team string, ping records.Ping, wit
 	return followUpLine(pr, line, withPR)
 }
 
+// followUpMessage builds a rule's follow-up. One that asks for another review
+// names the rule's team and mentions whoever the rule pings. The team's
+// approval names the team and the approvers. Any other mentions nobody. withPR
+// is as FollowUpMessage has it.
+func followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, approvers []string, withPR bool, githubWeb string) chat.Message {
+	team := ""
+	if r.Team != nil {
+		team = r.Team.Name
+	}
+	switch ev {
+	case FollowReReview:
+		return ReReviewMessage(pr, team, r.Ping, withPR)
+	case FollowTeamApproved:
+		return TeamApprovedMessage(pr, team, approvers, withPR, githubWeb)
+	}
+	return FollowUpMessage(pr, ev, withPR, githubWeb)
+}
+
 // followUpLine is a follow-up of one small line, which goes on to name and link
 // the pull request if withPR is true.
 func followUpLine(pr records.PullRequest, line chat.Line, withPR bool) chat.Message {

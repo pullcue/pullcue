@@ -11,8 +11,6 @@
 // told, so a copy that stops in between leaves an entry that is told again.
 //
 // No delivery is named here. How an entry looks is the delivery's choice.
-//
-// The package is not in use yet.
 package queue
 
 import (
@@ -521,11 +519,17 @@ func (w *Worker) Snapshot() Snapshot {
 	return s
 }
 
-// logTo gives the attributes that name an entry in the log.
-func logTo(e records.Entry) []any {
-	return []any{"key", cmp.Or(e.Key, string(e.Event)), "pr", slog.GroupValue(
-		slog.Int64("installation", int64(e.PR.Installation)),
-		slog.Int64("repository", int64(e.PR.Repository)),
-		slog.Int("number", e.PR.Number),
-	), "delivery", string(e.Delivery), "to", e.Destination}
+// LogAttrs gives the attributes that name an entry in the log. Every line about a
+// notification has them.
+func LogAttrs(e records.Entry) []any {
+	return []any{"key", cmp.Or(e.Key, string(e.Event)), "pr", RefAttr(e.PR), "delivery", string(e.Delivery), "to", e.Destination}
+}
+
+// RefAttr names a pull request in the log.
+func RefAttr(ref records.PRRef) slog.Value {
+	return slog.GroupValue(
+		slog.Int64("installation", int64(ref.Installation)),
+		slog.Int64("repository", int64(ref.Repository)),
+		slog.Int("number", ref.Number),
+	)
 }
