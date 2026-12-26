@@ -587,7 +587,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Retried delivery | Its webhook has been handled | 4 days after it was written, when GitHub has dropped the delivery from its log. Proposed |
 | Queue entry | It was told or refused, or is not to be told any more, or is 24 hours old when a worker comes to it | 25 hours after it was queued |
 | Destination | None | 30 days after it was last written |
-| Kept failure | Its repository leaves the installation, or the installation is deleted | 24 hours after it was kept |
+| Kept failure | Its repository leaves the installation, or the installation is deleted | 24 hours after the last such failure |
 | Wait for labels | The wait ends, or PullCue has failed to end it for 24 hours. Its repository leaves the installation, or the installation is deleted | Never |
 | Catch-up | None | Never |
 | Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
@@ -651,12 +651,19 @@ The comparison yields a list of changes: first seen, ready for review, reviewer 
 
 A check, a status and a workflow run name a commit, and PullCue finds the PR through the pointer that a pass wrote for that commit. A failure can arrive before that pass, above all when GitHub sends webhooks again after PullCue was stopped, in whatever order. The commit can also lead to another PR that had it before.
 
-- **Every failure is kept first,** for 24 hours, in a record under its commit: one for the checks and statuses of the commit, and one for each workflow run. Only then does the webhook look for the pointer and make its passes. A check's pass ends early if the PR's record has another head commit, and a workflow run's if the record does not say that the PR merged with that commit.
-- **A pass that finds a new head commit, or a merge,** notes the commit in the PR's record as one to look up, saves the record, and then looks for failures kept for it. It handles each as its webhook would have been handled, and then clears the note. A pass that stops in between leaves the note for the next.
+- **Every failure is kept first,** for 24 hours, in a record under its commit: one for the checks and statuses of the commit, and one for each workflow run. Only then does the webhook look for the pointer and make its passes. A check's pass ends early if the PR's record has another head commit or is not open, and a workflow run's if the record does not say that the PR merged with that commit.
+- **A pass that finds a new head commit, a reopening or a merge** notes the commit in the PR's record as one to look up, saves the record, and then looks for failures kept for it. It handles each as its webhook would have been handled, and then clears the note. A pass that stops in between leaves the note for the next.
 
-Whichever of the two writes second finds what the other wrote. If both handle the failure, the author is told once. The kept records are left to expire, because one commit can be the head of two PRs. Two things follow:
+Whichever of the two writes second finds what the other wrote. If both handle the failure, the author is told once. The kept records are left to expire, because one commit can be the head of two PRs.
+
+**A kept failure lasts 24 hours.** One that has expired and is still to be swept is not used. A newer failure under the same key takes the place of the one there, for 24 hours from then. Within a minute of the last it is not written, because many checks can fail on a commit together. If two webhooks write at once, the one that loses reads the record again and leaves a newer one as it is.
+
+**A kept failure counts from when the PR came to have the commit,** if that is later than the failure itself. The time is that of the webhook whose pass finds it. Before that there was nobody to tell, so a PR opened hours after its branch failed to build leads to an ordinary notification, and not to a [late](#late-notifications) one.
+
+Three things follow:
 
 - **A failure on an earlier head commit** is told to nobody, and nothing is read from GitHub for it. If the commit becomes the head again within the 24 hours, and the check still fails, the author is told then.
+- **A check that fails while the PR is closed,** or whose webhook comes before that of a reopening, is told once the PR is open again.
 - **A PR that is opened on a commit whose checks failed in the last 24 hours** has its author told of them, whether or not another PR has that commit.
 
 ### People's settings
@@ -830,7 +837,7 @@ After an outage, a message for every change that was missed would flood people a
 | `status` | `updated_at` |
 | `workflow_run` | `workflow_run.updated_at` |
 
-If the payload gives none, it is the time PullCue received the webhook. For the end of a [wait for labels](#the-wait-for-labels) it is the time the wait was due to end. If the retried-delivery record cannot be read, the webhook fails.
+If the payload gives none, it is the time PullCue received the webhook. For the end of a [wait for labels](#the-wait-for-labels) it is the time the wait was due to end. A [kept failure](#failures-that-arrive-before-their-pull-request) has the later of its own time and that of the webhook whose pass finds it. If the retried-delivery record cannot be read, the webhook fails.
 
 **Late entries are held while more are coming,** so that they can be told together. A destination whose oldest entry is late is left alone while a webhook that PullCue asked GitHub for less than 10 minutes ago has not arrived, or an entry that was late when it was queued has been queued in the last 2 minutes, for anyone. It is held for 10 minutes at most, counted from when its oldest entry was queued.
 

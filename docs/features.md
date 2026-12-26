@@ -121,7 +121,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - An ignored check never adds a line to the DM or causes an edit. A check the DM already lists stays listed if the user ignores it later.
 - A re-run that passes sends nothing. A check that a DM already lists stays listed.
 - A check that fails again on the same commit sends nothing if the author has been told of it. If they have not, for example because the DM was left out after an outage, they are told then.
-- A check can fail before the PR is opened on its commit. The author is told when the PR is opened, if that is within 24 hours and the check still fails.
+- A check can fail before the PR is opened on its commit, or while the PR is closed. The author is told when the PR is opened or reopened, if that is within 24 hours and the check still fails. This is an ordinary notification, however old the failure is.
 - Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
