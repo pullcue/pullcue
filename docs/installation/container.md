@@ -63,10 +63,11 @@ Open `https://pullcue.example.com/setup`. It asks for the setup token, which is 
 
 ## Changing the configuration later
 
-Docker reads the env files when it creates a container, not when it restarts one. After you change either file, remove the container and run it again:
+Docker reads the env files when it creates a container, not when it restarts one. After you change either file, stop and remove the container, then run it again. The 30 seconds let PullCue finish the message it is sending:
 
 ```sh
-docker rm -f pullcue
+docker stop -t 30 pullcue
+docker rm pullcue
 docker run -d --name pullcue --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 \
