@@ -47,5 +47,5 @@ go test ./...
 
 ## Licence
 
-PullCue Community Edition is licensed under [AGPL-3.0-only](../LICENSE). PullCue's
+PullCue Core is licensed under [AGPL-3.0-only](../LICENSE). PullCue's
 logos and other artwork are [licensed separately](../TRADEMARKS.md).

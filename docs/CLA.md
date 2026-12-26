@@ -56,7 +56,7 @@ later developed.
 If We include Your Contribution in PullCue Material, We will license it as part
 of that PullCue Material under the open-source licence or licences being used
 for that PullCue Material on the date You Submit the Contribution. At the date
-of this Agreement, PullCue Community Edition is licensed under the GNU Affero
+of this Agreement, PullCue Core is licensed under the GNU Affero
 General Public License, version 3 only (**AGPL-3.0-only**).
 
 We may additionally license the same Contribution and PullCue Material under
