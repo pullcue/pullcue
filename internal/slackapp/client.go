@@ -4,6 +4,7 @@
 package slackapp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -110,6 +111,22 @@ func (c *Client) CheckInstall(ctx context.Context) (Install, error) {
 	c.install = inst
 	c.mu.Unlock()
 	return inst, nil
+}
+
+// Diagnose asks Slack with auth.test why it takes no messages, and says in a few
+// words what the answer shows. auth.test does not post, so its success does not
+// show that Slack takes messages.
+func (c *Client) Diagnose(ctx context.Context) string {
+	_, _, err := c.authTest(ctx, c.token)
+	switch code := errorCode(err); {
+	case err == nil:
+		return "Slack answers and takes no messages"
+	case IsRefused(err):
+		return "Slack refuses PullCue's token: " + code
+	case code != "":
+		return "Slack answers a check of PullCue's token with " + code
+	}
+	return "Slack cannot be reached"
 }
 
 // authAnswer is auth.test's answer. Called with an app-level token, it names
@@ -420,16 +437,25 @@ func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message
 	return wrap("chat.update", err)
 }
 
+// reactScope is the bot scope React needs. No other call needs it.
+const reactScope = "reactions:write"
+
 // React adds a reaction, named without colons. A reaction that is already
-// there counts as added.
+// there counts as added. When the token lacks the scope, the error is marked as
+// lacking an access, and names the scope that Slack asks for.
 func (c *Client) React(ctx context.Context, ref chat.MessageRef, name string) error {
 	channel, ts, err := parseRef(ref)
 	if err != nil {
 		return err
 	}
 	err = c.api.AddReactionContext(ctx, name, slack.NewRefToMessage(channel, ts))
-	if errorCode(err) == "already_reacted" {
+	switch errorCode(err) {
+	case "already_reacted":
 		return nil
+	case "missing_scope":
+		e, _ := errors.AsType[slack.SlackErrorResponse](err)
+		return chat.NoAccess(fmt.Errorf("%w: the Slack App needs the bot scope %s, and must be reinstalled after it is added",
+			wrap("reactions.add", err), cmp.Or(e.Needed, reactScope)))
 	}
 	return wrap("reactions.add", err)
 }

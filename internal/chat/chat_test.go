@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestPlainText(t *testing.T) {
@@ -77,6 +78,45 @@ func TestPermanent(t *testing.T) {
 	}
 	if IsPermanent(base) || IsPermanent(nil) || IsPermanent(fmt.Errorf("x: %w", base)) {
 		t.Error("an unmarked error is permanent")
+	}
+}
+
+// The marks of an error that may be tried again say more of it, survive wrapping,
+// and are none of each other.
+func TestMarks(t *testing.T) {
+	base := errors.New("the platform's answer")
+	limited := func(err error) bool { _, ok := IsRateLimited(err); return ok }
+	marks := map[string]struct {
+		mark func(error) error
+		is   func(error) bool
+	}{
+		"permanent":    {Permanent, IsPermanent},
+		"rate limited": {func(err error) error { return RateLimited(err, time.Minute) }, limited},
+		"unclear":      {Unclear, IsUnclear},
+		"no access":    {NoAccess, LacksAccess},
+	}
+	for name, m := range marks {
+		if m.mark(nil) != nil {
+			t.Errorf("%s: a nil error is marked", name)
+		}
+		err := fmt.Errorf("posting: %w", m.mark(base))
+		if !m.is(err) || !errors.Is(err, base) || err.Error() != "posting: the platform's answer" {
+			t.Errorf("%s: %v", name, err)
+		}
+		for other, o := range marks {
+			if other != name && o.is(err) {
+				t.Errorf("an error marked %s is %s too", name, other)
+			}
+		}
+		if m.is(base) || m.is(nil) {
+			t.Errorf("%s: an unmarked error is marked", name)
+		}
+	}
+	if wait, _ := IsRateLimited(RateLimited(base, time.Minute)); wait != time.Minute {
+		t.Errorf("the wait is %v", wait)
+	}
+	if wait, ok := IsRateLimited(RateLimited(base, -time.Minute)); wait != 0 || !ok {
+		t.Errorf("a wait that is negative is %v", wait)
 	}
 }
 

@@ -386,6 +386,88 @@ func TestErrorClass(t *testing.T) {
 	}
 }
 
+// TestErrorMarks checks what an error says of Slack's answer beside whether it is
+// permanent. All of them may be tried again.
+func TestErrorMarks(t *testing.T) {
+	const second = time.Second
+	tests := []struct {
+		name            string
+		status          int
+		body            string
+		limited         bool
+		wait            time.Duration
+		unclear, access bool
+	}{
+		{"rate limited", 429, `{"ok":false,"error":"ratelimited"}`, true, 30 * second, false, false},
+		{"rate limited in the body", 200, `{"ok":false,"error":"ratelimited"}`, true, 0, false, false},
+		{"rate limited by the older code", 200, `{"ok":false,"error":"rate_limited"}`, true, 0, false, false},
+		{"internal error", 200, `{"ok":false,"error":"internal_error"}`, false, 0, true, false},
+		{"fatal error", 200, `{"ok":false,"error":"fatal_error"}`, false, 0, true, false},
+		{"missing scope", 200, `{"ok":false,"error":"missing_scope","needed":"some:scope"}`, false, 0, false, true},
+		{"unavailable", 200, `{"ok":false,"error":"service_unavailable"}`, false, 0, false, false},
+		{"message limit", 200, `{"ok":false,"error":"message_limit_exceeded"}`, false, 0, false, false},
+		{"server error", 500, `<html>oops</html>`, false, 0, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			for _, m := range []string{"chat.postMessage", "chat.update", "reactions.add"} {
+				f.answer(m, func(url.Values) (int, string) { return tt.status, tt.body })
+			}
+			c, ctx, ref := f.client(), context.Background(), chat.MessageRef("C1/1.2")
+			_, postErr := c.Post(ctx, chat.Channel{ID: "C1"}, testMessage)
+			for op, err := range map[string]error{"post": postErr, "edit": c.Edit(ctx, ref, testMessage), "react": c.React(ctx, ref, "x")} {
+				wait, limited := chat.IsRateLimited(err)
+				if limited != tt.limited || wait != tt.wait {
+					t.Errorf("%s: %v: limited %v for %v", op, err, limited, wait)
+				}
+				if chat.IsUnclear(err) != tt.unclear {
+					t.Errorf("%s: %v: unclear %v", op, err, chat.IsUnclear(err))
+				}
+				// Only a reaction needs a scope that posts and edits do not.
+				if want := tt.access && op == "react"; chat.LacksAccess(err) != want || want && !strings.Contains(err.Error(), "the bot scope some:scope") {
+					t.Errorf("%s: %v: lacks an access %v", op, err, chat.LacksAccess(err))
+				}
+			}
+		})
+	}
+
+	f := newFakeSlack(t)
+	f.answerJSON("reactions.add", `{"ok":false,"error":"missing_scope"}`)
+	if err := f.client().React(context.Background(), "C1/1.2", "x"); err == nil || !strings.Contains(err.Error(), "the bot scope reactions:write") {
+		t.Errorf("an answer that does not name the scope: %v", err)
+	}
+}
+
+func TestDiagnose(t *testing.T) {
+	tests := []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, `{"ok":true,"team_id":"T1"}`, "Slack answers and takes no messages"},
+		{200, `{"ok":false,"error":"token_revoked"}`, "Slack refuses PullCue's token: token_revoked"},
+		{200, `{"ok":false,"error":"team_access_not_granted"}`, "Slack answers a check of PullCue's token with team_access_not_granted"},
+		{503, `<html>no</html>`, "Slack cannot be reached"},
+	}
+	for _, tt := range tests {
+		f := newFakeSlack(t)
+		f.answer("auth.test", func(url.Values) (int, string) { return tt.status, tt.body })
+		c := f.client()
+		if got := c.Diagnose(context.Background()); got != tt.want {
+			t.Errorf("after %s: %q, want %q", tt.body, got, tt.want)
+		}
+		if c.Install() != (Install{}) {
+			t.Error("the diagnosis changed what is known of the install")
+		}
+	}
+	f := newFakeSlack(t)
+	f.srv.Close()
+	if got := f.client().Diagnose(context.Background()); got != "Slack cannot be reached" {
+		t.Errorf("with no server: %q", got)
+	}
+}
+
 // A call Slack never answers ends by itself, with the caller's time not used up,
 // and may be tried again.
 func TestACallThatHangsEnds(t *testing.T) {

@@ -46,6 +46,14 @@ var refusedCodes = map[string]bool{
 	"not_allowed_token_type": true,
 }
 
+// unclearCodes are Slack's answers when a request failed inside Slack. Its
+// reference says of both that some aspect of the operation may have succeeded.
+var unclearCodes = map[string]bool{"fatal_error": true, "internal_error": true}
+
+// limitCodes are Slack's answers when too many requests were made and it gives
+// the answer with the status 200, where it does not say how long to wait.
+var limitCodes = map[string]bool{"ratelimited": true, "rate_limited": true}
+
 // errorCode returns the error code Slack answered with, if err carries one.
 func errorCode(err error) string {
 	if e, ok := errors.AsType[slack.SlackErrorResponse](err); ok {
@@ -73,8 +81,9 @@ func refusesRequest(err error) bool {
 	return false
 }
 
-// wrap names the method that failed and marks a refusal of the request itself
-// as permanent.
+// wrap names the method that failed and marks what Slack's answer says: a refusal
+// of the request itself as permanent, a limit on requests with the wait that
+// Slack asks for, and a fault of Slack's own as unclear.
 func wrap(method string, err error) error {
 	if err == nil {
 		return nil
@@ -82,6 +91,18 @@ func wrap(method string, err error) error {
 	err = fmt.Errorf("slack %s: %w", method, err)
 	if refusesRequest(err) {
 		return chat.Permanent(err)
+	}
+	if e, ok := errors.AsType[*slack.RateLimitedError](err); ok {
+		return chat.RateLimited(err, e.RetryAfter)
+	}
+	if e, ok := errors.AsType[slack.StatusCodeError](err); ok && e.Code == http.StatusTooManyRequests {
+		return chat.RateLimited(err, 0)
+	}
+	switch code := errorCode(err); {
+	case limitCodes[code]:
+		return chat.RateLimited(err, 0)
+	case unclearCodes[code]:
+		return chat.Unclear(err)
 	}
 	return err
 }

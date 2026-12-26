@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
 // User names a person on the chat platform. Both values are the platform's
@@ -36,7 +37,8 @@ type Channel struct {
 type MessageRef string
 
 // Sender sends messages on the chat platform. Every error says, through
-// IsPermanent, whether trying again could help.
+// IsPermanent, whether trying again could help. Of one that is not permanent,
+// IsRateLimited, IsUnclear and LacksAccess say more.
 type Sender interface {
 	// DM sends a direct message to a user.
 	DM(ctx context.Context, to User, msg Message) (MessageRef, error)
@@ -342,5 +344,79 @@ func Permanent(err error) error {
 // Permanent. Any other error may succeed if tried again.
 func IsPermanent(err error) bool {
 	_, ok := errors.AsType[*permanentError](err)
+	return ok
+}
+
+// rateLimitedError marks an error with how long the platform asks to wait.
+type rateLimitedError struct {
+	err  error
+	wait time.Duration
+}
+
+func (e *rateLimitedError) Error() string { return e.err.Error() }
+func (e *rateLimitedError) Unwrap() error { return e.err }
+
+// RateLimited marks err as the platform not taking a request because too many of
+// its kind were made. wait is how long it asks not to be sent another of that
+// kind, or zero if it does not say. A nil err stays nil.
+func RateLimited(err error, wait time.Duration) error {
+	if err == nil {
+		return nil
+	}
+	return &rateLimitedError{err: err, wait: max(wait, 0)}
+}
+
+// IsRateLimited reports whether err, or an error it wraps, was marked with
+// RateLimited, and the wait it was marked with.
+func IsRateLimited(err error) (wait time.Duration, limited bool) {
+	e, ok := errors.AsType[*rateLimitedError](err)
+	if !ok {
+		return 0, false
+	}
+	return e.wait, true
+}
+
+// unclearError marks an error that leaves open whether the request was carried
+// out.
+type unclearError struct{ err error }
+
+func (e *unclearError) Error() string { return e.err.Error() }
+func (e *unclearError) Unwrap() error { return e.err }
+
+// Unclear marks err as the platform's answer to a request that failed inside the
+// platform and may have been carried out all the same. An error with no answer
+// from the platform in it, such as a timeout, is not marked. A nil err stays nil.
+func Unclear(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &unclearError{err: err}
+}
+
+// IsUnclear reports whether err, or an error it wraps, was marked with Unclear.
+func IsUnclear(err error) bool {
+	_, ok := errors.AsType[*unclearError](err)
+	return ok
+}
+
+// noAccessError marks an error that is about an access one kind of request needs.
+type noAccessError struct{ err error }
+
+func (e *noAccessError) Error() string { return e.err.Error() }
+func (e *noAccessError) Unwrap() error { return e.err }
+
+// NoAccess marks err as the platform refusing a kind of request because PullCue
+// was not given an access that the other kinds do not need. A nil err stays nil.
+func NoAccess(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &noAccessError{err: err}
+}
+
+// LacksAccess reports whether err, or an error it wraps, was marked with
+// NoAccess.
+func LacksAccess(err error) bool {
+	_, ok := errors.AsType[*noAccessError](err)
 	return ok
 }
