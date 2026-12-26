@@ -120,6 +120,8 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - PullCue sends one DM per head commit. It lists the checks that are failing when it is sent. If more checks fail on the same commit, PullCue edits that DM to list them, rather than sending another. A new push starts again.
 - An ignored check never adds a line to the DM or causes an edit. A check the DM already lists stays listed if the user ignores it later.
 - A re-run that passes sends nothing. A check that a DM already lists stays listed.
+- A check that fails again on the same commit sends nothing if the author has been told of it. If they have not, for example because the DM was left out after an outage, they are told then.
+- A check can fail before the PR is opened on its commit. The author is told when the PR is opened, if that is within 24 hours and the check still fails.
 - Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
