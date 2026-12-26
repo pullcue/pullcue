@@ -355,6 +355,62 @@ func TestDeliveryThatKeepsFailing(t *testing.T) {
 	}
 }
 
+// Every missed delivery has its record before GitHub is asked for the first, so
+// that late notifications wait for them all.
+func TestRecordsBeforeTheFirstRequest(t *testing.T) {
+	f := newFixture(t)
+	guids := []string{"a", "b", "c"}
+	for i, guid := range guids {
+		f.log.fail(guid, "pull_request", t0.Add(time.Duration(i+1)*time.Minute))
+	}
+	f.log.onRedeliver = func(id int64) {
+		for _, guid := range guids {
+			if _, found, err := f.db.Retry(ctx, guid); err != nil || !found {
+				t.Errorf("%s has a record %v, %v when attempt %d is asked for", guid, found, err, id)
+			}
+		}
+	}
+	f.pass(t)
+	f.wantAsked(t, 1, 2, 3)
+}
+
+// unwritten fails to create the record under its key.
+type unwritten struct {
+	*store.Memory
+	key string
+}
+
+func (s *unwritten) Create(ctx context.Context, r store.Record) (store.Version, error) {
+	if r.Key == s.key {
+		return "", errors.New("the store is down")
+	}
+	return s.Memory.Create(ctx, r)
+}
+
+// A delivery whose record cannot be written is not asked for, and the next pass
+// reads the same stretch again.
+func TestADeliveryWithoutItsRecordIsNotAskedFor(t *testing.T) {
+	f := newFixture(t)
+	s := &unwritten{Memory: store.NewMemory(), key: "retries/a"}
+	f.db = records.New(s)
+	f.run.db = f.db
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	if err := f.run.Pass(ctx); err == nil {
+		t.Error("Pass succeeded without a record")
+	}
+	f.wantAsked(t, b)
+	if c := f.record(t); !c.ReadTo.Equal(t0) {
+		t.Errorf("record moved to %v", c.ReadTo)
+	}
+	s.key = ""
+	f.pass(t)
+	f.wantAsked(t, b, a, b)
+}
+
 func TestFailedRedeliveryKeepsTheRecord(t *testing.T) {
 	f := newFixture(t)
 	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))

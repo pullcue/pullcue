@@ -94,14 +94,17 @@ type group struct {
 	// inWindow is true if an attempt is newer than the time the pass reads
 	// back to.
 	inWindow bool
+	// asked is when PullCue first asked for the delivery again, once that is noted.
+	asked time.Time
 }
 
 // Pass reads the delivery log back to the time in the catch-up record, less
 // the overlap, and asks GitHub to redeliver each delivery of an event PullCue
-// handles that has no successful attempt, oldest first. With no catch-up
-// record it writes one with the current time and asks for nothing. The record
-// moves forward only if every call succeeded; otherwise Pass returns the
-// errors and the next pass reads the same stretch again.
+// handles that has no successful attempt, oldest first. It records that it asks
+// for each before it asks for the first. With no catch-up record it writes one
+// with the current time and asks for nothing. The catch-up record moves forward
+// only if every call succeeded; otherwise Pass returns the errors and the next
+// pass reads the same stretch again.
 func (r *Runner) Pass(ctx context.Context) error {
 	start := r.now()
 	c, found, err := r.db.CatchUp(ctx)
@@ -125,9 +128,22 @@ func (r *Runner) Pass(ctx context.Context) error {
 		return fmt.Errorf("reading the delivery log: %w", err)
 	}
 
+	missed := pending(groups(attempts, since))
 	var asked, givenUp int
 	var errs []error
-	for _, g := range pending(groups(attempts, since)) {
+	// Every record is written before the first webhook is asked for. Until its
+	// webhook has been handled a record says that it is still to come, and late
+	// notifications wait for it.
+	for _, g := range missed {
+		if err := r.note(ctx, g); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, g := range missed {
+		if g.asked.IsZero() {
+			// It could not be noted, which is an error already.
+			continue
+		}
 		retried, err := r.ask(ctx, g)
 		switch {
 		case err != nil:
@@ -261,19 +277,26 @@ func earlier(a, b githubapp.Attempt) bool {
 	return a.ID < b.ID
 }
 
-// ask asks GitHub to redeliver a delivery's latest attempt, unless PullCue
-// first asked for it more than RetryLimit ago. retried is false when it gave
-// up.
-func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
+// note records that PullCue asks GitHub for a delivery again, and when it first
+// did.
+func (r *Runner) note(ctx context.Context, g *group) error {
 	now := r.now()
 	first, err := r.db.FirstRetry(ctx, g.guid, g.first.DeliveredAt, now, now.Add(RetryRecordLife))
 	if err != nil {
 		r.log.Warn("could not record a retried delivery", "delivery", g.guid, "err", err)
-		return false, fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)
+		return fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)
 	}
+	g.asked = first
+	return nil
+}
+
+// ask asks GitHub to redeliver a delivery's latest attempt, unless PullCue
+// first asked for it more than RetryLimit ago. retried is false when it gave
+// up.
+func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
 	attrs := []any{"delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
-		"attempt", g.latest.ID, "status", g.latest.Status, "first_asked", first}
-	if now.Sub(first) > RetryLimit {
+		"attempt", g.latest.ID, "status", g.latest.Status, "first_asked", g.asked}
+	if r.now().Sub(g.asked) > RetryLimit {
 		r.log.Info("delivery given up", attrs...)
 		return false, nil
 	}
