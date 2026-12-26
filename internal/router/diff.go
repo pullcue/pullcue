@@ -208,7 +208,8 @@ func approvers(reviews []githubapp.Review) []string {
 // pull request is open, is not a draft and lacks a review it needs. If the
 // reviewer asks for changes instead, the next step is the author's, so nothing
 // is needed of the reviewer yet. An approval that goes while none of that holds
-// stays gone, and is needed again once it does.
+// stays gone, and is needed again once it does. A team's approval that stands
+// names who gives it.
 func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.Approval {
 	var out []records.Approval
 	for _, a := range prev.Approvals {
@@ -253,9 +254,10 @@ func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.App
 	waits := pr.State == githubapp.PROpen && !pr.Draft && !every
 	for i := range out {
 		a := &out[i]
-		given, refused := standing(*a, pr.Reviews)
+		given, refused, by := standing(*a, pr.Reviews)
 		if a.Team == 0 {
-			given = every
+			// PullRequest.Approvers holds these.
+			given, by = every, nil
 		}
 		switch {
 		case given:
@@ -266,29 +268,37 @@ func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.App
 		if a.State == records.ApprovalGone && waits && !refused {
 			a.State = records.ApprovalNeededAgain
 		}
+		a.Approvers = by
 	}
 	return out
 }
 
 // standing says whether one of a team's reviewers approves, and whether one
-// requests changes. With no team, any reviewer counts. An approval that names
+// requests changes. by are the logins of those who approve, in GitHub's order.
+// With no team, any reviewer counts. An approval that names
 // no team may be too new for GitHub to have named them, so it is taken to be
 // for the teams its reviewer has reviewed for before. Once a team's approval is
 // given, it stands for as long as one of its reviewers approves, whichever
 // teams GitHub names for the review by then: only a dismissal or a request for
 // changes takes it away.
-func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool) {
+func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool, by []string) {
 	for _, r := range reviews {
 		named := a.Team == 0 || slices.Contains(r.Teams, int64(a.Team))
 		known := slices.Contains(a.Reviewers, r.Login)
 		switch r.State {
 		case githubapp.ReviewApproved:
-			given = given || named || known && (len(r.Teams) == 0 || a.State == records.ApprovalGiven)
+			if !named && (!known || len(r.Teams) > 0 && a.State != records.ApprovalGiven) {
+				continue
+			}
+			given = true
+			if r.Login != "" {
+				by = append(by, r.Login)
+			}
 		case githubapp.ReviewChangesRequested:
 			refused = refused || named || known
 		}
 	}
-	return given, refused
+	return given, refused, by
 }
 
 // ReReviews gives the teams whose approval is needed again and was not before,
@@ -330,8 +340,9 @@ func TeamApprovals(prev, next records.PullRequest) []records.TeamID {
 }
 
 // TeamApprovers gives, for each of the teams, the logins whose latest review
-// approves for it, in GitHub's order. A review that names no team yet counts
-// for a team its author has reviewed for before, as standing has it.
+// approves for it, in GitHub's order, when the approval is new. A review that
+// names no team yet counts for a team its author has reviewed for before, as
+// standing has it. For as long as an approval stands, Approval.Approvers has them.
 func TeamApprovers(pr records.PullRequest, teams []records.TeamID, reviews []githubapp.Review) map[records.TeamID][]string {
 	out := map[records.TeamID][]string{}
 	for _, team := range teams {

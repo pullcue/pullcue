@@ -60,8 +60,8 @@ type Approval struct {
 	// Reviewers are the logins of the people who have reviewed for the team,
 	// sorted.
 	Reviewers []string `json:"reviewers,omitempty"`
-	// Approvers are the logins whose latest review approves for the team, in
-	// GitHub's order. For the pull request as a whole it is empty, since
+	// Approvers are the logins whose reviews a team's approval stands on, in
+	// GitHub's order. It is empty when the approval does not stand. For the pull request as a whole it is empty, since
 	// PullRequest.Approvers holds them.
 	Approvers []string `json:"approvers,omitempty"`
 }

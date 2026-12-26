@@ -232,10 +232,48 @@ func TestTheApproversInTheRecord(t *testing.T) {
 	if got, want := pr.Approvers, []string{"alice", "bob", "carol"}; !slices.Equal(got, want) {
 		t.Errorf("approvers %q, want %q", got, want)
 	}
+	if a := pr.Approval(0); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
+		t.Errorf("the whole approval is %s, by %q; want it given, with the approvers only in the record", a.State, a.Approvers)
+	}
 	gh = waiting(approval("bob", "R2", payments))
 	b.pass(&gh, nil)
 	if got := b.record().Approval(9).Approvers; len(got) != 0 {
 		t.Errorf("approvers %q of an approval that is gone, want none", got)
+	}
+}
+
+// GitHub names other teams for a reviewer's later review. The approval stands for
+// as long as they approve, and so do they as its approver.
+func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
+	b := newBench(t)
+	for _, s := range []struct {
+		name string
+		gh   githubapp.PullRequest
+		want []string
+	}{
+		{"approved for the team", waiting(approval("alice", "R1", testers)), []string{"alice"}},
+		{"approved again, for another team alone", waiting(approval("alice", "R2", payments)), []string{"alice"}},
+		{"seen again", waiting(approval("alice", "R2", payments), approve("dave")), []string{"alice"}},
+		{"approved again, with no team named yet", waiting(unnamed(approval("alice", "R3"))), []string{"alice"}},
+		{"another of the team", waiting(approval("alice", "R2", payments), approval("carol", "R4", testers)), []string{"alice", "carol"}},
+		{"only the other", waiting(approval("carol", "R4", testers)), []string{"carol"}},
+	} {
+		b.pass(&s.gh, nil)
+		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, s.want) {
+			t.Errorf("%s: %s, by %q; want it given, by %q", s.name, a.State, a.Approvers, s.want)
+		}
+	}
+
+	// The first approval was dismissed before GitHub had named its team, and the
+	// second names another.
+	b = newBench(t)
+	gh := waiting(unnamed(approval("alice", "R1")))
+	b.pass(&gh, nil)
+	gh = waiting(approval("alice", "R2", payments))
+	gh.Dismissed = []githubapp.Review{{ID: "R1", Login: "alice", State: githubapp.ReviewDismissed, Teams: []int64{testers.ID}}}
+	b.pass(&gh, nil)
+	if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, []string{"alice"}) {
+		t.Errorf("a dismissed approval: %s, by %q; want it given, by alice", a.State, a.Approvers)
 	}
 }
 

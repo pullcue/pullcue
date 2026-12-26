@@ -192,13 +192,6 @@ func (p *pass) read() {
 	p.next.Requests = requests(current.Reviews)
 	p.next.Description, p.next.DescriptionCut = cutDescription(current.Description)
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
-	for i := range p.next.Approvals {
-		a := &p.next.Approvals[i]
-		a.Approvers = nil
-		if a.Team != 0 && a.State == records.ApprovalGiven {
-			a.Approvers = TeamApprovers(p.next, []records.TeamID{a.Team}, current.Reviews)[a.Team]
-		}
-	}
 	switch {
 	case current.Checks != nil && p.next.State == records.PROpen:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
