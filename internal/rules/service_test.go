@@ -1270,6 +1270,16 @@ func TestRenamedAccountReadsRepositories(t *testing.T) {
 			t.Errorf("the link holds %q", got)
 		}
 	})
+	t.Run("deleting is the first that finds the new login", func(t *testing.T) {
+		fx, r := seed(t)
+		fx.renameOctocat("octo-new")
+		if err := fx.svc.Delete(ctx, dev, r.Number); err == nil {
+			t.Error("deleted a rule on repositories the account cannot read")
+		}
+		if got := fx.login(t, 1); got != "octo-new" {
+			t.Errorf("the link holds %q", got)
+		}
+	})
 	t.Run("only the account can read them", func(t *testing.T) {
 		fx, r := seed(t)
 		fx.renameOctocat("octo-new")
@@ -1320,6 +1330,9 @@ func TestRenamedAccountInASecretTeam(t *testing.T) {
 				}
 			} else if got := refusal(t, err).Fields[FieldTeam]; got != "PullCue cannot find the team acme/hidden." {
 				t.Errorf("refused with %q", got)
+			}
+			if n := fx.gh.Reads(); n != 1 {
+				t.Errorf("%d reads by ID for one form, want 1", n)
 			}
 			if got := fx.login(t, 1); got != "octo-new" {
 				t.Errorf("the link holds %q", got)

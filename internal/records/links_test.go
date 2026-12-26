@@ -3,6 +3,7 @@ package records
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -356,5 +357,27 @@ func TestLoginSeen(t *testing.T) {
 	}
 	if got := keys(t, mem, "links/"); len(got) != 1 {
 		t.Errorf("links %v", got)
+	}
+}
+
+// busyStore has every Put lose to another change of the same record.
+type busyStore struct{ store.Store }
+
+func (busyStore) Put(context.Context, store.Record) (store.Version, error) {
+	return "", store.ErrConflict
+}
+
+// A login that loses to another change of the link is left for the next time.
+func TestLoginSeenDuringAnotherChange(t *testing.T) {
+	db, mem := newDB(t)
+	if _, _, err := db.PutLink(testCtx, link(1, "old", alice)); err != nil {
+		t.Fatal(err)
+	}
+	busy := New(busyStore{mem})
+	if err := busy.SetLinkLogin(testCtx, alice, 1, "new"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("SetLinkLogin: %v, want ErrConflict", err)
+	}
+	if err := busy.LoginSeen(testCtx, 1, "new"); err != nil {
+		t.Errorf("LoginSeen: %v", err)
 	}
 }

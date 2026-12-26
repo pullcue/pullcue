@@ -27,6 +27,8 @@ type fakeGitHub struct {
 	perms map[string]string
 	// err fails every call.
 	err error
+	// permErr fails the permission checks of these logins.
+	permErr map[string]error
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -96,6 +98,9 @@ func (f *fakeGitHub) RepositoryByID(ctx context.Context, inst, id int64) (github
 func (f *fakeGitHub) Permission(_ context.Context, inst int64, owner, name, login string) (string, int64, error) {
 	if f.err != nil {
 		return "", 0, f.err
+	}
+	if err := f.permErr[login]; err != nil {
+		return "", 0, err
 	}
 	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
 	if !ok {
@@ -186,6 +191,17 @@ func TestCheckFails(t *testing.T) {
 	}
 	if err := FirstError(got); err == nil || !strings.Contains(err.Error(), "checking acme/api") {
 		t.Errorf("FirstError = %v", err)
+	}
+}
+
+// An account that could not be asked about is an error, though another cannot read
+// the repository.
+func TestCheckFailsForOneAccount(t *testing.T) {
+	gh := newFakeGitHub()
+	gh.permErr = map[string]error{"octocat": errors.New("GitHub is down")}
+	r := NewChecker(gh).Check(ctx, gh.people(), Repo{Owner: "acme", Name: "secret"}, accounts("octocat", "hubot"))
+	if r.Readable || r.Uncovered || r.Err == nil {
+		t.Errorf("result %+v, want only an error", r)
 	}
 }
 
