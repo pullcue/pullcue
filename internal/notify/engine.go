@@ -1,5 +1,7 @@
 // Package notify sends the personal and channel notifications that follow from
-// what router finds has changed on a pull request.
+// what router finds has changed on a pull request. Engine decides and sends them
+// as a webhook comes in. Delivery sends what the queue hands it, and is not in use
+// yet.
 package notify
 
 import (

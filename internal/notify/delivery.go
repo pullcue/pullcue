@@ -39,7 +39,8 @@ type DeliveryDeps struct {
 	Directory chat.Directory
 	// Reactions are what the reaction mode adds to a channel post.
 	Reactions Reactions
-	// GitHubWeb is as Deps has it.
+	// GitHubWeb is the GitHub site users visit, with no trailing slash, which
+	// messages link to. Empty, they have no such links.
 	GitHubWeb string
 	// Diagnose says in a few words why the platform takes no messages.
 	Diagnose func(context.Context) string
