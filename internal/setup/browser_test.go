@@ -656,9 +656,21 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	p.sees(onOtherSite)
 	click(nextLink, "You chose all repositories")
 	click(nextLink, "What is left: add the GitHub App's secrets")
-	s.github.set(func() { s.github.publicStatus, s.github.ahead = http.StatusOK, privateFor })
+	// The longest name GitHub allows an account.
+	otherAccount := strings.Repeat("w", 39)
+	// PullCue has used GitHub's answer that the app is private since the home was
+	// drawn, so its clock moves on.
+	s.github.set(func() {
+		s.github.publicStatus, s.github.ahead = http.StatusOK, privateFor
+		s.github.installations[otherAccount], s.github.ids = 3, map[string]int{otherAccount: 66}
+	})
 	open(Path, "It has no need to be public, and should be private.")
-	s.github.set(func() { s.github.publicStatus = 0 })
+	sees("but it is installed on " + otherAccount)
+	open(InstallationsPath, "but it is installed on "+otherAccount)
+	s.github.set(func() {
+		s.github.publicStatus, s.github.ahead = 0, 0
+		delete(s.github.installations, otherAccount)
+	})
 
 	open(SlackManualPath, onSlackManual)
 	p.fill("#app", goodApp)
