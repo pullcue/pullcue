@@ -392,13 +392,13 @@ func (a *App) do(ctx context.Context, method, target, auth string, in, out any) 
 		return nil, fmt.Errorf("GitHub %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, newError(method, path, resp)
-	}
-	// Go follows some redirects of a POST or a DELETE with a GET, whose success
+	// Go follows some redirects of a POST or a DELETE with a GET, whose answer
 	// says nothing of the call.
 	if resp.Request.Method != method {
 		return nil, fmt.Errorf("GitHub %s %s: it was redirected and not made", method, path)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, newError(method, path, resp)
 	}
 	if out != nil {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

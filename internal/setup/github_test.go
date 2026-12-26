@@ -2454,6 +2454,17 @@ func TestElsewhereNamesSome(t *testing.T) {
 	if len(e.Accounts) != elsewhereShown || e.More != 2 {
 		t.Errorf("%d named and %d more", len(e.Accounts), e.More)
 	}
+	// The screen says how many are left out.
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() {
+		f.installations, f.ids = map[string]int{}, map[string]int{}
+		for n, i := range many {
+			f.installations[i.Account.Login], f.ids[i.Account.Login] = 1, 60+n
+		}
+	})
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, " and 2 more. One PullCue serves one account") {
+		t.Errorf("the installed screen:\n%s", body)
+	}
 }
 
 // The key of a replaced app goes an hour after that app was created, not an hour
