@@ -253,7 +253,8 @@ func TestTheApproversInTheRecord(t *testing.T) {
 }
 
 // GitHub names other teams for a reviewer's later review. The approval stands for
-// as long as they approve, and so do they as its approver.
+// as long as they approve, and they stay named until somebody else approves for
+// the team.
 func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 	b := newBench(t)
 	for _, s := range []struct {
@@ -265,7 +266,7 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 		{"approved again, for another team alone", waiting(approval("alice", "R2", payments)), []string{"alice"}},
 		{"seen again", waiting(approval("alice", "R2", payments), approve("dave")), []string{"alice"}},
 		{"approved again, with no team named yet", waiting(unnamed(approval("alice", "R3"))), []string{"alice"}},
-		{"another of the team", waiting(approval("alice", "R2", payments), approval("carol", "R4", testers)), []string{"alice", "carol"}},
+		{"another of the team", waiting(approval("alice", "R2", payments), approval("carol", "R4", testers)), []string{"carol"}},
 		{"only the other", waiting(approval("carol", "R4", testers)), []string{"carol"}},
 		{"the first again, with no team named yet", waiting(unnamed(approval("alice", "R5")), approval("carol", "R4", testers)), []string{"alice", "carol"}},
 	} {
@@ -276,15 +277,16 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 	}
 
 	// The first approval was dismissed before GitHub had named its team, and the
-	// second names another.
+	// second names another. The approval stands, and nobody is known to have
+	// given it for the team.
 	b = newBench(t)
 	gh := waiting(unnamed(approval("alice", "R1")))
 	b.pass(&gh, nil)
 	gh = waiting(approval("alice", "R2", payments))
 	gh.Dismissed = []githubapp.Review{{ID: "R1", Login: "alice", State: githubapp.ReviewDismissed, Teams: []int64{testers.ID}}}
 	b.pass(&gh, nil)
-	if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, []string{"alice"}) {
-		t.Errorf("a dismissed approval: %s, by %q; want it given, by alice", a.State, a.Approvers)
+	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
+		t.Errorf("a dismissed approval: %s, by %q; want it given, by nobody named", a.State, a.Approvers)
 	}
 }
 
@@ -303,26 +305,54 @@ func TestAnApproverOfAnotherTeamIsNotNamed(t *testing.T) {
 		{"approved for both, and dismissed", []githubapp.PullRequest{waiting(approval("carol", "R1", testers, payments)), pushed("bbb", waiting())}, 2},
 		{"asked for changes for both", []githubapp.PullRequest{refused(asked)}, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := newBench(t)
-			for _, gh := range tc.before {
-				b.pass(&gh, nil)
-			}
-			gh := pushed("bbb", waiting(carol, alice))
-			b.pass(&gh, nil)
-			check := func(name string) {
-				t.Helper()
-				if a := b.record().Approval(9); a.State != records.ApprovalGiven || a.Seq != tc.seq || !slices.Equal(a.Approvers, []string{"alice"}) {
-					t.Errorf("%s: %s %d, by %q; want it given, %d, by alice", name, a.State, a.Seq, a.Approvers, tc.seq)
+		for order, reviews := range map[string][]githubapp.Review{"carol first": {carol, alice}, "alice first": {alice, carol}} {
+			t.Run(tc.name+", "+order, func(t *testing.T) {
+				b := newBench(t)
+				for _, gh := range tc.before {
+					b.pass(&gh, nil)
 				}
-			}
-			check("approved")
+				gh := pushed("bbb", waiting(reviews...))
+				b.pass(&gh, nil)
+				check := func(name string) {
+					t.Helper()
+					if a := b.record().Approval(9); a.State != records.ApprovalGiven || a.Seq != tc.seq || !slices.Equal(a.Approvers, []string{"alice"}) {
+						t.Errorf("%s: %s %d, by %q; want it given, %d, by alice", name, a.State, a.Seq, a.Approvers, tc.seq)
+					}
+				}
+				check("approved")
+				b.pass(&gh, nil)
+				check("the same again")
+				if b.last.Save {
+					t.Error("the same again saved the record")
+				}
+			})
+		}
+	}
+}
+
+// Carol approved for the team before a push, and approves for another after it.
+// Whatever GitHub had said by an earlier pass, she is not named once somebody
+// approves for the team.
+func TestAProvisionalApproverIsNotKept(t *testing.T) {
+	carol := approval("carol", "R2", payments)
+	alice, bob := approval("alice", "R3", testers), approval("bob", "R4", testers)
+	for _, tc := range []struct {
+		name  string
+		after []githubapp.PullRequest
+		want  string
+	}{
+		{"her teams were not named yet", []githubapp.PullRequest{draft(waiting(alice)), draft(waiting(alice, unnamed(carol))),
+			draft(waiting(alice, carol)), waiting(alice, carol)}, "alice"},
+		{"only she approved for a while", []githubapp.PullRequest{draft(waiting(carol, alice)), draft(waiting(carol)),
+			draft(waiting(carol, bob)), waiting(carol, bob)}, "bob"},
+	} {
+		b := newBench(t)
+		for _, gh := range append([]githubapp.PullRequest{waiting(approval("carol", "R1", testers, payments)), waiting(), draft(waiting())}, tc.after...) {
 			b.pass(&gh, nil)
-			check("the same again")
-			if b.last.Save {
-				t.Error("the same again saved the record")
-			}
-		})
+		}
+		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, []string{tc.want}) {
+			t.Errorf("%s: %s, by %q; want it given, by %s", tc.name, a.State, a.Approvers, tc.want)
+		}
 	}
 }
 
@@ -338,6 +368,13 @@ func TestAnApproverWithNoLogin(t *testing.T) {
 	b.pass(&gh, nil)
 	if got := b.record().Approval(9).Approvers; !slices.Equal(got, []string{"alice"}) {
 		t.Errorf("with another: approvers %q, want alice", got)
+	}
+
+	// Alice approves for another team since, and the one with no login for this.
+	gh = waiting(approval("", "R1", testers), approval("alice", "R5", payments))
+	b.pass(&gh, nil)
+	if got := b.record().Approval(9).Approvers; len(got) != 0 {
+		t.Errorf("with one named before: approvers %q, want nobody named", got)
 	}
 
 	// Carol asked for changes for the team, and approves for another alone.
