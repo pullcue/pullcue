@@ -44,6 +44,14 @@ type Account struct {
 	Slug string `json:"slug"`
 }
 
+// Name is the account's login or, for an enterprise, which has none, its slug.
+func (a Account) Name() string {
+	if a.Login == "" {
+		return a.Slug
+	}
+	return a.Login
+}
+
 // Registration is the app as GitHub has it registered.
 type Registration struct {
 	ID    int64   `json:"id"`
@@ -168,6 +176,39 @@ func (a *App) Installations(ctx context.Context) ([]Installation, error) {
 		}
 	}
 	return all, nil
+}
+
+// Installation reads the installation with the given ID, as the app. ok is
+// false if there is none, which GitHub answers with 404.
+func (a *App) Installation(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
+	_, err = a.asApp(ctx, http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), nil, &inst)
+	if IsNotFound(err) {
+		return Installation{}, false, nil
+	}
+	if err != nil {
+		return Installation{}, false, err
+	}
+	return inst, true, nil
+}
+
+// Uninstall removes the app from the installation with the given ID, as the
+// app, and drops the installation's cached token, whatever the answer.
+// removed is true when GitHub accepted the call. An installation that is
+// already gone, which GitHub answers with 404, is no error and gives false,
+// so that of several callers that remove the same installation only one
+// reports it.
+func (a *App) Uninstall(ctx context.Context, installation int64) (removed bool, err error) {
+	path := "/app/installations/" + strconv.FormatInt(installation, 10)
+	_, err = a.asApp(ctx, http.MethodDelete, path, nil, nil)
+	if IsNotFound(err) {
+		err = nil
+	} else if err == nil {
+		removed = true
+	}
+	a.mu.Lock()
+	delete(a.tokens, installation)
+	a.mu.Unlock()
+	return removed, err
 }
 
 // RepositoryInstallation returns the installation that covers a repository.

@@ -230,7 +230,7 @@ The customer chooses how the GitHub App is registered. We support three models.
 
 The first two are the same path on the setup page. The customer names the account or organisation in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organisation, for a customer whose policy says the private key must never pass through a service.
 
-We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue ignores every installation that is not on the account that owns the app, and says in its log, on the setup page and on the status page, in strong words, that the app must be made private. Approved: developer.
+We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue uninstalls itself from every account that does not own the app, and says in its log, on the setup page and on the status page, in strong words, that the app must be made private. Approved: developer.
 
 ### Who can link
 
@@ -261,7 +261,9 @@ The effect on features is described in [features.md](features.md#a-personal-gith
 
 - An installation is on one organisation or one personal account. Its owner chooses all repositories or a selected subset, and can change that at any time. PullCue follows the change without a restart.
 - An enterprise-owned app can be installed on several organisations. PullCue then serves all of them from one deployment.
-- PullCue serves an installation only if it is on the account that owns the app. Any other is ignored, as if the app were not installed there. An enterprise-owned app is the exception: PullCue accepts every installation of it, because GitHub allows it only on the enterprise's own organisations. For such an app, a configuration option can restrict PullCue to named organisations.
+- PullCue serves an installation only if it is on the account that owns the app. Another installation exists only if the app has been made public. PullCue then uninstalls itself from that account, and tells whoever installed it: "PullCue doesn't support multiple organisations for one PullCue installation, and will now uninstall itself from `<account>`." Webhooks from there are ignored. In setup mode PullCue uninstalls nothing, and the setup page says which account owns the app and which has it installed. An enterprise-owned app is the exception: PullCue accepts every installation of it, because GitHub allows it only on the enterprise's own organisations. For such an app, a configuration option can restrict PullCue to named organisations.
+- GitHub also lets an organisation in an enterprise make its app internal, for the enterprise's other organisations. The organisation still owns the app, so PullCue uninstalls itself from the others. To serve several organisations, the enterprise has to own the app.
+- PullCue needs a GitHub App of its own. Given the credentials of one that is used for something else and installed on other accounts, it would uninstall that app from them.
 - PullCue acts as the app, not as the person who installed it. Nothing depends on that person's account continuing to exist.
 
 ### Permissions

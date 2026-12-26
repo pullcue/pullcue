@@ -192,19 +192,31 @@ func TestPublicWarningNeedsSignIn(t *testing.T) {
 	}
 }
 
-// Installations on other accounts than the owner's are neither shown nor
-// taken for the owner's, on the home and on the installed screen.
+// Installations on other accounts than the owner's are not taken for the
+// owner's. The installed screen and the home name both accounts and the two
+// ways out, and do not show them as installations.
 func TestOutsideInstallationsNotShown(t *testing.T) {
 	f, w, _, c, _ := madeHere(t)
 	f.set(func() { f.installations, f.ids = map[string]int{"stranger": 3}, map[string]int{"stranger": 66} })
 	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the installed screen": installedGet(w, c).Body.String()} {
-		if strings.Contains(body, "stranger") || strings.Contains(body, "Created and installed") {
+		if strings.Contains(body, "Created and installed") {
 			t.Errorf("%s:\n%s", name, body)
 		}
 	}
-	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "The GitHub App is not installed yet") ||
-		!strings.Contains(body, "It is installed only on an account that does not own it") || !strings.Contains(body, alarmHelp) {
-		t.Errorf("the installed screen:\n%s", body)
+	// The home names the account in the block about other accounts, and not as
+	// an installation.
+	if body := get(w, c).Body.String(); strings.Contains(body, "Installed on "+testWeb+"/stranger") || !strings.Contains(body, "but it is installed on stranger") {
+		t.Errorf("the home:\n%s", body)
+	}
+	body := installedGet(w, c).Body.String()
+	for _, want := range []string{"The GitHub App is not installed yet", "belongs to ", ", but it is installed on stranger. One PullCue serves one account, the one that owns the GitHub App.",
+		"PULLCUE_GITHUB_OWNER", "make sure the GitHub App is installed on it, then make the GitHub App private", "the owner of that account uninstalls it first", "which uninstalls itself from the other accounts once it is out of setup mode", "in its settings on GitHub", "the installation on stranger", alarmHelp} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the installed screen lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "PullCue ignores that") {
+		t.Errorf("the installed screen has the old wording:\n%s", body)
 	}
 
 	check := accepted()
@@ -212,5 +224,51 @@ func TestOutsideInstallationsNotShown(t *testing.T) {
 	w, _, _ = newWizard(t, Deps{GitHubWeb: testWeb, GitHub: allGitHub, GitHubCheck: check})
 	if body := get(w, signIn(t, w)).Body.String(); !strings.Contains(body, "<p>The GitHub App is not installed on the account that owns it yet.</p>") {
 		t.Errorf("the stored app's card:\n%s", body)
+	}
+}
+
+// The card of the stored app says so when the app is installed on its owner
+// and on another account, with the two ways out, and when the owner is not the
+// one the variable names.
+func TestGitHubCardNamesBothAccounts(t *testing.T) {
+	check := accepted(githubapp.InstallationCheck{Installation: githubapp.Installation{Account: githubapp.Account{Login: "acme"}}, Repositories: 3})
+	check.Ignored = []githubapp.Installation{{ID: 8, Account: githubapp.Account{Login: "stranger", Type: "Organization"}}, {ID: 9, Account: githubapp.Account{Login: "other", Type: "Organization"}}}
+	k := githubCard(testWeb, "pullcue", githubView(allGitHub, check), check, nil, nil, false)
+	if e := k.Elsewhere; e == nil || e.Owner != "acme" || len(e.Accounts) != 2 || e.Accounts[0].Login != "stranger" || e.Settings == "" || e.Accounts[1].Page == "" {
+		t.Errorf("the card's elsewhere: %+v", e)
+	}
+	joined := strings.Join(k.Found, "\n")
+	if !strings.Contains(joined, "PULLCUE_GITHUB_OWNER names pullcue, but the GitHub App belongs to acme. PullCue serves acme.") {
+		t.Errorf("the card lacks the owner line:\n%s", joined)
+	}
+	if strings.Contains(joined, "not installed on the account that owns it") {
+		t.Errorf("the card says the app is not installed on its owner, which it is:\n%s", joined)
+	}
+
+	// An owner that matches, and no other account: nothing is said.
+	check.Ignored = nil
+	k = githubCard(testWeb, "ACME", githubView(allGitHub, check), check, nil, nil, false)
+	if k.Elsewhere != nil || strings.Contains(strings.Join(k.Found, "\n"), "PULLCUE_GITHUB_OWNER") {
+		t.Errorf("the card: %v, %+v", k.Found, k.Elsewhere)
+	}
+}
+
+// The card of the app created in this run says so too, and the installed
+// screen does when the app is installed on its owner as well.
+func TestElsewhereOnTheHomeAndWhenInstalledOnBoth(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() {
+		f.installations = map[string]int{"acme": 12, "stranger": 3}
+		f.ids = map[string]int{"stranger": 66}
+	})
+	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the installed screen": installedGet(w, c).Body.String()} {
+		for _, want := range []string{"but it is installed on stranger. One PullCue serves one account", "PULLCUE_GITHUB_OWNER", "the installation on stranger"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q:\n%s", name, want, body)
+			}
+		}
+	}
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, "12 repositories") || !strings.Contains(body, "Troubleshooting") {
+		t.Errorf("the installed screen:\n%s", body)
 	}
 }

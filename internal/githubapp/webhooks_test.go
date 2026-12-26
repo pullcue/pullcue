@@ -560,3 +560,72 @@ func TestWebhookLogLine(t *testing.T) {
 		t.Errorf("log line holds the body or the secret: %s", line)
 	}
 }
+
+// A request that fails before its signature is verified is expected traffic,
+// since anyone can send one: it is logged at Debug. A signed payload that does
+// not decode is a Warn.
+func TestWebhookRefusalLevels(t *testing.T) {
+	bad := []byte(`{"action":`)
+	tests := []struct {
+		name  string
+		req   func() *http.Request
+		want  int
+		level string
+	}{
+		{"wrong method", func() *http.Request {
+			r := newRequest(nil, "")
+			r.Method = http.MethodGet
+			return r
+		}, 405, "DEBUG"},
+		{"wrong content type", func() *http.Request {
+			r := newRequest(testBody, sign(testSecret, testBody))
+			r.Header.Set("Content-Type", "text/plain")
+			return r
+		}, 415, "DEBUG"},
+		{"no signature", func() *http.Request { return newRequest(testBody, "") }, 401, "DEBUG"},
+		{"wrong signature", func() *http.Request { return newRequest(testBody, sign("other", testBody)) }, 401, "DEBUG"},
+		{"body too large", func() *http.Request {
+			r := newRequest(testBody, sign(testSecret, testBody))
+			r.ContentLength = MaxWebhookBody + 1
+			return r
+		}, 413, "DEBUG"},
+		{"payload does not decode", func() *http.Request { return newRequest(bad, sign(testSecret, bad)) }, 400, "WARN"},
+		{"body too large, length undeclared", func() *http.Request {
+			big := bytes.Repeat([]byte(" "), MaxWebhookBody+1)
+			r := newRequest(big, sign(testSecret, big))
+			r.ContentLength = -1
+			return r
+		}, 413, "DEBUG"},
+		{"body could not be read", func() *http.Request {
+			r := newRequest(nil, sign(testSecret, testBody))
+			r.Body = io.NopCloser(io.MultiReader(strings.NewReader("{"), errReader{errors.New("connection reset")}))
+			r.ContentLength = -1
+			return r
+		}, 400, "DEBUG"},
+		{"body took too long", func() *http.Request {
+			r := newRequest(nil, sign(testSecret, testBody))
+			r.Body = io.NopCloser(errReader{os.ErrDeadlineExceeded})
+			r.ContentLength = -1
+			return r
+		}, 408, "DEBUG"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			w := httptest.NewRecorder()
+			NewWebhooks(testSecret, (&recorder{}).handle, log).ServeHTTP(w, tt.req())
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+			if line := buf.String(); !strings.Contains(line, "level="+tt.level) || !strings.Contains(line, `msg="webhook refused"`) {
+				t.Errorf("log: %s", line)
+			}
+		})
+	}
+}
+
+// errReader fails every read with err.
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }

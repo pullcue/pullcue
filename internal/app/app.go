@@ -78,6 +78,11 @@ type App struct {
 	// opened and before anything is served.
 	statusAddr net.Addr
 
+	// uninstall removes the GitHub App from the accounts that do not own it.
+	uninstall *uninstaller
+	// installedAsks limits how often the page after installing asks GitHub.
+	installedAsks perMinute
+
 	now func() time.Time
 	log *slog.Logger
 }
@@ -174,21 +179,23 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Log:        log,
 		GitHubWeb:  cfg.GitHub.WebURL,
 	})
+	uninstall := &uninstaller{gh: gh, db: db, now: time.Now, log: log}
 	a := &App{
-		Config:   cfg,
-		Store:    st,
-		Records:  db,
-		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(gh, handleEvent(log, linker, passes)), time.Now), log),
-		Slack:    slack,
-		Linker:   linker,
-		Passes:   passes,
-		Worker:   worker,
-		Rules:    ruleService,
-		Settings: settingsService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
-		now:      time.Now,
-		log:      log,
+		Config:    cfg,
+		Store:     st,
+		Records:   db,
+		GitHub:    gh,
+		Webhooks:  githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
+		Slack:     slack,
+		Linker:    linker,
+		Passes:    passes,
+		Worker:    worker,
+		Rules:     ruleService,
+		Settings:  settingsService,
+		CatchUp:   catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
+		uninstall: uninstall,
+		now:       time.Now,
+		log:       log,
 	}
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
 		Delivery: SlackDelivery, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
@@ -382,7 +389,12 @@ func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() tim
 // serves, and the ping, which comes from none. Any other is ignored, whatever
 // it says. If GitHub cannot say who owns the app, the webhook fails, and so
 // is asked for again.
-func servedOnly(gh *githubapp.App, next eventHandler) eventHandler {
+//
+// A webhook that says the app was installed on an account PullCue does not serve
+// makes PullCue uninstall it from there. If that fails, the webhook is ignored all
+// the same. The timer tries again, and a webhook that fails would hold back late
+// notifications and count as one that PullCue cannot receive.
+func servedOnly(log *slog.Logger, gh *githubapp.App, uninstall *uninstaller, next eventHandler) eventHandler {
 	return func(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 		if _, ping := d.Event.(githubapp.PingEvent); ping {
 			return next(ctx, d, happened)
@@ -391,10 +403,25 @@ func servedOnly(gh *githubapp.App, next eventHandler) eventHandler {
 		if err != nil {
 			return fmt.Errorf("reading who owns the GitHub App: %w", err)
 		}
-		if !ok {
+		if ok {
+			return next(ctx, d, happened)
+		}
+		e, isInstallation := d.Event.(githubapp.InstallationEvent)
+		if !isInstallation || e.Action == "deleted" || e.InstallationID == 0 {
 			return githubapp.ErrIgnored
 		}
-		return next(ctx, d, happened)
+		_, o, err := uninstall.remove(ctx, e.InstallationID)
+		switch {
+		case o == served:
+			// The app has another owner than when it was last read.
+			return next(ctx, d, happened)
+		case o == nothing && err != nil:
+			return err
+		case err != nil:
+			log.Warn("could not uninstall the GitHub App from an account that does not own it; trying again soon",
+				"next_in", uninstallInterval, "err", err)
+		}
+		return githubapp.ErrIgnored
 	}
 }
 

@@ -3,8 +3,7 @@ repositories each installation lets it see, or why that cannot be said. */}}
 
 {{define "title"}}{{with .Page}}{{if .NotInstalled}}The GitHub App is not installed yet{{else if or .Deleted .Problem .Unchecked}}Check the installation{{else}}The GitHub App is installed{{end}}{{end}}{{end}}
 
-{{define "body"}}{{with .Page}}{{if .NotInstalled}}{{if .Elsewhere}}<p>It is installed only on an account that does not own it, and PullCue ignores that. Install it on the account that owns it.</p>
-<p>Only a public GitHub App can be installed on another account, and yours must be private. How to change it: {{template "link" .Trouble}}</p>
+{{define "body"}}{{with .Page}}{{$page := .}}{{if .NotInstalled}}{{with .Elsewhere}}{{template "elsewhere" .}}<p>Only a public GitHub App can be installed on another account, and yours must be private. How to change it: {{template "link" $page.Trouble}}</p>
 {{end}}<p><a class="button" href="{{.Back}}">Back to Install the GitHub App</a></p>
 {{else if .Deleted}}{{template "deleted" .Deleted}}<p><a href="/setup/github">Create the GitHub App</a></p>
 {{else if .Problem}}<p class="wrong">{{.Problem}}</p>
@@ -21,7 +20,8 @@ repositories each installation lets it see, or why that cannot be said. */}}
 {{else}}{{with .Beyond}}<div class="beyond">{{.}}</div>
 {{end}}{{end}}</div>
 {{end}}{{if .Selection}}<p class="note">{{if eq .Selection "all"}}You chose all repositories, so ones created later are included.{{else if eq .Selection "selected"}}You chose selected repositories.{{end}} {{if .Change}}<a href="{{.Change}}" target="_blank" rel="noopener">Change the selection on GitHub</a>{{else}}Change the selection on GitHub{{end}} at any time, and PullCue follows it without a restart.</p>
-{{end}}{{end}}{{template "reload" .}}<hr>
+{{end}}{{end}}{{with .Elsewhere}}{{template "elsewhere" .}}<p>How to make the GitHub App private: {{template "link" $page.Trouble}}</p>
+{{end}}{{template "reload" .}}<hr>
 <p><strong>What is left</strong></p>
 <ol>
 <li>Add the secrets you saved to PullCue. {{template "link" .Store}}</li>

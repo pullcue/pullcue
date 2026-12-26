@@ -85,7 +85,8 @@ func TestServedOnly(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			called := false
-			h := servedOnly(ownedApp(t, tt.owner, nil), func(context.Context, githubapp.Delivery, time.Time) error {
+			gh := ownedApp(t, tt.owner, nil)
+			h := servedOnly(quietLog(), gh, testUninstaller(t, gh), func(context.Context, githubapp.Delivery, time.Time) error {
 				called = true
 				return nil
 			})
@@ -109,7 +110,7 @@ func TestServedOnlyOwnerUnknown(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"owner":`+orgOwner+`}`)
 	})
-	h := servedOnly(gh, func(context.Context, githubapp.Delivery, time.Time) error { called++; return nil })
+	h := servedOnly(quietLog(), gh, testUninstaller(t, gh), func(context.Context, githubapp.Delivery, time.Time) error { called++; return nil })
 	d := githubapp.Delivery{From: githubapp.UserRef{ID: 370073078}, Event: githubapp.PullRequestEvent{}}
 	if err := h(t.Context(), d, time.Now()); err == nil || errors.Is(err, githubapp.ErrIgnored) || called != 0 {
 		t.Errorf("err %v, handler called %d times", err, called)

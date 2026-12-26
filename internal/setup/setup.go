@@ -117,6 +117,10 @@ type Wizard struct {
 	owner   *githubapp.Account
 	states  map[string]time.Time
 	created *createdApp
+	// earlierRuns are the apps created in this run and then replaced by
+	// another, by ID, while PullCue still holds their keys, so that it can
+	// tell when GitHub no longer knows them.
+	earlierRuns map[int64]earlierRun
 	// checked is where the bot connected in the last Slack check of two
 	// tokens that passed, in this run. It is cleared when a Slack App is
 	// created or installed, so that the later of the two decides the card.
@@ -283,12 +287,14 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 	case before.slack != nil:
 		slackName = w.slackPill(before.slack.ID)
 	}
+	githubSection := githubCard(w.d.GitHubWeb, w.d.Owner, githubView(w.d.GitHub, gc), gc, run, before.github, w.installedUnchecked())
+	githubSection.Earlier = w.earlierApps(ctx)
 	w.render(rw, http.StatusOK, screen{file: "home", data: home{
 		Public:  w.publicWarnings(run),
 		Trouble: troubleshooting,
 		Leave:   howToLeave,
 		Cards: []card{
-			githubCard(w.d.GitHubWeb, githubView(w.d.GitHub, gc), gc, run, before.github, w.installedUnchecked()),
+			githubSection,
 			slackCard(slackView(w.d.Slack, sc), sc, checked, checkSaved, slack, before, slackName),
 		},
 		Store: w.storeSection(),
@@ -300,7 +306,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 // GitHub records a failure and PullCue asks for the webhook again once it
 // runs normally.
 func (w *Wizard) Webhook(rw http.ResponseWriter, r *http.Request) {
-	w.d.Log.Info("webhook not handled in setup mode", "event", r.Header.Get("X-GitHub-Event"),
+	w.d.Log.Debug("webhook not handled in setup mode", "event", r.Header.Get("X-GitHub-Event"),
 		"delivery", r.Header.Get("X-GitHub-Delivery"), "status", http.StatusServiceUnavailable)
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.WriteHeader(http.StatusServiceUnavailable)
@@ -325,10 +331,22 @@ func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, InstallationsPath, http.StatusSeeOther)
 }
 
+// UninstalledPage is the page for the person whose installation of the GitHub
+// App PullCue removed because their account does not own it. owner is the
+// login of the account that does, or "" if it is not known.
+func UninstalledPage(rw http.ResponseWriter, account, owner string) {
+	lines := []string{"PullCue doesn't support multiple organisations for one PullCue installation, and will now uninstall itself from " + account + "."}
+	if owner != "" {
+		lines = append(lines, "This PullCue serves "+owner+", which owns the GitHub App.")
+	}
+	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{Title: "PullCue uninstalled itself", Lines: lines}})
+}
+
 // InstalledPage serves the address GitHub sends the owner to after
 // installing the app, in normal mode: PullCue is running and follows the
-// installation without a restart. It reads no parameter. Normal mode serves
-// none of the setup pages' assets, so the page uses none.
+// installation without a restart. It reads no parameter; the page for an
+// installation PullCue removed is UninstalledPage. Normal mode serves none of
+// the setup pages' assets, so the page uses none.
 func InstalledPage(rw http.ResponseWriter, _ *http.Request) {
 	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{
 		Title: "PullCue is installed",

@@ -20,6 +20,10 @@ import (
 type SetupProgress struct {
 	// GitHubApp is the GitHub App created on the setup page, or nil.
 	GitHubApp *SetupGitHubApp `json:"github_app,omitempty"`
+	// EarlierGitHubApps are the GitHub Apps created on the setup page before
+	// the current one, newest first, so that PullCue can say they still
+	// exist. At most EarlierAppsKept are kept.
+	EarlierGitHubApps []SetupEarlierApp `json:"earlier_github_apps,omitempty"`
 	// UncheckedInstallAt is when GitHub last sent a signed-in browser back
 	// after an installation that PullCue held no key to check.
 	UncheckedInstallAt time.Time `json:"unchecked_install_at,omitzero"`
@@ -46,6 +50,23 @@ type SetupGitHubApp struct {
 	Installs  []SetupInstall `json:"installs,omitempty"`
 	CheckedAt time.Time      `json:"checked_at,omitzero"`
 	// Deleted is whether GitHub last said that it knows no such app.
+	Deleted bool `json:"deleted,omitempty"`
+}
+
+// EarlierAppsKept is how many earlier GitHub Apps the setup progress keeps.
+const EarlierAppsKept = 5
+
+// SetupEarlierApp is a GitHub App created on the setup page and then replaced
+// by another one. Facts only, as for the current app.
+type SetupEarlierApp struct {
+	ID int64 `json:"id"`
+	// Name is its name, Slug its name in addresses on GitHub, and Owner the
+	// login of the account that owns it.
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+	Owner     string    `json:"owner"`
+	CreatedAt time.Time `json:"created_at"`
+	// Deleted is whether GitHub said that it knows no such app.
 	Deleted bool `json:"deleted,omitempty"`
 }
 

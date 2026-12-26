@@ -91,6 +91,9 @@ type createdApp struct {
 	// last said, and nil otherwise. It goes when the client does: PullCue
 	// asks GitHub nothing more about the app then.
 	public *githubapp.PublicWarning
+	// ignored are the installations the last install check found on accounts
+	// other than the app's owner, which PullCue does not serve.
+	ignored []githubapp.Installation
 }
 
 // names is the app without its credentials.
@@ -164,6 +167,9 @@ type secretsScreen struct {
 	Expired bool
 	// Store links to the install guide's page on storing secrets.
 	Store link
+	// Earlier are the GitHub Apps created here before this one that may still
+	// exist.
+	Earlier []earlierApp
 }
 
 // SecretsPage serves GET /setup/github/secrets, the screen that shows the
@@ -176,6 +182,9 @@ func (w *Wizard) SecretsPage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := secretsScreen{Store: howToStore}
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	p.Earlier = w.earlierApps(ctx)
 	if run := w.made(w.d.Now()); run != nil {
 		p.App, p.ID = runApp(run), run.app.ID
 		p.Saved, p.Expired = run.saved, run.expired
@@ -382,6 +391,7 @@ func (w *Wizard) takeState(states map[string]time.Time, state string, now time.T
 func (w *Wizard) made(now time.Time) *createdApp {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.dropEarlierRuns(now)
 	c := w.created
 	if c == nil {
 		return nil
@@ -389,7 +399,7 @@ func (w *Wizard) made(now time.Time) *createdApp {
 	if !c.expired && !now.Before(c.at.Add(heldFor)) {
 		c.app = names(c.app)
 		c.expired = true
-		c.client, c.clientErr, c.public = nil, nil, nil
+		c.client, c.clientErr, c.public, c.ignored = nil, nil, nil, nil
 	}
 	cp := *c
 	return &cp
@@ -417,6 +427,7 @@ func (w *Wizard) installCheck(ctx context.Context) *createdApp {
 	case chk.NoSuchApp() || githubapp.IsNotFound(chk.InstallationsErr):
 		w.keepDeleted(ctx, c)
 	case chk.Err == nil && chk.InstallationsErr == nil:
+		w.keepIgnored(c, chk.Ignored)
 		w.keepFound(ctx, c, chk.Installations)
 	}
 	return c
@@ -436,6 +447,17 @@ func (w *Wizard) keepFound(ctx context.Context, c *createdApp, found []githubapp
 	})
 	w.mu.Unlock()
 	w.keepProgress(ctx)
+}
+
+// keepIgnored keeps the installations a check found on accounts that do not own
+// the app, unless another page has seen the hour pass since the check began:
+// nothing would clear them then.
+func (w *Wizard) keepIgnored(c *createdApp, ignored []githubapp.Installation) {
+	w.keep(c, func(a *createdApp) {
+		if !a.expired {
+			a.ignored = ignored
+		}
+	})
 }
 
 // keepDeleted keeps that GitHub knows no such app as the one created in
@@ -470,13 +492,14 @@ type installedScreen struct {
 	App *link
 	// Installs are the app's installations, when GitHub listed some.
 	Installs []installation
-	// NotInstalled says GitHub listed no installation, and Back leads to
-	// the screen that installs the app.
-	// Elsewhere says it did list some, all on accounts that do not own the
-	// app, which PullCue ignores.
+	// NotInstalled says GitHub listed no installation PullCue serves, and
+	// Back leads to the screen that installs the app.
 	NotInstalled bool
-	Elsewhere    bool
 	Back         string
+	// Elsewhere says that the app is installed on accounts that do not own
+	// it, which PullCue serves none of, whether or not it is installed on
+	// the account that does.
+	Elsewhere *elsewhere
 	// Deleted is the app's name, when GitHub knows no such app.
 	Deleted string
 	// Problem says why PullCue could not ask GitHub, and Retry that
@@ -491,6 +514,40 @@ type installedScreen struct {
 	// Trouble to its page that says how to make the app private.
 	Store   link
 	Trouble link
+}
+
+// elsewhere is what the screen says when the app is installed on an account
+// other than its owner's: who owns the app and who has it installed, and
+// where to go on GitHub to put it right.
+type elsewhere struct {
+	// Owner is the login of the account that owns the app, and Settings the
+	// app's settings page on GitHub, if PullCue can tell where it is.
+	Owner    string
+	Settings string
+	// Accounts are the accounts it is installed on that do not own it.
+	Accounts []elsewhereAccount
+}
+
+// elsewhereAccount is an account the app is installed on that does not own it.
+type elsewhereAccount struct {
+	// Login is its login or, for an enterprise, its slug.
+	Login string
+	// Page is the installation's page on GitHub.
+	Page string
+}
+
+// elsewhereFor says what a screen or card says about installations on other
+// accounts, or nil if there are none. owner is the account that owns the app
+// and slug is its name in addresses on GitHub.
+func elsewhereFor(web string, owner githubapp.Account, slug string, ignored []githubapp.Installation) *elsewhere {
+	if len(ignored) == 0 {
+		return nil
+	}
+	e := &elsewhere{Owner: owner.Login, Settings: owner.AppSettingsURL(web, slug)}
+	for _, i := range ignored {
+		e.Accounts = append(e.Accounts, elsewhereAccount{Login: i.Account.Name(), Page: i.SettingsURL(web)})
+	}
+	return e
 }
 
 // installation is one installation as the screen shows it: what it covers,
@@ -587,9 +644,11 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 	for n, f := range found {
 		checks[n] = githubapp.InstallationCheck{Installation: f.Installation, Repositories: f.Total, RepositoriesErr: f.Err}
 	}
+	w.keepIgnored(run, ignored)
 	w.keepFound(ctx, run, checks)
+	p.Elsewhere = elsewhereFor(w.d.GitHubWeb, run.app.Owner, run.app.Slug, ignored)
 	if len(found) == 0 {
-		p.NotInstalled, p.Elsewhere = true, len(ignored) > 0
+		p.NotInstalled = true
 		return
 	}
 	lines := installLines(w.d.GitHubWeb, checks)
@@ -688,7 +747,9 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	if c.clientErr != nil {
 		w.d.Log.Warn("the new GitHub App's key cannot be used for the install check", "app", app, "err", c.clientErr)
 	}
+	w.keepProgress(ctx) // reads what was kept, so that a replaced app is known
 	w.mu.Lock()
+	w.retire(w.created, w.progress.GitHubApp, app.ID)
 	w.created = c
 	w.setGitHubApp(records.SetupGitHubApp{ID: app.ID, Name: app.Name, Slug: app.Slug, Owner: app.Owner.Login, CreatedAt: now.UTC()})
 	w.setUnchecked(time.Time{})

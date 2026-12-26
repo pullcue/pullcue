@@ -99,14 +99,15 @@ func TestScreensDraw(t *testing.T) {
 	listed.Retry = true
 	notInstalled, problem, unchecked := withApp(installed), withApp(installed), installed
 	notInstalled.NotInstalled = true
-	elsewhere := notInstalled
-	elsewhere.Elsewhere = true
+	foreign := notInstalled
+	foreign.Elsewhere = &elsewhere{Owner: "acme", Settings: testWeb + "/organizations/acme/settings/apps/pullcue",
+		Accounts: []elsewhereAccount{{Login: "stranger", Page: testWeb + "/settings/installations/8"}}}
 	problem.Problem, problem.Retry = "GitHub could not list the new GitHub App's installations.", true
 	unchecked.Unchecked = true
 	installedScreens := []screen{
 		{file: "github-installed", data: listed, face: true},
 		{file: "github-installed", data: notInstalled},
-		{file: "github-installed", data: elsewhere},
+		{file: "github-installed", data: foreign},
 		{file: "github-installed", data: problem},
 		{file: "github-installed", data: installedScreen{Deleted: "PullCue acme"}},
 		{file: "github-installed", data: unchecked},

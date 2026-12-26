@@ -177,7 +177,7 @@ func (f *fakeDeliveries) Redeliver(context.Context, int64) error { return nil }
 // pass is skipped. The sweep at startup removes expired records and keeps the
 // rest.
 func TestAppTimers(t *testing.T) {
-	a := testApp(t)
+	a := testAppOn(t, ownedApp(t, orgOwner, map[string]string{"/app/installations": "[]"}))
 	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	now := t0
@@ -197,19 +197,19 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if len(ts) != 3 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != pass.WaitInterval {
+	if len(ts) != 4 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval {
 		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
-	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, pass.WaitInterval)
+	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, uninstallInterval, pass.WaitInterval)
 	ctx, cancel := context.WithCancel(ctx)
 	wait := startTimers(ctx, quietLog(), tickers.start, ts)
 	defer func() { cancel(); wait() }()
 
-	for range 3 {
+	for range len(ts) {
 		if r := <-runs; r.err != nil {
 			t.Fatalf("%s: %v", r.what, r.err)
 		}

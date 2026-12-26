@@ -27,6 +27,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -102,7 +103,10 @@ type fakeGitHub struct {
 	// appStatus, installationsStatus and reposStatus are error statuses to
 	// answer GET /app, the list of installations, and an installation's
 	// repositories with instead.
-	appStatus           int
+	appStatus int
+	// gone are the apps, by ID, that GET /app answers 404 for, as GitHub does
+	// for an app that was deleted.
+	gone                map[int64]bool
 	installationsStatus int
 	reposStatus         map[string]int
 	installationsCalls  int
@@ -173,11 +177,15 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			"webhook_secret": secret, "pem": f.pem,
 		})
 	})
-	mux.HandleFunc("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.appCalls++
 		time.Sleep(f.appDelay)
+		if f.gone[issuer(r)] {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if f.appStatus != 0 {
 			w.WriteHeader(f.appStatus)
 			return
@@ -1189,7 +1197,7 @@ func TestGitHubRunCard(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			k := githubCard(testWeb, tt.stored, accepted(), &tt.run, nil, false)
+			k := githubCard(testWeb, "", tt.stored, accepted(), &tt.run, nil, false)
 			if k.Look != tt.look || k.Label != tt.label || k.Left != tt.left || (k.Button != nil) != tt.button ||
 				(k.LeftLink != nil) == tt.button || (k.StartAgain != "") == tt.button {
 				t.Errorf("card %+v", k)
@@ -2218,7 +2226,7 @@ func TestInstalledUncheckedGivesWay(t *testing.T) {
 		t.Errorf("an app made here and deleted, a notice:\n%s", body)
 	}
 	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Not set up": {app: app, deleted: true}} {
-		if k := githubCard(testWeb, notSetUp, nil, run, nil, true); k.Label != label {
+		if k := githubCard(testWeb, "", notSetUp, nil, run, nil, true); k.Label != label {
 			t.Errorf("an app made here, the card is %q, want %q", k.Label, label)
 		}
 	}
@@ -2238,5 +2246,200 @@ func TestInstalledUncheckedConcurrently(t *testing.T) {
 	wg.Wait()
 	if w.created == nil || !w.progress.UncheckedInstallAt.IsZero() {
 		t.Errorf("app held %v, marked %v", w.created != nil, !w.progress.UncheckedInstallAt.IsZero())
+	}
+}
+
+// issuer is the app a request is signed as: the iss claim of its token.
+func issuer(r *http.Request) int64 {
+	parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), ".")
+	if len(parts) != 3 {
+		return 0
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return 0
+	}
+	var claims struct {
+		Iss json.Number `json:"iss"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return 0
+	}
+	id, _ := claims.Iss.Int64()
+	return id
+}
+
+// The second app created without deleting the first: the setup home and the
+// second app's secrets screen say the first still exists, until GitHub says
+// it is gone.
+func TestEarlierAppStillExists(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() { f.gone = map[int64]bool{} })
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	notice := "An earlier GitHub App still exists: "
+	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the secrets screen": secretsGet(w, c).Body.String()} {
+		if !strings.Contains(body, notice) || !strings.Contains(body, "PullCue acme") || !strings.Contains(body, "created on 17 December 2026. Delete it.") {
+			t.Errorf("%s:\n%s", name, body)
+		}
+	}
+	w.mu.Lock()
+	earlier := slices.Clone(w.progress.EarlierGitHubApps)
+	w.mu.Unlock()
+	if len(earlier) != 1 || earlier[0].ID != 101 || earlier[0].Slug != "pullcue-acme" || earlier[0].Deleted {
+		t.Errorf("earlier apps kept: %+v", earlier)
+	}
+
+	// GitHub no longer knows the first app: the notice goes, from every page.
+	f.set(func() { f.gone[101] = true })
+	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the secrets screen": secretsGet(w, c).Body.String()} {
+		if strings.Contains(body, notice) {
+			t.Errorf("%s still has the notice:\n%s", name, body)
+		}
+	}
+	w.mu.Lock()
+	earlier = slices.Clone(w.progress.EarlierGitHubApps)
+	w.mu.Unlock()
+	if len(earlier) != 1 || !earlier[0].Deleted {
+		t.Errorf("earlier apps kept: %+v", earlier)
+	}
+}
+
+// Once the key of the first app is gone, PullCue cannot tell whether it still
+// exists, so the notice stays.
+func TestEarlierAppNoticeStaysAfterTheKeyIsGone(t *testing.T) {
+	f, w, clk, c, _ := madeHere(t)
+	f.set(func() { f.gone = map[int64]bool{} })
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	clk.t = clk.t.Add(heldFor + time.Minute)
+	f.set(func() { f.gone[101] = true })
+	if body := get(w, c).Body.String(); strings.Contains(body, "An earlier GitHub App still exists") ||
+		!strings.Contains(body, "An earlier GitHub App was created here on 17 December 2026: ") || !strings.Contains(body, "PullCue cannot check whether it still exists. If it does, delete it.") {
+		t.Errorf("the home:\n%s", body)
+	}
+}
+
+// The app the stored variables name is in use, and is not an earlier app to
+// delete.
+func TestEarlierAppInUseIsNotToBeDeleted(t *testing.T) {
+	f, w, _, c, _ := madeHere(t)
+	f.set(func() { f.gone = map[int64]bool{} })
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	w.mu.Lock()
+	w.github = &githubapp.AppCheck{AppID: 101, Registration: githubapp.Registration{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme", Owner: githubapp.Account{Login: "acme", Type: "Organization"}}}
+	w.mu.Unlock()
+	if got := w.earlierApps(t.Context()); len(got) != 0 {
+		t.Errorf("earlier apps shown: %+v", got)
+	}
+}
+
+// An app from before a restart that is replaced is kept as an earlier app, at
+// most five are kept, and the same app is kept once.
+func TestEarlierAppsKept(t *testing.T) {
+	_, w, _, _, _ := madeHere(t)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.created = nil // as after a restart
+	for id := int64(200); id < 208; id++ {
+		w.setGitHubApp(records.SetupGitHubApp{ID: id, Name: "n", Slug: "s", Owner: "acme", CreatedAt: w.nowUTC()})
+		w.retire(nil, w.progress.GitHubApp, id+1)
+	}
+	got := w.progress.EarlierGitHubApps
+	if len(got) != records.EarlierAppsKept || got[0].ID != 207 || got[4].ID != 203 {
+		t.Errorf("kept %+v, want the five newest, newest first", got)
+	}
+	w.retire(nil, &records.SetupGitHubApp{ID: 205, Name: "n", Slug: "s"}, 300)
+	n := 0
+	for _, e := range w.progress.EarlierGitHubApps {
+		if e.ID == 205 {
+			n++
+		}
+	}
+	if n != 1 || w.progress.EarlierGitHubApps[0].ID != 205 {
+		t.Errorf("kept %+v, want 205 once, first", w.progress.EarlierGitHubApps)
+	}
+	w.retire(nil, &records.SetupGitHubApp{ID: 400}, 400)
+	w.retire(nil, &records.SetupGitHubApp{ID: 401, Deleted: true}, 402)
+	for _, e := range w.progress.EarlierGitHubApps {
+		if e.ID == 400 || e.ID == 401 {
+			t.Errorf("kept %+v, which is the current app or a deleted one", e)
+		}
+	}
+}
+
+// An app created in this run and replaced keeps no credential but the client,
+// and that goes when its hour has passed, whatever page is drawn.
+func TestReplacedAppKeepsNoCredentials(t *testing.T) {
+	f, w, clk, c, _ := madeHere(t)
+	f.set(func() { f.gone = map[int64]bool{} })
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	w.mu.Lock()
+	n := len(w.earlierRuns)
+	w.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d earlier runs held", n)
+	}
+	clk.t = clk.t.Add(heldFor + time.Minute)
+	githubGet(w, c) // a page that does not ask about earlier apps
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.earlierRuns) != 0 {
+		t.Errorf("%d earlier runs still held after the hour", len(w.earlierRuns))
+	}
+}
+
+// An app that GitHub said it does not know, when the stored variables were
+// checked, is gone already, so it is not kept as one to delete.
+func TestRetireLeavesOutAnUnknownStoredApp(t *testing.T) {
+	_, w, _, _, _ := madeHere(t)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.github = &githubapp.AppCheck{AppID: 500, Err: &githubapp.Error{Status: http.StatusNotFound}}
+	if !w.github.NoSuchApp() {
+		t.Fatal("the check does not say that GitHub knows no such app")
+	}
+	w.retire(nil, &records.SetupGitHubApp{ID: 500, Name: "n", Slug: "s"}, 501)
+	if got := w.progress.EarlierGitHubApps; len(got) != 0 {
+		t.Errorf("kept %+v", got)
+	}
+	w.retire(nil, &records.SetupGitHubApp{ID: 502, Name: "n", Slug: "s"}, 503)
+	if got := w.progress.EarlierGitHubApps; len(got) != 1 {
+		t.Errorf("another app is not kept: %+v", got)
+	}
+}
+
+// A check that ends after the app's hour has passed keeps no installations on
+// other accounts, since nothing would clear them.
+func TestIgnoredNotKeptAfterTheHour(t *testing.T) {
+	_, w, clk, _, _ := madeHere(t)
+	c := w.made(clk.t)
+	elsewhere := []githubapp.Installation{{ID: 9, Account: githubapp.Account{ID: 9, Slug: "big-corp"}}}
+	w.keepIgnored(c, elsewhere)
+	if got := w.made(clk.t).ignored; len(got) != 1 {
+		t.Fatalf("within the hour: %+v", got)
+	}
+	clk.t = clk.t.Add(heldFor + time.Minute)
+	if got := w.made(clk.t).ignored; len(got) != 0 {
+		t.Errorf("once the hour has passed: %+v", got)
+	}
+	w.keepIgnored(c, elsewhere)
+	if got := w.made(clk.t).ignored; len(got) != 0 {
+		t.Errorf("from a check that ended later: %+v", got)
+	}
+}
+
+// An enterprise has no login, so a page names it by its slug.
+func TestElsewhereNamesAnEnterprise(t *testing.T) {
+	e := elsewhereFor(testWeb, githubapp.Account{ID: 1, Login: "acme", Type: "Organization"}, "pullcue",
+		[]githubapp.Installation{{ID: 9, Account: githubapp.Account{ID: 9, Slug: "big-corp"}}})
+	if e == nil || len(e.Accounts) != 1 || e.Accounts[0].Login != "big-corp" {
+		t.Errorf("got %+v", e)
 	}
 }

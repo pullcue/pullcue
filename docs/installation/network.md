@@ -8,7 +8,7 @@ PullCue serves everything on one address, its base URL, except its status page, 
 |---|---|---|
 | `/github/webhook` | GitHub | Always. For github.com this means the internet |
 | `/github/callback` | Your users' browsers | When a person links their GitHub account with `/pullcue connect`, and when someone [signs in to see the status page](status-page.md#with-a-sign-in-with-github) |
-| `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the GitHub App. Outside setup mode it says PullCue is installed |
+| `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the GitHub App. Outside setup mode it says PullCue is installed, or, to someone who installed the GitHub App on an account that does not own it, that PullCue uninstalls itself from there |
 | `/setup` | The browsers of the people doing the install | During setup only. Outside setup mode it answers "not found" |
 | `/status` | Whoever runs PullCue | When checking on it. Served on a port of its own, and on your address only if you choose. See [The status page](#the-status-page) |
 | `/healthz` | Your orchestrator or load balancer | For health checks |

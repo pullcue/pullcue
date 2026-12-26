@@ -22,7 +22,7 @@
 {{end}}{{with .Connected}}<p>{{.Where}}{{with .Bot}} as {{template "pill" .}}{{end}}.</p>
 {{end}}{{range .Installs}}{{template "installed" .}}{{end}}{{template "reasons" .Reasons}}{{range .Found}}<p>{{.}}</p>
 {{end}}{{with .Other}}<p>PullCue has the secrets of another {{.Kind}} than the one created here on {{.On}}, {{template "link" .App}}. If you meant to use that one, replace the secrets with its block. If you did not, delete it on {{.Service}}.</p>
-{{end}}{{with .Note}}<p>{{.}}{{with $card.NoteLink}} {{template "link" .}}{{end}}</p>
+{{end}}{{with .Elsewhere}}{{template "elsewhere" .}}{{end}}{{template "earlier" .Earlier}}{{with .Note}}<p>{{.}}{{with $card.NoteLink}} {{template "link" .}}{{end}}</p>
 {{end}}{{range .Kept}}<p>{{.}}</p>
 {{end}}{{if .Left}}<p><strong>What is left:</strong> {{.Left}}{{with .LeftLink}} {{template "link" .}}{{end}}</p>
 {{end}}{{with .Stored}}<p>What PullCue has now is wrong:</p>

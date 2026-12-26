@@ -266,6 +266,12 @@ type card struct {
 	Found     []string
 	// Other is an app created here, when the variables are of another one.
 	Other *otherApp
+	// Elsewhere says that the app is installed on accounts other than its
+	// owner's.
+	Elsewhere *elsewhere
+	// Earlier are the GitHub Apps created here before the current one that may
+	// still exist.
+	Earlier []earlierApp
 	// Note says in a line what a check lacks, and NoteLink is a link after
 	// it.
 	Note     string
@@ -323,11 +329,12 @@ func (w *Wizard) publicWarnings(run *createdApp) []githubapp.PublicWarning {
 // variables' check found, or else what is remembered: app, the one created
 // before PullCue last started, and unchecked, that an installation was made
 // that PullCue cannot check.
-func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, app *records.SetupGitHubApp, unchecked bool) card {
+func githubCard(web, owner string, v halfView, c *githubapp.AppCheck, run *createdApp, app *records.SetupGitHubApp, unchecked bool) card {
 	k := card{Title: "GitHub App"}
 	if run != nil && !run.deleted {
 		k.App = runApp(run)
 		k.Installs = installLines(web, run.found)
+		k.Elsewhere = elsewhereFor(web, run.app.Owner, run.app.Slug, run.ignored)
 		if v.State == Wrong {
 			k.Stored = v.Reasons
 		}
@@ -396,6 +403,10 @@ func githubCard(web string, v halfView, c *githubapp.AppCheck, run *createdApp, 
 		default:
 			k.Found = append(k.Found, "The GitHub App is not installed anywhere yet.")
 		}
+		if r.Owner.Login != "" && owner != "" && !strings.EqualFold(r.Owner.Login, owner) {
+			k.Found = append(k.Found, fmt.Sprintf("PULLCUE_GITHUB_OWNER names %s, but the GitHub App belongs to %s. PullCue serves %s.", owner, r.Owner.Login, r.Owner.Login))
+		}
+		k.Elsewhere = elsewhereFor(web, r.Owner, r.Slug, c.Ignored)
 		k.Found = append(k.Found, "The client secret and the webhook secret are proven later, by the first account link and the first webhook.")
 		k.Other = otherGitHubApp(web, c, app)
 		k.StartAgain = GitHubPath

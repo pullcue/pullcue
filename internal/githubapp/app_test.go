@@ -425,3 +425,113 @@ func TestNextLink(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstall(t *testing.T) {
+	f := newFake(t)
+	var calls atomic.Int32
+	f.handle("DELETE /app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("id") {
+		case "9":
+			calls.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		case "10":
+			calls.Add(1)
+			w.WriteHeader(http.StatusAccepted)
+		case "11":
+			http.NotFound(w, r)
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
+	})
+	a := f.app()
+	for _, tt := range []struct {
+		id      int64
+		removed bool
+		fails   bool
+	}{{9, true, false}, {10, true, false}, {11, false, false}, {12, false, true}} {
+		removed, err := a.Uninstall(context.Background(), tt.id)
+		if removed != tt.removed || (err != nil) != tt.fails {
+			t.Errorf("Uninstall(%d) = %v, %v; want %v, failure %v", tt.id, removed, err, tt.removed, tt.fails)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Errorf("%d calls accepted, want 2", calls.Load())
+	}
+}
+
+func TestUninstallForgetsTheToken(t *testing.T) {
+	f := newFake(t)
+	f.handle("DELETE /app/installations/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	a := f.app()
+	if _, err := a.installationToken(context.Background(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Uninstall(context.Background(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.installationToken(context.Background(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.tokenCount("9"); got != 2 {
+		t.Errorf("%d tokens fetched, want 2", got)
+	}
+}
+
+func TestInstallation(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != "9" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":9,"account":{"id":66,"login":"stranger","type":"User"}}`)
+	})
+	a := f.app()
+	inst, ok, err := a.Installation(context.Background(), 9)
+	if err != nil || !ok || inst.ID != 9 || inst.Account.ID != 66 || inst.Account.Login != "stranger" {
+		t.Errorf("Installation(9) = %+v, %v, %v", inst, ok, err)
+	}
+	if _, ok, err := a.Installation(context.Background(), 10); ok || err != nil {
+		t.Errorf("Installation(10) = %v, %v; want none and no error", ok, err)
+	}
+}
+
+// Installations are removed because of what OneOwner says, so an owner that GitHub
+// does not name fully is an error, and never an account.
+func TestOneOwner(t *testing.T) {
+	org := Account{ID: 1, Login: "acme", Type: "Organization"}
+	user := Account{ID: 2, Login: "alice", Type: "User"}
+	for name, tt := range map[string]struct {
+		owner Account
+		one   bool
+		bad   bool
+	}{
+		"an organisation":        {owner: org, one: true},
+		"a person":               {owner: user, one: true},
+		"an enterprise":          {owner: Account{ID: 3, Slug: "acme-inc"}},
+		"an unknown type":        {owner: Account{ID: 3, Login: "acme", Type: "Enterprise"}},
+		"nothing":                {},
+		"no ID":                  {owner: Account{Login: "acme", Type: "Organization"}, bad: true},
+		"no login":               {owner: Account{ID: 1, Type: "Organization"}, bad: true},
+		"an account with a slug": {owner: Account{ID: 1, Login: "acme", Slug: "acme-inc", Type: "Organization"}, bad: true},
+	} {
+		got, one, err := Registration{Owner: tt.owner}.OneOwner()
+		if one != tt.one || (err != nil) != tt.bad {
+			t.Errorf("%s: %+v, %v, %v", name, got, one, err)
+		}
+		if one && got != tt.owner {
+			t.Errorf("%s: owner %+v, want %+v", name, got, tt.owner)
+		}
+	}
+}
+
+func TestAccountName(t *testing.T) {
+	if got := (Account{Login: "acme", Slug: "x"}).Name(); got != "acme" {
+		t.Errorf("an account is called %q", got)
+	}
+	if got := (Account{Slug: "acme-inc"}).Name(); got != "acme-inc" {
+		t.Errorf("an enterprise is called %q", got)
+	}
+}

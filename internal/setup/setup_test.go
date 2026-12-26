@@ -532,6 +532,21 @@ func TestRecheck(t *testing.T) {
 	}
 }
 
+// Setup mode verifies no signature, so what it does with a webhook is logged
+// at Debug only.
+func TestWebhookLoggedAtDebug(t *testing.T) {
+	logs := &syncBuffer{}
+	d := Deps{BaseURL: testBase, Token: testToken, GitHub: noGitHub, Slack: noSlack,
+		Log: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	w := New(context.Background(), d)
+	r := httptest.NewRequest(http.MethodPost, "/github/webhook", strings.NewReader(`{"zen":"x"}`))
+	r.Header.Set("X-GitHub-Delivery", "guid-1")
+	w.Webhook(httptest.NewRecorder(), r)
+	if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "delivery=guid-1") {
+		t.Errorf("log: %s", logs)
+	}
+}
+
 func TestOtherPaths(t *testing.T) {
 	w, _, logs := newWizard(t, Deps{})
 
@@ -543,8 +558,8 @@ func TestOtherPaths(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("webhook: %d", rec.Code)
 	}
-	if !strings.Contains(logs.String(), "delivery=guid-1") {
-		t.Errorf("the webhook is not logged:\n%s", logs)
+	if strings.Contains(logs.String(), "delivery=guid-1") {
+		t.Errorf("a webhook in setup mode is logged at Info:\n%s", logs)
 	}
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {

@@ -5,6 +5,8 @@ Most installs create the GitHub App with [one button on the setup page](github-a
 - **A GitHub enterprise owns it,** so that it can be installed on several of the enterprise's organisations. GitHub does not offer the one-button path for that.
 - **Your policy says the private key must never pass through a service.** By hand, the key goes from GitHub straight to you.
 
+Register a new GitHub App for PullCue, and do not reuse one that serves another purpose. PullCue uninstalls its GitHub App from every account that does not own it, unless an enterprise owns it.
+
 **Who does this:** an enterprise owner if the enterprise will own the GitHub App, or an organisation owner if the organisation will.
 
 **It ends with:** a block of five lines to [add to PullCue](secrets.md).

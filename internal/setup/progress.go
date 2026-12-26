@@ -24,7 +24,7 @@ var progressWait = 3 * time.Second
 const progressTimeout = 10 * time.Second
 
 // progressParts says which parts of the progress this run has changed.
-type progressParts struct{ github, unchecked, slack, check bool }
+type progressParts struct{ github, earlier, unchecked, slack, check bool }
 
 // progressSave is the saving of the progress that is under way. done is
 // closed once it has ended, and pages wait for that no longer than until.
@@ -113,6 +113,9 @@ func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 	if !w.changed.github {
 		w.progress.GitHubApp = kept.GitHubApp
 	}
+	if !w.changed.earlier {
+		w.progress.EarlierGitHubApps = kept.EarlierGitHubApps
+	}
 	if !w.changed.unchecked {
 		w.progress.UncheckedInstallAt = kept.UncheckedInstallAt
 	}
@@ -132,6 +135,12 @@ func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 func (w *Wizard) setGitHubApp(a records.SetupGitHubApp) {
 	w.progress.GitHubApp = &a
 	w.changed.github, w.unsaved = true, true
+}
+
+// setEarlier replaces the earlier GitHub Apps. The caller holds w.mu.
+func (w *Wizard) setEarlier(apps []records.SetupEarlierApp) {
+	w.progress.EarlierGitHubApps = apps
+	w.changed.earlier, w.unsaved = true, true
 }
 
 // setUnchecked replaces when an installation was made that PullCue cannot

@@ -452,7 +452,8 @@ func TestRouteTable(t *testing.T) {
 // serves no path under /setup, so the page uses none and its policy allows
 // no image.
 func TestInstalledNormalMode(t *testing.T) {
-	a := testApp(t)
+	f, gh := newForeignGitHub(t, orgOwner, map[string]string{"1": installJSON(1, accountJSON(370073078, "pullcue"))})
+	a := testAppOn(t, gh)
 	for _, target := range []string{"/github/installed", "/github/installed?installation_id=1&setup_action=install", "/github/installed?installation_id=forged"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
@@ -466,6 +467,9 @@ func TestInstalledNormalMode(t *testing.T) {
 		if csp := w.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: Content-Security-Policy %q", target, csp)
 		}
+	}
+	if got := f.deletedIDs(); len(got) != 0 {
+		t.Errorf("uninstalled %v, the owner's own", got)
 	}
 }
 

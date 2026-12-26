@@ -60,6 +60,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.CreateUninstalled(testCtx, Uninstalled{Installation: 77, AccountID: 5, Login: "other", At: linked}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +102,8 @@ func TestExpiringPrefixes(t *testing.T) {
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 11 {
-		t.Errorf("records that go %v, want 11", expiring)
+	if len(expiring) != 12 {
+		t.Errorf("records that go %v, want 12", expiring)
 	}
 
 	if err := db.Sweep(testCtx, linked.Add(1000*time.Hour)); err != nil {
@@ -195,5 +198,26 @@ func TestRetryNotFound(t *testing.T) {
 	}
 	if _, _, err := db.Retry(testCtx, "bad"); err == nil {
 		t.Error("Retry read a record it cannot decode")
+	}
+}
+
+func TestUninstalled(t *testing.T) {
+	db, m := newDB(t)
+	if _, found, err := db.Uninstalled(testCtx, 77); found || err != nil {
+		t.Fatalf("on an empty store: found %v, %v", found, err)
+	}
+	first := Uninstalled{Installation: 77, AccountID: 5, Login: "other", At: linked}
+	again := first
+	again.At = linked.Add(time.Hour)
+	for _, u := range []Uninstalled{first, again} {
+		if err := db.CreateUninstalled(testCtx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, found, err := db.Uninstalled(testCtx, 77); err != nil || !found || got.Login != "other" || got.AccountID != 5 || !got.At.Equal(linked) {
+		t.Errorf("Uninstalled = %+v, %v, %v; want the first", got, found, err)
+	}
+	if r, err := m.Get(testCtx, "uninstalled/77"); err != nil || !r.Expires.Equal(linked.Add(30*24*time.Hour)) {
+		t.Errorf("record %+v, %v; want it to expire after 30 days", r, err)
 	}
 }

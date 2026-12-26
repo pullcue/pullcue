@@ -54,11 +54,11 @@ func New(s store.Store) *DB {
 
 // expiringPrefixes returns the prefixes of every kind of record that can carry
 // an expiry, which are the ones the sweep reads: used linking states, retried
-// deliveries, the setup progress, the queue's entries, the records of its
-// destinations, the failures kept for a commit, and pull requests. No other record
-// is ever given an expiry.
+// deliveries, removed installations, the setup progress, the queue's entries, the
+// records of its destinations, the failures kept for a commit, and pull requests.
+// No other record is ever given an expiry.
 func expiringPrefixes() []string {
-	return []string{linkStatesPrefix, retriesPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix}
+	return []string{linkStatesPrefix, retriesPrefix, uninstalledPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix}
 }
 
 // Sweep deletes the records whose expiry has passed. The rest of what is stored

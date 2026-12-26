@@ -122,35 +122,38 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		wh.refuse(w, r, http.StatusMethodNotAllowed, "method not allowed")
+		wh.refuse(w, r, slog.LevelDebug, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		wh.refuse(w, r, http.StatusUnsupportedMediaType, "content type is not application/json")
+		wh.refuse(w, r, slog.LevelDebug, http.StatusUnsupportedMediaType, "content type is not application/json")
 		return
 	}
 	sum, ok := parseSignature(r.Header.Get(headerSignature))
 	if !ok {
-		wh.refuse(w, r, http.StatusUnauthorized, "signature missing or malformed")
+		wh.refuse(w, r, slog.LevelDebug, http.StatusUnauthorized, "signature missing or malformed")
 		return
 	}
 	if r.ContentLength > MaxWebhookBody {
-		wh.refuse(w, r, http.StatusRequestEntityTooLarge, "body too large")
+		wh.refuse(w, r, slog.LevelDebug, http.StatusRequestEntityTooLarge, "body too large")
 		return
 	}
 	body, err := wh.readSigned(w, r, sum)
 	if err != nil {
-		code, reason := http.StatusBadRequest, "body could not be read"
+		// Anyone can send a request that fails before its signature is
+		// checked, so these are logged at Debug. A request refused for lack
+		// of memory also turns real deliveries away, so it is a Warn.
+		level, code, reason := slog.LevelDebug, http.StatusBadRequest, "body could not be read"
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			code, reason = http.StatusRequestEntityTooLarge, "body too large"
 		} else if errors.Is(err, os.ErrDeadlineExceeded) {
 			code, reason = http.StatusRequestTimeout, "body took too long to arrive"
 		} else if errors.Is(err, errNoRoom) {
-			code, reason = http.StatusServiceUnavailable, "too many webhooks arriving at once"
+			level, code, reason = slog.LevelWarn, http.StatusServiceUnavailable, "too many webhooks arriving at once"
 		} else if errors.Is(err, errSignature) {
 			code, reason = http.StatusUnauthorized, "signature wrong"
 		}
-		wh.refuse(w, r, code, reason)
+		wh.refuse(w, r, level, code, reason)
 		return
 	}
 
@@ -276,8 +279,8 @@ func (wh *Webhooks) verify(sum, body []byte) bool {
 	return hmac.Equal(sum, mac.Sum(nil))
 }
 
-func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, code int, reason string) {
-	wh.log.Warn("webhook refused", "status", code, "reason", reason,
+func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, level slog.Level, code int, reason string) {
+	wh.log.Log(r.Context(), level, "webhook refused", "status", code, "reason", reason,
 		"event", r.Header.Get(headerEvent), "delivery", r.Header.Get(headerDelivery))
 	http.Error(w, http.StatusText(code), code)
 }

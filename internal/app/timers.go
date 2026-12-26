@@ -35,14 +35,15 @@ type timer struct {
 	first, next func(context.Context) error
 }
 
-// timers are the catch-up pass, the sweep, the posts that waited for labels
-// and, unless alerts are off, the check for alerts. The catch-up pass at
-// startup always runs; one on the timer is skipped if another replica has just
-// run one.
+// timers are the catch-up pass, the sweep, the removal of installations on other
+// accounts, the posts that waited for labels and, unless alerts are off, the
+// check for alerts. The catch-up pass at startup always runs; one on the timer is
+// skipped if another replica has just run one.
 func (a *App) timers() []timer {
 	ts := []timer{
 		{what: "catch-up", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
 		{what: "sweep", interval: sweepInterval, first: a.sweep, next: a.sweep},
+		{what: "uninstalling from other accounts", interval: uninstallInterval, first: a.uninstall.sweep, next: a.uninstall.sweep},
 		{what: "posting what waited for labels", interval: pass.WaitInterval, first: a.Passes.WaitsOver, next: a.Passes.WaitsOver},
 	}
 	if a.Alerts != nil {

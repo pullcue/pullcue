@@ -53,10 +53,16 @@ const testSecret = "test-webhook-secret"
 
 func testApp(t *testing.T) *App {
 	t.Helper()
+	return testAppOn(t, ownedApp(t, orgOwner, nil))
+}
+
+// testAppOn is testApp with the given stand-in for GitHub.
+func testAppOn(t *testing.T, gh *githubapp.App) *App {
+	t.Helper()
 	cfg := config.Config{StoreURL: "mem:"}
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
-	a, err := buildOver(t, cfg, quietLog(), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
+	a, err := buildOver(t, cfg, quietLog(), "dev", gh, NewSlackClient(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package githubapp
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -47,6 +48,32 @@ func (r Registration) ownedByAccount() bool {
 // enough.
 func (r Registration) Serves(account int64) bool {
 	return !r.ownedByAccount() || account == r.Owner.ID
+}
+
+// OneOwner returns the account that owns the app, and one is true, if the app is
+// for that account alone. For an enterprise's app one is false. Installations are
+// removed because of this answer, so an account that GitHub does not name fully is
+// an error.
+func (r Registration) OneOwner() (owner Account, one bool, err error) {
+	o := r.Owner
+	switch {
+	case !r.ownedByAccount():
+		return o, false, nil
+	case o.ID != 0 && o.Login != "" && o.Slug == "":
+		return o, true, nil
+	}
+	return Account{}, false, fmt.Errorf("GitHub does not say clearly who owns the GitHub App: type %q, login %q, slug %q, ID %d", o.Type, o.Login, o.Slug, o.ID)
+}
+
+// Owner returns the owner of the app as it was last read, or false if it has not
+// been read.
+func (a *App) Owner() (Account, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.registration == nil {
+		return Account{}, false
+	}
+	return a.registration.Owner, true
 }
 
 // Serves is Registration.Serves for the app as it was last read. The

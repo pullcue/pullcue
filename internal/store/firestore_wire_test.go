@@ -26,6 +26,7 @@ var keyShapes = []string{
 	"repo_people/1499947447/12840566",
 	"rules/7",
 	"rule_counter",
+	"uninstalled/193863221",
 	"prs/193863221/1499947447/12",
 	"heads/193863221/1499947447/0123456789abcdef0123456789abcdef01234567/12",
 	"merges/193863221/1499947447/fedcba9876543210fedcba9876543210fedcba98",

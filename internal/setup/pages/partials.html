@@ -44,3 +44,18 @@
 {{/* finish: the button that ends a half and leads to the setup home. */}}
 {{define "finish"}}<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>
 {{end}}
+
+{{/* GitHub Apps created on the setup page before the current one, which have to
+be deleted. */}}
+{{define "earlier"}}{{range .}}<p class="wrong">{{if .Exists}}An earlier GitHub App still exists: {{template "pill" .App}}, created on {{.On}}. Delete it.{{else}}An earlier GitHub App was created here on {{.On}}: {{template "pill" .App}}. PullCue cannot check whether it still exists. If it does, delete it.{{end}}</p>
+{{end}}{{end}}
+
+{{/* The app is installed on accounts that do not own it. One PullCue serves one
+account. */}}
+{{define "elsewhere"}}<p class="wrong">The GitHub App belongs to {{.Owner}}, but it is installed on {{range $n, $a := .Accounts}}{{if $n}}, {{end}}{{$a.Login}}{{end}}. One PullCue serves one account, the one that owns the GitHub App.</p>
+<p>There are two ways to put that right:</p>
+<ul>
+<li>If {{with index .Accounts 0}}{{.Login}}{{end}}{{if gt (len .Accounts) 1}} (or another of those accounts){{end}} is the right account, delete the GitHub App{{if .Settings}} <a href="{{.Settings}}" target="_blank" rel="noopener">in its settings on GitHub</a>{{end}}, set <code>PULLCUE_GITHUB_OWNER</code> to it, restart PullCue and create the GitHub App again.</li>
+<li>If {{.Owner}} is the right account, make sure the GitHub App is installed on it, then make the GitHub App private. GitHub refuses that while another account has the GitHub App installed, so the owner of that account uninstalls it first{{range .Accounts}}{{if .Page}} (<a href="{{.Page}}" target="_blank" rel="noopener">the installation on {{.Login}}</a>){{end}}{{end}}, or leaves it to PullCue, which uninstalls itself from the other accounts once it is out of setup mode.</li>
+</ul>
+{{end}}

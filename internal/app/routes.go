@@ -47,7 +47,7 @@ var routes = []route{
 		func(a *App) http.HandlerFunc { return a.Linker.Confirm },
 		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
 	{"GET " + githubapp.InstalledPath, bySetup,
-		func(*App) http.HandlerFunc { return setup.InstalledPage },
+		func(a *App) http.HandlerFunc { return a.installed },
 		func(w *setup.Wizard) http.HandlerFunc { return w.Installed }},
 	{"GET " + setup.Path, bySetup,
 		nil,
