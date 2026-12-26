@@ -126,6 +126,9 @@ func (c *Client) Diagnose(ctx context.Context) string {
 	case code != "":
 		return "Slack answers a check of PullCue's token with " + code
 	}
+	if e, ok := errors.AsType[slack.StatusCodeError](err); ok {
+		return fmt.Sprintf("Slack answers a check of PullCue's token with HTTP %d", e.Code)
+	}
 	return "Slack cannot be reached"
 }
 

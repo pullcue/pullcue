@@ -448,7 +448,8 @@ func TestDiagnose(t *testing.T) {
 		{200, `{"ok":true,"team_id":"T1"}`, "Slack answers and takes no messages"},
 		{200, `{"ok":false,"error":"token_revoked"}`, "Slack refuses PullCue's token: token_revoked"},
 		{200, `{"ok":false,"error":"team_access_not_granted"}`, "Slack answers a check of PullCue's token with team_access_not_granted"},
-		{503, `<html>no</html>`, "Slack cannot be reached"},
+		{503, `<html>no</html>`, "Slack answers a check of PullCue's token with HTTP 503"},
+		{429, ``, "Slack answers a check of PullCue's token with HTTP 429"},
 	}
 	for _, tt := range tests {
 		f := newFakeSlack(t)
