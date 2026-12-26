@@ -267,6 +267,7 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 		{"approved again, with no team named yet", waiting(unnamed(approval("alice", "R3"))), []string{"alice"}},
 		{"another of the team", waiting(approval("alice", "R2", payments), approval("carol", "R4", testers)), []string{"alice", "carol"}},
 		{"only the other", waiting(approval("carol", "R4", testers)), []string{"carol"}},
+		{"the first again, with no team named yet", waiting(unnamed(approval("alice", "R5")), approval("carol", "R4", testers)), []string{"alice", "carol"}},
 	} {
 		b.pass(&s.gh, nil)
 		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, s.want) {
@@ -284,6 +285,73 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 	b.pass(&gh, nil)
 	if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, []string{"alice"}) {
 		t.Errorf("a dismissed approval: %s, by %q; want it given, by alice", a.State, a.Approvers)
+	}
+}
+
+// A reviewer who approves for another team alone is not named as an approver of
+// the team, although they have reviewed for it before, once another's approval
+// stands for it.
+func TestAnApproverOfAnotherTeamIsNotNamed(t *testing.T) {
+	alice, carol := approval("alice", "R3", testers), approval("carol", "R2", payments)
+	asked := changesReview("carol", "R1")
+	asked.Teams = []int64{testers.ID, payments.ID}
+	for _, tc := range []struct {
+		name   string
+		before []githubapp.PullRequest
+		seq    int
+	}{
+		{"approved for both, and dismissed", []githubapp.PullRequest{waiting(approval("carol", "R1", testers, payments)), pushed("bbb", waiting())}, 2},
+		{"asked for changes for both", []githubapp.PullRequest{refused(asked)}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t)
+			for _, gh := range tc.before {
+				b.pass(&gh, nil)
+			}
+			gh := pushed("bbb", waiting(carol, alice))
+			b.pass(&gh, nil)
+			check := func(name string) {
+				t.Helper()
+				if a := b.record().Approval(9); a.State != records.ApprovalGiven || a.Seq != tc.seq || !slices.Equal(a.Approvers, []string{"alice"}) {
+					t.Errorf("%s: %s %d, by %q; want it given, %d, by alice", name, a.State, a.Seq, a.Approvers, tc.seq)
+				}
+			}
+			check("approved")
+			b.pass(&gh, nil)
+			check("the same again")
+			if b.last.Save {
+				t.Error("the same again saved the record")
+			}
+		})
+	}
+}
+
+// An approver whose account has been deleted has no login to name.
+func TestAnApproverWithNoLogin(t *testing.T) {
+	b := newBench(t)
+	gh := waiting(approval("", "R1", testers))
+	b.pass(&gh, nil)
+	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
+		t.Errorf("alone: %s, by %q; want it given, by nobody named", a.State, a.Approvers)
+	}
+	gh = waiting(approval("", "R1", testers), approval("alice", "R2", testers))
+	b.pass(&gh, nil)
+	if got := b.record().Approval(9).Approvers; !slices.Equal(got, []string{"alice"}) {
+		t.Errorf("with another: approvers %q, want alice", got)
+	}
+
+	// Carol asked for changes for the team, and approves for another alone.
+	b = newBench(t)
+	asked := changesReview("carol", "R3")
+	asked.Teams = []int64{testers.ID, payments.ID}
+	gh = refused(asked)
+	b.pass(&gh, nil)
+	gh = waiting(approval("carol", "R4", payments), approval("", "R1", testers))
+	for range 2 {
+		b.pass(&gh, nil)
+		if got := b.record().Approval(9).Approvers; len(got) != 0 {
+			t.Errorf("with a reviewer who approves for another team: approvers %q, want nobody named", got)
+		}
 	}
 }
 

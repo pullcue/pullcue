@@ -274,14 +274,19 @@ func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.App
 }
 
 // standing says whether one of a team's reviewers approves, and whether one
-// requests changes. by are the logins of those who approve, in GitHub's order.
-// With no team, any reviewer counts. An approval that names
-// no team may be too new for GitHub to have named them, so it is taken to be
-// for the teams its reviewer has reviewed for before. Once a team's approval is
+// requests changes. With no team, any reviewer counts. An approval that names no
+// team may be too new for GitHub to have named them, so it is taken to be for
+// the teams its reviewer has reviewed for before. Once a team's approval is
 // given, it stands for as long as one of its reviewers approves, whichever
 // teams GitHub names for the review by then: only a dismissal or a request for
 // changes takes it away.
+//
+// by are the logins to name as the approvers, in GitHub's order. A reviewer whose
+// approval names only other teams keeps the approval standing, but is named only
+// if they were before, or if nobody approves for the team itself.
 func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool, by []string) {
+	var all []string
+	own := false
 	for _, r := range reviews {
 		named := a.Team == 0 || slices.Contains(r.Teams, int64(a.Team))
 		known := slices.Contains(a.Reviewers, r.Login)
@@ -291,12 +296,21 @@ func standing(a records.Approval, reviews []githubapp.Review) (given, refused bo
 				continue
 			}
 			given = true
-			if r.Login != "" {
+			theirs := named || len(r.Teams) == 0 || slices.Contains(a.Approvers, r.Login)
+			own = own || theirs
+			if r.Login == "" {
+				continue
+			}
+			all = append(all, r.Login)
+			if theirs {
 				by = append(by, r.Login)
 			}
 		case githubapp.ReviewChangesRequested:
 			refused = refused || named || known
 		}
+	}
+	if !own {
+		by = all
 	}
 	return given, refused, by
 }
