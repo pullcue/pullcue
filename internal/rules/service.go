@@ -597,20 +597,23 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 
 // seeTeam reads the team a rule is to name, as the user may see it. A secret
 // team is seen only by its members, so for anyone else it is as if there
-// were no such team, and the form does not tell them that it exists. A
-// secret team that the rule names already is seen by anyone who may change
-// the rule, since the rule shows it to them.
+// were no such team, and the form does not tell them that it exists. A secret
+// team that the rule names already, by the name it has now, is seen by anyone who
+// may change the rule, since the rule shows it to them.
 //
 // A team that is still written as the rule was saved with it is read by its
 // stored ID, in the organisation that owns repo, one of the rule's repositories.
 // So the rule keeps its team when the team or the organisation has been renamed.
-// Any other is read by its name.
+// Any other is read by its name. If a secret team that the rule keeps has been
+// renamed, someone who is not in it does not learn the new name: they get the team
+// with the name that the rule was saved with.
 func (s *Service) seeTeam(ctx context.Context, people *githubapp.People, repo access.Result, team access.Repo, accounts []githubapp.Account, old *records.Rule) (githubapp.Team, bool, error) {
 	installation := repo.Installation
+	kept := old != nil && old.Team != nil && strings.EqualFold(old.Team.Name, team.String())
 	var t githubapp.Team
 	var ok bool
 	var err error
-	if old != nil && old.Team != nil && strings.EqualFold(old.Team.Name, team.String()) {
+	if kept {
 		t, ok, err = s.github.TeamByID(ctx, installation, repo.Repository.Owner.ID, int64(old.Team.ID))
 	} else {
 		t, ok, err = s.github.Team(ctx, installation, team.Owner, team.Name)
@@ -618,7 +621,11 @@ func (s *Service) seeTeam(ctx context.Context, people *githubapp.People, repo ac
 	if err != nil || !ok || !t.Secret {
 		return t, ok, err
 	}
+	var shown string
 	if old != nil && old.Team != nil && old.Team.ID == records.TeamID(t.ID) {
+		_, shown, _ = strings.Cut(old.Team.Name, "/")
+	}
+	if strings.EqualFold(shown, t.Slug) {
 		return t, true, nil
 	}
 	for _, a := range accounts {
@@ -629,6 +636,10 @@ func (s *Service) seeTeam(ctx context.Context, people *githubapp.People, repo ac
 		if member {
 			return t, true, nil
 		}
+	}
+	if kept {
+		t.Slug = shown
+		return t, true, nil
 	}
 	return githubapp.Team{}, false, nil
 }

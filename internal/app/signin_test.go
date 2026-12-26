@@ -75,6 +75,7 @@ func newGitHubSite(t *testing.T, owner string, installations ...string) *gitHubS
 	})
 	mux.HandleFunc("/orgs/broken/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	answer("GET /orgs/Acme/teams/platform", `{"id":3,"slug":"platform","organization":{"login":"Acme"}}`)
+	answer("GET /organizations/70/team/3", `{"id":3,"slug":"platform","organization":{"login":"Acme","id":70}}`)
 	answer("GET /orgs/Acme/teams/platform/memberships/octocat", `{"state":"active","role":"member"}`)
 	answer("GET /orgs/Acme/teams/platform/memberships/invited", `{"state":"pending","role":"member"}`)
 	answer("GET /orgs/Acme/memberships/octocat", `{"state":"active","user":{"login":"octocat","id":1}}`)
@@ -584,5 +585,15 @@ func TestSignInFacts(t *testing.T) {
 		if f := a.signInFacts(t.Context(), check); !errors.Is(f.Err, context.DeadlineExceeded) {
 			t.Errorf("%+v", f)
 		}
+	}
+}
+
+// A team is read by its organisation's ID and its own, in that order.
+func TestInstallationsTeamByID(t *testing.T) {
+	site := newGitHubSite(t, acmeOwner, onAcme)
+	g := installations{NewGitHubApp(site.config(t, platform))}
+	team, ok, err := g.TeamByID(t.Context(), 7, 70, 3)
+	if err != nil || !ok || team.ID != 3 || team.OrgID != 70 {
+		t.Errorf("team %+v, found %v, %v", team, ok, err)
 	}
 }

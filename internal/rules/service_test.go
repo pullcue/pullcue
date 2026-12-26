@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -1426,6 +1427,58 @@ func TestChangeFollowsTheTeam(t *testing.T) {
 			}
 			if *changed.Team != tt.want {
 				t.Errorf("team %+v, want %+v", *changed.Team, tt.want)
+			}
+		})
+	}
+}
+
+// The new name of a secret team is for its members. A rule that names the team
+// shows only the name it was saved with.
+func TestSecretTeamRenamed(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		who  chat.User
+		team string
+		org  string
+		want string // The name saved, or empty for a refusal.
+	}{
+		{"someone outside it leaves the team as it was", dev, "hidden", "acme", "acme/hidden"},
+		{"a member leaves the team as it was", other, "hidden", "acme", "acme/layoffs"},
+		{"someone outside it guesses the new name", dev, "layoffs", "acme", ""},
+		{"a member writes the new name", other, "layoffs", "acme", "acme/layoffs"},
+		{"the organisation renamed too, and someone outside it", dev, "hidden", "acme-new", "acme-new/hidden"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			e := goodEdit()
+			e.Team = "hidden"
+			r, err := fx.svc.Add(ctx, other, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			delete(fx.gh.teams, "acme/hidden")
+			fx.gh.teams[tt.org+"/layoffs"] = githubapp.Team{ID: 11, Slug: "layoffs", Org: tt.org, OrgID: 50, Secret: true}
+			fx.gh.members = map[string]bool{"acme/layoffs hubot": true}
+			change := EditOf(r)
+			change.Team = tt.team
+			changed, err := fx.svc.Change(ctx, tt.who, change)
+			fx.svc.waitForNotes()
+			if tt.want == "" {
+				if got := refusal(t, err).Fields[FieldTeam]; got != "PullCue cannot find the team acme/"+tt.team+"." {
+					t.Errorf("refused with %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := (records.RuleTeam{ID: 11, Name: tt.want}); *changed.Team != want {
+				t.Errorf("team %+v, want %+v", *changed.Team, want)
+			}
+			if !strings.HasSuffix(tt.want, "layoffs") {
+				if notes := fmt.Sprint(fx.dir.Calls()); strings.Contains(notes, "layoffs") {
+					t.Errorf("the channel was told the new name: %s", notes)
+				}
 			}
 		})
 	}

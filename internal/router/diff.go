@@ -303,7 +303,8 @@ func standing(a records.Approval, reviews []githubapp.Review) (given, refused bo
 			case r.Login == "":
 			case theirs:
 				by = append(by, reviewer)
-			case reviewer.ID != 0 && slices.ContainsFunc(a.Approvers, func(x records.Approver) bool { return x.ID == reviewer.ID }):
+			// Only a known reviewer, who has an ID, comes this far.
+			case slices.ContainsFunc(a.Approvers, func(x records.Approver) bool { return x.ID == reviewer.ID }):
 				before = append(before, reviewer)
 			}
 		case githubapp.ReviewChangesRequested:
