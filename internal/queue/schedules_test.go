@@ -33,19 +33,26 @@ import (
 // the schedule decides who goes next. It can also stop a worker or a pass for
 // good between any two steps, as a crash would. A pass that was stopped is made
 // again later, as it is when GitHub delivers its webhook again, and a worker
-// that was stopped is replaced. The service sometimes takes no message, and
-// sometimes takes one and the answer is lost.
+// that was stopped is replaced. The service sometimes takes no message, asks for
+// a wait or refuses one, and sometimes takes one and the answer is lost. The same
+// goes for the edits of a channel's posts, which show the pull request's state. In
+// some schedules a worker's calls of the store fail as well, before or after they
+// have done their work.
 //
 // After a schedule, these must hold:
 //
-//  1. Every event key that a pass saved was told at least once.
+//  1. Every event key that a pass saved was told at least once, or refused.
 //  2. An event key was told twice only if an answer was lost, or a worker was
-//     stopped after a message went and before it had recorded that.
+//     stopped or the store failed after a message went and before that was
+//     recorded.
 //  3. For one destination and pull request, no event key was first told after a
-//     later one, and the last message carried the newest.
+//     later one, and the last message carried the newest. One that was refused
+//     may be told later, if the event occurs again.
 //  4. No two running workers held one destination at the same time.
 //  5. The queue is empty, every webhook was answered, no record owes entries and
 //     no running worker holds a lease.
+//  6. Every post shows the state of its pull request, and is recorded as showing
+//     it.
 var (
 	schedules     = flag.Int("schedules", 600, "how many random schedules to run, and for each broken variant how many at most")
 	firstSchedule = flag.Uint64("first-schedule", 1, "the number of the first random schedule")
@@ -67,6 +74,7 @@ const (
 	toldFirstOnly       broken = "told-first-only"
 	runSkipsFirst       broken = "run-skips-first"
 	offerWithoutCheck   broken = "offer-without-check"
+	editWithoutDoubt    broken = "edit-without-doubt"
 )
 
 // variants says what each broken variant does wrong.
@@ -84,6 +92,7 @@ var variants = []struct {
 	{toldFirstOnly, "a run records what was told for its first pull request alone"},
 	{runSkipsFirst, "a run starts at an entry that is not the destination's first"},
 	{offerWithoutCheck, "an offer is sent without reading the person's record for the repository"},
+	{editWithoutDoubt, "the state of a post is not written as unknown before an edit"},
 }
 
 func TestSchedules(t *testing.T) {
@@ -98,9 +107,10 @@ func TestSchedules(t *testing.T) {
 			return problem == ""
 		})
 	})
-	t.Logf("%d schedules: %d with a stop, %d with a lost answer, %d event keys told in %d messages, %d of them runs, %d repeats",
-		*schedules, sums.stopped.Load(), sums.lost.Load(), sums.told.Load(), sums.messages.Load(), sums.runs.Load(), sums.repeats.Load())
-	if *schedules >= 500 && (sums.stopped.Load() == 0 || sums.lost.Load() == 0 || sums.runs.Load() == 0 || sums.repeats.Load() == 0) {
+	t.Logf("%d schedules: %d with a stop, %d with a lost answer, %d event keys told in %d messages, %d of them runs, %d repeats, %d edits, %d refusals, %d store failures",
+		*schedules, sums.stopped.Load(), sums.lost.Load(), sums.told.Load(), sums.messages.Load(), sums.runs.Load(), sums.repeats.Load(), sums.edits.Load(), sums.refused.Load(), sums.failed.Load())
+	if *schedules >= 500 && (sums.stopped.Load() == 0 || sums.lost.Load() == 0 || sums.runs.Load() == 0 || sums.repeats.Load() == 0 ||
+		sums.edits.Load() == 0 || sums.refused.Load() == 0 || sums.failed.Load() == 0) {
 		t.Error("the schedules leave out something they are for")
 	}
 }
@@ -152,7 +162,9 @@ func shards(t *testing.T, n int, run func(t *testing.T, seed uint64) bool) {
 }
 
 // sums adds up what the schedules did.
-type sums struct{ stopped, lost, told, messages, runs, repeats atomic.Int64 }
+type sums struct {
+	stopped, lost, told, messages, runs, repeats, edits, refused, failed atomic.Int64
+}
 
 func (s *sums) add(w *world) {
 	if w.anyStopped {
@@ -164,6 +176,9 @@ func (s *sums) add(w *world) {
 	s.told.Add(int64(len(w.sends)))
 	s.messages.Add(int64(w.messages))
 	s.runs.Add(int64(w.runs))
+	s.edits.Add(int64(w.edits))
+	s.refused.Add(int64(len(w.refused)))
+	s.failed.Add(int64(w.failed))
 	seen := map[fact]bool{}
 	for _, x := range w.sends {
 		if seen[x.fact] {
@@ -204,8 +219,9 @@ type world struct {
 
 	github  map[records.PRRef]int
 	authors map[records.PRRef]records.GitHubUserID
-	// lateness is how often a webhook is an old one.
-	lateness float64
+	// lateness is how often a webhook is an old one, and failing how often a
+	// worker's call of the store fails.
+	lateness, failing float64
 
 	mu      sync.Mutex
 	pending []*step
@@ -222,7 +238,14 @@ type world struct {
 	sends     []send
 	messages  int
 	runs      int
+	edits     int
+	failed    int
 	committed map[fact]int
+	// posts has the state that the post of each pull request in a channel shows,
+	// by the key of the channel's shown record. refused is what the service
+	// refused to take.
+	posts   map[string]records.PostState
+	refused map[fact]bool
 	// holding has the running workers that hold each destination, and overlap the
 	// first destination that two held at once.
 	holding map[string][]*actor
@@ -252,9 +275,12 @@ type actor struct {
 
 	// again has the webhook of a pass delivered again. It is nil for a worker.
 	again func()
-	// flight is what a worker has sent and not yet recorded as told, and unsaved
-	// the shown records that a broken worker does not write.
+	// flight is what a worker has sent and not yet recorded as told, posted the
+	// state that its new posts show until they are recorded, and unsaved the shown
+	// records that a broken worker does not write. A post that is never recorded is
+	// one that nothing keeps up to date.
 	flight  []fact
+	posted  map[string]records.PostState
 	unsaved map[string]bool
 }
 
@@ -294,6 +320,25 @@ func (a *actor) do(what string) error {
 	return nil
 }
 
+// errStore is what a call of the store that failed gives.
+var errStore = errors.New("the store did not answer")
+
+// fails decides whether a worker's call of the store fails, and whether it has
+// done its work all the same. What the worker has sent and not yet recorded may
+// then be told again.
+func (a *actor) fails() (fails, done bool) {
+	w := a.w
+	if a.again != nil || w.failing == 0 || w.rng.Float64() >= w.failing {
+		return false, false
+	}
+	w.note("  the store fails")
+	w.failed++
+	for _, f := range a.flight {
+		w.excused[f] = true
+	}
+	return true, w.rng.IntN(2) == 0
+}
+
 func (w *world) note(format string, args ...any) {
 	w.trace = append(w.trace, fmt.Sprintf("%8.3f ", time.Since(w.start).Seconds())+fmt.Sprintf(format, args...))
 }
@@ -311,6 +356,9 @@ func destOf(key string) (to string, ok bool) { return strings.CutPrefix(key, "de
 func (s *steps) Get(ctx context.Context, key string) (store.Record, error) {
 	if err := s.a.do("get " + key); err != nil {
 		return store.Record{}, err
+	}
+	if fails, _ := s.a.fails(); fails {
+		return store.Record{}, errStore
 	}
 	r, err := s.Memory.Get(ctx, key)
 	if err != nil || s.a.again != nil {
@@ -359,6 +407,20 @@ func (s *steps) write(ctx context.Context, how string, r store.Record, to func(c
 		return "", err
 	}
 	w := s.a.w
+	if fails, done := s.a.fails(); fails {
+		if done {
+			if _, err := to(ctx, r); err == nil {
+				s.a.keep(r.Key)
+			}
+		}
+		if dest, ok := destOf(r.Key); ok {
+			w.held(s.a, dest, nil, errStore)
+		}
+		return "", errStore
+	}
+	if w.broken == editWithoutDoubt && strings.HasPrefix(r.Key, "shown/") && strings.Contains(string(r.Value), `"state":"unknown"`) {
+		return r.Version, nil
+	}
 	if dest, ok := destOf(r.Key); ok {
 		var v store.Version
 		var err error
@@ -383,6 +445,7 @@ func (s *steps) write(ctx context.Context, how string, r store.Record, to func(c
 	v, err := to(ctx, r)
 	if err == nil {
 		s.a.recorded(r.Key)
+		s.a.keep(r.Key)
 	}
 	return v, err
 }
@@ -391,12 +454,21 @@ func (s *steps) Delete(ctx context.Context, key string) error {
 	if err := s.a.do("delete " + key); err != nil {
 		return err
 	}
+	if fails, done := s.a.fails(); fails {
+		if done {
+			_ = s.Memory.Delete(ctx, key)
+		}
+		return errStore
+	}
 	return s.Memory.Delete(ctx, key)
 }
 
 func (s *steps) List(ctx context.Context, prefix string) ([]store.Record, error) {
 	if err := s.a.do("list " + prefix); err != nil {
 		return nil, err
+	}
+	if fails, _ := s.a.fails(); fails {
+		return nil, errStore
 	}
 	out, err := s.Memory.List(ctx, prefix)
 	if s.a.w.broken == runSkipsFirst && s.a.again == nil && prefix != "queue/" && strings.HasPrefix(prefix, "queue/") && len(out) > 1 {
@@ -463,7 +535,17 @@ func (a *actor) recorded(key string) {
 	}
 }
 
-// service is the delivery of the schedules. It tells a job in one message.
+// keep notes that a new post of the actor's has been recorded.
+func (a *actor) keep(key string) {
+	if state, ok := a.posted[key]; ok {
+		a.w.posts[key] = state
+		delete(a.posted, key)
+	}
+}
+
+// service is the delivery of the schedules. It brings a channel's posts up to date,
+// and then tells a job in one message. The first message about a pull request in a
+// channel is its post there.
 type service struct {
 	a  *actor
 	db *records.DB
@@ -480,23 +562,66 @@ func person(id records.GitHubUserID) string { return fmt.Sprintf("T/U%d", id) }
 func (service) Diagnose(context.Context) string { return "" }
 
 func (v service) Handle(ctx context.Context, job Job) Result {
+	w := v.a.w
+	// shows is the state that each post shows, as far as the service has said.
+	shows := map[string]records.PostState{}
+	now := func(res Result) Result {
+		for i, it := range job.Items {
+			if state, ok := shows[factOf(it.Entry).about]; ok {
+				res.Items[i].State = state
+			}
+		}
+		return res
+	}
 	var tell []fact
 	for _, it := range job.Items {
+		f := factOf(it.Entry)
 		if it.Level == Tell {
-			tell = append(tell, factOf(it.Entry))
+			tell = append(tell, f)
 		}
+		if _, edited := shows[f.about]; edited || it.Shows == "" || it.Shows == it.State {
+			continue
+		}
+		if err := v.a.do(fmt.Sprintf("edit %s from %s to %s", f.about, it.Shows, it.State)); err != nil {
+			return now(failAll(job, err.Error()))
+		}
+		w.edits++
+		answer := w.rng.Float64()
+		if answer < 0.03 {
+			w.note("  not taken")
+			shows[f.about] = it.Shows
+			return now(failAll(job, "503"))
+		}
+		w.posts[f.about] = it.State
+		if answer < 0.06 {
+			w.note("  the answer is lost")
+			shows[f.about] = records.PostUnknown
+			return now(failAll(job, "no answer"))
+		}
+		shows[f.about] = it.State
 	}
 	if len(tell) == 0 {
-		return takeAll(job, "")
+		return now(unchanged(job))
 	}
 	if err := v.a.do(fmt.Sprintf("send %v", tell)); err != nil {
-		return failAll(job, err.Error())
+		return now(failAll(job, err.Error()))
 	}
-	w := v.a.w
 	answer := w.rng.Float64()
-	if answer < 0.03 {
+	switch {
+	case answer < 0.03:
 		w.note("  not taken")
-		return failAll(job, "503")
+		return now(failAll(job, "503"))
+	case answer > 0.98:
+		w.note("  asked to wait")
+		res := failAll(job, "429")
+		res.Wait = time.Duration(1+w.rng.IntN(40)) * time.Second
+		return now(res)
+	case answer > 0.97:
+		w.note("  refused")
+		for _, f := range tell {
+			w.refused[f] = true
+		}
+		return now(refuseAll(job, "refused"))
 	}
 	w.messages++
 	abouts := []string{}
@@ -515,7 +640,7 @@ func (v service) Handle(ctx context.Context, job Job) Result {
 		for _, f := range tell {
 			w.excused[f] = true
 		}
-		return failAll(job, "no answer")
+		return now(failAll(job, "no answer"))
 	}
 	v.a.flight = append(v.a.flight, tell...)
 	if w.broken == toldFirstOnly {
@@ -531,7 +656,12 @@ func (v service) Handle(ctx context.Context, job Job) Result {
 			return failAll(job, err.Error())
 		}
 	}
-	return takeAll(job, "")
+	for _, it := range job.Items {
+		if about := factOf(it.Entry).about; it.Level == Tell && it.Entry.Account == 0 && it.Shows == "" {
+			shows[about], v.a.posted[about] = it.State, it.State
+		}
+	}
+	return now(takeAll(job, ""))
 }
 
 func (w *world) actor(kind string, stop context.CancelFunc) *actor {
@@ -543,7 +673,7 @@ func (w *world) actor(kind string, stop context.CancelFunc) *actor {
 func (w *world) startWorker(r *replica) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := w.actor("worker", cancel)
-	a.unsaved = map[string]bool{}
+	a.unsaved, a.posted = map[string]bool{}, map[string]records.PostState{}
 	db := records.New(&steps{Memory: w.s, a: a})
 	r.who = a
 	r.worker = NewWorker(Deps{Records: db, Deliveries: []Delivery{service{a: a, db: db}}, Name: a.name, Now: r.now, Log: slog.New(slog.DiscardHandler)})
@@ -616,7 +746,7 @@ func (w *world) pass(ctx context.Context, a *actor, db *records.DB, ref records.
 			return pr, nil
 		}
 		before := pr.ApprovalSeq
-		pr.Owed, pr.ApprovalSeq = nil, state
+		pr.Owed, pr.ApprovalSeq, pr.Approved = nil, state, state%2 == 1
 		if state != before || !has {
 			now := r.now().UTC().Truncate(time.Millisecond)
 			if w.broken != stampFromClock && !now.After(pr.Saved) {
@@ -719,6 +849,7 @@ func newWorld(seed uint64, b broken) *world {
 		rng: rand.New(rand.NewPCG(seed, 1)), broken: b, s: store.NewMemory(), start: time.Now(),
 		github: map[records.PRRef]int{}, authors: map[records.PRRef]records.GitHubUserID{},
 		arrived: make(chan struct{}, 1), committed: map[fact]int{}, holding: map[string][]*actor{}, excused: map[fact]bool{},
+		posts: map[string]records.PostState{}, refused: map[fact]bool{},
 	}
 }
 
@@ -746,6 +877,7 @@ func (w *world) run() string {
 		w.authors[ref] = records.GitHubUserID(1 + rng.IntN(2))
 	}
 	w.lateness = pick(rng, 0, 0.3, 1)
+	w.failing = pick(rng, 0, 0, 0.01)
 	for range 1 + rng.IntN(3) {
 		r := &replica{skew: pick(rng, 0, 0, -30*time.Second, 30*time.Second)}
 		w.copies = append(w.copies, r)
@@ -947,7 +1079,7 @@ func (w *world) check() string {
 		count[s.fact]++
 	}
 	for f := range w.committed {
-		if count[f] == 0 {
+		if count[f] == 0 && !w.refused[f] {
 			return fmt.Sprintf("never told: %v", f)
 		}
 	}
@@ -963,6 +1095,9 @@ func (w *world) check() string {
 		if n := count[s.fact]; n > 1 && !w.excused[s.fact] {
 			return fmt.Sprintf("told %d times, and no lost answer or stop explains it: %v", n, s.fact)
 		}
+		if w.refused[s.fact] {
+			continue
+		}
 		l := line{s.to, s.about}
 		if top, ok := newest[l]; ok && !seen[s.fact] && place < top {
 			return fmt.Sprintf("first told out of order: %v", s.fact)
@@ -977,6 +1112,27 @@ func (w *world) check() string {
 	for l, place := range lastPlace {
 		if place != newest[l] {
 			return fmt.Sprintf("the last message to %s about %s did not carry its newest event", l.to, l.about)
+		}
+	}
+	for about, state := range w.posts {
+		r, err := w.s.Get(context.Background(), about)
+		if err != nil {
+			return "nothing is recorded of the post " + about
+		}
+		if recorded := `"state":"` + string(state) + `"`; !strings.Contains(string(r.Value), recorded) {
+			return fmt.Sprintf("the post %s shows %s, and is recorded as %s", about, state, r.Value)
+		}
+		part := strings.Split(about, "/")
+		pr, err := w.s.Get(context.Background(), "prs/"+strings.Join(part[1:4], "/"))
+		if err != nil {
+			return "no record of the pull request of " + about
+		}
+		var d struct{ Approved bool }
+		if err := json.Unmarshal(pr.Value, &d); err != nil {
+			return err.Error()
+		}
+		if want := router.StateFor(records.PullRequest{State: records.PROpen, Approved: d.Approved}, 0); state != want {
+			return fmt.Sprintf("the post %s shows %s, and the pull request is %s", about, state, want)
 		}
 	}
 	return ""
