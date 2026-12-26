@@ -2,7 +2,8 @@
 # pushed: the archives, the packages and the checksum file on a GitHub
 # release, the image ghcr.io/pullcue/pullcue for both platforms, and the
 # chart at oci://ghcr.io/pullcue/charts/pullcue. A tag with a pre-release
-# part makes a pre-release and gets no "latest" image.
+# part makes a pre-release and gets no "latest" image. The release's notes are
+# the version's section of CHANGELOG.md.
 # It uses only the token GitHub gives the workflow. The tool versions are
 # the dev container's and ci.yml's.
 name: Release
@@ -21,8 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # GoReleaser reads the tags to name the version and the changelog.
+          # GoReleaser reads the tags to name the version.
           fetch-depth: 0
+      # First, so that a version with no notes in CHANGELOG.md publishes
+      # nothing.
+      - name: Release notes
+        run: dev/release/notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -39,7 +44,7 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.6
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
