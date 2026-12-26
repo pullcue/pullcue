@@ -93,7 +93,7 @@ On a platform with no page, the container needs all of these:
 - **A private way to port 8081,** for the status page. See [The address](#the-address).
 - **`/healthz` as the health check,** allowing up to two minutes for a start, since PullCue checks GitHub and Slack before it listens.
 
-Take the version number from the [releases page](https://github.com/pullcue/pullcue/releases). The `1.0.0` in the commands is an example. If there is no release there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
+Take the version number from the [releases page](https://github.com/pullcue/pullcue/releases). The `0.1.0` in the commands is an example. If there is no release there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
 
 ### The address
 
@@ -146,7 +146,7 @@ One copy is not a risk to argue about: a restart loses nothing. The data can be 
 
 To move a working PullCue to Firestore, follow [Keep the data in Firestore](datastore-firestore.md) in its order: prepare Google Cloud, restart in setup mode with the new store, check that "Data store" says "Working", copy the data with `pullcue copy-store` while PullCue is still in setup mode, run the same command again to check the copy, then remove the setup token. Nothing copies the data by itself. Without the token, PullCue starts work on an empty database, so the token stays until the second run has found every record already there. On Kubernetes, `persistence.enabled` stays `true` until then too.
 
-PullCue opens its store in setup mode too. The setup page has a section "Data store" that says "Working", or "Cannot be opened" with the reason. Setup can go on while the store cannot be opened, but PullCue will not start without the setup token until it can. After a fix outside PullCue, such as a role granted in Google Cloud, loading the page again is enough.
+PullCue opens its store in setup mode too. The setup page has a section "Data store" that says "Working", or "Cannot be opened" with the reason. It also has a link, "Change data store", to [how to change to the other store](datastore.md#changing-to-the-other-store), and changes nothing itself. Setup can go on while the store cannot be opened, but PullCue will not start without the setup token until it can. After a fix outside PullCue, such as a role granted in Google Cloud, loading the page again is enough.
 
 In setup mode the store also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps), for 30 days after the last change: which app was created, when, where it was installed, and whether its block was marked as saved. It never holds a secret. So the setup page still shows a half as done after a restart, before its secrets are added. If the store does not outlive a restart, or could not be opened at any time before the restart, PullCue forgets this at the restart, and the half shows as not set up. While "Data store" says "Cannot be opened", a half that was done can show as not set up too. Have the user correct the store and load the page again before anyone creates an app.
 
@@ -169,6 +169,10 @@ PullCue can post in Slack when something is wrong with the deployment itself, su
 - **PullCue joins a public channel by itself.** For a private one, which suits alerts better, the user types `/invite @PullCue` there.
 - **They need no step of their own in the install.** Set the variable with the other settings when you deploy, or add it at the end and restart.
 - **A quiet channel is not proof of health.** PullCue posts nothing while it is stopped or in setup mode, or when Slack refuses its token. If the user depends on PullCue, suggest that something they already run also watches `/healthz`.
+
+### The log
+
+PullCue writes its log as text. If the user's log system reads JSON from a container's output, such as Google Cloud Logging, suggest `PULLCUE_LOG_FORMAT=json`. On Kubernetes it goes under `settings`.
 
 ## How an install goes
 

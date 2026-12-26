@@ -593,7 +593,7 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	storeErr := errors.New("opening the store: permission denied")
 	tries := 0
 	s.reset(t, Deps{
-		Store: Store{Name: storeFile, Err: storeErr, Open: func(context.Context) (Progress, error) {
+		Store: Store{Name: storeFile, InFile: true, Err: storeErr, Open: func(context.Context) (Progress, error) {
 			if tries++; tries > 1 {
 				return &fakeProgress{}, nil
 			}

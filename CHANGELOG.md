@@ -17,9 +17,10 @@ The first release of PullCue.
 - **Catching up after a stop.** PullCue asks GitHub for the webhooks it missed, up to 3 days back.
 - **Waiting for Slack.** While Slack takes no messages, PullCue keeps what it has to send in its data store, for up to 24 hours, and sends it afterwards.
 - **Fewer messages after a long outage.** When PullCue or Slack was down for more than 30 minutes, each person and each channel usually gets one late message, which says that others may have been missed.
-- **A setup page** that creates the GitHub App and the Slack App and shows the credentials to store.
+- **A setup page** that creates the GitHub App and the Slack App, shows the credentials to store, and says whether the data store works.
 - **A status page, and alerts in Slack,** for whoever runs PullCue.
 - **Three ways to install:** a Helm chart for Kubernetes, a container image, and deb and rpm packages or a tarball for Linux. Each is for amd64 and arm64.
+- **A log as text or as JSON.** `PULLCUE_LOG_FORMAT=json` writes one JSON object per line to standard output, with the field names that Google Cloud Logging reads.
 - **Two data stores:** a file, which is the default, and Cloud Firestore, which lets several copies of PullCue run at once.
 
 [unreleased]: https://github.com/pullcue/pullcue/commits/main

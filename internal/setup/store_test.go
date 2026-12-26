@@ -34,24 +34,31 @@ func storePart(t *testing.T, page string) string {
 
 func TestStoreSection(t *testing.T) {
 	lost := errors.New("opening the store: the disk is gone.")
+	const (
+		volume = "The file has to be on a disk that is kept when PullCue is restarted or upgraded. On Kubernetes or in a container, that means a persistent volume."
+		change = `<a href="https://pullcue.dev/docs/installation/datastore/#changing-to-the-other-store" target="_blank" rel="noopener">Change data store</a>`
+	)
 	tests := []struct {
 		name  string
 		store Store
 		want  []string
 		not   []string
 	}{
-		{"a file", Store{Name: testFile, Open: opens},
-			[]string{`<p class="state done">Working</p>`, "PullCue opened its data store, " + testFile + ", and can write to it."},
+		{"a file", Store{Name: testFile, InFile: true, Open: opens},
+			[]string{`<p class="state done">Working</p>`, "PullCue opened its data store, " + testFile + ", and can write to it.", volume},
 			[]string{"Cannot be opened", "carry on"}},
 		{"memory", Store{Name: "memory", InMemory: true, Open: opens},
 			[]string{"Working", "PullCue keeps its data in memory, as <code>PULLCUE_STORE_URL</code> says, and loses it when it stops."},
-			[]string{"can write to it"}},
-		{"not open", Store{Name: testFile, Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
+			[]string{"can write to it", "volume"}},
+		{"Firestore", Store{Name: "the database (default) of the Google Cloud project example", Open: opens},
+			[]string{"PullCue opened its data store, the database (default) of the Google Cloud project example, and can write to it."},
+			[]string{"volume"}},
+		{"not open", Store{Name: testFile, InFile: true, Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
 			[]string{`<p class="state wrong">Cannot be opened</p>`,
 				"PullCue could not open its data store, " + testFile + ": opening the store: the disk is gone.</p>",
 				"You can carry on with setup. Until this is fixed, PullCue forgets what was done on this page when it restarts, and it will not start without the setup token.",
 				"This page tries again each time it is loaded.", `href="https://pullcue.dev/docs/installation/troubleshooting/"`, "How to fix the data store"},
-			[]string{"Working"}},
+			[]string{"Working", "volume"}},
 		{"no kind of store", Store{Open: func(context.Context) (Progress, error) { return nil, lost }, Err: lost},
 			[]string{"PullCue could not open its data store: opening the store: the disk is gone."}, nil},
 	}
@@ -61,7 +68,7 @@ func TestStoreSection(t *testing.T) {
 			rec := get(w, signIn(t, w))
 			checkHeaders(t, rec)
 			part := storePart(t, rec.Body.String())
-			for _, s := range tt.want {
+			for _, s := range append(tt.want, change) {
 				if !strings.Contains(part, s) {
 					t.Errorf("the section lacks %q:\n%s", s, part)
 				}

@@ -590,21 +590,21 @@ func TestDescribe(t *testing.T) {
 	}
 	tests := []struct {
 		url, name string
-		lasting   bool
+		kind      Kind
 	}{
-		{"", "the file " + filepath.Join(dir, "pullcue.db"), true},
-		{"file:data/pullcue.db", "the file " + filepath.Join(dir, "data", "pullcue.db"), true},
-		{"file:/srv/pullcue.db", "the file /srv/pullcue.db", true},
-		{"mem:", "memory", false},
-		{"firestore://example", "the database (default) of the Google Cloud project example", true},
-		{"firestore://example/pullcue", "the database pullcue of the Google Cloud project example", true},
-		{"firestore://", "", true},
-		{"file:", "", true},
-		{"postgres://user:password@db.example.com/pullcue", "", true},
+		{"", "the file " + filepath.Join(dir, "pullcue.db"), KindFile},
+		{"file:data/pullcue.db", "the file " + filepath.Join(dir, "data", "pullcue.db"), KindFile},
+		{"file:/srv/pullcue.db", "the file /srv/pullcue.db", KindFile},
+		{"mem:", "memory", KindMemory},
+		{"firestore://example", "the database (default) of the Google Cloud project example", KindFirestore},
+		{"firestore://example/pullcue", "the database pullcue of the Google Cloud project example", KindFirestore},
+		{"firestore://", "", KindUnknown},
+		{"file:", "", KindUnknown},
+		{"postgres://user:password@db.example.com/pullcue", "", KindUnknown},
 	}
 	for _, tt := range tests {
-		if name, lasting := Describe(tt.url); name != tt.name || lasting != tt.lasting {
-			t.Errorf("Describe(%q) = %q, %v, want %q, %v", tt.url, name, lasting, tt.name, tt.lasting)
+		if name, kind := Describe(tt.url); name != tt.name || kind != tt.kind {
+			t.Errorf("Describe(%q) = %q, kind %d, want %q, kind %d", tt.url, name, kind, tt.name, tt.kind)
 		}
 	}
 }

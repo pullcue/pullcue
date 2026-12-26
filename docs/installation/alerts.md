@@ -69,7 +69,7 @@ You can also set it when you first deploy. It takes effect once you have removed
 PullCue says hello as soon as it can post:
 
 ```
-PullCue will post here when something needs the attention of whoever runs it. PullCue 1.0.0 at pullcue.example.com.
+PullCue will post here when something needs the attention of whoever runs it. PullCue 0.1.0 at pullcue.example.com.
 ```
 
 It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](status-page.md#open-the-page) also says where alerts go, and whether PullCue is in the channel.
@@ -87,7 +87,7 @@ GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github
 See https://pullcue.dev/docs/installation/troubleshooting/.
 
 Priority: Error
-Server: PullCue 1.0.0 at pullcue.example.com
+Server: PullCue 0.1.0 at pullcue.example.com
 Status: Open
 ```
 

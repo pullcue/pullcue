@@ -138,26 +138,37 @@ func Open(ctx context.Context, url string, opts Options) (Store, error) {
 	}
 }
 
+// Kind is one of the kinds of store.
+type Kind int
+
+const (
+	// KindUnknown is for a URL that names no store that Open understands.
+	KindUnknown Kind = iota
+	KindFile
+	// KindMemory loses its records when PullCue stops.
+	KindMemory
+	KindFirestore
+)
+
 // Describe says in words what a store URL names, such as "the file
-// /var/lib/pullcue/pullcue.db", for a person to read. The path of a file is
-// absolute. lasting is false for a store that loses its records when PullCue
-// stops. name is empty if the URL names no store that Open understands.
-func Describe(url string) (name string, lasting bool) {
+// /var/lib/pullcue/pullcue.db", for a person to read, and what kind of store
+// it is. The path of a file is absolute. name is empty with KindUnknown.
+func Describe(url string) (name string, kind Kind) {
 	switch {
 	case url == "":
-		return describeFile(DefaultFile), true
+		return describeFile(DefaultFile), KindFile
 	case strings.HasPrefix(url, schemeFile) && url != schemeFile:
-		return describeFile(strings.TrimPrefix(url, schemeFile)), true
+		return describeFile(strings.TrimPrefix(url, schemeFile)), KindFile
 	case url == schemeMem:
-		return "memory", false
+		return "memory", KindMemory
 	case strings.HasPrefix(url, schemeFirestore):
 		project, database, err := parseFirestoreURL(url)
 		if err != nil {
-			return "", true
+			return "", KindUnknown
 		}
-		return fmt.Sprintf("the database %s of the Google Cloud project %s", database, project), true
+		return fmt.Sprintf("the database %s of the Google Cloud project %s", database, project), KindFirestore
 	default:
-		return "", true
+		return "", KindUnknown
 	}
 }
 

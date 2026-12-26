@@ -7,12 +7,12 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/pullcue/pullcue/internal/app"
+	"github.com/pullcue/pullcue/internal/config"
 )
 
 // version is PullCue's version. A release build sets it.
@@ -33,7 +33,7 @@ func main() {
 		return
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := newLogger(config.ReadLogFormat(*configDir, os.Environ()), os.Stdout, os.Stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := app.Run(ctx, log, version, *configDir, os.Environ())
 	stop()

@@ -12,11 +12,11 @@ PullCue is one binary with no dependencies. This page installs it from a package
 Download the package for your system from the [releases page](https://github.com/pullcue/pullcue/releases), then install it:
 
 ```sh
-sudo apt install ./pullcue_1.0.0_amd64.deb
+sudo apt install ./pullcue_0.1.0_amd64.deb
 ```
 
 ```sh
-sudo dnf install ./pullcue-1.0.0.x86_64.rpm
+sudo dnf install ./pullcue-0.1.0.x86_64.rpm
 ```
 
 The package adds:
@@ -71,8 +71,8 @@ Open `https://pullcue.example.com/setup`. It asks for the setup token, which is 
 The tarball suits a machine without a package manager, and trying PullCue out on your own machine.
 
 ```sh
-tar -xzf pullcue_1.0.0_linux_amd64.tar.gz
-cd pullcue_1.0.0_linux_amd64
+tar -xzf pullcue_0.1.0_linux_amd64.tar.gz
+cd pullcue_0.1.0_linux_amd64
 ```
 
 Create `settings.env` and `secrets.env` in that directory, with the same three values as above. Then start PullCue:

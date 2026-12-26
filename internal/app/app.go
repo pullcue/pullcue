@@ -631,9 +631,10 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 				}
 				return githubapp.NewApp(appID, key, cfg.GitHub.APIURL, cfg.GitHub.GraphQLURL, time.Now), nil
 			},
-			Store: setup.Store{Name: st.name, InMemory: !st.lasting, Open: st.progress, Err: storeErr},
-			Now:   time.Now,
-			Log:   log,
+			Store: setup.Store{Name: st.name, InFile: st.kind == store.KindFile, InMemory: st.kind == store.KindMemory,
+				Open: st.progress, Err: storeErr},
+			Now: time.Now,
+			Log: log,
 		})
 		return runSetup(ctx, log, cfg, wiz, storeErr == nil)
 	}

@@ -817,6 +817,46 @@ func TestAlertsTo(t *testing.T) {
 	}
 }
 
+func TestLogFormat(t *testing.T) {
+	const want = "PULLCUE_LOG_FORMAT must be text or json"
+	for _, tt := range []struct {
+		name, settings, secrets string
+		env                     []string
+		format                  LogFormat
+		err                     string
+	}{
+		{"unset", "", "", nil, LogText, ""},
+		{"empty", "PULLCUE_LOG_FORMAT=\n", "", []string{"PULLCUE_LOG_FORMAT="}, LogText, ""},
+		{"text", "", "", []string{"PULLCUE_LOG_FORMAT=text"}, LogText, ""},
+		{"json in the environment", "", "", []string{"PULLCUE_LOG_FORMAT=json"}, LogJSON, ""},
+		{"json in settings.env", "PULLCUE_LOG_FORMAT=json\n", "", nil, LogJSON, ""},
+		{"json in secrets.env", "PULLCUE_LOG_FORMAT=text\n", "PULLCUE_LOG_FORMAT=json\n", nil, LogJSON, ""},
+		{"the environment wins", "PULLCUE_LOG_FORMAT=json\n", "", []string{"PULLCUE_LOG_FORMAT=text"}, LogText, ""},
+		{"another value", "", "", []string{"PULLCUE_LOG_FORMAT=JSON"}, LogText, want},
+		{"another value in a file", "PULLCUE_LOG_FORMAT=logfmt\n", "", nil, LogText, want},
+		{"another mistake", "PULLCUE_LOG_FORMAT=json\n", "", []string{"PULLCUE_BASE_URL=nowhere"}, LogJSON,
+			"PULLCUE_BASE_URL must be an http or https URL with a host and no query"},
+		{"a file that does not parse", "nonsense\n", "", []string{"PULLCUE_LOG_FORMAT=json"}, LogJSON, "settings.env, line 1: expected KEY=value"},
+		{"the other file does not parse", "PULLCUE_LOG_FORMAT=json\n", "nonsense\n", nil, LogJSON, "secrets.env, line 1: expected KEY=value"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, SettingsFile, tt.settings)
+			writeFile(t, dir, SecretsFile, tt.secrets)
+			if got := ReadLogFormat(dir, tt.env); got != tt.format {
+				t.Errorf("ReadLogFormat gives %q, want %q", got, tt.format)
+			}
+			cfg, _, err := Load(dir, tt.env)
+			switch {
+			case tt.err == "" && (err != nil || cfg.LogFormat != tt.format):
+				t.Errorf("Load gives %q, %v, want %q", cfg.LogFormat, err, tt.format)
+			case tt.err != "" && (err == nil || !strings.HasSuffix(err.Error(), tt.err)):
+				t.Errorf("Load's error is %v, want one ending in %s", err, tt.err)
+			}
+		})
+	}
+}
+
 func TestTLS(t *testing.T) {
 	dir := t.TempDir()
 	certPEM, keyPEM := selfSigned(t)

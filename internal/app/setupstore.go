@@ -28,9 +28,9 @@ var errStopping = errors.New("PullCue is stopping")
 type setupStore struct {
 	cfg config.Config
 	log *slog.Logger
-	// name and lasting are what store.Describe says of the store.
-	name    string
-	lasting bool
+	// name and kind are what store.Describe says of the store.
+	name string
+	kind store.Kind
 
 	mu sync.Mutex
 	// st is nil until the store is open, and try is the try to open it that
@@ -52,7 +52,7 @@ type storeTry struct {
 
 func newSetupStore(cfg config.Config, log *slog.Logger) *setupStore {
 	s := &setupStore{cfg: cfg, log: log}
-	s.name, s.lasting = store.Describe(cfg.StoreURL)
+	s.name, s.kind = store.Describe(cfg.StoreURL)
 	return s
 }
 

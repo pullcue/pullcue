@@ -41,7 +41,9 @@
 {{else}}<p class="state done">Working</p>
 {{if .InMemory}}<p>PullCue keeps its data in memory, as <code>PULLCUE_STORE_URL</code> says, and loses it when it stops.</p>
 {{else}}<p>PullCue opened its data store, {{.Name}}, and can write to it.</p>
-{{end}}{{end}}</div>
+{{if .InFile}}<p>The file has to be on a disk that is kept when PullCue is restarted or upgraded. On Kubernetes or in a container, that means a persistent volume. Without one, PullCue's data is lost.</p>
+{{end}}{{end}}{{end}}<p>{{template "link" .Change}}</p>
+</div>
 </section>
 {{end}}<p class="note">{{template "link" .Page.Guide}}</p>
 {{end}}

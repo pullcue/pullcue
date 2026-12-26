@@ -45,6 +45,7 @@ const (
 	VarReactionsMerged    = "PULLCUE_REACTIONS_MERGED"
 	VarReactionsClosed    = "PULLCUE_REACTIONS_CLOSED"
 	VarAlertsTo           = "PULLCUE_ALERTS_TO"
+	VarLogFormat          = "PULLCUE_LOG_FORMAT"
 )
 
 // The two files read from the config directory.
@@ -80,6 +81,16 @@ var credentialVars = []string{
 	VarSlackAppToken,
 }
 
+// LogFormat is how PullCue writes its log.
+type LogFormat string
+
+const (
+	// LogText is lines of text on stderr, and the default.
+	LogText LogFormat = "text"
+	// LogJSON is one JSON object per line on stdout.
+	LogJSON LogFormat = "json"
+)
+
 // Config is every resolved setting.
 type Config struct {
 	// BaseURL is the address PullCue is served at, with no trailing slash.
@@ -110,6 +121,8 @@ type Config struct {
 	Slack      Slack
 	Reactions  Reactions
 	AlertsTo   AlertsTo
+	// LogFormat is LogText unless the configuration asks for JSON.
+	LogFormat LogFormat
 	// Invalid maps each credential variable that is set but cannot be used,
 	// such as a private key that does not parse, to the reason, which names
 	// the variable. The variable is left unset in the configuration. Only LoadWith with
@@ -261,20 +274,36 @@ func LoadWith(dir string, environ []string, opts Options) (Config, []string, err
 		warnings = append(warnings, w)
 	}
 
-	env := make(map[string]string)
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			env[k] = v
-		}
-	}
-
-	l := loader{dir: dir, sources: []map[string]string{env, secrets, settings}, keepInvalid: opts.KeepInvalidCredentials, anyStoreURL: opts.StoreURLsElsewhere}
+	l := loader{dir: dir, sources: []map[string]string{envMap(environ), secrets, settings}, keepInvalid: opts.KeepInvalidCredentials, anyStoreURL: opts.StoreURLsElsewhere}
 	cfg := l.load()
 	if len(l.errs) > 0 {
 		return Config{}, nil, errors.Join(l.errs...)
 	}
 	cfg.Invalid = l.invalid
 	return cfg, warnings, nil
+}
+
+// envMap is the process environment as a map.
+func envMap(environ []string) map[string]string {
+	env := make(map[string]string)
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
+// ReadLogFormat returns the log's format alone, for the logger that reports
+// what is wrong with the rest of the configuration. It looks where LoadWith
+// does. It never fails: a file that cannot be read or parsed is passed over,
+// and a value that is not a format gives LogText. LoadWith then reports
+// both.
+func ReadLogFormat(dir string, environ []string) LogFormat {
+	secrets, _ := ReadEnvFile(dir, SecretsFile)
+	settings, _ := ReadEnvFile(dir, SettingsFile)
+	l := loader{dir: dir, sources: []map[string]string{envMap(environ), secrets, settings}}
+	return l.logFormat()
 }
 
 // loader resolves variables from its sources in order and collects every
@@ -380,7 +409,8 @@ func (l *loader) load() Config {
 			Merged:   l.reactions(VarReactionsMerged, "tada"),
 			Closed:   l.reactions(VarReactionsClosed, "x"),
 		},
-		AlertsTo: l.alertsTo(),
+		AlertsTo:  l.alertsTo(),
+		LogFormat: l.logFormat(),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
@@ -580,6 +610,18 @@ func (l *loader) alertsTo() AlertsTo {
 	}
 	l.fail("%s must be a Slack channel ID, such as C0123456789, or a user ID, such as U0123456789", VarAlertsTo)
 	return AlertsTo{}
+}
+
+// logFormat reads how the log is written.
+func (l *loader) logFormat() LogFormat {
+	switch f := LogFormat(l.get(VarLogFormat)); f {
+	case LogText, LogJSON:
+		return f
+	case "":
+		return LogText
+	}
+	l.fail("%s must be text or json", VarLogFormat)
+	return LogText
 }
 
 // ReadEnvFile reads and parses the file name in dir, in the format of

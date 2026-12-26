@@ -16,9 +16,18 @@ import (
 const copyStoreUsage = `usage: pullcue copy-store --from <store URL> --to <store URL> [--config-dir <dir>]
 
 Copies every record from one store to another. Run it while PullCue is
-stopped. A record already in the destination with the same value is left
-as it is; one with another value stops the copy. The default file store
-is written out in full, as file:pullcue.db.`
+in setup mode on Firestore, or while PullCue is stopped. In setup mode on
+Firestore PullCue sends nothing and does not use the file, so it can keep
+running during a copy in either direction.
+
+Nothing in the destination is overwritten. A record that is already there
+with the same value is left as it is, and one with another value stops the
+copy. To check a copy, run the same command again: it then copies 0 records.
+
+The default file store is written out in full, as file:pullcue.db.
+
+The whole move, step by step:
+https://pullcue.dev/docs/installation/datastore-firestore/`
 
 // copyStore runs "pullcue copy-store" with its arguments and returns the
 // exit code: 0 when the copy is done, 1 when it failed, and 2 for a usage

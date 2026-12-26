@@ -60,16 +60,16 @@ The image contains the same binary as the tarball. PullCue has no code that depe
 
 GoReleaser builds every artefact from one build of the binary, for Linux on amd64 and arm64. The release workflow runs it when a tag starting `v` is pushed, and then packages and pushes the Helm chart.
 
-| Artefact | Name, for version `1.0.0` |
+| Artefact | Name, for version `0.1.0` |
 |---|---|
-| Tarball | `pullcue_1.0.0_linux_amd64.tar.gz`, unpacking to a directory of the same name |
-| Debian package | `pullcue_1.0.0_amd64.deb` |
-| RPM package | `pullcue-1.0.0.x86_64.rpm` |
-| Image | `ghcr.io/pullcue/pullcue:1.0.0`, one tag for both platforms |
-| Helm chart | `oci://ghcr.io/pullcue/charts/pullcue`, version `1.0.0` |
+| Tarball | `pullcue_0.1.0_linux_amd64.tar.gz`, unpacking to a directory of the same name |
+| Debian package | `pullcue_0.1.0_amd64.deb` |
+| RPM package | `pullcue-0.1.0.x86_64.rpm` |
+| Image | `ghcr.io/pullcue/pullcue:0.1.0`, one tag for both platforms |
+| Helm chart | `oci://ghcr.io/pullcue/charts/pullcue`, version `0.1.0` |
 
 - **One version number.** The version is the tag without its `v`. The binary carries it, `pullcue --version` prints it, and PullCue logs it when it starts and shows it on the status page. A binary built any other way says `dev`. The chart's version and its app version are the release's version too, and the image tag defaults to it.
-- **Pre-releases.** A tag with a pre-release part, such as `v1.0.0-rc.1`, makes a pre-release on GitHub, and its image is not tagged `latest`. Any other release also tags the image `latest`. The tarballs, the packages and a checksum file are attached to the GitHub release.
+- **Pre-releases.** A tag with a pre-release part, such as `v0.1.0-rc.1`, makes a pre-release on GitHub, and its image is not tagged `latest`. Any other release also tags the image `latest`. The tarballs, the packages and a checksum file are attached to the GitHub release.
 - **Release notes.** The notes on the GitHub release are the version's section of `CHANGELOG.md`. A pre-release without one gets the section **Unreleased**. The release workflow stops before it publishes anything if there are no notes.
 - **The image has an SBOM.** Each platform's image has one attached in the registry, in SPDX form. It lists the base's packages and the Go modules in the binary.
 - **Nothing is signed.** The image carries no provenance attestation.
@@ -432,6 +432,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
 | `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off. See [Alerts](#alerts) |
+| `PULLCUE_LOG_FORMAT` | No | `text`, the default, writes the log as text on stderr. `json` writes one JSON object per line on stdout, for log systems that read a container's output. Anything else stops PullCue at startup |
 
 ## Open questions
 

@@ -12,6 +12,9 @@ type Store struct {
 	// /var/lib/pullcue/pullcue.db". It is empty if the configuration names no
 	// kind of store PullCue has.
 	Name string
+	// InFile is true for the built-in file, whose disk has to outlive
+	// PullCue.
+	InFile bool
 	// InMemory is true for a store that loses its records when PullCue stops.
 	InMemory bool
 	// Open opens the store, unless it is open already, and returns what reads
@@ -59,11 +62,14 @@ func (w *Wizard) storeError() error {
 // storeSection is what the setup home says of the data store.
 type storeSection struct {
 	Name     string
+	InFile   bool
 	InMemory bool
 	// Reason is why the store could not be opened, or "" if it is open.
 	Reason string
 	// Fix leads to the install guide's page on what to do about it.
 	Fix link
+	// Change leads to the one on moving to the other store.
+	Change link
 }
 
 // storeSection returns the home's section on the data store, or nil when the
@@ -72,7 +78,7 @@ func (w *Wizard) storeSection() *storeSection {
 	if w.d.Store.Open == nil {
 		return nil
 	}
-	s := &storeSection{Name: w.d.Store.Name, InMemory: w.d.Store.InMemory, Fix: howToFixStore}
+	s := &storeSection{Name: w.d.Store.Name, InFile: w.d.Store.InFile, InMemory: w.d.Store.InMemory, Fix: howToFixStore, Change: changeStore}
 	if err := w.storeError(); err != nil {
 		// The page ends the sentence itself.
 		s.Reason = strings.TrimSuffix(err.Error(), ".")

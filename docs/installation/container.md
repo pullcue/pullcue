@@ -39,10 +39,10 @@ docker run -d --name pullcue --restart unless-stopped \
   -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \
-  ghcr.io/pullcue/pullcue:1.0.0
+  ghcr.io/pullcue/pullcue:0.1.0
 ```
 
-Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `1.0.0`.
+Use the latest version from the [releases page](https://github.com/pullcue/pullcue/releases) in place of `0.1.0`.
 
 `127.0.0.1:` in front of a port lets only this host reach it.
 
@@ -73,7 +73,7 @@ docker run -d --name pullcue --restart unless-stopped \
   -p 127.0.0.1:8081:8081 \
   -v pullcue-data:/data \
   --env-file settings.env --env-file secrets.env \
-  ghcr.io/pullcue/pullcue:1.0.0
+  ghcr.io/pullcue/pullcue:0.1.0
 ```
 
 The data in the volume is kept.
@@ -83,7 +83,7 @@ The data in the volume is kept.
 The image has a software bill of materials (SBOM), a list of the packages and Go modules in it. A vulnerability scanner can use it. To print it:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/pullcue/pullcue:1.0.0 \
+docker buildx imagetools inspect ghcr.io/pullcue/pullcue:0.1.0 \
   --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
 ```
 
