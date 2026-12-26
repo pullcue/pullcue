@@ -16,7 +16,9 @@ type Delivery interface {
 	// data store only.
 	Destination(ctx context.Context, account records.GitHubUserID) (string, bool, error)
 	// Handle shows a job's entries to their destination, in one new message at
-	// most. ctx ends when the job's time is up.
+	// most. ctx ends when the job's time is up, and Handle has to return then: the
+	// lease lasts a minute longer, and after that another copy may send to the
+	// destination.
 	Handle(ctx context.Context, job Job) Result
 	// Diagnose says in a few words why the delivery's service takes no
 	// messages, for the log and the status page.
@@ -39,13 +41,14 @@ const (
 	Tell
 )
 
-// Job is what a delivery is handed in one call: one entry, or if it is late
-// a run of them.
+// Job is what a delivery is handed in one call: one entry, or a run of them that
+// begins with a late one.
 type Job struct {
 	// Destination is the delivery's own name for the place.
 	Destination string
-	// Late is whether the first entry is late. The delivery tells the items of
-	// a late job in one message.
+	// Late is whether an item at the level Tell is late. The delivery tells the
+	// items of a late job in one message. A job that is not late has one item at
+	// that level at most.
 	Late  bool
 	Items []Item
 }

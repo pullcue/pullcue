@@ -13,8 +13,8 @@ func TestWaits(t *testing.T) {
 		}
 	}
 	for i, want := range []time.Duration{10 * s, 20 * s, 40 * s, 80 * s, 2 * m, 2 * m} {
-		if got := probeWait(troubledAfter + i); got != want {
-			t.Errorf("the wait in trouble after %d failed tries is %s, want %s", troubledAfter+i, got, want)
+		if got := probeWait(i); got != want {
+			t.Errorf("the wait in trouble after %d single tries is %s, want %s", i, got, want)
 		}
 	}
 	if got := retryWait(100); got != lastRetry {
@@ -39,10 +39,14 @@ func TestHealth(t *testing.T) {
 	type step struct {
 		res       Result
 		refused   bool
+		probe     bool
 		fails     int
-		troubled  bool
 		recovered bool
+		// wait is how long the next single try waits, while the service is in
+		// trouble.
+		wait time.Duration
 	}
+	const sec = time.Second
 	h := &health{}
 	for i, s := range []step{
 		{res: failed, fails: 1},
@@ -53,21 +57,30 @@ func TestHealth(t *testing.T) {
 		{res: worked, fails: 0},
 		{res: failed, fails: 1},
 		{res: failed, fails: 2},
-		{res: failed, fails: 3, troubled: true},
-		{res: refused, refused: true, fails: 3, troubled: true},
-		{res: asked, fails: 3, troubled: true},
-		{res: failed, fails: 4, troubled: true},
-		{res: worked, fails: 0, recovered: true},
+		{res: failed, fails: 3, wait: 10 * sec},
+		// These were in hand when the trouble began.
+		{res: failed, fails: 4, wait: 9 * sec},
+		{res: refused, refused: true, fails: 4, wait: 8 * sec},
+		{res: failed, probe: true, fails: 5, wait: 20 * sec},
+		{res: refused, refused: true, probe: true, fails: 5, wait: 40 * sec},
+		{res: asked, probe: true, fails: 5, wait: 80 * sec},
+		// It had nothing to send.
+		{res: refused, probe: true, fails: 5, wait: 79 * sec},
+		{res: worked, probe: true, fails: 0, recovered: true},
 		{res: worked, fails: 0},
 		{res: half, fails: 1},
 		{res: failed, fails: 2},
-		{res: failed, fails: 3, troubled: true},
-		{res: half, fails: 1, recovered: true},
+		{res: failed, fails: 3, wait: 10 * sec},
+		{res: half, probe: true, fails: 1, recovered: true},
 	} {
+		now = now.Add(sec)
 		h.recovered = false
-		got := h.observe(s.res, s.refused, now)
-		if got != s.recovered || h.recovered != s.recovered || h.fails != s.fails || h.troubled() != s.troubled {
+		got := h.observe(s.res, s.refused, s.probe, now)
+		if got != s.recovered || h.recovered != s.recovered || h.fails != s.fails || h.troubled() != (s.wait > 0) {
 			t.Errorf("step %d: %+v, works again %v; want %+v", i, h, got, s)
+		}
+		if h.troubled() && h.next.Sub(now) != s.wait {
+			t.Errorf("step %d: the next single try waits %s, want %s", i, h.next.Sub(now), s.wait)
 		}
 		if h.since.IsZero() != (s.fails == 0) {
 			t.Errorf("step %d: failing since %s after %d fails", i, h.since, h.fails)

@@ -33,21 +33,26 @@ func (w *Worker) mayHold(d records.Dest, now time.Time) bool {
 // left alone: another copy has it, or the time for the next message or the next
 // try has not come.
 func (w *Worker) take(ctx context.Context, t turn) (*lease, error) {
-	d, err := w.Records.Dest(ctx, t.to.Delivery, t.to.Name)
+	d, err := w.dest(ctx, t.to)
 	if err != nil {
 		return nil, err
 	}
 	now := w.Now()
 	switch {
-	case !w.mayHold(d, now), !t.free && now.Before(d.RetryAt):
+	case !w.mayHold(d, now):
+		// Another copy is trying it.
+		w.tried(t)
+		return nil, nil
+	case !t.free && now.Before(d.RetryAt):
 		return nil, nil
 	case now.Before(d.After):
-		if wait := d.After.Sub(now); wait < ReadEvery {
+		if wait := d.After.Sub(now); wait < readEvery {
 			// It comes before the next reading of the queue does.
 			time.AfterFunc(wait, func() { w.nudge(t.to) })
 		}
 		return nil, nil
 	}
+	w.tried(t)
 	l := &lease{w: w, rec: d, ctx: ctx}
 	err = l.hold()
 	if errors.Is(err, records.ErrConflict) {
@@ -57,6 +62,14 @@ func (w *Worker) take(ctx context.Context, t turn) (*lease, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// tried notes that a destination is being tried, so that its time for another
+// try counts from here on.
+func (w *Worker) tried(t turn) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.health[t.to.Delivery].free, t.to)
 }
 
 // hold writes the lease for its full time.
@@ -97,6 +110,10 @@ func (l *lease) failed() {
 	wait := retryWait(l.rec.Fails)
 	l.rec.RetryAt = l.w.Now().Add(wait + l.w.extra(wait/5))
 }
+
+// done notes that nothing is left to be tried again, to be written in the same
+// way.
+func (l *lease) done() { l.rec.Fails, l.rec.RetryAt = 0, time.Time{} }
 
 // notBefore notes that nothing is sent to the destination for a while.
 func (l *lease) notBefore(wait time.Duration) {
@@ -147,6 +164,7 @@ func (w *Worker) goThrough(ctx context.Context, l *lease, t turn) error {
 			return err
 		}
 		if len(entries) == 0 {
+			l.done()
 			return nil
 		}
 		for len(entries) > 0 {
@@ -163,8 +181,8 @@ func (w *Worker) goThrough(ctx context.Context, l *lease, t turn) error {
 			if late(entries[0], now) && (!t.read || w.held(l.ctx, entries, w.lastReading(), now)) {
 				return errStop
 			}
-			n := jobLength(entries, now)
-			if err := w.job(ctx, l, &t, entries[:n], late(entries[0], now)); err != nil {
+			n, err := w.job(ctx, l, &t, entries[:jobLength(entries, now)], now)
+			if err != nil {
 				return err
 			}
 			entries = entries[n:]
@@ -241,38 +259,81 @@ func jobLength(entries []records.Entry, now time.Time) int {
 }
 
 // job decides what each entry is worth, hands those that are worth something to
-// the delivery and records what came of it. It returns errStop if the job has to
-// be tried again, and records.ErrConflict if another copy has the destination.
-func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.Entry, late bool) error {
+// the delivery and records what came of it. It returns how many of the entries it
+// was about: if none that is to be told is late, those up to the first that is to
+// be told, so that each of those goes in a message of its own. It returns errStop
+// if the job has to be tried again, and records.ErrConflict if another copy has the
+// destination.
+func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.Entry, now time.Time) (n int, err error) {
 	d := w.deliveries[t.to.Delivery]
 	j := newJudge(w.Records, d, t.to)
-	job := Job{Destination: t.to.Name, Late: late}
-	for _, e := range entries {
-		it, why, err := j.decide(l.ctx, e)
-		if err != nil {
-			return err
-		}
-		if it.Level != Tell && e.Event != records.EventChanged {
-			w.Log.Info("notification", append(logTo(e), "outcome", "not told: "+why)...)
-		}
-		if it.Level != Nothing {
-			job.Items = append(job.Items, it)
-		}
+	job := Job{Destination: t.to.Name}
+	type decision struct {
+		item Item
+		why  string
+		err  error
 	}
-	if err := l.renew(); err != nil {
-		return err
+	var ds []decision
+	first := -1
+	for i, e := range entries {
+		it, why, err := j.decide(l.ctx, e)
+		if err != nil && !neverDecided(err) {
+			return 0, err
+		}
+		if it.Level == Tell {
+			job.Late = job.Late || late(e, now)
+			if first < 0 {
+				first = i
+			}
+		}
+		ds = append(ds, decision{it, why, err})
+	}
+	if !job.Late && first >= 0 {
+		entries = entries[:first+1]
+	}
+	for i, e := range entries {
+		switch it := ds[i].item; {
+		case ds[i].err != nil:
+			w.refuse(e, ds[i].err)
+		case it.Level != Tell && e.Event != records.EventChanged:
+			w.Log.Info("notification", append(logTo(e), "outcome", "not told: "+ds[i].why)...)
+		}
+		if ds[i].item.Level != Nothing {
+			job.Items = append(job.Items, ds[i].item)
+		}
 	}
 	if len(job.Items) == 0 {
-		return w.finish(l, j, entries)
-	}
-	if ctx.Err() != nil {
-		return errStop
+		if err := l.renew(); err != nil {
+			return 0, err
+		}
+		return len(entries), w.finish(l, j, entries)
 	}
 	if err := w.doubt(l.ctx, j, job); err != nil {
-		return err
+		return 0, err
+	}
+	if err := l.renew(); err != nil {
+		return 0, err
+	}
+	if ctx.Err() != nil {
+		return 0, errStop
 	}
 	res := w.handle(ctx, d, job)
-	return w.record(l, t, j, entries, job, res)
+	return len(entries), w.record(l, t, j, entries, job, res)
+}
+
+// neverDecided says whether an entry can never be decided, because a record that
+// it takes is damaged or the delivery fails.
+func neverDecided(err error) bool {
+	_, damaged := errors.AsType[*records.DamagedError](err)
+	return damaged || errors.Is(err, errDelivery)
+}
+
+// refuse logs and counts an entry that is dropped before its delivery has it.
+func (w *Worker) refuse(e records.Entry, err error) {
+	w.Log.Warn("notification", append(logTo(e), "outcome", "refused", "err", err)...)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.health[e.Delivery].refused++
 }
 
 // doubt writes, before a job changes the state that posts show, that it is not
@@ -384,7 +445,7 @@ func (w *Worker) observe(t *turn, res Result, refused bool) {
 			h.refused++
 		}
 	}
-	if h.observe(res, refused, w.Now()) {
+	if h.observe(res, refused, t.probe, w.Now()) {
 		w.wake()
 	}
 	if res.Reached || refused {
@@ -399,7 +460,7 @@ func (w *Worker) finish(l *lease, j *judge, entries []records.Entry) error {
 		return err
 	}
 	for _, e := range entries {
-		if s := j.subjects[e.PR]; s.stored.Stored() && s.stored.Life == e.Life && (!s.found || s.pr.Life != e.Life) {
+		if s := j.subjects[e.PR]; s != nil && s.stored.Stored() && s.stored.Life == e.Life && (!s.found || s.pr.Life != e.Life) {
 			// It was made for a record that has gone, by a copy that stopped before
 			// it could find that out.
 			if err := w.Records.DeleteShown(l.ctx, s.stored); err != nil {
@@ -411,7 +472,7 @@ func (w *Worker) finish(l *lease, j *judge, entries []records.Entry) error {
 			return err
 		}
 	}
-	l.rec.Fails, l.rec.RetryAt = 0, time.Time{}
+	l.done()
 	return nil
 }
 
@@ -475,11 +536,22 @@ func (w *Worker) diagnose(ctx context.Context, name records.DeliveryName) {
 	}
 	limited, cancel := context.WithTimeout(ctx, diagnoseLimit)
 	defer cancel()
-	found := w.deliveries[name].Diagnose(limited)
+	found := w.askWhy(limited, name)
 	w.Log.Warn("messages cannot be sent", "delivery", string(name), "since", since, "last_answer", answer, "diagnosis", found)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if h.fails > 0 {
 		h.diagnosis = found
 	}
+}
+
+// askWhy asks a delivery what is wrong with its service.
+func (w *Worker) askWhy(ctx context.Context, name records.DeliveryName) (found string) {
+	defer func() {
+		if p := recover(); p != nil {
+			w.Log.Error("a delivery failed while it looked for what is wrong", "delivery", string(name), "panic", p, "stack", string(debug.Stack()))
+			found = "not known"
+		}
+	}()
+	return w.deliveries[name].Diagnose(ctx)
 }

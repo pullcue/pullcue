@@ -165,10 +165,24 @@ func record(key string, v any) (store.Record, error) {
 	return store.Record{Key: key, Value: b}, nil
 }
 
-// decode reads the document of r, whose key is key, into v.
+// DamagedError is a record that is not what PullCue writes. Reading it again does
+// not help.
+type DamagedError struct {
+	Key string
+	Err error
+}
+
+// Error implements error.
+func (e *DamagedError) Error() string { return fmt.Sprintf("reading the record %q: %v", e.Key, e.Err) }
+
+// Unwrap gives what is wrong with the record.
+func (e *DamagedError) Unwrap() error { return e.Err }
+
+// decode reads the document of r, whose key is key, into v. The error is a
+// DamagedError.
 func decode(key string, r store.Record, v any) error {
 	if err := json.Unmarshal(r.Value, v); err != nil {
-		return fmt.Errorf("reading the record %q: %w", key, err)
+		return &DamagedError{Key: key, Err: err}
 	}
 	return nil
 }

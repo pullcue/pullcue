@@ -2,6 +2,9 @@ package queue
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -349,13 +352,26 @@ func (j *judge) rule(ctx context.Context, n int) (*records.Rule, error) {
 	return j.rules[n], nil
 }
 
+// errDelivery is a delivery that panicked.
+var errDelivery = errors.New("the delivery failed")
+
+// destination asks the delivery where it sends an account's notifications.
+func (j *judge) destination(ctx context.Context, id records.GitHubUserID) (name string, reaches bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%w while it looked for a destination: %v\n%s", errDelivery, p, debug.Stack())
+		}
+	}()
+	return j.delivery.Destination(ctx, id)
+}
+
 func (j *judge) person(ctx context.Context, id records.GitHubUserID, repo records.RepositoryID) (personal, error) {
 	at := personAt{account: id, repo: repo}
 	if p, ok := j.people[at]; ok {
 		return p, nil
 	}
 	var p personal
-	name, reaches, err := j.delivery.Destination(ctx, id)
+	name, reaches, err := j.destination(ctx, id)
 	if err != nil {
 		return personal{}, err
 	}

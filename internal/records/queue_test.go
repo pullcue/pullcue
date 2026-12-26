@@ -212,7 +212,7 @@ func TestQueue(t *testing.T) {
 	if got, err := db.EntriesFor(testCtx, "slack", "C1"); err != nil || !slices.Equal(got, []Entry{first, second}) {
 		t.Errorf("EntriesFor = %+v, %v; want %+v", got, err, []Entry{first, second})
 	}
-	if got, err := db.Entries(testCtx); err != nil || !slices.Equal(got, []Entry{first, second, other}) {
+	if got, damaged, err := db.Entries(testCtx); err != nil || len(damaged) > 0 || !slices.Equal(got, []Entry{first, second, other}) {
 		t.Errorf("Entries = %+v, %v", got, err)
 	}
 	if r, _ := m.Get(testCtx, first.key()); !r.Expires.Equal(queuedAt.Add(25 * time.Hour)) {
@@ -223,8 +223,58 @@ func TestQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, _ := db.Entries(testCtx); !slices.Equal(got, []Entry{second, other}) {
+	if got, _, _ := db.Entries(testCtx); !slices.Equal(got, []Entry{second, other}) {
 		t.Errorf("after deleting one: %+v", got)
+	}
+}
+
+func TestDamagedEntries(t *testing.T) {
+	db, m := newDB(t)
+	good := sampleEntry(pr5, "C1", queuedAt)
+	if err := db.Queue(testCtx, good); err != nil {
+		t.Fatal(err)
+	}
+	bad := []string{"queue/nonsense", sampleEntry(pr15, "C1", queuedAt).key()}
+	for _, key := range bad {
+		if _, err := m.Put(testCtx, store.Record{Key: key, Value: []byte(`"damaged"`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, damaged, err := db.Entries(testCtx)
+	if err != nil || !slices.Equal(got, []Entry{good}) || len(damaged) != 2 {
+		t.Fatalf("Entries = %+v, %v, %v", got, damaged, err)
+	}
+	if got, err := db.EntriesFor(testCtx, "slack", "C1"); err != nil || !slices.Equal(got, []Entry{good}) {
+		t.Errorf("EntriesFor = %+v, %v", got, err)
+	}
+	for _, d := range damaged {
+		if !slices.Contains(bad, d.Key) {
+			t.Errorf("%s is said to be damaged", d.Key)
+		}
+		if err := db.DeleteDamagedEntry(testCtx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := keys(t, m, "queue/"); !slices.Equal(left, []string{good.key()}) {
+		t.Errorf("left: %v", left)
+	}
+}
+
+func TestDamagedDest(t *testing.T) {
+	db, m := newDB(t)
+	if _, err := m.Put(testCtx, store.Record{Key: "dest/slack/C1", Value: []byte(`"damaged"`)}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Dest(testCtx, "slack", "C1")
+	if bad, ok := errors.AsType[*DamagedError](err); !ok || bad.Key != "dest/slack/C1" {
+		t.Fatalf("Dest = %+v, %v", d, err)
+	}
+	d.Holder = "copy"
+	if _, err := db.SaveDest(testCtx, d, queuedAt); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = db.Dest(testCtx, "slack", "C1"); err != nil || d.Holder != "copy" {
+		t.Errorf("written over: %+v, %v", d, err)
 	}
 }
 

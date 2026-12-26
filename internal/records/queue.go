@@ -210,10 +210,11 @@ func (p QueuePlace) key() string {
 		prPart(p.PR) + "/" + fmt.Sprintf("%03d", p.N)
 }
 
-// parseQueueKey reads back a key that QueuePlace.key gave.
+// parseQueueKey reads back a key that QueuePlace.key gave. The error is a
+// DamagedError.
 func parseQueueKey(key string) (QueuePlace, error) {
 	bad := func(err error) (QueuePlace, error) {
-		return QueuePlace{}, fmt.Errorf("the queue's key %q names no entry: %w", key, err)
+		return QueuePlace{}, &DamagedError{Key: key, Err: fmt.Errorf("its key names no entry: %w", err)}
 	}
 	parts := strings.Split(strings.TrimPrefix(key, queuePrefix), "/")
 	if len(parts) != 7 {
@@ -339,45 +340,55 @@ func (d unmatchedDoc) unmatched(inst InstallationID, repo RepositoryID, commit s
 	return u
 }
 
-// EntryLife is how long after Entry.Queued the queue's record of an entry is
+// entryLife is how long after Entry.Queued the queue's record of an entry is
 // kept, if no worker has deleted it by then.
-const EntryLife = 25 * time.Hour
+const entryLife = 25 * time.Hour
 
 // Queue puts an entry in the queue, unless it is there already.
 func (db *DB) Queue(ctx context.Context, e Entry) error {
 	if e.Delivery == "" || e.Destination == "" || e.Saved.IsZero() || e.PR.Installation <= 0 || e.PR.Repository <= 0 || e.PR.Number <= 0 {
 		return errors.New("an entry needs a delivery, a destination, the time it was saved and a pull request")
 	}
-	return db.createIfAbsent(ctx, e.key(), e.doc(), e.Queued.Add(EntryLife))
+	return db.createIfAbsent(ctx, e.key(), e.doc(), e.Queued.Add(entryLife))
 }
 
 // Entries returns every entry in the queue, those of each destination together
-// and in order.
-func (db *DB) Entries(ctx context.Context) ([]Entry, error) { return db.entries(ctx, queuePrefix) }
-
-// EntriesFor returns the entries for one destination, in order.
-func (db *DB) EntriesFor(ctx context.Context, d DeliveryName, destination string) ([]Entry, error) {
-	return db.entries(ctx, queuePrefix+destinationPart(d, destination)+"/")
+// and in order, and apart from them the damaged records there.
+func (db *DB) Entries(ctx context.Context) (entries []Entry, damaged []*DamagedError, err error) {
+	return db.entries(ctx, queuePrefix)
 }
 
-func (db *DB) entries(ctx context.Context, prefix string) ([]Entry, error) {
+// EntriesFor returns the entries for one destination, in order. It leaves out the
+// damaged ones, which Entries gives.
+func (db *DB) EntriesFor(ctx context.Context, d DeliveryName, destination string) ([]Entry, error) {
+	entries, _, err := db.entries(ctx, queuePrefix+destinationPart(d, destination)+"/")
+	return entries, err
+}
+
+func (db *DB) entries(ctx context.Context, prefix string) (entries []Entry, damaged []*DamagedError, err error) {
 	recs, err := db.s.List(ctx, prefix)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]Entry, 0, len(recs))
+	entries = make([]Entry, 0, len(recs))
 	for _, r := range recs {
 		place, err := parseQueueKey(r.Key)
-		if err != nil {
-			return nil, err
-		}
 		var d entryDoc
-		if err := decode(r.Key, r, &d); err != nil {
-			return nil, err
+		if err == nil {
+			err = decode(r.Key, r, &d)
 		}
-		out = append(out, d.entry(place))
+		if bad, ok := errors.AsType[*DamagedError](err); ok {
+			damaged = append(damaged, bad)
+			continue
+		}
+		entries = append(entries, d.entry(place))
 	}
-	return out, nil
+	return entries, damaged, nil
+}
+
+// DeleteDamagedEntry takes a damaged record that Entries gave out of the queue.
+func (db *DB) DeleteDamagedEntry(ctx context.Context, d *DamagedError) error {
+	return db.s.Delete(ctx, d.Key)
 }
 
 // DeleteEntry takes an entry out of the queue. Deleting one that is not there
@@ -418,7 +429,8 @@ type destDoc struct {
 func destKey(d DeliveryName, name string) string { return destPrefix + destinationPart(d, name) }
 
 // Dest reads a destination's record. A destination that has none is returned
-// with only its name.
+// with only its name. So is one whose record is damaged, beside the
+// DamagedError, and SaveDest then writes over the record.
 func (db *DB) Dest(ctx context.Context, d DeliveryName, name string) (Dest, error) {
 	key := destKey(d, name)
 	r, err := db.s.Get(ctx, key)
@@ -430,7 +442,7 @@ func (db *DB) Dest(ctx context.Context, d DeliveryName, name string) (Dest, erro
 	}
 	var doc destDoc
 	if err := decode(key, r, &doc); err != nil {
-		return Dest{}, err
+		return Dest{Delivery: d, Name: name, version: r.Version}, err
 	}
 	return Dest{Delivery: d, Name: name, Holder: doc.Holder, Until: doc.Until, After: doc.After, Fails: doc.Fails, RetryAt: doc.RetryAt, version: r.Version}, nil
 }

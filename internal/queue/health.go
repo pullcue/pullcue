@@ -14,16 +14,17 @@ type health struct {
 	fails int
 	since time.Time
 	// next is when the next destination may be tried while the service is in
-	// trouble.
-	next time.Time
+	// trouble, and probes counts the single tries made since the trouble began.
+	next   time.Time
+	probes int
 	// answer is the service's last answer to a try that failed, and diagnosis
 	// what the delivery makes of it, as of diagnosed.
 	answer    string
 	diagnosis string
 	diagnosed time.Time
 	// recovered is set when the service works again after trouble, until the queue
-	// is read. free are the destinations that may then be tried once whatever
-	// their time for another try.
+	// is read. free are the destinations that waited then and have not been tried
+	// since. They may be tried whatever their time for another try.
 	recovered bool
 	free      map[router.Destination]bool
 
@@ -36,9 +37,9 @@ type health struct {
 // tried at a time.
 func (h *health) troubled() bool { return h.fails >= troubledAfter }
 
-// observe takes in the result of a job. It reports whether the service works
-// again after trouble.
-func (h *health) observe(res Result, refused bool, now time.Time) (recovered bool) {
+// observe takes in the result of a job. probe is whether it was the one try of a
+// service in trouble. It reports whether the service works again after trouble.
+func (h *health) observe(res Result, refused, probe bool, now time.Time) (recovered bool) {
 	if res.Reached {
 		recovered = h.troubled()
 		h.recovered = h.recovered || recovered
@@ -50,14 +51,16 @@ func (h *health) observe(res Result, refused bool, now time.Time) (recovered boo
 		}
 		h.fails++
 		h.answer = res.Why
-	}
-	if h.troubled() {
-		h.recovered, h.free = false, nil
-		if res.Again || refused {
-			h.next = now.Add(probeWait(h.fails))
+		if h.fails == troubledAfter {
+			h.recovered, h.free = false, nil
+			h.probes, h.next = 0, now.Add(probeWait(0))
 		}
 	}
-	return recovered && !h.troubled()
+	if probe && h.troubled() && (res.Again || refused) {
+		h.probes++
+		h.next = now.Add(probeWait(h.probes))
+	}
+	return recovered
 }
 
 // diagnose says whether the delivery is to be asked what is wrong, which it is
@@ -71,8 +74,8 @@ func (h *health) diagnose(now time.Time) bool {
 }
 
 // probeWait is how long to wait between two tries while a service is in trouble,
-// after fails tries that failed in a row.
-func probeWait(fails int) time.Duration { return doubling(firstRetry, fails-troubledAfter, lastProbe) }
+// after so many single tries.
+func probeWait(probes int) time.Duration { return doubling(firstRetry, probes, lastProbe) }
 
 // retryWait is how long a destination waits for its next try after fails tries
 // that failed in a row, before the random part.

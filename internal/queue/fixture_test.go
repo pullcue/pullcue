@@ -370,7 +370,7 @@ func (fx *fixture) want(what string, jobs ...string) {
 // left checks how many entries are in the queue.
 func (fx *fixture) left(n int) {
 	fx.t.Helper()
-	got, err := fx.db.Entries(context.Background())
+	got, _, err := fx.db.Entries(context.Background())
 	must(fx.t, err)
 	if len(got) != n {
 		fx.t.Errorf("%d entries left in the queue, want %d: %+v", len(got), n, got)

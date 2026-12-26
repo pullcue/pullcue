@@ -18,6 +18,7 @@ package queue
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"slices"
@@ -29,8 +30,8 @@ import (
 )
 
 const (
-	// ReadEvery is how often a worker reads the whole queue.
-	ReadEvery = 15 * time.Second
+	// readEvery is how often a worker reads the whole queue.
+	readEvery = 15 * time.Second
 	// atOnce is how many destinations a copy works at once.
 	atOnce = 8
 
@@ -176,7 +177,7 @@ func (w *Worker) wake() {
 func (w *Worker) Run(ctx context.Context) {
 	var working sync.WaitGroup
 	defer working.Wait()
-	ticks := time.NewTicker(ReadEvery)
+	ticks := time.NewTicker(readEvery)
 	defer ticks.Stop()
 	w.read(ctx)
 	for ctx.Err() == nil {
@@ -229,11 +230,7 @@ func (w *Worker) next() (t turn, ok bool) {
 			}
 			continue
 		}
-		if t.probe && w.working(t.to.Delivery) {
-			continue
-		}
 		t.free = h.free[t.to]
-		delete(h.free, t.to)
 		w.active[t.to] = false
 		return t, true
 	}
@@ -300,17 +297,25 @@ type reading struct {
 type line struct {
 	to      router.Destination
 	entries []records.Entry
+	// held is whether the entries wait for more late ones.
+	held bool
 }
 
 // read reads the whole queue and works out which destinations to work, those
 // first whose entries have waited longest.
 func (w *Worker) read(ctx context.Context) {
-	entries, err := w.Records.Entries(ctx)
+	entries, damaged, err := w.Records.Entries(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			w.Log.Warn("could not read the queue; trying again", "next_in", ReadEvery, "err", err)
+			w.Log.Warn("could not read the queue; trying again", "next_in", readEvery, "err", err)
 		}
 		return
+	}
+	for _, d := range damaged {
+		w.Log.Error("a damaged entry of the queue is dropped", "err", d)
+		if err := w.Records.DeleteDamagedEntry(ctx, d); err != nil && ctx.Err() == nil {
+			w.Log.Warn("could not delete a damaged entry", "err", err)
+		}
 	}
 	now := w.Now()
 	r := &reading{at: now, entries: len(entries)}
@@ -331,10 +336,9 @@ func (w *Worker) read(ctx context.Context) {
 	r.destinations = len(lines)
 	slices.SortStableFunc(lines, func(a, b line) int { return a.entries[0].Queued.Compare(b.entries[0].Queued) })
 
-	var ready []line
-	for _, l := range lines {
-		if !w.held(ctx, l.entries, r, now) {
-			ready = append(ready, l)
+	for i := range lines {
+		l := &lines[i]
+		if l.held = w.held(ctx, l.entries, r, now); !l.held {
 			continue
 		}
 		for _, e := range l.entries {
@@ -346,33 +350,24 @@ func (w *Worker) read(ctx context.Context) {
 			r.heldUntil = until
 		}
 	}
-	turns := w.choose(ctx, ready, now)
+	turns := w.choose(ctx, lines, now)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.last, w.turns = r, turns
 }
 
-// choose makes a turn of each destination that is ready. For a delivery whose
+// choose makes a turn of each destination that is not held. For a delivery whose
 // service is in trouble it makes one at most.
-func (w *Worker) choose(ctx context.Context, ready []line, now time.Time) []turn {
+func (w *Worker) choose(ctx context.Context, lines []line, now time.Time) []turn {
 	var turns []turn
 	probes := map[records.DeliveryName][]line{}
 	w.mu.Lock()
-	recovered := map[records.DeliveryName]bool{}
-	for d, h := range w.health {
-		if h.recovered {
-			h.recovered, h.free = false, map[router.Destination]bool{}
-			recovered[d] = true
-		}
-	}
-	for _, l := range ready {
+	w.release(lines)
+	for _, l := range lines {
 		h := w.health[l.to.Delivery]
 		switch {
-		case h == nil:
+		case h == nil, l.held:
 		case !h.troubled():
-			if recovered[l.to.Delivery] {
-				h.free[l.to] = true
-			}
 			turns = append(turns, turn{to: l.to, read: true})
 		case !now.Before(h.next) && !w.working(l.to.Delivery):
 			probes[l.to.Delivery] = append(probes[l.to.Delivery], l)
@@ -387,17 +382,40 @@ func (w *Worker) choose(ctx context.Context, ready []line, now time.Time) []turn
 	return turns
 }
 
+// release lets every destination that waits be tried once whatever its time for
+// another try, if its delivery's service has come to work again. One that is being
+// worked is having its try. It also forgets the destinations that wait no longer.
+// The caller holds w.mu.
+func (w *Worker) release(lines []line) {
+	was := map[records.DeliveryName]map[router.Destination]bool{}
+	for d, h := range w.health {
+		was[d], h.free = h.free, map[router.Destination]bool{}
+	}
+	for _, l := range lines {
+		h := w.health[l.to.Delivery]
+		if h == nil {
+			continue
+		}
+		if _, working := w.active[l.to]; h.recovered && !working || was[l.to.Delivery][l.to] {
+			h.free[l.to] = true
+		}
+	}
+	for _, h := range w.health {
+		h.recovered = false
+	}
+}
+
 // longestDue gives the destination whose time for another try passed longest
 // ago, of those that may be tried.
 func (w *Worker) longestDue(ctx context.Context, lines []line, now time.Time) (to router.Destination, ok bool) {
 	var due []records.Dest
 	for _, l := range lines {
-		d, err := w.Records.Dest(ctx, l.to.Delivery, l.to.Name)
+		d, err := w.dest(ctx, l.to)
 		if err != nil {
 			if ctx.Err() == nil {
-				w.Log.Warn("could not read a destination's record", "to", l.to.Name, "err", err)
+				w.Log.Warn("could not read a destination's record, so others are tried", "to", l.to.Name, "err", err)
 			}
-			return router.Destination{}, false
+			continue
 		}
 		if w.mayHold(d, now) && !now.Before(d.After) && !now.Before(d.RetryAt) {
 			due = append(due, d)
@@ -408,6 +426,16 @@ func (w *Worker) longestDue(ctx context.Context, lines []line, now time.Time) (t
 	}
 	d := slices.MinFunc(due, func(a, b records.Dest) int { return a.RetryAt.Compare(b.RetryAt) })
 	return router.Destination{Delivery: d.Delivery, Name: d.Name}, true
+}
+
+// dest reads a destination's record. A damaged one counts as empty.
+func (w *Worker) dest(ctx context.Context, to router.Destination) (records.Dest, error) {
+	d, err := w.Records.Dest(ctx, to.Delivery, to.Name)
+	if bad, ok := errors.AsType[*records.DamagedError](err); ok {
+		w.Log.Error("a destination's record is damaged and will be written over", "err", bad)
+		return d, nil
+	}
+	return d, err
 }
 
 // held says whether a destination is left alone, because its first entry is late

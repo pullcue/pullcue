@@ -108,7 +108,7 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 }
 
 // Retrying reports whether there is a delivery that PullCue first asked GitHub
-// for again after the time since.
+// for again after the time since. A damaged record says nothing of one.
 func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
 	recs, err := db.s.List(ctx, retriesPrefix)
 	if err != nil {
@@ -116,10 +116,7 @@ func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
 	}
 	for _, rec := range recs {
 		var r retry
-		if err := decode(rec.Key, rec, &r); err != nil {
-			return false, err
-		}
-		if r.FirstAsked.After(since) {
+		if decode(rec.Key, rec, &r) == nil && r.FirstAsked.After(since) {
 			return true, nil
 		}
 	}
