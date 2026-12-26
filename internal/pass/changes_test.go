@@ -41,7 +41,7 @@ func TestChangesRequestedSendsOneDM(t *testing.T) {
 	if got, want := calls[0].Message.PlainText(), changesDM("bob"); got != want {
 		t.Errorf("DM =\n%s\nwant\n%s", got, want)
 	}
-	e.wantTold(t, records.ChangesRequestedKey("bob", 1))
+	e.wantTold(t, records.ChangesRequestedKey("12", 1))
 }
 
 // After a DM about a reviewer's request, another request from them sends
@@ -298,5 +298,23 @@ func TestChangesRequestedIsNotRetroactive(t *testing.T) {
 	e.deliver(t, reviewed(changesReview("bob", "R3"), changesReview("carol", "R2")))
 	if got, want := e.dms(), []string{changesDM("carol"), changesDM("bob")}; !slices.Equal(got, want) {
 		t.Errorf("DMs = %q, want %q", got, want)
+	}
+}
+
+// A reviewer who renames their account and asks again in the same round is the
+// same reviewer. Someone who has taken the old login is another.
+func TestChangesRequestedByARenamedReviewer(t *testing.T) {
+	e := newEnv(t)
+	again, taker := changesReview("bob", "R2"), changesReview("bob", "R3")
+	again.Login = "robert"
+	taker.ReviewerID = 99
+	e.deliver(t, reviewed(changesReview("bob", "R1")))
+	e.deliver(t, reviewed(again))
+	if got, want := e.dms(), []string{changesDM("bob")}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	e.deliver(t, reviewed(again, taker))
+	if got, want := e.dms(), []string{changesDM("bob"), changesDM("bob")}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
 	}
 }

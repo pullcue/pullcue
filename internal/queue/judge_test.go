@@ -140,9 +140,9 @@ func TestChannelEntry(t *testing.T) {
 
 // TestPersonEntry checks what a person's entry is worth.
 func TestPersonEntry(t *testing.T) {
-	request := records.Entry{Event: records.EventChangesRequested, Reviewer: "bob"}
+	request := records.Entry{Event: records.EventChangesRequested, Reviewer: "12"}
 	bob := func(pr *records.PullRequest) {
-		pr.Round, pr.Requests = 2, []records.ChangeRequest{{Login: "bob", Review: "R1"}}
+		pr.Round, pr.Requests = 2, []records.ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R1"}}
 	}
 	checks := records.Entry{Event: records.EventChecksFailed, Head: "aaa"}
 	lint := func(pr *records.PullRequest) {
@@ -171,8 +171,8 @@ func TestPersonEntry(t *testing.T) {
 		{name: "every review, told of an earlier one", entry: complete, pr: approved, told: []string{"complete/1"}},
 
 		{name: "changes requested", entry: request, pr: bob},
-		{name: "changes requested, told in this round", entry: request, pr: bob, told: []string{"changes/bob/2"}, why: whyTold},
-		{name: "changes requested, told in the last round", entry: request, pr: bob, told: []string{"changes/bob/1"}},
+		{name: "changes requested, told in this round", entry: request, pr: bob, told: []string{"changes/12/2"}, why: whyTold},
+		{name: "changes requested, told in the last round", entry: request, pr: bob, told: []string{"changes/12/1"}},
 		{name: "changes requested, and approved since", entry: request, why: whyUntrue},
 		{name: "changes requested on a draft", entry: request, pr: func(pr *records.PullRequest) { bob(pr); pr.Draft = true }},
 

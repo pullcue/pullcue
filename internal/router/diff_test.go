@@ -18,8 +18,11 @@ var (
 	payments = githubapp.Team{ID: 4, Slug: "payments", Org: "acme"}
 )
 
+// reviewerIDs are the IDs of the reviewers' accounts.
+var reviewerIDs = map[string]int64{"alice": 11, "bob": 12, "carol": 13, "dave": 14, "erin": 15, "github-actions": 16}
+
 func approve(login string) githubapp.Review {
-	return githubapp.Review{Login: login, State: githubapp.ReviewApproved}
+	return githubapp.Review{ReviewerID: reviewerIDs[login], Login: login, State: githubapp.ReviewApproved}
 }
 
 func requestChanges(login string) githubapp.Review {
@@ -28,7 +31,7 @@ func requestChanges(login string) githubapp.Review {
 
 // changesReview is a review with the ID that requests changes.
 func changesReview(login, id string) githubapp.Review {
-	return githubapp.Review{ID: id, URL: "https://github.com/acme/api/pull/5#" + id, Login: login, State: githubapp.ReviewChangesRequested}
+	return githubapp.Review{ID: id, URL: "https://github.com/acme/api/pull/5#" + id, ReviewerID: reviewerIDs[login], Login: login, State: githubapp.ReviewChangesRequested}
 }
 
 func TestReviewsComplete(t *testing.T) {
@@ -654,7 +657,7 @@ func TestDiffChangesRequested(t *testing.T) {
 		{"requested again after the push", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{ChangesRequested}, []string{"R1", "R2"}, true, "bbb"},
 		{"one approves", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), bob)), nil, []string{"R2"}, false, "bbb"},
 		{"requested again while the other is outstanding", pushed("bbb", reviewed(githubapp.PROpen, alice2, bob)), Changes{ChangesRequested}, []string{"R2", "R3"}, false, "bbb"},
-		{"both cleared", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", Login: "bob", State: "DISMISSED"})), nil, []string{}, false, "bbb"},
+		{"both cleared", pushed("bbb", reviewed(githubapp.PROpen, approve("alice"), githubapp.Review{ID: "R2", ReviewerID: 12, Login: "bob", State: "DISMISSED"})), nil, []string{}, false, "bbb"},
 		{"requested again on the same commit", pushed("bbb", reviewed(githubapp.PROpen, bob)), Changes{ChangesRequested}, []string{"R2"}, true, "bbb"},
 		{"closed with a new request", pushed("bbb", reviewed(githubapp.PRClosed, alice, bob)), Changes{Closed}, []string{"R1", "R2"}, false, "bbb"},
 		{"reopened", pushed("bbb", reviewed(githubapp.PROpen, alice, bob)), Changes{Reopened}, []string{"R1", "R2"}, false, "bbb"},

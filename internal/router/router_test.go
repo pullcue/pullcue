@@ -328,38 +328,38 @@ func TestChangesRequestedForTheAuthor(t *testing.T) {
 	b := newBench(t)
 	b.steps([]step{
 		{name: "opened as a draft", gh: draft(waiting())},
-		{name: "one asks", gh: draft(refused(bob)), want: []string{"U1 changes_requested bob"}},
+		{name: "one asks", gh: draft(refused(bob)), want: []string{"U1 changes_requested 12"}},
 		// The entries have one event key once they are handled, so the author
 		// is told once, about the later review.
-		{name: "asks again in the round", gh: draft(refused(bob2)), want: []string{"U1 changes_requested bob"}},
-		{name: "another asks", gh: refused(bob2, carol), want: []string{"U1 changes_requested carol"}},
+		{name: "asks again in the round", gh: draft(refused(bob2)), want: []string{"U1 changes_requested 12"}},
+		{name: "another asks", gh: refused(bob2, carol), want: []string{"U1 changes_requested 13"}},
 	})
 	pr := b.record()
 	if pr.Round != 1 {
 		t.Errorf("round %d, want 1", pr.Round)
 	}
-	want := []records.ChangeRequest{{Login: "bob", Review: "R2", URL: bob2.URL}, {Login: "carol", Review: "R3", URL: carol.URL}}
+	want := []records.ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: bob2.URL}, {ReviewerID: 13, Login: "carol", Review: "R3", URL: carol.URL}}
 	if !reflect.DeepEqual(pr.Requests, want) {
 		t.Errorf("requests %+v, want %+v", pr.Requests, want)
 	}
 
 	b.steps([]step{
 		{name: "a push", gh: pushed("bbb", refused(bob2, carol))},
-		{name: "asks after the push", gh: pushed("bbb", refused(changesReview("bob", "R4"), carol)), want: []string{"U1 changes_requested bob"}},
+		{name: "asks after the push", gh: pushed("bbb", refused(changesReview("bob", "R4"), carol)), want: []string{"U1 changes_requested 12"}},
 	})
 	if got := b.record().Round; got != 2 {
 		t.Errorf("round %d after a push, want 2", got)
 	}
 	b.steps([]step{
 		{name: "all dealt with", gh: pushed("bbb", complete(approve("bob"), approve("carol"))), want: []string{"U1 reviews_complete complete/1"}},
-		{name: "asks with none outstanding", gh: pushed("bbb", refused(changesReview("bob", "R5"))), want: []string{"U1 changes_requested bob"}},
+		{name: "asks with none outstanding", gh: pushed("bbb", refused(changesReview("bob", "R5"))), want: []string{"U1 changes_requested 12"}},
 	})
 	if pr := b.record(); pr.Round != 3 || len(pr.Requests) != 1 {
 		t.Errorf("round %d with %d requests, want 3 with 1", pr.Round, len(pr.Requests))
 	}
 	b.steps([]step{
 		{name: "two at once, one by a deleted account", gh: pushed("ccc", refused(changesReview("", "R6"), changesReview("dave", "R7"))),
-			want: []string{"U1 changes_requested R6", "U1 changes_requested dave"}},
+			want: []string{"U1 changes_requested R6", "U1 changes_requested 14"}},
 		{name: "asks as it closes", gh: closedPR(pushed("ccc", refused(changesReview("dave", "R8"))), closedAt)},
 	})
 }
@@ -441,7 +441,7 @@ func TestTheAuthorsSettings(t *testing.T) {
 		want   []string
 		why    string
 	}{
-		{name: "ticked", want: []string{"U1 changes_requested bob"}},
+		{name: "ticked", want: []string{"U1 changes_requested 12"}},
 		{name: "not linked", change: func(a *Author) { *a = Author{} }},
 		{name: "not subscribed", change: func(a *Author) { a.Repo.State = records.RepoIgnored }, why: settings.WhyNotOn},
 		{name: "not ticked", change: func(a *Author) {
@@ -452,10 +452,10 @@ func TestTheAuthorsSettings(t *testing.T) {
 		{name: "ticked on two deliveries", change: func(a *Author) {
 			a.Destinations = append(a.Destinations, Destination{phone, "P1"})
 			a.Person.Deliveries[phone] = a.Person.Deliveries[slack]
-		}, want: []string{"U1 changes_requested bob", "P1 changes_requested bob"}},
+		}, want: []string{"U1 changes_requested 12", "P1 changes_requested 12"}},
 		{name: "ticked on one of two", change: func(a *Author) {
 			a.Destinations = append(a.Destinations, Destination{phone, "P1"})
-		}, want: []string{"U1 changes_requested bob"}, why: settings.WhyNotTicked},
+		}, want: []string{"U1 changes_requested 12"}, why: settings.WhyNotTicked},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t)

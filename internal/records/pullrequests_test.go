@@ -73,7 +73,7 @@ func TestPRRoundTrip(t *testing.T) {
 	want.ApprovalSeq = 2
 	want.Approvers = []string{"alice", "github-actions"}
 	want.ApprovingReviews = []string{"PRR_c", "PRR_d"}
-	want.Approvals = []Approval{{State: ApprovalGiven, Seq: 2}, {Team: 9, State: ApprovalNeededAgain, Seq: 1, Reviewers: []string{"alice"}}}
+	want.Approvals = []Approval{{State: ApprovalGiven, Seq: 2}, {Team: 9, State: ApprovalNeededAgain, Seq: 1, Reviewers: []GitHubUserID{11}}}
 	want.ChangeRequests = []string{"PRR_a", "PRR_b"}
 	want.ChangesHead = "abc"
 	mustSavePR(t, db, want)
@@ -99,7 +99,7 @@ func TestPRRoundTrip(t *testing.T) {
 		"approving_reviews": []any{"PRR_c", "PRR_d"},
 		"approvals": []any{
 			map[string]any{"team": 0.0, "state": "given", "seq": 2.0},
-			map[string]any{"team": 9.0, "state": "needed_again", "seq": 1.0, "reviewers": []any{"alice"}},
+			map[string]any{"team": 9.0, "state": "needed_again", "seq": 1.0, "reviewer_ids": []any{11.0}},
 		},
 		"change_requests": []any{"PRR_a", "PRR_b"}, "changes_head": "abc", "teams": []any{9.0},
 	} {
@@ -132,9 +132,9 @@ func TestPRWithNothingSetReadsBackEmpty(t *testing.T) {
 func routedPR() PullRequest {
 	pr := samplePR(pr5)
 	pr.ApprovingReviews, pr.ChangeRequests = []string{}, []string{"R2"}
-	pr.Approvals = []Approval{{Team: 9, State: ApprovalGiven, Seq: 1, Reviewers: []string{"alice"}, Approvers: []string{"alice"}}}
+	pr.Approvals = []Approval{{Team: 9, State: ApprovalGiven, Seq: 1, Reviewers: []GitHubUserID{11}, Approvers: []Approver{{ID: 11, Login: "alice"}}}}
 	pr.Round = 2
-	pr.Requests = []ChangeRequest{{Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
+	pr.Requests = []ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
 	pr.Channels = []PRChannel{{Delivery: "slack", Channel: "C1", Rule: 3, Matched: true, Queued: queuedAt}, {Delivery: "slack", Channel: "C2", Rule: 4}}
 	pr.Checks = HeadChecks{Head: "abc123", Failed: []FailedCheck{{Name: "lint", Result: "FAILURE", Required: true, URL: "https://ci/lint"}}, Queued: closed}
 	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
@@ -165,9 +165,9 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	fields := map[string]string{
-		"approvals": `[{"team":9,"state":"given","seq":1,"reviewers":["alice"],"approvers":["alice"]}]`,
+		"approvals": `[{"team":9,"state":"given","seq":1,"reviewer_ids":[11],"approved_by":[{"id":11,"login":"alice"}]}]`,
 		"round":     `2`,
-		"requests":  `[{"login":"bob","review":"R2","url":"https://github.com/r2"}]`,
+		"requests":  `[{"reviewer_id":12,"login":"bob","review":"R2","url":"https://github.com/r2"}]`,
 		"channels": `[{"delivery":"slack","channel":"C1","rule":3,"matched":true,"queued":"2026-12-24T10:15:02.123Z"},` +
 			`{"delivery":"slack","channel":"C2","rule":4,"matched":false}]`,
 		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}],"queued":"2026-12-17T12:00:00Z"}`,
@@ -652,5 +652,24 @@ func TestLabelsMatch(t *testing.T) {
 	}
 	if (PullRequest{}).LabelsMatch([]string{"backend"}, nil) {
 		t.Error("a PR with no labels has a required one")
+	}
+}
+
+// Builds before the first release kept reviewers by login, under other names. Such
+// a record reads as one with no reviewers on record.
+func TestPRWithReviewersByLogin(t *testing.T) {
+	db, s := newDB(t)
+	const old = `{"installation_id":7,"repository_id":100,"number":5,"state":"open",
+		"approvals":[{"team":9,"state":"given","seq":1,"reviewers":["alice"],"approvers":["alice"]}],
+		"requests":[{"login":"bob","review":"R2"}]}`
+	if _, err := s.Create(testCtx, store.Record{Key: "prs/7/100/5", Value: []byte(old)}); err != nil {
+		t.Fatal(err)
+	}
+	pr := mustPR(t, db, pr5)
+	if want := []Approval{{Team: 9, State: ApprovalGiven, Seq: 1}}; !reflect.DeepEqual(pr.Approvals, want) {
+		t.Errorf("approvals %+v, want %+v", pr.Approvals, want)
+	}
+	if want := []ChangeRequest{{Login: "bob", Review: "R2"}}; !reflect.DeepEqual(pr.Requests, want) {
+		t.Errorf("requests %+v, want %+v", pr.Requests, want)
 	}
 }

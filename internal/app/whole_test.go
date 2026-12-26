@@ -406,8 +406,11 @@ func skipping(label string, r records.Rule) records.Rule {
 	return r
 }
 
+// wholeReviewers are the IDs of the reviewers' accounts.
+var wholeReviewers = map[string]int64{"alice": 11, "bob": 12, "carol": 13}
+
 func wholeReview(login, id, state string, teams ...githubapp.Team) githubapp.Review {
-	r := githubapp.Review{ID: id, Login: login, State: state, URL: "https://github.com/pullcue/sandbox/pull/7#" + id}
+	r := githubapp.Review{ID: id, ReviewerID: wholeReviewers[login], Login: login, State: state, URL: "https://github.com/pullcue/sandbox/pull/7#" + id}
 	for _, t := range teams {
 		r.Teams = append(r.Teams, t.ID)
 	}

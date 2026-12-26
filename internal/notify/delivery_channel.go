@@ -157,7 +157,7 @@ func (h *handling) followUpFor(it queue.Item) followUpOf {
 	case records.EventApproved:
 		f := followUpOf{event: FollowApproved, mode: r.OnApproval, reactions: h.Reactions.Approved}
 		if a := it.PR.Approval(r.TeamID()); r.Team != nil && it.Entry.Key == records.ApprovedKey(a.Team, a.Seq) {
-			f.event, f.approvers = FollowTeamApproved, a.Approvers
+			f.event, f.approvers = FollowTeamApproved, a.ApproverLogins()
 		}
 		return f
 	case records.EventReviewAgain:

@@ -93,8 +93,11 @@ type Review struct {
 	ID string
 	// URL is the review's place on the pull request's page.
 	URL string
-	// Login is empty if the reviewer's account has been deleted.
-	Login string
+	// ReviewerID is the ID of the reviewer's account. It is 0 if the account has
+	// been deleted, or is of a kind that GitHub gives no ID for. Login is empty
+	// if the account has been deleted. The ID is what tells reviewers apart.
+	ReviewerID int64
+	Login      string
 	// State is ReviewApproved or ReviewChangesRequested, or ReviewDismissed.
 	State string
 	// Teams are the IDs of the teams the review was made for. GitHub adds them
@@ -370,7 +373,8 @@ type gqlReviews struct {
 		URL    string `json:"url"`
 		State  string `json:"state"`
 		Author *struct {
-			Login string `json:"login"`
+			Login      string `json:"login"`
+			DatabaseID int64  `json:"databaseId"`
 		} `json:"author"`
 		OnBehalfOf struct {
 			Nodes []struct {
@@ -385,7 +389,7 @@ func (g gqlReviews) reviews() []Review {
 	for _, n := range g.Nodes {
 		r := Review{ID: n.ID, URL: n.URL, State: n.State}
 		if n.Author != nil {
-			r.Login = n.Author.Login
+			r.ReviewerID, r.Login = n.Author.DatabaseID, n.Author.Login
 		}
 		for _, t := range n.OnBehalfOf.Nodes {
 			r.Teams = append(r.Teams, t.DatabaseID)

@@ -115,11 +115,11 @@ func TestPullRequestApproved(t *testing.T) {
 		t.Errorf("decision %q, %d requests, teams %v", pr.ReviewDecision, pr.ReviewRequests, pr.RequestedTeams)
 	}
 	if want := []Review{{ID: "PRR_kwDOWWdht88AAAABfIBYiA", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
-		Login: "github-actions", State: ReviewApproved, Teams: []int64{21222860}}}; !reflect.DeepEqual(pr.Reviews, want) {
+		ReviewerID: 41898282, Login: "github-actions", State: ReviewApproved, Teams: []int64{21222860}}}; !reflect.DeepEqual(pr.Reviews, want) {
 		t.Errorf("reviews = %+v", pr.Reviews)
 	}
 	if want := []Review{{ID: "PRR_x", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",
-		Login: "octocat", State: ReviewDismissed, Teams: []int64{21222860, 7}}}; !reflect.DeepEqual(pr.Dismissed, want) {
+		ReviewerID: 583231, Login: "octocat", State: ReviewDismissed, Teams: []int64{21222860, 7}}}; !reflect.DeepEqual(pr.Dismissed, want) {
 		t.Errorf("dismissed = %+v", pr.Dismissed)
 	}
 	if want := time.Date(2026, 12, 17, 3, 12, 9, 0, time.UTC); !pr.ReadyAt.Equal(want) {

@@ -57,14 +57,31 @@ type Approval struct {
 	State ApprovalState `json:"state"`
 	// Seq counts the times the approval has been given.
 	Seq int `json:"seq"`
-	// Reviewers are the logins of the people who have reviewed for the team,
-	// sorted.
-	Reviewers []string `json:"reviewers,omitempty"`
-	// Approvers are the logins to name for a team's approval that stands, in
+	// Reviewers are the accounts that have reviewed for the team, sorted.
+	Reviewers []GitHubUserID `json:"reviewer_ids,omitempty"`
+	// Approvers are the accounts to name for a team's approval that stands, in
 	// GitHub's order. It is empty for one that does not stand, for one that
 	// nobody is known to have given for the team, and for the pull request as a
 	// whole, whose approvers PullRequest.Approvers holds.
-	Approvers []string `json:"approvers,omitempty"`
+	Approvers []Approver `json:"approved_by,omitempty"`
+}
+
+// Approver is an account that gives a team's approval.
+type Approver struct {
+	// ID is what identifies the account. It is zero for an account of a kind
+	// that GitHub gives no ID for.
+	ID GitHubUserID `json:"id,omitempty"`
+	// Login is the account's name, for showing.
+	Login string `json:"login"`
+}
+
+// ApproverLogins gives the logins of Approvers.
+func (a Approval) ApproverLogins() []string {
+	var out []string
+	for _, by := range a.Approvers {
+		out = append(out, by.Login)
+	}
+	return out
 }
 
 // PullRequest is PullCue's record of a pull request, as last read from
@@ -122,7 +139,7 @@ type PullRequest struct {
 	// Round counts the rounds of requested changes.
 	Round int
 	// Requests holds, for each reviewer whose latest review requests changes,
-	// that review, in the order of the reviewers' names.
+	// that review, in the order of ChangeRequest.Reviewer.
 	Requests []ChangeRequest
 	// Channels holds each channel that a rule has matched the pull request
 	// for, in the order they were first matched.
@@ -160,20 +177,25 @@ type PullRequest struct {
 // ChangeRequest is a review that requests changes, and that is its reviewer's
 // latest.
 type ChangeRequest struct {
-	// Login is empty if the reviewer's account has been deleted.
+	// ReviewerID is the reviewer's account. It is zero if the account has been
+	// deleted, or is of a kind that GitHub gives no ID for.
+	ReviewerID GitHubUserID `json:"reviewer_id,omitempty"`
+	// Login is the reviewer's name, for showing. It is empty if the account has
+	// been deleted.
 	Login string `json:"login,omitempty"`
 	// Review is GitHub's ID for the review, and URL its page.
 	Review string `json:"review"`
 	URL    string `json:"url,omitempty"`
 }
 
-// Reviewer names the reviewer for an entry and its event key: by their login or,
-// since deleted accounts cannot be told apart, by their review.
+// Reviewer identifies the reviewer for an entry and its event key: by their
+// account's ID or, since reviewers without one cannot be told apart, by their
+// review.
 func (c ChangeRequest) Reviewer() string {
-	if c.Login == "" {
+	if c.ReviewerID == 0 {
 		return c.Review
 	}
-	return c.Login
+	return c.ReviewerID.String()
 }
 
 // PRChannel is a channel that a rule has matched a pull request for.

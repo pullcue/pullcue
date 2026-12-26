@@ -212,8 +212,8 @@ func TestPersonEvents(t *testing.T) {
 		{name: "reviews complete", pr: change(5, func(pr *records.PullRequest) { pr.Approved, pr.Approvers = true, []string{"alice", "bob"} }),
 			e: records.Entry{Event: records.EventReviewsComplete}, sent: "PR 5 is fully approved!" + dmCard + "\nApproved by @alice, @bob"},
 		{name: "changes requested", pr: change(5, func(pr *records.PullRequest) {
-			pr.Requests = []records.ChangeRequest{{Login: "alice", Review: "R1"}, {Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
-		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "bob"}, sent: "Changes requested on PR 5" + dmCard + "\nRequested by @bob  ·  View review"},
+			pr.Requests = []records.ChangeRequest{{ReviewerID: 11, Login: "alice", Review: "R1"}, {ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
+		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "12"}, sent: "Changes requested on PR 5" + dmCard + "\nRequested by @bob  ·  View review"},
 		{name: "changes requested by a deleted account", pr: change(5, func(pr *records.PullRequest) {
 			pr.Requests = []records.ChangeRequest{{Review: "R3", URL: "https://github.com/r3"}}
 		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "R3"}, sent: "Changes requested on PR 5" + dmCard + "\nView review"},
@@ -462,8 +462,12 @@ func TestFirstPost(t *testing.T) {
 // another state.
 func TestFollowUps(t *testing.T) {
 	at := time.Date(2026, 12, 26, 11, 0, 0, 0, time.UTC)
-	approval := func(s records.ApprovalState, approvers ...string) func(*records.PullRequest) {
+	approval := func(s records.ApprovalState, logins ...string) func(*records.PullRequest) {
 		return func(pr *records.PullRequest) {
+			var approvers []records.Approver
+			for i, login := range logins {
+				approvers = append(approvers, records.Approver{ID: records.GitHubUserID(11 + i), Login: login})
+			}
 			pr.Approvals = []records.Approval{{Team: teamID, State: s, Seq: 2, Approvers: approvers}}
 		}
 	}

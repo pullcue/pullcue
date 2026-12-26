@@ -44,7 +44,8 @@
               "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
               "state": "APPROVED",
               "author": {
-                "login": "github-actions"
+                "login": "github-actions",
+                "databaseId": 41898282
               }
             }
           ]

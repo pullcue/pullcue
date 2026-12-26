@@ -81,7 +81,7 @@ func TestEntryDocs(t *testing.T) {
 		want  string
 	}{
 		{entry(Entry{Event: EventApproved, Key: ApprovedKey(0, 3), Rule: 55}), `{"event":"approved","key":"approved/0/3","life":"9f3k2c","rule":55,` + times},
-		{entry(Entry{Event: EventChangesRequested, Account: 42, Reviewer: "bob"}), `{"event":"changes_requested","life":"9f3k2c","account":42,"reviewer":"bob",` + times},
+		{entry(Entry{Event: EventChangesRequested, Account: 42, Reviewer: "12"}), `{"event":"changes_requested","life":"9f3k2c","account":42,"reviewer":"12",` + times},
 		{entry(Entry{Event: EventChecksFailed, Account: 42, Head: "aaa"}), `{"event":"checks_failed","life":"9f3k2c","account":42,"head":"aaa",` + times},
 		{entry(Entry{Event: EventWorkflowFailed, Key: WorkflowFailedKey(77), Account: 42, Run: 77}), `{"event":"workflow_failed","key":"run/77","life":"9f3k2c","account":42,"run":77,` + times},
 	} {
@@ -102,7 +102,7 @@ func TestEntryDocs(t *testing.T) {
 func TestEventKeys(t *testing.T) {
 	for got, want := range map[string]string{
 		ReviewsCompleteKey(2):         "complete/2",
-		ChangesRequestedKey("bob", 3): "changes/bob/3",
+		ChangesRequestedKey("12", 3):  "changes/12/3",
 		CheckFailedKey("aaa", "ci/x"): "check/aaa/ci/x",
 		WorkflowFailedKey(77):         "run/77",
 		PostKey:                       "post",
@@ -175,8 +175,11 @@ func TestUnmatchedDoc(t *testing.T) {
 }
 
 func TestReviewer(t *testing.T) {
-	if got := (ChangeRequest{Login: "bob", Review: "R1"}).Reviewer(); got != "bob" {
-		t.Errorf("reviewer %q, want the login", got)
+	if got := (ChangeRequest{ReviewerID: 12, Login: "bob", Review: "R1"}).Reviewer(); got != "12" {
+		t.Errorf("reviewer %q, want the ID", got)
+	}
+	if got := (ChangeRequest{Login: "bob", Review: "R1"}).Reviewer(); got != "R1" {
+		t.Errorf("a reviewer with a login and no ID %q, want the review", got)
 	}
 	if got := (ChangeRequest{Review: "R1"}).Reviewer(); got != "R1" {
 		t.Errorf("a deleted account's reviewer %q, want the review", got)

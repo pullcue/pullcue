@@ -45,7 +45,8 @@
               "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
               "state": "APPROVED",
               "author": {
-                "login": "github-actions"
+                "login": "github-actions",
+                "databaseId": 41898282
               },
               "onBehalfOf": {
                 "nodes": [
@@ -64,7 +65,8 @@
               "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",
               "state": "DISMISSED",
               "author": {
-                "login": "octocat"
+                "login": "octocat",
+                "databaseId": 583231
               },
               "onBehalfOf": {
                 "nodes": [

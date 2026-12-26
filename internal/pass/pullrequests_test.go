@@ -11,8 +11,11 @@ var (
 	payments = githubapp.Team{ID: 4, Slug: "payments", Org: "acme"}
 )
 
+// reviewerIDs are the IDs of the reviewers' accounts.
+var reviewerIDs = map[string]int64{"alice": 11, "bob": 12, "carol": 13, "dave": 14, "erin": 15, "github-actions": 16}
+
 func approve(login string) githubapp.Review {
-	return githubapp.Review{Login: login, State: githubapp.ReviewApproved}
+	return githubapp.Review{ReviewerID: reviewerIDs[login], Login: login, State: githubapp.ReviewApproved}
 }
 
 func requestChanges(login string) githubapp.Review {
@@ -21,7 +24,7 @@ func requestChanges(login string) githubapp.Review {
 
 // changesReview is a review with the ID that requests changes.
 func changesReview(login, id string) githubapp.Review {
-	return githubapp.Review{ID: id, URL: "https://github.com/acme/api/pull/5#" + id, Login: login, State: githubapp.ReviewChangesRequested}
+	return githubapp.Review{ID: id, URL: "https://github.com/acme/api/pull/5#" + id, ReviewerID: reviewerIDs[login], Login: login, State: githubapp.ReviewChangesRequested}
 }
 
 // open is an open, unreviewed pull request as GitHub gives it.

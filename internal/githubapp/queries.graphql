@@ -43,18 +43,26 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
         }
       }
       latestOpinionatedReviews(first: 100) {
-        nodes { id url state author { login } onBehalfOf(first: 10) { nodes { databaseId } } }
+        nodes { id url state author { ...Reviewer } onBehalfOf(first: 10) { nodes { databaseId } } }
       }
       timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
         nodes { ... on ReadyForReviewEvent { createdAt } }
       }
       # 40, so that the whole query still costs one point.
       reviews(last: 40, states: [DISMISSED]) {
-        nodes { id url state author { login } onBehalfOf(first: 10) { nodes { databaseId } } }
+        nodes { id url state author { ...Reviewer } onBehalfOf(first: 10) { nodes { databaseId } } }
       }
       statusCheckRollup @include(if: $withChecks) { contexts(first: 100) { ...Checks } }
     }
   }
+}
+
+# The account that wrote a review. An account of any other kind has no ID here.
+fragment Reviewer on Actor {
+  login
+  ... on User { databaseId }
+  ... on Bot { databaseId }
+  ... on Mannequin { databaseId }
 }
 
 # The checks on a pull request's head commit after the cursor $after.

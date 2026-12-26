@@ -277,7 +277,7 @@ func TestATeamRemovedByGitHubStillMatches(t *testing.T) {
 	// The webhook names the team, but by the time the pull request is read a
 	// member has reviewed for it and GitHub has removed the request.
 	pr := open()
-	pr.Reviews = []githubapp.Review{{Login: "alice", State: "COMMENTED"}}
+	pr.Reviews = []githubapp.Review{{ReviewerID: 11, Login: "alice", State: "COMMENTED"}}
 	e.gh.set(pr)
 	e.event(githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 5, RequestedTeam: &githubapp.TeamRef{ID: testers.ID}})
 	if got := len(e.posts()); got != 1 {

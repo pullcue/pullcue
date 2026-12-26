@@ -296,7 +296,7 @@ func requests(reviews []githubapp.Review) []records.ChangeRequest {
 }
 
 func changeRequest(r githubapp.Review) records.ChangeRequest {
-	return records.ChangeRequest{Login: r.Login, Review: r.ID, URL: r.URL}
+	return records.ChangeRequest{ReviewerID: records.GitHubUserID(r.ReviewerID), Login: r.Login, Review: r.ID, URL: r.URL}
 }
 
 // maxDescription is how many characters of a pull request's description its

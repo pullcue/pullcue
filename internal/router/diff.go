@@ -232,8 +232,8 @@ func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.App
 	for _, r := range slices.Concat(pr.Reviews, pr.Dismissed) {
 		for _, t := range r.Teams {
 			a := of(records.TeamID(t))
-			if r.Login != "" && !slices.Contains(a.Reviewers, r.Login) {
-				a.Reviewers = append(a.Reviewers, r.Login)
+			if id := records.GitHubUserID(r.ReviewerID); id != 0 && !slices.Contains(a.Reviewers, id) {
+				a.Reviewers = append(a.Reviewers, id)
 				slices.Sort(a.Reviewers)
 			}
 			// GitHub names a review's teams a moment after the review, so the
@@ -280,16 +280,17 @@ func approvals(prev records.PullRequest, pr githubapp.PullRequest) []records.App
 // teams GitHub names for the review by then: only a dismissal or a request for
 // changes takes it away.
 //
-// by are the logins to name as the approvers, in GitHub's order: those who
+// by are the accounts to name as the approvers, in GitHub's order: those who
 // approve for the team, or whose approval names no team yet. A reviewer whose
 // approval names only other teams keeps the approval standing. They are named
 // only if they were before and nobody approves for the team.
-func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool, by []string) {
-	var before []string
+func standing(a records.Approval, reviews []githubapp.Review) (given, refused bool, by []records.Approver) {
+	var before []records.Approver
 	own := false
 	for _, r := range reviews {
 		named := a.Team == 0 || slices.Contains(r.Teams, int64(a.Team))
-		known := slices.Contains(a.Reviewers, r.Login)
+		reviewer := records.Approver{ID: records.GitHubUserID(r.ReviewerID), Login: r.Login}
+		known := reviewer.ID != 0 && slices.Contains(a.Reviewers, reviewer.ID)
 		switch r.State {
 		case githubapp.ReviewApproved:
 			if !named && (!known || len(r.Teams) > 0 && a.State != records.ApprovalGiven) {
@@ -301,9 +302,9 @@ func standing(a records.Approval, reviews []githubapp.Review) (given, refused bo
 			switch {
 			case r.Login == "":
 			case theirs:
-				by = append(by, r.Login)
-			case slices.Contains(a.Approvers, r.Login):
-				before = append(before, r.Login)
+				by = append(by, reviewer)
+			case reviewer.ID != 0 && slices.ContainsFunc(a.Approvers, func(x records.Approver) bool { return x.ID == reviewer.ID }):
+				before = append(before, reviewer)
 			}
 		case githubapp.ReviewChangesRequested:
 			refused = refused || named || known

@@ -46,7 +46,7 @@ func TestTheFirstPostInAChannel(t *testing.T) {
 	b.rule("C1", 9, nil)
 	b.steps([]step{
 		{name: "opened", gh: waiting()},
-		{name: "a team was asked, and a member has reviewed", gh: waiting(githubapp.Review{Login: "alice", State: "COMMENTED"}),
+		{name: "a team was asked, and a member has reviewed", gh: waiting(githubapp.Review{ReviewerID: 11, Login: "alice", State: "COMMENTED"}),
 			change: func(in *Input) { in.RequestedTeam = 9 }, want: []string{post}},
 	})
 
@@ -236,18 +236,18 @@ func TestTheApproversInTheRecord(t *testing.T) {
 	gh := complete(approval("alice", "R1", testers), approval("bob", "R2", payments), approval("carol", "R3", testers))
 	b.pass(&gh, nil)
 	pr := b.record()
-	if got, want := pr.Approval(9).Approvers, []string{"alice", "carol"}; !slices.Equal(got, want) {
+	if got, want := pr.Approval(9).ApproverLogins(), []string{"alice", "carol"}; !slices.Equal(got, want) {
 		t.Errorf("the team's approvers %q, want %q", got, want)
 	}
 	if got, want := pr.Approvers, []string{"alice", "bob", "carol"}; !slices.Equal(got, want) {
 		t.Errorf("approvers %q, want %q", got, want)
 	}
-	if a := pr.Approval(0); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
-		t.Errorf("the whole approval is %s, by %q; want it given, with the approvers only in the record", a.State, a.Approvers)
+	if a := pr.Approval(0); a.State != records.ApprovalGiven || len(a.ApproverLogins()) != 0 {
+		t.Errorf("the whole approval is %s, by %q; want it given, with the approvers only in the record", a.State, a.ApproverLogins())
 	}
 	gh = waiting(approval("bob", "R2", payments))
 	b.pass(&gh, nil)
-	if got := b.record().Approval(9).Approvers; len(got) != 0 {
+	if got := b.record().Approval(9).ApproverLogins(); len(got) != 0 {
 		t.Errorf("approvers %q of an approval that is gone, want none", got)
 	}
 }
@@ -271,8 +271,8 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 		{"the first again, with no team named yet", waiting(unnamed(approval("alice", "R5")), approval("carol", "R4", testers)), []string{"alice", "carol"}},
 	} {
 		b.pass(&s.gh, nil)
-		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, s.want) {
-			t.Errorf("%s: %s, by %q; want it given, by %q", s.name, a.State, a.Approvers, s.want)
+		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.ApproverLogins(), s.want) {
+			t.Errorf("%s: %s, by %q; want it given, by %q", s.name, a.State, a.ApproverLogins(), s.want)
 		}
 	}
 
@@ -283,10 +283,10 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 	gh := waiting(unnamed(approval("alice", "R1")))
 	b.pass(&gh, nil)
 	gh = waiting(approval("alice", "R2", payments))
-	gh.Dismissed = []githubapp.Review{{ID: "R1", Login: "alice", State: githubapp.ReviewDismissed, Teams: []int64{testers.ID}}}
+	gh.Dismissed = []githubapp.Review{{ID: "R1", ReviewerID: 11, Login: "alice", State: githubapp.ReviewDismissed, Teams: []int64{testers.ID}}}
 	b.pass(&gh, nil)
-	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
-		t.Errorf("a dismissed approval: %s, by %q; want it given, by nobody named", a.State, a.Approvers)
+	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.ApproverLogins()) != 0 {
+		t.Errorf("a dismissed approval: %s, by %q; want it given, by nobody named", a.State, a.ApproverLogins())
 	}
 }
 
@@ -315,8 +315,8 @@ func TestAnApproverOfAnotherTeamIsNotNamed(t *testing.T) {
 				b.pass(&gh, nil)
 				check := func(name string) {
 					t.Helper()
-					if a := b.record().Approval(9); a.State != records.ApprovalGiven || a.Seq != tc.seq || !slices.Equal(a.Approvers, []string{"alice"}) {
-						t.Errorf("%s: %s %d, by %q; want it given, %d, by alice", name, a.State, a.Seq, a.Approvers, tc.seq)
+					if a := b.record().Approval(9); a.State != records.ApprovalGiven || a.Seq != tc.seq || !slices.Equal(a.ApproverLogins(), []string{"alice"}) {
+						t.Errorf("%s: %s %d, by %q; want it given, %d, by alice", name, a.State, a.Seq, a.ApproverLogins(), tc.seq)
 					}
 				}
 				check("approved")
@@ -347,8 +347,8 @@ func TestAProvisionalApproverIsNotKept(t *testing.T) {
 		for _, gh := range append([]githubapp.PullRequest{waiting(approval("carol", "R1", testers, payments)), waiting(), draft(waiting())}, tc.after...) {
 			b.pass(&gh, nil)
 		}
-		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.Approvers, []string{tc.want}) {
-			t.Errorf("%s: %s, by %q; want it given, by %s", tc.name, a.State, a.Approvers, tc.want)
+		if a := b.record().Approval(9); a.State != records.ApprovalGiven || !slices.Equal(a.ApproverLogins(), []string{tc.want}) {
+			t.Errorf("%s: %s, by %q; want it given, by %s", tc.name, a.State, a.ApproverLogins(), tc.want)
 		}
 	}
 }
@@ -358,19 +358,19 @@ func TestAnApproverWithNoLogin(t *testing.T) {
 	b := newBench(t)
 	gh := waiting(approval("", "R1", testers))
 	b.pass(&gh, nil)
-	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.Approvers) != 0 {
-		t.Errorf("alone: %s, by %q; want it given, by nobody named", a.State, a.Approvers)
+	if a := b.record().Approval(9); a.State != records.ApprovalGiven || len(a.ApproverLogins()) != 0 {
+		t.Errorf("alone: %s, by %q; want it given, by nobody named", a.State, a.ApproverLogins())
 	}
 	gh = waiting(approval("", "R1", testers), approval("alice", "R2", testers))
 	b.pass(&gh, nil)
-	if got := b.record().Approval(9).Approvers; !slices.Equal(got, []string{"alice"}) {
+	if got := b.record().Approval(9).ApproverLogins(); !slices.Equal(got, []string{"alice"}) {
 		t.Errorf("with another: approvers %q, want alice", got)
 	}
 
 	// Alice approves for another team since, and the one with no login for this.
 	gh = waiting(approval("", "R1", testers), approval("alice", "R5", payments))
 	b.pass(&gh, nil)
-	if got := b.record().Approval(9).Approvers; len(got) != 0 {
+	if got := b.record().Approval(9).ApproverLogins(); len(got) != 0 {
 		t.Errorf("with one named before: approvers %q, want nobody named", got)
 	}
 
@@ -383,7 +383,7 @@ func TestAnApproverWithNoLogin(t *testing.T) {
 	gh = waiting(approval("carol", "R4", payments), approval("", "R1", testers))
 	for range 2 {
 		b.pass(&gh, nil)
-		if got := b.record().Approval(9).Approvers; len(got) != 0 {
+		if got := b.record().Approval(9).ApproverLogins(); len(got) != 0 {
 			t.Errorf("with a reviewer who approves for another team: approvers %q, want nobody named", got)
 		}
 	}
