@@ -4,11 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,14 +23,27 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/httpclient"
 	"github.com/pullcue/pullcue/internal/slackapp"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
-// TestMain has the clients trust httptest's certificate, and shortens the
-// times. Otherwise they are as PullCue makes them.
+// firestoreAddr is where a connection to Firestore goes instead.
+var firestoreAddr atomic.Value
+
+// TestMain has the clients trust httptest's certificate, sends those that
+// call Firestore to firestoreAddr, and shortens the times. Otherwise they are
+// as PullCue makes them.
 func TestMain(m *testing.M) {
 	srv := httptest.NewTLSServer(nil)
 	httpclient.Transport.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	httpclient.Transport.TLSClientConfig.ServerName = "example.com" // a name in the certificate
 	srv.Close()
+	dial := httpclient.Transport.DialContext
+	httpclient.Transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "firestore.googleapis.com:443" {
+			addr = firestoreAddr.Load().(string)
+		}
+		return dial(ctx, network, addr)
+	}
 	httpclient.Transport.HTTP2.SendPingTimeout = 100 * time.Millisecond
 	httpclient.Transport.HTTP2.PingTimeout = 500 * time.Millisecond
 	os.Exit(m.Run())
@@ -79,6 +97,30 @@ func relay(t *testing.T, addr string) (relayAddr string, cut func()) {
 	return ln.Addr().String(), func() { cuts.Add(1) }
 }
 
+// credentialsFile writes a Google credentials file with a key made for the
+// test, whose tokens come from tokenURL, and returns its path.
+func credentialsFile(t *testing.T, key *rsa.PrivateKey, tokenURL string) string {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]string{
+		"type":         "service_account",
+		"client_email": "pullcue@p.iam.gserviceaccount.com",
+		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		"token_uri":    tokenURL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // The network drops an HTTP/2 connection without closing it. Each of
 // PullCue's clients gives the connection up, and a later call gets through on
 // a new one.
@@ -88,7 +130,11 @@ func TestADeadConnectionIsClosed(t *testing.T) {
 			t.Errorf("%s came over %s, want HTTP/2", r.URL.Path, r.Proto)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"ok":true,"channel":"D1","ts":"1.2","id":1,"login":"octocat","access_token":"token"}`)
+		// One answer has what each client reads. The token is so short-lived
+		// that every call to Firestore gets a new one first.
+		_, _ = io.WriteString(w, `{"ok":true,"channel":"D1","ts":"1.2","id":1,"login":"octocat",
+			"access_token":"token","token_type":"Bearer","expires_in":1,
+			"writeResults":[{"updateTime":"2026-12-26T12:00:00.000001Z"}]}`)
 	}))
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
@@ -127,7 +173,19 @@ func TestADeadConnectionIsClosed(t *testing.T) {
 				return err
 			}
 		},
+		"store.Firestore": func(url string) func(context.Context) error {
+			firestoreAddr.Store(strings.TrimPrefix(url, "https://"))
+			s, err := store.Open(context.Background(), "firestore://p", store.Options{GoogleCredentialsFile: credentialsFile(t, key, url+"/token")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func(ctx context.Context) error {
+				_, err := s.Put(ctx, store.Record{Key: "a", Value: []byte(`{}`)})
+				return err
+			}
+		},
 	}
+	t.Setenv(store.EmulatorVariable, "")
 	for name, client := range clients {
 		t.Run(name, func(t *testing.T) {
 			addr, cut := relay(t, srv.Listener.Addr().String())

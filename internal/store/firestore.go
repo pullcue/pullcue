@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -19,6 +20,8 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+
+	"github.com/pullcue/pullcue/internal/httpclient"
 )
 
 // The Firestore backend keeps every record as one document in the
@@ -636,11 +639,10 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 		}, nil
 	}
 	// The credentials outlive the startup call, so the token requests must
-	// not end with its context.
-	ctx = context.WithoutCancel(ctx)
-	if opts.TokenTimeout > 0 {
-		ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Timeout: opts.TokenTimeout})
-	}
+	// not end with its context. They have a limit of their own instead, since
+	// every call to Firestore waits for the one that gets a new token.
+	hc := httpclient.New(cmp.Or(opts.TokenTimeout, firestoreCallTimeout))
+	ctx = context.WithValue(context.WithoutCancel(ctx), oauth2.HTTPClient, hc)
 	var creds *google.Credentials
 	if path := opts.GoogleCredentialsFile; path != "" {
 		var err error
@@ -656,7 +658,7 @@ func firestoreClient(ctx context.Context, opts Options) (*fsClient, error) {
 		}
 	}
 	return &fsClient{
-		http: &http.Client{Transport: &oauth2.Transport{Source: creds.TokenSource, Base: http.DefaultTransport}},
+		http: &http.Client{Transport: &oauth2.Transport{Source: creds.TokenSource, Base: hc.Transport}},
 		base: firestoreBase,
 	}, nil
 }

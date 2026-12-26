@@ -1,4 +1,5 @@
-// Package httpclient makes the HTTP clients that call GitHub and Slack.
+// Package httpclient makes the HTTP clients that call GitHub, Slack and
+// Firestore.
 package httpclient
 
 import (

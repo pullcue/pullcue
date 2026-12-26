@@ -96,7 +96,7 @@ type Options struct {
 	// the Firestore backend. Empty means Google's standard discovery.
 	GoogleCredentialsFile string
 	// TokenTimeout limits each request to Google for a token made with a
-	// credentials file. Zero means no limit.
+	// credentials file. Zero means as long as a call to Firestore may take.
 	TokenTimeout time.Duration
 	// Log receives the backend's warnings. Nil discards them.
 	Log *slog.Logger
