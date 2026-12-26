@@ -204,6 +204,8 @@ has deployment.yaml \
 	'          image: "ghcr.io/pullcue/pullcue:'"$app_version"'"' \
 	'  replicas: 1' \
 	'    type: Recreate'
+# Kubernetes refuses Recreate with rollingUpdate set.
+lacks deployment.yaml rollingUpdate
 expect "the Secrets loaded" "$(values deployment.yaml 'name: ' '- secretRef:')" "pullcue-setup pullcue-github pullcue-slack"
 expect "the Secrets' optional flags" "$(values deployment.yaml 'optional: ')" "true true true"
 expect "the probes' paths" "$(values deployment.yaml 'path: ')" "/healthz /healthz /healthz"
@@ -342,6 +344,9 @@ yaml_block configuration.md 'To have no gap at all' >"$work/copies.yaml"
 render "configuration.md's values for more than one copy" --set baseURL=$base --values "$work/copies.yaml"
 kinds ServiceAccount Service Deployment
 has deployment.yaml '  replicas: 2' '    type: RollingUpdate' '              value: "firestore://my-project"'
+# The release owns these, so that an upgrade that turns persistence on
+# removes them.
+has deployment.yaml '    rollingUpdate:' '      maxSurge: 25%' '      maxUnavailable: 25%'
 expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_STORE_URL"
 lacks deployment.yaml Recreate /data persistentVolumeClaim volumes: volumeMounts:
 

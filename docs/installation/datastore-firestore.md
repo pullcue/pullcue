@@ -324,7 +324,7 @@ The same steps move the data from Firestore to the file, with the copy in the ot
 1. **Give PullCue an empty place for the file.** The copy stops if it finds an old `pullcue.db` whose data differs from the database's.
    - Package or tarball: delete `pullcue.db`, if one is left from before.
    - Container: run `docker rm -f pullcue`, then `docker volume rm pullcue-data`, which deletes the old file. Docker deletes a volume only when no container uses it, so PullCue is stopped from then until the next step.
-   - Kubernetes: in `values.yaml`, set `persistence.enabled` to `true`, and `replicaCount` to 1, because only one copy of PullCue can use the file. Then run `kubectl -n pullcue delete deployment pullcue`. Without that, the `helm upgrade` in the next step fails, because the chart cannot make this change to a Deployment that exists. PullCue is stopped from then until the next step.
+   - Kubernetes: in `values.yaml`, set `persistence.enabled` to `true`, and `replicaCount` to 1, because only one copy of PullCue can use the file. The `helm upgrade` in the next step then creates the volume.
 2. **Restart PullCue in setup mode,** as in [Restart in setup mode and check the database](#4-restart-in-setup-mode-and-check-the-database). `PULLCUE_STORE_URL` is set already, so only the setup token is new. For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
 3. **Copy the data and check the copy,** as in [Copy the data](#5-copy-the-data), with the addresses after `--from` and `--to` swapped.
 4. **Remove the setup token,** as in [Remove the setup token](#6-remove-the-setup-token), with two differences:

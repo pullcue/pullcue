@@ -22,6 +22,12 @@ spec:
     type: Recreate
     {{- else }}
     type: RollingUpdate
+    # Kubernetes' own defaults, written out so that the release owns them.
+    # An upgrade that turns persistence on then removes them. Left set,
+    # they would make Kubernetes refuse that upgrade.
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
     {{- end }}
   selector:
     matchLabels:
