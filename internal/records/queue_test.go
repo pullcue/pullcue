@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -392,11 +393,9 @@ func TestKept(t *testing.T) {
 	check := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed}
 	run := check
 	run.Run = &FailedRun{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "aaa", StartedAt: closed}
-	later := check
-	later.Happened = closed.Add(time.Hour)
 	other := check
 	other.Commit = "aaab"
-	for _, u := range []Unmatched{check, run, later, other} {
+	for _, u := range []Unmatched{check, run, other} {
 		if err := db.Keep(testCtx, u, closed); err != nil {
 			t.Fatal(err)
 		}
@@ -404,8 +403,106 @@ func TestKept(t *testing.T) {
 	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100}, closed); err == nil {
 		t.Error("Keep took a failure with no commit")
 	}
-	if got, err := db.Kept(testCtx, 7, 100, "aaa"); err != nil || !reflect.DeepEqual(got, []Unmatched{check, run}) {
-		t.Errorf("Kept = %+v, %v; want the first check and the run", got, err)
+	want := func(when string, now time.Time, want ...Unmatched) {
+		t.Helper()
+		if got, err := db.Kept(testCtx, 7, 100, "aaa", now); err != nil || !slices.EqualFunc(got, want, func(a, b Unmatched) bool { return reflect.DeepEqual(a, b) }) {
+			t.Errorf("%s: Kept = %+v, %v; want %+v", when, got, err, want)
+		}
+	}
+	want("at the expiry", closed, check, run)
+	want("after the expiry", closed.Add(time.Second))
+
+	// Later ones are kept until expiries after the first's.
+	later := func(d time.Duration) Unmatched { u := check; u.Happened = closed.Add(d); return u }
+	for _, d := range []time.Duration{30 * time.Second, time.Hour, time.Hour + 30*time.Second, 2 * time.Minute} {
+		if err := db.Keep(testCtx, later(d), closed.Add(d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("after later ones", closed, later(time.Hour), run)
+	want("at the expiry of the later", closed.Add(time.Hour), later(time.Hour))
+	want("after the expiry of the later", closed.Add(time.Hour+time.Second))
+}
+
+// Of failures that are written at once, the one that is kept the longest stays.
+func TestFailuresKeptAtOnce(t *testing.T) {
+	for range 100 {
+		db, m := newDB(t)
+		var wg sync.WaitGroup
+		for h := range 8 {
+			wg.Go(func() {
+				u := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed.Add(time.Duration(h) * time.Hour)}
+				if err := db.Keep(testCtx, u, u.Happened); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		recs, err := m.List(testCtx, unmatchedPrefix)
+		if err != nil || len(recs) != 1 || !recs[0].Expires.Equal(closed.Add(7*time.Hour)) {
+			t.Fatalf("kept %+v, %v; want the last", recs, err)
+		}
+	}
+}
+
+// interrupted is a store in which something happens just before a call: the next
+// Get, or the next Put.
+type interrupted struct {
+	*store.Memory
+	before string
+	do     func(*store.Memory)
+}
+
+func (s *interrupted) interrupt(call string) {
+	if s.before == call {
+		s.before = ""
+		s.do(s.Memory)
+	}
+}
+
+func (s *interrupted) Get(ctx context.Context, key string) (store.Record, error) {
+	s.interrupt("get")
+	return s.Memory.Get(ctx, key)
+}
+
+func (s *interrupted) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	s.interrupt("put")
+	return s.Memory.Put(ctx, r)
+}
+
+// The sweep can delete the earlier failure while a new one is kept, and another can
+// be kept in its place.
+func TestAFailureKeptWhileTheRecordChanges(t *testing.T) {
+	at := func(d time.Duration) Unmatched {
+		return Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed.Add(d)}
+	}
+	keep := func(s store.Store, u Unmatched) {
+		t.Helper()
+		if err := New(s).Keep(testCtx, u, u.Happened); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		do   func(*store.Memory)
+		want Unmatched
+	}{
+		{"the sweep deletes it", func(m *store.Memory) {
+			if err := m.Delete(testCtx, at(0).key()); err != nil {
+				t.Fatal(err)
+			}
+		}, at(time.Hour)},
+		{"a later one is kept", func(m *store.Memory) { keep(m, at(2*time.Hour)) }, at(2 * time.Hour)},
+	} {
+		for _, call := range []string{"get", "put"} {
+			s := &interrupted{Memory: store.NewMemory(), do: tc.do}
+			keep(s, at(0))
+			s.before = call
+			keep(s, at(time.Hour))
+			if got, err := New(s).Kept(testCtx, 7, 100, "aaa", closed); err != nil || !reflect.DeepEqual(got, []Unmatched{tc.want}) {
+				t.Errorf("%s before the %s: Kept = %+v, %v; want %+v", tc.name, call, got, err, tc.want)
+			}
+		}
 	}
 }
 

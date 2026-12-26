@@ -174,8 +174,9 @@ func KeepRun(inst records.InstallationID, repo records.RepositoryID, run records
 
 // KeptCounts is CheckCounts or RunCounts for a failure that was kept for a commit in
 // the Look of a pull request's record. The pass that it starts has Input.Kept, the
-// failure's Happened, and its Run or, for a check, the pull request read from
-// GitHub with its checks.
+// failure's Run or, for a check, the pull request read from GitHub with its checks,
+// and as Happened the later of the failure's and that of the webhook whose pass
+// finds it.
 func KeptCounts(u records.Unmatched, pr records.PullRequest, a Author) bool {
 	if u.Run != nil {
 		return RunCounts(*u.Run, pr)

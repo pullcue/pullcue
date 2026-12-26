@@ -114,6 +114,9 @@ func pushFailing(sha string) func(*githubapp.PullRequest) {
 	return func(pr *githubapp.PullRequest) { push(sha)(pr); failCheck("required", true)(pr) }
 }
 
+// reopenFailing is a reopening after which a check fails on the head commit.
+func reopenFailing(pr *githubapp.PullRequest) { reopen(pr); failCheck("required", true)(pr) }
+
 var (
 	approveNow = setReviews(githubapp.ReviewApproved, wholeReview("alice", "R1", githubapp.ReviewApproved))
 	// pushed is the webhook of any other change of the pull request.
@@ -140,6 +143,10 @@ var duels = []duel{
 		second: step{change: setReviews(githubapp.ReviewRequired), hook: dismissed}, post: records.PostOpen},
 	{name: "closed, and reopened", before: []step{{hook: opened}}, first: step{change: closeNow, hook: closing}, second: step{change: reopen, hook: reopening},
 		post: records.PostOpen},
+	{name: "a check that failed, and reopened", before: []step{{hook: opened}, {change: closeNow, hook: closing}},
+		first: step{change: reopenFailing, hook: checkFails}, second: step{hook: reopening}, once: []string{requiredLine}, post: records.PostOpen},
+	{name: "reopened, and a check that failed", before: []step{{hook: opened}, {change: closeNow, hook: closing}},
+		first: step{change: reopenFailing, hook: reopening}, second: step{hook: checkFails}, once: []string{requiredLine}, post: records.PostOpen},
 	{name: "pushed away, and back", before: []step{{hook: opened}}, first: step{change: push(otherHead), hook: pushed}, second: step{change: push(wholeHead), hook: pushed},
 		after: []step{{change: failCheck("required", true), hook: checkFails}}, once: []string{requiredLine}, post: records.PostOpen},
 	{name: "pushed, and a check that failed", before: []step{{change: push(otherHead), hook: opened}}, first: step{change: pushFailing(wholeHead), hook: pushed},

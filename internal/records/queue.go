@@ -540,23 +540,52 @@ func (db *DB) SaveShown(ctx context.Context, s Shown) (Shown, error) {
 // DeleteShown deletes the record of what a destination has been told and shown.
 func (db *DB) DeleteShown(ctx context.Context, s Shown) error { return db.s.Delete(ctx, s.key()) }
 
-// Keep keeps a failure under its commit, unless it is kept already. The record may
-// be removed after expires.
+// keptAtOnce is how much longer a new failure must be kept than the one there is
+// for it to be written. Many checks can fail on a commit at the same moment.
+const keptAtOnce = time.Minute
+
+// Keep keeps a failure under its commit until expires. It takes the place of an
+// earlier one, unless that was kept less than keptAtOnce before.
 func (db *DB) Keep(ctx context.Context, u Unmatched, expires time.Time) error {
 	if u.Installation <= 0 || u.Repository <= 0 || u.Commit == "" {
 		return errors.New("a failure to keep needs a repository and a commit")
 	}
-	return db.createIfAbsent(ctx, u.key(), u.doc(), expires)
+	r, err := record(u.key(), u.doc())
+	if err != nil {
+		return err
+	}
+	r.Expires = expires
+	for {
+		if _, err := db.s.Create(ctx, r); !errors.Is(err, store.ErrExists) {
+			return err
+		}
+		old, err := db.s.Get(ctx, r.Key)
+		if err == nil {
+			if old.Expires.Add(keptAtOnce).After(expires) {
+				return nil
+			}
+			r.Version = old.Version
+			_, err = db.s.Put(ctx, r)
+		}
+		// Another can have written the record meanwhile, or the sweep deleted it.
+		if !errors.Is(err, store.ErrConflict) && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
 }
 
-// Kept returns the failures that are kept for a commit.
-func (db *DB) Kept(ctx context.Context, inst InstallationID, repo RepositoryID, commit string) ([]Unmatched, error) {
+// Kept returns the failures that are kept for a commit, without those that have
+// expired and are still to be swept.
+func (db *DB) Kept(ctx context.Context, inst InstallationID, repo RepositoryID, commit string, now time.Time) ([]Unmatched, error) {
 	recs, err := db.s.List(ctx, unmatchedOn(inst, repo, commit))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Unmatched, 0, len(recs))
 	for _, r := range recs {
+		if r.Expires.Before(now) {
+			continue
+		}
 		var d unmatchedDoc
 		if err := decode(r.Key, r, &d); err != nil {
 			return nil, err

@@ -423,7 +423,10 @@ func TestACheckThatFailsAgain(t *testing.T) {
 			in.Author.Repo.Filters.IgnoreChecks = nil
 		}},
 		{name: "one that has passed since", gh: checked(ready, "lint=SUCCESS", "flaky-e2e"), change: failed("lint", 0)},
-		{name: "one that fails as the pull request closes", gh: closedPR(checked(ready, "flaky-e2e"), closedAt), change: failed("flaky-e2e", 0)},
+		{name: "one that fails as the pull request closes", gh: closedPR(checked(ready, "flaky-e2e"), closedAt), change: func(in *Input) {
+			failed("flaky-e2e", 0)(in)
+			in.Author.Repo.Filters.IgnoreChecks = nil
+		}},
 	})
 }
 

@@ -871,6 +871,29 @@ var duringOutage = []happening{
 	{wholeNumber, mergeNow, merging},
 }
 
+// Branches whose builds fail, and pull requests that are opened on them 40 minutes
+// later, with nothing wrong. The author is told of each at once, and of no outage.
+func TestWholeFailuresFromBefore(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		c := s.start("a", parts{})
+		defer c.stop()
+		s.hub.to = c.handler
+		for n := 8; n < 10; n++ {
+			s.hub.change(n, failCheck("required", true))
+			s.hub.send(hook{checkFails.file, map[string]any{"check_run.head_sha": s.hub.prs[n].HeadSHA}})
+		}
+		time.Sleep(40 * time.Minute)
+		s.wantLines("with no pull request")
+		for n := 8; n < 10; n++ {
+			s.hub.send(about("pull_request.opened", n))
+		}
+		time.Sleep(10 * time.Second)
+		s.wantLines("once they are opened", "DM: Required checks failed on PR 8", "DM: Required checks failed on PR 9")
+		s.wantDone()
+	})
+}
+
 // After an outage of more than 30 minutes, everyone who missed something gets one
 // message, which says that it is late. The posts that are there are brought up to
 // date. What happens afterwards is told as ever.

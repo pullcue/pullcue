@@ -221,7 +221,11 @@ func (p *pass) read() {
 
 	if p.changes.Has(NewHead) {
 		p.Head = p.next.HeadSHA
-		p.next.Look = append(without(p.next.Look, p.prev.HeadSHA), p.Head)
+	}
+	if p.changes.Has(NewHead) || p.changes.Has(Reopened) {
+		// A check that fails while the record says closed calls for nothing until the
+		// pull request is open again.
+		p.next.Look = append(without(p.next.Look, p.prev.HeadSHA), p.next.HeadSHA)
 	}
 	if p.next.State == records.PRMerged && p.next.MergeSHA != "" && p.next.MergeSHA != p.prev.MergeSHA {
 		p.Merge = p.next.MergeSHA

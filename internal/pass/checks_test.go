@@ -1,6 +1,8 @@
 package pass
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/settings"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 var (
@@ -426,6 +429,149 @@ func TestAFailureOnAnEarlierCommit(t *testing.T) {
 	e.deliver(t, withChecks(requiredFailed))
 	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
 		t.Errorf("DMs = %q, want one once the commit is the head again", got)
+	}
+}
+
+// foundLater are the changes of a pull request that make it concern a failure from
+// before them.
+var foundLater = []struct {
+	name    string
+	before  []githubapp.PullRequest
+	failure githubapp.Event
+	after   githubapp.PullRequest
+	want    string
+}{
+	{"opened", nil, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
+	{"pushed back", []githubapp.PullRequest{open(), pushedTo("bbb")}, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
+	{"reopened", []githubapp.PullRequest{open(), closedPR(open(), closedAt)}, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
+	{"merged", []githubapp.PullRequest{open()}, failedRun(-time.Minute), mergedPR(), workflowDM},
+}
+
+func pushedTo(sha string) githubapp.PullRequest {
+	pr := open()
+	pr.HeadSHA = sha
+	return pr
+}
+
+// Nobody can be told of a failure before a pull request has the commit. So the
+// notification is not late if the failure is older than that.
+func TestAnOldFailureIsNotLate(t *testing.T) {
+	for _, tc := range foundLater {
+		for _, age := range []time.Duration{40 * time.Minute, 23 * time.Hour} {
+			t.Run(tc.name+" after "+age.String(), func(t *testing.T) {
+				e := newEnv(t)
+				for _, pr := range tc.before {
+					e.deliver(t, pr)
+				}
+				e.event(tc.failure)
+				if got := e.dms(); len(got) != 0 {
+					t.Fatalf("DMs = %q before the change", got)
+				}
+				e.now = e.now.Add(age)
+				for range 2 {
+					e.deliver(t, tc.after)
+				}
+				if got := e.dms(); !slices.Equal(got, []string{tc.want}) {
+					t.Errorf("DMs = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// After an outage the notification says that it is late, whichever webhook comes
+// first, and also if the failure is older than the change.
+func TestAnOldFailureAfterAnOutage(t *testing.T) {
+	for _, tc := range foundLater {
+		for _, older := range []time.Duration{-5 * time.Minute, 40 * time.Minute} {
+			for _, failureFirst := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, a failure %s older, first %v", tc.name, older, failureFirst), func(t *testing.T) {
+					e := newEnv(t)
+					for _, pr := range tc.before {
+						e.deliver(t, pr)
+					}
+					e.gh.set(tc.after)
+					fail := func() error { return e.r.Handle(ctx, tc.failure, missed.Add(-older)) }
+					change := func() error { return e.r.Handle(ctx, aboutPR, missed) }
+					both := []func() error{fail, change}
+					if !failureFirst {
+						slices.Reverse(both)
+					}
+					for _, handle := range both {
+						if err := handle(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					e.settle()
+					if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], tc.want) || !strings.Contains(got[0], lateLine) {
+						t.Errorf("DMs = %q, want one that is late", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A pass that stopped after its save leaves the lookup to the next webhook, whose
+// time then counts, as it does for every change that it is the first to handle.
+func TestAnOldFailureThatALaterPassFinds(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		happened time.Time
+		late     bool
+	}{
+		{"the same webhook, delivered again", missed, true},
+		{"another webhook", clock, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &unlistable{}
+			e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
+			if err := e.r.Handle(ctx, failedOn("aaa"), missed.Add(-40*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			s.prefix = "unmatched/"
+			e.gh.set(withChecks(requiredFailed))
+			if err := e.r.Handle(ctx, aboutPR, missed); !errors.Is(err, errUnlistable) {
+				t.Fatalf("Handle: %v, want %v", err, errUnlistable)
+			}
+			s.prefix = ""
+			if pr, _ := e.record(t); !slices.Equal(pr.Look, []string{"aaa"}) {
+				t.Fatalf("the record looks for %q, want the head commit", pr.Look)
+			}
+			e.eventAt(aboutPR, tc.happened)
+			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], requiredDM) || strings.Contains(got[0], lateLine) != tc.late {
+				t.Errorf("DMs = %q, want one, late %v", got, tc.late)
+			}
+		})
+	}
+}
+
+// A failure is kept for 24 hours, and as long after the last one.
+func TestHowLongAFailureIsKept(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// fails are how long before the pull request is opened its check failed.
+		fails []time.Duration
+		want  int
+	}{
+		{"24 hours ago", []time.Duration{24 * time.Hour}, 1},
+		{"longer ago", []time.Duration{24*time.Hour + time.Minute}, 0},
+		{"longer ago, and again since", []time.Duration{25 * time.Hour, 2 * time.Hour}, 1},
+		{"longer ago both times", []time.Duration{50 * time.Hour, 25 * time.Hour}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			opened := e.now.Add(100 * time.Hour)
+			for _, d := range tc.fails {
+				e.now = opened.Add(-d)
+				e.event(failedOn("aaa"))
+			}
+			e.now = opened
+			e.deliver(t, withChecks(requiredFailed))
+			if got := e.dms(); len(got) != tc.want {
+				t.Errorf("DMs = %q, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -203,7 +203,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 		if s.checkFailed() {
 			r.logSkipped(s.ref, router.NoChecks(in.Author, record))
 		}
-		return r.finish(ctx, record, s.look(record.Look))
+		return r.finish(ctx, record, s.look(record.Look), s.happened)
 	}
 
 	if s.failedRun() == nil {
@@ -212,7 +212,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return err
 		}
 		if !ok {
-			return r.finish(ctx, record, nil)
+			return r.finish(ctx, record, nil, s.happened)
 		}
 		in.GitHub = &current
 	}
@@ -302,7 +302,7 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
 	}
-	return r.finish(ctx, saved, d.Look)
+	return r.finish(ctx, saved, d.Look, in.Happened)
 }
 
 // handOver puts the entries that a saved record owes in the queue, and tells the
@@ -326,11 +326,15 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 //
 // A record that has changed meanwhile is left to the pass that changed it, which
 // does whatever it finds undone.
-func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []string) error {
+//
+// happened is when the webhook of this pass took place. A failure that is older
+// counts from then: the pull request did not have the commit before, so there was
+// nobody to tell, and the notification is not late.
+func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []string, happened time.Time) error {
 	var found []records.Unmatched
 	var none, some []string
 	for _, commit := range look {
-		kept, err := r.Records.Kept(ctx, pr.Ref.Installation, pr.Ref.Repository, commit)
+		kept, err := r.Records.Kept(ctx, pr.Ref.Installation, pr.Ref.Repository, commit, r.Now())
 		if err != nil {
 			return err
 		}
@@ -350,7 +354,11 @@ func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []stri
 	owner, name, _ := strings.Cut(pr.Repository, "/")
 	var errs []error
 	for _, u := range found {
-		errs = append(errs, r.over(ctx, subject{ref: pr.Ref, owner: owner, name: name, happened: u.Happened, kept: &u}))
+		at := u.Happened
+		if at.Before(happened) {
+			at = happened
+		}
+		errs = append(errs, r.over(ctx, subject{ref: pr.Ref, owner: owner, name: name, happened: at, kept: &u}))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("handling a failure that came before its pull request: %w", err)
