@@ -35,7 +35,7 @@ The chart creates the volume and runs one pod.
 - **An upgrade stops the old pod before it starts the new one,** since the two cannot share the file. PullCue catches up on what it missed in between.
 - **A `replicaCount` above 1 is refused** while `persistence.enabled` is true.
 - **A deleted pod's replacement may restart a few times.** Kubernetes starts it before the old pod has stopped, so it finds the file open and exits, until the file is free. This takes a minute or two. In setup mode it does not exit. Load the setup page again once the old pod has stopped.
-- **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up, or move the data, first.
+- **The volume belongs to the release.** `helm uninstall` deletes the PersistentVolumeClaim, and so does setting `persistence.enabled` to `false`. Back the file up first, or [move the data](#moving-to-firestore) and check the copy.
 
 ## Backing up
 
@@ -45,4 +45,4 @@ If the file is lost, PullCue still starts with an empty one. People link their a
 
 ## Moving to Firestore
 
-`pullcue copy-store` copies every record from the file to a Firestore database, and back again if you change your mind. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+Put PullCue back in setup mode with the Firestore database, check on the setup page that it works, then copy the data across with `pullcue copy-store`. [Keep the data in Firestore](datastore-firestore.md) has the steps.

@@ -1,13 +1,32 @@
 # Keep the data in Firestore
 
-By default PullCue keeps its data in [one file](datastore-file.md), `pullcue.db`, which only one copy of PullCue can open at a time. Cloud Firestore keeps the same data in a database in your own Google Cloud project instead. PullCue then needs no volume, and you can run more than one copy of it. See [More than one copy](configuration.md#more-than-one-copy).
+PullCue keeps its data in [one file](datastore-file.md), `pullcue.db`, unless you tell it otherwise. This page shows how to keep the data in Cloud Firestore, a database in your own Google Cloud project. With Firestore, PullCue needs no volume, and you can run [more than one copy](configuration.md#more-than-one-copy) of it.
 
-This step is optional, and you can take it at any time, before setup or long after. [Choose a data store](datastore.md) compares the two stores. If PullCue already has data in the file, copy it across as [Moving from the built-in file](#moving-from-the-built-in-file) describes.
+Most installs do not need Firestore, and [Choose a data store](datastore.md) says when it is worth having. You can set it up when you install PullCue, or move to it at any time later.
+
+## The steps
+
+1. Create the database.
+2. Create a service account, which is the identity PullCue uses in Google Cloud.
+3. Give PullCue that identity.
+4. Restart PullCue in setup mode, and check on its setup page that it can use the database.
+5. Copy the data from the file to the database.
+6. Remove the setup token, which takes PullCue out of setup mode. It then works from Firestore.
+
+**If PullCue is already working,** follow all six. Step 5 copies its data, so that nobody has to link their account or add a channel rule again, and step 6 starts PullCue on the copy.
+
+PullCue is out of action for part of that time. It keeps working through steps 1 to 3, except on a Compute Engine VM, which step 3 stops for a minute or two. From step 4 until step 6 is done, PullCue sends no notifications and `/pullcue` does not answer. When it starts work again, it asks GitHub for what it missed and sends the notifications that are still due. For anything that happened more than 30 minutes earlier it [sends less](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short.
+
+**If you are installing PullCue,** there is no data to move, so steps 1 to 4 are enough. Do them straight after you deploy PullCue, before you create the GitHub App and the Slack App, because the setup page keeps its record of the two in the data store, and a record made in the file is not in Firestore. On Kubernetes, start from [If you chose Firestore](kubernetes.md#if-you-chose-firestore) instead, which sets Firestore up before the chart is installed.
 
 ## Before you start
 
-- A Google Cloud project, and its project ID, such as `my-project`. Use a project for PullCue alone if you can. The role in step 2 lets PullCue read and write every Firestore database in its project, so a project of its own keeps both PullCue's data and its access apart from everything else.
-- The `gcloud` CLI, signed in as someone who can create a database and a service account in that project, with the project set:
+You need:
+
+- **A Google Cloud project.** The commands on this page use the project ID `my-project`, so put your own in its place. Use a project for PullCue alone if you can, because the role in step 2 lets PullCue read and write every Firestore database in the project.
+- **The `gcloud` command,** signed in as an owner of that project, or as someone who can create databases and service accounts and grant roles in it.
+
+Tell `gcloud` which project the commands that follow are for:
 
 ```sh
 gcloud config set project my-project
@@ -15,20 +34,22 @@ gcloud config set project my-project
 
 ## 1. Create the database
 
+A project has one default database, and can have more, each with a name. The commands below create the default one.
+
+Choose the database's location with care, because it cannot be changed later. The one nearest to where PullCue runs is best. This example uses London, `europe-west2`.
+
+**If the project already has a default database** that something else uses, or that is in Datastore mode, give PullCue a database of its own. Add `--database=pullcue` to the second command below, which names the new database `pullcue`. Google requires billing on the project for a named database, and Firestore's free tier does not cover one.
+
 ```sh
 gcloud services enable firestore.googleapis.com
 gcloud firestore databases create --location=europe-west2
 ```
 
-Pick the location nearest to where PullCue runs. It cannot be changed later.
-
-This creates the project's default database, in Native mode, which `gcloud` creates unless told otherwise. PullCue refuses a database in Datastore mode.
-
-If PullCue has to share a project that already has a default database, give PullCue's database a name of its own with `--database=pullcue`, and add the name to the store's address in step 4. Google requires billing on the project to create a database with a name of its own. The service account can still reach the project's other databases.
+Either way the database is in Native mode, which is the mode PullCue needs.
 
 ## 2. Create a service account
 
-PullCue reaches Firestore as a Google service account. It needs the role `roles/datastore.user`, which can read and write the database's documents and nothing else.
+PullCue signs in to Firestore as a Google service account. These commands create one named `pullcue`, and give it the role `roles/datastore.user`, which lets it read and write data in Firestore and nothing else:
 
 ```sh
 gcloud iam service-accounts create pullcue --display-name=PullCue
@@ -40,11 +61,15 @@ gcloud projects add-iam-policy-binding my-project \
 
 ## 3. Give PullCue the identity
 
-PullCue finds Google credentials the standard way. On Google Cloud it uses the identity of what it runs on, so no secret is needed. Anywhere else it uses a key file.
+PullCue has to prove to Google that it is that service account. How it does so depends on where it runs, so follow one of these three:
+
+- [On GKE](#on-gke-with-workload-identity), which is Google Kubernetes Engine
+- [On a Compute Engine VM](#on-a-compute-engine-vm)
+- [Anywhere else](#anywhere-else-a-key-file), with a key file
 
 ### On GKE, with Workload Identity
 
-Your cluster needs Workload Identity turned on. Let the chart's Kubernetes service account, `pullcue` in the namespace `pullcue`, act as the Google service account:
+Workload Identity lets a pod act as a Google service account without a key. An Autopilot cluster always has it. On a Standard cluster it has to be turned on for the cluster and its node pools, as [Google describes](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity). PullCue's pod runs as the Kubernetes service account `pullcue` in the namespace `pullcue`, and this command lets that account act as the Google service account:
 
 ```sh
 gcloud iam service-accounts add-iam-policy-binding \
@@ -53,7 +78,7 @@ gcloud iam service-accounts add-iam-policy-binding \
   --member="serviceAccount:my-project.svc.id.goog[pullcue/pullcue]"
 ```
 
-Then add this to your `values.yaml`:
+Then name the Google service account in your `values.yaml`:
 
 ```yaml
 serviceAccount:
@@ -61,30 +86,38 @@ serviceAccount:
     iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com
 ```
 
+Do not run `helm upgrade` yet. Step 4 applies these values together with its own.
+
 ### On a Compute Engine VM
 
-Run PullCue's VM as the service account. The VM must be stopped while you change it:
+A VM acts as the service account it runs as, so make that PullCue's service account. Google allows the change only while the VM is stopped, which stops PullCue too:
 
 ```sh
+gcloud compute instances stop my-vm --zone=europe-west2-a
 gcloud compute instances set-service-account my-vm --zone=europe-west2-a \
   --service-account=pullcue@my-project.iam.gserviceaccount.com \
   --scopes=cloud-platform
+gcloud compute instances start my-vm --zone=europe-west2-a
 ```
+
+When the VM is up again, PullCue works as before, with the file, until step 4.
 
 ### Anywhere else: a key file
 
-Create a key for the service account:
+Outside Google Cloud, PullCue signs in with a key file for the service account. Create one:
 
 ```sh
 gcloud iam service-accounts keys create pullcue-key.json \
   --iam-account=pullcue@my-project.iam.gserviceaccount.com
 ```
 
-Your organisation may block the creation of service account keys with an organisation policy. There are ways to give PullCue an identity without a key file, but they are outside the scope of this documentation.
+If Google refuses to create the key, your organisation may not allow service account keys. In that case use Google's Workload Identity Federation, which gives PullCue an identity without a key. This guide does not cover setting it up. It produces a credentials file, and PullCue accepts that file in the variable `PULLCUE_FIRESTORE_CREDENTIALS_FILE`, which the rest of this step sets for a key file.
 
-The key is a secret. Put it where PullCue can read it, set `PULLCUE_FIRESTORE_CREDENTIALS_FILE` to its path, and delete the downloaded copy.
+The key file is a secret. Put it where PullCue can read it, and give PullCue its path in the variable `PULLCUE_FIRESTORE_CREDENTIALS_FILE`, as below for the way you run PullCue.
 
-- **Package.** Put it in the configuration directory, readable only by PullCue, and name it in `settings.env`. A relative path is relative to `/etc/pullcue`.
+**Do not restart PullCue or run `helm upgrade` when you have done that.** PullCue does not start if it has a key file and no Firestore address. Step 4 sets the address, in `PULLCUE_STORE_URL`, and restarts PullCue.
+
+- **Package.** Copy the file into `/etc/pullcue`, readable only by PullCue, and name it in `settings.env`. The name alone is enough, because PullCue looks for it in `/etc/pullcue`.
 
   ```sh
   sudo install -o pullcue -m 600 pullcue-key.json /etc/pullcue/pullcue-key.json
@@ -92,23 +125,27 @@ The key is a secret. Put it where PullCue can read it, set `PULLCUE_FIRESTORE_CR
     | sudo tee -a /etc/pullcue/settings.env > /dev/null
   ```
 
-- **Tarball.** Put it beside `settings.env`, with `chmod 600`, and add `PULLCUE_FIRESTORE_CREDENTIALS_FILE=pullcue-key.json` to `settings.env`.
+  Then delete the `pullcue-key.json` that `gcloud` wrote.
 
-- **Container.** The container runs as the user 65532, which must be able to read the file. Mount it read-only, and name it in `settings.env`:
+- **Tarball.** Move the file beside `settings.env`, run `chmod 600` on it, and add the line `PULLCUE_FIRESTORE_CREDENTIALS_FILE=pullcue-key.json` to `settings.env`.
+
+- **Container.** Move the file to the directory that holds `settings.env`, on the machine that runs Docker, and run these commands there. PullCue runs in the container as the user 65532, so the first makes that user the file's owner. The second names the file in `settings.env` by the path it will have inside the container:
 
   ```sh
   sudo chown 65532 pullcue-key.json && sudo chmod 600 pullcue-key.json
   echo "PULLCUE_FIRESTORE_CREDENTIALS_FILE=/etc/pullcue/key.json" >> settings.env
   ```
 
-  Then add `-v "$PWD/pullcue-key.json:/etc/pullcue/key.json:ro"` to the `docker run` command.
+  The container gets the file in step 4, where you re-create the container with one more option.
 
-- **Kubernetes outside Google Cloud.** Store it in a Secret and mount it:
+- **Kubernetes, outside Google Cloud.** Store the file in a Secret, then delete the file:
 
   ```sh
   kubectl -n pullcue create secret generic pullcue-firestore-key \
     --from-file=key.json=pullcue-key.json
   ```
+
+  Add this to `values.yaml`. It mounts the Secret in PullCue's pod and gives PullCue the path. If `values.yaml` already has a `settings` section, put the `PULLCUE_FIRESTORE_CREDENTIALS_FILE` line in that section, because Helm keeps only the last `settings` section of a file, and gives no error:
 
   ```yaml
   settings:
@@ -123,126 +160,185 @@ The key is a secret. Put it where PullCue can read it, set `PULLCUE_FIRESTORE_CR
       readOnly: true
   ```
 
-## 4. Point PullCue at the database
+## 4. Restart in setup mode and check the database
 
-Set `PULLCUE_STORE_URL` to `firestore://` and the project ID, such as `firestore://my-project`. For a database with a name of its own, add the name: `firestore://my-project/pullcue`.
+In setup mode PullCue sends nothing, and its setup page says whether it can use the database. You therefore learn of a wrong address or a missing permission before any data is moved.
 
-If PullCue already has data in `pullcue.db`, copy it first, as [Moving from the built-in file](#moving-from-the-built-in-file) describes.
+PullCue needs two variables for this:
 
-- **Package or tarball.** Add `PULLCUE_STORE_URL=firestore://my-project` to `settings.env`, and restart PullCue.
-- **Container.** Add it to `settings.env`, and run the container again as [Changing the configuration later](container.md#changing-the-configuration-later) shows. The volume at `/data` is no longer needed.
-- **Kubernetes.** Add it to `values.yaml`, turn off the volume, and upgrade:
+- **`PULLCUE_STORE_URL`** is the database's address: `firestore://` followed by your project ID, such as `firestore://my-project`. If you named the database in step 1, add the name: `firestore://my-project/pullcue`.
+- **`PULLCUE_SETUP_TOKEN`** puts PullCue in setup mode, and the setup page asks for it. The commands below make a random one. On a new install PullCue has a token already, so leave out the command that makes one. If a secret manager writes your `secrets.env`, leave that command out too and set the token in the manager, because a line that you add to the file yourself is overwritten.
 
-  ```yaml
-  settings:
-    PULLCUE_STORE_URL: firestore://my-project
-  persistence:
-    enabled: false
-  ```
-
-  ```sh
-  helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
-    --namespace pullcue --values values.yaml
-  ```
-
-  With `persistence.enabled: false`, Helm deletes the PersistentVolumeClaim, and `pullcue.db` with it.
-
-  If you have not installed the chart yet, there is nothing to upgrade. Put these values in the `values.yaml` you install with, and no volume is ever created. See [Deploy on Kubernetes](kubernetes.md#if-you-chose-firestore).
-
-When PullCue starts, it writes and deletes one document to check that it can use the database. If that fails, it exits, and the log says why. While PullCue has a setup token it does not exit, and the setup page gives the reason in its section "Data store". Correct what is wrong and load the page again. It needs no restart unless you changed PullCue's configuration. See [Troubleshooting](troubleshooting.md#firestore). A start that works has the same lines as with the file. See [Start and verify](verify.md#2-read-the-log).
-
-## Moving from the built-in file
-
-`pullcue copy-store` copies every record from one store to another. Run it while PullCue is stopped. A record already in the destination with the same value is left as it is, so it is safe to run again, and a second run that prints `copied 0 records` confirms the copy. A record already there with another value stops the copy.
-
-```
-copied 112 records; 0 were already there
-```
-
-It reads `PULLCUE_FIRESTORE_CREDENTIALS_FILE` from the configuration, if you use a key file. Then set `PULLCUE_STORE_URL` and start PullCue again, as step 4 says.
+Set both and restart PullCue, in the way that fits how you run it:
 
 - **Package.**
 
   ```sh
-  sudo systemctl stop pullcue
+  echo "PULLCUE_STORE_URL=firestore://my-project" | sudo tee -a /etc/pullcue/settings.env > /dev/null
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
+  sudo systemctl restart pullcue
+  ```
+
+- **Tarball or container.** In the directory that holds `settings.env` and `secrets.env`:
+
+  ```sh
+  echo "PULLCUE_STORE_URL=firestore://my-project" >> settings.env
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
+  ```
+
+  Then restart PullCue. For the tarball, stop it and start it again. For a container, [re-create it](container.md#changing-the-configuration-later), because Docker reads the two files only when it creates a container. Keep the `-v` option for `/data`, since that volume holds your existing data. If you made a key file in step 3, add the option `-v "$PWD/pullcue-key.json:/etc/pullcue/key.json:ro"`, which gives the container the file.
+
+- **Kubernetes.** Add the address to the `settings` section of `values.yaml`, beside any lines already there:
+
+  ```yaml
+  settings:
+    PULLCUE_STORE_URL: firestore://my-project
+  ```
+
+  **Important:** If you are migrating from the built-in file, leave `persistence.enabled` as it is. It keeps the volume that holds your existing data.
+
+  **If you use [Doppler](secrets-doppler.md#remove-the-setup-token), or set `secretNames` yourself:** check that `pullcue-setup` is in that list in `values.yaml`. You may have removed it at the end of the install. Without it, PullCue does not see the setup token, and starts work on the empty database instead of going into setup mode. With Doppler, the list is:
+
+  ```yaml
+  secretNames:
+    - pullcue-setup
+    - pullcue-doppler
+  ```
+
+  Create the setup token and apply the values, which restarts PullCue:
+
+  ```sh
+  kubectl -n pullcue create secret generic pullcue-setup \
+    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+  helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+    --namespace pullcue --values values.yaml
+  ```
+
+When PullCue has restarted, open its setup page, such as `https://pullcue.example.com/setup`. It asks for the setup token, which is the value after `PULLCUE_SETUP_TOKEN=` in `secrets.env`. On Kubernetes, this command prints it:
+
+```sh
+kubectl -n pullcue get secret pullcue-setup \
+  -o jsonpath='{.data.PULLCUE_SETUP_TOKEN}' | base64 --decode; echo
+```
+
+If the page answers "not found", PullCue does not have the setup token, and has started work on the empty database. Check where you set the token, and restart PullCue. The copy in step 5 may then stop at a record that PullCue wrote meanwhile, and that step says how to clear it.
+
+Otherwise, the page's section "Data store" says one of three things:
+
+- **"Working", and it names your Google Cloud project.** PullCue can read and write the database. Go on to step 5.
+- **"Working", and it names a file.** PullCue does not have the new `PULLCUE_STORE_URL`. Check where you set it, and restart PullCue.
+- **"Cannot be opened".** The page gives the reason, and [Troubleshooting](troubleshooting.md#firestore) says what to do about each reason. If you correct something in Google Cloud, loading the page again is enough. If you change PullCue's configuration, restart PullCue.
+
+**On a new install, you have finished with this page.** Carry on with the install, by creating the [GitHub App](github-app.md) and the [Slack App](slack-app.md).
+
+**If PullCue has data to copy, leave it in setup mode until step 6.** Without the setup token, PullCue would start work on the empty database, where nobody's account is linked and no channel has rules. Do not create a GitHub App or a Slack App on the setup page either. Creating one saves a record in the database, which can stop the copy in step 5.
+
+## 5. Copy the data
+
+`pullcue copy-store` copies everything in the file to the database, and leaves the file as it is. Leave PullCue running while you copy. That is safe because, in setup mode with the database's address, PullCue does not use the file.
+
+Run the command for the way you run PullCue. If you named the database in step 1, put the address from step 4 after `--to`, such as `firestore://my-project/pullcue`.
+
+- **Package.** The command runs as the user `pullcue`, which owns `pullcue.db`. `--config-dir` is where it finds `settings.env`, and with it the key file's path if you made a key file:
+
+  ```sh
   sudo -u pullcue pullcue copy-store --config-dir /etc/pullcue \
     --from file:/var/lib/pullcue/pullcue.db --to firestore://my-project
   ```
 
-- **Tarball.** In PullCue's directory, with PullCue stopped:
+- **Tarball.** In PullCue's directory:
 
   ```sh
   ./pullcue copy-store --from file:pullcue.db --to firestore://my-project
   ```
 
-- **Container.** Stop the container, then run the copy in a new one, with the same volume and files. Add the key file's `-v` option if you use one.
+- **Container.** This runs the command inside PullCue's container, which has `pullcue.db` and the identity from step 3:
 
   ```sh
-  docker stop pullcue
-  docker run --rm \
-    -v pullcue-data:/data \
-    --env-file settings.env --env-file secrets.env \
-    ghcr.io/pullcue/pullcue:1.0.0 \
-    copy-store --from file:pullcue.db --to firestore://my-project
+  docker exec pullcue \
+    pullcue copy-store --from file:pullcue.db --to firestore://my-project
   ```
 
-- **Kubernetes.** Stop PullCue, and run the copy as a Job with the data volume. Save this as `copy-store.yaml`, with your version and project ID:
+- **Kubernetes.** This runs the command inside PullCue's pod, which has `pullcue.db` and the identity from step 3:
+
+  ```sh
+  kubectl -n pullcue exec deployment/pullcue -- \
+    pullcue copy-store --from file:pullcue.db --to firestore://my-project
+  ```
+
+When the copy is done, the command prints how many records it copied, for example:
+
+```
+copied 112 records; 0 were already there
+```
+
+**Then run the same command a second time, to check the copy.** The command copies only the records that the database does not have yet. If the first run copied everything, the second run copies nothing and finds every record there:
+
+```
+copied 0 records; 112 were already there
+```
+
+If you see something else:
+
+- **`copied 0 records; 0 were already there` on the first run.** The file that the command read was empty. Check the path after `--from`.
+- **The second run copies some records.** The first run did not finish. Run the command again, until a run copies none.
+- **`another PullCue process has this file open`.** PullCue is still using the file, which means that it does not have the new `PULLCUE_STORE_URL`. Go back to step 4.
+- **`the destination already holds ... with another value or expiry`.** The database has data of its own that differs from the file's, and the command never overwrites data. This happens when PullCue has run on the database without the setup token, or when an app was created on the setup page after step 4. To start again with an empty database, delete the collection `records` from it in the Google Cloud console, then run the copy again. That also deletes anything people did in PullCue while it ran on the database.
+
+## 6. Remove the setup token
+
+Without the setup token, PullCue leaves setup mode at its next restart and starts work on Firestore. Remove the token only when the second run in step 5 copied 0 records and gave no error, because from then on PullCue works with what is in the database.
+
+Remove the token from where you set it in step 4. If that was a secret manager, delete it there, and not in `secrets.env`.
+
+- **Package.** Delete the `PULLCUE_SETUP_TOKEN` line from `/etc/pullcue/secrets.env`, then run `sudo systemctl restart pullcue`.
+- **Tarball.** Delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`, then stop PullCue and start it again.
+- **Container.** Delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`, then [re-create the container](container.md#changing-the-configuration-later). PullCue no longer uses the volume at `/data`, so you can leave out its `-v` option. Keep the key file's `-v` option if you added one.
+- **Kubernetes.** PullCue no longer uses its volume, so the upgrade below turns the volume off as well.
+
+  **Turning the volume off deletes `pullcue.db`.** When `persistence.enabled` is `false`, Helm deletes the PersistentVolumeClaim, and the file with it. Do it only if the copy passed its check in step 5.
+
+  In `values.yaml`, set:
 
   ```yaml
-  apiVersion: batch/v1
-  kind: Job
-  metadata:
-    name: pullcue-copy-store
-  spec:
-    backoffLimit: 0
-    template:
-      spec:
-        serviceAccountName: pullcue
-        restartPolicy: Never
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 65532
-          runAsGroup: 65532
-          fsGroup: 65532
-          seccompProfile:
-            type: RuntimeDefault
-        containers:
-          - name: copy-store
-            image: ghcr.io/pullcue/pullcue:1.0.0
-            args: [copy-store, --from, file:pullcue.db, --to, firestore://my-project]
-            securityContext:
-              allowPrivilegeEscalation: false
-              capabilities:
-                drop: [ALL]
-            volumeMounts:
-              - name: data
-                mountPath: /data
-        volumes:
-          - name: data
-            persistentVolumeClaim:
-              claimName: pullcue
+  persistence:
+    enabled: false
   ```
 
-  With a key file, give the Job the same `PULLCUE_FIRESTORE_CREDENTIALS_FILE` variable and Secret volume as above.
+  If you added `pullcue-setup` to `secretNames` in step 4, take it out again.
+
+  Then delete the setup token and apply the values, which restarts PullCue:
 
   ```sh
-  kubectl -n pullcue scale deployment/pullcue --replicas=0
-  kubectl -n pullcue apply -f copy-store.yaml
-  kubectl -n pullcue wait --for=condition=complete job/pullcue-copy-store --timeout=5m
-  kubectl -n pullcue logs job/pullcue-copy-store
-  kubectl -n pullcue delete job pullcue-copy-store
+  kubectl -n pullcue delete secret pullcue-setup
+  helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+    --namespace pullcue --values values.yaml
   ```
 
-  Then change `values.yaml` and upgrade as step 4 says. The upgrade starts PullCue again.
+To check that PullCue works, [read its log](verify.md#2-read-the-log), which has the same lines as after the install. If PullCue cannot use the database, it exits, and the log says why. When the log has those lines, type `/pullcue list` in a channel that has rules, and check that they are all there.
 
-To move back to the file, run the same command with `--from` and `--to` swapped.
+## Moving back to the built-in file
 
-## What Firestore costs
+The same steps move the data from Firestore to the file, with the copy in the other direction. PullCue stays on Firestore, in setup mode, until the copy has been checked.
 
-Google charges for each document read, written and deleted, and for storage. One pull request that is opened, requests a team, passes its checks, is approved and merges, with one channel rule and a linked author, took about 35 reads and 20 writes in a test, over 29 webhooks. PullCue also reads one document, not counted in that test, for each webhook about a pull request, a review, or a check or workflow run that failed. When its records expire, 30 days after it closed, PullCue reads and deletes 7 documents. Each catch-up pass and each daily sweep adds a few reads. Every 10 seconds, each copy of PullCue also looks for posts that have waited for labels, which is one read when there are none, or about 8,600 a day. Once a minute it reads one document, about 1,400 a day, to check that no later version has upgraded the data store.
+1. **Give PullCue an empty place for the file.** The copy stops if it finds an old `pullcue.db` whose data differs from the database's.
+   - Package or tarball: delete `pullcue.db`, if one is left from before.
+   - Container: run `docker rm -f pullcue`, then `docker volume rm pullcue-data`, which deletes the old file. Docker deletes a volume only when no container uses it, so PullCue is stopped from then until the next step.
+   - Kubernetes: in `values.yaml`, set `persistence.enabled` to `true`, and `replicaCount` to 1, because only one copy of PullCue can use the file. Then run `kubectl -n pullcue delete deployment pullcue`. Without that, the `helm upgrade` in the next step fails, because the chart cannot make this change to a Deployment that exists. PullCue is stopped from then until the next step.
+2. **Restart PullCue in setup mode,** as in [Restart in setup mode and check the database](#4-restart-in-setup-mode-and-check-the-database). `PULLCUE_STORE_URL` is set already, so only the setup token is new. For a container, the old one is already removed, so run only the `docker run` command, with `-v pullcue-data:/data` in it again.
+3. **Copy the data and check the copy,** as in [Copy the data](#5-copy-the-data), with the addresses after `--from` and `--to` swapped.
+4. **Remove the setup token,** as in [Remove the setup token](#6-remove-the-setup-token), with two differences:
+   - Before the same restart, remove `PULLCUE_STORE_URL` too, so that PullCue starts on the file. Remove `PULLCUE_FIRESTORE_CREDENTIALS_FILE` as well if you set it, because PullCue does not start with a key file when its data is in the file.
+   - Keep the volume, which that step says to drop, because it holds your data from here on. For a container, keep the `-v` option for `/data`, and leave out the key file's. On Kubernetes, leave `persistence.enabled` as `true`.
 
-See Google's [Firestore pricing](https://cloud.google.com/firestore/pricing) for what these cost and what is free.
+## Firestore costs
+
+Google Cloud's Firestore is very cost effective, and includes a free tier that makes it more so. In almost all cases you will not exceed the free tier, and even if you do, it costs cents per day. With one copy of PullCue, the free tier covers about 250 pull requests a day.
+
+If you pay full rates, as you do for a database that you named in step 1, a very busy repository of 2,000 pull requests _per day_ would use fewer than 400,000 Firestore operations a day. Google charges per 100,000 operations, and at typical prices that comes to less than $0.20 a day.
+
+These figures are estimates, and prices can differ between locations. Always [check the prices with Google](https://cloud.google.com/firestore/pricing).
 
 ## Backing up
 
-Google Cloud backs up a Firestore database on a schedule, and exports it to Cloud Storage on demand. See [Backing up](maintenance.md#backing-up).
+Google Cloud does not back up a Firestore database until you ask it to. It can keep daily backups on a schedule that you create, and export the database to Cloud Storage. [Backing up](maintenance.md#backing-up) has the commands.

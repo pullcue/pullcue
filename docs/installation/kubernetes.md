@@ -46,7 +46,7 @@ Every value is listed in [Configuration](configuration.md#helm-values).
 
 ### If you chose Firestore
 
-Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add the values from its step 4 to `values.yaml`:
+Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add these values to `values.yaml`:
 
 ```yaml
 settings:
@@ -55,11 +55,11 @@ persistence:
   enabled: false
 ```
 
-Skip the `helm upgrade` in that step, because step 3 below installs with these values.
+Leave out the rest of that page. Step 3 below installs with these values, and there is no data to copy.
 
 After the install, the setup page has a section "Data store" that says whether PullCue can use the database, and why if it cannot. See [Troubleshooting](troubleshooting.md#firestore).
 
-You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode, its data file holds only [what was done on the setup page](datastore.md#what-the-setup-page-keeps), so there is nothing you need to move, though a half whose secrets PullCue does not have yet then shows as not set up. Once PullCue has left setup mode, the data has to be copied across. See [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+You can also install with the built-in file and change to Firestore later. Until PullCue leaves setup mode, its data file holds only [what was done on the setup page](datastore.md#what-the-setup-page-keeps), so there is nothing you need to move, though a half whose secrets PullCue does not have yet then shows as not set up. Once PullCue has left setup mode, the data has to be copied across before you set `persistence.enabled` to `false`, which deletes the file. [Keep the data in Firestore](datastore-firestore.md) has the steps.
 
 ## 3. Install the chart
 

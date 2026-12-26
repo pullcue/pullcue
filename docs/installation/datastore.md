@@ -12,7 +12,7 @@ It can keep that data in one of two stores. The built-in file is the default, so
 | To set up | Nothing | A database, a service account and one variable |
 | Copies of PullCue | One | Up to 10 |
 | Needs | A disk that outlives PullCue. On Kubernetes, a persistent volume, which the chart creates | A Google Cloud project. PullCue then needs no volume |
-| Costs | Nothing | Google charges for each read and write. See [What Firestore costs](datastore-firestore.md#what-firestore-costs) |
+| Costs | Nothing | Google charges for each read and write. See [Firestore costs](datastore-firestore.md#firestore-costs) |
 | Backing up | Copy the file while PullCue is stopped | Google Cloud's own backups |
 
 ## Which to choose
@@ -33,9 +33,11 @@ PullCue uses its data store in setup mode too, so that a restart does not lose w
 
 PullCue forgets all of it 30 days after the last change. It plays no part once PullCue has the secrets and has left setup mode. If the store is in memory, or its file is not on a lasting volume, a restart loses it.
 
-## Changing your mind
+## Changing to the other store
 
-The choice is not final. `pullcue copy-store` copies every record from one store to the other, in either direction, while PullCue is stopped. The commands are in [Moving from the built-in file](datastore-firestore.md#moving-from-the-built-in-file).
+The choice is not final. To change it, put PullCue back in setup mode with the new store, and check on the setup page that the store works. Then copy the data with `pullcue copy-store`, and remove the setup token. PullCue sends no notifications until the token is removed.
+
+[Keep the data in Firestore](datastore-firestore.md) has the steps. On Kubernetes, keep the volume until the copy has been checked, because turning it off deletes `pullcue.db`.
 
 ## How the store is named
 

@@ -140,6 +140,8 @@ PullCue keeps account links, what each person has chosen to be notified about, c
 
 One copy is not a risk to argue about: a restart loses nothing. The data can be moved to the other store later.
 
+To move a working PullCue to Firestore, follow [Keep the data in Firestore](datastore-firestore.md) in its order: prepare Google Cloud, restart in setup mode with the new store, check that "Data store" says "Working", copy the data with `pullcue copy-store` while PullCue is still in setup mode, run the same command again to check the copy, then remove the setup token. Nothing copies the data by itself. Without the token, PullCue starts work on an empty database, so the token stays until the second run has found every record already there. On Kubernetes, `persistence.enabled` stays `true` until then too.
+
 PullCue opens its store in setup mode too. The setup page has a section "Data store" that says "Working", or "Cannot be opened" with the reason. Setup can go on while the store cannot be opened, but PullCue will not start without the setup token until it can. After a fix outside PullCue, such as a role granted in Google Cloud, loading the page again is enough.
 
 In setup mode the store also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps), for 30 days after the last change: which app was created, when, where it was installed, and whether its block was marked as saved. It never holds a secret. So the setup page still shows a half as done after a restart, before its secrets are added. If the store does not outlive a restart, or could not be opened at any time before the restart, PullCue forgets this at the restart, and the half shows as not set up. While "Data store" says "Cannot be opened", a half that was done can show as not set up too. Have the user correct the store and load the page again before anyone creates an app.
@@ -203,7 +205,7 @@ Warn the user before they reach these.
 - **Quotes in an env file.** The value is everything after the first `=`, so quotes become part of it.
 - **A tunnel address that changes.** The GitHub App keeps the old one, and webhooks stop.
 - **More than one copy during setup.** The blocks, and the creating and installing under way, are in one copy's memory. Scale up afterwards.
-- **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume.
+- **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume, and `pullcue.db` with it. When moving to Firestore, turn it off only after the copy has been checked.
 - **Upgrading without a backup of the data store.** A new version may upgrade the data store, and an earlier version then stops with an error that says the store is newer. The only way back is [a backup](maintenance.md#backing-up) made before the upgrade.
 - **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
 - **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `in setup mode`, and the setup page says so at the top.

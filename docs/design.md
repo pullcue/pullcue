@@ -114,7 +114,7 @@ The store is a key-value store. The data has no relations, so PullCue needs noth
 - **Cloud Firestore.** A database in the customer's own Google Cloud project, in Native mode. PullCue finds its Google credentials the standard way, through Application Default Credentials, so on Google Cloud that needs no secret in PullCue's configuration. Elsewhere `PULLCUE_FIRESTORE_CREDENTIALS_FILE` names a key file.
 - **Others.** More backends can follow as customers need them.
 - **A store newer than PullCue.** PullCue stops with an error when a later version has converted its data store, at startup and while it runs. See [The store's format](implementation.md#the-stores-format).
-- **Moving between stores.** `pullcue copy-store --from <url> --to <url>`, run while PullCue is stopped, copies every record from one store to another, in either direction.
+- **Moving between stores.** `pullcue copy-store --from <url> --to <url>`, run while PullCue is stopped or in setup mode on another store than the file, copies every record from one store to another, in either direction.
 
 The store's interface, what is kept in it and how old records are removed are in [implementation.md](implementation.md#storage).
 
