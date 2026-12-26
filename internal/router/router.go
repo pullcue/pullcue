@@ -43,6 +43,9 @@ type Input struct {
 	LabelsWaited bool
 	// Run is the failed workflow run that a webhook reports, or nil.
 	Run *records.FailedRun
+	// Kept is set when the pass handles a failure that was kept for a commit, as
+	// KeptFate says, and not a webhook.
+	Kept bool
 
 	// Rules are all the rules, in number order, and Delivery is the delivery
 	// their channels are on.
@@ -97,6 +100,11 @@ type Decision struct {
 	Merge   string
 	// Wait is the wait for labels to write, if a rule has to wait.
 	Wait *records.Wait
+	// Look are the commits whose kept failures the pass has to look up once the
+	// record is saved and its entries are in the queue: those that the record
+	// names. It is empty in a pass that handles one of them, which leaves the
+	// lookup to the pass that found it.
+	Look []string
 
 	// Skipped are the notifications that the author is not sent, for the log.
 	Skipped []Skipped
@@ -145,6 +153,9 @@ func Decide(in Input) Decision {
 		p.next.Saved, p.next.Owed = p.saved, p.entries
 	}
 	p.Record = p.next
+	if !in.Kept {
+		p.Look = p.next.Look
+	}
 	return p.Decision
 }
 
@@ -201,10 +212,47 @@ func (p *pass) read() {
 
 	if p.changes.Has(NewHead) {
 		p.Head, p.OldHead = p.next.HeadSHA, p.prev.HeadSHA
+		p.next.Look = append(without(p.next.Look, p.OldHead), p.Head)
 	}
-	if p.next.State == records.PRMerged && p.next.MergeSHA != p.prev.MergeSHA {
+	if p.next.State == records.PRMerged && p.next.MergeSHA != "" && p.next.MergeSHA != p.prev.MergeSHA {
 		p.Merge = p.next.MergeSHA
+		p.next.Look = append(without(p.next.Look, p.Merge), p.Merge)
 	}
+}
+
+// without gives the commits but for those in done, and nil if none are left.
+func without(commits []string, done ...string) []string {
+	var out []string
+	for _, c := range commits {
+		if !slices.Contains(done, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Queued is a record as it is saved once the entries it owes are in the queue and
+// the failures kept for the commits in its Look have been listed. none are those
+// of the commits that nothing was kept for. save is false if that leaves the
+// record as it is.
+func Queued(pr records.PullRequest, none []string) (queued records.PullRequest, save bool) {
+	queued, save = LookedUp(pr, none)
+	if len(queued.Owed) > 0 {
+		queued.Owed, save = nil, true
+	}
+	return queued, save
+}
+
+// LookedUp is a record as it is saved once the failures kept for some commits
+// have been handled. Handling them can have saved the record, so pr is the record
+// as it is by then. What it owes, and a commit that has come to be named
+// meanwhile, are left to the pass that saved them or the next. save is false if
+// the record names none of the commits.
+func LookedUp(pr records.PullRequest, commits []string) (done records.PullRequest, save bool) {
+	look := without(pr.Look, commits...)
+	save = len(look) != len(pr.Look)
+	pr.Look = look
+	return pr, save
 }
 
 // expire gives the record its expiry: none while the pull request is open, and

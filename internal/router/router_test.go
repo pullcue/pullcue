@@ -31,6 +31,8 @@ type bench struct {
 	// stuck is whether the queue is not worked, so that no channel is told
 	// anything. Otherwise each is, after every pass.
 	stuck bool
+	// passes counts the passes.
+	passes int
 	// last is what the last pass decided.
 	last Decision
 }
@@ -53,7 +55,6 @@ func newBench(t *testing.T) *bench {
 		},
 		Happened: start.Add(-time.Second),
 		Now:      start,
-		Life:     "life1",
 	}}
 }
 
@@ -88,12 +89,16 @@ func (b *bench) record() *records.PullRequest {
 func (b *bench) pass(gh *githubapp.PullRequest, change func(*Input)) []string {
 	b.t.Helper()
 	in := b.in
-	in.Old, in.GitHub = b.record(), gh
+	b.passes++
+	in.Old, in.GitHub, in.Life = b.record(), gh, "life"+strconv.Itoa(b.passes)
 	if change != nil {
 		change(&in)
 	}
 	b.in.Now = in.Now.Add(time.Minute)
 	b.last = Decide(in)
+	if got := b.last.Record.Life; got != "life1" {
+		b.t.Errorf("the record has the life %q, want that of its first pass", got)
+	}
 	if !b.last.Save {
 		if len(b.last.Record.Owed) > 0 {
 			b.t.Errorf("a record that is not saved owes %d entries", len(b.last.Record.Owed))
@@ -134,6 +139,9 @@ func (b *bench) work(pr records.PullRequest) {
 		}
 		r, _ := ruleNumbered(b.in.Rules, e.Rule)
 		s.State = StateFor(pr, r.TeamID())
+		if e.Event == records.EventNeedsReview && !s.HasTold(records.PostKey) {
+			s.Rule = e.Rule
+		}
 		if e.Key != "" && !s.HasTold(e.Key) {
 			s.Told = append(slices.Clone(s.Told), e.Key)
 		}
@@ -229,7 +237,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	}
 	want := *recorded(nil)
 	want.ReviewRequests, want.Teams, want.ApprovingReviews = 1, []records.TeamID{9}, []string{}
-	want.Life, want.Saved = "life1", saved
+	want.Life, want.Saved, want.Look = "life1", saved, []string{"aaa"}
 	want.Description, want.AuthorURL, want.AuthorAvatar = gh.Description, gh.AuthorURL, gh.AuthorAvatar
 	want.Channels = []records.PRChannel{
 		{Delivery: slack, Channel: "C1", Rule: 1, Matched: true, Queued: saved},
@@ -529,6 +537,16 @@ func TestAWorkflowRunAfterTheMerge(t *testing.T) {
 			if got := b.record().Runs; !reflect.DeepEqual(got, tc.runs) {
 				t.Errorf("the run again: runs %+v, want %+v", got, tc.runs)
 			}
+			if len(tc.runs) == 0 {
+				return
+			}
+			r.Workflow, r.URL = "Deploy again", "https://ci/77/attempts/3"
+			b.pass(nil, report)
+			latest := kept
+			latest.Workflow, latest.URL = r.Workflow, r.URL
+			if got, want := b.record().Runs, []records.FailedRun{latest}; !reflect.DeepEqual(got, want) {
+				t.Errorf("a later attempt: runs %+v, want %+v", got, want)
+			}
 		})
 	}
 }
@@ -559,6 +577,10 @@ func TestSavedOnlyGoesForward(t *testing.T) {
 		for _, e := range b.last.Record.Owed {
 			if !e.Saved.Equal(pr.Saved) {
 				t.Errorf("save %d: an entry has the time %v, want %v", i, e.Saved, pr.Saved)
+			}
+			// An entry expires by the clock.
+			if want := start.Add(-back); !e.Queued.Equal(want) {
+				t.Errorf("save %d: an entry was queued at %v, want %v", i, e.Queued, want)
 			}
 		}
 	}

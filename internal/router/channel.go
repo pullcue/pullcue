@@ -79,13 +79,25 @@ func StateFor(pr records.PullRequest, team records.TeamID) records.PostState {
 
 // WaitsForTeams says whether a pass has to wait for GitHub to name the teams of
 // a new approval: the pull request lacks one that a rule names which decides for
-// a channel the pull request has matched.
-func WaitsForTeams(old records.PullRequest, current githubapp.PullRequest, rs []records.Rule) bool {
+// a channel the pull request has matched. It is false whenever LackingTeams gives
+// none, so the rules and the shown records need reading only if it gives some.
+func WaitsForTeams(old records.PullRequest, current githubapp.PullRequest, rs []records.Rule, shown []records.Shown) bool {
 	lacking := LackingTeams(old, current)
 	return slices.ContainsFunc(old.Channels, func(c records.PRChannel) bool {
-		r, found := ruleNumbered(rs, c.Rule)
+		r, found := ruleNumbered(rs, decidingRule(c, shown, old.Life))
 		return found && slices.Contains(lacking, r.TeamID())
 	})
+}
+
+// decidingRule is the number of the rule that decides for a channel: the one that
+// made its post, whatever the pull request's record says, or if it has none the
+// one in the record. A pass can read the shown records just before a post is
+// made, and save another rule. life is the record's.
+func decidingRule(c records.PRChannel, shown []records.Shown, life string) int {
+	if s := shownTo(shown, c.Delivery, c.Channel, life); s.HasTold(records.PostKey) {
+		return s.Rule
+	}
+	return c.Rule
 }
 
 func ruleNumbered(rs []records.Rule, number int) (records.Rule, bool) {
@@ -100,6 +112,10 @@ func ruleNumbered(rs []records.Rule, number int) (records.Rule, bool) {
 // channel in the record is told.
 func (p *pass) channels() {
 	p.next.Channels = slices.Clone(p.prev.Channels)
+	for i := range p.next.Channels {
+		c := &p.next.Channels[i]
+		c.Rule = decidingRule(*c, p.Shown, p.prev.Life)
+	}
 	first := map[string]bool{}
 	if p.GitHub != nil && TestsRules(p.next, p.changes, p.LabelsWaited) {
 		first = p.testRules()
@@ -214,11 +230,16 @@ func (p *pass) outOfDate(c records.PRChannel, team records.TeamID) bool {
 // posted says whether a channel has been shown the pull request.
 func (p *pass) posted(channel string) bool { return p.shown(channel).HasTold(records.PostKey) }
 
-// shown gives what a channel has been told and shown. What was made for an
-// earlier record of the pull request does not count.
+// shown gives what a channel has been told and shown.
 func (p *pass) shown(channel string) records.Shown {
-	for _, s := range p.Shown {
-		if s.Delivery == p.Delivery && s.Destination == channel && s.Life != "" && s.Life == p.prev.Life {
+	return shownTo(p.Shown, p.Delivery, channel, p.prev.Life)
+}
+
+// shownTo gives what a channel has been told and shown about a pull request
+// whose record has the life. What was made for an earlier record does not count.
+func shownTo(shown []records.Shown, d records.DeliveryName, channel, life string) records.Shown {
+	for _, s := range shown {
+		if s.Delivery == d && s.Destination == channel && s.Life != "" && s.Life == life {
 			return s
 		}
 	}

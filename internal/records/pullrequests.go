@@ -153,6 +153,9 @@ type PullRequest struct {
 	// Owed are the entries decided when the record last changed, until they are
 	// in the queue.
 	Owed []Entry
+	// Look are the commits whose kept failures are still to be looked up: a new
+	// head commit, and the merge commit of a pull request that has merged.
+	Look []string
 
 	version store.Version
 	expires time.Time
@@ -261,6 +264,7 @@ type prDoc struct {
 	Life           string          `json:"life,omitempty"`
 	Saved          time.Time       `json:"saved,omitzero"`
 	Owed           []owedDoc       `json:"owed,omitempty"`
+	Look           []string        `json:"look,omitempty"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
@@ -367,6 +371,7 @@ func (p PullRequest) doc() prDoc {
 		AuthorAvatar:   p.AuthorAvatar,
 		Life:           p.Life,
 		Saved:          p.Saved.UTC(),
+		Look:           p.Look,
 	}
 	if p.Checks.Head != "" {
 		d.Checks = &HeadChecks{Head: p.Checks.Head, Failed: nonNil(p.Checks.Failed)}
@@ -415,6 +420,7 @@ func (d prDoc) pullRequest() PullRequest {
 		AuthorAvatar:   d.AuthorAvatar,
 		Life:           d.Life,
 		Saved:          d.Saved,
+		Look:           d.Look,
 	}
 	if d.Checks != nil {
 		p.Checks = *d.Checks

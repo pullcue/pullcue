@@ -40,6 +40,16 @@ func TestTheFirstPostInAChannel(t *testing.T) {
 			change: func(in *Input) { in.RequestedTeam = 9 }, want: []string{post}},
 	})
 
+	// The webhook names the team, but by the time the pull request is read a
+	// member has reviewed for it and GitHub has removed the request.
+	b = channelBench(t)
+	b.rule("C1", 9, nil)
+	b.steps([]step{
+		{name: "opened", gh: waiting()},
+		{name: "a team was asked, and a member has reviewed", gh: waiting(githubapp.Review{Login: "alice", State: "COMMENTED"}),
+			change: func(in *Input) { in.RequestedTeam = 9 }, want: []string{post}},
+	})
+
 	b = channelBench(t)
 	b.rule("C1", 0, nil)
 	b.steps([]step{{name: "first seen closed", gh: closedPR(waiting(), closedAt)}, {name: "reopened", gh: waiting()},
@@ -277,6 +287,40 @@ func TestTheApproversOfAnApprovalThatStands(t *testing.T) {
 	}
 }
 
+// A pass can read what a channel has been shown just before its post is made,
+// and save another rule for it. The rule that posted decides all the same.
+func TestTheRuleThatPostedDecides(t *testing.T) {
+	b := channelBench(t)
+	b.stuck = true
+	b.rule("C1", 9, nil)
+	b.rule("C1", 0, nil)
+	b.steps([]step{
+		{name: "opened", gh: waiting(), want: []string{"C1 needs_review post"}},
+		{name: "the team requested", gh: requested(waiting(), testers), want: []string{"C1 needs_review post"}},
+	})
+	if got := b.record().Channels[0].Rule; got != 1 {
+		t.Fatalf("the record names the rule %d, want 1", got)
+	}
+	b.in.Shown = []records.Shown{{PR: ref, Delivery: slack, Destination: "C1", Life: "life1", Told: []string{"post"}, State: records.PostOpen, Rule: 2}}
+	alice := approval("alice", "R1", testers)
+	b.steps([]step{
+		{name: "the team approves, which its rule alone tells", gh: waiting(alice)},
+		{name: "every review it needs", gh: complete(alice, approve("dave")), want: []string{"C1 approved approved/0/1"}},
+	})
+	for _, e := range b.last.Record.Owed {
+		if e.Rule != 2 {
+			t.Errorf("the entry is for the rule %d, want 2", e.Rule)
+		}
+	}
+	b.steps([]step{
+		{name: "a label, which tests the rules", gh: labelled(complete(alice, approve("dave")), "x")},
+		{name: "merged", gh: mergedPR(complete(alice)), want: []string{"C1 merged merged"}},
+	})
+	if c := b.record().Channels[0]; c.Rule != 2 || b.last.Record.Owed[0].Rule != 2 {
+		t.Errorf("the record names the rule %d and the entry %d, want 2", c.Rule, b.last.Record.Owed[0].Rule)
+	}
+}
+
 func TestADeletedRuleIsToldNothing(t *testing.T) {
 	b := channelBench(t)
 	b.rule("C1", 0, nil)
@@ -287,7 +331,7 @@ func TestADeletedRuleIsToldNothing(t *testing.T) {
 
 func TestBringingAPostUpToDate(t *testing.T) {
 	post := func(state records.PostState) records.Shown {
-		return records.Shown{PR: ref, Delivery: slack, Destination: "C1", Life: "life1", Told: []string{"post"}, State: state}
+		return records.Shown{PR: ref, Delivery: slack, Destination: "C1", Life: "life1", Told: []string{"post"}, State: state, Rule: 1}
 	}
 	of := func(life string) records.Shown {
 		s := post(records.PostUnknown)
@@ -341,7 +385,7 @@ func TestAPullRequestWithNoPostOfItsOwn(t *testing.T) {
 	b.stuck = true
 	b.rule("C1", 0, nil)
 	b.steps([]step{{name: "opened", gh: waiting(), want: []string{"C1 needs_review post"}}})
-	b.in.Shown = []records.Shown{{PR: ref, Delivery: slack, Destination: "C1", Life: "life1", Told: []string{"post"}}}
+	b.in.Shown = []records.Shown{{PR: ref, Delivery: slack, Destination: "C1", Life: "life1", Told: []string{"post"}, Rule: 1}}
 	b.steps([]step{
 		{name: "labelled", gh: labelled(waiting(), "x")},
 		{name: "a draft", gh: draft(waiting())},
@@ -357,24 +401,32 @@ func TestWaitsForTeams(t *testing.T) {
 		pr.Teams = []records.TeamID{9}
 		pr.Channels = []records.PRChannel{{Delivery: slack, Channel: "C1", Rule: 2}}
 	})
+	old.Life = "life1"
 	unposted := old
 	unposted.Channels = nil
+	posted := func(rule int, life string) []records.Shown {
+		return []records.Shown{{Delivery: slack, Destination: "C1", Life: life, Told: []string{"post"}, Rule: rule}}
+	}
 	for _, tc := range []struct {
-		name string
-		old  records.PullRequest
-		gh   githubapp.PullRequest
-		rule records.Rule
-		want bool
+		name  string
+		old   records.PullRequest
+		gh    githubapp.PullRequest
+		rule  records.Rule
+		want  bool
+		shown []records.Shown
 	}{
-		{"an approval with no team named", old, waiting(approve("alice")), rule(2, 9), true},
-		{"the team is named", old, waiting(approveFor("alice", testers)), rule(2, 9), false},
-		{"no approval", old, waiting(), rule(2, 9), false},
-		{"the rule names another team", old, waiting(approve("alice")), rule(2, 4), false},
-		{"the rule names no team", old, waiting(approve("alice")), records.Rule{Number: 2}, false},
-		{"another rule names the team", old, waiting(approve("alice")), rule(3, 9), false},
-		{"no channel", unposted, waiting(approve("alice")), rule(2, 9), false},
+		{"another rule posted", old, waiting(approve("alice")), rule(2, 9), false, posted(1, "life1")},
+		{"this rule posted, and the record has another", old, waiting(approve("alice")), rule(1, 9), true, posted(1, "life1")},
+		{"another rule posted an earlier record's", old, waiting(approve("alice")), rule(2, 9), true, posted(1, "life0")},
+		{"an approval with no team named", old, waiting(approve("alice")), rule(2, 9), true, nil},
+		{"the team is named", old, waiting(approveFor("alice", testers)), rule(2, 9), false, nil},
+		{"no approval", old, waiting(), rule(2, 9), false, nil},
+		{"the rule names another team", old, waiting(approve("alice")), rule(2, 4), false, nil},
+		{"the rule names no team", old, waiting(approve("alice")), records.Rule{Number: 2}, false, nil},
+		{"another rule names the team", old, waiting(approve("alice")), rule(3, 9), false, nil},
+		{"no channel", unposted, waiting(approve("alice")), rule(2, 9), false, nil},
 	} {
-		if got := WaitsForTeams(tc.old, tc.gh, []records.Rule{tc.rule}); got != tc.want {
+		if got := WaitsForTeams(tc.old, tc.gh, []records.Rule{tc.rule}, tc.shown); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}

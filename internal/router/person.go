@@ -65,9 +65,11 @@ func offerDue(r records.PersonRepo, found bool, now time.Time) bool {
 }
 
 // OfferRecord gives the record of the author's repository that has to be written
-// before an offer's entry is put in the queue, from the one there is. write is
-// false if the one there is stays: the entry has been put in the queue before,
-// or the author has decided in the meantime.
+// before an offer's entry is put in the queue, from the one there is. The entry
+// is put in the queue whether or not the record has to be written. write is false
+// if the one there is stays: it has been written for this entry already, by a
+// pass that did not finish, or for another offer, or the author has decided in
+// the meantime.
 func OfferRecord(e records.Entry, repository string, r records.PersonRepo, found bool) (offered records.PersonRepo, write bool) {
 	if !offerDue(r, found, e.Queued) {
 		return r, false

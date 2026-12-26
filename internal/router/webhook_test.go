@@ -152,13 +152,145 @@ func TestACheckThatFailsBeforeItsPullRequest(t *testing.T) {
 	if b.last.Head != kept.Commit {
 		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Head, kept.Commit)
 	}
-	if got := CheckFate(KeptCheck(kept), b.record(), b.in.Author); got != Passed {
+	if got := KeptFate(kept, *b.record(), b.in.Author); got != Passed {
 		t.Fatalf("the kept check is %s, want a pass", got)
 	}
 	b.steps([]step{{name: "the kept check", gh: checked(waiting(), "lint"), want: []string{"U1 checks_failed aaa"},
-		change: func(in *Input) { in.Happened = kept.Happened }}})
+		change: func(in *Input) { in.Happened, in.Kept = kept.Happened, true }}})
 	if got := b.last.Record.Owed[0].Happened; !got.Equal(happened) {
 		t.Errorf("the entry happened at %v, want %v", got, happened)
+	}
+}
+
+// A record names the commits whose kept failures are still to be looked up, so
+// that a pass which stops after its save leaves the lookup to the next.
+func TestTheCommitsToLookUp(t *testing.T) {
+	b := newBench(t)
+	pending := func(name string, want ...string) {
+		t.Helper()
+		if got := b.last.Look; !slices.Equal(got, want) {
+			t.Errorf("%s: the pass looks up %q, want %q", name, got, want)
+		}
+		if got := b.record().Look; !slices.Equal(got, want) {
+			t.Errorf("%s: %q still to be looked up, want %q", name, got, want)
+		}
+	}
+	gh := waiting()
+	b.pass(&gh, nil)
+	pending("opened", "aaa")
+	b.pass(&gh, nil)
+	pending("the same again", "aaa")
+	gh = labelled(checked(waiting(), "lint"), "x")
+	b.pass(&gh, nil)
+	pending("another change", "aaa")
+	gh = pushed("bbb", waiting())
+	b.pass(&gh, nil)
+	pending("a push", "bbb")
+	gh = mergedPR(gh)
+	b.pass(&gh, nil)
+	pending("merged", "bbb", "mmm")
+	b.pass(nil, func(in *Input) {
+		in.Run = &records.FailedRun{ID: 77, Branch: "main", Commit: "mmm", StartedAt: closedAt}
+	})
+	pending("a workflow run", "bbb", "mmm")
+
+	gh.MergeSHA = ""
+	b.pass(&gh, nil)
+	pending("read with no merge commit", "bbb", "mmm")
+
+	b = newBench(t)
+	gh = mergedPR(pushed("mmm", waiting()))
+	b.pass(&gh, nil)
+	pending("a merge commit that is the head as well", "mmm")
+}
+
+// A pass that handles a kept failure leaves the lookup to the pass that found it,
+// and adds to it if it finds a new head itself.
+func TestAKeptFailureLeavesTheLookupAlone(t *testing.T) {
+	b := newBench(t)
+	kept := func(in *Input) { in.Kept = true }
+	for _, s := range []struct {
+		name string
+		gh   githubapp.PullRequest
+		kept bool
+		want []string
+	}{
+		{"opened", waiting(), false, []string{"aaa"}},
+		{"the kept check", checked(waiting(), "lint"), true, []string{"aaa"}},
+		{"the kept check, after a push", pushed("bbb", checked(waiting(), "lint")), true, []string{"bbb"}},
+	} {
+		change := func(*Input) {}
+		if s.kept {
+			change = kept
+		}
+		b.pass(&s.gh, change)
+		if got := b.record().Look; !slices.Equal(got, s.want) {
+			t.Errorf("%s: %q still to be looked up, want %q", s.name, got, s.want)
+		}
+		if looks := len(b.last.Look) > 0; looks == s.kept {
+			t.Errorf("%s: the pass looks up %q", s.name, b.last.Look)
+		}
+	}
+	// The pass that looked up the first head finishes, and the push is left.
+	done, save := LookedUp(*b.record(), []string{"aaa"})
+	if save || !slices.Equal(done.Look, []string{"bbb"}) {
+		t.Errorf("save %v with %q still to be looked up, want no save and the push", save, done.Look)
+	}
+}
+
+func TestFinishingAPass(t *testing.T) {
+	owed := []records.Entry{{Event: records.EventMerged}}
+	for _, tc := range []struct {
+		name         string
+		owed         []records.Entry
+		look, given  []string
+		left         []string
+		saveQueued   bool
+		saveLookedUp bool
+	}{
+		{name: "nothing to do"},
+		{name: "owed alone", owed: owed, saveQueued: true},
+		{name: "nothing was kept", look: []string{"aaa"}, given: []string{"aaa"}, saveQueued: true, saveLookedUp: true},
+		{name: "something was kept", owed: owed, look: []string{"aaa"}, left: []string{"aaa"}, saveQueued: true},
+		{name: "for one of two", look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, saveQueued: true, saveLookedUp: true},
+	} {
+		pr := records.PullRequest{Ref: ref, Owed: tc.owed, Look: tc.look}
+		got, save := Queued(pr, tc.given)
+		if save != tc.saveQueued || len(got.Owed) != 0 || !slices.Equal(got.Look, tc.left) {
+			t.Errorf("%s: Queued gives %+v, save %v", tc.name, got, save)
+		}
+		// What the record owes by now is another pass's to put in the queue.
+		got, save = LookedUp(pr, tc.given)
+		if save != tc.saveLookedUp || len(got.Owed) != len(tc.owed) || !slices.Equal(got.Look, tc.left) {
+			t.Errorf("%s: LookedUp gives %+v, save %v", tc.name, got, save)
+		}
+	}
+}
+
+func TestKeptFate(t *testing.T) {
+	author := newBench(t).in.Author
+	check := records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}
+	run := records.Unmatched{Installation: 7, Repository: 100, Commit: "mmm", Run: &records.FailedRun{ID: 77, Commit: "mmm"}}
+	own := records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Run: &records.FailedRun{ID: 77, Commit: "aaa"}}
+	pr := *recorded(nil)
+	merged := *recorded(func(pr *records.PullRequest) { pr.State, pr.MergeSHA = records.PRMerged, "mmm" })
+	for _, tc := range []struct {
+		name   string
+		kept   records.Unmatched
+		pr     records.PullRequest
+		author Author
+		want   Fate
+	}{
+		{"a check", check, pr, author, Passed},
+		{"a check nobody asked for", check, pr, Author{}, Ignored},
+		{"a check, merged since", check, merged, author, Ignored},
+		{"a run on the merge", run, merged, author, Passed},
+		{"a run on the head", own, pr, author, Ignored},
+		{"a run on the head, merged since", own, merged, author, Ignored},
+	} {
+		if got := KeptFate(tc.kept, tc.pr, tc.author); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -182,10 +314,10 @@ func TestARunThatFailsBeforeItsMerge(t *testing.T) {
 	if b.last.Merge != kept.Commit {
 		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Merge, kept.Commit)
 	}
-	if got := RunFate(*kept.Run, b.record(), false); got != Passed {
+	if got := KeptFate(kept, *b.record(), b.in.Author); got != Passed {
 		t.Fatalf("the kept run is %s, want a pass", got)
 	}
-	got := b.pass(nil, func(in *Input) { in.Run, in.Happened = kept.Run, kept.Happened })
+	got := b.pass(nil, func(in *Input) { in.Run, in.Happened, in.Kept = kept.Run, kept.Happened, true })
 	if want := []string{"U1 workflow_failed run/77"}; !slices.Equal(got, want) {
 		t.Errorf("queued %q, want %q", got, want)
 	}

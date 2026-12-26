@@ -227,6 +227,10 @@ type Shown struct {
 	// State is the state that a channel's post shows. It is empty for a person,
 	// and for a pull request that has no post of its own in the channel.
 	State PostState
+	// Rule is the number of the rule whose entry made the channel's first post.
+	// While the channel has the post, that rule decides for it. It is zero for a
+	// person.
+	Rule int
 	// Notes are what the delivery has to remember about what it showed. Only the
 	// delivery reads them.
 	Notes map[string]string
@@ -240,6 +244,7 @@ type shownDoc struct {
 	Life  string            `json:"life"`
 	Told  []string          `json:"told"`
 	State PostState         `json:"state,omitempty"`
+	Rule  int               `json:"rule,omitempty"`
 	Notes map[string]string `json:"notes,omitempty"`
 }
 
@@ -249,7 +254,7 @@ func shownOf(pr PRRef) string { return shownPrefix + prPart(pr) + "/" }
 func (s Shown) key() string { return shownOf(s.PR) + destinationPart(s.Delivery, s.Destination) }
 
 func (s Shown) doc() shownDoc {
-	return shownDoc{Life: s.Life, Told: nonNil(s.Told), State: s.State, Notes: s.Notes}
+	return shownDoc{Life: s.Life, Told: nonNil(s.Told), State: s.State, Rule: s.Rule, Notes: s.Notes}
 }
 
 // Unmatched is a failure on a commit that led to no pull request, kept until the

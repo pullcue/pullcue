@@ -108,12 +108,12 @@ func TestEventKeys(t *testing.T) {
 }
 
 func TestShownDoc(t *testing.T) {
-	s := Shown{PR: pr5, Delivery: "slack", Destination: "T1/C1", Life: "9f3k2c", Told: []string{"post", "approved/0/3"}, State: PostApproved,
+	s := Shown{PR: pr5, Delivery: "slack", Destination: "T1/C1", Life: "9f3k2c", Told: []string{"post", "approved/0/3"}, State: PostApproved, Rule: 55,
 		Notes: map[string]string{"post": "C0123ABC/1766571302.000100"}}
 	if got, want := s.key(), "shown/7/100/5/slack/T1%2FC1"; got != want {
 		t.Errorf("key %q, want %q", got, want)
 	}
-	if got, want := mustJSON(t, s.doc()), `{"life":"9f3k2c","told":["post","approved/0/3"],"state":"approved","notes":{"post":"C0123ABC/1766571302.000100"}}`; got != want {
+	if got, want := mustJSON(t, s.doc()), `{"life":"9f3k2c","told":["post","approved/0/3"],"state":"approved","rule":55,"notes":{"post":"C0123ABC/1766571302.000100"}}`; got != want {
 		t.Errorf("stored as\n%s\nwant\n%s", got, want)
 	}
 	if !s.HasTold("post") || s.HasTold("approved/0/4") {

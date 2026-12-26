@@ -201,11 +201,19 @@ func KeepRun(inst records.InstallationID, repo records.RepositoryID, run records
 	return records.Unmatched{Installation: inst, Repository: repo, Commit: run.Commit, Run: &run, Happened: happened}
 }
 
-// KeptCheck is a kept check as its webhook reported it, for CheckFate, once a
-// pull request has been seen whose head is its commit. A kept run is in the
-// record itself.
-func KeptCheck(u records.Unmatched) FinishedCheck {
-	return FinishedCheck{Installation: u.Installation, Repository: u.Repository, SHA: u.Commit, Finished: true, Failed: true}
+// KeptFate says what becomes of a failure that was kept for a commit in the Look
+// of a pull request's record. It is Passed or Ignored. The pass has Input.Kept,
+// the failure's Happened, and its Run or, for a check, the pull request read
+// from GitHub with its checks.
+func KeptFate(u records.Unmatched, pr records.PullRequest, a Author) Fate {
+	if u.Run == nil {
+		return CheckFate(FinishedCheck{Installation: u.Installation, Repository: u.Repository, SHA: u.Commit, Finished: true, Failed: true}, &pr, a)
+	}
+	if pr.MergeSHA != u.Commit {
+		// The commit is the pull request's head.
+		return RunFate(*u.Run, nil, true)
+	}
+	return RunFate(*u.Run, &pr, false)
 }
 
 // addRun adds the workflow run to the record, if the merge led to it, in the

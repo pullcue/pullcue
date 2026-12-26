@@ -142,6 +142,7 @@ func routedPR() PullRequest {
 	pr.Description, pr.DescriptionCut = "Limits each client.", true
 	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
 	pr.Life, pr.Saved = "9f3k2c", queuedAt
+	pr.Look = []string{"abc123", "mmm"}
 	pr.Owed = []Entry{{QueuePlace: QueuePlace{Delivery: "slack", Destination: "C1", Saved: queuedAt, PR: pr5, N: 1},
 		Event: EventMerged, Key: MergedKey, Life: "9f3k2c", Rule: 3, Queued: queuedAt, Happened: closed}}
 	return pr
@@ -177,6 +178,7 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		"author_url":      `"https://github.com/octocat"`,
 		"author_avatar":   `"https://avatars/42"`,
 		"life":            `"9f3k2c"`,
+		"look":            `["abc123","mmm"]`,
 		"saved":           `"2026-12-24T10:15:02.123Z"`,
 		"owed": `[{"delivery":"slack","destination":"C1","saved":"2026-12-24T10:15:02.123Z","n":1,` +
 			`"event":"merged","key":"merged","life":"9f3k2c","rule":3,"queued":"2026-12-24T10:15:02.123Z","happened":"2026-12-17T12:00:00Z"}]`,
