@@ -79,8 +79,6 @@ type CheckRunEvent struct {
 	// Conclusion is GitHub's, such as "success" or "failure", and empty
 	// until the check has completed.
 	Conclusion string
-	// CompletedAt is when the check completed.
-	CompletedAt time.Time
 }
 
 // StatusEvent is a status webhook: a commit status was set.
@@ -316,10 +314,9 @@ func parseCheckRun(body []byte) (Event, error) {
 	var p struct {
 		wireCommon
 		CheckRun struct {
-			HeadSHA     string   `json:"head_sha"`
-			Name        string   `json:"name"`
-			Conclusion  string   `json:"conclusion"`
-			CompletedAt wireTime `json:"completed_at"`
+			HeadSHA    string `json:"head_sha"`
+			Name       string `json:"name"`
+			Conclusion string `json:"conclusion"`
 		} `json:"check_run"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -332,7 +329,6 @@ func parseCheckRun(body []byte) (Event, error) {
 		HeadSHA:        p.CheckRun.HeadSHA,
 		Name:           p.CheckRun.Name,
 		Conclusion:     p.CheckRun.Conclusion,
-		CompletedAt:    p.CheckRun.CompletedAt.Time,
 	}, nil
 }
 

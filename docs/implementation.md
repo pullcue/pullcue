@@ -96,7 +96,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 A webhook can arrive late, twice or out of order. A redelivered one can be days old. Four rules make that harmless:
 
 - **A webhook is a prompt, not the truth.** A `pull_request` or `pull_request_review` webhook tells PullCue which PR to look at. PullCue then reads the PR's current state in one GraphQL query and works from that. A stale payload therefore cannot post a merged PR as new.
-- **Only facts that cannot go stale are taken from the payload.** These are: a team was requested as a reviewer, a check or status finished with a result on a commit, and a workflow run finished with a result. The payload also gives the time of its event, which says whether a notification is [late](#late-notifications).
+- **Only facts that cannot go stale are taken from the payload.** These are: a team was requested as a reviewer, a check or status finished with a result on a commit, and a workflow run finished with a result. The payload of most events also gives the time of the event, which says whether a notification is [late](#late-notifications).
 - **The answer says whether the webhook was handled.** PullCue answers with success only when it has finished: the PR's record is saved, and what is to be told is in the queue. If the store or the GitHub API failed, it answers with an error, and the webhook is redelivered later.
 - **Handling happens in the request.** Nothing about a webhook waits for later but the messages it leads to. GitHub waits 10 seconds for an answer. If handling takes longer, PullCue finishes anyway, up to a limit of 2 minutes, GitHub records a failure, and the redelivery finds nothing left to do. When PullCue is stopped, it stops accepting requests and waits up to 30 seconds for those it is handling.
 
@@ -825,7 +825,7 @@ For each PR and destination there is one shown record. It holds the event keys o
 - **Any other failure** leaves the entry where it is. The destination is tried again 10 seconds later, then after 20, 40, 80, 160, 320 and 640 seconds, and then every 15 minutes, each with up to a fifth more at random. A try that got something done starts the count again. Its other entries wait behind it, because such a failure would stop them too.
 - **A wait that Slack asks for** with HTTP 429 is kept in the destination's record, for every copy. The copy that got it also makes no call of that method to anyone until it is over.
 - **An entry is given up after 24 hours.** It is logged with the `outcome` `expired`.
-- **When Slack takes nothing,** a copy does not try every destination. After three failed tries in a row it tries one at a time, 10 seconds apart at first and then twice as long each time, up to 2 minutes. At the first message that Slack takes, it tries everyone who is waiting. Slack's answers to PullCue's own messages alone decide this. `auth.test` is asked too, at most once a minute, but only to say in the log and on the status page what is wrong.
+- **When Slack takes nothing,** a copy does not try every destination. After three failed tries in a row it tries one at a time, 10 seconds apart at first and then twice as long each time, up to 2 minutes. It takes only a destination whose own wait is over. When few are waiting, the first try after Slack works again can therefore come up to 18 minutes later, which is 15 minutes and a fifth. At the first message that Slack takes, it tries everyone who is waiting. Slack's answers to PullCue's own messages alone decide this. `auth.test` is asked too, at most once a minute, but only to say in the log and on the status page what is wrong.
 - **A failure of PullCue's own,** such as a store that cannot be reached, is tried again in the same way, and Slack is not blamed for it.
 
 ### Late notifications
@@ -838,11 +838,10 @@ After an outage, a message for every change that was missed would flood people a
 |---|---|
 | `pull_request` | `pull_request.updated_at` |
 | `pull_request_review`, for a review that was submitted | `review.submitted_at` |
-| `check_run` | `check_run.completed_at` |
 | `status` | `updated_at` |
 | `workflow_run` | `workflow_run.updated_at` |
 
-If the payload gives none, it is the time PullCue received the webhook. For the end of a [wait for labels](#the-wait-for-labels) it is the time the wait was due to end. A [kept failure](#failures-that-arrive-before-their-pull-request) has the later of its own time and that of the webhook whose pass finds it. If the retried-delivery record cannot be read, the webhook fails.
+For any other webhook, and if the payload gives none, it is the time PullCue received the webhook. A `check_run` is among those, although its payload has a `completed_at`: the app that reports the check sets that time, and it can be hours before the webhook. If GitHub delivers a `check_run` late by itself, PullCue therefore does not notice. For the end of a [wait for labels](#the-wait-for-labels) it is the time the wait was due to end. A [kept failure](#failures-that-arrive-before-their-pull-request) has the later of its own time and that of the webhook whose pass finds it. If the retried-delivery record cannot be read, the webhook fails.
 
 **Late entries are held while more are coming,** so that they can be told together. A destination whose oldest entry is late is left alone while a webhook that PullCue asked GitHub for less than 10 minutes ago has not arrived, or an entry that was late when it was queued has been queued in the last 2 minutes, for anyone. It is held for 10 minutes at most, counted from when its oldest entry was queued.
 

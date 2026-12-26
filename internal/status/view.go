@@ -276,9 +276,9 @@ func queueSection(q Queue, started, now time.Time) section {
 		s.line("This copy: sending.")
 	}
 	for _, t := range q.Troubles {
-		text := "This copy: " + t.Service + " has taken no message since " + at(t.Since) + "."
+		text := "This copy: sending to " + t.Service + " has failed since " + at(t.Since) + "."
 		if t.Answer != "" {
-			text += " Its last answer: " + strings.TrimSuffix(t.Answer, ".") + "."
+			text += " The last answer from " + t.Service + ": " + strings.TrimSuffix(t.Answer, ".") + "."
 		}
 		if t.Diagnosis != "" {
 			text += " " + sentence(t.Diagnosis)

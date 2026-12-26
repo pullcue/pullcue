@@ -362,9 +362,9 @@ func TestQueueSection(t *testing.T) {
 		{"Slack is down", Queue{ReadAt: read, Waiting: 14, Destinations: 6, Oldest: drawn.Add(-150 * time.Minute), Refused: 2, Expired: 1,
 			Troubles: []Trouble{{Service: "Slack", Since: since, Answer: "HTTP 503 to chat.postMessage", Diagnosis: "Slack answers and takes no messages"}}},
 			[]string{"Waiting: 14 entries for 6 people and channels. The oldest has waited 2 hours.", "Since this copy started: 2 refused, 1 expired."},
-			[]string{"This copy: Slack has taken no message since 2026-12-17 09:48:00 UTC. Its last answer: HTTP 503 to chat.postMessage. Slack answers and takes no messages."}},
+			[]string{"This copy: sending to Slack has failed since 2026-12-17 09:48:00 UTC. The last answer from Slack: HTTP 503 to chat.postMessage. Slack answers and takes no messages."}},
 		{"Slack is down, and not asked why", Queue{ReadAt: read, Troubles: []Trouble{{Service: "Slack", Since: since}}},
-			[]string{none, dropped}, []string{"This copy: Slack has taken no message since 2026-12-17 09:48:00 UTC."}},
+			[]string{none, dropped}, []string{"This copy: sending to Slack has failed since 2026-12-17 09:48:00 UTC."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

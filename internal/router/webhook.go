@@ -12,6 +12,7 @@ import (
 // Happened is when a webhook took place: the time GitHub first attempted it if
 // PullCue asked for it again, which first is and otherwise zero, or the time its
 // payload gives for its event, or if it gives none the time PullCue received it.
+// The times of a check run do not count, because the app that reports it sets them.
 func Happened(first time.Time, e githubapp.Event, received time.Time) time.Time {
 	var given time.Time
 	switch e := e.(type) {
@@ -23,8 +24,6 @@ func Happened(first time.Time, e githubapp.Event, received time.Time) time.Time 
 		if e.Action == "submitted" {
 			given = e.SubmittedAt
 		}
-	case githubapp.CheckRunEvent:
-		given = e.CompletedAt
 	case githubapp.StatusEvent:
 		given = e.UpdatedAt
 	case githubapp.WorkflowRunEvent:

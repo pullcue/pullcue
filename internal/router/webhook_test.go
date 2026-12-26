@@ -22,7 +22,7 @@ func TestHappened(t *testing.T) {
 		{"a review submitted", githubapp.PullRequestReviewEvent{Action: "submitted", SubmittedAt: given}, given},
 		{"a review dismissed", githubapp.PullRequestReviewEvent{Action: "dismissed", SubmittedAt: given}, received},
 		{"a review edited", githubapp.PullRequestReviewEvent{Action: "edited", SubmittedAt: given}, received},
-		{"check_run", githubapp.CheckRunEvent{CompletedAt: given}, given},
+		{"check_run", githubapp.CheckRunEvent{Action: "completed"}, received},
 		{"status", githubapp.StatusEvent{UpdatedAt: given}, given},
 		{"workflow_run", githubapp.WorkflowRunEvent{UpdatedAt: given}, given},
 		{"no time in the payload", githubapp.PullRequestEvent{}, received},

@@ -155,7 +155,6 @@ func TestParseEventTimes(t *testing.T) {
 	}{
 		{"pull_request", `{"pull_request":{"updated_at":%s}}`, func(e Event) time.Time { return e.(PullRequestEvent).UpdatedAt }},
 		{"pull_request_review", `{"review":{"submitted_at":%s}}`, func(e Event) time.Time { return e.(PullRequestReviewEvent).SubmittedAt }},
-		{"check_run", `{"check_run":{"completed_at":%s}}`, func(e Event) time.Time { return e.(CheckRunEvent).CompletedAt }},
 		{"status", `{"updated_at":%s}`, func(e Event) time.Time { return e.(StatusEvent).UpdatedAt }},
 		{"workflow_run", `{"workflow_run":{"updated_at":%s}}`, func(e Event) time.Time { return e.(WorkflowRunEvent).UpdatedAt }},
 	} {

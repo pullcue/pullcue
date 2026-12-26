@@ -159,7 +159,7 @@ type Queue struct {
 	// at the latest.
 	Held      int
 	HeldUntil time.Time
-	// Troubles are the services that take no messages from this copy.
+	// Troubles are the services to which this copy's sends fail.
 	Troubles []Trouble
 	// Refused and Expired count the entries this copy has dropped since it started:
 	// those that a service refused, and those that waited too long.
@@ -167,9 +167,9 @@ type Queue struct {
 	Expired int
 }
 
-// Trouble is a service that takes no messages.
+// Trouble is a service to which every send has failed for a while.
 type Trouble struct {
-	// Service is its name, and Since when it began.
+	// Service is its name, and Since when the first of those sends failed.
 	Service string
 	Since   time.Time
 	// Answer is its last answer, and Diagnosis what was found out about it, which
