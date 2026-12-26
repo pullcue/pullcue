@@ -13,18 +13,21 @@ PullCue does not have to run without a break.
 
 ## Upgrading
 
-On Kubernetes:
+<!-- tabs -->
+- **Package.** Install the new package. The service restarts if it is running.
 
-```sh
-helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
-  --namespace pullcue --values values.yaml
-```
+- **Tarball.** Stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
 
-For a container, remove it and run the new version, as in [Deploy as a container](container.md#changing-the-configuration-later). The data volume is kept.
+- **Container.** Remove the container and run the new version, as in [Deploy as a container](container.md#changing-the-configuration-later). The data volume is kept.
 
-For the package, install the new package. The service restarts if it is running.
+- **Kubernetes.** Run:
 
-For the tarball, stop PullCue, replace the `pullcue` binary with the one from the new tarball, and start it again. `settings.env`, `secrets.env` and `pullcue.db` stay where they are.
+  ```sh
+  helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+    --namespace pullcue --values values.yaml
+  ```
+
+<!-- /tabs -->
 
 **You cannot always go back.** A new version may upgrade the data store, and an earlier version then stops with an error that says so. [Back up](#backing-up) the data store before you upgrade, so that you can restore it if you have to go back.
 
@@ -94,10 +97,15 @@ If the data is lost, PullCue still starts. People link their accounts again, sub
 ## Uninstalling
 
 1. **Remove PullCue.**
-   - Kubernetes: `helm uninstall pullcue --namespace pullcue`, then `kubectl delete namespace pullcue`. This deletes the data volume and the Secrets.
-   - Container: `docker rm -f pullcue`, then `docker volume rm pullcue-data`.
-   - Package: remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`. The package also leaves the `pullcue` user, which `sudo userdel pullcue` deletes.
-   - Tarball: stop PullCue, then delete its directory, and the directory named by `--config-dir` if you used one.
+
+   <!-- tabs -->
+   - **Package.** Remove the `pullcue` package, then delete `/etc/pullcue` and `/var/lib/pullcue`. The package also leaves the `pullcue` user, which `sudo userdel pullcue` deletes.
+   - **Tarball.** Stop PullCue, then delete its directory, and the directory named by `--config-dir` if you used one.
+   - **Container.** Run `docker rm -f pullcue`, then `docker volume rm pullcue-data`.
+   - **Kubernetes.** Run `helm uninstall pullcue --namespace pullcue`, then `kubectl delete namespace pullcue`. This deletes the data volume and the Secrets.
+
+   <!-- /tabs -->
+
 2. **Delete the GitHub App.** In its settings on GitHub, choose **Advanced** and delete it. This also removes it from every repository.
 3. **Delete the Slack App.** At the bottom of its **Basic information** page in its settings on Slack.
 4. **Remove the secrets** from your secret store.

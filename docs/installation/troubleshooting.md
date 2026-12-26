@@ -2,11 +2,30 @@
 
 Start with the log, then the setup page or the status page. Between them they name most problems.
 
-| Way of running | The log |
-|---|---|
-| Kubernetes | `kubectl -n pullcue logs deployment/pullcue` |
-| Container | `docker logs pullcue` |
-| Package | `journalctl -u pullcue` |
+To read the log:
+
+<!-- tabs -->
+- **Package.** Run:
+
+  ```sh
+  journalctl -u pullcue
+  ```
+
+- **Tarball.** PullCue writes its log to the terminal it was started in.
+
+- **Container.** Run:
+
+  ```sh
+  docker logs pullcue
+  ```
+
+- **Kubernetes.** Run:
+
+  ```sh
+  kubectl -n pullcue logs deployment/pullcue
+  ```
+
+<!-- /tabs -->
 
 PullCue never writes a secret's value to its log.
 
@@ -104,32 +123,43 @@ A PullCue that is already working can go back into setup mode, for example to cr
 
 **Add the token. Do not repeat the command from the deploy page,** which writes `secrets.env` from nothing and would delete the credentials in it.
 
-For the package:
+<!-- tabs -->
+- **Package.** Run:
 
-```sh
-echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
-sudo systemctl restart pullcue
-```
+  ```sh
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" | sudo tee -a /etc/pullcue/secrets.env > /dev/null
+  sudo systemctl restart pullcue
+  ```
 
-For the tarball or a container, in the directory holding the files:
+- **Tarball.** In the directory holding the files:
 
-```sh
-echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
-```
+  ```sh
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
+  ```
 
-Then stop PullCue and start it again, or [re-create the container](container.md#changing-the-configuration-later).
+  Then stop PullCue and start it again.
+
+- **Container.** In the directory holding the files:
+
+  ```sh
+  echo "PULLCUE_SETUP_TOKEN=$(openssl rand -hex 32)" >> secrets.env
+  ```
+
+  Then [re-create the container](container.md#changing-the-configuration-later).
+
+- **Kubernetes.** Run:
+
+  ```sh
+  kubectl -n pullcue create secret generic pullcue-setup \
+    --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
+  kubectl -n pullcue rollout restart deployment/pullcue
+  ```
+
+  If your `values.yaml` has a `secretNames` list without `pullcue-setup`, as with [Doppler](secrets-doppler.md#remove-the-setup-token), add it to the list and run `helm upgrade` in place of the restart.
+
+<!-- /tabs -->
 
 If a secret manager writes `secrets.env`, add `PULLCUE_SETUP_TOKEN` in the manager instead, or it is overwritten.
-
-On Kubernetes:
-
-```sh
-kubectl -n pullcue create secret generic pullcue-setup \
-  --from-literal=PULLCUE_SETUP_TOKEN="$(openssl rand -hex 32)"
-kubectl -n pullcue rollout restart deployment/pullcue
-```
-
-If your `values.yaml` has a `secretNames` list without `pullcue-setup`, as with [Doppler](secrets-doppler.md#remove-the-setup-token), add it to the list and run `helm upgrade` in place of the restart.
 
 While PullCue is in setup mode:
 

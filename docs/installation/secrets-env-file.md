@@ -12,31 +12,34 @@ On a server or a Docker host, PullCue's secrets live in `secrets.env`, beside `s
 
 Append the block to the file, delete the block's own file, and restart PullCue.
 
-For the package:
+<!-- tabs -->
+- **Package.** Run:
 
-```sh
-sudo tee -a /etc/pullcue/secrets.env < pullcue-github-secrets.env > /dev/null
-rm pullcue-github-secrets.env
-sudo systemctl restart pullcue
-```
+  ```sh
+  sudo tee -a /etc/pullcue/secrets.env < pullcue-github-secrets.env > /dev/null
+  rm pullcue-github-secrets.env
+  sudo systemctl restart pullcue
+  ```
 
-For the tarball, in the directory holding the files:
+- **Tarball.** In the directory holding the files:
 
-```sh
-cat pullcue-github-secrets.env >> secrets.env
-rm pullcue-github-secrets.env
-```
+  ```sh
+  cat pullcue-github-secrets.env >> secrets.env
+  rm pullcue-github-secrets.env
+  ```
 
-Then stop PullCue and start it again.
+  Then stop PullCue and start it again.
 
-For a container, in the directory holding the files:
+- **Container.** In the directory holding the files:
 
-```sh
-cat pullcue-github-secrets.env >> secrets.env
-rm pullcue-github-secrets.env
-```
+  ```sh
+  cat pullcue-github-secrets.env >> secrets.env
+  rm pullcue-github-secrets.env
+  ```
 
-Then re-create the container, because Docker reads env files only when it creates one. The commands are in [Deploy as a container](container.md#changing-the-configuration-later).
+  Then re-create the container, because Docker reads env files only when it creates one. The commands are in [Deploy as a container](container.md#changing-the-configuration-later).
+
+<!-- /tabs -->
 
 Do the same with `pullcue-slack-secrets.env` when it arrives.
 
@@ -46,9 +49,12 @@ After each restart, the setup page shows whether that half works. PullCue stays 
 
 This is the step that starts PullCue. Once the setup page shows both halves as working, delete the `PULLCUE_SETUP_TOKEN` line from `secrets.env`, then restart PullCue:
 
-- **Package:** `sudo systemctl restart pullcue`.
-- **Tarball:** stop PullCue and start it again.
-- **Container:** re-create it, as in [Deploy as a container](container.md#changing-the-configuration-later). `docker restart` is not enough, because the container keeps the token it was created with.
+<!-- tabs -->
+- **Package.** Run `sudo systemctl restart pullcue`.
+- **Tarball.** Stop PullCue and start it again.
+- **Container.** Re-create it, as in [Deploy as a container](container.md#changing-the-configuration-later). `docker restart` is not enough, because the container keeps the token it was created with.
+
+<!-- /tabs -->
 
 Then go on to [Read the log](verify.md#2-read-the-log).
 

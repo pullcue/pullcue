@@ -6,17 +6,20 @@ The status page shows whether PullCue is working: what GitHub and Slack say abou
 
 The page is at `/status` on a port of its own, 8081, which only the machine PullCue runs on can reach. It asks for no sign-in. PullCue serves it once it has left setup mode.
 
-On Kubernetes, forward the port and open `http://localhost:8081/status`:
+<!-- tabs -->
+- **Package, tarball or container.** Open `http://localhost:8081/status` from the machine PullCue runs on. To use the browser on your own computer, forward the port over SSH first, with your server's name, and open the same address:
 
-```sh
-kubectl -n pullcue port-forward deployment/pullcue 8081:8081
-```
+  ```sh
+  ssh -L 8081:127.0.0.1:8081 pullcue.example.com
+  ```
 
-On a container host or a server, open `http://localhost:8081/status` from that machine. To use the browser on your own computer, forward the port over SSH first, with your server's name, and open the same address:
+- **Kubernetes.** Forward the port and open `http://localhost:8081/status`:
 
-```sh
-ssh -L 8081:127.0.0.1:8081 pullcue.example.com
-```
+  ```sh
+  kubectl -n pullcue port-forward deployment/pullcue 8081:8081
+  ```
+
+<!-- /tabs -->
 
 If you have [the page at your address](#have-the-page-at-your-address), open it there instead, such as `https://pullcue.example.com/status`.
 
