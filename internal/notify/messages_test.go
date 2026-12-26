@@ -22,7 +22,7 @@ var examplePR = records.PullRequest{
 }
 
 // exampleReview is a review that requests changes on examplePR.
-var exampleReview = githubapp.Review{ID: "PRR_1", Login: "carol", State: githubapp.ReviewChangesRequested,
+var exampleReview = records.ChangeRequest{Review: "PRR_1", Login: "carol",
 	URL: "https://github.com/acme/api/pull/1423#pullrequestreview-1"}
 
 func TestMessagesMatchTheExamples(t *testing.T) {
@@ -119,6 +119,33 @@ func TestChangesRequestedLinks(t *testing.T) {
 	ghost.URL = ""
 	if m := ChangesRequestedMessage(examplePR, ghost, "https://github.com"); len(m.Lines) != 0 {
 		t.Errorf("with no reviewer and no link, lines %q", m.PlainText())
+	}
+}
+
+func TestChangesRequestedQuotesTheReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		cut        bool
+		want       string
+	}{
+		{"nothing written", "", false, ""},
+		{"only spaces", " \n\n ", false, ""},
+		{"one line", "Please add a test.", false, "Please add a test."},
+		{"paragraphs", "\nTwo things:\r\n\n\n\n1. a test  \n2. the docs\n\n", false, "Two things:\n\n1. a test\n2. the docs"},
+		{"the start of a long one", "Please add", true, "Please add…"},
+		{"markup and mentions are left as text", "*Merged* <!channel> @here > `x`", false, "*Merged* <!channel> @here > `x`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			review := exampleReview
+			review.Text, review.TextCut = tc.text, tc.cut
+			m := ChangesRequestedMessage(examplePR, review, "https://github.com")
+			if m.Card.Quote != tc.want {
+				t.Errorf("quote %q, want %q", m.Card.Quote, tc.want)
+			}
+			if len(m.Card.Body) != 1 || lineText(m.Lines[0]) != "Requested by @carol  ·  View review" {
+				t.Errorf("the rest of the message changed:\n%s", m.PlainText())
+			}
+		})
 	}
 }
 

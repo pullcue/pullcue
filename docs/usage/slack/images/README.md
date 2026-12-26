@@ -14,7 +14,7 @@ Use made-up names in every picture: an organisation such as `acme`, repositories
 | `connect-linked-dm.png` | connect.md | The direct message that confirms the link |
 | `offer.png` | personal-notifications.md | The subscription offer, with Subscribe and Ignore repository |
 | `dm-approved.png` | personal-notifications.md | The "fully approved" message, with two approvers |
-| `dm-changes-requested.png` | personal-notifications.md | The "Changes requested" message, with the reviewer and the link to the review |
+| `dm-changes-requested.png` | personal-notifications.md | The "Changes requested" message, with what the reviewer wrote, the reviewer and the link to the review |
 | `dm-checks-failed.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
 | `dm-workflow-failed.png` | personal-notifications.md | The "A workflow failed after … merged" message |
 | `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with a box set for it and a label |

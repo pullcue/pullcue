@@ -12,7 +12,7 @@ The first release of PullCue.
 ### Added
 
 - **Account linking.** Each person links their GitHub account to their Slack account with `/pullcue connect`. The link follows a GitHub account that is renamed.
-- **Direct messages to a pull request's author** in Slack: when it has every approval it needs, when a reviewer requests changes, when its checks fail, and when a workflow fails after it merges. Each person chooses which they want, for every repository or for one, on the App Home tab.
+- **Direct messages to a pull request's author** in Slack: when it has every approval it needs, when a reviewer requests changes, with what they wrote, when its checks fail, and when a workflow fails after it merges. Each person chooses which they want, for every repository or for one, on the App Home tab.
 - **Posts to Slack channels** for the pull requests that match a channel's rules, by repository, by the GitHub team asked to review, and by label. PullCue follows up when a pull request is approved, needs another review, is merged or is closed. `/pullcue add` and `/pullcue list` manage the rules.
 - **Catching up after a stop.** PullCue asks GitHub for the webhooks it missed, up to 3 days back.
 - **Waiting for Slack.** While Slack takes no messages, PullCue keeps what it has to send in its data store, for up to 24 hours, and sends it afterwards.

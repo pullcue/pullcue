@@ -207,7 +207,7 @@ func (p *pass) read() {
 	current := *p.GitHub
 	p.next, p.changes = Diff(p.Ref, p.Old, current, p.RequestedTeam)
 	p.next.Requests = requests(current.Reviews)
-	p.next.Description, p.next.DescriptionCut = cutDescription(current.Description)
+	p.next.Description, p.next.DescriptionCut = cutText(current.Description, maxDescription)
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
 	switch {
 	case current.Checks != nil && p.next.State == records.PROpen:
@@ -296,23 +296,29 @@ func requests(reviews []githubapp.Review) []records.ChangeRequest {
 }
 
 func changeRequest(r githubapp.Review) records.ChangeRequest {
-	return records.ChangeRequest{ReviewerID: records.GitHubUserID(r.ReviewerID), Login: r.Login, Review: r.ID, URL: r.URL}
+	c := records.ChangeRequest{ReviewerID: records.GitHubUserID(r.ReviewerID), Login: r.Login, Review: r.ID, URL: r.URL}
+	c.Text, c.TextCut = cutText(r.Text, maxReviewText)
+	return c
 }
 
-// maxDescription is how many characters of a pull request's description its
-// record holds. A channel post shows no more.
-const maxDescription = 2000
+// How many characters a pull request's record holds of its description, and of
+// what each reviewer who requests changes wrote. No message shows more. A record
+// can hold the text of 100 reviewers, and Firestore takes 1 MiB for a record.
+const (
+	maxDescription = 2000
+	maxReviewText  = 1000
+)
 
-// cutDescription gives a description, or if it is longer than maxDescription its
-// start, ending after a word unless it is all one word.
-func cutDescription(text string) (start string, cut bool) {
+// cutText gives a text, or if it is longer than limit characters its start,
+// ending after a word unless it is all one word.
+func cutText(text string, limit int) (start string, cut bool) {
 	text = strings.TrimSpace(text)
 	runes := []rune(text)
-	if len(runes) <= maxDescription {
+	if len(runes) <= limit {
 		return text, false
 	}
-	end := maxDescription
-	for i := maxDescription; i > 0; i-- {
+	end := limit
+	for i := limit; i > 0; i-- {
 		if unicode.IsSpace(runes[i]) {
 			end = i
 			break

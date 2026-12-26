@@ -137,8 +137,7 @@ func (h *handling) personalMessage(it queue.Item) (m chat.Message, why string) {
 		if i < 0 {
 			return chat.Message{}, "the record has no review by the reviewer that requests changes"
 		}
-		r := it.PR.Requests[i]
-		return ChangesRequestedMessage(it.PR, githubapp.Review{ID: r.Review, Login: r.Login, URL: r.URL}, h.GitHubWeb), ""
+		return ChangesRequestedMessage(it.PR, it.PR.Requests[i], h.GitHubWeb), ""
 	case records.EventChecksFailed:
 		return checksMessage(it), ""
 	case records.EventWorkflowFailed:

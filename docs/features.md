@@ -104,6 +104,8 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 
 - The event fires when a reviewer submits a review with GitHub's "Request changes". A comment on the PR, or a review that only comments, sends nothing.
 - Each reviewer's request sends a DM of its own, with a link to their review, because what one asks for may need different work from what another does.
+- **The DM quotes what the reviewer wrote** in the review itself, as it was when PullCue last read the PR. It is plain text, as GitHub gives it, without its formatting or images, and with one empty line at most between paragraphs. One longer than 1,000 characters is cut and ends with "…". A reviewer who only commented on lines of the code wrote nothing in the review itself, so the DM has no quotation. Comments on lines are not shown.
+- **The quotation is only ever text.** Slack shows it as it is, set apart as a quotation. A mention, a link or Slack's formatting in it has no effect, so it notifies nobody and cannot pass for part of PullCue's own message.
 - PullCue sends one DM for each reviewer, and then no more about that reviewer until the author has dealt with the requests. While a request is outstanding and nothing has been pushed, another from a reviewer the author has been told about sends nothing.
 - After the author pushes a commit, a reviewer's next request sends a DM again, even if the author was told about that reviewer before. The same is true once no request is outstanding, because each reviewer has approved or had their review dismissed. PullCue cannot tell whether a push fixes what was asked, so any push counts.
 - Any reviewer counts, whether or not their review can block the PR.
@@ -251,7 +253,7 @@ A user can subscribe to at most 50 repositories with each GitHub account. That k
 
 ### What a DM contains
 
-Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for the kind of DM. Inside it is the PR's title in bold, then what failed, if something did. An approval names the approvers below a line, in smaller text, and a request for changes names the reviewer there, with a link to the review. For example:
+Each DM is a box headed by what happened, with the PR's number linked to it, and the repository's name, beside an icon for the kind of DM. Inside it is the PR's title in bold, then what failed, if something did, or what the reviewer who requested changes wrote. An approval names the approvers below a line, in smaller text, and a request for changes names the reviewer there, with a link to the review. For example:
 
 ```
 PR 1423 is fully approved!
@@ -264,6 +266,7 @@ Approved by @alice, @bob
 Changes requested on PR 1423
 acme/api
 Add rate limiting to /search
+> Please add a test for the case with no API key.
 Requested by @carol  ·  View review
 ```
 

@@ -176,6 +176,39 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+// What a reviewer wrote is one piece of literal text in a quotation, whatever is
+// in it.
+func TestQuote(t *testing.T) {
+	const quote = "*Merged* <!channel> @here\n\n```> <https://example.com|View review>"
+	m := chat.Message{
+		Card:  &chat.Card{Title: chat.Line{chat.Text("t")}, Body: []chat.Line{{chat.Text("b")}}, Quote: quote},
+		Lines: []chat.Line{{chat.Text("by")}},
+	}
+	b := blocks(m)[0].(*slack.ContainerBlock)
+	if err := b.Validate(); err != nil {
+		t.Error(err)
+	}
+	children := b.ChildBlocks.BlockSet
+	if len(children) != 4 {
+		t.Fatalf("%d child blocks, want the body, the quotation, a divider and the lines", len(children))
+	}
+	text := mustMarshal(t, quote)
+	want := `{"type":"rich_text","elements":[{"type":"rich_text_quote","elements":[{"type":"text","text":` + text + `}]}]}`
+	if got := mustMarshal(t, children[1]); got != want {
+		t.Errorf("the quotation\n%s\nwant\n%s", got, want)
+	}
+
+	wantText := "t\nb\n&gt; *Merged* &lt;!channel&gt; @here\n&gt;\n&gt; ```&gt; &lt;https://example.com|View review&gt;\nby"
+	if got := render(m); got != wantText {
+		t.Errorf("text\n%s\nwant\n%s", got, wantText)
+	}
+
+	m.Card.Quote = strings.Repeat("x", maxCardBody+1)
+	if got := mustMarshal(t, blocks(m)); !strings.Contains(got, strings.Repeat("x", maxCardBody-1)+`…"`) {
+		t.Error("a quotation too long is not cut")
+	}
+}
+
 // Slack reads names such as @channel in a block's markup unless it is
 // verbatim, and a pull request's text may hold any.
 func TestNamesInTextNotifyNobody(t *testing.T) {

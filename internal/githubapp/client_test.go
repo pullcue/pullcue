@@ -115,7 +115,7 @@ func TestPullRequestApproved(t *testing.T) {
 		t.Errorf("decision %q, %d requests, teams %v", pr.ReviewDecision, pr.ReviewRequests, pr.RequestedTeams)
 	}
 	if want := []Review{{ID: "PRR_kwDOWWdht88AAAABfIBYiA", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
-		ReviewerID: 41898282, Login: "github-actions", State: ReviewApproved, Teams: []int64{21222860}}}; !reflect.DeepEqual(pr.Reviews, want) {
+		ReviewerID: 41898282, Login: "github-actions", State: ReviewApproved, Text: "Looks good.\n\nThanks.", Teams: []int64{21222860}}}; !reflect.DeepEqual(pr.Reviews, want) {
 		t.Errorf("reviews = %+v", pr.Reviews)
 	}
 	if want := []Review{{ID: "PRR_x", URL: "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-1",

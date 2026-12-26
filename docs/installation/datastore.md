@@ -2,7 +2,7 @@
 
 PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications waiting and sent for them, and the [alerts](alerts.md) posted. During setup it also keeps [what was done on the setup page](#what-the-setup-page-keeps). It keeps no credentials there.
 
-The record of a pull request holds its title, the first 2,000 characters of its description, its labels, and the names of its author and reviewers. PullCue writes its messages from it, and deletes it 30 days after the pull request closes.
+The record of a pull request holds its title, the first 2,000 characters of its description, the first 1,000 of what each reviewer who requests changes wrote in their review, its labels, and the names of its author and reviewers. PullCue writes its messages from it, and deletes it 30 days after the pull request closes.
 
 It can keep that data in one of two stores. The built-in file is the default, so if you do nothing here, PullCue uses it.
 

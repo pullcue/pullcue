@@ -41,11 +41,12 @@ Shows: the direct message titled "PR <number> is fully approved!", with the repo
 ## Changes requested
 
 <!-- SCREENSHOT images/dm-changes-requested.png
-Shows: the direct message titled "Changes requested on PR <number>", with the repository, the pull request's title in bold, and "Requested by @<login> · View review" below.
+Shows: the direct message titled "Changes requested on PR <number>", with the repository, the pull request's title in bold, a sentence from the reviewer as a quotation, and "Requested by @<login> · View review" below.
 -->
 
 - **It comes when a reviewer chooses "Request changes"** as they submit their review on GitHub. Comments, and reviews that only comment, send nothing.
 - **It says who asked,** linked to their GitHub profile, with a link to the review.
+- **It quotes what they wrote** in the review itself, as plain text. A long one is cut. Comments on lines of the code are not in the message, so if that is all the reviewer left, follow the link to read them.
 - **One message for each reviewer.** If a second reviewer requests changes, you get a message about theirs too. If the same reviewer requests changes again before you have pushed anything, you do not.
 - **You hear again after your fixes.** Once you have pushed, or the reviewers have approved, the next request for changes sends a new message, even from a reviewer you have heard about.
 - **Drafts are included.**

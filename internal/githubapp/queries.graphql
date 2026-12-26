@@ -43,7 +43,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
         }
       }
       latestOpinionatedReviews(first: 100) {
-        nodes { id url state author { ...Reviewer } onBehalfOf(first: 10) { nodes { databaseId } } }
+        nodes { id url state bodyText author { ...Reviewer } onBehalfOf(first: 10) { nodes { databaseId } } }
       }
       timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
         nodes { ... on ReadyForReviewEvent { createdAt } }

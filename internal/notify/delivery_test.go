@@ -212,8 +212,8 @@ func TestPersonEvents(t *testing.T) {
 		{name: "reviews complete", pr: change(5, func(pr *records.PullRequest) { pr.Approved, pr.Approvers = true, []string{"alice", "bob"} }),
 			e: records.Entry{Event: records.EventReviewsComplete}, sent: "PR 5 is fully approved!" + dmCard + "\nApproved by @alice, @bob"},
 		{name: "changes requested", pr: change(5, func(pr *records.PullRequest) {
-			pr.Requests = []records.ChangeRequest{{ReviewerID: 11, Login: "alice", Review: "R1"}, {ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
-		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "12"}, sent: "Changes requested on PR 5" + dmCard + "\nRequested by @bob  ·  View review"},
+			pr.Requests = []records.ChangeRequest{{ReviewerID: 11, Login: "alice", Review: "R1", Text: "Not this one."}, {ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2", Text: "Please add a test.\n\nAnd docs."}}
+		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "12"}, sent: "Changes requested on PR 5" + dmCard + "\n> Please add a test.\n>\n> And docs.\nRequested by @bob  ·  View review"},
 		{name: "changes requested by a deleted account", pr: change(5, func(pr *records.PullRequest) {
 			pr.Requests = []records.ChangeRequest{{Review: "R3", URL: "https://github.com/r3"}}
 		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "R3"}, sent: "Changes requested on PR 5" + dmCard + "\nView review"},

@@ -77,8 +77,10 @@ func approverNames(logins []string, githubWeb string) chat.Line {
 // ChangesRequestedMessage is the DM telling an author that a reviewer
 // requested changes on their pull request. It names the reviewer, linked to
 // their GitHub profile on githubWeb unless that is empty, and links to the
-// review. A reviewer GitHub no longer names, a deleted account, is left out.
-func ChangesRequestedMessage(pr records.PullRequest, review githubapp.Review, githubWeb string) chat.Message {
+// review. What the reviewer wrote in the review is quoted, if they wrote
+// anything there, and ends with an ellipsis if the record has only its start. A
+// reviewer GitHub no longer names, a deleted account, is left out.
+func ChangesRequestedMessage(pr records.PullRequest, review records.ChangeRequest, githubWeb string) chat.Message {
 	var line chat.Line
 	if review.Login != "" {
 		line = append(chat.Line{chat.Text("Requested by ")}, approverNames([]string{review.Login}, githubWeb)...)
@@ -90,6 +92,9 @@ func ChangesRequestedMessage(pr records.PullRequest, review githubapp.Review, gi
 		line = append(line, chat.Link(review.URL, "View review"))
 	}
 	m := chat.Message{Card: prCard(pr, "Changes requested on ", "", chat.IconChangesRequested)}
+	if m.Card.Quote = strings.Join(paragraphs(review.Text), "\n"); m.Card.Quote != "" && review.TextCut {
+		m.Card.Quote += "…"
+	}
 	if len(line) > 0 {
 		m.Lines = append(m.Lines, line)
 	}

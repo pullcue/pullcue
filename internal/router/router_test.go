@@ -325,6 +325,7 @@ func TestReviewsCompleteForTheAuthor(t *testing.T) {
 
 func TestChangesRequestedForTheAuthor(t *testing.T) {
 	bob, bob2, carol := changesReview("bob", "R1"), changesReview("bob", "R2"), changesReview("carol", "R3")
+	bob.Text, bob2.Text, carol.Text = "Add a test.", " Add two.\n", strings.Repeat("é", maxReviewText+1)
 	b := newBench(t)
 	b.steps([]step{
 		{name: "opened as a draft", gh: draft(waiting())},
@@ -338,7 +339,8 @@ func TestChangesRequestedForTheAuthor(t *testing.T) {
 	if pr.Round != 1 {
 		t.Errorf("round %d, want 1", pr.Round)
 	}
-	want := []records.ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: bob2.URL}, {ReviewerID: 13, Login: "carol", Review: "R3", URL: carol.URL}}
+	want := []records.ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: bob2.URL, Text: "Add two."},
+		{ReviewerID: 13, Login: "carol", Review: "R3", URL: carol.URL, Text: strings.Repeat("é", maxReviewText), TextCut: true}}
 	if !reflect.DeepEqual(pr.Requests, want) {
 		t.Errorf("requests %+v, want %+v", pr.Requests, want)
 	}
@@ -729,7 +731,7 @@ func TestTheDescriptionIsCut(t *testing.T) {
 		{"cut within a word", "a " + strings.Repeat(word, 300), "a " + strings.TrimSpace(strings.Repeat(word, 199)), true},
 		{"one long word", strings.Repeat("é", 2001), strings.Repeat("é", 2000), true},
 	} {
-		if got, cut := cutDescription(tc.text); got != tc.want || cut != tc.cut {
+		if got, cut := cutText(tc.text, maxDescription); got != tc.want || cut != tc.cut {
 			t.Errorf("%s: %d characters, cut %v; want %d, cut %v", tc.name, len([]rune(got)), cut, len([]rune(tc.want)), tc.cut)
 		}
 	}

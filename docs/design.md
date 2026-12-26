@@ -102,7 +102,7 @@ The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` i
 
 ### Storage
 
-PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests, the notifications waiting to be sent, what each person and channel has been told, a record of alerts, and what was done on the setup page. It holds no app credentials. The record of a PR holds its title, the first 2,000 characters of its description, its labels and the names of its author and reviewers, since a message is written from it when it is sent. PullCue deletes it 30 days after the PR closes.
+PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests, the notifications waiting to be sent, what each person and channel has been told, a record of alerts, and what was done on the setup page. It holds no app credentials. The record of a PR holds its title, the first 2,000 characters of its description, the first 1,000 of what each reviewer who requests changes wrote in their review, its labels and the names of its author and reviewers, since a message is written from it when it is sent. PullCue deletes it 30 days after the PR closes.
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 

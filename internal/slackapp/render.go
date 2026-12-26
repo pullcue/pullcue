@@ -171,13 +171,16 @@ func actionsBlock(buttons []chat.Button) *slack.ActionBlock {
 
 // cardBlock lays out a message's card as one container block: the card's
 // title, as rich text, and its subtitle and icon as its header, then its
-// body as a section, and the message's lines below a divider as a context
+// body as a section, its quotation, and the message's lines below a divider as a context
 // block.
 func cardBlock(m chat.Message) *slack.ContainerBlock {
 	var children []slack.Block
 	if body := fitLines(m.Card.Body, maxCardBody); body != "" {
 		children = append(children, slack.NewSectionBlock(
 			markup(body), nil, nil))
+	}
+	if m.Card.Quote != "" {
+		children = append(children, quoteBlock(m.Card.Quote))
 	}
 	if items := contextItems(m.Lines); len(items) > 0 {
 		if len(children) > 0 {
@@ -209,6 +212,18 @@ func cardBlock(m chat.Message) *slack.ContainerBlock {
 		c.Icon = slack.NewImageBlockElement(u, iconAlt[m.Card.Icon])
 	}
 	return c
+}
+
+// quoteBlock shows text as a quotation. It is rich text, in which Slack shows
+// text as it is: in a section, Slack would format any asterisks or backticks
+// in it.
+func quoteBlock(text string) *slack.RichTextBlock {
+	return slack.NewRichTextBlock("", &slack.RichTextQuote{
+		Type: slack.RTEQuote,
+		Elements: []slack.RichTextSectionElement{
+			slack.NewRichTextSectionTextElement(plainFit(chat.Line{chat.Text(text)}, maxCardBody), nil),
+		},
+	})
 }
 
 // richTitle is a card's title as rich text, which keeps its links, bold and

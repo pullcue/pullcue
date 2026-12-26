@@ -186,6 +186,10 @@ type ChangeRequest struct {
 	// Review is GitHub's ID for the review, and URL its page.
 	Review string `json:"review"`
 	URL    string `json:"url,omitempty"`
+	// Text is the start of what the reviewer wrote in the review, as plain
+	// text, and TextCut whether there is more of it.
+	Text    string `json:"text,omitempty"`
+	TextCut bool   `json:"text_cut,omitempty"`
 }
 
 // Reviewer identifies the reviewer for an entry and its event key: by their

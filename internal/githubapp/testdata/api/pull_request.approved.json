@@ -44,6 +44,7 @@
               "id": "PRR_kwDOWWdht88AAAABfIBYiA",
               "url": "https://github.com/pullcue/sandbox/pull/10#pullrequestreview-6383753352",
               "state": "APPROVED",
+              "bodyText": "Looks good.\n\nThanks.",
               "author": {
                 "login": "github-actions",
                 "databaseId": 41898282

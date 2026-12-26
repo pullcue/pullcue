@@ -134,7 +134,7 @@ func routedPR() PullRequest {
 	pr.ApprovingReviews, pr.ChangeRequests = []string{}, []string{"R2"}
 	pr.Approvals = []Approval{{Team: 9, State: ApprovalGiven, Seq: 1, Reviewers: []GitHubUserID{11}, Approvers: []Approver{{ID: 11, Login: "alice"}}}}
 	pr.Round = 2
-	pr.Requests = []ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
+	pr.Requests = []ChangeRequest{{ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2", Text: "Please add a test.", TextCut: true}}
 	pr.Channels = []PRChannel{{Delivery: "slack", Channel: "C1", Rule: 3, Matched: true, Queued: queuedAt}, {Delivery: "slack", Channel: "C2", Rule: 4}}
 	pr.Checks = HeadChecks{Head: "abc123", Failed: []FailedCheck{{Name: "lint", Result: "FAILURE", Required: true, URL: "https://ci/lint"}}, Queued: closed}
 	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
@@ -167,7 +167,7 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 	fields := map[string]string{
 		"approvals": `[{"team":9,"state":"given","seq":1,"reviewer_ids":[11],"approved_by":[{"id":11,"login":"alice"}]}]`,
 		"round":     `2`,
-		"requests":  `[{"reviewer_id":12,"login":"bob","review":"R2","url":"https://github.com/r2"}]`,
+		"requests":  `[{"reviewer_id":12,"login":"bob","review":"R2","url":"https://github.com/r2","text":"Please add a test.","text_cut":true}]`,
 		"channels": `[{"delivery":"slack","channel":"C1","rule":3,"matched":true,"queued":"2026-12-24T10:15:02.123Z"},` +
 			`{"delivery":"slack","channel":"C2","rule":4,"matched":false}]`,
 		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}],"queued":"2026-12-17T12:00:00Z"}`,

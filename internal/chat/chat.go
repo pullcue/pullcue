@@ -118,12 +118,16 @@ type Button struct {
 }
 
 // Card presents one item, such as a pull request: a title and a subtitle,
-// each one line, a body of lines, and an icon, each optional. A platform may
+// each one line, a body of lines, a quotation, and an icon, each optional. A platform may
 // cut long ones short, and show the subtitle without links or bold.
 type Card struct {
 	Title    Line
 	Subtitle Line
 	Body     []Line
+	// Quote, if not empty, is text that someone else wrote, shown after the body
+	// and set apart as a quotation. It is shown as it is: nothing in it is
+	// markup, a link or a mention. It may have several lines.
+	Quote string
 	// Icon, if not empty, is shown beside the title, where the platform has
 	// a picture for it.
 	Icon Icon
@@ -159,7 +163,8 @@ const (
 	IconSubscribe Icon = "subscribe"
 )
 
-// lines gives the card's lines that are not empty, in order.
+// lines gives the card's lines that are not empty, in order, and then the lines
+// of its quotation, each after "> ".
 func (c *Card) lines() []Line {
 	if c == nil {
 		return nil
@@ -168,6 +173,11 @@ func (c *Card) lines() []Line {
 	for _, l := range append([]Line{c.Title, c.Subtitle}, c.Body...) {
 		if len(l) > 0 {
 			out = append(out, l)
+		}
+	}
+	if c.Quote != "" {
+		for l := range strings.Lines(c.Quote) {
+			out = append(out, Line{Text(strings.TrimRight("> "+l, " \r\n"))})
 		}
 	}
 	return out

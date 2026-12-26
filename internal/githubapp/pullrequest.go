@@ -100,6 +100,10 @@ type Review struct {
 	Login      string
 	// State is ReviewApproved or ReviewChangesRequested, or ReviewDismissed.
 	State string
+	// Text is what the reviewer wrote in the review itself, as plain text. It is
+	// empty if they wrote nothing there, though they may have commented on lines.
+	// It is not read for a dismissed review.
+	Text string
 	// Teams are the IDs of the teams the review was made for. GitHub adds them
 	// a second or two after the review, so they may be missing from one that has
 	// just been made.
@@ -369,10 +373,11 @@ func (p *gqlPullData) pullRequest() PullRequest {
 // gqlReviews is a list of reviews.
 type gqlReviews struct {
 	Nodes []struct {
-		ID     string `json:"id"`
-		URL    string `json:"url"`
-		State  string `json:"state"`
-		Author *struct {
+		ID       string `json:"id"`
+		URL      string `json:"url"`
+		State    string `json:"state"`
+		BodyText string `json:"bodyText"`
+		Author   *struct {
 			Login      string `json:"login"`
 			DatabaseID int64  `json:"databaseId"`
 		} `json:"author"`
@@ -387,7 +392,7 @@ type gqlReviews struct {
 func (g gqlReviews) reviews() []Review {
 	out := []Review{}
 	for _, n := range g.Nodes {
-		r := Review{ID: n.ID, URL: n.URL, State: n.State}
+		r := Review{ID: n.ID, URL: n.URL, State: n.State, Text: n.BodyText}
 		if n.Author != nil {
 			r.ReviewerID, r.Login = n.Author.DatabaseID, n.Author.Login
 		}

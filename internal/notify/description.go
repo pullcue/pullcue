@@ -31,9 +31,14 @@ func size(r rune) int {
 // link to the pull request at url after them if they are cut at
 // maxDescription, or if text is only the start of it, which cut says.
 func fullDescription(text string, cut bool, url string) []chat.Line {
+	return cutLines(paragraphs(text), maxDescription, cut, url)
+}
+
+// paragraphs gives a text's lines with one empty line between paragraphs,
+// however many there were, and none at either end.
+func paragraphs(text string) []string {
 	var lines []string
 	for _, l := range descriptionLines(text) {
-		// One empty line between paragraphs, however many there were.
 		if l != "" || (len(lines) > 0 && lines[len(lines)-1] != "") {
 			lines = append(lines, l)
 		}
@@ -41,7 +46,7 @@ func fullDescription(text string, cut bool, url string) []chat.Line {
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	return cutLines(lines, maxDescription, cut, url)
+	return lines
 }
 
 // descriptionStart gives the first lines of a description that are not empty
@@ -61,7 +66,7 @@ func descriptionStart(text string, cut bool, url string) []chat.Line {
 	return cutLines(lines, maxStart, cut, url)
 }
 
-// descriptionLines splits a description into lines, with no space at their
+// descriptionLines splits a text into lines, with no space at their
 // ends.
 func descriptionLines(text string) []string {
 	lines := strings.Split(text, "\n")
