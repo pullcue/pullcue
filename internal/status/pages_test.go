@@ -3,6 +3,7 @@ package status
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/installpages"
 )
@@ -47,5 +48,25 @@ func TestAlertsPageProblems(t *testing.T) {
 	}
 	for _, k := range onlyCode {
 		t.Errorf("status has the problem %s, and %s's table of problems does not list it", k, page.Path())
+	}
+}
+
+// The table on status-page.md has a row for every section the status page
+// draws, and no other, in the page's order.
+func TestStatusPageSections(t *testing.T) {
+	page := installpages.Read(t, "status-page.md")
+	tables := page.Section(t, "What the page shows").TablesHeaded("Section")
+	if len(tables) != 1 {
+		t.Fatalf("%s has %d tables headed Section under \"What the page shows\", want 1", page.Path(), len(tables))
+	}
+	var listed, drawn []string
+	for _, row := range tables[0].Rows {
+		listed = append(listed, row[0])
+	}
+	for _, s := range view(Facts{}, Copy{}, time.Now()).Sections {
+		drawn = append(drawn, s.Name)
+	}
+	if !slices.Equal(listed, drawn) {
+		t.Errorf("%s's table lists the sections %q, and the status page draws %q", page.Path(), listed, drawn)
 	}
 }

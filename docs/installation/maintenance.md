@@ -28,7 +28,7 @@ For the tarball, stop PullCue, replace the `pullcue` binary with the one from th
 
 **You cannot always go back.** A new version may upgrade the data store, and an earlier version then stops with an error that says so. [Back up](#backing-up) the data store before you upgrade, so that you can restore it if you have to go back.
 
-After an upgrade, look at the [status page](verify.md#3-open-the-status-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow. With [alerts](alerts.md) on, PullCue posts that in Slack too.
+After an upgrade, look at the [status page](status-page.md#open-the-page). It says if the new release needs something the GitHub App or the Slack App does not yet allow. With [alerts](alerts.md) on, PullCue posts that in Slack too.
 
 ## New permissions after an upgrade
 
@@ -49,7 +49,7 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 | Slack app-level token | The Slack App's **Basic information** page, under **App-Level Tokens** | `PULLCUE_SLACK_APP_TOKEN` |
 | Slack bot token | The Slack App's **OAuth & permissions** page. Revoke its tokens there, then install the Slack App again | `PULLCUE_SLACK_BOT_TOKEN` |
 
-- **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one. A new client secret signs everyone out of the [status page](network.md#with-a-sign-in-with-github), if they sign in to see it.
+- **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one. A new client secret signs everyone out of the [status page](status-page.md#with-a-sign-in-with-github), if they sign in to see it.
 - **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
 - **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
 - **Revoking the bot token stops PullCue** until it has the new one. Do it at a quiet time.

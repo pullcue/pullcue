@@ -83,7 +83,7 @@ Create `settings.env` and `secrets.env` in that directory, with the same three v
 
 - PullCue reads the two files from the directory it is started in. To keep them elsewhere, pass `--config-dir`.
 - It creates `pullcue.db` in the directory it is started in.
-- It listens on port 8080 unless `PULLCUE_LISTEN_ADDR` says otherwise. Once set up, it also serves its [status page](network.md#the-status-page) on port 8081, to this machine only, unless `PULLCUE_STATUS_LISTEN_ADDR` says otherwise.
+- It listens on port 8080 unless `PULLCUE_LISTEN_ADDR` says otherwise. Once set up, it also serves its [status page](status-page.md) on port 8081, to this machine only, unless `PULLCUE_STATUS_LISTEN_ADDR` says otherwise.
 - It needs the system's CA certificates to reach GitHub and Slack over HTTPS. Nearly every system has them. On a minimal one, such as a container, install the `ca-certificates` package. The packages above do this themselves.
 
 ## Trying it on your own machine

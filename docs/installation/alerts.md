@@ -59,7 +59,7 @@ PullCue says hello as soon as it can post:
 PullCue will post here when something needs the attention of whoever runs it. PullCue 1.0.0 at pullcue.example.com.
 ```
 
-It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](verify.md#3-open-the-status-page) also says where alerts go, and whether PullCue is in the channel.
+It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](status-page.md#open-the-page) also says where alerts go, and whether PullCue is in the channel.
 
 If the message does not come, see [Troubleshooting](troubleshooting.md#alerts).
 

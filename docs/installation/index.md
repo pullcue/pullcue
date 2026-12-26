@@ -107,6 +107,7 @@ PullCue stays in setup mode for as long as it has a setup token. Once the setup 
 ## Reference
 
 - [Network access](network.md): which paths must be reachable, and by whom
+- [The status page](status-page.md): what it shows, how to open it, and who can see it
 - [Configuration](configuration.md): every variable and every Helm value
 - [Alerts in Slack](alerts.md): being told when something is wrong with your deployment
 - [Troubleshooting](troubleshooting.md)

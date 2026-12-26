@@ -108,7 +108,7 @@ Because nothing is generated at install time, the chart behaves the same under A
 
 ## The status page at your address
 
-The [status page](network.md#the-status-page) has a port of its own, which nothing outside the pod can reach. To open it, [forward the port](verify.md#3-open-the-status-page). That works in every case below, once PullCue has left setup mode.
+The [status page](status-page.md) has a port of its own, which nothing outside the pod can reach. To open it, [forward the port](status-page.md#open-the-page). That works in every case below, once PullCue has left setup mode.
 
 To have the page at your address as well, set one of two variables in `settings`. PullCue does not start with both.
 
@@ -129,7 +129,7 @@ settings:
   PULLCUE_STATUS_GITHUB_TEAM: acme/platform
 ```
 
-To let in everyone in the organisation, use `"*"`, with the quotes. [Network access](network.md#with-a-sign-in-with-github) says who each value lets in.
+To let in everyone in the organisation, use `"*"`, with the quotes. [The status page](status-page.md#with-a-sign-in-with-github) says who each value lets in.
 
 ### Behind a sign-in of your own
 
