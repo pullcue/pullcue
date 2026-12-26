@@ -138,9 +138,10 @@ dockers_v2:
       - LICENSE
       - COPYRIGHT
       - THIRD_PARTY_LICENSES
-    # GoReleaser attaches an SBOM to a pushed image unless told not to, and
-    # buildx a provenance record. PullCue publishes neither.
-    sbom: "false"
+    # GoReleaser attaches an SBOM to each platform's image when it pushes:
+    # the base's packages and the Go modules in the binary. A snapshot has
+    # none. buildx would add a provenance record, which PullCue does not
+    # publish.
     flags:
       - --provenance=false
 

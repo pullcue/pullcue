@@ -77,6 +77,17 @@ docker run -d --name pullcue --restart unless-stopped \
 
 The data in the volume is kept.
 
+## See what is in the image
+
+The image has a software bill of materials (SBOM), a list of the packages and Go modules in it. A vulnerability scanner can use it. To print it:
+
+```sh
+docker buildx imagetools inspect ghcr.io/pullcue/pullcue:1.0.0 \
+  --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
+```
+
+Each platform has its own. For arm64, write `linux/arm64`.
+
 ## Next
 
 - [Create the GitHub App](github-app.md).
