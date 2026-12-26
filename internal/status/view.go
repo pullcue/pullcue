@@ -552,7 +552,9 @@ func pageRow(a Access) row {
 	if a.Loopback {
 		r.line("On the machine PullCue runs on, anyone can open it at " + code(a.LocalAddr) + " without signing in.")
 	} else {
-		r.problem("Anyone who can reach " + code(a.LocalAddr) +
+		// Not a problem: Docker needs such an address, and publishes the port
+		// to the host's loopback.
+		r.line("Anyone who can reach " + code(a.LocalAddr) +
 			" can open it without signing in. That may include other machines, because the address is not a loopback one.")
 	}
 	url := "PullCue's own address"

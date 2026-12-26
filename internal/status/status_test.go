@@ -619,7 +619,7 @@ func TestAccess(t *testing.T) {
 	const (
 		url      = "<code>https://pullcue.example.com/status</code>"
 		local    = "<p>On the machine PullCue runs on, anyone can open it at <code>127.0.0.1:8081</code> without signing in.</p>"
-		open     = `<p class="problem">Anyone who can reach <code>:8081</code> can open it without signing in. That may include other machines, because the address is not a loopback one.</p>`
+		open     = `<p>Anyone who can reach <code>:8081</code> can open it without signing in. That may include other machines, because the address is not a loopback one.</p>`
 		mainNone = "<p>It cannot be opened at " + url + ".</p>"
 		proxy    = "<p>At " + url + ", anyone your proxy lets through can open it. PullCue asks for no sign-in there, because <code>PULLCUE_STATUS_BEHIND_PROXY</code> is set.</p>"
 		signedIn = " can open it after signing in with GitHub.</p>"

@@ -40,7 +40,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | Notifications | "No notifications are waiting to be sent.", or a few that have waited a moment. A red line says since when PullCue has not been able to send to Slack, and why, or that it could not read what is waiting. See [What the row "Notifications" shows](#what-the-row-notifications-shows) |
 | Alerts | That they are off, with a dash in place of the tick, unless you have turned on [alerts in Slack](alerts.md). Then, where they go and no problem reported |
 | Version | The version of PullCue, and since when it has been running |
-| This page | Who can open the page. That it cannot be opened at your address, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the first line is in red, because the local port's address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
+| This page | Who can open the page. That it cannot be opened at your address, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the first line says that anyone who can reach the local port can open the page, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 
 If you run several copies of PullCue, each has its own connection to Slack. The rows "Connection to Slack" and "Version", what "Notifications" says about sending and whether the last alert could be posted are about the copy that answered your request.
 
@@ -66,7 +66,7 @@ Once PullCue has left setup mode, it listens on two ports:
 
 - **The local port asks for no sign-in.** Whoever can reach it can read the status page, so never route it from outside.
 - **`PULLCUE_STATUS_LISTEN_ADDR` moves the local port.** Docker needs this, because it cannot publish a port that listens only inside the container. See [Deploy as a container](container.md#1-write-the-two-configuration-files). On Kubernetes, leave it unset: a port-forward works without it, and the rest of the cluster could reach the page with it.
-- **PullCue warns in its log,** and on the status page, when the address is not a loopback one such as `127.0.0.1`. Other machines may then be able to reach the page, unless something else stops them.
+- **PullCue warns in its log,** and says so on the status page, when the address is not a loopback one such as `127.0.0.1`. Other machines may then be able to reach the page, unless something else stops them.
 
 ## Have the page at your address
 

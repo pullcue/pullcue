@@ -67,7 +67,7 @@ When nothing is wrong, the page starts with "Everything is working." Check these
 - **Installed on:** each organisation you expect is there, with its repositories.
 - **Connection to Slack:** PullCue is connected.
 
-Nothing else should be in red, with one exception. In a container, the row "This page" has the local port in red, and the page starts with "1 thing needs attention". That is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every row.
+Nothing should be in red. In a container, the row "This page" says that anyone who can reach the local port can open the page. That is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every row.
 
 ## 4. Try it in Slack
 
