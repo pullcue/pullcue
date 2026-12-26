@@ -56,15 +56,24 @@ func (j told) events() string {
 type recorder struct {
 	name records.DeliveryName
 	db   *records.DB
+
+	mu sync.Mutex
 	// answer changes the result of a job, if it is set. It is called without the
 	// lock.
-	answer func(ctx context.Context, job Job, res Result) Result
-
-	mu        sync.Mutex
+	answer    answer
 	reach     map[records.GitHubUserID]string
 	jobs      []told
 	diagnosed []time.Time
 	refs      int
+}
+
+type answer func(ctx context.Context, job Job, res Result) Result
+
+// answers sets what the recorder makes of the jobs from here on.
+func (r *recorder) answers(a answer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.answer = a
 }
 
 func newRecorder(db *records.DB, name records.DeliveryName) *recorder {
@@ -91,11 +100,11 @@ func (r *recorder) Handle(ctx context.Context, job Job) Result {
 	r.mu.Lock()
 	r.jobs = append(r.jobs, told{at: time.Now(), job: job})
 	r.refs++
-	ref := fmt.Sprintf("m%d", r.refs)
+	ref, change := fmt.Sprintf("m%d", r.refs), r.answer
 	r.mu.Unlock()
 	res := takeAll(job, ref)
-	if r.answer != nil {
-		res = r.answer(ctx, job, res)
+	if change != nil {
+		res = change(ctx, job, res)
 	}
 	for i, it := range job.Items {
 		if it.Entry.Event == records.EventOffer && !res.Again && res.Items[i].Outcome == Told {
