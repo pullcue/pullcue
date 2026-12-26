@@ -227,7 +227,7 @@ func suspended(place string) string {
 	return "The installation on " + place + " is suspended, so GitHub sends PullCue nothing from it."
 }
 
-// ignored is the sentence that names the installations PullCue ignores, or
+// ignored names the accounts that PullCue has yet to uninstall itself from, or
 // "" if there are none.
 func ignored(in Installations) string {
 	n := len(in.Ignored)
@@ -235,15 +235,15 @@ func ignored(in Installations) string {
 		return ""
 	}
 	names := in.Ignored[:min(n, ignoredShown)]
-	text := "PullCue ignores the installations on these other accounts, because it works only for the account that owns the GitHub App: " +
+	text := "The GitHub App is installed on these accounts, which do not own it: " +
 		strings.Join(names, ", ")
 	if more := n - len(names); more > 0 {
 		text += fmt.Sprintf(" and %d more", more)
 	}
-	return text + "."
+	return text + ". PullCue tries every 5 minutes to uninstall itself from them. If it fails, the log says why."
 }
 
-// ignoredShown is how many of the ignored installations the page names.
+// ignoredShown is how many of those accounts the page names.
 // Anyone can add to them while the app is public.
 const ignoredShown = 10
 

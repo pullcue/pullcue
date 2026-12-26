@@ -261,14 +261,14 @@ func TestIgnoredInstallations(t *testing.T) {
 	f.Installations.Ignored = []string{"stranger", "someone"}
 	sec := sectionOf(t, draw(t, f, true).Body.String(), "Installed on")
 	expectIn(t, "ignored", sec, "<p>github.com/acme, with access to 3 repositories.</p>",
-		`<p class="problem">PullCue ignores the installations on these other accounts, because it works only for the account that owns the GitHub App: stranger, someone.</p>`)
+		`<p class="problem">The GitHub App is installed on these accounts, which do not own it: stranger, someone. PullCue tries every 5 minutes to uninstall itself from them. If it fails, the log says why.</p>`)
 
 	f.Installations.List = nil
 	for len(f.Installations.Ignored) < ignoredShown+2 {
 		f.Installations.Ignored = append(f.Installations.Ignored, "more")
 	}
 	sec = sectionOf(t, draw(t, f, true).Body.String(), "Installed on")
-	expectIn(t, "only ignored", sec, "not installed on the account that owns it", "more and 2 more.</p>")
+	expectIn(t, "only ignored", sec, "not installed on the account that owns it", "more and 2 more. PullCue tries every 5 minutes")
 }
 
 func TestWebhooks(t *testing.T) {

@@ -96,7 +96,7 @@ var kinds = []kind{
 	{KeyGitHubRegistration, LevelWarning, "The GitHub App lacks something this release needs", UsualWait, judgeRegistration},
 	{KeyGitHubInstallations, LevelError, "The GitHub App is not installed", UsualWait, judgeInstallations},
 	{KeyGitHubSuspended, LevelWarning, "An installation of the GitHub App is suspended", UsualWait, judgeSuspended},
-	{KeyGitHubIgnored, LevelWarning, "Installations on other accounts are being ignored", UsualWait, judgeIgnored},
+	{KeyGitHubIgnored, LevelWarning, "PullCue could not uninstall itself from another account", UsualWait, judgeIgnored},
 	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
 	{KeySlackInstall, LevelWarning, "The Slack App is not set up as this release needs", UsualWait, judgeSlackInstall},
 	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},

@@ -67,8 +67,8 @@ type Installations struct {
 	Host string
 	// List are the installations PullCue serves.
 	List []Installation
-	// Ignored are the accounts of the installations PullCue ignores,
-	// because they are not the app's owner.
+	// Ignored are the other accounts the app is installed on, which do not
+	// own it. PullCue uninstalls itself from them.
 	Ignored []string
 }
 

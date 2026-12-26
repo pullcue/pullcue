@@ -32,7 +32,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | Row | What you want to see |
 |---|---|
 | GitHub App | Its name and owner, and that it has every permission and event PullCue needs. A red line says that one is missing, or that the GitHub App is public and how to make it private |
-| Installed on | Each account the GitHub App is installed on, such as `github.com/acme`, and how many repositories PullCue can see there. No account reported as ignored |
+| Installed on | Each account the GitHub App is installed on, such as `github.com/acme`, and how many repositories PullCue can see there. An account that does not own the GitHub App is named in red until PullCue has uninstalled itself from there |
 | Webhooks | How many of GitHub's most recent webhooks PullCue accepted, and that the latest arrived. This proves GitHub can reach your address and that the webhook secret is right. Trouble with Slack does not show here, because PullCue accepts a webhook before it sends anything about it |
 | Missed webhooks | When PullCue last finished checking with GitHub for webhooks it missed. Soon after the first start it can say that the first check has not finished yet. A red line appears when none has finished for more than an hour |
 | Slack App | The workspace the Slack App is installed in, or that it is installed for a whole Enterprise Grid organisation, and then the workspaces it has been added to |

@@ -111,12 +111,12 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 
 | Alert | Level | What it means | In the log |
 |---|---|---|---|
-| The GitHub App is public | Error | Anyone can install your GitHub App and send you their webhooks. PullCue ignores them, and the GitHub App should be private | `github-public` |
+| The GitHub App is public | Error | Anyone can install your GitHub App and send you their webhooks. PullCue uninstalls itself from their accounts, and the GitHub App should be private | `github-public` |
 | GitHub refuses the GitHub App's credentials | Error | The private key has been deleted, or the GitHub App has. PullCue sends no notifications | `github-credentials` |
 | The GitHub App lacks something this release needs | Warning | A permission or an event is missing. After an upgrade, an owner may still have to [approve it](maintenance.md#new-permissions-after-an-upgrade) | `github-registration` |
 | The GitHub App is not installed | Error | It is installed nowhere, or not on the account that owns it, so PullCue sees no repositories | `github-installations` |
 | An installation of the GitHub App is suspended | Warning | Someone suspended it on one of your accounts, and GitHub sends nothing from there | `github-suspended` |
-| Installations on other accounts are being ignored | Warning | The GitHub App is installed on an account that does not own it. PullCue ignores everything from there | `github-ignored` |
+| PullCue could not uninstall itself from another account | Warning | The GitHub App is installed on an account that does not own it. PullCue tries every 5 minutes to uninstall itself, and has not managed to. The log says why. PullCue ignores everything from that account | `github-ignored` |
 | Webhooks are failing | Error | GitHub cannot reach PullCue, or PullCue does not accept what it sends | `webhooks` |
 | The Slack App is not set up as this release needs | Warning | The bot lacks a scope | `slack-install` |
 | The Slack App has been added to no workspace | Error | On Enterprise Grid, an Org Admin has still to add it to a workspace. Nobody can use it until then. PullCue may not be able to post this one, but the status page shows it | `slack-workspaces` |

@@ -89,8 +89,8 @@ var presentCases = []struct {
 		LevelWarning, "An installation of the GitHub App is suspended", UsualWait,
 		[]string{"The installation on github.com/octocat is suspended, so GitHub sends PullCue nothing from it.", seeGuide}},
 	{"ignored", KeyGitHubIgnored, func(f *Facts) { f.Installations.Ignored = []string{"stranger", "someone"} },
-		LevelWarning, "Installations on other accounts are being ignored", UsualWait,
-		[]string{"PullCue ignores the installations on these other accounts, because it works only for the account that owns the GitHub App: stranger, someone.", seeGuide}},
+		LevelWarning, "PullCue could not uninstall itself from another account", UsualWait,
+		[]string{"The GitHub App is installed on these accounts, which do not own it: stranger, someone. PullCue tries every 5 minutes to uninstall itself from them. If it fails, the log says why.", seeGuide}},
 	{"webhooks", KeyWebhooks, failing,
 		LevelError, "Webhooks are failing", WebhooksWait,
 		[]string{"PullCue has not accepted GitHub's last 2 webhooks, the first of them at 2026-12-17 09:30:00 UTC. " +
