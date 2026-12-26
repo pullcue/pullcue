@@ -215,8 +215,8 @@ func TestPersonEvents(t *testing.T) {
 			pr.Requests = []records.ChangeRequest{{ReviewerID: 11, Login: "alice", Review: "R1", Text: "Not this one."}, {ReviewerID: 12, Login: "bob", Review: "R2", URL: "https://github.com/r2", Text: "Please add a test.\n\nAnd docs."}}
 		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "12"}, sent: "Changes requested on PR 5" + dmCard + "\n> Please add a test.\n>\n> And docs.\nRequested by @bob  ·  View review"},
 		{name: "changes requested by a deleted account", pr: change(5, func(pr *records.PullRequest) {
-			pr.Requests = []records.ChangeRequest{{Review: "R3", URL: "https://github.com/r3"}}
-		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "R3"}, sent: "Changes requested on PR 5" + dmCard + "\nView review"},
+			pr.Requests = []records.ChangeRequest{{Review: "R2", Text: "Not this one."}, {Review: "R3", URL: "https://github.com/r3", Text: "Please add a test."}}
+		}), e: records.Entry{Event: records.EventChangesRequested, Reviewer: "R3"}, sent: "Changes requested on PR 5" + dmCard + "\n> Please add a test.\nView review"},
 		{name: "a workflow failed", pr: change(5, func(pr *records.PullRequest) {
 			pr.State, pr.Runs = records.PRMerged, []records.FailedRun{{ID: 1, Workflow: "CI"}, {ID: 2, Workflow: "Deploy", Branch: "main", Commit: "0123456789"}}
 		}), e: records.Entry{Event: records.EventWorkflowFailed, Run: 2}, sent: "A workflow failed after PR 5 merged" + dmCard + "\nThe Deploy workflow failed on main at 0123456."},
