@@ -29,8 +29,8 @@ func size(r rune) int {
 
 // fullDescription gives a description as a card's body: its lines, with a
 // link to the pull request at url after them if they are cut at
-// maxDescription.
-func fullDescription(text, url string) []chat.Line {
+// maxDescription, or if text is only the start of it, which cut says.
+func fullDescription(text string, cut bool, url string) []chat.Line {
 	var lines []string
 	for _, l := range descriptionLines(text) {
 		// One empty line between paragraphs, however many there were.
@@ -41,24 +41,24 @@ func fullDescription(text, url string) []chat.Line {
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	return cutLines(lines, maxDescription, false, url)
+	return cutLines(lines, maxDescription, cut, url)
 }
 
 // descriptionStart gives the first lines of a description that are not empty
 // as a card's body, with a link to the pull request at url after them if there
-// is more.
-func descriptionStart(text, url string) []chat.Line {
+// is more, in text or, if cut is true, after it.
+func descriptionStart(text string, cut bool, url string) []chat.Line {
 	var lines []string
 	for _, l := range descriptionLines(text) {
 		if l = strings.TrimSpace(l); l != "" {
 			lines = append(lines, l)
 		}
 	}
-	more := len(lines) > maxStartLines
-	if more {
+	if len(lines) > maxStartLines {
+		cut = true
 		lines = lines[:maxStartLines]
 	}
-	return cutLines(lines, maxStart, more, url)
+	return cutLines(lines, maxStart, cut, url)
 }
 
 // descriptionLines splits a description into lines, with no space at their

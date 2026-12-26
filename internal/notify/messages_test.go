@@ -316,10 +316,10 @@ func TestDescriptions(t *testing.T) {
 		{"a deeply indented line", strings.Repeat(" ", 300) + "x", strings.Repeat(" ", 300) + "x", "x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := chat.NewMessage(fullDescription(tc.text, url)...).PlainText(); got != tc.full {
+			if got := chat.NewMessage(fullDescription(tc.text, false, url)...).PlainText(); got != tc.full {
 				t.Errorf("full =\n%q\nwant\n%q", got, tc.full)
 			}
-			start := descriptionStart(tc.text, url)
+			start := descriptionStart(tc.text, false, url)
 			if got := chat.NewMessage(start...).PlainText(); got != tc.start {
 				t.Errorf("start =\n%q\nwant\n%q", got, tc.start)
 			}

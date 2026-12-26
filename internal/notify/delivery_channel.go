@@ -1,0 +1,335 @@
+package notify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/queue"
+	"github.com/pullcue/pullcue/internal/records"
+)
+
+// channel does a job for a channel. It brings the posts up to date, adds the
+// reactions to them, and then tells what is left, which needs a new message.
+func (h *handling) channel(ctx context.Context) error {
+	for _, it := range h.job.Items {
+		if err := h.bringUpToDate(ctx, it); err != nil {
+			return err
+		}
+	}
+	var left []int
+	for i, it := range h.job.Items {
+		s := h.prs[it.Entry.PR]
+		switch {
+		case it.Level != queue.Tell:
+			continue
+		case it.Entry.Event == records.EventNeedsReview:
+			left = append(left, i)
+			continue
+		case s.notes[notePost] == "":
+			// There is nothing to follow up.
+			continue
+		}
+		switch f := h.followUpFor(it); f.mode {
+		case records.ModeMessage, records.ModeThread, records.ModeThreadChannel:
+			left = append(left, i)
+		case records.ModeEmoji:
+			if err := h.react(ctx, i, f.reactions); err != nil {
+				return err
+			}
+		default:
+			// Bringing the post up to date was all there was to do.
+			if s.refused == "" {
+				h.told(i)
+			}
+		}
+	}
+	if err := h.tell(ctx, left); err != nil {
+		return err
+	}
+	h.settleEdits()
+	return nil
+}
+
+// tell sends the new message for the items at left. A job that is not late has
+// one at most.
+func (h *handling) tell(ctx context.Context, left []int) error {
+	if h.job.Late {
+		return h.latePost(ctx, left)
+	}
+	for _, i := range left {
+		if err := h.message(ctx, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settleEdits says of the edits that were refused. An item for which nothing else
+// was done is refused with its edit.
+func (h *handling) settleEdits() {
+	for i, it := range h.job.Items {
+		s := h.prs[it.Entry.PR]
+		switch {
+		case s.refused == "":
+		case h.res.Items[i].Outcome == queue.NothingToTell:
+			h.refuse(i, s.refused)
+		default:
+			h.logRefused(it, "edit", s.refused)
+		}
+	}
+}
+
+// latePost tells a channel what is left of a late job, the items at left, in one
+// message. It is the first post among them, which says that other pull requests
+// may have been missed. The others tell nothing.
+func (h *handling) latePost(ctx context.Context, left []int) error {
+	for _, i := range left {
+		if h.job.Items[i].Entry.Event == records.EventNeedsReview {
+			return h.post(ctx, i)
+		}
+	}
+	return nil
+}
+
+// bringUpToDate edits the post of an item's pull request, if there is one and it
+// shows another state than it has to. It does so once for each pull request of a
+// job. The post goes on mentioning whoever it mentioned when it was posted, so
+// that an edit never mentions anyone new, and one that says it is late goes on
+// saying so.
+func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
+	s := h.prs[it.Entry.PR]
+	ref := chat.MessageRef(s.notes[notePost])
+	if s.checked {
+		return nil
+	}
+	s.checked = true
+	if ref == "" {
+		// There is no post that could show a state.
+		s.state = ""
+		return nil
+	}
+	if s.state == it.State {
+		return nil
+	}
+	m, err := h.postMessage(ctx, it, parseMentionNote(s.notes[noteMentions]), s.notes[noteLate] != "")
+	if err != nil {
+		return err
+	}
+	got, err := h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
+	switch got {
+	case answerTaken:
+		s.state = it.State
+		return nil
+	case answerUnclear, answerLost:
+		s.state = records.PostUnknown
+	case answerRefused, answerWait:
+		// The post shows what it did.
+	}
+	if errors.Is(err, errAgain) {
+		return err
+	}
+	s.refused = err.Error()
+	return nil
+}
+
+// followUpOf is how an event is followed up under a rule.
+type followUpOf struct {
+	event FollowUp
+	mode  records.Mode
+	// reactions are those that ModeEmoji adds.
+	reactions []string
+	// approvers are those of the rule's team, for FollowTeamApproved.
+	approvers []string
+}
+
+// followUpFor says how the item's event is followed up under its rule. It is the
+// zero value for an event that has no follow-up.
+func (h *handling) followUpFor(it queue.Item) followUpOf {
+	r := it.Rule
+	switch it.Entry.Event {
+	case records.EventApproved:
+		f := followUpOf{event: FollowApproved, mode: r.OnApproval, reactions: h.Reactions.Approved}
+		if a := it.PR.Approval(r.TeamID()); r.Team != nil && it.Entry.Key == records.ApprovedKey(a.Team, a.Seq) {
+			f.event, f.approvers = FollowTeamApproved, a.Approvers
+		}
+		return f
+	case records.EventReviewAgain:
+		return followUpOf{event: FollowReReview, mode: r.OnReReview, reactions: h.Reactions.ReReview}
+	case records.EventMerged:
+		return followUpOf{event: FollowMerged, mode: r.OnMerge, reactions: h.Reactions.Merged}
+	case records.EventClosed:
+		return followUpOf{event: FollowClosed, mode: r.OnClose, reactions: h.Reactions.Closed}
+	}
+	return followUpOf{}
+}
+
+// react adds the reactions to the post of an item's pull request. One that is
+// refused is logged and left out. If all are, so is the item.
+func (h *handling) react(ctx context.Context, i int, names []string) error {
+	it := h.job.Items[i]
+	ref := chat.MessageRef(h.prs[it.Entry.PR].notes[notePost])
+	var refused []string
+	for _, name := range names {
+		_, err := h.call(ctx, callReact, func() error { return h.Sender.React(ctx, ref, name) })
+		if errors.Is(err, errAgain) {
+			return err
+		}
+		if err != nil {
+			refused = append(refused, fmt.Sprintf("the reaction %s: %v", name, err))
+		}
+	}
+	if len(refused) > 0 && len(refused) == len(names) {
+		h.refuse(i, strings.Join(refused, "; "))
+		return nil
+	}
+	for _, why := range refused {
+		h.logRefused(it, "reaction", why)
+	}
+	h.told(i)
+	return nil
+}
+
+// message sends the new message for an item: its pull request's first post, or
+// a follow-up in words.
+func (h *handling) message(ctx context.Context, i int) error {
+	it := h.job.Items[i]
+	if it.Entry.Event == records.EventNeedsReview {
+		return h.post(ctx, i)
+	}
+	f := h.followUpFor(it)
+	m := followUpMessage(it.PR, it.Rule, f.event, f.approvers, f.mode == records.ModeMessage, h.GitHubWeb)
+	_, _, err := h.send(ctx, i, func() (chat.MessageRef, error) {
+		if f.mode == records.ModeMessage {
+			return h.Sender.Post(ctx, chat.Channel{ID: h.job.Destination}, m)
+		}
+		ref := chat.MessageRef(h.prs[it.Entry.PR].notes[notePost])
+		return h.Sender.Reply(ctx, ref, m, f.mode == records.ModeThreadChannel)
+	})
+	return err
+}
+
+// post makes the first post of an item's pull request. The ping asks for a
+// review, so a pull request that needs none is posted without one.
+func (h *handling) post(ctx context.Context, i int) error {
+	it := h.job.Items[i]
+	var ping records.Ping
+	if it.State == records.PostOpen {
+		ping = it.Rule.Ping
+	}
+	m, err := h.postMessage(ctx, it, ping, h.job.Late)
+	if err != nil {
+		return err
+	}
+	ref, sent, err := h.send(ctx, i, func() (chat.MessageRef, error) {
+		return h.Sender.Post(ctx, chat.Channel{ID: h.job.Destination}, m)
+	})
+	if err != nil || !sent {
+		return err
+	}
+	notes := map[string]string{notePost: string(ref)}
+	if who := mentionNote(ping); who != "" {
+		notes[noteMentions] = who
+	}
+	if h.job.Late {
+		notes[noteLate] = "yes"
+	}
+	s := h.prs[it.Entry.PR]
+	s.notes, s.state = notes, it.State
+	return nil
+}
+
+// postMessage builds the post of an item's pull request under its rule, which
+// mentions whoever ping names. The error is that of the data store.
+func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.Ping, late bool) (chat.Message, error) {
+	pr := it.PR
+	d := PostDetails{Description: pr.Description, DescriptionCut: pr.DescriptionCut, AuthorURL: pr.AuthorURL, AuthorAvatar: pr.AuthorAvatar, Ping: ping}
+	d = d.under(it.Rule)
+	if pr.AuthorID > 0 {
+		link, linked, err := h.Records.Link(ctx, pr.AuthorID)
+		if damaged(err) {
+			h.Log.Warn("could not read the author's link, so the post leaves out their name in the chat app", "pr", refAttr(pr.Ref), "err", err)
+		} else if err != nil {
+			return chat.Message{}, err
+		}
+		if linked {
+			d.Author, d.AuthorName = &link.Chat, h.nameOf(ctx, pr.Ref, link.Chat)
+		}
+	}
+	m := PostMessage(pr, d)
+	if !late {
+		return m, nil
+	}
+	if h.rules == nil {
+		all, err := h.Records.Rules(ctx)
+		if damaged(err) {
+			// The link then leads to the repositories of this rule alone.
+			h.Log.Warn("could not read every rule, so a late post links to the pull requests of one", "pr", refAttr(pr.Ref), "rule", it.Rule.Number, "err", err)
+			return latePostMessage(m, h.GitHubWeb, channelRepositories([]records.Rule{it.Rule}, it.Rule.Channel)), nil
+		}
+		if err != nil {
+			return chat.Message{}, err
+		}
+		h.rules = all
+	}
+	return latePostMessage(m, h.GitHubWeb, channelRepositories(h.rules, it.Rule.Channel)), nil
+}
+
+func damaged(err error) bool {
+	_, ok := errors.AsType[*records.DamagedError](err)
+	return ok
+}
+
+// nameOf gives a chat user's name, or nothing if it cannot be read: a post
+// without the name is better than none. Once reading one has failed in a way that
+// the next would too, no other is read for the job, so that the time it has goes
+// to its posts.
+func (h *handling) nameOf(ctx context.Context, pr records.PRRef, u chat.User) string {
+	name, known := h.names[u]
+	if known || h.noNames || h.heldFor(callName) > 0 {
+		return name
+	}
+	name, err := h.Directory.DisplayName(ctx, u)
+	if err != nil {
+		h.Log.Warn("could not read the author's name in the chat app, so the post leaves it out", "pr", refAttr(pr), "chat_user", u.ID, "err", err)
+		if wait, limited := chat.IsRateLimited(err); limited {
+			h.hold(callName, wait)
+		}
+		h.noNames = !chat.IsPermanent(err)
+		name = ""
+	}
+	h.names[u] = name
+	return name
+}
+
+// A mention is noted as "user/<tenant>/<ID>" or "group/<ID>".
+const (
+	mentionsUser  = "user/"
+	mentionsGroup = "group/"
+)
+
+// mentionNote is the note of whom a post mentions, or empty if that is nobody.
+func mentionNote(p records.Ping) string {
+	switch {
+	case p.Group != chat.Group{}:
+		return mentionsGroup + p.Group.ID
+	case p.User != chat.User{}:
+		return mentionsUser + userName(p.User)
+	}
+	return ""
+}
+
+// parseMentionNote reads back a note that mentionNote gave. Any other is nobody.
+func parseMentionNote(note string) records.Ping {
+	if id, ok := strings.CutPrefix(note, mentionsGroup); ok {
+		return records.Ping{Group: chat.Group{ID: id}}
+	}
+	if name, ok := strings.CutPrefix(note, mentionsUser); ok {
+		if u, err := parseUser(name); err == nil {
+			return records.Ping{User: u}
+		}
+	}
+	return records.Ping{}
+}

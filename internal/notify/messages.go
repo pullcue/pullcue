@@ -212,8 +212,10 @@ type PostDetails struct {
 	// TeamID is its ID, or zero.
 	Team   string
 	TeamID records.TeamID
-	// Description is the pull request's description, as plain text.
-	Description string
+	// Description is the pull request's description, as plain text, and
+	// DescriptionCut whether there is more of it than that.
+	Description    string
+	DescriptionCut bool
 	// AuthorURL and AuthorAvatar are the author's page and picture on GitHub.
 	// Either may be empty.
 	AuthorURL    string
@@ -224,6 +226,16 @@ type PostDetails struct {
 	AuthorName string
 	// Ping is who the post mentions. Zero means nobody.
 	Ping records.Ping
+}
+
+// under gives the details with what the rule that posts decides: the card's
+// style, and the team it names.
+func (d PostDetails) under(r records.Rule) PostDetails {
+	d.Card = r.Card
+	if r.Team != nil {
+		d.Team, d.TeamID = r.Team.Name, r.Team.ID
+	}
+	return d
 }
 
 // PostMessage is a pull request's original message in a rule's channel: a line
@@ -248,12 +260,12 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 	}
 	switch d.Card {
 	case records.CardLarge:
-		card.Body = fullDescription(d.Description, pr.URL)
+		card.Body = fullDescription(d.Description, d.DescriptionCut, pr.URL)
 	case records.CardSmall:
-		card.Body = fullDescription(d.Description, pr.URL)
+		card.Body = fullDescription(d.Description, d.DescriptionCut, pr.URL)
 		card.Collapsed = true
 	default:
-		card.Body = descriptionStart(d.Description, pr.URL)
+		card.Body = descriptionStart(d.Description, d.DescriptionCut, pr.URL)
 	}
 	m := chat.Message{Summary: chat.Line{number, chat.Text("  " + pr.Title)}, Card: card}
 	if who := mention(d.Ping); len(who) > 0 {

@@ -194,10 +194,8 @@ func (e *Engine) updatePost(ctx context.Context, p records.Post, change func(*re
 // fills in the details that are the post's own. A late post links to the pull
 // requests of every rule for the channel, which are among all.
 func (e *Engine) postMessage(ctx context.Context, pr records.PullRequest, r records.Rule, all []records.Rule, p records.Post, d PostDetails) chat.Message {
-	d.Card, d.Ping = r.Card, p.Ping
-	if r.Team != nil {
-		d.Team, d.TeamID = r.Team.Name, r.Team.ID
-	}
+	d = d.under(r)
+	d.Ping = p.Ping
 	if d.Author != nil {
 		// A post without the name is better than none.
 		name, err := e.dir.DisplayName(ctx, *d.Author)
@@ -396,9 +394,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 	n := Notification{Key: key, Channel: p.Channel}
 	switch mode {
 	case records.ModeMessage:
-		n.Message = e.followUpMessage(pr, r, ev, approvers, true)
+		n.Message = followUpMessage(pr, r, ev, approvers, true, e.githubWeb)
 	case records.ModeThread, records.ModeThreadChannel:
-		n.Message = e.followUpMessage(pr, r, ev, approvers, false)
+		n.Message = followUpMessage(pr, r, ev, approvers, false, e.githubWeb)
 		n.ReplyTo, n.AlsoInChannel = p.Ref, mode == records.ModeThreadChannel
 	case records.ModeEmoji:
 		return e.react(ctx, key, p, reactions)
@@ -411,8 +409,9 @@ func (e *Engine) followUp(ctx context.Context, pr records.PullRequest, p records
 
 // followUpMessage builds a rule's follow-up. One that asks for another review
 // names the rule's team and mentions whoever the rule pings. The team's
-// approval names the team and the approvers. Any other mentions nobody.
-func (e *Engine) followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, approvers []string, withPR bool) chat.Message {
+// approval names the team and the approvers. Any other mentions nobody. withPR
+// is as FollowUpMessage has it.
+func followUpMessage(pr records.PullRequest, r records.Rule, ev FollowUp, approvers []string, withPR bool, githubWeb string) chat.Message {
 	team := ""
 	if r.Team != nil {
 		team = r.Team.Name
@@ -421,9 +420,9 @@ func (e *Engine) followUpMessage(pr records.PullRequest, r records.Rule, ev Foll
 	case FollowReReview:
 		return ReReviewMessage(pr, team, r.Ping, withPR)
 	case FollowTeamApproved:
-		return TeamApprovedMessage(pr, team, approvers, withPR, e.githubWeb)
+		return TeamApprovedMessage(pr, team, approvers, withPR, githubWeb)
 	}
-	return FollowUpMessage(pr, ev, withPR, e.githubWeb)
+	return FollowUpMessage(pr, ev, withPR, githubWeb)
 }
 
 // react adds the reactions to a post. Reactions are not claimed: adding one
