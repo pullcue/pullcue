@@ -278,11 +278,6 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	d := w.deliveries[t.to.Delivery]
 	j := newJudge(w.Records, d, t.to)
 	job := Job{Destination: t.to.Name}
-	type decision struct {
-		item Item
-		why  string
-		err  error
-	}
 	var ds []decision
 	first := -1
 	for i, e := range entries {
@@ -301,13 +296,7 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	if !job.Late && first >= 0 {
 		entries = entries[:first+1]
 	}
-	for i, e := range entries {
-		switch it := ds[i].item; {
-		case ds[i].err != nil:
-			w.refuse(e, ds[i].err)
-		case it.Level != Tell && e.Event != records.EventChanged:
-			w.Log.Info("notification", append(logTo(e), "outcome", "not told: "+ds[i].why)...)
-		}
+	for i := range entries {
 		if ds[i].item.Level != Nothing {
 			job.Items = append(job.Items, ds[i].item)
 		}
@@ -316,7 +305,11 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 		if err := l.renew(); err != nil {
 			return 0, err
 		}
-		return len(entries), w.finish(l, j, entries)
+		if err := w.finish(l, j, entries); err != nil {
+			return 0, err
+		}
+		w.dropped(entries, ds)
+		return len(entries), nil
 	}
 	if err := w.doubt(l.ctx, j, job); err != nil {
 		return 0, err
@@ -329,7 +322,19 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	}
 	w.trying(t.to)
 	res := w.handle(ctx, d, job)
-	return len(entries), w.record(l, t, j, entries, job, res)
+	if err := w.record(l, t, j, entries, job, res); err != nil {
+		return 0, err
+	}
+	w.dropped(entries, ds)
+	return len(entries), nil
+}
+
+// decision is what an entry is worth: an item, and why it is not to be told, or
+// the reason that it can never be decided.
+type decision struct {
+	item Item
+	why  string
+	err  error
 }
 
 // neverDecided says whether an entry can never be decided, because a record that
@@ -339,12 +344,25 @@ func neverDecided(err error) bool {
 	return damaged || errors.Is(err, errDelivery)
 }
 
-// refuse logs and counts an entry that is dropped before its delivery has it.
-func (w *Worker) refuse(e records.Entry, err error) {
-	w.Log.Warn("notification", append(logTo(e), "outcome", "refused", "err", err)...)
+// dropped logs the entries of a finished job that its delivery was not to tell,
+// and counts those that could not be decided.
+func (w *Worker) dropped(entries []records.Entry, ds []decision) {
+	for i, e := range entries {
+		switch d := ds[i]; {
+		case d.err != nil:
+			w.Log.Warn("notification", append(logTo(e), "outcome", "refused", "err", d.err)...)
+			w.refused(e.Delivery, 1)
+		case d.item.Level != Tell && e.Event != records.EventChanged:
+			w.Log.Info("notification", append(logTo(e), "outcome", "not told: "+d.why)...)
+		}
+	}
+}
+
+// refused counts entries that were refused and have left the queue.
+func (w *Worker) refused(d records.DeliveryName, n int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.health[e.Delivery].refused++
+	w.health[d].refused += n
 }
 
 // doubt writes, before a job changes the state that posts show, that it is not
@@ -401,7 +419,7 @@ func noResult(it Item) ItemResult {
 // shown first, and then the entries' deletion. If the job has to be tried again,
 // no entry is deleted or recorded as told.
 func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, job Job, res Result) error {
-	refused := false
+	refused := 0
 	for i, it := range job.Items {
 		s, r := j.subjects[it.Entry.PR], res.Items[i]
 		if it.Entry.Event != records.EventOffer {
@@ -416,7 +434,7 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		}
 		switch {
 		case r.Outcome == Refused:
-			refused = true
+			refused++
 			w.Log.Warn("notification", append(logTo(it.Entry), "outcome", "refused", "err", r.Why)...)
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
@@ -425,7 +443,7 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 			w.Log.Info("notification", append(logTo(it.Entry), "outcome", "nothing to tell")...)
 		}
 	}
-	w.observe(t, res, refused)
+	w.observe(t, res, refused > 0)
 	if res.Sent {
 		l.notBefore(between)
 	}
@@ -442,7 +460,11 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		}
 		return errStop
 	}
-	return w.finish(l, j, entries)
+	if err := w.finish(l, j, entries); err != nil {
+		return err
+	}
+	w.refused(t.to.Delivery, refused)
+	return nil
 }
 
 // observe takes a job's result into what is known of the delivery's service. A
@@ -452,11 +474,6 @@ func (w *Worker) observe(t *turn, res Result, refused bool) {
 	defer w.mu.Unlock()
 	h := w.health[t.to.Delivery]
 	delete(h.trying, t.to)
-	for _, r := range res.Items {
-		if r.Outcome == Refused && !res.Again {
-			h.refused++
-		}
-	}
 	if h.observe(res, refused, t.probe, w.Now()) {
 		w.wake()
 	}

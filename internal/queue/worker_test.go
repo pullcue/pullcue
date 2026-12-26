@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -64,6 +65,7 @@ var scenarios = []struct {
 	{"a destination whose try failed has another while its delivery looks for the cause", testRecoveryDiagnosing},
 	{"a single try goes to a destination that may be tried", testSingleTryMay},
 	{"a failure after a success is the first in a row", testFailsAfterSuccess},
+	{"entries that are dropped are counted once", testDroppedOnce},
 	{"a refusal in a job that is tried again is not counted", testRefusedAgain},
 	{"a panic leaves the state unknown", testPanicState},
 	{"nothing is sent before a wait is over", testWaitIsKept},
@@ -945,6 +947,28 @@ func TestStoreFails(t *testing.T) {
 	})
 }
 
+// TestStoreFailsAfterRefusal checks that a refusal whose job has to be handed
+// over again is counted once.
+func TestStoreFailsAfterRefusal(t *testing.T) {
+	scenario(t, &failing{Store: store.NewMemory(), times: 3}, func(fx *fixture) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.queue(fx.forSarah(1, run(1)), fx.forSarah(1, run(2)))
+		fx.wait(time.Hour)
+		fx.rec.answers(func(_ context.Context, _ Job, res Result) Result {
+			res.Items[0].Outcome, res.Items[0].Why = Refused, "too long"
+			return res
+		})
+		w := fx.worker("a")
+		fx.start(w)
+		fx.wait(time.Hour)
+		if n, h := len(fx.told()), w.Snapshot().Services[0]; n != 4 || h.Refused != 1 {
+			t.Errorf("handed over %d times, and the service is %+v", n, h)
+		}
+		fx.left(0)
+	})
+}
+
 // slow makes every job take a while, and then fail or not.
 func slow(d time.Duration, then answer) answer {
 	return func(ctx context.Context, job Job, res Result) Result {
@@ -1309,6 +1333,41 @@ func testFailsAfterSuccess(fx *fixture) {
 	if d := fx.dest(dm); d.Fails != 1 {
 		fx.t.Errorf("the destination's record: %+v", d)
 	}
+}
+
+// testDroppedOnce has a run that is tried many times, with an entry in it whose
+// record is damaged and one whose record has gone.
+func testDroppedOnce(fx *fixture) {
+	n := fx.rule(nil)
+	for i := range 3 {
+		fx.pr(i+1, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+	}
+	fx.damage("prs/7/100/1")
+	gone := fx.forChannel(2, records.EventMerged, records.MergedKey, n, time.Hour)
+	gone.Life = "an earlier one"
+	fx.queue(fx.forChannel(1, records.EventMerged, records.MergedKey, n, time.Hour), gone, fx.forChannel(3, records.EventMerged, records.MergedKey, n, time.Hour))
+	up := fx.down()
+	w := fx.worker("a")
+	var log strings.Builder
+	w.Log = slog.New(slog.NewTextHandler(&log, nil))
+	fx.start(w)
+	fx.wait(2 * time.Hour)
+	dropped := func(what string, want int) {
+		fx.t.Helper()
+		refused, not := strings.Count(log.String(), "outcome=refused"), strings.Count(log.String(), `outcome="not told: `)
+		if got := w.Snapshot().Services[0].Refused; got != want || refused != want || not != want {
+			fx.t.Errorf("%s: %d refused, %d logged as refused and %d as not told; want %d of each", what, got, refused, not, want)
+		}
+	}
+	if got := fx.told(); len(got) < 5 {
+		fx.t.Errorf("tried %q", got)
+	}
+	fx.left(3)
+	dropped("while the job is tried", 0)
+	up()
+	fx.wait(20 * time.Minute)
+	fx.left(0)
+	dropped("once it is finished", 1)
 }
 
 // testRefusedAgain has a job in which the service refuses one item, and does not
