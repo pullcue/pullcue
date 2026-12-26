@@ -161,8 +161,8 @@ func TestSummary(t *testing.T) {
 	if got := summary(t, body); got != "1 thing needs attention: Webhooks." {
 		t.Errorf("one problem: the summary is %q", got)
 	}
-	expectIn(t, "the page", body, `<a href="#webhooks">Webhooks</a>`, `<tr id="webhooks" class="bad">`, "✗<span class=\"hide\"> Problem</span>")
-	expectIn(t, "Alerts", body, `<tr id="alerts">`, "–<span class=\"hide\"> Off</span>")
+	expectIn(t, "the page", body, `<a href="#webhooks">Webhooks</a>`, `<tr id="webhooks" class="bad">`, "<span class=\"hide\">Problem</span>")
+	expectIn(t, "Alerts", body, `<tr id="alerts">`, "<span class=\"hide\">Off</span>")
 
 	f.App.Differences = []string{"one", "two"}
 	if got := summary(t, draw(t, f, true).Body.String()); got != "2 things need attention: GitHub App and Webhooks." {
@@ -281,29 +281,33 @@ func TestWebhooks(t *testing.T) {
 		{"failed newest",
 			Webhooks{Sent: 3, Accepted: 2, Newest: Delivery{At: drawn, Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503}},
 			[]string{"<p>PullCue accepted 2 of the last 3 webhooks that GitHub sent.</p>"},
-			[]string{"The latest, <code>pull_request.opened</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>503 Service Unavailable</code>. " +
+			[]string{"The latest attempt, <code>pull_request.opened</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>503 Service Unavailable</code>. " +
 				"GitHub cannot reach PullCue. Check DNS, the certificate and the route to <code>/github/webhook</code>."}},
 		{"no connection",
 			Webhooks{Sent: 1, Newest: Delivery{At: drawn, Event: "ping", Outcome: "failed to connect to host"}},
 			nil,
 			[]string{"PullCue did not accept the last webhook that GitHub sent.",
-				"The latest, <code>ping</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>failed to connect to host</code>. " +
+				"The latest attempt, <code>ping</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>failed to connect to host</code>. " +
 					"GitHub cannot reach PullCue. Check DNS, the certificate and the route to <code>/github/webhook</code>."}},
 		{"no answer",
 			Webhooks{Sent: 4, Newest: Delivery{At: drawn, Event: "ping"}},
 			nil,
 			[]string{"PullCue accepted none of the last 4 webhooks that GitHub sent.",
-				"The latest, <code>ping</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got no answer. " +
+				"The latest attempt, <code>ping</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got no answer. " +
 					"GitHub cannot reach PullCue. Check DNS, the certificate and the route to <code>/github/webhook</code>."}},
 		{"a wrong secret",
 			Webhooks{Sent: 2, Accepted: 1, Newest: Delivery{At: drawn, Event: "check_run", Action: "completed", Outcome: "401 ", Code: 401}},
 			nil,
-			[]string{"The latest, <code>check_run.completed</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>401</code>. " +
+			[]string{"The latest attempt, <code>check_run.completed</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>401</code>. " +
 				"The webhook secret that PullCue has differs from the one set in the GitHub App."}},
 		{"an answer that does not say what is wrong",
 			Webhooks{Sent: 2, Accepted: 1, Newest: Delivery{At: drawn, Event: "check_run", Action: "completed", Outcome: "Gone", Code: 410}},
 			nil,
-			[]string{"The latest, <code>check_run.completed</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>410 Gone</code>."}},
+			[]string{"The latest attempt, <code>check_run.completed</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>410 Gone</code>."}},
+		{"accepted once, and the latest attempt failed",
+			Webhooks{Sent: 1, Accepted: 1, Newest: Delivery{At: drawn, Event: "push", Outcome: "Gone", Code: 410}},
+			[]string{"<p>PullCue accepted the last webhook that GitHub sent.</p>"},
+			[]string{"The latest attempt, <code>push</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>410 Gone</code>."}},
 		{"all accepted",
 			Webhooks{Sent: 30, Accepted: 30, Newest: Delivery{At: drawn, Event: "push", Accepted: true}},
 			[]string{"<p>PullCue accepted all of the last 30 webhooks that GitHub sent. The latest, <code>push</code>, arrived at 2026-12-17 10:00:00 UTC.</p>"},
@@ -505,22 +509,21 @@ func TestNotificationsRowAtTheStart(t *testing.T) {
 }
 
 func TestAlertsRow(t *testing.T) {
-	const when = " when something on this page goes wrong"
-	const posted = "PullCue posts in the Slack channel <code>#alerts</code>" + when + "."
+	const posted = "PullCue reports problems in the Slack channel <code>#alerts</code>."
 	tests := []struct {
 		name     string
 		to       AlertsTo
 		line     string
 		problems []string
 	}{
-		{"off", AlertsTo{}, "Alerts are off. To be told in Slack" + when + ", set <code>PULLCUE_ALERTS_TO</code> to a channel or a user.", nil},
-		{"a user", AlertsTo{UserID: "U1"}, "PullCue sends the Slack user <code>U1</code> a direct message" + when + ".", nil},
+		{"off", AlertsTo{}, "Alerts are off. To have problems reported in Slack, set <code>PULLCUE_ALERTS_TO</code> to a channel or a user.", nil},
+		{"a user", AlertsTo{UserID: "U1"}, "PullCue reports problems to the Slack user <code>U1</code>, in a direct message.", nil},
 		{"a channel", AlertsTo{ChannelID: "C1", ChannelName: "alerts", InChannel: true}, posted, nil},
 		{"a channel the bot is not in", AlertsTo{ChannelID: "C1", ChannelName: "alerts"}, posted,
 			[]string{"PullCue is not in that channel, so it cannot post there. It joins a public channel by itself. In a private one, type <code>/invite @PullCue</code>."}},
-		{"a channel the bot cannot see", AlertsTo{ChannelID: "C1"}, "PullCue posts in the Slack channel <code>C1</code>" + when + ".",
+		{"a channel the bot cannot see", AlertsTo{ChannelID: "C1"}, "PullCue reports problems in the Slack channel <code>C1</code>.",
 			[]string{"PullCue is not in that channel, so it cannot post there. It joins a public channel by itself. In a private one, type <code>/invite @PullCue</code>."}},
-		{"a channel Slack does not say it of", AlertsTo{ChannelID: "C1", Err: errors.New("ratelimited")}, "PullCue posts in the Slack channel <code>C1</code>" + when + ".",
+		{"a channel Slack does not say it of", AlertsTo{ChannelID: "C1", Err: errors.New("ratelimited")}, "PullCue reports problems in the Slack channel <code>C1</code>.",
 			[]string{"PullCue could not check whether it is in that channel: ratelimited"}},
 	}
 	for _, tt := range tests {

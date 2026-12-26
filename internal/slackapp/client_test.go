@@ -710,7 +710,7 @@ func TestCanPost(t *testing.T) {
 		want   bool
 		err    []string
 	}{
-		{"a member", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true}}`, true, nil},
+		{"a member", `{"ok":true,"channel":{"id":"C1","name":"alerts","is_channel":true,"is_member":true}}`, true, nil},
 		{"not a member", `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false}}`, false, nil},
 		{"a private channel it was not invited to", `{"ok":false,"error":"channel_not_found"}`, false, nil},
 		{"a missing scope", `{"ok":false,"error":"missing_scope","needed":"channels:read","provided":"commands,chat:write"}`,
@@ -722,6 +722,14 @@ func TestCanPost(t *testing.T) {
 		f.expect("conversations.info", map[string]string{"channel": "C1"})
 		if ok != tt.want {
 			t.Errorf("%s: CanPost = %v, want %v", tt.name, ok, tt.want)
+		}
+		// Membership gives the same answer, with the channel's name if Slack
+		// showed the channel.
+		f.answerJSON("conversations.info", tt.answer)
+		name, member, _ := c.Membership(context.Background(), channel)
+		f.expect("conversations.info", map[string]string{"channel": "C1"})
+		if wantName := map[bool]string{true: "alerts"}[tt.name == "a member"]; name != wantName || member != tt.want {
+			t.Errorf("%s: Membership = %q, %v, want %q, %v", tt.name, name, member, wantName, tt.want)
 		}
 		switch {
 		case tt.err == nil && err != nil:

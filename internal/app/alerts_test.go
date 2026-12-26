@@ -386,7 +386,7 @@ func TestStatusPageAlerts(t *testing.T) {
 			}
 		}
 	}
-	const posted = "PullCue posts in the Slack channel <code>C1</code> when something on this page goes wrong."
+	const posted = "PullCue reports problems in the Slack channel <code>C1</code>."
 	failures := []string{"PullCue is not in that channel, so it cannot post there.", "The last alert could not be posted, at "}
 	check("not invited", append([]string{posted, "PullCue could not join the alerts channel C1: "}, failures...), nil)
 	slack.invite()
@@ -395,7 +395,7 @@ func TestStatusPageAlerts(t *testing.T) {
 	// A user needs no channel, and is sent direct messages.
 	slack = newAlertSlack()
 	a = alertApp(t, config.AlertsTo{UserID: "U1"}, slack, quietLog())
-	check("a user", []string{"PullCue sends the Slack user <code>U1</code> a direct message when something on this page goes wrong."}, failures)
+	check("a user", []string{"PullCue reports problems to the Slack user <code>U1</code>, in a direct message."}, failures)
 	wantCalls(t, "a user", slack.taken(), "chat.postMessage U1 "+helloPost)
 }
 

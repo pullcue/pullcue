@@ -515,7 +515,7 @@ func TestPublicWarning(t *testing.T) {
 		{Account{Login: "jane", Type: "User"}, "https://github.com/settings/apps/pullcue-acme"},
 	} {
 		text := strings.Join(Registration{Slug: "pullcue-acme", Name: "PullCue acme", Owner: tt.owner}.PublicWarning("https://github.com/").Lines(), " ")
-		for _, want := range []string{"anyone on GitHub can install it", "should be private", "PullCue cannot remove the installation", "The GitHub App PullCue acme is public", " " + tt.url + " ", "click Make private"} {
+		for _, want := range []string{"anyone on GitHub can install it", "should be private", "which cannot remove the installation", "The GitHub App PullCue acme is public", " " + tt.url + " ", "click Make private"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the warning lacks %q: %s", want, text)
 			}

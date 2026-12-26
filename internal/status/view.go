@@ -99,7 +99,7 @@ func (p page) Mentions() []mention {
 
 // copiesNote says which rows are about this copy alone.
 const copiesNote = "If you run several copies of PullCue, each has its own connection to Slack. " +
-	"“Connection to Slack”, “Version” and what “Notifications” says about sending are about the copy that answered this request."
+	"“Connection to Slack”, “Version”, what “Notifications” says about sending and whether the last alert could be posted are about the copy that answered this request."
 
 // view turns the facts, this copy's state and the time the page is drawn
 // into the page.
@@ -284,14 +284,18 @@ func webhooksRow(w Webhooks) row {
 	return r
 }
 
-// latestFailed is the sentences for a newest webhook that was not accepted,
-// with how it was answered.
+// latestFailed is the sentences for a newest attempt to send a webhook that
+// was not accepted, with how it was answered.
 func latestFailed(d Delivery) string {
-	text := fmt.Sprintf("The latest, %s at %s, failed.", code(event(d)), at(d.At))
+	return fmt.Sprintf("The latest attempt, %s at %s, failed. ", code(event(d)), at(d.At)) + gotAnswer(d)
+}
+
+// gotAnswer is the sentence that says how a delivery was answered.
+func gotAnswer(d Delivery) string {
 	if a := answer(d); a != "" {
-		return text + " GitHub got the answer " + code(a) + "."
+		return "GitHub got the answer " + code(a) + "."
 	}
-	return text + " GitHub got no answer."
+	return "GitHub got no answer."
 }
 
 // event names a delivery's event and action, as GitHub's log does.
@@ -510,19 +514,18 @@ func waited(d time.Duration) string {
 // them.
 func alertsRow(a AlertsTo, c Copy) row {
 	r := row{Name: "Alerts", ID: "alerts"}
-	const when = " when something on this page goes wrong"
 	switch {
 	case a.UserID != "":
-		r.line("PullCue sends the Slack user " + code(a.UserID) + " a direct message" + when + ".")
+		r.line("PullCue reports problems to the Slack user " + code(a.UserID) + ", in a direct message.")
 	case a.ChannelID == "":
 		r.Off = true
-		r.line("Alerts are off. To be told in Slack" + when + ", set `PULLCUE_ALERTS_TO` to a channel or a user.")
+		r.line("Alerts are off. To have problems reported in Slack, set `PULLCUE_ALERTS_TO` to a channel or a user.")
 	default:
 		channel := code(a.ChannelID)
 		if a.ChannelName != "" {
 			channel = code("#" + a.ChannelName)
 		}
-		r.line("PullCue posts in the Slack channel " + channel + when + ".")
+		r.line("PullCue reports problems in the Slack channel " + channel + ".")
 		switch {
 		case a.Err != nil:
 			r.problem("PullCue could not check whether it is in that channel: " + a.Err.Error())

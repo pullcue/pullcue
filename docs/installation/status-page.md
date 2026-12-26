@@ -42,7 +42,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | Version | The version of PullCue, and since when it has been running |
 | This page | Who can open the page. That it cannot be opened at your address, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the first line is in red, because the local port's address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 
-If you run several copies of PullCue, each has its own connection to Slack. The rows "Connection to Slack" and "Version", and what "Notifications" says about sending, are about the copy that answered your request.
+If you run several copies of PullCue, each has its own connection to Slack. The rows "Connection to Slack" and "Version", what "Notifications" says about sending and whether the last alert could be posted are about the copy that answered your request.
 
 To be told of a problem without opening the page, turn on [alerts in Slack](alerts.md).
 

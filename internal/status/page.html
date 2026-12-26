@@ -31,6 +31,7 @@ tr.bad th, tr.bad td { background: #fff5f5; }
   th, td { display: block; width: auto; border-top: 0; padding: 0 0.5rem 0.5rem 2rem; }
   td.mark { float: left; padding: 0.55rem 0 0 0.5rem; }
   th { padding-top: 0.55rem; border-top: 1px solid #d1d9e0; white-space: normal; }
+  tr:last-child th, tr:last-child td.mark { border-bottom: 0; }
 }
 </style>
 </head>
@@ -42,7 +43,7 @@ tr.bad th, tr.bad td { background: #fff5f5; }
 {{range .Groups}}<h2>{{.Name}}</h2>
 <table>
 {{range .Rows}}<tr id="{{.ID}}"{{if .Problem}} class="bad"{{end}}>
-{{if .Problem}}<td class="mark">✗<span class="hide"> Problem</span></td>{{else if .Off}}<td class="mark off">–<span class="hide"> Off</span></td>{{else}}<td class="mark">✓<span class="hide"> Working</span></td>{{end}}
+{{if .Problem}}<td class="mark"><span aria-hidden="true">✗</span><span class="hide">Problem</span></td>{{else if .Off}}<td class="mark off"><span aria-hidden="true">–</span><span class="hide">Off</span></td>{{else}}<td class="mark"><span aria-hidden="true">✓</span><span class="hide">Working</span></td>{{end}}
 <th scope="row">{{.Name}}</th>
 <td>
 {{range .Lines}}<p{{if .Problem}} class="problem"{{end}}>{{rich .Text}}</p>

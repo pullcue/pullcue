@@ -94,15 +94,14 @@ var presentCases = []struct {
 	{"webhooks", KeyWebhooks, failing,
 		LevelError, "Webhooks are failing", WebhooksWait,
 		[]string{"PullCue has not accepted GitHub's last 2 webhooks, the first of them at 2026-12-17 09:30:00 UTC. " +
-			"The latest, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
+			"The latest attempt, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
 			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
 	{"one webhook", KeyWebhooks, func(f *Facts) { failing(f); f.Webhooks.Failing = 1 },
 		LevelError, "Webhooks are failing", WebhooksWait,
-		[]string{"PullCue did not accept GitHub's last webhook. " +
-			"The latest, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
+		[]string{"PullCue did not accept GitHub's last webhook, `pull_request.opened` at 2026-12-17 09:55:00 UTC. GitHub got the answer `503 Service Unavailable`.",
 			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
 	{"Slack install", KeySlackInstall, func(f *Facts) { f.Slack.Problems = []string{"The bot token lacks the scopes users:read."} },
-		LevelWarning, "The Slack App lacks something this release needs", UsualWait,
+		LevelWarning, "The Slack App is not set up as this release needs", UsualWait,
 		[]string{"The bot token lacks the scopes users:read.", seeGuide}},
 	{"no workspace", KeySlackWorkspaces, func(f *Facts) { f.Slack = Slack{OrgLevel: true, Grid: true, Bot: "PullCue"} },
 		LevelError, "The Slack App has been added to no workspace", UsualWait,

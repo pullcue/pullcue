@@ -429,8 +429,8 @@ func TestGitHubFactsIgnored(t *testing.T) {
 	_, inst := githubFacts(githubapp.AppCheck{
 		Installations: []githubapp.InstallationCheck{{Installation: githubapp.Installation{Account: githubapp.Account{Login: "pullcue"}}, Repositories: 2}},
 		Ignored:       []githubapp.Installation{{Account: githubapp.Account{Login: "stranger"}}},
-	}, "")
-	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger"}) {
+	}, "https://github.example.com/")
+	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger"}) || inst.Host != "github.example.com" {
 		t.Errorf("%+v", inst)
 	}
 }

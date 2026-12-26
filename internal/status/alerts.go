@@ -98,7 +98,7 @@ var kinds = []kind{
 	{KeyGitHubSuspended, LevelWarning, "An installation of the GitHub App is suspended", UsualWait, judgeSuspended},
 	{KeyGitHubIgnored, LevelWarning, "Installations on other accounts are being ignored", UsualWait, judgeIgnored},
 	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
-	{KeySlackInstall, LevelWarning, "The Slack App lacks something this release needs", UsualWait, judgeSlackInstall},
+	{KeySlackInstall, LevelWarning, "The Slack App is not set up as this release needs", UsualWait, judgeSlackInstall},
 	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},
 	{KeyCatchUp, LevelWarning, "PullCue cannot check for missed webhooks", 0, judgeCatchUp},
 }
@@ -222,12 +222,12 @@ func judgeWebhooks(m moment) ([]string, bool) {
 	if !w.Lasting {
 		return nil, false
 	}
-	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s.", w.Failing, at(w.FailingSince))
-	if w.Failing == 1 {
-		first = "PullCue did not accept GitHub's last webhook."
-	}
 	d := w.FailingNewest
-	return append([]string{first + " " + latestFailed(d)}, some(webhookAdvice(d.Code))...), true
+	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s. %s", w.Failing, at(w.FailingSince), latestFailed(d))
+	if w.Failing == 1 {
+		first = fmt.Sprintf("PullCue did not accept GitHub's last webhook, %s at %s. %s", code(event(d)), at(d.At), gotAnswer(d))
+	}
+	return append([]string{first}, some(webhookAdvice(d.Code))...), true
 }
 
 // webhookAdvice says what is likely wrong when GitHub got the status code

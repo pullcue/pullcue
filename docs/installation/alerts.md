@@ -81,8 +81,7 @@ If the message does not come, see [Troubleshooting](troubleshooting.md#alerts).
 ```
 🚨 Error: Webhooks are failing
 
-GitHub's last 3 webhooks were not accepted, the first at 2026-12-17 09:43:00 UTC. The newest, pull_request.opened at 2026-12-17 09:58:00 UTC, was not accepted with:
-502 Bad Gateway.
+PullCue has not accepted GitHub's last 3 webhooks, the first of them at 2026-12-17 09:43:00 UTC. The latest attempt, pull_request.opened at 2026-12-17 09:58:00 UTC, failed. GitHub got the answer 502 Bad Gateway.
 GitHub cannot reach PullCue. Check DNS, the certificate and the route to /github/webhook.
 See https://pullcue.dev/docs/installation/troubleshooting/.
 
@@ -119,7 +118,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 | An installation of the GitHub App is suspended | Warning | Someone suspended it on one of your accounts, and GitHub sends nothing from there | `github-suspended` |
 | Installations on other accounts are being ignored | Warning | The GitHub App is installed on an account that does not own it. PullCue ignores everything from there | `github-ignored` |
 | Webhooks are failing | Error | GitHub cannot reach PullCue, or PullCue does not accept what it sends | `webhooks` |
-| The Slack App lacks something this release needs | Warning | The bot lacks a scope | `slack-install` |
+| The Slack App is not set up as this release needs | Warning | The bot lacks a scope | `slack-install` |
 | The Slack App has been added to no workspace | Error | On Enterprise Grid, an Org Admin has still to add it to a workspace. Nobody can use it until then. PullCue may not be able to post this one, but the status page shows it | `slack-workspaces` |
 | PullCue cannot check for missed webhooks | Warning | PullCue cannot ask GitHub for the webhooks it missed, so some notifications may never be sent | `catchup` |
 | A copy of PullCue is not connected to Slack | Error | `/pullcue` and the Home tab may not answer. Notifications are still sent | `socket` |
