@@ -113,9 +113,9 @@ func testOrder(fx *fixture) {
 	fx.queue(third, first, second)
 	fx.start(fx.worker("a"))
 	fx.wait(ReadEvery - time.Second)
-	at := func(i int) time.Duration { return fx.rec.jobs[i].at.Sub(fx.rec.jobs[0].at) }
-	if len(fx.rec.jobs) != 3 || at(1) != between || at(2) != 2*between {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	at := func(i int) time.Duration { return fx.jobs()[i].at.Sub(fx.jobs()[0].at) }
+	if len(fx.jobs()) != 3 || at(1) != between || at(2) != 2*between {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 	fx.want("three entries", "1:run/1", "2:run/2", "1:run/3")
 }
@@ -236,7 +236,7 @@ func testRetries(fx *fixture) {
 	fx.wait(3 * time.Hour)
 	d := fx.dest(dm)
 	var at []time.Duration
-	for _, j := range fx.rec.jobs {
+	for _, j := range fx.jobs() {
 		at = append(at, j.at.Sub(begin))
 	}
 	want := []time.Duration{0, 15 * time.Second, 45 * time.Second, 90 * time.Second, 3 * time.Minute, 5*time.Minute + 45*time.Second, 11*time.Minute + 15*time.Second, 22 * time.Minute}
@@ -281,8 +281,8 @@ func testAskedToWait(fx *fixture) {
 	fx.wait(5 * ReadEvery)
 	// Each wait ends before the next reading of the queue, and none is longer
 	// than the last, as it would be after a failure.
-	if n := len(fx.rec.jobs); n != 6 || fx.rec.jobs[5].at.Sub(begin) != 5*ReadEvery {
-		for _, j := range fx.rec.jobs {
+	if n := len(fx.jobs()); n != 6 || fx.jobs()[5].at.Sub(begin) != 5*ReadEvery {
+		for _, j := range fx.jobs() {
 			fx.t.Errorf("tried after %s", j.at.Sub(begin))
 		}
 	}
@@ -384,8 +384,8 @@ func testLateRun(fx *fixture) {
 		fx.t.Errorf("the queue is %+v", s)
 	}
 	fx.wait(time.Minute + ReadEvery)
-	if len(fx.rec.jobs) != 1 || !fx.rec.jobs[0].job.Late || fx.rec.jobs[0].at.Sub(begin) < quiet {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	if len(fx.jobs()) != 1 || !fx.jobs()[0].job.Late || fx.jobs()[0].at.Sub(begin) < quiet {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 	fx.want("a run", "1:merged 2:merged 3:merged")
 	fx.left(0)
@@ -409,12 +409,12 @@ func testHeldTenMinutes(fx *fixture) {
 		fx.queue(fx.forSarah(1, run(int64(i)), time.Hour))
 		fx.wait(time.Minute)
 	}
-	if len(fx.rec.jobs) != 1 || fx.rec.jobs[0].at.Sub(begin) != holdFor || len(fx.rec.jobs[0].job.Items) < 10 {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	if len(fx.jobs()) != 1 || fx.jobs()[0].at.Sub(begin) != holdFor || len(fx.jobs()[0].job.Items) < 10 {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 	fx.wait(2 * time.Minute)
-	if len(fx.rec.jobs) != 2 {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	if len(fx.jobs()) != 2 {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 	fx.left(0)
 }
@@ -471,7 +471,7 @@ func testRunEnds(fx *fixture) {
 	fx.start(fx.worker("a"))
 	fx.wait(ReadEvery - time.Second)
 	var jobs []string
-	for _, j := range fx.rec.jobs {
+	for _, j := range fx.jobs() {
 		jobs = append(jobs, fmt.Sprint(len(j.job.Items), " ", j.job.Late))
 	}
 	if want := []string{"1 false", "30 true", "3 true"}; !slices.Equal(jobs, want) {
@@ -501,11 +501,11 @@ func testTrouble(fx *fixture) {
 	begin := time.Now()
 	synctest.Wait()
 	// Those that were begun before the third failed go on.
-	if n := len(fx.rec.jobs); n < troubledAfter || n > atOnce {
+	if n := len(fx.jobs()); n < troubledAfter || n > atOnce {
 		fx.t.Errorf("%d destinations tried at first", n)
 	}
 	fx.wait(20 * time.Minute)
-	jobs := fx.rec.jobs
+	jobs := fx.jobs()
 	var gaps []time.Duration
 	tried := map[string]bool{}
 	for i, j := range jobs {
@@ -529,9 +529,10 @@ func testTrouble(fx *fixture) {
 	if !s.Failing.Equal(begin) || s.Answer != "HTTP 503" || s.Diagnosis != "it is down" {
 		fx.t.Errorf("the service is %+v", s)
 	}
-	for i, at := range fx.rec.diagnosed {
-		if i > 0 && at.Sub(fx.rec.diagnosed[i-1]) < diagnoseEvery {
-			fx.t.Errorf("asked what is wrong at %v", fx.rec.diagnosed)
+	asked := fx.rec.asked()
+	for i, at := range asked {
+		if i > 0 && at.Sub(asked[i-1]) < diagnoseEvery {
+			fx.t.Errorf("asked what is wrong at %v", asked)
 		}
 	}
 	fx.told()
@@ -685,8 +686,8 @@ func testLeftShown(fx *fixture) {
 	e.Life = "life2"
 	fx.queue(e)
 	fx.wait(ReadEvery)
-	if len(fx.rec.jobs) != 1 || fx.rec.jobs[0].job.Items[0].Shows != "" {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	if len(fx.jobs()) != 1 || fx.jobs()[0].job.Items[0].Shows != "" {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 	fx.want("a new record", "1:merged")
 	if s := fx.shown(1, fake, channel); s.Life != "life2" || !slices.Equal(s.Told, []string{"merged"}) {
@@ -745,7 +746,7 @@ func testChecks(fx *fixture) {
 		fx.t.Helper()
 		fx.wait(ReadEvery)
 		var got []string
-		for _, j := range fx.rec.jobs {
+		for _, j := range fx.jobs() {
 			for _, c := range j.job.Items[0].Checks {
 				if c.URL == "" {
 					c.Name += "*"
@@ -844,7 +845,7 @@ func testOwed(fx *fixture) {
 	e := fx.forSarah(1, run(1))
 	offered := fx.forSarah(1, records.Entry{Event: records.EventOffer})
 	offered.Account = 43
-	fx.rec.reach[43] = dm
+	fx.rec.reaches(43, dm)
 	pr := fx.pr(1, func(pr *records.PullRequest) { pr.Owed = []records.Entry{e, offered} })
 	fx.wait(time.Hour)
 	pr, _, err := fx.db.PR(ctx, pr.Ref)
@@ -865,7 +866,7 @@ func testOwed(fx *fixture) {
 	// It is told as the late one that it is.
 	fx.start(fx.worker("a"))
 	fx.wait(time.Second)
-	if len(fx.rec.jobs) == 0 || !fx.rec.jobs[0].job.Late {
-		fx.t.Errorf("told %+v", fx.rec.jobs)
+	if len(fx.jobs()) == 0 || !fx.jobs()[0].job.Late {
+		fx.t.Errorf("told %+v", fx.jobs())
 	}
 }

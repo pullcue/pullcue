@@ -80,6 +80,20 @@ func newRecorder(db *records.DB, name records.DeliveryName) *recorder {
 	return &recorder{name: name, db: db, reach: map[records.GitHubUserID]string{sarah: dm}}
 }
 
+// reaches has the recorder send an account's notifications to a destination.
+func (r *recorder) reaches(id records.GitHubUserID, to string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reach[id] = to
+}
+
+// asked is when the recorder was asked what is wrong.
+func (r *recorder) asked() []time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.diagnosed)
+}
+
 func (r *recorder) Name() records.DeliveryName { return r.name }
 
 func (r *recorder) Destination(_ context.Context, id records.GitHubUserID) (string, bool, error) {
@@ -322,6 +336,13 @@ func (fx *fixture) queue(entries ...records.Entry) {
 	for _, e := range entries {
 		must(fx.t, fx.db.Queue(context.Background(), e))
 	}
+}
+
+// jobs gives the jobs that the recorder was handed since the last call of told.
+func (fx *fixture) jobs() []told {
+	fx.rec.mu.Lock()
+	defer fx.rec.mu.Unlock()
+	return slices.Clone(fx.rec.jobs)
 }
 
 // told gives the jobs that the recorder was handed since the last call.
