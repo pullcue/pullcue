@@ -158,6 +158,13 @@ func TestPeople(t *testing.T) {
 			membership: []string{"membership alice", "user"},
 		},
 		{
+			name:       "the login in another case, and the answer is no",
+			gh:         &peopleGitHub{accounts: map[string]int64{"Alice": 1}},
+			renamed:    "Alice",
+			permission: []string{"permission alice", "user"},
+			membership: []string{"membership alice", "user"},
+		},
+		{
 			name:       "renamed, and nobody has the old login",
 			gh:         &peopleGitHub{accounts: map[string]int64{"alicia": 1}, may: map[int64]bool{1: true}},
 			want:       true,
@@ -313,6 +320,57 @@ func TestPeopleReadOnce(t *testing.T) {
 		}
 		if !reflect.DeepEqual(gh.calls, []string{"membership alicia"}) {
 			t.Errorf("a later question made the calls %q", gh.calls)
+		}
+	})
+}
+
+// blind is GitHub as an installation 8 that finds nothing: no account by its ID,
+// and no membership.
+type blind struct{ *peopleGitHub }
+
+func (b blind) UserByID(ctx context.Context, installation, id int64) (Account, bool, error) {
+	if installation == 8 {
+		b.called("user")
+		return Account{}, false, nil
+	}
+	return b.peopleGitHub.UserByID(ctx, installation, id)
+}
+
+func (b blind) Membership(ctx context.Context, installation int64, org, login string) (bool, int64, error) {
+	if installation == 8 {
+		return false, 0, &Error{Status: http.StatusNotFound}
+	}
+	return b.peopleGitHub.Membership(ctx, installation, org, login)
+}
+
+// That one installation is not given an account does not decide for another.
+func TestPeopleAnotherInstallation(t *testing.T) {
+	gh := &peopleGitHub{accounts: map[string]int64{"alicia": 1}, may: map[int64]bool{1: true}}
+	p := NewPeople(blind{gh}, slog.New(slog.DiscardHandler), nil)
+	who := Account{ID: 1, Login: "alice"}
+	for _, tt := range []struct {
+		installation int64
+		want         bool
+	}{{8, false}, {7, true}, {8, false}} {
+		if got, err := p.IsMember(context.Background(), tt.installation, "acme", who); err != nil || got != tt.want {
+			t.Errorf("installation %d: answer %v, err %v", tt.installation, got, err)
+		}
+	}
+	if n := gh.reads(); n != 2 {
+		t.Errorf("%d reads by ID, want one for each installation until the account is found", n)
+	}
+}
+
+// A read by ID that GitHub never answers ends.
+func TestPeopleReadHasALimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPeople(&peopleGitHub{readTakes: time.Hour}, slog.New(slog.DiscardHandler), nil)
+		began := time.Now()
+		if _, err := p.CanRead(t.Context(), 7, "acme", "api", Account{ID: 1, Login: "alice"}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err %v", err)
+		}
+		if took := time.Since(began); took != personLimit {
+			t.Errorf("gave up after %v", took)
 		}
 	})
 }

@@ -24,7 +24,8 @@ type PeopleGitHub interface {
 	Permission(ctx context.Context, installation int64, owner, name, login string) (level string, account int64, err error)
 	// Membership reports whether login is an active member of an organisation,
 	// with the ID of the account that the answer is about, or 0 if it names
-	// none. GitHub answers not found, which is an error, for anyone else.
+	// none. GitHub answers not found, which is an error, for anyone who is
+	// neither a member nor invited.
 	Membership(ctx context.Context, installation int64, org, login string) (member bool, account int64, err error)
 	// TeamMember reports whether login is a member of a team. The answer does
 	// not say which account it is about.
@@ -38,7 +39,9 @@ type PeopleGitHub interface {
 // again with the login it has now.
 //
 // A People is for one operation, such as saving one form: it reads an account by
-// its ID once, however many questions need that. It is safe for concurrent use.
+// its ID once, however many questions need that. An installation that is not given
+// the account says nothing of what another is given, so each asks for itself until
+// one has found it. It is safe for concurrent use.
 type People struct {
 	github PeopleGitHub
 	log    *slog.Logger
@@ -46,8 +49,13 @@ type People struct {
 	renamed func(ctx context.Context, id int64, login string)
 
 	mu    sync.Mutex
-	reads map[int64]*accountRead
+	reads map[readKey]*accountRead
+	// found are the accounts read so far, by ID.
+	found map[int64]Account
 }
+
+// readKey is what a read by ID asks: an account, as an installation.
+type readKey struct{ installation, id int64 }
 
 // accountRead is one read of an account by its ID. The other fields may be read
 // once done is closed.
@@ -63,7 +71,7 @@ type accountRead struct {
 // that is known. The context it is given does not end with the operation's. It
 // may be nil.
 func NewPeople(github PeopleGitHub, log *slog.Logger, renamed func(ctx context.Context, id int64, login string)) *People {
-	return &People{github: github, log: log, renamed: renamed, reads: make(map[int64]*accountRead)}
+	return &People{github: github, log: log, renamed: renamed, reads: make(map[readKey]*accountRead), found: make(map[int64]Account)}
 }
 
 // CanRead reports whether an account can read a repository.
@@ -132,7 +140,7 @@ func (p *People) ask(ctx context.Context, installation int64, who Account, quest
 		return false, "", err
 	}
 	if !about(account) {
-		return false, "", fmt.Errorf("GitHub answered about account %d when asked about account %d, %s", account, who.ID, now.Login)
+		return false, "", fmt.Errorf("GitHub's answer names account %d (0 is none) when asked about account %d, %s", account, who.ID, now.Login)
 	}
 	return yes, now.Login, nil
 }
@@ -141,16 +149,9 @@ func (p *People) ask(ctx context.Context, installation int64, who Account, quest
 // that has been done, and otherwise the caller's.
 func (p *People) lastLogin(who Account) string {
 	p.mu.Lock()
-	r := p.reads[who.ID]
-	p.mu.Unlock()
-	if r != nil {
-		select {
-		case <-r.done:
-			if r.found {
-				return r.account.Login
-			}
-		default:
-		}
+	defer p.mu.Unlock()
+	if a, ok := p.found[who.ID]; ok {
+		return a.Login
 	}
 	return who.Login
 }
@@ -160,11 +161,16 @@ func (p *People) lastLogin(who Account) string {
 // lost to an operation that ran out of time. One that failed is made again for a
 // later question.
 func (p *People) read(ctx context.Context, installation int64, who Account) (Account, bool, error) {
+	key := readKey{installation, who.ID}
 	p.mu.Lock()
-	r := p.reads[who.ID]
+	if a, ok := p.found[who.ID]; ok {
+		p.mu.Unlock()
+		return a, true, nil
+	}
+	r := p.reads[key]
 	if r == nil {
 		r = &accountRead{done: make(chan struct{})}
-		p.reads[who.ID] = r
+		p.reads[key] = r
 		go p.finish(context.WithoutCancel(ctx), r, installation, who)
 	}
 	p.mu.Unlock()
@@ -183,11 +189,15 @@ func (p *People) finish(ctx context.Context, r *accountRead, installation int64,
 	ctx, cancel := context.WithTimeout(ctx, personLimit)
 	defer cancel()
 	r.account, r.found, r.err = p.github.UserByID(ctx, installation, who.ID)
+	p.mu.Lock()
+	if r.err != nil {
+		delete(p.reads, readKey{installation, who.ID})
+	} else if r.found {
+		p.found[who.ID] = r.account
+	}
+	p.mu.Unlock()
 	switch {
 	case r.err != nil:
-		p.mu.Lock()
-		delete(p.reads, who.ID)
-		p.mu.Unlock()
 	case !r.found:
 		p.log.Warn("GitHub gives no account for an ID, so it is taken to have no access", "github_user_id", who.ID, "github_login", who.Login)
 	case r.account.Login != who.Login && p.renamed != nil:
