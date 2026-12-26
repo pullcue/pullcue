@@ -41,6 +41,8 @@ PullCue reads the facts each time the page is opened, so reload it to see the cu
 | This page | Who can read the page. Not served on the main port, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the local port is in red, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 | This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
 
+To be told of a problem without opening the page, turn on [alerts in Slack](alerts.md).
+
 ### What the queue shows
 
 PullCue keeps each notification in its data store until Slack has taken it. The section "Queue" shows what is there:
@@ -49,8 +51,6 @@ PullCue keeps each notification in its data store until Slack has taken it. The 
 - **Late** appears after an outage of more than 30 minutes. PullCue holds what is late for up to 10 minutes, until all that it missed has come in, and then [sends less](maintenance.md#stopping-and-restarting).
 - **This copy** says whether Slack takes this copy's messages. While it does not, PullCue tries again by itself, at least every 15 minutes. [Troubleshooting](troubleshooting.md#slack) says what to do.
 - **Since this copy started** counts what was dropped: refused by Slack, or expired after waiting 24 hours. The log has a line for each.
-
-To be told of a problem without opening the page, turn on [alerts in Slack](alerts.md).
 
 ## The two ports
 
