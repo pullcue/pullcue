@@ -154,14 +154,44 @@ func TestAConflictAtEveryTryFailsTheWebhook(t *testing.T) {
 	e.gh.before = bump
 	e.gh.set(approvedPR())
 	err := e.handle(aboutPR)
-	if !errors.Is(err, records.ErrConflict) {
-		t.Errorf("Handle = %v, want a conflict", err)
+	if !errors.Is(err, errBusy) || errors.Is(err, records.ErrConflict) {
+		t.Errorf("Handle = %v, want %v and no conflict", err, errBusy)
 	}
 	if got := len(e.queued()); got != 0 {
 		t.Errorf("%d entries queued by a pass that saved nothing, want none", got)
 	}
 	if reads, _ := e.gh.counts(); reads != 1+tries {
 		t.Errorf("%d reads of GitHub, want one for each of %d tries", reads-1, tries)
+	}
+}
+
+// The pass that a kept failure leads to can lose every try as well. The pass that
+// found the failure does not start again for that.
+func TestAConflictAtEveryTryForAKeptFailure(t *testing.T) {
+	e := newEnv(t)
+	e.gh.set(withChecks(requiredFailed))
+	if err := e.handle(failedOn("aaa")); err != nil {
+		t.Fatal(err)
+	}
+	var bump func()
+	bump = func() {
+		if pr, found := e.record(t); found {
+			pr.Title += "!"
+			if _, err := e.db.SavePR(ctx, pr); err != nil {
+				t.Error(err)
+			}
+		}
+		e.gh.before = bump
+	}
+	e.gh.before = bump
+	if err := e.handle(aboutPR); !errors.Is(err, errBusy) {
+		t.Errorf("Handle = %v, want %v", err, errBusy)
+	}
+	if reads, _ := e.gh.counts(); reads != 1+tries {
+		t.Errorf("%d reads of GitHub, want one for the webhook and one for each of %d tries for the failure", reads, tries)
+	}
+	if pr, _ := e.record(t); !slices.Equal(pr.Look, []string{"aaa"}) {
+		t.Errorf("the record looks for %q, want the commit whose failure was not handled", pr.Look)
 	}
 }
 
@@ -274,7 +304,7 @@ func TestPointers(t *testing.T) {
 	pushed := open()
 	pushed.HeadSHA = "bbb"
 	e.deliver(t, pushed)
-	if got, want := e.keys(t, "heads/"), []string{"heads/7/100/bbb/5"}; !slices.Equal(got, want) {
+	if got, want := e.keys(t, "heads/"), []string{"heads/7/100/aaa/5", "heads/7/100/bbb/5"}; !slices.Equal(got, want) {
 		t.Errorf("head pointers after a push = %q, want %q", got, want)
 	}
 	if got := e.keys(t, "merges/"); len(got) != 0 {

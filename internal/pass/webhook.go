@@ -58,25 +58,26 @@ func (r *Runner) changed(ctx context.Context, s subject) error {
 	return r.over(ctx, s)
 }
 
-// checkFinished makes a pass for each pull request whose head is the commit of a
-// check that finished. If there is none and the check failed, the failure is kept
-// until a pass has the commit. The commit is looked for once more then: that pass
-// may have looked for the failure before it was kept.
+// checkFinished makes a pass for each pull request whose head is or was the commit
+// of a check that finished.
+//
+// A failure is kept first, whichever pull requests there are. The webhook of the
+// push or the pull request that makes the commit a head can be still to come, or be
+// in the hands of another pass. That pass looks for failures once it has saved its
+// record, so it finds this one, unless it saved before the failure was kept. Then
+// the record is there for the pass that this webhook makes.
 func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo githubapp.RepoRef, happened time.Time) error {
 	if !c.Finished || c.Installation <= 0 || c.Repository <= 0 || c.SHA == "" {
 		return nil
 	}
-	refs, err := r.Records.PRsWithHead(ctx, c.Installation, c.Repository, c.SHA)
-	if err != nil {
-		return err
-	}
-	if len(refs) == 0 && router.CheckFate(c, nil, router.Author{}) == router.Kept {
+	if c.Failed {
 		if err := r.Records.Keep(ctx, router.KeepCheck(c, happened), r.Now().Add(router.UnmatchedLife)); err != nil {
 			return err
 		}
-		if refs, err = r.Records.PRsWithHead(ctx, c.Installation, c.Repository, c.SHA); err != nil {
-			return err
-		}
+	}
+	refs, err := r.Records.PRsWithHead(ctx, c.Installation, c.Repository, c.SHA)
+	if err != nil {
+		return err
 	}
 	// One that fails does not hold up the others.
 	var errs []error
@@ -89,28 +90,18 @@ func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo
 }
 
 // runFinished makes a pass for the pull request whose merge commit a failed
-// workflow run ran on. If there is none, the failure is kept as checkFinished
-// does, unless the commit is the head of a pull request.
+// workflow run ran on. The failure is kept first, as checkFinished does.
 func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, happened time.Time) error {
 	inst, repo, run := records.InstallationID(e.InstallationID), records.RepositoryID(e.Repository.ID), router.RunOf(e)
 	if !router.RunFailed(e) || inst <= 0 || repo <= 0 || run.ID <= 0 || run.Commit == "" {
 		return nil
 	}
-	ref, found, err := r.Records.MergedPR(ctx, inst, repo, run.Commit)
-	if err != nil {
+	if err := r.Records.Keep(ctx, router.KeepRun(inst, repo, run, happened), r.Now().Add(router.UnmatchedLife)); err != nil {
 		return err
 	}
-	if !found {
-		heads, err := r.Records.PRsWithHead(ctx, inst, repo, run.Commit)
-		if err != nil || router.RunFate(run, nil, len(heads) > 0) != router.Kept {
-			return err
-		}
-		if err := r.Records.Keep(ctx, router.KeepRun(inst, repo, run, happened), r.Now().Add(router.UnmatchedLife)); err != nil {
-			return err
-		}
-		if ref, found, err = r.Records.MergedPR(ctx, inst, repo, run.Commit); err != nil || !found {
-			return err
-		}
+	ref, found, err := r.Records.MergedPR(ctx, inst, repo, run.Commit)
+	if err != nil || !found {
+		return err
 	}
 	return r.over(ctx, subject{ref: ref, owner: e.Repository.Owner, name: e.Repository.Name, happened: happened, run: &run})
 }

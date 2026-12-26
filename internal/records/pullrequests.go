@@ -144,11 +144,10 @@ type PullRequest struct {
 	// shown records carry it, which tells what was made for an earlier record
 	// of the same pull request apart.
 	Life string
-	// Saved is when the record last changed, to the millisecond. It only goes
-	// forward, whatever the clock says.
+	// Saved is when a pass last saved the record, to the millisecond. It only goes
+	// forward, whatever the clock says, so no two saves are alike.
 	Saved time.Time
-	// Owed are the entries decided when the record last changed, until they are
-	// in the queue.
+	// Owed are the entries that the pass decided, until they are in the queue.
 	Owed []Entry
 	// Look are the commits whose kept failures are still to be looked up: a new
 	// head commit, and the merge commit of a pull request that has merged.
@@ -194,6 +193,9 @@ type PRChannel struct {
 type HeadChecks struct {
 	Head   string        `json:"head"`
 	Failed []FailedCheck `json:"failed"`
+	// Queued is when an entry about them was last queued for the author. It is
+	// about every check that had failed by then.
+	Queued time.Time `json:"queued,omitzero"`
 }
 
 // FailedCheck is a check run or commit status that failed.
@@ -367,7 +369,7 @@ func (p PullRequest) doc() prDoc {
 		Look:           p.Look,
 	}
 	if p.Checks.Head != "" {
-		d.Checks = &HeadChecks{Head: p.Checks.Head, Failed: nonNil(p.Checks.Failed)}
+		d.Checks = &HeadChecks{Head: p.Checks.Head, Failed: nonNil(p.Checks.Failed), Queued: p.Checks.Queued}
 	}
 	for _, e := range p.Owed {
 		d.Owed = append(d.Owed, owedDoc{Delivery: e.Delivery, Destination: e.Destination, Saved: e.Saved.UTC(), N: e.N, entryDoc: e.doc()})
@@ -506,7 +508,7 @@ func (db *DB) SavePR(ctx context.Context, pr PullRequest) (PullRequest, error) {
 
 // PutHead writes the pointer from a pull request's head commit to the pull
 // request, unless it is already there. It has no expiry: it is deleted with the
-// pull request's record.
+// pull request's record, whatever the head commit is by then.
 func (db *DB) PutHead(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a head pointer needs a commit")
@@ -514,16 +516,8 @@ func (db *DB) PutHead(ctx context.Context, ref PRRef, sha string) error {
 	return db.createIfAbsent(ctx, headKey(ref, sha), emptyValue, time.Time{})
 }
 
-// DeleteHead removes the pointer from a commit to a pull request.
-func (db *DB) DeleteHead(ctx context.Context, ref PRRef, sha string) error {
-	if sha == "" {
-		return nil
-	}
-	return db.s.Delete(ctx, headKey(ref, sha))
-}
-
-// PRsWithHead returns the pull requests in a repository whose head pointer
-// names the commit, in key order.
+// PRsWithHead returns the pull requests in a repository that have a head pointer
+// from the commit, in key order. It is the head commit of each, or was.
 func (db *DB) PRsWithHead(ctx context.Context, inst InstallationID, repo RepositoryID, sha string) ([]PRRef, error) {
 	prefix := headCommitPrefix(inst, repo, sha)
 	recs, err := db.s.List(ctx, prefix)
@@ -597,7 +591,11 @@ func (db *DB) deleteUnder(ctx context.Context, part string) error {
 // key, and everything else stored about the pull request. The record goes last, so
 // that a failure part way leaves the rest to the next sweep. What its destinations
 // have been shown is deleted once more after it, as deleteUnder does.
-func (db *DB) sweepPR(ctx context.Context, key string, now time.Time) error {
+//
+// A pull request has a head pointer from each commit that a pass has found at its
+// head, and nothing names them all. So the pointers of its whole repository are
+// listed, once in a sweep, and heads keeps the listings between calls.
+func (db *DB) sweepPR(ctx context.Context, key string, now time.Time, heads map[string][]store.Record) error {
 	r, err := db.s.Get(ctx, key)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -613,14 +611,13 @@ func (db *DB) sweepPR(ctx context.Context, key string, now time.Time) error {
 	if err := db.deleteAll(ctx, shownPrefix+part+"/"); err != nil {
 		return err
 	}
-	// A pass that lost its save to another can have left the pointer from a commit
-	// that no record has named.
 	repo, number := path.Split(part)
-	heads, err := db.s.List(ctx, headsPrefix+repo)
-	if err != nil {
-		return err
+	if _, listed := heads[repo]; !listed {
+		if heads[repo], err = db.s.List(ctx, headsPrefix+repo); err != nil {
+			return err
+		}
 	}
-	for _, h := range heads {
+	for _, h := range heads[repo] {
 		if strings.HasSuffix(h.Key, "/"+number) {
 			if err := db.s.Delete(ctx, h.Key); err != nil {
 				return err

@@ -136,7 +136,7 @@ func routedPR() PullRequest {
 	pr.Round = 2
 	pr.Requests = []ChangeRequest{{Login: "bob", Review: "R2", URL: "https://github.com/r2"}}
 	pr.Channels = []PRChannel{{Delivery: "slack", Channel: "C1", Rule: 3, Matched: true, Queued: queuedAt}, {Delivery: "slack", Channel: "C2", Rule: 4}}
-	pr.Checks = HeadChecks{Head: "abc123", Failed: []FailedCheck{{Name: "lint", Result: "FAILURE", Required: true, URL: "https://ci/lint"}}}
+	pr.Checks = HeadChecks{Head: "abc123", Failed: []FailedCheck{{Name: "lint", Result: "FAILURE", Required: true, URL: "https://ci/lint"}}, Queued: closed}
 	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
 	pr.Description, pr.DescriptionCut = "Limits each client.", true
 	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
@@ -170,7 +170,7 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		"requests":  `[{"login":"bob","review":"R2","url":"https://github.com/r2"}]`,
 		"channels": `[{"delivery":"slack","channel":"C1","rule":3,"matched":true,"queued":"2026-12-24T10:15:02.123Z"},` +
 			`{"delivery":"slack","channel":"C2","rule":4,"matched":false}]`,
-		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}]}`,
+		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}],"queued":"2026-12-17T12:00:00Z"}`,
 		"runs":            `[{"run":77,"workflow":"Deploy","branch":"main","commit":"mmm","url":"https://ci/77"}]`,
 		"description":     `"Limits each client."`,
 		"description_cut": `true`,
@@ -335,17 +335,6 @@ func TestHeadPointers(t *testing.T) {
 		t.Errorf("PRs with head aaa = %v, want %v (key order)", got, want)
 	}
 
-	// A push moves PR 5 to bbb: the old pointer goes.
-	if err := db.DeleteHead(testCtx, pr5, "aaa"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.DeleteHead(testCtx, pr5, ""); err != nil {
-		t.Errorf("deleting no head: %v", err)
-	}
-	got, _ = db.PRsWithHead(testCtx, 7, 100, "aaa")
-	if want := []PRRef{pr15}; !reflect.DeepEqual(got, want) {
-		t.Errorf("PRs with head aaa = %v, want %v", got, want)
-	}
 	got, _ = db.PRsWithHead(testCtx, 7, 100, "aa")
 	if len(got) != 0 {
 		t.Errorf("a commit prefix matched %v", got)
@@ -355,7 +344,7 @@ func TestHeadPointers(t *testing.T) {
 		t.Errorf("an unknown commit matched %v", got)
 	}
 
-	wantKeys := []string{"heads/7/100/aaa/15", "heads/7/100/bbb/5", "heads/7/200/aaa/5"}
+	wantKeys := []string{"heads/7/100/aaa/15", "heads/7/100/aaa/5", "heads/7/100/bbb/5", "heads/7/200/aaa/5"}
 	if got := keys(t, s, "heads/"); !slices.Equal(got, wantKeys) {
 		t.Errorf("keys = %v, want %v", got, wantKeys)
 	}
@@ -468,6 +457,55 @@ func TestSweepPRThatStops(t *testing.T) {
 	}
 }
 
+// readsStore counts the records that are read.
+type readsStore struct {
+	*store.Memory
+	reads int
+}
+
+func (s *readsStore) Get(ctx context.Context, key string) (store.Record, error) {
+	s.reads++
+	return s.Memory.Get(ctx, key)
+}
+
+func (s *readsStore) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	recs, err := s.Memory.List(ctx, prefix)
+	s.reads += len(recs)
+	return recs, err
+}
+
+// What a sweep reads grows with what is stored, and not with that many times the
+// pull requests that expire.
+func TestTheReadsOfASweep(t *testing.T) {
+	s := &readsStore{Memory: store.NewMemory()}
+	db := New(s)
+	const all, expired = 500, 100
+	for n := 1; n <= all; n++ {
+		ref := PRRef{Installation: 7, Repository: 100, Number: n}
+		pr := samplePR(ref)
+		if n <= expired {
+			pr = pr.ExpiringAt(closed)
+		}
+		mustSavePR(t, db, pr)
+		for _, sha := range []string{"head1", "head2"} {
+			if err := db.PutHead(testCtx, ref, sha); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.reads = 0
+	if err := db.Sweep(testCtx, closed.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// The pointers once, and each expired record. The store finds those by itself.
+	if want := 2*all + expired; s.reads != want {
+		t.Errorf("read %d records, want %d", s.reads, want)
+	}
+	if got := len(keys(t, s, "heads/")); got != 2*(all-expired) {
+		t.Errorf("%d head pointers are left, want %d", got, 2*(all-expired))
+	}
+}
+
 // stoppingStore makes left deletes, and then none.
 type stoppingStore struct {
 	*store.Memory
@@ -501,7 +539,7 @@ func TestSweepPROpenedAgain(t *testing.T) {
 		}
 		mustSavePR(t, db, mustPR(t, db, pr5).ExpiringAt(time.Time{}))
 	}
-	if err := db.sweepPR(testCtx, "prs/7/100/99", closed.Add(time.Hour)); err != nil {
+	if err := db.sweepPR(testCtx, "prs/7/100/99", closed.Add(time.Hour), nil); err != nil {
 		t.Errorf("sweeping a record that has gone: %v", err)
 	}
 	if err := db.Sweep(testCtx, closed.Add(time.Hour)); err != nil {

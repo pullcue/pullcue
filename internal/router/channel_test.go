@@ -322,9 +322,6 @@ func TestAnApproverOfAnotherTeamIsNotNamed(t *testing.T) {
 				check("approved")
 				b.pass(&gh, nil)
 				check("the same again")
-				if b.last.Save {
-					t.Error("the same again saved the record")
-				}
 			})
 		}
 	}

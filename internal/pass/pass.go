@@ -134,33 +134,27 @@ func (s subject) checkFailed() bool {
 	return s.check != nil && s.check.Failed || s.kept != nil && s.kept.Run == nil
 }
 
-// fate says what becomes of what calls for the pass, once the pull request's
-// record is read and before anything is read from GitHub.
-func (s subject) fate(old *records.PullRequest, author router.Author) router.Fate {
+// counts says whether what calls for the pass still does, once the pull request's
+// record is read and before anything is read from GitHub. A failure that arrives
+// before the record is kept for the pass that makes it.
+func (s subject) counts(old *records.PullRequest, author router.Author) bool {
 	switch {
-	case s.kept != nil && old == nil:
-		return router.Ignored
+	case s.kept == nil && s.check == nil && s.run == nil:
+		return true
+	case old == nil:
+		return false
 	case s.kept != nil:
-		return router.KeptFate(*s.kept, *old, author)
+		return router.KeptCounts(*s.kept, *old, author)
 	case s.check != nil:
-		return router.CheckFate(*s.check, old, author)
-	case s.run != nil:
-		return router.RunFate(*s.run, old, false)
+		return router.CheckCounts(*s.check, *old, author)
 	}
-	return router.Passed
+	return router.RunCounts(*s.run, *old)
 }
 
-// failure is what to keep of what calls for the pass, if its commit leads to no
-// pull request.
-func (s subject) failure() records.Unmatched {
-	switch {
-	case s.kept != nil:
-		return *s.kept
-	case s.run != nil:
-		return router.KeepRun(s.ref.Installation, s.ref.Repository, *s.run, s.happened)
-	}
-	return router.KeepCheck(*s.check, s.happened)
-}
+// errBusy means that others saved a pull request's record first at every try. It is
+// no records.ErrConflict, on which a pass that handles a kept failure within
+// another would have that one start again as well.
+var errBusy = errors.New("the record kept changing while the pass worked")
 
 // over makes a pass over a pull request, and starts again when another saved the
 // record first. An error means that something failed which trying again could fix.
@@ -173,7 +167,7 @@ func (r *Runner) over(ctx context.Context, s subject) error {
 			return err
 		}
 	}
-	return fmt.Errorf("pull request %s #%d kept changing while it was saved: %w", s.repository(), s.ref.Number, records.ErrConflict)
+	return fmt.Errorf("pull request %s #%d: %w", s.repository(), s.ref.Number, errBusy)
 }
 
 // try is one try of a pass. It returns records.ErrConflict if the record changed
@@ -183,8 +177,11 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 	if err != nil {
 		return err
 	}
-	in := router.Input{Ref: s.ref, RequestedTeam: s.team, LabelsWaited: s.labelsWaited, Run: s.failedRun(), Kept: s.kept != nil,
+	in := router.Input{Ref: s.ref, RequestedTeam: s.team, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
 		Delivery: r.Channels, Happened: s.happened}
+	if s.check != nil && s.check.Failed {
+		in.FailedCheck = s.check.Name
+	}
 	if found {
 		in.Old = &record
 		if err := r.handOver(ctx, record); err != nil {
@@ -199,8 +196,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return err
 		}
 	}
-	switch s.fate(in.Old, in.Author) {
-	case router.Ignored:
+	if !s.counts(in.Old, in.Author) {
 		if !found {
 			return nil
 		}
@@ -208,8 +204,6 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			r.logSkipped(s.ref, router.NoChecks(in.Author, record))
 		}
 		return r.finish(ctx, record, s.look(record.Look))
-	case router.Kept:
-		return r.keep(ctx, s)
 	}
 
 	if s.failedRun() == nil {
@@ -275,7 +269,9 @@ func (r *Runner) gather(ctx context.Context, s subject, in *router.Input) error 
 func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decision) error {
 	// Other webhooks find the pull request by these. They come before the record,
 	// so that a pass which stops in between is made good by the next, and writing
-	// them again changes nothing.
+	// them again changes nothing. The pointer from an earlier head commit stays
+	// until the record goes. The commit can be the head again, and a pass that
+	// deleted the pointer could be held up until after that.
 	if d.Head != "" {
 		if err := r.Records.PutHead(ctx, in.Ref, d.Head); err != nil {
 			return err
@@ -305,13 +301,6 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 	}
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
-	}
-	if d.OldHead != "" {
-		// This comes after the save, because the commit may be the head again for a
-		// pass that lost it. A pointer that is left goes when the record does.
-		if err := r.Records.DeleteHead(ctx, in.Ref, d.OldHead); err != nil {
-			r.Log.Warn("could not delete the pointer from a pull request's last head commit", "pr", queue.RefAttr(in.Ref), "err", err)
-		}
 	}
 	return r.finish(ctx, saved, d.Look)
 }
@@ -385,24 +374,6 @@ func (r *Runner) save(ctx context.Context) func(pr records.PullRequest, save boo
 		}
 		return nil
 	}
-}
-
-// keep keeps a failure whose commit leads to a pull request that has no record
-// yet, or none that says it merged. The pass that saves that record looks for the
-// failure once it has. If it has saved by now it may have looked too soon, and
-// this one starts again.
-func (r *Runner) keep(ctx context.Context, s subject) error {
-	if err := r.Records.Keep(ctx, s.failure(), r.Now().Add(router.UnmatchedLife)); err != nil {
-		return err
-	}
-	pr, found, err := r.Records.PR(ctx, s.ref)
-	if err != nil {
-		return err
-	}
-	if found && s.fate(&pr, router.Author{}) != router.Kept {
-		return records.ErrConflict
-	}
-	return nil
 }
 
 // logSkipped logs what an author is not told. The worker says what comes of each

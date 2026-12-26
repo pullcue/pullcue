@@ -64,9 +64,10 @@ func expiringPrefixes() []string {
 // Sweep deletes the records whose expiry has passed. The rest of what is stored
 // about a pull request has no expiry of its own, and goes with its record.
 func (db *DB) Sweep(ctx context.Context, now time.Time) error {
+	heads := map[string][]store.Record{}
 	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
 		if strings.HasPrefix(key, prsPrefix) {
-			return db.sweepPR(ctx, key, now)
+			return db.sweepPR(ctx, key, now, heads)
 		}
 		return db.s.Delete(ctx, key)
 	})

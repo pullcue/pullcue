@@ -1,7 +1,10 @@
 package pass
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
 	"github.com/pullcue/pullcue/internal/settings"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 const (
@@ -314,6 +318,51 @@ func TestRemovals(t *testing.T) {
 				t.Errorf("link: found %v, err %v; want it kept", found, err)
 			}
 		})
+	}
+}
+
+// unlistable is a store that does not list the keys that begin with prefix.
+type unlistable struct {
+	store.Store
+	prefix string
+}
+
+var errUnlistable = errors.New("the store is down")
+
+func (s *unlistable) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if s.prefix != "" && strings.HasPrefix(prefix, s.prefix) {
+		return nil, errUnlistable
+	}
+	return s.Store.List(ctx, prefix)
+}
+
+// GitHub delivers the webhook of a removal again if the removal failed.
+func TestARemovalThatFails(t *testing.T) {
+	for _, ev := range []githubapp.Event{
+		githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}},
+		githubapp.InstallationEvent{Action: "deleted", InstallationID: 7},
+	} {
+		s := &unlistable{}
+		e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
+		e.deliver(t, open())
+		s.prefix = "heads/"
+		if err := e.handle(ev); !errors.Is(err, errUnlistable) {
+			t.Errorf("%T: %v, want %v", ev, err, errUnlistable)
+		}
+	}
+}
+
+// A pass over a pull request with no record does not read what was shown of it, as
+// there is nothing that it could be about.
+func TestAFirstPassReadsNothingShown(t *testing.T) {
+	s := &unlistable{prefix: "shown/"}
+	e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
+	e.gh.set(approvedPR())
+	if err := e.handle(aboutPR); err != nil {
+		t.Errorf("the first pass: %v", err)
+	}
+	if err := e.handle(aboutPR); !errors.Is(err, errUnlistable) {
+		t.Errorf("the second pass: %v, want %v", err, errUnlistable)
 	}
 }
 

@@ -39,20 +39,6 @@ func Happened(first time.Time, e githubapp.Event, received time.Time) time.Time 
 	return received
 }
 
-// Fate is what becomes of a webhook about a commit.
-type Fate string
-
-// The fates.
-const (
-	// Ignored is a webhook that nothing follows from.
-	Ignored Fate = "ignored"
-	// Passed is one that starts a pass for a pull request.
-	Passed Fate = "passed"
-	// Kept is a failure on a commit that leads to no pull request yet. It is
-	// kept until a pass writes a pointer from the commit.
-	Kept Fate = "kept"
-)
-
 // FinishedCheck is a check run or a commit status, as a webhook reports it.
 type FinishedCheck struct {
 	Installation records.InstallationID
@@ -101,29 +87,23 @@ func failedConclusion(c string) bool {
 	return false
 }
 
-// CheckFate says what becomes of a check for one pull request whose head is its
-// commit, before anything is read from GitHub. pr is nil if the commit leads to
-// no pull request, or to one that has no record yet. a is its author.
+// CheckCounts says whether a finished check calls for a read of the pull request
+// from GitHub. The check's commit is the pull request's head or was, as far as the
+// record says, and a is its author.
 //
-// A check that failed starts a pass if the author has checks failed ticked on a
-// delivery and gets notifications about the repository there. The labels are
-// left to the pass, which reads them. One that finished without failing starts a
-// pass if the record has it as failed on the commit, so that the record comes to
-// say which checks fail now.
-func CheckFate(c FinishedCheck, pr *records.PullRequest, a Author) Fate {
+// A check that failed counts if it ran on the head commit, and the author has
+// checks failed ticked on a delivery and gets notifications about the repository
+// there. The labels are left to the pass, which reads them. One that finished
+// without failing counts if the record has it as failed on the commit, so that the
+// record comes to say which checks fail now.
+func CheckCounts(c FinishedCheck, pr records.PullRequest, a Author) bool {
 	switch {
-	case !c.Finished || c.Installation <= 0 || c.Repository <= 0 || c.SHA == "":
-		return Ignored
-	case pr == nil && c.Failed:
-		return Kept
-	case pr == nil || pr.State != records.PROpen:
-		return Ignored
-	case !c.Failed && hasFailed(pr.Checks, c.SHA, c.Name):
-		return Passed
-	case c.Failed && pr.AuthorID > 0 && len(NoChecks(a, *pr)) < len(a.Destinations):
-		return Passed
+	case pr.State != records.PROpen:
+		return false
+	case !c.Failed:
+		return hasFailed(pr.Checks, c.SHA, c.Name)
 	}
-	return Ignored
+	return pr.HeadSHA == c.SHA && pr.AuthorID > 0 && len(NoChecks(a, pr)) < len(a.Destinations)
 }
 
 // NoChecks gives the destinations where an author is not told about failed checks,
@@ -171,26 +151,14 @@ func NotAfterMerge(pr records.PullRequest, run records.FailedRun) string {
 	return ""
 }
 
-// RunFate says what becomes of a workflow run that failed. pr is the record that
-// the merge pointer of its commit leads to, or nil if there is none, and head is
-// whether the commit is the head of a pull request. A run on a head commit is
-// one of the pull request's own branch, and nobody is told of it here. A pointer
-// is written before its record is saved, so a record that does not say merged
-// yet soon will.
-func RunFate(run records.FailedRun, pr *records.PullRequest, head bool) Fate {
-	switch {
-	case run.ID <= 0 || run.Commit == "":
-		return Ignored
-	case pr != nil && pr.State == records.PRMerged:
-		return Passed
-	case pr == nil && head:
-		return Ignored
-	}
-	return Kept
+// RunCounts says whether a workflow run that failed is one that a pull request led
+// to by merging, as far as the record says.
+func RunCounts(run records.FailedRun, pr records.PullRequest) bool {
+	return pr.State == records.PRMerged && pr.MergeSHA == run.Commit
 }
 
-// UnmatchedLife is how long a failure is kept whose commit leads to no pull
-// request.
+// UnmatchedLife is how long a failure is kept for a pull request whose record comes
+// to have its commit.
 const UnmatchedLife = 24 * time.Hour
 
 // KeepCheck is what is kept of a check that failed. Which check it was is not
@@ -204,19 +172,15 @@ func KeepRun(inst records.InstallationID, repo records.RepositoryID, run records
 	return records.Unmatched{Installation: inst, Repository: repo, Commit: run.Commit, Run: &run, Happened: happened}
 }
 
-// KeptFate says what becomes of a failure that was kept for a commit in the Look
-// of a pull request's record. It is Passed or Ignored. The pass has Input.Kept,
-// the failure's Happened, and its Run or, for a check, the pull request read
-// from GitHub with its checks.
-func KeptFate(u records.Unmatched, pr records.PullRequest, a Author) Fate {
-	if u.Run == nil {
-		return CheckFate(FinishedCheck{Installation: u.Installation, Repository: u.Repository, SHA: u.Commit, Finished: true, Failed: true}, &pr, a)
+// KeptCounts is CheckCounts or RunCounts for a failure that was kept for a commit in
+// the Look of a pull request's record. The pass that it starts has Input.Kept, the
+// failure's Happened, and its Run or, for a check, the pull request read from
+// GitHub with its checks.
+func KeptCounts(u records.Unmatched, pr records.PullRequest, a Author) bool {
+	if u.Run != nil {
+		return RunCounts(*u.Run, pr)
 	}
-	if pr.MergeSHA != u.Commit {
-		// The commit is the pull request's head.
-		return RunFate(*u.Run, nil, true)
-	}
-	return RunFate(*u.Run, &pr, false)
+	return CheckCounts(FinishedCheck{SHA: u.Commit, Finished: true, Failed: true}, pr, a)
 }
 
 // addRun adds the workflow run to the record, if the merge led to it, in the

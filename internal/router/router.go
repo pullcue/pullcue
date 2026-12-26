@@ -37,10 +37,14 @@ type Input struct {
 	// LabelsWaited is set at the end of a wait for labels, so that the rules are
 	// tested although nothing changed.
 	LabelsWaited bool
+	// AboutCheck is set when a check calls for the pass, and FailedCheck is its
+	// name if a webhook reports that it failed on the head commit.
+	AboutCheck  bool
+	FailedCheck string
 	// Run is the failed workflow run that a webhook reports, or nil.
 	Run *records.FailedRun
 	// Kept is set when the pass handles a failure that was kept for a commit, as
-	// KeptFate says, and not a webhook.
+	// KeptCounts says, and not a webhook.
 	Kept bool
 
 	// Rules are all the rules, in number order, and Delivery is the delivery
@@ -84,16 +88,22 @@ type Decision struct {
 	// Record is the pull request's new record. The entries to queue are the
 	// ones it owes, and it has its expiry.
 	Record records.PullRequest
-	// Save is whether the record has to be saved. It is false if nothing changed
-	// and nothing is owed, by the old record either.
+	// Save is whether the record has to be saved. It does not if nothing changed
+	// and nothing is owed, by the old record either, and a check or a workflow run
+	// calls for the pass.
+	//
+	// Any other pass saves whatever it found. A change of the pull request can be
+	// undone again, and the pass of the second webhook then finds the record as it
+	// was. Its save makes the pass of the first lose its own, if that one read
+	// GitHub before the second change and has not saved yet. A check's pass needs
+	// no such save, because every change of the pull request has a webhook of its
+	// own. Many checks can fail at once, and their passes would hold each other up.
 	Save bool
 
-	// Head is the commit to write a head pointer for, and OldHead the one whose
-	// pointer to delete. Merge is the commit to write a merge pointer for. Each
-	// is empty if there is nothing to do.
-	Head    string
-	OldHead string
-	Merge   string
+	// Head is the commit to write a head pointer for, and Merge the one to write
+	// a merge pointer for. Each is empty if there is nothing to do.
+	Head  string
+	Merge string
 	// Wait is the wait for labels to write, if a rule has to wait.
 	Wait *records.Wait
 	// Look are the commits whose kept failures the pass has to look up once the
@@ -144,7 +154,7 @@ func Decide(in Input) Decision {
 	p.personal()
 	p.channels()
 
-	p.Save = in.Old == nil || len(p.entries) > 0 || len(p.prev.Owed) > 0 || !p.next.Same(p.unowed())
+	p.Save = in.GitHub != nil && !in.AboutCheck || len(p.entries) > 0 || len(p.prev.Owed) > 0 || !p.next.Same(p.unowed())
 	if p.Save {
 		p.next.Saved, p.next.Owed = p.saved, p.entries
 	}
@@ -202,13 +212,16 @@ func (p *pass) read() {
 	switch {
 	case current.Checks != nil && p.next.State == records.PROpen:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
+		if p.prev.Checks.Head == p.next.HeadSHA {
+			p.next.Checks.Queued = p.prev.Checks.Queued
+		}
 	case p.next.Checks.Head != p.next.HeadSHA:
 		p.next.Checks = records.HeadChecks{}
 	}
 
 	if p.changes.Has(NewHead) {
-		p.Head, p.OldHead = p.next.HeadSHA, p.prev.HeadSHA
-		p.next.Look = append(without(p.next.Look, p.OldHead), p.Head)
+		p.Head = p.next.HeadSHA
+		p.next.Look = append(without(p.next.Look, p.prev.HeadSHA), p.Head)
 	}
 	if p.next.State == records.PRMerged && p.next.MergeSHA != "" && p.next.MergeSHA != p.prev.MergeSHA {
 		p.Merge = p.next.MergeSHA

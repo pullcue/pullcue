@@ -67,13 +67,13 @@ func TestFinishedChecks(t *testing.T) {
 	}
 }
 
-func TestCheckFate(t *testing.T) {
+func TestCheckCounts(t *testing.T) {
 	author := newBench(t).in.Author
 	failed := FinishedCheck{Installation: 7, Repository: 100, SHA: "aaa", Name: "lint", Finished: true, Failed: true}
 	passed := failed
 	passed.Failed = false
-	pr := recorded(nil)
-	has := recorded(func(pr *records.PullRequest) {
+	pr := *recorded(nil)
+	has := *recorded(func(pr *records.PullRequest) {
 		pr.Checks = records.HeadChecks{Head: "aaa", Failed: []records.FailedCheck{{Name: "lint"}}}
 	})
 	filtered, unticked, off := author, author, author
@@ -83,53 +83,27 @@ func TestCheckFate(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		check  FinishedCheck
-		pr     *records.PullRequest
+		pr     records.PullRequest
 		author Author
-		want   Fate
+		want   bool
 	}{
-		{"failed", failed, pr, author, Passed},
-		{"failed, and the record has it", failed, has, author, Passed},
-		{"failed, with labels left to the pass", failed, pr, filtered, Passed},
-		{"failed, not ticked", failed, pr, unticked, Ignored},
-		{"failed, not subscribed", failed, pr, off, Ignored},
-		{"failed, not linked", failed, pr, Author{}, Ignored},
-		{"failed, a deleted author", failed, recorded(func(pr *records.PullRequest) { pr.AuthorID = 0 }), author, Ignored},
-		{"failed after the merge", failed, recorded(func(pr *records.PullRequest) { pr.State = records.PRMerged }), author, Ignored},
-		{"failed before its pull request", failed, nil, Author{}, Kept},
-		{"passed", passed, pr, author, Ignored},
-		{"passed on a re-run", passed, has, author, Passed},
-		{"passed on a re-run, no longer ticked", passed, has, unticked, Passed},
-		{"another check passed", FinishedCheck{Installation: 7, Repository: 100, SHA: "aaa", Name: "test", Finished: true}, has, author, Ignored},
-		{"passed on another commit", FinishedCheck{Installation: 7, Repository: 100, SHA: "bbb", Name: "lint", Finished: true}, has, author, Ignored},
-		{"passed before its pull request", passed, nil, Author{}, Ignored},
-		{"started", FinishedCheck{Installation: 7, Repository: 100, SHA: "aaa", Name: "lint"}, has, author, Ignored},
-		{"names no commit", FinishedCheck{Installation: 7, Repository: 100, Finished: true, Failed: true}, nil, Author{}, Ignored},
+		{"failed", failed, pr, author, true},
+		{"failed, and the record has it", failed, has, author, true},
+		{"failed, with labels left to the pass", failed, pr, filtered, true},
+		{"failed, not ticked", failed, pr, unticked, false},
+		{"failed, not subscribed", failed, pr, off, false},
+		{"failed, not linked", failed, pr, Author{}, false},
+		{"failed, a deleted author", failed, *recorded(func(pr *records.PullRequest) { pr.AuthorID = 0 }), author, false},
+		{"failed after the merge", failed, *recorded(func(pr *records.PullRequest) { pr.State = records.PRMerged }), author, false},
+		{"failed on another commit than the head", failed, *recorded(func(pr *records.PullRequest) { pr.HeadSHA = "bbb" }), author, false},
+		{"passed", passed, pr, author, false},
+		{"passed on a re-run", passed, has, author, true},
+		{"passed on a re-run, no longer ticked", passed, has, unticked, true},
+		{"another check passed", FinishedCheck{Installation: 7, Repository: 100, SHA: "aaa", Name: "test", Finished: true}, has, author, false},
+		{"passed on another commit", FinishedCheck{Installation: 7, Repository: 100, SHA: "bbb", Name: "lint", Finished: true}, has, author, false},
 	} {
-		if got := CheckFate(tc.check, tc.pr, tc.author); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestRunFate(t *testing.T) {
-	run := records.FailedRun{ID: 77, Commit: "mmm"}
-	merged := recorded(func(pr *records.PullRequest) { pr.State = records.PRMerged })
-	for _, tc := range []struct {
-		name string
-		run  records.FailedRun
-		pr   *records.PullRequest
-		head bool
-		want Fate
-	}{
-		{"on a merge", run, merged, false, Passed},
-		{"on a merge whose record is not saved yet", run, recorded(nil), false, Kept},
-		{"before its pull request", run, nil, false, Kept},
-		{"on a pull request's own branch", run, nil, true, Ignored},
-		{"on a merge commit that is a head as well", run, merged, true, Passed},
-		{"names no commit", records.FailedRun{ID: 77}, nil, false, Ignored},
-	} {
-		if got := RunFate(tc.run, tc.pr, tc.head); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		if got := CheckCounts(tc.check, tc.pr, tc.author); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -140,9 +114,6 @@ func TestACheckThatFailsBeforeItsPullRequest(t *testing.T) {
 	happened := start.Add(-time.Hour)
 	c := CheckRun(githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: githubapp.RepoRef{ID: 100},
 		HeadSHA: "aaa", Name: "lint", Conclusion: "failure"})
-	if got := CheckFate(c, nil, Author{}); got != Kept {
-		t.Fatalf("the check is %s, want it kept", got)
-	}
 	kept := KeepCheck(c, happened)
 	if want := (records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: happened}); kept != want {
 		t.Fatalf("kept %+v, want %+v", kept, want)
@@ -152,8 +123,8 @@ func TestACheckThatFailsBeforeItsPullRequest(t *testing.T) {
 	if b.last.Head != kept.Commit {
 		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Head, kept.Commit)
 	}
-	if got := KeptFate(kept, *b.record(), b.in.Author); got != Passed {
-		t.Fatalf("the kept check is %s, want a pass", got)
+	if !KeptCounts(kept, *b.record(), b.in.Author) {
+		t.Fatal("the kept check calls for no pass")
 	}
 	b.steps([]step{{name: "the kept check", gh: checked(waiting(), "lint"), want: []string{"U1 checks_failed aaa"},
 		change: func(in *Input) { in.Happened, in.Kept = kept.Happened, true }}})
@@ -267,7 +238,7 @@ func TestFinishingAPass(t *testing.T) {
 	}
 }
 
-func TestKeptFate(t *testing.T) {
+func TestKeptCounts(t *testing.T) {
 	author := newBench(t).in.Author
 	check := records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}
 	run := records.Unmatched{Installation: 7, Repository: 100, Commit: "mmm", Run: &records.FailedRun{ID: 77, Commit: "mmm"}}
@@ -279,17 +250,20 @@ func TestKeptFate(t *testing.T) {
 		kept   records.Unmatched
 		pr     records.PullRequest
 		author Author
-		want   Fate
+		want   bool
 	}{
-		{"a check", check, pr, author, Passed},
-		{"a check nobody asked for", check, pr, Author{}, Ignored},
-		{"a check, merged since", check, merged, author, Ignored},
-		{"a run on the merge", run, merged, author, Passed},
-		{"a run on the head", own, pr, author, Ignored},
-		{"a run on the head, merged since", own, merged, author, Ignored},
+		{"a check", check, pr, author, true},
+		{"a check nobody asked for", check, pr, Author{}, false},
+		{"a check, pushed since", check, *recorded(func(pr *records.PullRequest) { pr.HeadSHA = "bbb" }), author, false},
+		{"a check, merged since", check, merged, author, false},
+		{"a run on the merge", run, merged, author, true},
+		{"a run on the merge, whose record does not say so yet", run, pr, author, false},
+		{"a run on the merge commit of one that is open", run, *recorded(func(pr *records.PullRequest) { pr.MergeSHA = "mmm" }), author, false},
+		{"a run on the head", own, pr, author, false},
+		{"a run on the head, merged since", own, merged, author, false},
 	} {
-		if got := KeptFate(tc.kept, tc.pr, tc.author); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		if got := KeptCounts(tc.kept, tc.pr, tc.author); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -304,9 +278,6 @@ func TestARunThatFailsBeforeItsMerge(t *testing.T) {
 	}
 	b.steps([]step{{name: "opened", gh: waiting()}})
 	run := RunOf(e)
-	if got := RunFate(run, nil, false); got != Kept {
-		t.Fatalf("the run is %s, want it kept", got)
-	}
 	kept := KeepRun(7, 100, run, happened)
 
 	gh := mergedPR(waiting())
@@ -314,8 +285,8 @@ func TestARunThatFailsBeforeItsMerge(t *testing.T) {
 	if b.last.Merge != kept.Commit {
 		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Merge, kept.Commit)
 	}
-	if got := KeptFate(kept, *b.record(), b.in.Author); got != Passed {
-		t.Fatalf("the kept run is %s, want a pass", got)
+	if !KeptCounts(kept, *b.record(), b.in.Author) {
+		t.Fatal("the kept run calls for no pass")
 	}
 	got := b.pass(nil, func(in *Input) { in.Run, in.Happened, in.Kept = kept.Run, kept.Happened, true })
 	if want := []string{"U1 workflow_failed run/77"}; !slices.Equal(got, want) {

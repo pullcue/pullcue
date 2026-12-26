@@ -292,8 +292,8 @@ func (d shownDoc) shown(pr PRRef, to DeliveryName, destination string, v store.V
 	return Shown{PR: pr, Delivery: to, Destination: destination, Life: d.Life, Told: d.Told, State: d.State, Rule: d.Rule, Notes: d.Notes, version: v}
 }
 
-// Unmatched is a failure on a commit that led to no pull request, kept until the
-// pull request is seen.
+// Unmatched is a failure that is kept under its commit, for a pull request whose
+// record does not have the commit yet as its head or as its merge.
 type Unmatched struct {
 	Installation InstallationID
 	Repository   RepositoryID
@@ -540,8 +540,8 @@ func (db *DB) SaveShown(ctx context.Context, s Shown) (Shown, error) {
 // DeleteShown deletes the record of what a destination has been told and shown.
 func (db *DB) DeleteShown(ctx context.Context, s Shown) error { return db.s.Delete(ctx, s.key()) }
 
-// Keep keeps a failure whose commit leads to no pull request, unless it is kept
-// already. The record may be removed after expires.
+// Keep keeps a failure under its commit, unless it is kept already. The record may
+// be removed after expires.
 func (db *DB) Keep(ctx context.Context, u Unmatched, expires time.Time) error {
 	if u.Installation <= 0 || u.Repository <= 0 || u.Commit == "" {
 		return errors.New("a failure to keep needs a repository and a commit")

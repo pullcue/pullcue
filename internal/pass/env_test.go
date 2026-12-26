@@ -306,7 +306,7 @@ func (e *env) atOnce(n int, ev githubapp.Event) {
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
-			if err := e.handle(ev); err != nil && !errors.Is(err, records.ErrConflict) {
+			if err := e.handle(ev); err != nil && !errors.Is(err, errBusy) {
 				e.t.Errorf("Handle(%T): %v", ev, err)
 			}
 		})

@@ -27,9 +27,7 @@ func (p *pass) personal() {
 			p.tell(settings.ChangesRequested, records.Entry{Event: records.EventChangesRequested, Reviewer: changeRequest(r).Reviewer()})
 		}
 	}
-	if newFailure(p.prev.Checks, p.next.Checks, p.Author.Repo.Filters) {
-		p.tell(settings.ChecksFailed, records.Entry{Event: records.EventChecksFailed, Head: p.next.HeadSHA})
-	}
+	p.tellChecks()
 	if p.Run != nil {
 		p.tellRun()
 	}
@@ -40,11 +38,50 @@ func (p *pass) personal() {
 	}
 }
 
+// tellChecks queues the checks that failed on the head commit, if one that counts
+// for the author fails that did not before. The record says that a check has failed
+// whether or not anyone was told, so the check that a webhook reports is queued
+// again for a destination that has not been told of it.
+func (p *pass) tellChecks() {
+	e := records.Entry{Event: records.EventChecksFailed, Head: p.next.HeadSHA}
+	before := len(p.entries)
+	switch {
+	case newFailure(p.prev.Checks, p.next.Checks, p.Author.Repo.Filters):
+		p.tell(settings.ChecksFailed, e)
+	case p.failedAgain():
+		key := records.CheckFailedKey(p.next.HeadSHA, p.FailedCheck)
+		p.tellThose(settings.ChecksFailed, e, func(d Destination) bool {
+			return !shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life).HasTold(key)
+		})
+	}
+	if len(p.entries) > before {
+		p.next.Checks.Queued = p.now
+	}
+}
+
+// failedAgain says whether the check that a webhook reports as failed counts for
+// the author and still fails, and failed after an entry about the commit's checks
+// was last queued. That entry is about every check that had failed by then, so the
+// webhooks of checks that fail together, and a webhook that is delivered again,
+// queue no more of them.
+func (p *pass) failedAgain() bool {
+	return p.FailedCheck != "" && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued) &&
+		slices.ContainsFunc(CountingChecks(p.next.Checks.Failed, p.Author.Repo.Filters), func(c records.FailedCheck) bool { return c.Name == p.FailedCheck })
+}
+
 // tell queues an entry for each of the author's destinations where their
 // settings ask for the kind of notification.
 func (p *pass) tell(k records.Kind, e records.Entry) {
+	p.tellThose(k, e, func(Destination) bool { return true })
+}
+
+// tellThose is tell for the destinations that to accepts.
+func (p *pass) tellThose(k records.Kind, e records.Entry, to func(Destination) bool) {
 	e.Account = p.next.AuthorID
 	for _, d := range p.Author.Destinations {
+		if !to(d) {
+			continue
+		}
 		if send, why := settings.Decide(p.Author.Person, p.Author.Repo, d.Delivery, k, p.next); !send {
 			p.skip(d, e.Event, why)
 			continue

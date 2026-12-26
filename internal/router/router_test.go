@@ -247,7 +247,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	if !reflect.DeepEqual(b.last.Record, want) {
 		t.Errorf("record\n got %+v\nwant %+v", b.last.Record, want)
 	}
-	if d := b.last; !d.Save || d.Head != "aaa" || d.OldHead != "" || d.Merge != "" || d.Wait != nil {
+	if d := b.last; !d.Save || d.Head != "aaa" || d.Merge != "" || d.Wait != nil {
 		t.Errorf("decision %+v, want a save and a head pointer", d)
 	}
 }
@@ -264,11 +264,46 @@ func TestARepeatedWebhookChangesNothing(t *testing.T) {
 	} {
 		b.pass(&gh, nil)
 		before := b.record()
-		if got := b.pass(&gh, nil); len(got) != 0 || b.last.Save {
+		// It is saved all the same. A pass that read GitHub before this one, and has
+		// not saved yet, then loses its save.
+		if got := b.pass(&gh, nil); len(got) != 0 || !b.last.Save {
 			t.Errorf("the same again: queued %q, save %v", got, b.last.Save)
 		}
-		if after := b.record(); !reflect.DeepEqual(after, before) {
+		after := b.record()
+		if !after.Saved.After(before.Saved) {
+			t.Errorf("saved at %v, and the same again at %v", before.Saved, after.Saved)
+		}
+		if after.Saved = before.Saved; !after.Same(*before) {
 			t.Errorf("the same again changed the record:\n got %+v\nwant %+v", after, before)
+		}
+	}
+	// The pass of a check saves only what changed.
+	gh := checked(waiting(), "lint")
+	about := func(in *Input) { in.AboutCheck = true }
+	b = newBench(t)
+	if b.pass(&gh, about); !b.last.Save {
+		t.Error("a check that failed was not saved")
+	}
+	if b.pass(&gh, about); b.last.Save {
+		t.Error("the check was saved again")
+	}
+
+	// So does that of a workflow run.
+	gh = mergedPR(waiting())
+	b.pass(&gh, nil)
+	run := func(in *Input) {
+		in.Run = &records.FailedRun{ID: 77, Commit: "mmm", Branch: "main", StartedAt: closedAt}
+	}
+	b.pass(nil, run)
+	if !b.last.Save {
+		t.Error("a workflow run that failed was not saved")
+	}
+	for name, change := range map[string]func(*Input){
+		"a run after which nobody is told": func(in *Input) { run(in); in.Author = Author{} },
+		"a run that is not the merge's":    func(in *Input) { run(in); in.Run.Commit = "nnn" },
+	} {
+		if b.pass(nil, change); b.last.Save {
+			t.Errorf("%s was saved", name)
 		}
 	}
 }
@@ -340,7 +375,9 @@ func TestChecksFailedForTheAuthor(t *testing.T) {
 		{name: "another fails", gh: checked(waiting(), "lint", "test=TIMED_OUT"), want: []string{"U1 checks_failed aaa"}},
 		{name: "one passes on a re-run", gh: checked(waiting(), "lint=SUCCESS", "test=TIMED_OUT")},
 	})
-	want := records.HeadChecks{Head: "aaa", Failed: []records.FailedCheck{{Name: "test", Result: "TIMED_OUT", Required: true, URL: "https://ci/test"}}}
+	// The fifth pass was the last that queued an entry, four minutes after the first.
+	want := records.HeadChecks{Head: "aaa", Queued: start.Add(4 * time.Minute),
+		Failed: []records.FailedCheck{{Name: "test", Result: "TIMED_OUT", Required: true, URL: "https://ci/test"}}}
 	if got := b.record().Checks; !reflect.DeepEqual(got, want) {
 		t.Errorf("checks %+v, want %+v", got, want)
 	}
@@ -354,6 +391,39 @@ func TestChecksFailedForTheAuthor(t *testing.T) {
 	b.steps([]step{
 		{name: "the same check on the new head", gh: pushed("bbb", checked(draft(waiting()), "lint")), want: []string{"U1 checks_failed bbb"}},
 		{name: "closed", gh: closedPR(pushed("bbb", checked(waiting(), "lint", "test")), closedAt)},
+	})
+}
+
+// A check that fails again is told to whoever has not been told of it. The record
+// having it as failed does not say that anyone was.
+func TestACheckThatFailsAgain(t *testing.T) {
+	const told, untold = "U1 checks_failed aaa", "U2 checks_failed aaa"
+	b := newBench(t)
+	b.in.Author.Destinations = append(b.in.Author.Destinations, Destination{slack, "U2"})
+	b.in.Author.Repo.Filters = records.RepoFilters{RequiredChecksOnly: true, IgnoreChecks: []string{"flaky*"}, RequireLabels: []string{"ready"}}
+	ready := labelled(waiting(), "ready")
+	// failed is a webhook of a check that failed at a time after now.
+	failed := func(name string, after time.Duration) func(*Input) {
+		return func(in *Input) { in.FailedCheck, in.Happened = name, in.Now.Add(after) }
+	}
+	b.steps([]step{
+		{name: "opened", gh: waiting()},
+		{name: "one fails that the labels rule out", gh: checked(waiting(), "lint"), change: failed("lint", 0)},
+		{name: "and once more after a label", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{told, untold}},
+		{name: "the webhook of a failure that this entry is about", gh: checked(ready, "lint"), change: failed("lint", -2*time.Minute)},
+		{name: "it fails again before anyone is told", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{told, untold}},
+	})
+	b.in.Shown = []records.Shown{{PR: ref, Delivery: slack, Destination: "U1", Life: "life1", Told: []string{records.CheckFailedKey("aaa", "lint")}}}
+	b.steps([]step{
+		{name: "again, with one told", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{untold}},
+		{name: "an optional one, again", gh: checked(ready, "lint", "!docs"), change: failed("docs", 0)},
+		{name: "one that is ignored, again", gh: checked(ready, "lint", "flaky-e2e"), change: failed("flaky-e2e", 0)},
+		{name: "no longer ignored", gh: checked(ready, "lint", "flaky-e2e"), want: []string{told, untold}, change: func(in *Input) {
+			failed("flaky-e2e", 0)(in)
+			in.Author.Repo.Filters.IgnoreChecks = nil
+		}},
+		{name: "one that has passed since", gh: checked(ready, "lint=SUCCESS", "flaky-e2e"), change: failed("lint", 0)},
+		{name: "one that fails as the pull request closes", gh: closedPR(checked(ready, "flaky-e2e"), closedAt), change: failed("flaky-e2e", 0)},
 	})
 }
 
@@ -621,26 +691,26 @@ func TestEntriesForOneDestinationAreNumbered(t *testing.T) {
 
 func TestTheRecordsExpiryAndPointers(t *testing.T) {
 	b := newBench(t)
-	check := func(name string, gh githubapp.PullRequest, expires time.Time, head, oldHead, merge string) {
+	check := func(name string, gh githubapp.PullRequest, expires time.Time, head, merge string) {
 		t.Helper()
 		b.pass(&gh, nil)
 		if got := b.record().Expires(); !got.Equal(expires) {
 			t.Errorf("%s: expires %v, want %v", name, got, expires)
 		}
-		if d := b.last; d.Head != head || d.OldHead != oldHead || d.Merge != merge {
-			t.Errorf("%s: pointers %q, %q and %q, want %q, %q and %q", name, d.Head, d.OldHead, d.Merge, head, oldHead, merge)
+		if d := b.last; d.Head != head || d.Merge != merge {
+			t.Errorf("%s: pointers %q and %q, want %q and %q", name, d.Head, d.Merge, head, merge)
 		}
 	}
-	check("opened", waiting(), time.Time{}, "aaa", "", "")
-	check("pushed", pushed("bbb", waiting()), time.Time{}, "bbb", "aaa", "")
-	check("closed", closedPR(pushed("bbb", waiting()), closedAt), closedAt.Add(Retention), "", "", "")
-	check("reopened", pushed("bbb", waiting()), time.Time{}, "", "", "")
+	check("opened", waiting(), time.Time{}, "aaa", "")
+	check("pushed", pushed("bbb", waiting()), time.Time{}, "bbb", "")
+	check("closed", closedPR(pushed("bbb", waiting()), closedAt), closedAt.Add(Retention), "", "")
+	check("reopened", pushed("bbb", waiting()), time.Time{}, "", "")
 	merged := mergedPR(pushed("bbb", waiting()))
 	early := merged
 	early.MergeSHA = ""
-	check("merged, with no commit named yet", early, closedAt.Add(Retention), "", "", "")
-	check("merged", merged, closedAt.Add(Retention), "", "", "mmm")
-	check("merged still", merged, closedAt.Add(Retention), "", "", "")
+	check("merged, with no commit named yet", early, closedAt.Add(Retention), "", "")
+	check("merged", merged, closedAt.Add(Retention), "", "mmm")
+	check("merged still", merged, closedAt.Add(Retention), "", "")
 }
 
 func TestTheDescriptionIsCut(t *testing.T) {

@@ -2,7 +2,9 @@ package pass
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -395,6 +397,167 @@ func TestAPushStartsAgain(t *testing.T) {
 	}
 	// What was told about the commit before is forgotten.
 	e.wantTold(t, records.CheckFailedKey("bbb", "required"))
+}
+
+// A failure on a commit that is no longer the head is told to nobody, and costs no
+// read of GitHub. It is kept, so that it is found if the commit comes back.
+func TestAFailureOnAnEarlierCommit(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	pushed := withChecks(requiredFailed)
+	pushed.HeadSHA = "bbb"
+	e.deliver(t, pushed)
+	before, _ := e.record(t)
+	reads, _ := e.gh.counts()
+	e.check(t, pushed, failedOn("aaa"))
+	if after, _ := e.gh.counts(); after != reads {
+		t.Errorf("%d reads of GitHub, want none", after-reads)
+	}
+	if after, _ := e.record(t); !after.Same(before) {
+		t.Errorf("the record is now %+v, want %+v", after, before)
+	}
+	if got := len(e.chat.Calls()); got != 0 {
+		t.Errorf("%d calls of the platform, want none", got)
+	}
+	if got, want := e.keys(t, "unmatched/"), []string{"unmatched/7/100/aaa/checks"}; !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
+	}
+
+	e.deliver(t, withChecks(requiredFailed))
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want one once the commit is the head again", got)
+	}
+}
+
+// What a pass left undone is done by the next webhook, also if nothing else follows
+// from that one.
+func TestAWebhookThatCallsForNothingFinishesTheRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   githubapp.Event
+		// gone is a pull request that GitHub no longer has. No check on it counts.
+		gone bool
+		look []string
+	}{
+		{name: "a failure on an earlier commit", ev: failedOn("aaa")},
+		{name: "a check that passed", ev: githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Name: "x", Conclusion: "success"}},
+		{name: "a pull request that is gone", ev: aboutPR, gone: true, look: []string{"bbb"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			pr, _ := e.record(t)
+			pr.HeadSHA, pr.Look = "bbb", []string{"bbb"}
+			pr.Owed = []records.Entry{{Event: records.EventReviewsComplete, Key: "complete/1", Life: pr.Life, Account: 42, Queued: clock, Happened: clock,
+				QueuePlace: records.QueuePlace{Delivery: desk, Destination: authorDMs, Saved: pr.Saved, PR: ref}}}
+			if _, err := e.db.SavePR(ctx, pr); err != nil {
+				t.Fatal(err)
+			}
+			e.gh.found = !tc.gone
+			if err := e.handle(tc.ev); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(e.queued()); got != 1 {
+				t.Errorf("%d entries in the queue, want the one that the record owed", got)
+			}
+			if pr, _ := e.record(t); len(pr.Owed) > 0 || !slices.Equal(pr.Look, tc.look) {
+				t.Errorf("the record owes %+v and looks for %q, want nothing owed and %q", pr.Owed, pr.Look, tc.look)
+			}
+		})
+	}
+}
+
+// The record has a check as failed whether or not the author was told. When it
+// fails again they are, if nothing stands in the way by then.
+func TestACheckThatFailsAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first func(t *testing.T, e *env)
+	}{
+		{"left out as late", func(t *testing.T, e *env) {
+			// The one late DM is about the review.
+			pr := open()
+			pr.ReviewDecision = githubapp.ReviewChangesRequested
+			pr.Reviews = []githubapp.Review{changesReview("bob", "R1")}
+			failing := pr
+			failing.Checks = []githubapp.Check{requiredFailed}
+			e.miss(t, e.as(pr), e.failing(failing))
+			if got := e.dms(); len(got) != 1 || !strings.Contains(got[0], "Changes requested") {
+				t.Fatalf("DMs after the outage = %q, want one about the review", got)
+			}
+		}},
+		{"refused", func(t *testing.T, e *env) {
+			e.chat.Fail(chattest.ErrPermanent)
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.chat.Fail(nil)
+		}},
+		{"ruled out by a label", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"frontend"} })
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = nil })
+		}},
+		{"ignored", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = []string{"required"} })
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = nil })
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			tc.first(t, e)
+			before := len(e.dms())
+			e.now = e.now.Add(5 * time.Minute)
+			for range 2 {
+				e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+				e.now = e.now.Add(5 * time.Minute)
+			}
+			if got := e.dms()[before:]; !slices.Equal(got, []string{requiredDM}) {
+				t.Errorf("DMs once it failed again = %q, want one", got)
+			}
+		})
+	}
+}
+
+// While the platform fails, a check that is run again and fails adds one entry each
+// time. A webhook that comes twice adds none, and neither does one of a check that
+// an entry is about already.
+func TestFailuresWhileThePlatformFails(t *testing.T) {
+	e := newEnv(t)
+	e.choose(t, allChecks)
+	e.deliver(t, open())
+	e.chat.Fail(chattest.ErrRetryable)
+	e.gh.set(withChecks(requiredFailed, optionalFailed))
+	optional := failedOn("aaa")
+	optional.Name = optionalFailed.Name
+	handle := func(ev githubapp.Event, happened time.Time, want int) {
+		t.Helper()
+		if err := e.r.Handle(ctx, ev, happened); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(e.queued()); got != want {
+			t.Errorf("%d entries, want %d", got, want)
+		}
+	}
+	failed := e.now.Add(-2 * time.Second)
+	for range 10 {
+		handle(failedOn("aaa"), failed, 1)
+		handle(optional, failed, 1)
+		e.now = e.now.Add(time.Second)
+	}
+	for n := range 3 {
+		e.now = e.now.Add(time.Minute)
+		handle(failedOn("aaa"), e.now, n+2)
+	}
+	e.settle()
+	e.chat.Fail(nil)
+	e.catchUp(t)
+	if got := e.dms(); !slices.Equal(got, []string{bothDM}) {
+		t.Errorf("DMs once the platform works = %q, want one", got)
+	}
+	if got := len(e.edits()); got != 0 {
+		t.Errorf("%d edits, want none", got)
+	}
 }
 
 func TestAPassedCheckIsNotReadForOnAHeadWithNoFailure(t *testing.T) {
