@@ -135,7 +135,7 @@ func NewWorker(d Deps) *Worker {
 	}
 	for _, dv := range d.Deliveries {
 		w.deliveries[dv.Name()] = dv
-		w.health[dv.Name()] = &health{}
+		w.health[dv.Name()] = &health{trying: map[router.Destination]bool{}}
 	}
 	return w
 }
@@ -383,8 +383,8 @@ func (w *Worker) choose(ctx context.Context, lines []line, now time.Time) []turn
 }
 
 // release lets every destination that waits be tried once whatever its time for
-// another try, if its delivery's service has come to work again. One that is being
-// worked is having its try. It also forgets the destinations that wait no longer.
+// another try, if its delivery's service has come to work again. One whose try is
+// in hand is having it. It also forgets the destinations that wait no longer.
 // The caller holds w.mu.
 func (w *Worker) release(lines []line) {
 	was := map[records.DeliveryName]map[router.Destination]bool{}
@@ -396,7 +396,7 @@ func (w *Worker) release(lines []line) {
 		if h == nil {
 			continue
 		}
-		if _, working := w.active[l.to]; h.recovered && !working || was[l.to.Delivery][l.to] {
+		if h.recovered && !h.trying[l.to] || was[l.to.Delivery][l.to] {
 			h.free[l.to] = true
 		}
 	}

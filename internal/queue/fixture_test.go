@@ -65,6 +65,8 @@ type recorder struct {
 	jobs      []told
 	diagnosed []time.Time
 	refs      int
+	// thinks is how long it takes to say what is wrong.
+	thinks time.Duration
 }
 
 type answer func(ctx context.Context, job Job, res Result) Result
@@ -104,6 +106,7 @@ func (r *recorder) Destination(_ context.Context, id records.GitHubUserID) (stri
 }
 
 func (r *recorder) Diagnose(context.Context) string {
+	time.Sleep(r.thinks)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.diagnosed = append(r.diagnosed, time.Now())
@@ -382,6 +385,15 @@ func (fx *fixture) shown(pr int, d records.DeliveryName, to string) records.Show
 	s, err := fx.db.Shown(context.Background(), ref(pr), d, to)
 	must(fx.t, err)
 	return s
+}
+
+// setDest changes a destination's record.
+func (fx *fixture) setDest(to string, change func(d *records.Dest)) {
+	fx.t.Helper()
+	d := fx.dest(to)
+	change(&d)
+	_, err := fx.db.SaveDest(context.Background(), d, time.Now().Add(destLife))
+	must(fx.t, err)
 }
 
 func (fx *fixture) dest(to string) records.Dest {

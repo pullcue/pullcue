@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
 )
 
 // lease is a destination that this copy holds.
@@ -40,8 +41,7 @@ func (w *Worker) take(ctx context.Context, t turn) (*lease, error) {
 	now := w.Now()
 	switch {
 	case !w.mayHold(d, now):
-		// Another copy is trying it.
-		w.tried(t)
+		w.triedElsewhere(t.to)
 		return nil, nil
 	case !t.free && now.Before(d.RetryAt):
 		return nil, nil
@@ -52,10 +52,10 @@ func (w *Worker) take(ctx context.Context, t turn) (*lease, error) {
 		}
 		return nil, nil
 	}
-	w.tried(t)
 	l := &lease{w: w, rec: d, ctx: ctx}
 	err = l.hold()
 	if errors.Is(err, records.ErrConflict) {
+		w.triedElsewhere(t.to)
 		return nil, nil
 	}
 	if err != nil {
@@ -64,12 +64,22 @@ func (w *Worker) take(ctx context.Context, t turn) (*lease, error) {
 	return l, nil
 }
 
-// tried notes that a destination is being tried, so that its time for another
-// try counts from here on.
-func (w *Worker) tried(t turn) {
+// triedElsewhere notes that another copy tries a destination, so that its time
+// for another try counts from here on.
+func (w *Worker) triedElsewhere(to router.Destination) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.health[t.to.Delivery].free, t.to)
+	delete(w.health[to.Delivery].free, to)
+}
+
+// trying notes the same of a try that this copy begins, and that the try is in
+// hand until observe has its result.
+func (w *Worker) trying(to router.Destination) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	h := w.health[to.Delivery]
+	delete(h.free, to)
+	h.trying[to] = true
 }
 
 // hold writes the lease for its full time.
@@ -317,6 +327,7 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	if ctx.Err() != nil {
 		return 0, errStop
 	}
+	w.trying(t.to)
 	res := w.handle(ctx, d, job)
 	return len(entries), w.record(l, t, j, entries, job, res)
 }
@@ -440,6 +451,7 @@ func (w *Worker) observe(t *turn, res Result, refused bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	h := w.health[t.to.Delivery]
+	delete(h.trying, t.to)
 	for _, r := range res.Items {
 		if r.Outcome == Refused && !res.Again {
 			h.refused++

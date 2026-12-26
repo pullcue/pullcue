@@ -27,6 +27,8 @@ type health struct {
 	// since. They may be tried whatever their time for another try.
 	recovered bool
 	free      map[router.Destination]bool
+	// trying are the destinations whose delivery has a job in hand.
+	trying map[router.Destination]bool
 
 	// refused and expired count the entries that were dropped since this copy
 	// started.
@@ -52,7 +54,6 @@ func (h *health) observe(res Result, refused, probe bool, now time.Time) (recove
 		h.fails++
 		h.answer = res.Why
 		if h.fails == troubledAfter {
-			h.recovered, h.free = false, nil
 			h.probes, h.next = 0, now.Add(probeWait(0))
 		}
 	}

@@ -15,7 +15,9 @@ import (
 )
 
 // hooked is a store that calls a function after each of its calls, which can
-// make the call take a while, make it fail, or do something of its own.
+// make the call take a while, make it fail, or do something of its own. It calls
+// it before a write too, as "putting", and then a failure keeps the write from
+// being made.
 type hooked struct {
 	store.Store
 	mu sync.Mutex
@@ -47,6 +49,9 @@ func (h *hooked) Get(ctx context.Context, key string) (store.Record, error) {
 }
 
 func (h *hooked) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if err := h.called("putting", r.Key, nil, nil); err != nil {
+		return "", err
+	}
 	v, err := h.Store.Put(ctx, r)
 	return v, h.called("put", r.Key, nil, err)
 }
@@ -195,5 +200,109 @@ func TestReadAgainAfterRecovery(t *testing.T) {
 		if len(jobs) != 5 || slices.MaxFunc(jobs, func(a, b told) int { return a.at.Compare(b.at) }).at.Sub(jobs[0].at) > readEvery {
 			t.Errorf("told %+v", fx.told())
 		}
+	})
+}
+
+// TestFreeTryAfterStoreFails has the store fail as a destination is to be tried
+// because the service works again.
+func TestFreeTryAfterStoreFails(t *testing.T) {
+	withHooks(t, func(fx *fixture, h *hooked) {
+		fx.down()
+		fx.channels(5)
+		fx.setDest("D04", func(d *records.Dest) { d.Fails, d.RetryAt = 8, time.Now().Add(time.Hour) })
+		fx.start(fx.worker("a"))
+		fx.wait(14 * second)
+		fx.told()
+		failed := false
+		h.hook(func(op, key string, _ []store.Record) error {
+			if op == "putting" && key == "dest/fake/D04" && !failed {
+				failed = true
+				return errors.New("the store did not answer")
+			}
+			return nil
+		})
+		fx.rec.answers(nil)
+		fx.wait(5 * second)
+		if got := fx.told(); len(got) != 4 || !failed {
+			t.Errorf("told %q, want the other four", got)
+		}
+		fx.wait(readEvery)
+		fx.want("once the store works", "1:merged")
+	})
+}
+
+// TestFreeTryTaken has another copy take a destination as this one is about to try
+// it because the service works again.
+func TestFreeTryTaken(t *testing.T) {
+	withHooks(t, func(fx *fixture, h *hooked) {
+		fx.down()
+		fx.channels(5)
+		fx.setDest("D04", func(d *records.Dest) { d.Fails, d.RetryAt = 8, time.Now().Add(time.Hour) })
+		fx.start(fx.worker("a"))
+		fx.wait(14 * second)
+		fx.told()
+		taken := false
+		h.hook(func(op, key string, _ []store.Record) error {
+			if op != "putting" || key != "dest/fake/D04" || taken {
+				return nil
+			}
+			taken = true
+			d := fx.dest("D04")
+			d.Holder, d.Until = "another copy", time.Now().Add(5*second)
+			_, err := records.New(h.Store).SaveDest(context.Background(), d, time.Now().Add(destLife))
+			return err
+		})
+		fx.rec.answers(nil)
+		fx.wait(10 * time.Minute)
+		if got := fx.told(); len(got) != 4 || !taken {
+			t.Errorf("told %q, want the other four", got)
+		}
+	})
+}
+
+// TestHeldReadFails has the store fail to say whether webhooks are still to come.
+func TestHeldReadFails(t *testing.T) {
+	withHooks(t, func(fx *fixture, h *hooked) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.queue(fx.forSarah(1, run(1), time.Hour))
+		h.hook(func(op, key string, _ []store.Record) error {
+			if op == "list" && key == "retries/" {
+				return errors.New("the store did not answer")
+			}
+			return nil
+		})
+		fx.start(fx.worker("a"))
+		fx.wait(5 * time.Minute)
+		fx.want("while it is not known whether more is to come")
+		h.hook(nil)
+		fx.wait(readEvery)
+		fx.want("once it is", "1:run/1")
+	})
+}
+
+// TestGiveUpFails has the store fail as a lease is given up. The copy that has it
+// goes on with the destination all the same.
+func TestGiveUpFails(t *testing.T) {
+	withHooks(t, func(fx *fixture, h *hooked) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.queue(fx.forSarah(1, run(1)))
+		h.hook(func(op, key string, _ []store.Record) error {
+			// The lease was taken with the first write of the record.
+			if op == "putting" && strings.HasPrefix(key, "dest/") {
+				return errors.New("the store did not answer")
+			}
+			return nil
+		})
+		fx.start(fx.worker("a"))
+		synctest.Wait()
+		h.hook(nil)
+		if d := fx.dest(dm); d.Holder == "" {
+			t.Fatalf("the lease was given up: %+v", d)
+		}
+		fx.queue(fx.forSarah(1, run(2)))
+		fx.wait(readEvery)
+		fx.want("while its own lease stands", "1:run/1", "1:run/2")
 	})
 }

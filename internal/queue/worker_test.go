@@ -58,6 +58,14 @@ var scenarios = []struct {
 	{"the destination that was just tried has had its try", testRecoveryOnce},
 	{"a destination that waits keeps its try", testRecoveryAfter},
 	{"a destination is tried once when a service works again", testRecoveryFails},
+	{"a late destination that is woken keeps its try", testRecoveryWoken},
+	{"a destination that another copy tries has had its try", testRecoveryElsewhere},
+	{"a destination whose try is in hand has had its try", testRecoveryInHand},
+	{"a destination whose try failed has another while its delivery looks for the cause", testRecoveryDiagnosing},
+	{"a single try goes to a destination that may be tried", testSingleTryMay},
+	{"a failure after a success is the first in a row", testFailsAfterSuccess},
+	{"a refusal in a job that is tried again is not counted", testRefusedAgain},
+	{"a panic leaves the state unknown", testPanicState},
 	{"nothing is sent before a wait is over", testWaitIsKept},
 	{"what a failed job changed is recorded", testAgainRecorded},
 	{"an empty queue forgets the tries that failed", testExpiredForgets},
@@ -1173,6 +1181,185 @@ func testRecoveryFails(fx *fixture) {
 	fx.wait(10 * time.Minute)
 	if got := fx.told(); len(got) != 4 {
 		fx.t.Errorf("told %q, want one try of each", got)
+	}
+}
+
+// testRecoveryWoken has more destinations wait than are worked at once when the
+// service works again, and a new entry come for the last of them, whose first is
+// late.
+func testRecoveryWoken(fx *fixture) {
+	fx.down()
+	fx.channels(20)
+	fx.wait(time.Hour)
+	fx.setDest("D19", func(d *records.Dest) { d.Fails, d.RetryAt = 8, time.Now().Add(time.Hour) })
+	w := fx.worker("a")
+	fx.start(w)
+	fx.wait(14 * second)
+	fx.told()
+	fx.rec.answers(slow(4*second, nil))
+	// The first of them is told after 5 seconds, and then the others.
+	fx.wait(6 * second)
+	e := fx.place(records.Entry{Event: records.EventMerged, Key: "more", Rule: 1}, fake, "D19", 1)
+	fx.queue(e)
+	w.Wake([]records.Entry{e})
+	fx.wait(14 * second)
+	if got := fx.told(); len(got) != 20 || !slices.Contains(got, "1:merged 1:more") {
+		fx.t.Errorf("told %q, want all twenty", got)
+	}
+}
+
+func testRecoveryElsewhere(fx *fixture) {
+	fx.down()
+	fx.channels(5)
+	fx.setDest("D04", func(d *records.Dest) {
+		d.Fails, d.RetryAt = 8, time.Now().Add(time.Hour)
+		d.Holder, d.Until = "another copy", time.Now().Add(time.Minute)
+	})
+	fx.start(fx.worker("a"))
+	fx.wait(14 * second)
+	fx.told()
+	fx.rec.answers(nil)
+	fx.wait(10 * time.Minute)
+	if got := fx.told(); len(got) != 4 {
+		fx.t.Errorf("told %q, want the other four", got)
+	}
+}
+
+// testRecoveryInHand has the service work again while the try of D04, which then
+// fails, is in hand.
+func testRecoveryInHand(fx *fixture) {
+	fx.rec.answers(func(ctx context.Context, job Job, res Result) Result {
+		switch job.Destination {
+		case "D03":
+			return slow(4*second, nil)(ctx, job, res)
+		case "D04":
+			return slow(6*second, down)(ctx, job, res)
+		}
+		return slow(second, down)(ctx, job, res)
+	})
+	fx.channels(5)
+	fx.setDest("D04", func(d *records.Dest) { d.Fails = 8 })
+	fx.start(fx.worker("a"))
+	// All of them are in hand.
+	fx.wait(second / 2)
+	fx.rec.answers(nil)
+	fx.wait(10 * time.Minute)
+	if got := fx.told(); len(got) != 5+3 {
+		fx.t.Errorf("%d tries, want another of the three that failed before", len(got))
+	}
+	fx.left(1)
+}
+
+// testRecoveryDiagnosing has the service work again a moment after the tries of
+// three destinations failed, while the delivery still looks for the cause.
+func testRecoveryDiagnosing(fx *fixture) {
+	fx.rec.thinks = 8 * second
+	fx.rec.answers(func(ctx context.Context, job Job, res Result) Result {
+		if job.Destination == "D03" {
+			return slow(4*second, nil)(ctx, job, res)
+		}
+		return slow(second, down)(ctx, job, res)
+	})
+	fx.channels(4)
+	for i := range 3 {
+		fx.setDest(fmt.Sprintf("D%02d", i), func(d *records.Dest) { d.Fails = 8 })
+	}
+	fx.start(fx.worker("a"))
+	// All of them are in hand.
+	fx.wait(second / 2)
+	fx.rec.answers(nil)
+	fx.wait(readEvery)
+	if got := fx.told(); len(got) != 4+3 {
+		fx.t.Errorf("%d tries, want another of the three that failed", len(got))
+	}
+	fx.left(0)
+}
+
+func testSingleTryMay(fx *fixture) {
+	fx.down()
+	fx.channels(3)
+	fx.start(fx.worker("a"))
+	fx.wait(14 * second)
+	fx.told()
+	// The time for another try passed longest ago for the first two.
+	fx.setDest("D00", func(d *records.Dest) { d.RetryAt, d.After = time.Time{}, time.Now().Add(time.Hour) })
+	fx.setDest("D01", func(d *records.Dest) {
+		d.RetryAt, d.Holder, d.Until = time.Time{}, "another copy", time.Now().Add(time.Hour)
+	})
+	fx.wait(2 * second)
+	if jobs := fx.jobs(); len(jobs) != 1 || jobs[0].job.Destination != "D02" {
+		fx.t.Errorf("tried %+v, want D02 alone", jobs)
+	}
+}
+
+func testFailsAfterSuccess(fx *fixture) {
+	fx.subscribe(fake)
+	fx.pr(1, nil)
+	fx.queue(fx.forSarah(1, run(1)), fx.forSarah(1, run(2)))
+	fx.setDest(dm, func(d *records.Dest) { d.Fails = 5 })
+	fx.rec.answers(func(_ context.Context, job Job, res Result) Result {
+		if job.Items[0].Entry.Run == 1 {
+			return res
+		}
+		return failAll(job, "HTTP 503")
+	})
+	fx.start(fx.worker("a"))
+	fx.wait(2 * second)
+	fx.want("one told and one tried", "1:run/1", "1:run/2")
+	if d := fx.dest(dm); d.Fails != 1 {
+		fx.t.Errorf("the destination's record: %+v", d)
+	}
+}
+
+// testRefusedAgain has a job in which the service refuses one item, and does not
+// answer about the other.
+func testRefusedAgain(fx *fixture) {
+	fx.subscribe(fake)
+	fx.pr(1, nil)
+	fx.queue(fx.forSarah(1, run(1)), fx.forSarah(1, run(2)))
+	fx.wait(time.Hour)
+	again := true
+	fx.rec.answers(func(_ context.Context, job Job, res Result) Result {
+		if again {
+			res = failAll(job, "HTTP 503")
+		}
+		res.Items[0].Outcome, res.Items[0].Why = Refused, "too long"
+		again = false
+		return res
+	})
+	w := fx.worker("a")
+	fx.start(w)
+	synctest.Wait()
+	fx.left(2)
+	if h := w.Snapshot().Services[0]; h.Refused != 0 || h.Failing.IsZero() {
+		fx.t.Errorf("the service is %+v while the job is tried", h)
+	}
+	fx.wait(readEvery)
+	fx.want("both tries", "1:run/1 1:run/2", "1:run/1 1:run/2")
+	fx.left(0)
+	if h := w.Snapshot().Services[0]; h.Refused != 1 {
+		fx.t.Errorf("the service is %+v", h)
+	}
+	if s := fx.shown(1, fake, dm); !slices.Equal(s.Told, []string{"run/2"}) {
+		fx.t.Errorf("recorded %+v", s)
+	}
+}
+
+// testPanicState has a delivery panic once it may have changed a post.
+func testPanicState(fx *fixture) {
+	n := fx.rule(nil)
+	pr := fx.pr(1, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+	_, err := fx.db.SaveShown(context.Background(), records.Shown{PR: ref(1), Delivery: fake, Destination: channel, Life: pr.Life, Rule: n,
+		Told: []string{records.PostKey}, State: records.PostOpen, Notes: map[string]string{"post": "m0"}})
+	must(fx.t, err)
+	fx.rec.answers(func(context.Context, Job, Result) Result { panic("a fault after an edit") })
+	fx.queue(fx.forChannel(1, records.EventMerged, records.MergedKey, n))
+	fx.start(fx.worker("a"))
+	fx.wait(second)
+	fx.want("a panic", "1:merged")
+	fx.left(0)
+	if s := fx.shown(1, fake, channel); s.State != records.PostUnknown || s.HasTold(records.MergedKey) || s.Notes["post"] != "m0" {
+		fx.t.Errorf("recorded %+v", s)
 	}
 }
 
