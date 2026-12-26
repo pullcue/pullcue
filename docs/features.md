@@ -1,6 +1,6 @@
 # PullCue features: account linking and notifications
 
-Status: built, 2026-12-17, apart from what is noted here. Account linking, the personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorisation page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack. The changes requested notification has been tried in Slack with one reviewer, who requested changes, did so again with nothing pushed, and again after a push. Two reviewers have not been tried there yet.
+Status: built, 2026-12-17, apart from what is noted here. Account linking, the personal notifications with subscriptions per repository and their offer, the App Home tab, channel rules with their list and form, channel posts and follow-ups, and catching up after a stop all work as described. The form in which notifications wait until Slack takes them has been tested with stand-ins for GitHub and Slack, and not yet against the real ones. Not built yet: links supplied by the customer (only a development tool can import them), suggested links, and everything under [Ideas for later](#ideas-for-later). Slack Enterprise Grid has not been tested. A person has tried in Slack linking through GitHub's authorisation page, the App Home tab, unsubscribing as it was before Slack's confirmation dialog, the subscription form and its refusal, and the offer's Subscribe and Ignore repository buttons. The rule list and form, the ping, the subscription form's fields appearing and disappearing as its boxes are ticked, the links to the App Home tab and Slack's confirmation dialog on Unsubscribe have been tested against Slack's documented payloads, but not yet by a person in Slack. The changes requested notification has been tried in Slack with one reviewer, who requested changes, did so again with nothing pushed, and again after a push. Two reviewers have not been tried there yet.
 
 This document describes what PullCue does for its users: how they link their accounts, the Slack notifications it sends and the rules that decide them. How PullCue is hosted and connected to GitHub and Slack is in [design.md](design.md). How it works inside is in [implementation.md](implementation.md). How a customer installs it is in [installation/](installation/index.md).
 
@@ -19,8 +19,8 @@ Goals:
 
 - Tell a PR author when they need to act, so they don't have to watch GitHub.
 - Let a team see the PRs waiting for its review in its own channel, and see them resolve, without each member setting anything up.
-- One notification per change of state. A repeated webhook or a re-run check must not send a second message.
-- Nothing lost across a short restart. A notification that fell due while PullCue was stopped for up to 30 minutes is sent when it starts again. After a longer stop, less is sent. See [After PullCue has been stopped](#after-pullcue-has-been-stopped).
+- One notification per change of state. A repeated webhook or a re-run check must not send a second message. Only if PullCue is killed at the moment it sends a message, or Slack takes a message and its answer is lost, can the message come twice. PullCue then cannot tell whether it arrived, and a second one is better than none.
+- Nothing lost across a short outage. A notification that fell due while PullCue was stopped, or while Slack took no messages, is sent afterwards if that was at most 30 minutes ago. After a longer outage, less is sent. See [After an outage](#after-an-outage).
 - The same behaviour at every size, from one person's repository and one Slack workspace to several GitHub organisations and a Slack Enterprise Grid organisation. See [Small and large installations](#small-and-large-installations).
 - No paid GitHub or Slack plan needed, in line with [design.md](design.md#range-of-deployments).
 
@@ -108,7 +108,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - After the author pushes a commit, a reviewer's next request sends a DM again, even if the author was told about that reviewer before. The same is true once no request is outstanding, because each reviewer has approved or had their review dismissed. PullCue cannot tell whether a push fixes what was asked, so any push counts.
 - Any reviewer counts, whether or not their review can block the PR.
 - Drafts are included. A draft's author hears like any other.
-- The DM describes the PR as it is now. If the reviewer has approved by the time PullCue reads the PR, or their review was dismissed, nothing is sent. Neither is anything sent for a PR that has closed or merged.
+- The DM describes the PR as it is when the DM is sent. If the reviewer has approved by then, or their review was dismissed, nothing is sent. Neither is anything sent for a PR that has closed or merged.
 - The subscription's label filters are checked against the PR's labels when the review is handled.
 
 #### Checks failed
@@ -117,9 +117,9 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - A check run counts as failed when it concludes `failure`, `timed_out` or `startup_failure`. A status counts as failed when its state is `failure` or `error`. Cancelled and skipped checks are not failures.
 - With "required checks only", PullCue ignores checks that branch protection or rulesets do not require on the base branch.
 - **Which failures count.** PullCue takes the failed checks on the head commit, keeps only the required ones if the subscription asks for that, and then drops the ones the subscription ignores. If none are left, nothing is sent.
-- PullCue sends one DM per head commit. If more checks fail on the same commit, PullCue edits that DM to list them, rather than sending another. A new push starts again.
+- PullCue sends one DM per head commit. It lists the checks that are failing when it is sent. If more checks fail on the same commit, PullCue edits that DM to list them, rather than sending another. A new push starts again.
 - An ignored check never adds a line to the DM or causes an edit. A check the DM already lists stays listed if the user ignores it later.
-- A re-run that passes sends nothing.
+- A re-run that passes sends nothing. A check that a DM already lists stays listed.
 - Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
@@ -166,7 +166,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
   ```
 
   The repository's name in the second links to it on GitHub.
-- **Once per repository.** An offer is sent once, like any notification. One the user leaves unanswered is not sent again, and its buttons keep working. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
+- **Once per repository.** An offer is sent once, like any notification. One the user leaves unanswered is not sent again, and its buttons keep working. An offer that could not be sent for a day, or that Slack refused, is made again with the user's next PR event in the repository after that day. A button pressed after the repository was decided another way, such as on the App Home tab, still applies: the last decision wins.
 - **Not retroactive.** The event that sends the offer sends no notification, because the user was not subscribed when it happened. A PR approved before its author subscribed does not send "Reviews complete" afterwards. Its next change of state sends as usual.
 
 #### Defaults
@@ -202,7 +202,7 @@ Each linked GitHub account has a default for each of the four notifications, on 
 
 #### The App Home tab
 
-Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once.
+Users manage their subscriptions on the App Home tab. There is no command for this. A change takes effect at once, also for a notification that is waiting to be sent: it is not sent if the user no longer wants it.
 
 - **Accounts.** The tab names the GitHub accounts the user has linked. A user who has not linked sees a "Connect GitHub" button instead.
 - **A section for each account.** A user with one linked GitHub account sees one section, with the repositories and the buttons below. With more than one, each account has a section of its own, and its heading names the account, such as "Subscribed repositories of @octocat".
@@ -243,7 +243,7 @@ A user can subscribe to at most 50 repositories with each GitHub account. That k
 - **A deactivated Slack user.** Their links are removed and their subscriptions stay, as after unlinking.
 - **Leaving.** A GitHub user who is no longer a member of any organisation PullCue is installed on loses their link and their subscriptions. If they come back, they are offered each repository afresh.
 - **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
-- **Catching up.** An event caught up after a stop can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
+- **Catching up.** An event caught up after an outage can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
 - **Bot accounts.** Ignored, as everywhere.
 
@@ -379,6 +379,7 @@ If a check fails, the form says which, beside each field at fault, and says the 
 - **When rules are evaluated.** PullCue evaluates rules when a PR is opened, marked ready for review, has a reviewer requested, or has a label added or removed. A PR that starts matching later, for example when someone adds a label, is posted then.
 - **Drafts.** Draft PRs are not posted until they are marked ready for review. GitHub does not request code owner reviews on drafts either.
 - **Closed PRs.** A closed PR is never posted for the first time.
+- **A post that has to wait,** because Slack takes no messages for a while, is made only if the PR is still open and not a draft, and the rule still exists and still matches it.
 - **Several rules.** Rules are evaluated independently. A PR that matches several rules is posted in each of their channels, once per channel. To split a team's PRs between channels, give the rules opposite labels, as in the example above.
 - **Several rules, one channel.** If two rules that post in the same channel match a PR, there is one original message, and the first rule in the channel's list decides it, its ping and its follow-ups.
 - **Rules added later.** A new rule posts the PRs that match it from then on. An open PR that already matched is posted at its next change of the kinds above, such as a label added.
@@ -480,7 +481,7 @@ When a PR needs several teams, each team's channel wants to know when one of its
 - **Approved without the team.** If the PR gets all the reviews it needs before the rule's team approves, for example because other reviewers were enough, the team's channel is told as a rule with no team would be: "Approved by @dave". If the team approves later, that is told too.
 - **Again after a loss.** If the approval is dismissed and given again, the `message`, `thread` and `thread_channel` modes post again. A reaction that is already there is left as it is.
 - **Not while it is a draft, or closed.** An approval given while the PR is a draft is told when it is marked ready for review. For a team's own approval, marking the PR a draft and ready again does not tell it twice. The whole PR's approval is told again, since a draft never has all the reviews it needs.
-- **GitHub names the team a moment after the review.** PullCue waits up to 5 seconds for it, if the PR has a post whose rule names a team that has not approved. If GitHub has not named the team by then, the message comes with the next event about the PR while it is open, and not at all if the next event is its merge. If that approval was also the last one the PR needed, the channel can then get two messages: "Approved by @alice" first, and "Approved by @alice for acme/payments" with the next event.
+- **GitHub names the team a moment after the review.** PullCue waits up to 5 seconds for it, if a rule that has matched the PR names a team that has not approved. If GitHub has not named the team by then, the message comes with the next event about the PR while it is open, and not at all if the next event is its merge. If that approval was also the last one the PR needed, the channel can then get two messages: "Approved by @alice" first, and "Approved by @alice for acme/payments" with the next event.
 
 #### Another review is required
 
@@ -501,21 +502,22 @@ The message is "Another review is required from acme/payments", without the team
 
 ### Slack requirements
 
-- PullCue's bot must be a member of each rule's channel, public or private, to post and react there. `/pullcue list` and `/pullcue add` say when it is not, and rules there cannot be listed, added or changed until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again.
+- PullCue's bot must be a member of each rule's channel, public or private, to post and react there. `/pullcue list` and `/pullcue add` say when it is not, and rules there cannot be listed, added or changed until it is invited. If the bot is removed from a channel after a rule is saved, the rule's posts there are dropped until it is invited again. A PR whose post was dropped is posted at its next change of the kinds under [Matching](#matching).
 - PullCue finds out whether it is in a channel with the `channels:read` and `groups:read` scopes, which read channel information and membership, never messages.
 - Reactions need the `reactions:write` scope, one of the scopes listed in [design.md](design.md#slack-app).
 
-## After PullCue has been stopped
+## After an outage
 
-When PullCue starts, it finds out from GitHub what it missed and sends the notifications that are still due. The same happens when a notification could not be sent, for example because Slack was unreachable. How it works is in [implementation.md](implementation.md#catching-up).
+A notification can be held up in three ways: PullCue is stopped, GitHub delivers its webhooks late, or Slack takes no messages. None of them loses it at once. When PullCue starts, it finds out from GitHub what it missed. While Slack takes no messages, PullCue keeps what it has to tell, tries again, and sends it once Slack takes messages again. How it works is in [implementation.md](implementation.md#catching-up).
 
-- **Up to 30 minutes late, everything is sent.** A notification that fell due while PullCue was stopped arrives after it starts.
-- **After more than 30 minutes, a person gets one DM.** It is the first that is due, whichever kind it is, and ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to their pull requests on GitHub. Their other late DMs are not sent. Another outage has a late DM of its own. An offer to subscribe to a repository is not one of these, and is sent as always.
+- **Up to 30 minutes late, everything is sent.** A notification that fell due during the outage arrives after it, for people and channels alike. The 30 minutes count from when it happened on GitHub.
+- **After more than 30 minutes, a person gets one DM.** It is the first that is due, whichever kind it is, and ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to their pull requests on GitHub. Their other late DMs are not sent. An offer to subscribe to a repository is not one of these, and is sent as always.
 - **After more than 30 minutes, a channel gets no replies.** It gets no thread reply and no new message about an approval, another review being required, a merge or a close. Each post there is edited to show the PR as it is now, and gets its reactions.
-- **After more than 30 minutes, a channel gets one new post.** It is for the first PR that would have been posted meanwhile, because it was opened, marked ready for review, labelled or had a review requested, and that is still open. It ends with "Late notification due to an outage. Other pull requests may have been missed: see the open pull requests.", with a link to those of the repositories that the channel's rules name, or of their owners if there are more than 20. The other PRs are not posted, so they get no replies or reactions there either. One of them is posted later if a new change calls for it, such as a review request, a label or being marked ready for review. Another outage has a late post of its own.
+- **After more than 30 minutes, a channel gets one new post.** It is for the first PR that would have been posted meanwhile, because it was opened, marked ready for review, labelled or had a review requested, and that is still open. It ends with "Late notification due to an outage. Other pull requests may have been missed: see the open pull requests.", with a link to those of the repositories that the channel's rules name, or of their owners if there are more than 20. The other PRs are not posted, so they get no replies or reactions there either. One of them is posted later if a new change calls for it, such as a review request, a label or being marked ready for review.
+- **Late notifications wait for each other.** PullCue holds them until what it missed has come in, for at most 10 minutes, so that one message can stand for all of them. A person or a channel can still get more than one late message for one outage, for example when more comes in after the first has gone, or when more than 30 PRs are waiting for them.
 - **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two.
-- **A notification that no longer applies is not sent.** A PR that was opened and merged while PullCue was stopped is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete, changes requested and checks failed are not sent for a PR that has since merged or closed. A post-merge workflow failure can still be sent.
-- **The limit is 3 days.** GitHub keeps its record of events for that long. Events older than that are lost if PullCue was stopped for longer.
+- **A notification that no longer applies is not sent.** A PR that was opened and merged during the outage is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete, changes requested and checks failed are not sent for a PR that has since merged or closed, nor checks failed after a new push. A post-merge workflow failure can still be sent. A notification that the user has since switched off, or one of a rule that has since been deleted, is not sent either.
+- **The limits are 3 days and 24 hours.** GitHub keeps its record of events for 3 days. Events older than that are lost if PullCue was stopped for longer. A notification that PullCue has not been able to send for 24 hours is dropped.
 - **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while PullCue is stopped fails, and the user does it again.
 
 ## Small and large installations

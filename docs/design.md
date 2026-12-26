@@ -102,7 +102,7 @@ The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` i
 
 ### Storage
 
-PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests and the notifications sent for them, a record of alerts, and what was done on the setup page. It holds no app credentials.
+PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests, the notifications waiting to be sent, what each person and channel has been told, a record of alerts, and what was done on the setup page. It holds no app credentials. The record of a PR holds its title, the first 2,000 characters of its description, its labels and the names of its author and reviewers, since a message is written from it when it is sent. PullCue deletes it 30 days after the PR closes.
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
@@ -126,9 +126,10 @@ The store's interface, what is kept in it and how old records are removed are in
 PullCue does not have to run without a break. A restart is the normal way to change its configuration, and one copy is enough for any size of customer.
 
 - **It catches up when it starts.** GitHub keeps a log of the webhooks it sent. PullCue asks for the ones it missed to be sent again, and then sends the notifications that are still due.
-- **After more than 30 minutes it sends less.** A person gets one late direct message, and a channel one late post and no late replies, as [features.md](features.md#after-pullcue-has-been-stopped) describes.
+- **After more than 30 minutes it sends less.** A person gets one late direct message, and a channel one late post and no late replies, as [features.md](features.md#after-an-outage) describes.
 - **The limit is 3 days.** That is how long GitHub keeps the log. A PullCue stopped for longer loses the older events.
-- **The same mechanism covers failures while running.** A webhook PullCue could not handle, for example because Slack was unreachable, is asked for again a few minutes later.
+- **The same mechanism covers failures while running.** A webhook PullCue could not handle, for example because GitHub's API was unreachable, is asked for again a few minutes later.
+- **Trouble with Slack loses nothing for a day.** What is to be told waits in the store, and PullCue tries again until Slack takes it, for up to 24 hours.
 
 How this works is in [implementation.md](implementation.md#catching-up).
 
@@ -137,6 +138,7 @@ How this works is in [implementation.md](implementation.md#catching-up).
 A customer who wants no gap during a restart or a node failure can run two or more copies of PullCue.
 
 - **The copies need no coordination.** They have the same configuration and share only the store. There is no leader and nothing extra to set.
+- **Their clocks must agree** to within a minute, as machines that set their clocks over the network do. Otherwise two copies can send the same message.
 - **The store must allow it.** Firestore does. The embedded file does not, because only one process can open it.
 - **Setup mode runs as one copy.** The setup page keeps in memory the credentials of a new GitHub App and a new Slack App, the states of GitHub's manifest flow and of the Slack App's install, and what each half has done since PullCue started. It also keeps what was done in the data store, never a credential, in one record that a second copy would overwrite. See [implementation.md](implementation.md#setup-mode).
 

@@ -7,8 +7,9 @@ PullCue reads its configuration when it starts, so nearly every change here ends
 PullCue does not have to run without a break.
 
 - **It catches up when it starts.** GitHub keeps a record of the webhooks it sent. PullCue asks for the ones it missed and then sends the notifications that are still due.
-- **After a longer stop it sends less.** For events from more than 30 minutes before, each person with notifications due gets one direct message, which says that it is late and that others may have been missed. Channels get no late replies, and their posts are brought up to date. Of the pull requests that should have been posted meanwhile, a channel gets a post for the first only, which says that others may have been missed.
-- **Nothing is sent twice.** A notification already sent before the stop is not sent again.
+- **After a longer stop it sends less.** For events from more than 30 minutes before, each person with notifications due gets one direct message as a rule, which says that it is late and that others may have been missed. Channels get no late replies, and their posts are brought up to date. Of the pull requests that should have been posted meanwhile, a channel gets a post for the first only, which says that others may have been missed.
+- **A restart sends nothing twice.** A notification already sent before the stop is not sent again. Only if PullCue is killed at the moment it sends a message can that one come twice.
+- **What was still to be sent is sent afterwards.** PullCue keeps it in its data store. The same is true while Slack takes no messages: PullCue tries again for up to 24 hours, and after more than 30 minutes it sends less, as after a longer stop.
 - **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer loses the older events.
 
 ## Upgrading
@@ -81,7 +82,7 @@ None of these needs a restart.
 
 ## Backing up
 
-PullCue's data is account links, each person's notification settings, channel rules and a record of the notifications and alerts sent. During setup it is also [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It holds no credentials.
+PullCue's data is account links, each person's notification settings, channel rules, a record of open pull requests, and the notifications and alerts waiting and sent. During setup it is also [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It holds no credentials.
 
 - **[The built-in file](datastore-file.md)** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
 - **[Firestore](datastore-firestore.md)** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:

@@ -59,7 +59,7 @@ Shows: the direct message titled "Required checks failed on PR <number>", with t
 - **One message per commit.** If more checks fail on the same commit, PullCue adds them to the message it already sent. A new push starts a new message.
 - **Each failed check links to its page on GitHub.**
 - **Required checks only, unless you say otherwise.** By default you hear about the checks your branch requires. You can ask for all of them.
-- **Cancelled and skipped checks are not failures.** A re-run that passes sends nothing.
+- **Cancelled and skipped checks are not failures.** A re-run that passes sends nothing, and a check that the message lists stays listed.
 - **Drafts are included.**
 - **You can ignore a check you know is flaky.** See [Ignoring checks and workflows](subscriptions.md#ignoring-checks-and-workflows).
 
@@ -77,15 +77,15 @@ Shows: the direct message titled "A workflow failed after PR <number> merged", w
 
 - **Anything about other people's pull requests.** Direct messages are for the author. To see pull requests that are waiting for your team, use [a channel](channels.md).
 - **Anything from a repository you have not subscribed to.**
-- **The same message twice.**
+- **The same message twice,** except on the rare occasion that PullCue cannot tell whether Slack took a message, and sends it again.
 
-## If PullCue was stopped for a while
+## If messages were held up
 
-Notifications that fell due in the last 30 minutes arrive when PullCue starts again.
+PullCue can be stopped for a while, or Slack can have trouble. Notifications from the last 30 minutes arrive when that is over.
 
-For anything older, up to 3 days back, you get one direct message, and not one for each thing you missed. It ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to your pull requests on GitHub.
+For anything older, up to 3 days back, you usually get one direct message, and not one for each thing you missed. It ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to your pull requests on GitHub. It can come up to 10 minutes after the trouble is over. If Slack has trouble for more than a day, the messages from before the last 24 hours are lost.
 
-A message that no longer applies is dropped: you are not told that a pull request's reviews are complete after it has merged.
+A message that no longer applies is dropped: you are not told that a pull request's reviews are complete after it has merged, or about a notification that you have switched off in the meantime.
 
 ## Next
 

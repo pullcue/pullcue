@@ -202,8 +202,11 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | Commands work only some of the time | Another PullCue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
 | `/pullcue add` says PullCue is not in the channel | Type `/invite @PullCue` in the channel first |
 | A pull request was not posted to a channel | Check the channel's rules with `/pullcue list`. The pull request has to match one: its repository, and the team or labels if the rule names any |
-| A message or a reaction is missing, and the log has a `notification` line whose `outcome` ends in `dropped` | Slack refused it, and `err` gives Slack's reason. PullCue does not try it again. `invalid_name` means that Slack does not know an emoji named in a `PULLCUE_REACTIONS_` variable. Correct the name and restart PullCue |
-| A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have turned that notification off on PullCue's Home tab |
+| Nobody gets messages, and the status page says, under "Queue", that Slack has taken no message for some time | The line ends with Slack's last answer and what PullCue found out about the cause. If Slack refuses the bot token, copy it again from the Slack App's settings and restart PullCue. If Slack cannot be reached, check [your outbound connections](network.md#outbound-connections) and [Slack's status](https://slack-status.com). PullCue keeps what it has to send for 24 hours and tries again by itself, at least every 15 minutes |
+| Messages came late, or fewer than expected | After more than 30 minutes of an outage, PullCue [sends less](maintenance.md#stopping-and-restarting) on purpose. The log has the `outcome` `nothing to tell` for what it left out |
+| A message is missing, and the log has a `notification` line with the `outcome` `expired` | Slack took no messages for 24 hours. The lines before it say why |
+| A message, a reaction or a change of a post is missing, and the log has a `notification` line with the `outcome` `refused`, `reaction refused` or `edit refused` | Slack refused it, and `err` gives Slack's reason. PullCue does not send it again. `invalid_name` means that Slack does not know an emoji named in a `PULLCUE_REACTIONS_` variable. Correct the name and restart PullCue |
+| A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have not subscribed to the repository or have turned that notification off on PullCue's Home tab. For the last two, the log has a `notification` line whose `outcome` begins with `skipped` and gives the reason |
 
 ## Alerts
 

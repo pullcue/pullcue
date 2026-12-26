@@ -100,7 +100,7 @@ On Kubernetes there are usually no files, and everything comes from the environm
 
 ## Data
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications sent for them and the [alerts](alerts.md) posted. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
+PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications waiting and sent for them, and the [alerts](alerts.md) posted. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|
@@ -111,7 +111,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 One copy of PullCue is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
 
-To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination and never send a notification twice. On Kubernetes:
+To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes:
 
 ```yaml
 settings:

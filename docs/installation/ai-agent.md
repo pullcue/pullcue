@@ -45,7 +45,9 @@ PullCue watches pull requests on GitHub and tells people in Slack when one needs
 - **Its configuration is environment variables,** read once when it starts. Every change needs a restart. The same variables can come from two files, `settings.env` and `secrets.env`.
 - **It never stores credentials.** It shows the new apps' secrets once, and the user puts them wherever they keep secrets. It does keep what was done on the setup page, such as that the GitHub App was created and on which day, and no secret. See [Data](#data).
 - **The setup token alone decides the mode.** While `PULLCUE_SETUP_TOKEN` is set, PullCue is in setup mode: it serves the setup page at `/setup` and does nothing else, even when both sets of credentials work. Without it, PullCue runs normally, and if a credential is missing or refused it names it and exits. A token set to nothing counts as not set. So an install is not finished until the token is removed and PullCue has restarted.
-- **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and never sends a message twice. For events more than 30 minutes old, it sends each person with notifications due one direct message, which says that it is late. Channels get no replies or follow-up messages, but their posts are brought up to date. Of the pull requests that should have been posted meanwhile, a channel gets one post, which says that it is late and links to the open pull requests. If a user asks where the other messages or posts went after an outage, PullCue left them out on purpose. The pull requests on GitHub show the current state.
+- **Restarts are safe.** PullCue asks GitHub for the webhooks it missed, for up to 3 days back, and a restart does not send a message twice. Only when PullCue is killed at the moment it sends a message, or Slack's answer is lost, can that message come again.
+- **An outage of Slack is safe too.** What PullCue has to tell waits in its data store, and it tries again until Slack takes the message, for up to 24 hours. The status page's section "Queue" shows how much is waiting and why.
+- **After more than 30 minutes, it sends less.** For events older than that, whether PullCue was stopped or Slack took no messages, each person with notifications due gets one direct message as a rule, which says that it is late. Channels get no replies or follow-up messages, but their posts are brought up to date. Of the pull requests that should have been posted meanwhile, a channel gets one post, which says that it is late and links to the open pull requests. PullCue can hold these for up to 10 minutes, until all that it missed has come in. If a user asks where the other messages or posts went after an outage, PullCue left them out on purpose. The pull requests on GitHub show the current state.
 
 No paid GitHub or Slack plan is needed.
 
@@ -135,7 +137,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 
 ### Data
 
-PullCue keeps account links, what each person has chosen to be notified about, channel rules and a record of what it has sent. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
+PullCue keeps account links, what each person has chosen to be notified about, channel rules, a record of open pull requests with the start of their descriptions, what is waiting to be sent and what it has sent. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
 
 - **[The built-in file](datastore-file.md)** is the default, and right for nearly everyone. It needs a disk that outlives PullCue, and allows one copy.
 - **[Cloud Firestore](datastore-firestore.md)** is for running several copies, or with no disk. It needs a Google Cloud project, though PullCue can run anywhere.

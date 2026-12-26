@@ -20,12 +20,13 @@ How it runs:
 
 - GitHub sends webhooks to PullCue's HTTP server. Slack is reached over Socket Mode, an outbound websocket, so the webhook endpoint is the only thing exposed.
 - All configuration is environment variables, from the process environment or from `settings.env` and `secrets.env`. It is read once at startup, so a change means a restart. While a setup token is set, PullCue is in setup mode, which serves only a setup page. That page creates the GitHub App and the Slack App, or checks the tokens of a Slack App made by hand, and the person installing stores the credentials it shows.
-- State lives in a key-value store: account links, user settings, channel rules, a record of each PR and the notifications sent for it, a record of alerts, and what was done on the setup page, never a secret. The backends are an embedded bbolt file, the default, and Cloud Firestore.
+- State lives in a key-value store: account links, user settings, channel rules, a record of each PR, the queue of what is still to be told, what each person and channel has been told, a record of alerts, and what was done on the setup page, never a secret. The backends are an embedded bbolt file, the default, and Cloud Firestore.
+- A webhook is handled without calling Slack. What is to be told goes into a queue in the store, and a worker sends it from there, trying again for up to 24 hours while Slack takes no messages.
 - When it starts, and after a failure, PullCue asks GitHub to redeliver the webhooks it missed (GitHub keeps 3 days) and sends the notifications still due.
 
 Principles to respect in any change:
 
-- **One notification per change of state.** Repeated webhooks, re-run checks, catch-up and several running copies must never send a message twice.
+- **One notification per change of state.** Repeated webhooks, re-run checks, catch-up and several running copies must never send a message twice. A message may be repeated in two cases only: PullCue is killed after Slack took it and before that is recorded, or Slack's answer is lost. PullCue cannot tell then whether it arrived, and a second message is better than none.
 - **One product for every size.** The same binary and variables serve one personal repository on a free Slack workspace and several GitHub organisations on Slack Enterprise Grid. Nothing is configured by size, GitHub installations and Slack workspaces are always lists, and no paid plan is required.
 - **Small permissions.** PullCue never reads repository contents and never writes app credentials.
 - **Slack stays at the edges.** Features send through the neutral `chat` package, and Slack's own screens live in one package that calls the same operations as anything else would. Another chat platform can then be added later. See [docs/layout.md](docs/layout.md#the-chat-platform).

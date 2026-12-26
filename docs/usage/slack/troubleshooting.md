@@ -13,7 +13,7 @@ Check these in order.
 7. **Did it happen before you subscribed?** You hear about what happens afterwards.
 8. **Is the pull request a draft?** "Reviews complete" waits until it is marked ready for review.
 9. **Are you the author?** Direct messages go to the pull request's author only.
-10. **Was PullCue stopped for more than 30 minutes?** You then get [one late message](personal-notifications.md#if-pullcue-was-stopped-for-a-while) at most, and not one for each thing you missed.
+10. **Was PullCue stopped, or did Slack have trouble, for more than 30 minutes?** You then usually get [one late message](personal-notifications.md#if-messages-were-held-up), and not one for each thing you missed.
 
 If all of that is right, ask whoever looks after PullCue in your organisation. They can see whether it is running and whether it watches the repository.
 
@@ -55,7 +55,7 @@ That account was linked to another Slack user. There are three ways this happens
 4. **Is it a draft?** Drafts are posted when they are marked ready for review.
 5. **Does the rule have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
 6. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
-7. **Was PullCue stopped when it should have been posted?** After a stop of more than 30 minutes, a channel gets [a post for one of the pull requests it missed](channels.md#following-up), and not one for each. The post links to the others.
+7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After more than 30 minutes of that, a channel gets [a post for one of the pull requests it missed](channels.md#following-up), and not one for each. The post links to the others.
 
 ## I cannot save or delete a rule
 
@@ -74,4 +74,4 @@ PullCue could not reach GitHub or finish what you asked. Try again. If it keeps 
 
 ## A command did nothing
 
-If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back. After a stop of more than 30 minutes, you get [one late message](personal-notifications.md#if-pullcue-was-stopped-for-a-while) in place of the older ones.
+If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back. After a stop of more than 30 minutes, you usually get [one late message](personal-notifications.md#if-messages-were-held-up) in place of the older ones.

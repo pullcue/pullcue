@@ -130,7 +130,7 @@ Shows: three posts in a channel, one for each style: one with a reaction only, o
   - The channel is told once. More pushes add nothing until the team has approved again.
   - A pull request marked as a draft and then as ready again does not count. If the approval is dismissed while it is a draft, the channel is told when it is ready.
   - If a reviewer requests changes after approving, the channel is not told, because the author has to act first.
-- **After PullCue has been stopped,** it sends no reply and no new message about anything that happened more than 30 minutes before. The post's icon and its reactions are brought up to date. Of the pull requests that it would have posted meanwhile, it posts only the first that is still open. That post ends with "Late notification due to an outage. Other pull requests may have been missed: see the open pull requests.", with a link to them on GitHub.
+- **After PullCue has been stopped, or Slack has had trouble,** it sends no reply and no new message about anything that happened more than 30 minutes before. The post's icon and its reactions are brought up to date. Of the pull requests that it would have posted meanwhile, it posts only the first that is still open. That post ends with "Late notification due to an outage. Other pull requests may have been missed: see the open pull requests.", with a link to them on GitHub.
 - **Which reactions are used** is set for your whole organisation by whoever installed PullCue.
 
 ## An example: splitting a team's pull requests

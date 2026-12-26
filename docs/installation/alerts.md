@@ -130,7 +130,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 
 - **PullCue is stopped, or keeps exiting.** Have something else watch it: your orchestrator's own alerting, or a monitor on your network that asks `/healthz`, which answers 200 while PullCue is running.
 - **PullCue is in setup mode.** `/healthz` answers then too. PullCue stays in setup mode until you [remove the setup token](verify.md#1-remove-the-setup-token). Without the token, it exits when its credentials are missing or refused, and your monitor sees that.
-- **Slack is down, or refuses the bot token.** The log says so, and so does the status page.
+- **Slack is down, or refuses the bot token.** The log says so, and so does the status page, whose section "Queue" says how many notifications are waiting.
 - **PullCue cannot read its data store.** It cannot know what it has already posted, so it posts nothing rather than repeat itself. The log says so.
 - **Only some webhooks fail.** The alert is for when none is accepted any more. If every `pull_request` webhook fails while `check_run` webhooks are accepted, there is no alert. The status page says how many of the recent webhooks were accepted, and [GitHub's own record](troubleshooting.md#github) shows each one.
 - **A proxy in front of PullCue answers webhooks with 400.** PullCue takes that for its own answer to a webhook it cannot read, which is not worth sending again. The status page does show it.
