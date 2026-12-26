@@ -86,7 +86,7 @@ GitHub lets you transfer a GitHub App to another account. PullCue then serves th
 
 ## Backing up
 
-PullCue's data is account links, each person's notification settings, channel rules, a record of open pull requests, and the notifications and alerts waiting and sent. During setup it is also [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It holds no credentials.
+PullCue's data is account links, each person's notification settings, channel rules, a record of open pull requests, the notifications and alerts waiting and sent, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it is also [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It holds no credentials.
 
 - **[The built-in file](datastore-file.md)** is `pullcue.db`. Stop PullCue, copy the file, and start it again. On Kubernetes, snapshot the volume.
 - **[Firestore](datastore-firestore.md)** is backed up with Google Cloud's own tools. A backup schedule keeps daily copies inside Firestore, and an export writes the database to a Cloud Storage bucket:

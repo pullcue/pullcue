@@ -428,9 +428,9 @@ func TestCopyName(t *testing.T) {
 func TestGitHubFactsIgnored(t *testing.T) {
 	_, inst := githubFacts(githubapp.AppCheck{
 		Installations: []githubapp.InstallationCheck{{Installation: githubapp.Installation{Account: githubapp.Account{Login: "pullcue"}}, Repositories: 2}},
-		Ignored:       []githubapp.Installation{{Account: githubapp.Account{Login: "stranger"}}},
+		Ignored:       []githubapp.Installation{{Account: githubapp.Account{Login: "stranger"}}, {Account: githubapp.Account{Slug: "an-enterprise"}}},
 	}, "https://github.example.com/")
-	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger"}) || inst.Host != "github.example.com" {
+	if len(inst.List) != 1 || inst.List[0].Account != "pullcue" || !slices.Equal(inst.Ignored, []string{"stranger", "an-enterprise"}) || inst.Host != "github.example.com" {
 		t.Errorf("%+v", inst)
 	}
 }

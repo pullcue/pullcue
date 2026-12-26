@@ -117,7 +117,7 @@ func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installat
 	}
 	ignored := make([]string, 0, len(c.Ignored))
 	for _, i := range c.Ignored {
-		ignored = append(ignored, i.Account.Login)
+		ignored = append(ignored, i.Account.Name())
 	}
 	return app, status.Installations{Host: host, List: list, Ignored: ignored}
 }
