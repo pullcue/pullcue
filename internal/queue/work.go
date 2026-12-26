@@ -253,14 +253,20 @@ func (w *Worker) dropExpired(ctx context.Context, entries []records.Entry) ([]re
 }
 
 // jobLength is how many of the entries at the front of a destination's line make
-// up the next job: one, or if that is late a run of them, up to an offer or the
-// first entry about one pull request too many.
+// up the next job: one, or if that is late a run of them, up to the first that is
+// not late, an offer or the first entry about one pull request too many.
 func jobLength(entries []records.Entry, now time.Time) int {
 	if !late(entries[0], now) {
 		return 1
 	}
 	prs := map[records.PRRef]bool{}
 	for i, e := range entries {
+		// Only until a delivery tells a run in a list: it tells one entry of a run
+		// today, so one that came on time would be lost, or be told as late. With the
+		// list, this condition goes, and the run takes in what follows a late entry.
+		if !late(e, now) {
+			return i
+		}
 		prs[e.PR] = true
 		if e.Event == records.EventOffer || len(prs) > runPRs {
 			return i
@@ -451,18 +457,22 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 	if res.Sent {
 		l.notBefore(between)
 	}
-	switch {
-	case res.Again && res.Wait > 0:
-		l.notBefore(res.Wait)
-	case res.Again:
-		l.failed()
-	}
 	if again {
-		if res.Again {
-			w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
-		}
+		// What the job did is recorded before the try is counted. A try that did
+		// something leaves less to do, so it counts as the first that failed.
 		if err := w.saveShown(l.ctx, j); err != nil {
 			w.Log.Warn("could not record what a destination is shown", "to", t.to.Name, "err", err)
+		} else if res.Reached {
+			l.done()
+		}
+		switch {
+		case res.Again && res.Wait > 0:
+			l.notBefore(res.Wait)
+		case res.Again:
+			l.failed()
+		}
+		if res.Again {
+			w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
 		}
 		return cmp.Or(res.Err, errStop)
 	}

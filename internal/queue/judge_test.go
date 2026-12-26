@@ -291,7 +291,8 @@ func TestJobLength(t *testing.T) {
 		want int
 	}{
 		{line(-1, 2, 3), 1},
-		{line(2, -1, 3), 3},
+		{line(2, -1, 3), 1},
+		{line(2, 2, 3, -1, 4), 3},
 		{line(2, 3, 0, 4), 2},
 		{line(0, 2, 3), 1},
 		{line(2, 0), 1},

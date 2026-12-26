@@ -41,8 +41,7 @@ const (
 	Tell
 )
 
-// Job is what a delivery is handed in one call: one entry, or a run of them that
-// begins with a late one.
+// Job is what a delivery is handed in one call: one entry, or a run of late ones.
 type Job struct {
 	// Destination is the delivery's own name for the place.
 	Destination string
@@ -126,13 +125,15 @@ type Result struct {
 	// Why says why the job has to be tried again, such as the service's answer.
 	Why string
 	// Reached is whether the service took a request of the job's. That alone
-	// shows that it is working.
+	// shows that it is working. The job's next try must not make that request
+	// again, for which the notes and the state are kept: a job that reaches the
+	// service at every try is tried often, until nothing is left to do.
 	Reached bool
 	// Sent is whether a new message was sent, so that the next one waits a
 	// moment.
 	Sent bool
 	// Err is a failure of PullCue's own that kept the delivery from finishing the
-	// job, such as of the data store. The job is tried again as Again says, and
+	// job, such as of the data store, or of the job's time. The job is tried again as Again says, and
 	// the service is not blamed.
 	Err error
 }

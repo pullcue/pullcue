@@ -70,7 +70,9 @@ var scenarios = []struct {
 	{"a panic leaves the state unknown", testPanicState},
 	{"nothing is sent before a wait is over", testWaitIsKept},
 	{"what a failed job changed is recorded", testAgainRecorded},
-	{"a delivery that fails by itself does not blame its service", testDeliveryFails},
+	{"a delivery that fails by itself does not blame its service", testDeliveryFails(false)},
+	{"a delivery that fails by itself and says to try again", testDeliveryFails(true)},
+	{"a try that did something counts as the first that failed", testProgress},
 	{"an empty queue forgets the tries that failed", testExpiredForgets},
 	{"a damaged entry stops nothing else", testDamagedEntry},
 	{"a damaged destination's record is written over", testDamagedDest},
@@ -417,10 +419,10 @@ func testLateRun(fx *fixture) {
 		fx.t.Errorf("the queue is %+v", s)
 	}
 	fx.wait(time.Minute + readEvery)
-	if len(fx.jobs()) != 1 || !fx.jobs()[0].job.Late || fx.jobs()[0].at.Sub(begin) < quiet {
+	if len(fx.jobs()) != 2 || !fx.jobs()[0].job.Late || fx.jobs()[0].at.Sub(begin) < quiet || fx.jobs()[1].job.Late {
 		fx.t.Errorf("told %+v", fx.jobs())
 	}
-	fx.want("a run", "1:merged 2:merged 3:merged")
+	fx.want("a run, and then what came on time", "1:merged 2:merged", "3:merged")
 	fx.left(0)
 	for i := 1; i <= 3; i++ {
 		if s := fx.shown(i, fake, channel); !s.HasTold("merged") {
@@ -971,8 +973,13 @@ func TestStoreFailsAfterRefusal(t *testing.T) {
 }
 
 // testDeliveryFails has the delivery fail by itself, after it edited a post. The
-// job is tried again, what the post shows is kept, and the service is not blamed.
-func testDeliveryFails(fx *fixture) {
+// job is tried again, whether or not the result says so with again, what the post
+// shows is kept, and the service is not blamed.
+func testDeliveryFails(again bool) func(fx *fixture) {
+	return func(fx *fixture) { deliveryFails(fx, again) }
+}
+
+func deliveryFails(fx *fixture, again bool) {
 	n := fx.rule(nil)
 	pr := fx.pr(1, func(pr *records.PullRequest) { pr.State = records.PRMerged })
 	_, err := fx.db.SaveShown(context.Background(), records.Shown{PR: ref(1), Delivery: fake, Destination: channel, Life: pr.Life, Rule: n,
@@ -980,7 +987,9 @@ func testDeliveryFails(fx *fixture) {
 	must(fx.t, err)
 	fx.queue(fx.forChannel(1, records.EventMerged, records.MergedKey, n))
 	fx.rec.answers(func(_ context.Context, _ Job, res Result) Result {
-		res.Again, res.Sent, res.Err = true, false, errors.New("the disk is full")
+		res.Again, res.Sent, res.Err = again, false, errors.New("the disk is full")
+		// Only the first try edits the post.
+		res.Reached = len(fx.jobs()) == 1
 		return res
 	})
 	w := fx.worker("a")
@@ -1004,6 +1013,61 @@ func testDeliveryFails(fx *fixture) {
 	if s := fx.shown(1, fake, channel); !s.HasTold(records.MergedKey) {
 		fx.t.Errorf("recorded %+v", s)
 	}
+}
+
+// testProgress has a job that gets something through at some tries, and is tried
+// again all the same. Those tries begin the waits from the start.
+func testProgress(fx *fixture) {
+	fx.subscribe(fake)
+	fx.pr(1, nil)
+	fx.queue(fx.forSarah(1, run(1)))
+	fx.setDest(dm, func(d *records.Dest) { d.Fails = 8 })
+	fx.rec.answers(func(_ context.Context, job Job, _ Result) Result {
+		res := failAll(job, "no answer")
+		n := len(fx.jobs())
+		res.Reached = n != 2
+		if n == 4 {
+			res.Again, res.Err = false, errors.New("there was no time left")
+		}
+		if n == 5 {
+			res.Wait = second
+		}
+		return res
+	})
+	fx.start(fx.worker("a"))
+	var fails []int
+	for n := range 5 {
+		for i := 0; len(fx.jobs()) <= n; i++ {
+			if i > 60 {
+				fx.t.Fatalf("tried %d times, and not again within a minute", n)
+			}
+			fx.wait(second)
+		}
+		fails = append(fails, fx.dest(dm).Fails)
+	}
+	if want := []int{1, 2, 1, 1, 0}; !slices.Equal(fails, want) {
+		fx.t.Errorf("counted %v tries that failed, want %v", fails, want)
+	}
+}
+
+// TestProgressIsLost checks that a try whose result cannot be recorded counts as
+// any other that failed, because the next has as much to do.
+func TestProgressIsLost(t *testing.T) {
+	scenario(t, &failing{Store: store.NewMemory(), times: 100}, func(fx *fixture) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.queue(fx.forSarah(1, run(1)))
+		fx.rec.answers(func(_ context.Context, job Job, _ Result) Result {
+			res := failAll(job, "no answer")
+			res.Reached, res.Items[0].Notes = true, map[string]string{"edited": "yes"}
+			return res
+		})
+		fx.start(fx.worker("a"))
+		fx.wait(time.Hour)
+		if n := len(fx.jobs()); n > 11 {
+			t.Errorf("tried %d times in an hour", n)
+		}
+	})
 }
 
 // slow makes every job take a while, and then fail or not.
@@ -1264,8 +1328,8 @@ func testRecoveryWoken(fx *fixture) {
 	fx.queue(e)
 	w.Wake([]records.Entry{e})
 	fx.wait(14 * second)
-	if got := fx.told(); len(got) != 20 || !slices.Contains(got, "1:merged 1:more") {
-		fx.t.Errorf("told %q, want all twenty", got)
+	if got := fx.told(); len(got) != 21 || !slices.Contains(got, "1:more") {
+		fx.t.Errorf("told %q, want all twenty and the new entry", got)
 	}
 }
 
@@ -1621,7 +1685,7 @@ func testLateNothingToTell(fx *fixture) {
 			fx.t.Errorf("a late job with %q", j.events())
 		}
 	}
-	fx.want("one message for each", "1:merged! 2:merged", "3:merged")
+	fx.want("one message for each", "1:merged!", "2:merged", "3:merged")
 	fx.left(0)
 }
 
@@ -1639,7 +1703,7 @@ func testLateNeedsReading(fx *fixture) {
 	fx.queue(e)
 	w.Wake([]records.Entry{e})
 	fx.wait(readEvery)
-	if got, want := fx.after(begin), []time.Duration{readEvery}; !slices.Equal(got, want) {
+	if got, want := fx.after(begin), []time.Duration{readEvery, readEvery + between}; !slices.Equal(got, want) {
 		fx.t.Errorf("told after %v, want %v", got, want)
 	}
 }
