@@ -173,17 +173,15 @@ func describeFile(path string) string {
 // Sweep deletes the records under each prefix whose expiry is before now.
 // A backend that is an Expirer is asked for its expired records, and only
 // those under the prefixes are deleted. Any other backend is listed prefix by
-// prefix. first is called with the key of each record before it is deleted, to
-// delete what goes with it, and may be nil. Sweep stops at the first error, and
-// the next sweep carries on.
-func Sweep(ctx context.Context, s Store, now time.Time, prefixes []string, first func(ctx context.Context, key string) error) error {
+// prefix. del deletes the record with a key and whatever goes with it, and may be
+// nil if nothing does. Sweep stops at the first error, and the next sweep carries
+// on.
+func Sweep(ctx context.Context, s Store, now time.Time, prefixes []string, del func(ctx context.Context, key string) error) error {
+	if del == nil {
+		del = s.Delete
+	}
 	remove := func(key string) error {
-		if first != nil {
-			if err := first(ctx, key); err != nil {
-				return fmt.Errorf("deleting what goes with %q: %w", key, err)
-			}
-		}
-		if err := s.Delete(ctx, key); err != nil {
+		if err := del(ctx, key); err != nil {
 			return fmt.Errorf("deleting %q: %w", key, err)
 		}
 		return nil

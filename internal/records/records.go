@@ -63,14 +63,22 @@ func expiringPrefixes() []string {
 }
 
 // Sweep deletes the records whose expiry has passed. What a pull request's
-// destinations have been shown has no expiry of its own and is deleted just
-// before the pull request's record.
+// destinations have been shown has no expiry of its own. It is deleted just
+// before the pull request's record, so that a failure in between leaves none that
+// nothing leads to, and once more after it, as deleteUnder does.
 func (db *DB) Sweep(ctx context.Context, now time.Time) error {
 	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
-		if pr, ok := strings.CutPrefix(key, prsPrefix); ok {
-			return db.deleteAll(ctx, shownPrefix+pr+"/")
+		pr, ok := strings.CutPrefix(key, prsPrefix)
+		if !ok {
+			return db.s.Delete(ctx, key)
 		}
-		return nil
+		if err := db.deleteAll(ctx, shownPrefix+pr+"/"); err != nil {
+			return err
+		}
+		if err := db.s.Delete(ctx, key); err != nil {
+			return err
+		}
+		return db.deleteAll(ctx, shownPrefix+pr+"/")
 	})
 }
 

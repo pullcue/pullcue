@@ -1,12 +1,16 @@
 package records
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 var queuedAt = time.Date(2026, 12, 24, 10, 15, 2, 123_000_000, time.UTC)
@@ -315,5 +319,38 @@ func TestKept(t *testing.T) {
 	}
 	if got, err := db.Kept(testCtx, 7, 100, "aaa"); err != nil || !reflect.DeepEqual(got, []Unmatched{check, run}) {
 		t.Errorf("Kept = %+v, %v; want the first check and the run", got, err)
+	}
+}
+
+// writesBetween is a store in which a worker writes a shown record just after
+// those of its pull request were listed.
+type writesBetween struct {
+	*store.Memory
+	write store.Record
+}
+
+func (w *writesBetween) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	recs, err := w.Memory.List(ctx, prefix)
+	if r := w.write; r.Key != "" && strings.HasPrefix(r.Key, prefix) {
+		w.write = store.Record{}
+		if _, err := w.Create(ctx, r); err != nil {
+			return nil, err
+		}
+	}
+	return recs, err
+}
+
+func TestSweepShownWrittenMeanwhile(t *testing.T) {
+	m := store.NewMemory()
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	if _, err := m.Create(testCtx, store.Record{Key: "prs/7/100/5", Value: []byte("{}"), Expires: at}); err != nil {
+		t.Fatal(err)
+	}
+	db := New(&writesBetween{Memory: m, write: store.Record{Key: "shown/7/100/5/slack/C1", Value: []byte("{}")}})
+	if err := db.Sweep(testCtx, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if left := keys(t, m, ""); len(left) != 0 {
+		t.Errorf("left after the sweep: %v", left)
 	}
 }
