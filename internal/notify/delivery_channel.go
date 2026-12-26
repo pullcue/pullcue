@@ -119,6 +119,7 @@ func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
 	if err != nil {
 		return err
 	}
+	s.attempt.Edited, s.attempt.Refused = "", ""
 	got, err := h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
 	switch got {
 	case answerTaken:

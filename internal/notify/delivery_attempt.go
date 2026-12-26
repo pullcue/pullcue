@@ -17,14 +17,17 @@ import (
 // takes in a minute, or than there is time for, so each try begins where the last
 // one ended.
 //
-// It is noted with the other notes until the job is done, and never longer.
+// It is noted with the other notes until the job is done. If the job's entries are
+// dropped before that, the note stays until the next job about the pull request,
+// which does not use it.
 type attempt struct {
 	// Entry is the job's first entry about the pull request. An attempt that was
 	// noted for another is over.
 	Entry string `json:"entry"`
-	// Edited is what the last edit that got an answer was to show: a state for a
+	// Edited is what the last edit was to show, if it got an answer: a state for a
 	// channel's post, or for a checks failed DM what sumOf gives for its checks.
-	// Refused says why that edit was refused, if it was.
+	// Refused says why that edit was refused, if it was. Both are emptied before
+	// another edit is made.
 	Edited  string `json:"edited,omitempty"`
 	Refused string `json:"refused,omitempty"`
 	// Reactions are those that got an answer, by event key and name, with why each

@@ -709,6 +709,84 @@ func TestNextTry(t *testing.T) {
 	}
 }
 
+// A pull request changes between the tries of a job, and changes back. What an
+// edit came to says nothing once another has been tried.
+func TestChangesBetweenTries(t *testing.T) {
+	down := errors.New("HTTP 503")
+	try := func(g *rig, late, again bool, items ...queue.Item) queue.Result {
+		t.Helper()
+		res := g.handle(late, items...)
+		if res.Again != again {
+			t.Fatalf("the result is %+v", res)
+		}
+		return res
+	}
+
+	t.Run("a post", func(t *testing.T) {
+		g := newRig(t, nil)
+		ref := g.posted()
+		it := forRoom(change(5, nil), records.Entry{Event: records.EventMerged, Key: records.MergedKey}, roomRule(allModes(records.ModeEmoji)), ref, records.PostOpen, records.PostMerged)
+		g.fake.FailOp(chattest.OpReact, down)
+		g.fake.FailOp(chattest.OpEdit, chattest.ErrPermanent)
+		edits := func(what string, state records.PostState, again bool, want int) {
+			t.Helper()
+			it.State = state
+			res := try(g, false, again, it)
+			it.Notes, it.Shows = res.Items[0].Notes, res.Items[0].State
+			if n := g.fake.Tries(chattest.OpEdit); n != want {
+				t.Errorf("%s: %d edits, want %d", what, n, want)
+			}
+		}
+		edits("refused", records.PostMerged, true, 1)
+		edits("the same", records.PostMerged, true, 1)
+		g.fake.FailOp(chattest.OpEdit, nil)
+		edits("another state", records.PostClosed, true, 2)
+		g.fake.FailOp(chattest.OpReact, nil)
+		edits("the first state again", records.PostMerged, false, 3)
+		if it.Shows != records.PostMerged || strings.Contains(g.log.String(), "edit refused") {
+			t.Errorf("the post shows %s, and the log is %s", it.Shows, g.log)
+		}
+	})
+
+	// checks is an item whose DM is there, and beside is told in the job's message.
+	checks := func(name string) queue.Item {
+		it := forPerson(change(5, nil), records.Entry{Event: records.EventChecksFailed, Head: "aaa"}, map[string]string{noteChecks: "C1/1", noteHead: "aaa"})
+		it.Checks = []records.FailedCheck{{Name: name, Result: "FAILURE"}}
+		return it
+	}
+	beside := forPerson(change(6, nil), records.Entry{Event: records.EventReviewsComplete}, nil)
+
+	t.Run("a DM whose next edit is lost", func(t *testing.T) {
+		g := newRig(t, nil)
+		g.posted()
+		g.fake.FailOp(chattest.OpDM, down)
+		first, second := checks("build"), checks("lint")
+		second.Notes = try(g, true, true, first, beside).Items[0].Notes
+		g.fake.LoseOp(chattest.OpEdit, down)
+		first.Notes = try(g, true, true, second, beside).Items[0].Notes
+		g.fake.LoseOp(chattest.OpEdit, nil)
+		g.fake.FailOp(chattest.OpDM, nil)
+		res := try(g, true, false, first, beside)
+		if m, _ := g.fake.Message("C1/1"); outcomes(res) != "tt" || !strings.Contains(m.PlainText(), "build") {
+			t.Errorf("the result is %+v, and the DM says %q", res, m.PlainText())
+		}
+	})
+
+	t.Run("a DM whose first edit was refused", func(t *testing.T) {
+		g := newRig(t, nil)
+		g.posted()
+		g.fake.FailOp(chattest.OpDM, down)
+		g.fake.FailOp(chattest.OpEdit, chattest.ErrPermanent)
+		first, second := checks("build"), checks("lint")
+		second.Notes = try(g, true, true, first, beside).Items[0].Notes
+		g.fake.FailOp(chattest.OpDM, nil)
+		g.fake.FailOp(chattest.OpEdit, nil)
+		if res := try(g, true, false, second, beside); outcomes(res) != "tt" {
+			t.Errorf("the result is %+v", res)
+		}
+	})
+}
+
 // nthReaction gives an error for one reaction, by its number from 1.
 type nthReaction struct {
 	chat.Sender
@@ -1041,6 +1119,26 @@ func TestTimeIsUp(t *testing.T) {
 		t.Errorf("the result is %+v", res)
 	}
 	g.want("the edit alone", "edit "+ref+" "+roomPost)
+}
+
+// A platform that takes nothing for as long as the job lasts is blamed.
+func TestNoAnswerUntilTimeIsUp(t *testing.T) {
+	g := newRig(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	g.d.Sender = silent{g.fake}
+	it := forPerson(change(5, nil), records.Entry{Event: records.EventReviewsComplete}, nil)
+	if res := g.d.Handle(ctx, queue.Job{Destination: octocatDMs, Items: []queue.Item{it}}); !res.Again || res.Err != nil || res.Why == "" {
+		t.Errorf("the result is %+v", res)
+	}
+}
+
+// silent answers no DM.
+type silent struct{ chat.Sender }
+
+func (silent) DM(ctx context.Context, _ chat.User, _ chat.Message) (chat.MessageRef, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
 }
 
 // cutOff ends a job's time once it has edited a post.

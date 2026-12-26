@@ -133,7 +133,7 @@ type Result struct {
 	// moment.
 	Sent bool
 	// Err is a failure of PullCue's own that kept the delivery from finishing the
-	// job, such as of the data store, or of the job's time. The job is tried again as Again says, and
-	// the service is not blamed.
+	// job, such as of the data store, or of the job's time. The job is then tried
+	// again, whether or not Again is set, and the service is not blamed.
 	Err error
 }

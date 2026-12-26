@@ -77,11 +77,12 @@ func (h *handling) editChecks(ctx context.Context, i int) (edited bool, err erro
 		if notes[noteLate] != "" {
 			m = LateMessage(m, h.GitHubWeb)
 		}
+		s.attempt.Edited, s.attempt.Refused = "", ""
 		_, err = h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
 		if errors.Is(err, errAgain) {
 			return false, err
 		}
-		s.attempt.Edited, s.attempt.Refused = sum, ""
+		s.attempt.Edited = sum
 		if err != nil {
 			s.attempt.Refused = err.Error()
 		}

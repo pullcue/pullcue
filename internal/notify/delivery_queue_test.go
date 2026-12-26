@@ -540,6 +540,7 @@ func TestLongRunIsFinished(t *testing.T) {
 		{"more reactions than there is time for", &limited{most: 100, takes: 1100 * time.Millisecond}, merges(records.ModeEmoji), 90, 2, 0},
 		{"edits that are refused", &limited{most: 20, answer: chattest.ErrPermanent}, merges(records.ModeNone), 30, 1, prs},
 		{"edits that are unclear", &limited{most: 20, answer: chat.Unclear(errors.New("internal_error"))}, merges(records.ModeNone), 30, 1, prs},
+		{"edits and reactions that are refused", &limited{most: 20, answer: chattest.ErrPermanent}, merges(records.ModeEmoji), 90, 4, prs},
 		{"edits of a person's DMs", &limited{most: 20}, checks, 30, 1, 0},
 		{"edits of a person's DMs that are slow", &limited{most: 100, takes: 7 * time.Second}, checks, 30, 4, 0},
 		{"edits of a person's DMs that are refused", &limited{most: 20, answer: chattest.ErrPermanent}, checks, 30, 1, prs},

@@ -300,6 +300,8 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 		}
 		ds = append(ds, decision{it, why, err})
 	}
+	// This cuts nothing while jobLength ends a run at the first entry on time. It
+	// does once a run takes those in.
 	if !job.Late && first >= 0 {
 		entries = entries[:first+1]
 	}
