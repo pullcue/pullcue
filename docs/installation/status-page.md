@@ -1,6 +1,6 @@
 # The status page
 
-The status page shows whether PullCue is working: what GitHub and Slack say about the two apps, whether webhooks arrive, and whether this copy of PullCue is connected to Slack. It is for whoever runs PullCue. This page says how to open it, what it shows, and how to have it at your address.
+The status page shows whether PullCue is working: what GitHub and Slack say about the two apps, whether webhooks arrive, what is waiting to be sent, and whether this copy of PullCue is connected to Slack. It is for whoever runs PullCue. This page says how to open it, what it shows, and how to have it at your address.
 
 ## Open the page
 
@@ -32,13 +32,23 @@ PullCue reads the facts each time the page is opened, so reload it to see the cu
 | Section | What you want to see |
 |---|---|
 | GitHub App | Its name and owner, with no permission or event reported missing, and no red warning at the top of the page that the GitHub App is public |
-| Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right |
+| Webhooks | GitHub's most recent webhooks and whether PullCue accepted them, with the newest accepted. This proves GitHub can reach your address and that the webhook secret is right. Trouble with Slack does not show here, because PullCue accepts a webhook before it sends anything about it |
 | Installations | Each organisation the GitHub App is installed on, and how many repositories PullCue can see. None reported as ignored |
 | Slack | Whether the Slack App is installed to one workspace or to an organisation. For an organisation, the workspaces it has been added to |
+| Queue | "Waiting: nothing.", or a few entries that have waited a moment, and "This copy: sending." A red line says that Slack has taken no message for some time, and why, or that the queue could not be read. See [What the queue shows](#what-the-queue-shows) |
 | Catch-up | When PullCue last finished asking GitHub to send again the webhooks it missed. Soon after the first start it can say that no pass has finished yet. A red line appears when none has finished for more than an hour |
 | Alerts | That they are off, unless you have turned on [alerts in Slack](alerts.md). Then, where they go and, for a channel, no problem reported |
 | This page | Who can read the page. Not served on the main port, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the local port is in red, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 | This copy | That the socket is connected. Each running copy of PullCue has its own connection to Slack, so this is about the copy that drew the page |
+
+### What the queue shows
+
+PullCue keeps each notification in its data store until Slack has taken it. The section "Queue" shows what is there:
+
+- **Waiting** is how many are waiting, for how many people and channels, and how long the oldest has waited. A post for a rule with "Skip if labelled" waits a minute elsewhere first, and is not counted here.
+- **Late** appears after an outage of more than 30 minutes. PullCue holds what is late for up to 10 minutes, until all that it missed has come in, and then [sends less](maintenance.md#stopping-and-restarting).
+- **This copy** says whether Slack takes this copy's messages. While it does not, PullCue tries again by itself, at least every 15 minutes. [Troubleshooting](troubleshooting.md#slack) says what to do.
+- **Since this copy started** counts what was dropped: refused by Slack, or expired after waiting 24 hours. The log has a line for each.
 
 To be told of a problem without opening the page, turn on [alerts in Slack](alerts.md).
 

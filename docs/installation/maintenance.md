@@ -58,7 +58,7 @@ Each rotation follows the same pattern: make the new value, add it to PullCue as
 - **The private key and the client secret rotate with no gap.** GitHub accepts the old and the new together until you delete the old one. A new client secret signs everyone out of the [status page](status-page.md#with-a-sign-in-with-github), if they sign in to see it.
 - **Encode a new private key** before adding it as a variable: `base64 -w0 < key.pem` on Linux, `base64 -i key.pem` on macOS.
 - **The webhook secret has a short gap.** Between changing it in GitHub and restarting PullCue with the same value, PullCue refuses webhooks. It asks GitHub for them again afterwards.
-- **Revoking the bot token stops PullCue** until it has the new one. Do it at a quiet time.
+- **Revoking the bot token stops PullCue's messages** until it has the new one. They wait meanwhile, and after more than 30 minutes [fewer of them are sent](#stopping-and-restarting). Do it at a quiet time.
 
 How to add a value is on your store's page: [kubectl](secrets-kubectl.md#replacing-a-block-later), [Doppler](secrets-doppler.md), [env file](secrets-env-file.md), [another secret manager](secrets-other.md).
 

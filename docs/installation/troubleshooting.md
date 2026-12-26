@@ -164,7 +164,7 @@ If a secret manager writes `secrets.env`, add `PULLCUE_SETUP_TOKEN` in the manag
 
 While PullCue is in setup mode:
 
-- **It sends no notifications.** After the next normal start it asks GitHub for the webhooks it missed, and sends [less for those more than 30 minutes old](maintenance.md#stopping-and-restarting). GitHub keeps them for 3 days, so finish before then.
+- **It sends no notifications.** After the next normal start it asks GitHub for the webhooks it missed, and sends [less for those more than 30 minutes old](maintenance.md#stopping-and-restarting). GitHub keeps them for 3 days, so finish before then. Notifications that were already waiting to be sent are dropped once they have waited 24 hours.
 - **`/pullcue` and the Home tab do not answer.**
 - **There is no status page and there are no alerts.**
 
@@ -179,6 +179,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | The status page says no webhook has arrived, and Recent Deliveries shows failures to connect | GitHub cannot reach your address. Check DNS, the certificate, and that `/github/webhook` is routed to PullCue. See [Network access](network.md) |
 | Recent Deliveries shows answers of 404 | Your ingress or proxy does not route `/github/webhook` to PullCue |
 | Recent Deliveries shows answers of 401 | The webhook secret PullCue has differs from the GitHub App's. Set a new one in the GitHub App's settings and add the same value to PullCue. See [Rotating credentials](maintenance.md#rotating-credentials) |
+| Recent Deliveries shows answers of 500 | PullCue could not handle the webhook, because GitHub's API or the data store failed. The log has a line `webhook failed` with the reason. PullCue asks GitHub to send the webhook again. Trouble with Slack is not a cause |
 | Recent Deliveries shows answers of 503, and the setup token is not set | The log has `too many webhooks arriving at once`. Large requests, not necessarily from GitHub, are filling the memory PullCue keeps for webhooks it has not checked yet. PullCue asks GitHub for the refused webhooks again. If it continues, let only GitHub's addresses reach the path. See [Restricting the webhook path](network.md#restricting-the-webhook-path) |
 | The status page reports a missing permission or event | An owner has not yet approved a permission that this release needs, or the registration was edited. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The status page shows no installations, or no repositories | The GitHub App was created but not installed, or was installed on a selection that is empty. Open its settings on GitHub and choose **Install App** |
