@@ -452,7 +452,8 @@ const (
 )
 
 // prKinds are the prefixes of everything stored about a pull request, in the
-// order they are deleted: pointers last.
+// order they are deleted: pointers last. What its destinations have been shown is
+// apart from them, because it carries no expiry: see Sweep.
 var prKinds = []string{prsPrefix, postsPrefix, sentPrefix, headsPrefix, mergePrefix}
 
 func installationPart(inst InstallationID) string { return inst.String() + "/" }
@@ -511,15 +512,7 @@ func (db *DB) SavePR(ctx context.Context, pr PullRequest) (PullRequest, error) {
 		return PullRequest{}, err
 	}
 	rec.Version, rec.Expires = pr.version, pr.expires
-	var v store.Version
-	if pr.version == "" {
-		v, err = db.s.Create(ctx, rec)
-		if errors.Is(err, store.ErrExists) {
-			err = ErrConflict
-		}
-	} else {
-		v, err = db.s.Put(ctx, rec)
-	}
+	v, err := db.save(ctx, rec)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -535,7 +528,7 @@ func (db *DB) PutHead(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a head pointer needs a commit")
 	}
-	return db.createIfAbsent(ctx, headKey(ref, sha), emptyValue)
+	return db.createIfAbsent(ctx, headKey(ref, sha), emptyValue, time.Time{})
 }
 
 // DeleteHead removes the pointer from a commit to a pull request.
@@ -576,7 +569,7 @@ func (db *DB) PutMerge(ctx context.Context, ref PRRef, sha string) error {
 	if sha == "" {
 		return errors.New("a merge pointer needs a commit")
 	}
-	return db.createIfAbsent(ctx, mergeKey(ref.Installation, ref.Repository, sha), mergeDoc{Number: ref.Number})
+	return db.createIfAbsent(ctx, mergeKey(ref.Installation, ref.Repository, sha), mergeDoc{Number: ref.Number}, time.Time{})
 }
 
 // MergedPR returns the pull request whose merge commit is sha. found is false
@@ -697,17 +690,16 @@ func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error
 }
 
 // deleteUnder deletes every record about pull requests whose key goes on
-// with part, each kind in turn and pointers last.
+// with part, each kind in turn and pointers last. What destinations have been
+// shown is deleted before the pull requests' records, so that a failure part way
+// leaves none that nothing leads to, and once more after them, for one written
+// in between. From then on a worker that writes one finds that the pull
+// request's record has gone, and deletes it.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
-	for _, kind := range append([]string{waitsPrefix}, prKinds...) {
-		recs, err := db.s.List(ctx, kind+part)
-		if err != nil {
+	kinds := slices.Concat([]string{waitsPrefix, shownPrefix, prsPrefix, shownPrefix, unmatchedPrefix}, prKinds[1:])
+	for _, kind := range kinds {
+		if err := db.deleteAll(ctx, kind+part); err != nil {
 			return err
-		}
-		for _, r := range recs {
-			if err := db.s.Delete(ctx, r.Key); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

@@ -522,8 +522,19 @@ func testSweep(t *testing.T, s Store) {
 		mustPut(t, s, r)
 	}
 
-	if err := Sweep(ctx, s, now, []string{"prs/", "states/"}); err != nil {
+	var first []string
+	err := Sweep(ctx, s, now, []string{"prs/", "states/"}, func(ctx context.Context, key string) error {
+		if _, err := s.Get(ctx, key); err != nil {
+			t.Errorf("%s was gone before what goes with it: %v", key, err)
+		}
+		first = append(first, key)
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := []string{"prs/1", "states/1"}; !slices.Equal(first, want) {
+		t.Errorf("Sweep announced %v, want %v", first, want)
 	}
 	var got []string
 	for _, r := range mustList(t, s, "") {

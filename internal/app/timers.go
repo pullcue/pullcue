@@ -11,7 +11,6 @@ import (
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/records"
-	"github.com/pullcue/pullcue/internal/store"
 )
 
 // sweepInterval is how often expired records are removed after the sweep at
@@ -74,7 +73,7 @@ func formatTimer(db *records.DB, stop context.CancelCauseFunc) timer {
 
 // sweep deletes the records whose expiry has passed.
 func (a *App) sweep(ctx context.Context) error {
-	if err := store.Sweep(ctx, a.Store, a.now(), records.ExpiringPrefixes()); err != nil {
+	if err := a.Records.Sweep(ctx, a.now()); err != nil {
 		return err
 	}
 	a.log.Info("expired records swept")

@@ -71,7 +71,17 @@ func TestExpiringPrefixes(t *testing.T) {
 	if err := db.PutSetupProgress(testCtx, SetupProgress{}, linked); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Queue(testCtx, sampleEntry(pr5, "C1", queuedAt)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveDest(testCtx, Dest{Delivery: "slack", Name: "C1"}, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}, linked); err != nil {
+		t.Fatal(err)
+	}
 	mustSavePR(t, db, samplePR(pr5))
+	mustSaveShown(t, db, Shown{PR: pr5, Delivery: "slack", Destination: "C1", Life: "x"})
 	if err := db.PutHead(testCtx, pr5, "abc123"); err != nil {
 		t.Fatal(err)
 	}
@@ -94,26 +104,47 @@ func TestExpiringPrefixes(t *testing.T) {
 	}
 	var expiring, kept []string
 	for _, r := range all {
-		under := slices.ContainsFunc(ExpiringPrefixes(), func(p string) bool { return strings.HasPrefix(r.Key, p) })
+		under := slices.ContainsFunc(expiringPrefixes(), func(p string) bool { return strings.HasPrefix(r.Key, p) })
 		switch {
 		case !r.Expires.IsZero() && !under:
 			t.Errorf("%s expires but is under no prefix the sweep reads", r.Key)
+		case strings.HasPrefix(r.Key, "shown/7/100/5/"):
+			// It goes with its pull request.
+			expiring = append(expiring, r.Key)
 		case r.Expires.IsZero():
 			kept = append(kept, r.Key)
 		default:
 			expiring = append(expiring, r.Key)
 		}
 	}
-	if len(expiring) != 10 {
-		t.Errorf("records with an expiry %v, want 10", expiring)
+	if len(expiring) != 14 {
+		t.Errorf("records that go %v, want 14", expiring)
 	}
 
-	if err := store.Sweep(testCtx, m, linked.Add(1000*time.Hour), ExpiringPrefixes()); err != nil {
+	if err := db.Sweep(testCtx, linked.Add(1000*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if left := keys(t, m, ""); !slices.Equal(left, kept) {
 		t.Errorf("after the sweep %v, want %v", left, kept)
 	}
+}
+
+func TestRetrying(t *testing.T) {
+	db, _ := newDB(t)
+	is := func(since time.Time, want bool) {
+		t.Helper()
+		if got, err := db.Retrying(testCtx, since); err != nil || got != want {
+			t.Errorf("Retrying since %v = %v, %v; want %v", since, got, err, want)
+		}
+	}
+	is(linked, false)
+	for guid, asked := range map[string]time.Time{"a": linked.Add(-time.Hour), "b": linked} {
+		if _, err := db.FirstRetry(testCtx, guid, linked, asked, linked.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(linked.Add(-time.Second), true)
+	is(linked, false)
 }
 
 func TestFirstRetry(t *testing.T) {

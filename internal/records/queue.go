@@ -1,11 +1,15 @@
 package records
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 // Event is one thing that happened to a pull request and that somebody is told
@@ -164,6 +168,7 @@ func (d entryDoc) entry(at QueuePlace) Entry {
 
 const (
 	queuePrefix     = "queue/"
+	destPrefix      = "dest/"
 	shownPrefix     = "shown/"
 	unmatchedPrefix = "unmatched/"
 )
@@ -174,6 +179,18 @@ const savedLayout = "2006-01-02T15:04:05.000Z"
 // destinationPart names a destination within a key.
 func destinationPart(d DeliveryName, destination string) string {
 	return segment(string(d)) + "/" + segment(destination)
+}
+
+// parseDestinationPart reads back what destinationPart gave.
+func parseDestinationPart(part string) (d DeliveryName, destination string, err error) {
+	delivery, name, _ := strings.Cut(part, "/")
+	if delivery, err = unescape(delivery); err != nil {
+		return "", "", err
+	}
+	if name, err = unescape(name); err != nil {
+		return "", "", err
+	}
+	return DeliveryName(delivery), name, nil
 }
 
 // key is the entry's key. N is padded, so that the entries of one save sort as
@@ -192,11 +209,7 @@ func parseQueueKey(key string) (QueuePlace, error) {
 	if len(parts) != 7 {
 		return bad(fmt.Errorf("it has %d parts", len(parts)))
 	}
-	delivery, err := unescape(parts[0])
-	if err != nil {
-		return bad(err)
-	}
-	destination, err := unescape(parts[1])
+	delivery, destination, err := parseDestinationPart(parts[0] + "/" + parts[1])
 	if err != nil {
 		return bad(err)
 	}
@@ -210,7 +223,7 @@ func parseQueueKey(key string) (QueuePlace, error) {
 			return bad(err)
 		}
 	}
-	return QueuePlace{Delivery: DeliveryName(delivery), Destination: destination, Saved: saved,
+	return QueuePlace{Delivery: delivery, Destination: destination, Saved: saved,
 		PR: PRRef{Installation: InstallationID(ids[0]), Repository: RepositoryID(ids[1]), Number: int(ids[2])}, N: int(ids[3])}, nil
 }
 
@@ -234,6 +247,8 @@ type Shown struct {
 	// Notes are what the delivery has to remember about what it showed. Only the
 	// delivery reads them.
 	Notes map[string]string
+
+	version store.Version
 }
 
 // HasTold reports whether the destination has been told what an event key names.
@@ -255,6 +270,10 @@ func (s Shown) key() string { return shownOf(s.PR) + destinationPart(s.Delivery,
 
 func (s Shown) doc() shownDoc {
 	return shownDoc{Life: s.Life, Told: nonNil(s.Told), State: s.State, Rule: s.Rule, Notes: s.Notes}
+}
+
+func (d shownDoc) shown(pr PRRef, to DeliveryName, destination string, v store.Version) Shown {
+	return Shown{PR: pr, Delivery: to, Destination: destination, Life: d.Life, Told: d.Told, State: d.State, Rule: d.Rule, Notes: d.Notes, version: v}
 }
 
 // Unmatched is a failure on a commit that led to no pull request, kept until the
@@ -308,4 +327,211 @@ func (d unmatchedDoc) unmatched(inst InstallationID, repo RepositoryID, commit s
 		u.Run = &run
 	}
 	return u
+}
+
+// EntryLife is how long after Entry.Queued the queue's record of an entry is
+// kept, if no worker has deleted it by then.
+const EntryLife = 25 * time.Hour
+
+// Queue puts an entry in the queue, unless it is there already.
+func (db *DB) Queue(ctx context.Context, e Entry) error {
+	if e.Delivery == "" || e.Destination == "" || e.Saved.IsZero() || e.PR.Installation <= 0 || e.PR.Repository <= 0 || e.PR.Number <= 0 {
+		return errors.New("an entry needs a delivery, a destination, the time it was saved and a pull request")
+	}
+	return db.createIfAbsent(ctx, e.key(), e.doc(), e.Queued.Add(EntryLife))
+}
+
+// Entries returns every entry in the queue, those of each destination together
+// and in order.
+func (db *DB) Entries(ctx context.Context) ([]Entry, error) { return db.entries(ctx, queuePrefix) }
+
+// EntriesFor returns the entries for one destination, in order.
+func (db *DB) EntriesFor(ctx context.Context, d DeliveryName, destination string) ([]Entry, error) {
+	return db.entries(ctx, queuePrefix+destinationPart(d, destination)+"/")
+}
+
+func (db *DB) entries(ctx context.Context, prefix string) ([]Entry, error) {
+	recs, err := db.s.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(recs))
+	for _, r := range recs {
+		place, err := parseQueueKey(r.Key)
+		if err != nil {
+			return nil, err
+		}
+		var d entryDoc
+		if err := decode(r.Key, r, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, d.entry(place))
+	}
+	return out, nil
+}
+
+// DeleteEntry takes an entry out of the queue. Deleting one that is not there
+// succeeds.
+func (db *DB) DeleteEntry(ctx context.Context, e Entry) error { return db.s.Delete(ctx, e.key()) }
+
+// Dest is the record of a destination that has had an entry: which copy of
+// PullCue may send to it, and when.
+//
+// One read with DB.Dest remembers its version, so a copy that is changed and
+// passed to SaveDest is written only if the record has not changed since.
+type Dest struct {
+	Delivery DeliveryName
+	Name     string
+	// Holder is the copy that may send to the destination, until Until. It is
+	// empty if none may.
+	Holder string
+	Until  time.Time
+	// After is a time before which no copy sends to the destination.
+	After time.Time
+	// Fails counts the tries that have failed in a row, and RetryAt is the time
+	// of the next.
+	Fails   int
+	RetryAt time.Time
+
+	version store.Version
+}
+
+// destDoc is a destination's record as stored.
+type destDoc struct {
+	Holder  string    `json:"holder"`
+	Until   time.Time `json:"until,omitzero"`
+	After   time.Time `json:"after,omitzero"`
+	Fails   int       `json:"fails,omitempty"`
+	RetryAt time.Time `json:"retry_at,omitzero"`
+}
+
+func destKey(d DeliveryName, name string) string { return destPrefix + destinationPart(d, name) }
+
+// Dest reads a destination's record. A destination that has none is returned
+// with only its name.
+func (db *DB) Dest(ctx context.Context, d DeliveryName, name string) (Dest, error) {
+	key := destKey(d, name)
+	r, err := db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return Dest{Delivery: d, Name: name}, nil
+	}
+	if err != nil {
+		return Dest{}, err
+	}
+	var doc destDoc
+	if err := decode(key, r, &doc); err != nil {
+		return Dest{}, err
+	}
+	return Dest{Delivery: d, Name: name, Holder: doc.Holder, Until: doc.Until, After: doc.After, Fails: doc.Fails, RetryAt: doc.RetryAt, version: r.Version}, nil
+}
+
+// SaveDest writes a destination's record and returns it as stored. It returns
+// ErrConflict if the record has changed since it was read, or if there is one
+// now and there was none. The record may be removed after expires.
+func (db *DB) SaveDest(ctx context.Context, d Dest, expires time.Time) (Dest, error) {
+	if d.Delivery == "" || d.Name == "" {
+		return Dest{}, errors.New("a destination's record needs a delivery and a name")
+	}
+	rec, err := record(destKey(d.Delivery, d.Name), destDoc{Holder: d.Holder, Until: d.Until.UTC(), After: d.After.UTC(), Fails: d.Fails, RetryAt: d.RetryAt.UTC()})
+	if err != nil {
+		return Dest{}, err
+	}
+	rec.Version, rec.Expires = d.version, expires
+	d.version, err = db.save(ctx, rec)
+	if err != nil {
+		return Dest{}, err
+	}
+	return d, nil
+}
+
+// Shown reads what a destination has been told and shown about a pull request.
+// A destination that has been shown nothing is returned with only what names it.
+func (db *DB) Shown(ctx context.Context, pr PRRef, d DeliveryName, destination string) (Shown, error) {
+	s := Shown{PR: pr, Delivery: d, Destination: destination}
+	key := s.key()
+	r, err := db.s.Get(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return s, nil
+	}
+	if err != nil {
+		return Shown{}, err
+	}
+	var doc shownDoc
+	if err := decode(key, r, &doc); err != nil {
+		return Shown{}, err
+	}
+	return doc.shown(pr, d, destination, r.Version), nil
+}
+
+// ShownOf returns what every destination has been told and shown about a pull
+// request.
+func (db *DB) ShownOf(ctx context.Context, pr PRRef) ([]Shown, error) {
+	recs, err := db.s.List(ctx, shownOf(pr))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Shown, 0, len(recs))
+	for _, r := range recs {
+		delivery, destination, err := parseDestinationPart(strings.TrimPrefix(r.Key, shownOf(pr)))
+		if err != nil {
+			return nil, fmt.Errorf("the record %q names no destination: %w", r.Key, err)
+		}
+		var doc shownDoc
+		if err := decode(r.Key, r, &doc); err != nil {
+			return nil, err
+		}
+		out = append(out, doc.shown(pr, delivery, destination, r.Version))
+	}
+	return out, nil
+}
+
+// Stored reports whether the record was read from the store or written to it.
+func (s Shown) Stored() bool { return s.version != "" }
+
+// SaveShown writes what a destination has been told and shown, and returns it as
+// stored. It returns ErrConflict as SaveDest does. The record has no expiry: it
+// is deleted with the pull request's.
+func (db *DB) SaveShown(ctx context.Context, s Shown) (Shown, error) {
+	if s.Life == "" || s.Delivery == "" || s.Destination == "" {
+		return Shown{}, errors.New("a shown record needs a delivery, a destination and the life of a pull request's record")
+	}
+	rec, err := record(s.key(), s.doc())
+	if err != nil {
+		return Shown{}, err
+	}
+	rec.Version = s.version
+	s.version, err = db.save(ctx, rec)
+	if err != nil {
+		return Shown{}, err
+	}
+	return s, nil
+}
+
+// DeleteShown deletes the record of what a destination has been told and shown.
+func (db *DB) DeleteShown(ctx context.Context, s Shown) error { return db.s.Delete(ctx, s.key()) }
+
+// Keep keeps a failure whose commit leads to no pull request, unless it is kept
+// already. The record may be removed after expires.
+func (db *DB) Keep(ctx context.Context, u Unmatched, expires time.Time) error {
+	if u.Installation <= 0 || u.Repository <= 0 || u.Commit == "" {
+		return errors.New("a failure to keep needs a repository and a commit")
+	}
+	return db.createIfAbsent(ctx, u.key(), u.doc(), expires)
+}
+
+// Kept returns the failures that are kept for a commit.
+func (db *DB) Kept(ctx context.Context, inst InstallationID, repo RepositoryID, commit string) ([]Unmatched, error) {
+	recs, err := db.s.List(ctx, unmatchedOn(inst, repo, commit))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Unmatched, 0, len(recs))
+	for _, r := range recs {
+		var d unmatchedDoc
+		if err := decode(r.Key, r, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, d.unmatched(inst, repo, commit))
+	}
+	return out, nil
 }

@@ -72,10 +72,10 @@ func TestSetupProgressExpires(t *testing.T) {
 	if p, found, err := db.SetupProgress(testCtx, setupEnd.Add(time.Second)); found || err != nil || !reflect.DeepEqual(p, SetupProgress{}) {
 		t.Errorf("past its expiry: %+v, %v, %v", p, found, err)
 	}
-	if err := store.Sweep(testCtx, m, setupEnd, ExpiringPrefixes()); err != nil || len(keys(t, m, "setup/")) != 1 {
+	if err := db.Sweep(testCtx, setupEnd); err != nil || len(keys(t, m, "setup/")) != 1 {
 		t.Errorf("the sweep at its expiry left %v (%v)", keys(t, m, "setup/"), err)
 	}
-	if err := store.Sweep(testCtx, m, setupEnd.Add(time.Second), ExpiringPrefixes()); err != nil || len(keys(t, m, "setup/")) != 0 {
+	if err := db.Sweep(testCtx, setupEnd.Add(time.Second)); err != nil || len(keys(t, m, "setup/")) != 0 {
 		t.Errorf("the sweep past its expiry left %v (%v)", keys(t, m, "setup/"), err)
 	}
 }

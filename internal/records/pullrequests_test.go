@@ -613,6 +613,15 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCreatePersonRepo(t, db, samplePersonRepo(42, 100))
+	for _, ref := range []PRRef{pr5, otherPR, otherIn} {
+		mustSaveShown(t, db, Shown{PR: ref, Delivery: "slack", Destination: "C1", Life: "x"})
+		if err := db.Keep(testCtx, Unmatched{Installation: ref.Installation, Repository: ref.Repository, Commit: "aaa"}, closed); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Queue(testCtx, sampleEntry(ref, "C1", queuedAt)); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
 		t.Fatal(err)
@@ -634,12 +643,44 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	}
 	want := []string{
 		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
-		"merges/8/300/merge-300-5", "people_repos/42/100", "posts/8/300/5/C1", "prs/8/300/5", "repo_people/100/42",
-		"sent/8/300/5/dm/approved/1",
+		"merges/8/300/merge-300-5", "people_repos/42/100", "posts/8/300/5/C1", "prs/8/300/5",
+		// The queue's entries stay. A worker finds that their pull requests have gone.
+		"queue/slack/C1/2026-12-24T10:15:02.123Z/7/100/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/7/200/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/8/300/5/000",
+		"repo_people/100/42", "sent/8/300/5/dm/approved/1", "shown/8/300/5/slack/C1", "unmatched/8/300/aaa/checks",
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, want) {
 		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
 	}
+}
+
+// A worker that writes a shown record while the repository is being removed leaves
+// none behind: one written before the pull request's record goes is deleted too.
+func TestDeleteRepositoryFindsAShownRecordWrittenMeanwhile(t *testing.T) {
+	m := &onDelete{Memory: store.NewMemory()}
+	db := New(m)
+	mustSavePR(t, db, samplePR(pr5))
+	m.before = func(key string) {
+		if key == "prs/7/100/5" {
+			mustSaveShown(t, db, Shown{PR: pr5, Delivery: "slack", Destination: "C1", Life: "x"})
+		}
+	}
+	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
+		t.Fatal(err)
+	}
+	if left := keys(t, m, ""); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+// onDelete is a store that calls a function before each Delete.
+type onDelete struct {
+	*store.Memory
+	before func(key string)
+}
+
+func (s *onDelete) Delete(ctx context.Context, key string) error {
+	s.before(key)
+	return s.Memory.Delete(ctx, key)
 }
 
 func TestSentKeys(t *testing.T) {

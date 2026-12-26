@@ -107,6 +107,25 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 	return r.FirstDelivered, true, nil
 }
 
+// Retrying reports whether there is a delivery that PullCue first asked GitHub
+// for again after the time since.
+func (db *DB) Retrying(ctx context.Context, since time.Time) (bool, error) {
+	recs, err := db.s.List(ctx, retriesPrefix)
+	if err != nil {
+		return false, err
+	}
+	for _, rec := range recs {
+		var r retry
+		if err := decode(rec.Key, rec, &r); err != nil {
+			return false, err
+		}
+		if r.FirstAsked.After(since) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // lateNoticeTries is how many times claimLate starts again when the record
 // changes while it works.
 const lateNoticeTries = 3

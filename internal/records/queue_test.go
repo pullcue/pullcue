@@ -2,6 +2,7 @@ package records
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -159,5 +160,149 @@ func TestReviewer(t *testing.T) {
 	}
 	if got := (ChangeRequest{Review: "R1"}).Reviewer(); got != "R1" {
 		t.Errorf("a deleted account's reviewer %q, want the review", got)
+	}
+}
+
+func sampleEntry(pr PRRef, channel string, saved time.Time) Entry {
+	return Entry{QueuePlace: QueuePlace{Delivery: "slack", Destination: channel, Saved: saved, PR: pr}, Event: EventMerged, Key: MergedKey, Life: "x", Rule: 1,
+		Queued: saved, Happened: saved}
+}
+
+func mustSaveShown(t *testing.T, db *DB, s Shown) Shown {
+	t.Helper()
+	saved, err := db.SaveShown(testCtx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saved
+}
+
+func TestQueue(t *testing.T) {
+	db, m := newDB(t)
+	if err := db.Queue(testCtx, Entry{Event: EventMerged}); err == nil {
+		t.Error("Queue took an entry with no place")
+	}
+	first, second := sampleEntry(pr5, "C1", queuedAt), sampleEntry(pr15, "C1", queuedAt.Add(time.Millisecond))
+	other := sampleEntry(pr5, "C10", queuedAt)
+	for _, e := range []Entry{second, other, first} {
+		if err := db.Queue(testCtx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := first
+	changed.Queued = queuedAt.Add(time.Hour)
+	if err := db.Queue(testCtx, changed); err != nil {
+		t.Errorf("queueing an entry that is there: %v", err)
+	}
+	if got, err := db.EntriesFor(testCtx, "slack", "C1"); err != nil || !slices.Equal(got, []Entry{first, second}) {
+		t.Errorf("EntriesFor = %+v, %v; want %+v", got, err, []Entry{first, second})
+	}
+	if got, err := db.Entries(testCtx); err != nil || !slices.Equal(got, []Entry{first, second, other}) {
+		t.Errorf("Entries = %+v, %v", got, err)
+	}
+	if r, _ := m.Get(testCtx, first.key()); !r.Expires.Equal(queuedAt.Add(25 * time.Hour)) {
+		t.Errorf("the entry expires %v", r.Expires)
+	}
+	for range 2 {
+		if err := db.DeleteEntry(testCtx, first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := db.Entries(testCtx); !slices.Equal(got, []Entry{second, other}) {
+		t.Errorf("after deleting one: %+v", got)
+	}
+}
+
+func TestDest(t *testing.T) {
+	db, m := newDB(t)
+	fresh, err := db.Dest(testCtx, "slack", "T1/U1")
+	if err != nil || fresh != (Dest{Delivery: "slack", Name: "T1/U1"}) {
+		t.Fatalf("a destination with no record = %+v, %v", fresh, err)
+	}
+	held := fresh
+	held.Holder, held.Until, held.After, held.Fails, held.RetryAt = "copy", queuedAt, queuedAt.Add(time.Second), 2, queuedAt.Add(time.Minute)
+	saved, err := db.SaveDest(testCtx, held, queuedAt.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveDest(testCtx, held, queuedAt); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second first write: %v, want a conflict", err)
+	}
+	r, err := m.Get(testCtx, "dest/slack/T1%2FU1")
+	if err != nil || !r.Expires.Equal(queuedAt.Add(time.Hour)) {
+		t.Fatalf("stored %+v, %v", r, err)
+	}
+	if want := `{"holder":"copy","until":"2026-12-24T10:15:02.123Z","after":"2026-12-24T10:15:03.123Z","fails":2,"retry_at":"2026-12-24T10:16:02.123Z"}`; string(r.Value) != want {
+		t.Errorf("stored as\n%s\nwant\n%s", r.Value, want)
+	}
+	if got, err := db.Dest(testCtx, "slack", "T1/U1"); err != nil || got != saved {
+		t.Errorf("Dest = %+v, %v; want %+v", got, err, saved)
+	}
+	given := saved
+	given.Holder, given.Until = "", time.Time{}
+	if _, err := db.SaveDest(testCtx, given, queuedAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveDest(testCtx, saved, queuedAt); !errors.Is(err, ErrConflict) {
+		t.Errorf("a write with an old version: %v, want a conflict", err)
+	}
+}
+
+func TestShown(t *testing.T) {
+	db, _ := newDB(t)
+	none, err := db.Shown(testCtx, pr5, "slack", "C1")
+	if err != nil || none.Stored() || !reflect.DeepEqual(none, Shown{PR: pr5, Delivery: "slack", Destination: "C1"}) {
+		t.Fatalf("nothing shown = %+v, %v", none, err)
+	}
+	if _, err := db.SaveShown(testCtx, none); err == nil {
+		t.Error("SaveShown took a record with no life")
+	}
+	s := none
+	s.Life, s.Told, s.State, s.Rule, s.Notes = "x", []string{PostKey}, PostOpen, 3, map[string]string{"post": "C1/1"}
+	saved := mustSaveShown(t, db, s)
+	if _, err := db.SaveShown(testCtx, s); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second first write: %v, want a conflict", err)
+	}
+	person := mustSaveShown(t, db, Shown{PR: pr5, Delivery: "slack", Destination: "T1/U1", Life: "x", Told: []string{"merged"}})
+	mustSaveShown(t, db, Shown{PR: pr15, Delivery: "slack", Destination: "C1", Life: "x"})
+	if got, err := db.Shown(testCtx, pr5, "slack", "C1"); err != nil || !reflect.DeepEqual(got, saved) {
+		t.Errorf("Shown = %+v, %v; want %+v", got, err, saved)
+	}
+	if got, err := db.ShownOf(testCtx, pr5); err != nil || !reflect.DeepEqual(got, []Shown{saved, person}) {
+		t.Errorf("ShownOf = %+v, %v", got, err)
+	}
+	next := saved
+	next.State = PostUnknown
+	mustSaveShown(t, db, next)
+	if _, err := db.SaveShown(testCtx, saved); !errors.Is(err, ErrConflict) {
+		t.Errorf("a write with an old version: %v, want a conflict", err)
+	}
+	if err := db.DeleteShown(testCtx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveShown(testCtx, next); !errors.Is(err, ErrConflict) {
+		t.Errorf("a write of one that has gone: %v, want a conflict", err)
+	}
+}
+
+func TestKept(t *testing.T) {
+	db, _ := newDB(t)
+	check := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed}
+	run := check
+	run.Run = &FailedRun{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "aaa", StartedAt: closed}
+	later := check
+	later.Happened = closed.Add(time.Hour)
+	other := check
+	other.Commit = "aaab"
+	for _, u := range []Unmatched{check, run, later, other} {
+		if err := db.Keep(testCtx, u, closed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100}, closed); err == nil {
+		t.Error("Keep took a failure with no commit")
+	}
+	if got, err := db.Kept(testCtx, 7, 100, "aaa"); err != nil || !reflect.DeepEqual(got, []Unmatched{check, run}) {
+		t.Errorf("Kept = %+v, %v; want the first check and the run", got, err)
 	}
 }

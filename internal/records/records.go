@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -50,12 +52,40 @@ func New(s store.Store) *DB {
 	return &DB{s: s}
 }
 
-// ExpiringPrefixes returns the prefixes of every kind of record that can carry
+// expiringPrefixes returns the prefixes of every kind of record that can carry
 // an expiry, which are the ones the sweep reads: used linking states, retried
-// deliveries, late notices, the setup progress, and everything stored about a pull request.
-// No other record is ever given an expiry.
-func ExpiringPrefixes() []string {
-	return append([]string{linkStatesPrefix, retriesPrefix, latePrefix, setupPrefix}, prKinds...)
+// deliveries, late notices, the setup progress, the queue's entries, the records
+// of its destinations, the failures kept for a commit, and everything stored
+// about a pull request but for what its destinations have been shown. No other
+// record is ever given an expiry.
+func expiringPrefixes() []string {
+	return append([]string{linkStatesPrefix, retriesPrefix, latePrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix}, prKinds...)
+}
+
+// Sweep deletes the records whose expiry has passed. What a pull request's
+// destinations have been shown has no expiry of its own and is deleted just
+// before the pull request's record.
+func (db *DB) Sweep(ctx context.Context, now time.Time) error {
+	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
+		if pr, ok := strings.CutPrefix(key, prsPrefix); ok {
+			return db.deleteAll(ctx, shownPrefix+pr+"/")
+		}
+		return nil
+	})
+}
+
+// deleteAll deletes every record whose key starts with prefix.
+func (db *DB) deleteAll(ctx context.Context, prefix string) error {
+	recs, err := db.s.List(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, r := range recs {
+		if err := db.s.Delete(ctx, r.Key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // emptyValue is the document of a record whose key is its content.
@@ -93,13 +123,24 @@ func (db *DB) put(ctx context.Context, key string, v any) error {
 	return err
 }
 
-// createIfAbsent writes v as the record with the key, with no expiry, unless
-// a record with the key exists, which is then left as it is.
-func (db *DB) createIfAbsent(ctx context.Context, key string, v any) error {
+// save writes a record that is changed, with the version it was read at, or one
+// that has none only if there is none. Losing the race either way is ErrConflict.
+func (db *DB) save(ctx context.Context, r store.Record) (store.Version, error) {
+	if r.Version == "" {
+		return db.create(ctx, r)
+	}
+	return db.s.Put(ctx, r)
+}
+
+// createIfAbsent writes v as the record with the key, unless a record with the
+// key exists, which is then left as it is. The record may be removed after
+// expires. Zero means never.
+func (db *DB) createIfAbsent(ctx context.Context, key string, v any, expires time.Time) error {
 	r, err := record(key, v)
 	if err != nil {
 		return err
 	}
+	r.Expires = expires
 	if _, err := db.s.Create(ctx, r); err != nil && !errors.Is(err, store.ErrExists) {
 		return err
 	}

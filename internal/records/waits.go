@@ -48,7 +48,7 @@ func (db *DB) AddWait(ctx context.Context, w Wait) error {
 	if w.PR.Installation <= 0 || w.PR.Repository <= 0 || w.PR.Number <= 0 || w.Until.IsZero() {
 		return errors.New("a wait needs a pull request and a time")
 	}
-	return db.createIfAbsent(ctx, w.key(), w.doc())
+	return db.createIfAbsent(ctx, w.key(), w.doc(), time.Time{})
 }
 
 // RetryWait writes a wait back with the time to try it again.
