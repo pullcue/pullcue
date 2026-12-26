@@ -61,34 +61,41 @@ func (h *handling) lateDM(ctx context.Context, to chat.User, left []int) error {
 }
 
 // editChecks edits the DM that told the author of failed checks on the same head
-// commit, if the item is about failed checks and there is such a DM. A DM that
-// says it is late goes on saying so.
+// commit, if the item is about failed checks and there is such a DM. It does so
+// once for the same checks, over all tries of the job. A DM that says it is late
+// goes on saying so.
 func (h *handling) editChecks(ctx context.Context, i int) (edited bool, err error) {
 	it := h.job.Items[i]
-	notes := h.prs[it.Entry.PR].notes
+	s := h.prs[it.Entry.PR]
+	notes := s.notes
 	ref := chat.MessageRef(notes[noteChecks])
 	if it.Entry.Event != records.EventChecksFailed || ref == "" || notes[noteHead] != it.Entry.Head {
 		return false, nil
 	}
-	m := checksMessage(it)
-	if notes[noteLate] != "" {
-		m = LateMessage(m, h.GitHubWeb)
+	if sum := sumOf(it.Checks); s.attempt.Edited != sum {
+		m := checksMessage(it)
+		if notes[noteLate] != "" {
+			m = LateMessage(m, h.GitHubWeb)
+		}
+		_, err = h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
+		if errors.Is(err, errAgain) {
+			return false, err
+		}
+		s.attempt.Edited, s.attempt.Refused = sum, ""
+		if err != nil {
+			s.attempt.Refused = err.Error()
+		}
 	}
-	_, err = h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
-	switch {
-	case errors.Is(err, errAgain):
-		return false, err
-	case err != nil:
-		h.refuse(i, err.Error())
-	default:
+	if why := s.attempt.Refused; why != "" {
+		h.refuse(i, why)
+	} else {
 		h.told(i)
 	}
 	return true, nil
 }
 
-// dm sends the DM for an item. It says that it is late if the job is, unless it
-// is an offer. tried is false if there is no DM to build for the item, which is
-// then refused.
+// dm sends the DM for an item, which says that it is late if the job is. tried is
+// false if there is no DM to build for the item, which is then refused.
 func (h *handling) dm(ctx context.Context, to chat.User, i int) (tried bool, err error) {
 	it := h.job.Items[i]
 	m, why := h.personalMessage(it)
@@ -96,8 +103,7 @@ func (h *handling) dm(ctx context.Context, to chat.User, i int) (tried bool, err
 		h.refuse(i, why)
 		return false, nil
 	}
-	late := h.job.Late && it.Entry.Event != records.EventOffer
-	if late {
+	if h.job.Late {
 		m = LateMessage(m, h.GitHubWeb)
 	}
 	ref, sent, err := h.send(ctx, i, func() (chat.MessageRef, error) { return h.Sender.DM(ctx, to, m) })
@@ -107,7 +113,7 @@ func (h *handling) dm(ctx context.Context, to chat.User, i int) (tried bool, err
 	switch it.Entry.Event {
 	case records.EventChecksFailed:
 		notes := map[string]string{noteChecks: string(ref), noteHead: it.Entry.Head}
-		if late {
+		if h.job.Late {
 			notes[noteLate] = "yes"
 		}
 		h.prs[it.Entry.PR].notes = notes

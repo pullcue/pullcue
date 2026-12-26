@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/settings"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 // line is a delivery with a worker that runs over the same store, in a synctest
@@ -433,5 +436,215 @@ func TestChecksInTheQueue(t *testing.T) {
 		l.want("nothing new")
 		fails("bbb", "build")
 		l.want("a new commit", "dm T1/U42 "+dm+"\n• build: failed")
+	})
+}
+
+// limited is a platform that takes a number of calls of each kind in a minute,
+// and takes a while for each.
+type limited struct {
+	chat.Sender
+	most  int
+	takes time.Duration
+
+	mu     sync.Mutex
+	begun  map[chattest.Op]time.Time
+	calls  map[chattest.Op]int
+	tried  int
+	answer error
+}
+
+func (s *limited) take(ctx context.Context, op chattest.Op) error {
+	select {
+	case <-time.After(s.takes):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.begun == nil {
+		s.begun, s.calls = map[chattest.Op]time.Time{}, map[chattest.Op]int{}
+	}
+	s.tried++
+	if time.Since(s.begun[op]) >= time.Minute {
+		s.begun[op], s.calls[op] = time.Now(), 0
+	}
+	if s.calls[op]++; s.calls[op] > s.most {
+		return chat.RateLimited(errors.New("ratelimited"), time.Until(s.begun[op].Add(time.Minute)))
+	}
+	return s.answer
+}
+
+func (s *limited) React(ctx context.Context, ref chat.MessageRef, name string) error {
+	if err := s.take(ctx, chattest.OpReact); err != nil {
+		return err
+	}
+	return s.Sender.React(ctx, ref, name)
+}
+
+func (s *limited) Edit(ctx context.Context, ref chat.MessageRef, m chat.Message) error {
+	if err := s.take(ctx, chattest.OpEdit); err != nil {
+		return err
+	}
+	return s.Sender.Edit(ctx, ref, m)
+}
+
+// A long run needs more calls than the platform takes in a minute, or than there
+// is time for. Each try begins where the last one ended, so the run is told soon,
+// and the platform is not blamed.
+func TestLongRunIsFinished(t *testing.T) {
+	const prs = 30
+	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-time.Hour); return e }
+	notesOf := func(l *line, n int, to string, notes map[string]string, state records.PostState, told ...string) {
+		s := records.Shown{PR: change(n, nil).Ref, Delivery: "desk", Destination: to, Life: "life1", Told: told, State: state, Notes: notes}
+		if to == room {
+			s.Rule = 1
+		}
+		if _, err := l.db.SaveShown(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// merges has a channel in which every pull request has a post and merged.
+	merges := func(mode records.Mode) func(l *line) {
+		return func(l *line) {
+			n := l.rule(allModes(mode))
+			for i := 1; i <= prs; i++ {
+				l.save(i, isMerged, n)
+				notesOf(l, i, room, map[string]string{notePost: l.posted()}, records.PostOpen, records.PostKey)
+				l.queue(i, room, old(under(hasMerged, n)))
+			}
+		}
+	}
+	// checks has a person with a checks failed DM for every pull request, and
+	// another check that failed on each.
+	checks := func(l *line) {
+		for i := 1; i <= prs; i++ {
+			l.save(i, func(pr *records.PullRequest) {
+				pr.Checks = records.HeadChecks{Head: "aaa", Failed: []records.FailedCheck{{Name: "build", Result: "FAILURE"}, {Name: "lint", Result: "FAILURE"}}}
+			})
+			notesOf(l, i, octocatDMs, map[string]string{noteChecks: l.posted(), noteHead: "aaa"}, "", records.CheckFailedKey("aaa", "build"))
+			l.queue(i, "", old(records.Entry{Event: records.EventChecksFailed, Head: "aaa"}))
+		}
+	}
+	for _, tt := range []struct {
+		name  string
+		p     *limited
+		setUp func(l *line)
+		// calls is how many calls the run needs, and more how many it may need
+		// beside them, which are those that the platform did not take.
+		calls, more int
+		refused     int
+	}{
+		{"more reactions than are taken in a minute", &limited{most: 50}, merges(records.ModeEmoji), 90, 1, 0},
+		{"few reactions at a time", &limited{most: 7}, merges(records.ModeEmoji), 90, 13, 0},
+		{"one at a time", &limited{most: 1}, merges(records.ModeEmoji), 90, 90, 0},
+		{"more reactions than there is time for", &limited{most: 100, takes: 1100 * time.Millisecond}, merges(records.ModeEmoji), 90, 2, 0},
+		{"edits that are refused", &limited{most: 20, answer: chattest.ErrPermanent}, merges(records.ModeNone), 30, 1, prs},
+		{"edits that are unclear", &limited{most: 20, answer: chat.Unclear(errors.New("internal_error"))}, merges(records.ModeNone), 30, 1, prs},
+		{"edits of a person's DMs", &limited{most: 20}, checks, 30, 1, 0},
+		{"edits of a person's DMs that are slow", &limited{most: 100, takes: 7 * time.Second}, checks, 30, 4, 0},
+		{"edits of a person's DMs that are refused", &limited{most: 20, answer: chattest.ErrPermanent}, checks, 30, 1, prs},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inLine(t, func(l *line) {
+				tt.p.Sender = l.fake
+				l.d.Sender = tt.p
+				tt.setUp(l)
+				failing := false
+				for range 200 * 4 {
+					l.wait(15 * time.Second)
+					failing = failing || !l.service().Failing.IsZero()
+				}
+				if l.left() != 0 || failing || l.service().Refused != tt.refused || l.service().Expired != 0 {
+					t.Errorf("%d entries left, and the service, which failed: %v, is %+v", l.left(), failing, l.service())
+				}
+				if tt.p.tried < tt.calls || tt.p.tried > tt.calls+tt.more {
+					t.Errorf("made %d calls, want %d and %d more at most", tt.p.tried, tt.calls, tt.more)
+				}
+				for i := 1; i <= prs; i++ {
+					for _, to := range []string{room, octocatDMs} {
+						if s := l.shown(i, to); s.Notes[noteTry] != "" {
+							t.Errorf("a note of the tries is left: %+v", s)
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+// What came on time goes out as on any day, whatever late entries wait with it.
+func TestOnTimeBehindLate(t *testing.T) {
+	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-31 * time.Minute); return e }
+	inLine(t, func(l *line) {
+		n := l.rule(allModes(records.ModeThread))
+		for _, i := range []int{1, 2} {
+			l.save(i, nil, n)
+			l.queue(i, room, under(needsReview, n))
+		}
+		l.wait(10 * time.Second)
+		l.done()
+		l.save(1, isMerged)
+		l.queue(1, room, old(under(hasMerged, n)))
+		l.save(2, isMerged)
+		l.queue(2, room, under(hasMerged, n))
+		for _, i := range []int{7, 8} {
+			l.save(i, nil, n)
+			l.queue(i, room, under(needsReview, n))
+		}
+		l.save(9, nil, n)
+		l.queue(9, room, old(under(needsReview, n)))
+		l.save(10, nil, n)
+		l.queue(10, room, under(needsReview, n))
+		post := func(n int) string { return strings.Replace(roomPost, "PR 5", fmt.Sprintf("PR %d", n), 1) }
+		l.wait(5 * time.Minute)
+		l.want("the channel", "edit C1/1 "+post(1), "edit C1/2 "+post(2), "reply C1/2 Merged into main", "post C1 "+post(7), "post C1 "+post(8), "post C1 "+post(9)+lateRoomLine, "post C1 "+post(10))
+
+		l.save(5, func(pr *records.PullRequest) { deployed(1)(pr); deployed(2)(pr); deployed(3)(pr) })
+		l.queue(5, "", old(ran(1)))
+		l.queue(5, "", ran(2))
+		l.queue(5, "", ran(3))
+		l.wait(5 * time.Minute)
+		dm := "dm T1/U42 A workflow failed after PR 5 merged" + dmCard + "\nThe Deploy workflow failed on main at abc."
+		l.want("the person", dm+lateDMLine, dm, dm)
+		if l.left() != 0 {
+			t.Errorf("%d entries left", l.left())
+		}
+	})
+}
+
+// unlinked is a store that cannot read the account links while it is down.
+type unlinked struct {
+	store.Store
+	down atomic.Bool
+}
+
+func (s *unlinked) Get(ctx context.Context, key string) (store.Record, error) {
+	if s.down.Load() && strings.HasPrefix(key, "links/") {
+		return store.Record{}, errors.New("the disk is gone")
+	}
+	return s.Store.Get(ctx, key)
+}
+
+// A data store that fails while a post is built keeps the entry, and the platform
+// is not blamed.
+func TestStoreFailsInTheQueue(t *testing.T) {
+	inLine(t, func(l *line) {
+		n := l.rule(nil)
+		l.save(5, nil, n)
+		s := &unlinked{Store: l.store}
+		s.down.Store(true)
+		l.d.Records = records.New(s)
+		l.queue(5, room, under(needsReview, n))
+		l.wait(5 * time.Minute)
+		l.want("while the store fails")
+		if l.left() != 1 || !l.service().Failing.IsZero() || l.service().Refused != 0 {
+			t.Errorf("%d entries left, and the service is %+v", l.left(), l.service())
+		}
+		s.down.Store(false)
+		l.wait(6 * time.Minute)
+		l.want("once it works", "post C1 "+roomPost)
+		if l.left() != 0 {
+			t.Error("the entry is left")
+		}
 	})
 }

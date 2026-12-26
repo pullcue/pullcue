@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"strings"
 	"sync"
@@ -139,12 +140,17 @@ func (d *Delivery) hold(m method, wait time.Duration) {
 // Handle shows a job's entries to their destination. It makes the calls that can
 // be repeated without effect first, which are the edits and the reactions, and
 // the one that sends a new message last. So a job that is tried again because of
-// one of the first has sent nothing yet.
+// one of the first has sent nothing yet. A call that got an answer is not made
+// again by the job's next try, so that every try leaves less to do.
 func (d *Delivery) Handle(ctx context.Context, job queue.Job) queue.Result {
 	h := &handling{Delivery: d, job: job, prs: map[records.PRRef]*standing{}, names: map[chat.User]string{}}
 	h.res.Items = make([]queue.ItemResult, len(job.Items))
 	for _, it := range job.Items {
-		h.prs[it.Entry.PR] = &standing{notes: it.Notes, state: it.Shows}
+		if h.prs[it.Entry.PR] == nil {
+			notes := maps.Clone(it.Notes)
+			delete(notes, noteTry)
+			h.prs[it.Entry.PR] = &standing{notes: notes, state: it.Shows, attempt: attemptOf(it)}
+		}
 	}
 	work := h.channel
 	if len(job.Items) > 0 && job.Items[0].Entry.Account != 0 {
@@ -153,9 +159,10 @@ func (d *Delivery) Handle(ctx context.Context, job queue.Job) queue.Result {
 	if err := work(ctx); err != nil && !errors.Is(err, errAgain) {
 		h.res.Err = err
 	}
+	again := h.res.Again || h.res.Err != nil
 	for i, it := range job.Items {
 		s := h.prs[it.Entry.PR]
-		h.res.Items[i].Notes, h.res.Items[i].State = s.notes, s.state
+		h.res.Items[i].Notes, h.res.Items[i].State = s.notesFor(again), s.state
 	}
 	return h.res
 }
@@ -178,11 +185,10 @@ type handling struct {
 // standing is what the destination shows of one pull request, as the work goes
 // on.
 type standing struct {
-	notes map[string]string
-	state records.PostState
-	// checked is set once the post's state has been looked at, and refused says why
-	// the edit of the post was refused, if it was.
-	checked bool
+	notes   map[string]string
+	state   records.PostState
+	attempt attempt
+	// refused says why the edit of the post was refused, if it was.
 	refused string
 }
 
@@ -198,6 +204,8 @@ const (
 	noteHead   = "head"
 	// noteLate is there if the post or the DM says that it is late.
 	noteLate = "late"
+	// noteTry is the attempt at a job that has to be tried again.
+	noteTry = "try"
 )
 
 // call makes one call, unless the platform has asked for no more of its method.
@@ -205,7 +213,7 @@ const (
 // other says why the call was refused.
 func (h *handling) call(ctx context.Context, m method, send func() error) (answer, error) {
 	if err := ctx.Err(); err != nil {
-		return answerWait, h.again(0, "there was no time left for the job")
+		return answerWait, h.outOfTime()
 	}
 	if wait := h.heldFor(m); wait > 0 {
 		return answerWait, h.again(wait, "the platform asked for a wait")
@@ -225,7 +233,18 @@ func (h *handling) call(ctx context.Context, m method, send func() error) (answe
 	case chat.IsPermanent(err), m == callReact && chat.LacksAccess(err):
 		return answerRefused, err
 	}
+	if ctx.Err() != nil && h.res.Reached {
+		// The platform answers, and the job had too much to do.
+		return answerLost, h.outOfTime()
+	}
 	return answerLost, h.again(0, err.Error())
+}
+
+// outOfTime has the job tried again because its time is up, which is not blamed
+// on the platform.
+func (h *handling) outOfTime() error {
+	h.res.Err = errors.New("there was no time left for the job")
+	return errAgain
 }
 
 func (h *handling) again(wait time.Duration, why string) error {

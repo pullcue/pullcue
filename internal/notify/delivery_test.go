@@ -31,11 +31,12 @@ const (
 
 // rig is a delivery over a fake platform and a store.
 type rig struct {
-	t    *testing.T
-	d    *Delivery
-	db   *records.DB
-	fake *chattest.Fake
-	log  *bytes.Buffer
+	t     *testing.T
+	d     *Delivery
+	store store.Store
+	db    *records.DB
+	fake  *chattest.Fake
+	log   *bytes.Buffer
 
 	mu  sync.Mutex
 	now time.Time
@@ -49,7 +50,7 @@ func newRig(t *testing.T, s store.Store) *rig {
 	if s == nil {
 		s = store.NewMemory()
 	}
-	g := &rig{t: t, db: records.New(s), log: &bytes.Buffer{}, now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC),
+	g := &rig{t: t, store: s, db: records.New(s), log: &bytes.Buffer{}, now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC),
 		fake: &chattest.Fake{Names: map[chat.User]string{{Tenant: "T1", ID: "U42"}: "Octo"}}}
 	g.d = NewDelivery(DeliveryDeps{
 		Name: "desk", Records: g.db, Sender: g.fake, Directory: g.fake, GitHubWeb: web,
@@ -299,6 +300,22 @@ func TestOffer(t *testing.T) {
 		}
 	})
 
+	t.Run("the job's time ends with the message", func(t *testing.T) {
+		g := newRig(t, nil)
+		if _, err := g.db.CreatePersonRepo(ctx, offered); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		g.d.Records = records.New(strict{g.store})
+		g.d.Sender = answeredAtOnce{g.fake, cancel}
+		if res := g.d.Handle(ctx, queue.Job{Destination: octocatDMs, Items: []queue.Item{offer}}); outcomes(res) != "t" || res.Again || res.Err != nil {
+			t.Errorf("the result is %+v", res)
+		}
+		if r, _, _ := g.db.PersonRepo(context.Background(), octocat, 100); r.Offer != "dm-U42/1" {
+			t.Errorf("recorded %+v", r)
+		}
+	})
+
 	t.Run("answered before it is noted", func(t *testing.T) {
 		g := newRig(t, nil)
 		r, err := g.db.CreatePersonRepo(ctx, offered)
@@ -352,6 +369,24 @@ type answeredAtOnce struct {
 func (s answeredAtOnce) DM(ctx context.Context, to chat.User, m chat.Message) (chat.MessageRef, error) {
 	defer s.answer()
 	return s.Sender.DM(ctx, to, m)
+}
+
+// strict is a store that does nothing once the time is up, as one over a network
+// does.
+type strict struct{ store.Store }
+
+func (s strict) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return s.Store.Put(ctx, r)
+}
+
+func (s strict) Get(ctx context.Context, key string) (store.Record, error) {
+	if err := ctx.Err(); err != nil {
+		return store.Record{}, err
+	}
+	return s.Store.Get(ctx, key)
 }
 
 // stubborn is a store that reports conflicts, or fails to read the records under
@@ -638,6 +673,80 @@ func TestOneReactionIsRefused(t *testing.T) {
 	}
 }
 
+// The next try of a job makes only the calls that had no answer, and comes to what
+// one try would have. What was noted for another job does not count.
+func TestNextTry(t *testing.T) {
+	g := newRig(t, nil)
+	ref := g.posted()
+	g.d.Reactions.Merged = []string{"tada", "merged", "ship"}
+	merged := change(5, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+	it := forRoom(merged, records.Entry{Event: records.EventMerged, Key: records.MergedKey}, roomRule(allModes(records.ModeEmoji)), ref, records.PostOpen, records.PostMerged)
+	g.d.Sender = &nthReaction{Sender: pickyReactions{g.fake, "tada"}, fail: 3, err: errors.New("HTTP 503")}
+	g.fake.FailOp(chattest.OpEdit, chattest.ErrPermanent)
+
+	res := g.handle(false, it)
+	g.want("the first try", "react "+ref+" merged")
+	if !res.Again || !res.Reached || res.Items[0].Notes[noteTry] == "" || res.Items[0].Notes[notePost] != ref {
+		t.Fatalf("the result is %+v", res)
+	}
+	again := it
+	again.Notes = res.Items[0].Notes
+	res = g.handle(false, again)
+	g.want("the next", "react "+ref+" ship")
+	if outcomes(res) != "t" || !maps.Equal(res.Items[0].Notes, it.Notes) || res.Items[0].State != records.PostOpen || g.fake.Tries(chattest.OpEdit) != 1 {
+		t.Errorf("the result is %+v after %d edits", res, g.fake.Tries(chattest.OpEdit))
+	}
+	if log := g.log.String(); !strings.Contains(log, "the reaction tada: invalid_name") || !strings.Contains(log, "edit refused") {
+		t.Errorf("the log is %s", log)
+	}
+
+	// Another entry about the pull request makes every call.
+	again.Entry.N = 1
+	g.handle(false, again)
+	g.want("another entry", "react "+ref+" merged", "react "+ref+" ship")
+	if g.fake.Tries(chattest.OpEdit) != 2 {
+		t.Error("the post was not edited for another entry")
+	}
+}
+
+// nthReaction gives an error for one reaction, by its number from 1.
+type nthReaction struct {
+	chat.Sender
+	n, fail int
+	err     error
+}
+
+func (s *nthReaction) React(ctx context.Context, ref chat.MessageRef, name string) error {
+	if s.n++; s.n == s.fail {
+		return s.err
+	}
+	return s.Sender.React(ctx, ref, name)
+}
+
+// Several entries about one pull request call for one edit of its post, or of its
+// DM, also if that is refused.
+func TestOneEditForAPullRequest(t *testing.T) {
+	merged := change(5, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+	for _, err := range []error{nil, chattest.ErrPermanent, chat.Unclear(errors.New("internal_error"))} {
+		g := newRig(t, nil)
+		ref := g.posted()
+		g.fake.FailOp(chattest.OpEdit, err)
+		post := updateOnly(forRoom(merged, records.Entry{Event: records.EventChanged}, roomRule(nil), ref, records.PostOpen, records.PostMerged))
+		dm := forPerson(change(5, nil), records.Entry{Event: records.EventChecksFailed, Head: "aaa"}, map[string]string{noteChecks: ref, noteHead: "aaa"})
+		dm.Checks = []records.FailedCheck{{Name: "build", Result: "FAILURE"}}
+		want := "rr"
+		if err == nil {
+			want = "tt"
+		}
+		if res := g.handle(true, dm, dm); g.fake.Tries(chattest.OpEdit) != 1 || outcomes(res) != want {
+			t.Errorf("after %v: %d edits of the DM, and the result %+v", err, g.fake.Tries(chattest.OpEdit), res)
+		}
+		if res := g.handle(false, post, post); g.fake.Tries(chattest.OpEdit) != 2 || outcomes(res) != strings.ReplaceAll(want, "t", "-") {
+			t.Errorf("after %v: %d edits of the post, and the result %+v", err, g.fake.Tries(chattest.OpEdit)-1, res)
+		}
+	}
+}
+
 type pickyReactions struct {
 	chat.Sender
 	not string
@@ -681,6 +790,17 @@ func TestHeldMethod(t *testing.T) {
 	g.pass(40 * time.Second)
 	if res := g.handle(false, dm); outcomes(res) != "t" {
 		t.Errorf("once the wait is over: %+v", res)
+	}
+}
+
+// A shorter wait, from a call that was made at the same time, does not end a longer
+// one early.
+func TestShorterWait(t *testing.T) {
+	g := newRig(t, nil)
+	g.d.hold(callEdit, time.Minute)
+	g.d.hold(callEdit, time.Second)
+	if wait := g.d.heldFor(callEdit); wait != time.Minute {
+		t.Errorf("held for %v", wait)
 	}
 }
 
@@ -832,6 +952,22 @@ func TestAuthorName(t *testing.T) {
 		t.Errorf("asked %d times", dir.asked)
 	}
 
+	// A user that the platform does not know says nothing of the next.
+	dir.err, dir.asked = chat.Permanent(errors.New("user_not_found")), 0
+	g.handle(false, items...)
+	if g.done(); dir.asked != 3 {
+		t.Errorf("asked %d times, want once for each author", dir.asked)
+	}
+	// An author's name is read once for a job.
+	dir.err, dir.asked = nil, 0
+	for i := range items {
+		items[i].PR.AuthorID = octocat
+	}
+	g.handle(false, items...)
+	if g.done(); dir.asked != 1 {
+		t.Errorf("asked %d times for one author", dir.asked)
+	}
+
 	s := &stubborn{Store: store.NewMemory()}
 	g = newRig(t, s)
 	s.fails = "links/"
@@ -901,7 +1037,7 @@ func TestTimeIsUp(t *testing.T) {
 	g.d.Sender = cutOff{g.fake, cancel}
 	it := forRoom(change(5, func(pr *records.PullRequest) { pr.State = records.PRMerged }), records.Entry{Event: records.EventMerged}, roomRule(allModes(records.ModeThread)), ref, records.PostOpen, records.PostMerged)
 	res := g.d.Handle(ctx, queue.Job{Destination: room, Items: []queue.Item{it}})
-	if !res.Again || res.Why == "" || res.Items[0].State != records.PostMerged {
+	if res.Err == nil || res.Again || !res.Reached || res.Items[0].State != records.PostMerged {
 		t.Errorf("the result is %+v", res)
 	}
 	g.want("the edit alone", "edit "+ref+" "+roomPost)

@@ -95,23 +95,24 @@ func (h *handling) latePost(ctx context.Context, left []int) error {
 }
 
 // bringUpToDate edits the post of an item's pull request, if there is one and it
-// shows another state than it has to. It does so once for each pull request of a
-// job. The post goes on mentioning whoever it mentioned when it was posted, so
-// that an edit never mentions anyone new, and one that says it is late goes on
-// saying so.
+// shows another state than it has to. An edit that was refused is not made again
+// for the job, neither for another item nor by its next try. The post goes on
+// mentioning whoever it mentioned when it was posted, so that an edit never
+// mentions anyone new, and one that says it is late goes on saying so.
 func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
 	s := h.prs[it.Entry.PR]
 	ref := chat.MessageRef(s.notes[notePost])
-	if s.checked {
-		return nil
-	}
-	s.checked = true
 	if ref == "" {
 		// There is no post that could show a state.
 		s.state = ""
 		return nil
 	}
 	if s.state == it.State {
+		return nil
+	}
+	if s.attempt.Edited == string(it.State) && s.attempt.Refused != "" {
+		// The job has that answer already.
+		s.refused = s.attempt.Refused
 		return nil
 	}
 	m, err := h.postMessage(ctx, it, parseMentionNote(s.notes[noteMentions]), s.notes[noteLate] != "")
@@ -132,6 +133,7 @@ func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
 		return err
 	}
 	s.refused = err.Error()
+	s.attempt.Edited, s.attempt.Refused = string(it.State), s.refused
 	return nil
 }
 
@@ -166,19 +168,28 @@ func (h *handling) followUpFor(it queue.Item) followUpOf {
 	return followUpOf{}
 }
 
-// react adds the reactions to the post of an item's pull request. One that is
-// refused is logged and left out. If all are, so is the item.
+// react adds the reactions to the post of an item's pull request, apart from
+// those that got an answer at an earlier try of the job. One that is refused is
+// logged and left out. If all are, so is the item.
 func (h *handling) react(ctx context.Context, i int, names []string) error {
 	it := h.job.Items[i]
-	ref := chat.MessageRef(h.prs[it.Entry.PR].notes[notePost])
+	s := h.prs[it.Entry.PR]
+	ref := chat.MessageRef(s.notes[notePost])
 	var refused []string
 	for _, name := range names {
-		_, err := h.call(ctx, callReact, func() error { return h.Sender.React(ctx, ref, name) })
-		if errors.Is(err, errAgain) {
-			return err
+		why, answered := s.attempt.Reactions[it.Entry.Key][name]
+		if !answered {
+			_, err := h.call(ctx, callReact, func() error { return h.Sender.React(ctx, ref, name) })
+			if errors.Is(err, errAgain) {
+				return err
+			}
+			if err != nil {
+				why = err.Error()
+			}
+			s.attempt.reacted(it.Entry.Key, name, why)
 		}
-		if err != nil {
-			refused = append(refused, fmt.Sprintf("the reaction %s: %v", name, err))
+		if why != "" {
+			refused = append(refused, fmt.Sprintf("the reaction %s: %s", name, why))
 		}
 	}
 	if len(refused) > 0 && len(refused) == len(names) {
