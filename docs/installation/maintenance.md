@@ -27,6 +27,8 @@ PullCue does not have to run without a break.
     --namespace pullcue --values values.yaml
   ```
 
+  If your `values.yaml` sets `image.tag` or `image.digest`, change it to the new version's first. Otherwise the old version keeps running.
+
 <!-- /tabs -->
 
 **You cannot always go back.** A new version may upgrade the data store, and an earlier version then stops with an error that says so. [Back up](#backing-up) the data store before you upgrade, so that you can restore it if you have to go back.

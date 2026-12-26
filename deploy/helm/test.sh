@@ -56,7 +56,9 @@ yaml_block() {
 
 # render NAME ARG... renders the chart as the release pullcue in the
 # namespace pullcue, with helm template's ARGs, and splits the output by
-# template into $work/out/. NAME names the case in a failure.
+# template into $work/out/. NAME names the case in a failure. Every object is
+# named pullcue, but for a service account that $account names.
+account=pullcue
 render() {
 	case_name=$1
 	shift
@@ -76,9 +78,13 @@ render() {
 	if grep -Eq '^kind: (Secret|ConfigMap)$' "$work/all.yaml"; then
 		fail "a Secret or a ConfigMap is rendered"
 	fi
-	if grep '^  name: ' "$work/all.yaml" | grep -qvxF '  name: pullcue'; then
-		fail "an object is not named pullcue: $(grep '^  name: ' "$work/all.yaml" | grep -vxF '  name: pullcue')"
-	fi
+	for file in "$work"/out/*.yaml; do
+		want=pullcue
+		case $file in */serviceaccount.yaml) want=$account ;; esac
+		if grep '^  name: ' "$file" | grep -qvxF "  name: $want"; then
+			fail "an object is not named $want: $(grep '^  name: ' "$file" | grep -vxF "  name: $want")"
+		fi
+	done
 }
 
 # refuses NAME MESSAGE ARG... checks that helm template with ARGs fails and
@@ -214,14 +220,6 @@ expect "the probes' ports" "$(values deployment.yaml 'port: ')" "http http http"
 has deployment.yaml \
 	'      serviceAccountName: pullcue' \
 	'      automountServiceAccountToken: false' \
-	'        runAsNonRoot: true' \
-	'        runAsUser: 65532' \
-	'        runAsGroup: 65532' \
-	'        fsGroup: 65532' \
-	'          type: RuntimeDefault' \
-	'            allowPrivilegeEscalation: false' \
-	'            readOnlyRootFilesystem: true' \
-	'                - ALL' \
 	'              containerPort: 8080' \
 	'              mountPath: /data' \
 	'            claimName: pullcue' \
@@ -230,7 +228,13 @@ has deployment.yaml \
 	'            requests:' \
 	'              memory: 64Mi'
 expect "the CPU settings, a request and no limit" "$(values deployment.yaml 'cpu: ')" "10m"
-lacks deployment.yaml annotations: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_TLS /tls
+lacks deployment.yaml annotations: PULLCUE_GITHUB_OWNER PULLCUE_GITHUB_HOST PULLCUE_TLS /tls nodeSelector tolerations
+# The whole of both security contexts, which pass the restricted Pod Security
+# Standard.
+pod_security="fsGroup: 65532 runAsGroup: 65532 runAsNonRoot: true runAsUser: 65532 seccompProfile: type: RuntimeDefault"
+container_security="allowPrivilegeEscalation: false capabilities: drop: - ALL readOnlyRootFilesystem: true"
+expect "the pod's security settings" "$(block deployment.yaml '      securityContext:')" "$pod_security"
+expect "the container's security settings" "$(block deployment.yaml '          securityContext:')" "$container_security"
 has persistentvolumeclaim.yaml '    - ReadWriteOnce' '      storage: 1Gi'
 lacks persistentvolumeclaim.yaml storageClassName
 has service.yaml '      port: 8080' '      targetPort: http'
@@ -416,6 +420,93 @@ has persistentvolumeclaim.yaml '      storage: 5Gi' '  storageClassName: "fast"'
 has serviceaccount.yaml '    iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com'
 expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.example.com"'
 lacks ingress.yaml ingressClassName tls: annotations:
+
+# image WANT ARG... checks the image that helm template with ARGs gives.
+image() {
+	want_image=$1
+	shift
+	render "the image with $*" --set baseURL=$base "$@"
+	expect "the images" "$(values deployment.yaml 'image: ')" "\"$want_image\""
+}
+digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+image "registry.example.com/pullcue/pullcue:$app_version" --set image.registry=registry.example.com
+image "registry.example.com/a/b/pullcue/pullcue:$app_version" --set image.registry=registry.example.com/a/b/
+image "localhost:5000/pullcue/pullcue:$app_version" --set image.registry=localhost:5000
+image "ghcr.io/pullcue/pullcue:$app_version" --set image.repository=ghcr.io/pullcue/pullcue
+image "registry.example.com:5000/a/pullcue:$app_version" --set image.repository=registry.example.com:5000/a/pullcue
+# The registry is never in the image twice.
+image "ghcr.io/pullcue/pullcue:$app_version" --set image.registry=ghcr.io
+image "ghcr.io/pullcue/pullcue:$app_version" --set image.registry=ghcr.io --set image.repository=pullcue/pullcue
+image "registry.example.com/a/pullcue:$app_version" \
+	--set image.registry=registry.example.com/a --set image.repository=registry.example.com/a/pullcue
+image "registry.example.com/a/pullcue:$app_version" \
+	--set image.registry=registry.example.com --set image.repository=localhost/a/pullcue
+image "registry.example.com/a/pullcue:$app_version" \
+	--set image.registry=registry.example.com --set image.repository=other.example.com:5000/a/pullcue
+image "registry.example.com/a/ab/pullcue:$app_version" \
+	--set image.registry=registry.example.com/a --set image.repository=registry.example.com/ab/pullcue
+image "registry.example.com/a/pullcue:$app_version" \
+	--set image.registry=registry.example.com --set image.repository=mirror:5000/a/pullcue
+image "ghcr.io/pullcue/pullcue@$digest" --set image.digest=$digest
+image "registry.example.com/pullcue/pullcue@$digest" \
+	--set image.registry=registry.example.com --set image.tag=1.2.3 --set image.digest=$digest
+image "ghcr.io/pullcue/pullcue:1.2.3@$digest" --set image.tag=1.2.3@$digest
+
+# The service account.
+account=firestore-user
+render "serviceAccount.name" --set baseURL=$base --set serviceAccount.name=$account
+kinds ServiceAccount PersistentVolumeClaim Service Deployment
+has serviceaccount.yaml "  name: $account"
+has deployment.yaml "      serviceAccountName: $account"
+render "serviceAccount.create false with a name" --set baseURL=$base \
+	--set serviceAccount.create=false --set serviceAccount.name=$account
+kinds PersistentVolumeClaim Service Deployment
+has deployment.yaml "      serviceAccountName: $account"
+account=pullcue
+render "serviceAccount.create false without a name" --set baseURL=$base --set serviceAccount.create=false
+kinds PersistentVolumeClaim Service Deployment
+has deployment.yaml '      serviceAccountName: pullcue'
+
+# Labels, scheduling and security settings.
+cat >"$work/pod.yaml" <<'EOF'
+baseURL: https://pullcue.example.com
+podLabels:
+  example.com/team: platform
+nodeSelector:
+  example.com/pool: tools
+tolerations:
+  - key: example.com/dedicated
+    operator: Exists
+    effect: NoSchedule
+podSecurityContext:
+  runAsUser: 1234
+  fsGroup: null
+securityContext:
+  readOnlyRootFilesystem: false
+EOF
+render "labels, scheduling and security settings" --values "$work/pod.yaml"
+expect "the pod's labels" "$(block deployment.yaml '      labels:')" "$selector example.com/team: platform"
+expect "the Deployment's selector labels" "$(block deployment.yaml '    matchLabels:')" "$selector"
+expect "the Service's selector labels" "$(block service.yaml '  selector:')" "$selector"
+expect "the node selector" "$(block deployment.yaml '      nodeSelector:')" "example.com/pool: tools"
+expect "the tolerations" "$(block deployment.yaml '      tolerations:')" \
+	"- effect: NoSchedule key: example.com/dedicated operator: Exists"
+# What is set is merged with the defaults, and null removes a default.
+expect "the pod's security settings" "$(block deployment.yaml '      securityContext:')" \
+	"runAsGroup: 65532 runAsNonRoot: true runAsUser: 1234 seccompProfile: type: RuntimeDefault"
+expect "the container's security settings" "$(block deployment.yaml '          securityContext:')" \
+	"allowPrivilegeEscalation: false capabilities: drop: - ALL readOnlyRootFilesystem: false"
+
+render "no security settings" --set baseURL=$base \
+	--set-json podSecurityContext=null --set-json securityContext=null
+lacks deployment.yaml securityContext
+
+render "podLabels null" --set baseURL=$base --set-json podLabels=null
+expect "the pod's labels" "$(block deployment.yaml '      labels:')" "$selector"
+for label in app.kubernetes.io/name app.kubernetes.io/instance; do
+	refuses "podLabels with $label" "podLabels cannot set $label" \
+		--set baseURL=$base --set-json "podLabels={\"$label\":\"other\"}"
+done
 
 # The Helm values table in configuration.md and the chart's values.yaml name
 # the same values, both ways. A row may name two, separated by a comma. A

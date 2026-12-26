@@ -23,9 +23,14 @@ secretNames:
 settings: {}
 
 image:
+  # A registry to use in place of the one in repository, such as a mirror's
+  # registry.example.com.
+  registry: ""
   repository: ghcr.io/pullcue/pullcue
   # Defaults to the chart's version.
   tag: ""
+  # Such as sha256:... The tag is then not used.
+  digest: ""
 
 # Copies of PullCue. More than one needs a store that allows it, and
 # persistence.enabled set to false.
@@ -57,9 +62,17 @@ deploymentAnnotations: {}
 
 podAnnotations: {}
 
+# Extra labels for the pod. They cannot include app.kubernetes.io/name or
+# app.kubernetes.io/instance, by which the Deployment and the Service find it.
+podLabels: {}
+
 serviceAccount:
-  # Annotations for the service account, such as a cloud identity for
-  # Firestore.
+  # false for the pod to use a service account that already exists.
+  create: true
+  # Defaults to the release's name.
+  name: ""
+  # Annotations for the service account the chart creates, such as a cloud
+  # identity for Firestore.
   annotations: {}
 
 # The container's resources: small requests, and a memory limit with room for
@@ -70,6 +83,28 @@ resources:
     memory: 64Mi
   limits:
     memory: 512Mi
+
+# Where the pod is scheduled.
+nodeSelector: {}
+tolerations: []
+
+# The pod's security settings. The user is the image's unprivileged one. The
+# volume is given its group, so that the user can write the data file.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+# The container's security settings.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
 
 # Extra volumes for the pod and their mounts in the container, for secrets
 # mounted as files.

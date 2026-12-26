@@ -92,7 +92,7 @@ kubectl -n pullcue get secret pullcue-setup \
 | Service `pullcue` | Port 8080 |
 | PersistentVolumeClaim `pullcue` | 1 GiB for `pullcue.db`, PullCue's data. Not created with `persistence.enabled: false` |
 | Ingress `pullcue` | Routes `/github/` and `/setup` on your address, and `/status` if you [have the status page there](#the-status-page-at-your-address) with a sign-in with GitHub |
-| ServiceAccount `pullcue` | The pod's identity. It has no access to the cluster, since PullCue never calls it |
+| ServiceAccount `pullcue` | The pod's identity. It has no access to the cluster, since PullCue never calls it. Not created with `serviceAccount.create: false` |
 
 The chart creates no Secrets. PullCue loads its secrets from three Secrets that you create, and each is optional until it exists:
 

@@ -1,6 +1,11 @@
 {{- if and .Values.persistence.enabled (gt (int .Values.replicaCount) 1) }}
 {{- fail "replicaCount is above 1 while persistence.enabled is true. The built-in data file can be opened by one copy of PullCue only: set replicaCount to 1, or use a store that allows more copies and set persistence.enabled to false" }}
 {{- end }}
+{{- range $label, $_ := include "pullcue.selectorLabels" . | fromYaml }}
+{{- if hasKey ($.Values.podLabels | default dict) $label }}
+{{- fail (printf "podLabels cannot set %s: the Deployment and the Service find the pod by it" $label) }}
+{{- end }}
+{{- end }}
 {{- $name := include "pullcue.name" . }}
 {{- $scheme := ternary "HTTPS" "HTTP" (not (empty .Values.tls.secretName)) }}
 apiVersion: apps/v1
@@ -36,26 +41,32 @@ spec:
     metadata:
       labels:
         {{- include "pullcue.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ $name }}
+      serviceAccountName: {{ include "pullcue.serviceAccountName" . }}
       # PullCue never calls the cluster.
       automountServiceAccountToken: false
+      {{- with .Values.podSecurityContext }}
       securityContext:
-        # The image's unprivileged user. The volume is given its group, so
-        # that the user can write the data file.
-        runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
-        seccompProfile:
-          type: RuntimeDefault
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: pullcue
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: {{ include "pullcue.image" . | quote }}
           ports:
             - name: {{ include "pullcue.portName" . }}
               containerPort: 8080
@@ -111,12 +122,10 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- with .Values.securityContext }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- if or .Values.persistence.enabled .Values.tls.secretName .Values.extraVolumeMounts }}
           volumeMounts:
             {{- if .Values.persistence.enabled }}

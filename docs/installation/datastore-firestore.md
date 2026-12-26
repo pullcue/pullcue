@@ -86,6 +86,8 @@ serviceAccount:
     iam.gke.io/gcp-service-account: pullcue@my-project.iam.gserviceaccount.com
 ```
 
+The Kubernetes service account has the name of the Helm release, unless you set `serviceAccount.name` in `values.yaml`. If yours has another name, or PullCue is in another namespace, use them in the command above, in place of `[pullcue/pullcue]`: the namespace comes first. To use a service account that already exists, set `serviceAccount.create: false` and its name, and annotate it yourself, because the chart changes only an account it created.
+
 Do not run `helm upgrade` yet. Step 4 applies these values together with its own.
 
 ### On a Compute Engine VM

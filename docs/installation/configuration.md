@@ -135,8 +135,10 @@ Two limits apply:
 | `github.host` | None | Sets `PULLCUE_GITHUB_HOST`, for GitHub Enterprise Server |
 | `secretNames` | `pullcue-setup`, `pullcue-github`, `pullcue-slack` | Secrets whose keys become environment variables. One that does not exist is skipped |
 | `settings` | Empty | Any other variable from this page, as `NAME: value`. `PULLCUE_STATUS_GITHUB_TEAM` here also changes what the Ingress routes |
-| `image.repository` | `ghcr.io/pullcue/pullcue` | The image |
+| `image.registry` | None | A registry to use in place of the one in `image.repository`, such as a mirror's `registry.example.com`, which gives `registry.example.com/pullcue/pullcue`. It can include a path |
+| `image.repository` | `ghcr.io/pullcue/pullcue` | The image. If your mirror has it under another path, set the whole of it here, and leave `image.registry` out |
 | `image.tag` | The chart's version | The image's tag |
+| `image.digest` | None | Pins the image to a digest, such as `sha256:...`, and the tag is then not used. Change it at every upgrade, or the new chart runs the old image |
 | `replicaCount` | `1` | Copies of PullCue. More than one needs a store that allows it |
 | `persistence.enabled` | `true` | A volume for the built-in data file. Without it the file cannot be written, so set `false` only with another store. Changing it to `false` deletes the volume claim, and `pullcue.db` with it, so [copy the data](datastore-firestore.md#5-copy-the-data) first |
 | `persistence.size` | `1Gi` | The volume's size |
@@ -148,6 +150,13 @@ Two limits apply:
 | `tls.secretName` | None | A TLS Secret for PullCue to serve HTTPS itself, inside the cluster |
 | `deploymentAnnotations` | Empty | Annotations for the Deployment |
 | `podAnnotations` | Empty | Annotations for the pod |
-| `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore |
+| `podLabels` | Empty | Extra labels for the pod. The install fails if they include `app.kubernetes.io/name` or `app.kubernetes.io/instance`, by which the Deployment and the Service find the pod |
+| `serviceAccount.create` | `true` | Create a service account for the pod. Set `false` to use one that already exists. Changing it to `false` deletes the one the chart created |
+| `serviceAccount.name` | The release's name | The name of the service account, whether the chart creates it or not |
+| `serviceAccount.annotations` | Empty | Annotations for the service account, such as a cloud identity for Firestore. They are added only to one the chart creates |
 | `resources` | Requests of `10m` CPU and `64Mi` memory, and a memory limit of `512Mi` | The container's resources. The memory limit leaves room for many large webhooks arriving at once. There is no CPU limit. Your values are merged with these, so a memory request above `512Mi` needs a larger limit too. `limits: null` removes the limit |
+| `nodeSelector` | Empty | Labels a node must have for the pod to run on it |
+| `tolerations` | Empty | Taints of nodes that the pod tolerates |
+| `podSecurityContext` | Runs as the user and group `65532`, never as root, with the `RuntimeDefault` seccomp profile. The volume gets the group `65532` | The pod's security settings. Your values are merged with these, and `null` removes one, such as `runAsUser: null` |
+| `securityContext` | No privilege escalation, a read-only root file system and no capabilities | The container's security settings, merged in the same way. With the defaults of both, the pod passes Kubernetes' restricted Pod Security Standard |
 | `extraVolumes`, `extraVolumeMounts` | Empty | Extra volumes, for secrets mounted as files |

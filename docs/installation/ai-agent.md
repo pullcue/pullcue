@@ -80,6 +80,8 @@ Once you know enough, tell the user the plan in a few lines: where it runs, its 
 
 Don't suggest building a cluster for PullCue. One small VM is enough for any size of organisation.
 
+Some clusters have rules of their own. The chart has values for an image mirror or a digest, a service account that already exists, extra pod labels, node selectors and tolerations, and both security contexts. Take their names from [Helm values](configuration.md#helm-values): Helm ignores a value the chart does not have, and gives no error. With the default security contexts, the pod passes Kubernetes' restricted Pod Security Standard.
+
 On a platform with no page, the container needs all of these:
 
 - **It is always running,** with CPU between requests. Scaling to zero, or CPU only during a request, cuts the connection to Slack. A platform that only runs functions cannot host it.
