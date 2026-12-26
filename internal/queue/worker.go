@@ -290,8 +290,8 @@ type reading struct {
 	heldUntil             time.Time
 
 	// asked is whether the store has been asked if webhooks are still to come that
-	// PullCue asked GitHub for again, and coming the answer.
-	mu     sync.Mutex
+	// PullCue asked GitHub for again, and coming the answer. Worker.mu guards
+	// both.
 	asked  bool
 	coming bool
 }
@@ -428,19 +428,23 @@ func (w *Worker) held(ctx context.Context, entries []records.Entry, r *reading, 
 	if now.Sub(newest) < quiet {
 		return true
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.asked {
-		coming, err := w.Records.Retrying(ctx, now.Add(-holdFor))
-		if err != nil {
-			if ctx.Err() == nil {
-				w.Log.Warn("could not read which webhooks are still to come, so late notifications wait", "err", err)
-			}
-			return true
-		}
-		r.asked, r.coming = true, coming
+	w.mu.Lock()
+	asked, coming := r.asked, r.coming
+	w.mu.Unlock()
+	if asked {
+		return coming
 	}
-	return r.coming
+	coming, err := w.Records.Retrying(ctx, now.Add(-holdFor))
+	if err != nil {
+		if ctx.Err() == nil {
+			w.Log.Warn("could not read which webhooks are still to come, so late notifications wait", "err", err)
+		}
+		return true
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	r.asked, r.coming = true, coming
+	return coming
 }
 
 // Snapshot is how the queue stands, for the status page.

@@ -259,11 +259,11 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 			job.Items = append(job.Items, it)
 		}
 	}
-	if len(job.Items) == 0 {
-		return w.finish(l.ctx, j, entries)
-	}
 	if err := l.renew(); err != nil {
 		return err
+	}
+	if len(job.Items) == 0 {
+		return w.finish(l.ctx, j, entries)
 	}
 	if ctx.Err() != nil {
 		return errStop
