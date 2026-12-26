@@ -512,16 +512,31 @@ func TestAnOldFailureAfterAnOutage(t *testing.T) {
 	}
 }
 
+// A check that fails after an outage, on a pull request that was opened during it, is
+// told in time, also if the webhook of the opening comes later.
+func TestANewFailureBeforeALateOpening(t *testing.T) {
+	e := newEnv(t)
+	e.event(failedOn("aaa"))
+	e.gh.set(withChecks(requiredFailed))
+	e.eventAt(aboutPR, missed)
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want one that is not late", got)
+	}
+}
+
 // A pass that stopped after its save leaves the lookup to the next webhook, whose
 // time then counts, as it does for every change that it is the first to handle.
 func TestAnOldFailureThatALaterPassFinds(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
+		ev       githubapp.Event
 		happened time.Time
 		late     bool
 	}{
-		{"the same webhook, delivered again", missed, true},
-		{"another webhook", clock, false},
+		{"the same webhook, delivered again", aboutPR, missed, true},
+		{"another webhook", aboutPR, clock, false},
+		{"a webhook that calls for nothing itself",
+			githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Name: "x", Conclusion: "success"}, clock, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &unlistable{}
@@ -538,7 +553,7 @@ func TestAnOldFailureThatALaterPassFinds(t *testing.T) {
 			if pr, _ := e.record(t); !slices.Equal(pr.Look, []string{"aaa"}) {
 				t.Fatalf("the record looks for %q, want the head commit", pr.Look)
 			}
-			e.eventAt(aboutPR, tc.happened)
+			e.eventAt(tc.ev, tc.happened)
 			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], requiredDM) || strings.Contains(got[0], lateLine) != tc.late {
 				t.Errorf("DMs = %q, want one, late %v", got, tc.late)
 			}
