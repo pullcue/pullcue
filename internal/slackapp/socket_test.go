@@ -3,10 +3,15 @@ package slackapp
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -351,6 +356,124 @@ func TestRunStops(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return after it was stopped")
+	}
+}
+
+// silentWebsocket starts a server that opens each websocket asked for, sends
+// first on it and then nothing more, not even a hello or a ping. It returns
+// the server's websocket address.
+func silentWebsocket(t *testing.T, first string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		// The key and the GUID are what RFC 6455 has a server answer with.
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+		_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+			base64.StdEncoding.EncodeToString(sum[:]))
+		_, _ = rw.WriteString(first)
+		_ = rw.Flush()
+		_, _ = io.Copy(io.Discard, conn) // until the socket closes it
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+// runSocket runs s until the test ends, and returns what it reports to
+// OnConnection.
+func runSocket(t *testing.T, s *Socket) <-chan bool {
+	t.Helper()
+	reports := make(chan bool, 1000)
+	s.OnConnection = func(connected bool) { reports <- connected }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	})
+	return reports
+}
+
+// waitConnected waits for the socket to report that it is connected.
+func waitConnected(t *testing.T, reports <-chan bool) {
+	t.Helper()
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case connected := <-reports:
+			if connected {
+				return
+			}
+		case <-timeout:
+			t.Fatal("the socket did not connect")
+		}
+	}
+}
+
+// Slack takes the call that opens the connection and never answers it, nor
+// anything else on the same HTTP connection. The socket gives the call up
+// and connects with the next one. HTTP/2 matters here: a call that runs out
+// of time leaves its HTTP/2 connection open, for the next call to use.
+func TestAnOpenThatHangsIsTriedAgain(t *testing.T) {
+	ws := silentWebsocket(t, "")
+	stop := make(chan struct{})
+	var mu sync.Mutex
+	hung := "" // the address of the HTTP connection that hangs
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 || r.URL.Path != "/apps.connections.open" {
+			t.Errorf("got %s %s, want apps.connections.open over HTTP/2", r.Proto, r.URL.Path)
+		}
+		mu.Lock()
+		if hung == "" {
+			hung = r.RemoteAddr
+		}
+		hangs := r.RemoteAddr == hung
+		mu.Unlock()
+		if hangs {
+			<-stop
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"ok":true,"url":%q}`, ws)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(stop) })
+
+	s := NewSocket("xapp-test-token", srv.URL+"/", &fakeHandler{log: &[]string{}}, quietLog())
+	if s.http.Timeout != callTimeout {
+		t.Fatalf("opening a connection may take %v, want %v", s.http.Timeout, callTimeout)
+	}
+	s.http.Timeout = 200 * time.Millisecond
+	s.http.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	waitConnected(t, runSocket(t, s))
+}
+
+// A websocket that goes silent, from the start or later, is closed and
+// opened again.
+func TestASilentConnectionIsReplaced(t *testing.T) {
+	const ping = "\x89\x00" // an empty ping frame
+	for name, first := range map[string]string{"from the start": "", "after a ping": ping} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answerJSON("apps.connections.open", fmt.Sprintf(`{"ok":true,"url":%q}`, silentWebsocket(t, first)))
+			s := NewSocket("xapp-test-token", f.srv.URL+"/api/", &fakeHandler{log: &[]string{}}, quietLog())
+			socketmode.OptionPingInterval(50 * time.Millisecond)(s.client)
+			reports := runSocket(t, s)
+			waitConnected(t, reports)
+			if <-reports {
+				t.Error("the socket did not report that it lost the connection")
+			}
+			waitConnected(t, reports)
+		})
 	}
 }
 

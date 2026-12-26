@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -54,7 +55,9 @@ const handlerTimeout = 30 * time.Second
 // token, reconnects when Slack closes the connection, decodes what arrives
 // and calls the handler.
 type Socket struct {
-	client  *socketmode.Client
+	client *socketmode.Client
+	// http makes the call that asks Slack for a websocket to connect to.
+	http    *http.Client
 	handler Handler
 	log     *slog.Logger
 	// ack sends an acknowledgement. Tests replace it.
@@ -82,9 +85,19 @@ func NewSocket(appToken, apiURL string, h Handler, log *slog.Logger) *Socket {
 	if apiURL == "" {
 		apiURL = slack.APIURL
 	}
-	api := slack.New("", slack.OptionAppLevelToken(appToken), slack.OptionAPIURL(apiURL))
+	// Without a limit, a call that Slack does not answer would keep the
+	// socket from ever connecting again. Each call has a new HTTP connection,
+	// because a call that runs out of time leaves an HTTP/2 connection open,
+	// and the next one would hang on it too.
+	//
+	// The rest is limited by the library: 45 seconds to open the websocket,
+	// and 30 seconds without a ping from Slack before it is replaced.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	hc := &http.Client{Transport: transport, Timeout: callTimeout}
+	api := slack.New("", slack.OptionAppLevelToken(appToken), slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc))
 	client := socketmode.New(api)
-	return &Socket{client: client, handler: h, log: log, ack: client.AckCtx}
+	return &Socket{client: client, http: hc, handler: h, log: log, ack: client.AckCtx}
 }
 
 // Run connects and handles what arrives until ctx is done, then waits for

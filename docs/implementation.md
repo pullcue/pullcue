@@ -196,12 +196,13 @@ Neither of these needs anything new.
 
 ### Connection
 
-PullCue opens one Socket Mode websocket with the app-level token and reconnects when Slack closes it. Slash commands, button presses, submitted forms and App Home events all arrive on it. PullCue's answer to each goes back on the same connection, in its acknowledgement.
+PullCue opens one Socket Mode websocket with the app-level token, and reconnects when Slack closes it or it goes silent. Slash commands, button presses, submitted forms and App Home events all arrive on it. PullCue's answer to each goes back on the same connection, in its acknowledgement.
 
 - **What is acknowledged when.** A slash command and a submitted form are acknowledged with PullCue's answer, so the answer has to be ready within Slack's 3 seconds: an ephemeral reply or nothing for a command, and for a form nothing, the fields at fault, or a view to replace it. Everything else, a button press, `app_home_opened` and `user_change`, is acknowledged as soon as it arrives and handled afterwards.
 - **Each request is handled on its own**, so a slow one does not hold up the next.
 - **A request that cannot be read** is acknowledged with nothing and logged, so that Slack does not send it again. Its content is not logged, because it can hold a trigger or a response URL.
-- **If Slack cannot be reached**, PullCue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. If Slack refuses the app-level token when the socket connects, PullCue exits with an error. A token refused at startup is caught earlier, by [startup validation](#startup-validation).
+- **No step waits for ever.** Asking Slack for a websocket may take 15 seconds, each time on a new HTTP connection, so that a dead one is not used again. Opening the websocket may take 45 seconds. PullCue does not wait for Slack's `hello`. Slack pings an open websocket, and PullCue replaces one that has had no ping for more than 30 seconds. It looks every 30 seconds, so that takes up to a minute. The last two limits are the Slack library's own.
+- **If Slack cannot be reached**, PullCue logs a warning and keeps trying, and goes on receiving webhooks meanwhile. The wait between tries starts at a tenth of a second and doubles each time, up to 5 minutes. If Slack refuses the app-level token when the socket connects, PullCue exits with an error. A token refused at startup is caught earlier, by [startup validation](#startup-validation).
 
 ### Slash commands
 
@@ -1300,7 +1301,7 @@ PullCue polls GitHub's delivery log and, unless alerts are off, the state of its
 | The sweep of expired records | At startup, then once a day |
 | The check of [the store's format](#the-stores-format) | At startup, then once a minute |
 | Renewing an installation token | When a call finds the cached token close to its one-hour expiry |
-| Reconnecting the Slack websocket | When Slack closes it |
+| Reconnecting the Slack websocket | When Slack closes it, or has sent no ping for more than 30 seconds. See [Connection](#connection) |
 
 ## Open questions
 
