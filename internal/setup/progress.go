@@ -24,7 +24,7 @@ var progressWait = 3 * time.Second
 const progressTimeout = 10 * time.Second
 
 // progressParts says which parts of the progress this run has changed.
-type progressParts struct{ github, earlier, unchecked, slack, check bool }
+type progressParts struct{ github, unchecked, slack, check bool }
 
 // progressSave is the saving of the progress that is under way. done is
 // closed once it has ended, and pages wait for that no longer than until.
@@ -103,7 +103,9 @@ func (w *Wizard) saveProgress(ctx context.Context, store Progress, done chan str
 }
 
 // adoptProgress puts what was kept in the data store beside what this run has
-// changed, which stands. The caller holds w.mu.
+// changed, which stands. If this run created a GitHub App before it could read
+// what was kept, the kept one was replaced without PullCue knowing of it, and
+// becomes an earlier app here. The caller holds w.mu.
 func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 	w.progressRead = true
 	github, slack := kept.GitHubApp != nil || !kept.UncheckedInstallAt.IsZero(), kept.SlackApp != nil || kept.SlackCheck != nil
@@ -111,10 +113,10 @@ func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 		w.d.Log.Info("setup progress read", "github", github, "slack", slack)
 	}
 	if !w.changed.github {
-		w.progress.GitHubApp = kept.GitHubApp
-	}
-	if !w.changed.earlier {
-		w.progress.EarlierGitHubApps = kept.EarlierGitHubApps
+		w.progress.GitHubApp, w.progress.EarlierGitHubApps = kept.GitHubApp, kept.EarlierGitHubApps
+	} else {
+		current := w.progress.GitHubApp.ID
+		w.setEarlier(joinEarlier(current, w.progress.EarlierGitHubApps, w.replacedApp(kept.GitHubApp, current), kept.EarlierGitHubApps))
 	}
 	if !w.changed.unchecked {
 		w.progress.UncheckedInstallAt = kept.UncheckedInstallAt
@@ -140,7 +142,7 @@ func (w *Wizard) setGitHubApp(a records.SetupGitHubApp) {
 // setEarlier replaces the earlier GitHub Apps. The caller holds w.mu.
 func (w *Wizard) setEarlier(apps []records.SetupEarlierApp) {
 	w.progress.EarlierGitHubApps = apps
-	w.changed.earlier, w.unsaved = true, true
+	w.unsaved = true
 }
 
 // setUnchecked replaces when an installation was made that PullCue cannot

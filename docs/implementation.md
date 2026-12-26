@@ -1044,7 +1044,7 @@ The setup page keeps what was done on it in the data store, in the one record `s
 
 | When | What changes |
 |---|---|
-| GitHub hands back a new app | The GitHub App is replaced by the new one, and an installation that could not be checked is forgotten. The one before it becomes the newest of the earlier apps, unless GitHub has said that it knows no such app. Five are kept |
+| GitHub hands back a new app | The GitHub App is replaced by the new one, and an installation that could not be checked is forgotten. The one before it becomes the newest of the earlier apps, unless GitHub has said that it knows no such app. Five are kept. If the record cannot be read at that time, this is done once it can be |
 | GitHub says it knows no such app, to a call made as an earlier one | That one is marked as deleted |
 | "I have saved it", for the block of an app created here, also on a page from before a restart | That app's secrets are marked as saved |
 | An install check of the new GitHub App reaches GitHub | The accounts it is installed on, and the time of the check. If GitHub knows no such app, only that it was deleted, until a later check finds it |

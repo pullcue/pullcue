@@ -13,22 +13,13 @@ import (
 // retire records that the GitHub App prev, which PullCue held until now, still
 // exists, and that another one with the ID next replaces it. run is the app
 // created in this run, if prev is that one: PullCue keeps its client while it
-// still holds the key. An app GitHub said it does not know is not kept, also if it
-// said so of the stored variables' app and that is the one. The caller holds w.mu.
+// still holds the key. The caller holds w.mu.
 func (w *Wizard) retire(run *createdApp, prev *records.SetupGitHubApp, next int64) {
-	if prev == nil || prev.ID == next || prev.Deleted {
+	replaced := w.replacedApp(prev, next)
+	if replaced == nil {
 		return
 	}
-	if c := w.github; c != nil && c.AppID == prev.ID && c.NoSuchApp() {
-		return
-	}
-	earlier := []records.SetupEarlierApp{{ID: prev.ID, Name: prev.Name, Slug: prev.Slug, Owner: prev.Owner, CreatedAt: prev.CreatedAt}}
-	for _, e := range w.progress.EarlierGitHubApps {
-		if e.ID != prev.ID && e.ID != next {
-			earlier = append(earlier, e)
-		}
-	}
-	w.setEarlier(earlier[:min(len(earlier), records.EarlierAppsKept)])
+	w.setEarlier(joinEarlier(next, replaced, w.progress.EarlierGitHubApps))
 	if run != nil && run.app.ID == prev.ID && run.client != nil && w.d.Now().Before(run.at.Add(heldFor)) {
 		if w.earlierRuns == nil {
 			w.earlierRuns = make(map[int64]earlierRun)
@@ -37,6 +28,34 @@ func (w *Wizard) retire(run *createdApp, prev *records.SetupGitHubApp, next int6
 		// passed. The app's other credentials are not.
 		w.earlierRuns[prev.ID] = earlierRun{client: run.client, until: run.at.Add(heldFor)}
 	}
+}
+
+// replacedApp is the GitHub App prev as an earlier app, once the one with the ID
+// next has replaced it. It is empty if there is nothing to keep: no app, the same
+// app, or one that GitHub said it does not know, also if it said so of the stored
+// variables' app and that is the one. The caller holds w.mu.
+func (w *Wizard) replacedApp(prev *records.SetupGitHubApp, next int64) []records.SetupEarlierApp {
+	if prev == nil || prev.ID == next || prev.Deleted {
+		return nil
+	}
+	if c := w.github; c != nil && c.AppID == prev.ID && c.NoSuchApp() {
+		return nil
+	}
+	return []records.SetupEarlierApp{{ID: prev.ID, Name: prev.Name, Slug: prev.Slug, Owner: prev.Owner, CreatedAt: prev.CreatedAt}}
+}
+
+// joinEarlier puts lists of earlier apps, the newest first, into one: each app
+// once, without the one with the ID current, and no more than are kept.
+func joinEarlier(current int64, lists ...[]records.SetupEarlierApp) []records.SetupEarlierApp {
+	seen := map[int64]bool{current: true}
+	var joined []records.SetupEarlierApp
+	for _, e := range slices.Concat(lists...) {
+		if !seen[e.ID] {
+			seen[e.ID] = true
+			joined = append(joined, e)
+		}
+	}
+	return joined[:min(len(joined), records.EarlierAppsKept)]
 }
 
 // earlierRun is what PullCue keeps of an app created in this run and replaced:

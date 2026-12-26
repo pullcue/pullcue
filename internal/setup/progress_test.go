@@ -383,6 +383,9 @@ func TestProgressWhenTheStoreOpensLate(t *testing.T) {
 		{"nothing", func(*testing.T, *Wizard, *http.Cookie) {}, nil},
 		{"a GitHub App", func(t *testing.T, w *Wizard, c *http.Cookie) { created(w, "code-1", stateOf(t, w, c), nil) },
 			func(p *records.SetupProgress, now time.Time) {
+				// The app of before is replaced, and still exists.
+				a := p.GitHubApp
+				p.EarlierGitHubApps = []records.SetupEarlierApp{{ID: a.ID, Name: a.Name, Slug: a.Slug, Owner: a.Owner, CreatedAt: a.CreatedAt}}
 				p.GitHubApp = &records.SetupGitHubApp{ID: 101, Name: "PullCue acme", Slug: "pullcue-acme", Owner: "acme", CreatedAt: now, CheckedAt: now}
 				p.UncheckedInstallAt = time.Time{}
 			}},

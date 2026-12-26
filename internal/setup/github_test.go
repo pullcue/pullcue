@@ -2571,9 +2571,28 @@ func TestEarlierAppsWhenTheProgressIsReadLate(t *testing.T) {
 	prog := &fakeProgress{}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if err := prog.PutSetupProgress(ctx, records.SetupProgress{GitHubApp: &records.SetupGitHubApp{ID: 50, Name: "PullCue of before", Slug: "before", Owner: "acme", CreatedAt: eighteenth}}, eighteenth); err != nil {
-		t.Fatal(err)
+	keep := func(deleted bool) {
+		t.Helper()
+		if err := prog.PutSetupProgress(ctx, records.SetupProgress{
+			GitHubApp:         &records.SetupGitHubApp{ID: 50, Name: "PullCue of before", Slug: "before", Owner: "acme", CreatedAt: eighteenth, Deleted: deleted},
+			EarlierGitHubApps: []records.SetupEarlierApp{{ID: 40, Name: "PullCue of long before", Slug: "long-before", Owner: "acme", CreatedAt: eighteenth}},
+		}, eighteenth); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// earlier are the IDs of the earlier apps in the data store.
+	earlier := func() (ids []int64) {
+		t.Helper()
+		kept, _, err := prog.SetupProgress(ctx, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range kept.EarlierGitHubApps {
+			ids = append(ids, e.ID)
+		}
+		return ids
+	}
+	keep(false)
 	readable := func(ok bool) {
 		prog.mu.Lock()
 		defer prog.mu.Unlock()
@@ -2602,7 +2621,29 @@ func TestEarlierAppsWhenTheProgressIsReadLate(t *testing.T) {
 		t.Errorf("the app of before is not named:\n%s", body)
 	}
 
+	// It can be read again only after an app was created.
+	for _, deleted := range []bool{false, true} {
+		keep(deleted)
+		w, c, state = start()
+		if rec := created(w, "code-1", state, c); rec.Code != http.StatusSeeOther {
+			t.Fatalf("created: %d", rec.Code)
+		}
+		readable(true)
+		body := get(w, c).Body.String()
+		if !strings.Contains(body, "PullCue of long before") || strings.Contains(body, "PullCue of before") == deleted {
+			t.Errorf("read after an app was created, the one of before deleted %v:\n%s", deleted, body)
+		}
+		want := []int64{50, 40}
+		if deleted {
+			want = want[1:]
+		}
+		if got := earlier(); !slices.Equal(got, want) {
+			t.Errorf("the one of before deleted %v: earlier apps %v, want %v", deleted, got, want)
+		}
+	}
+
 	// It can be read again only after two apps were created.
+	keep(false)
 	w, c, state = start()
 	if rec := created(w, "code-1", state, c); rec.Code != http.StatusSeeOther {
 		t.Fatalf("created: %d", rec.Code)
@@ -2612,9 +2653,7 @@ func TestEarlierAppsWhenTheProgressIsReadLate(t *testing.T) {
 	}
 	readable(true)
 	get(w, c)
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if e := w.progress.EarlierGitHubApps; len(e) != 1 || e[0].ID != 101 {
-		t.Errorf("earlier apps: %+v, want the first one of this run", e)
+	if got, want := earlier(), []int64{101, 50, 40}; !slices.Equal(got, want) {
+		t.Errorf("earlier apps %v, want %v: the first one of this run, then those kept", got, want)
 	}
 }
