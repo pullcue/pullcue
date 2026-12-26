@@ -62,8 +62,8 @@ func ownedAppOn(t *testing.T, h http.HandlerFunc) *githubapp.App {
 // from no account.
 func TestServedOnly(t *testing.T) {
 	org := githubapp.Delivery{From: githubapp.UserRef{ID: 370073078}, Event: githubapp.PullRequestEvent{}}
-	// Not even a removal is handled, and nor is a webhook that names no
-	// account.
+	// A removal is handled whoever it is from. A webhook that names no
+	// account is not.
 	removed := githubapp.Delivery{From: githubapp.UserRef{ID: 370073078}, Event: githubapp.InstallationEvent{Action: "deleted"}}
 	nobody := githubapp.Delivery{Event: githubapp.StatusEvent{}}
 	ping := githubapp.Delivery{Event: githubapp.PingEvent{}}
@@ -76,7 +76,7 @@ func TestServedOnly(t *testing.T) {
 		{"the owner's", orgOwner, org, true},
 		{"the owner's installation removed", orgOwner, removed, true},
 		{"another organisation's", otherOwner, org, false},
-		{"another organisation's installation removed", otherOwner, removed, false},
+		{"another organisation's installation removed", otherOwner, removed, true},
 		{"the owner's, for a personal app", personalOwner, githubapp.Delivery{From: githubapp.UserRef{ID: 98}, Event: githubapp.PullRequestEvent{}}, true},
 		{"an organisation's, for a personal app", personalOwner, org, false},
 		{"an enterprise's organisation's", enterpriseOwner, org, true},

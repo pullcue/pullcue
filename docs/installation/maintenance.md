@@ -80,6 +80,10 @@ None of these needs a restart.
 - **Organisations.** A GitHub App owned by an enterprise can be installed on more of its organisations. One owned by one organisation cannot be installed on another.
 - **Slack workspaces.** On Enterprise Grid, an Org Admin adds the Slack App to more workspaces.
 
+## Transferring the GitHub App
+
+GitHub lets you transfer a GitHub App to another account. PullCue then serves the new owner, and within 5 minutes it uninstalls itself from the old one, because it serves only the account that owns the GitHub App. Install the GitHub App on the new owner's account after the transfer. If the repositories stay with the old account, do not transfer the GitHub App away from it.
+
 ## Backing up
 
 PullCue's data is account links, each person's notification settings, channel rules, a record of open pull requests, and the notifications and alerts waiting and sent. During setup it is also [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It holds no credentials.

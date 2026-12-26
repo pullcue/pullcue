@@ -80,8 +80,9 @@ type App struct {
 
 	// uninstall removes the GitHub App from the accounts that do not own it.
 	uninstall *uninstaller
-	// installedAsks limits how often the page after installing asks GitHub.
-	installedAsks perMinute
+	// installedAsks and installedReads limit how often the page after installing asks
+	// GitHub and reads the store.
+	installedAsks, installedReads perMinute
 
 	now func() time.Time
 	log *slog.Logger
@@ -386,8 +387,10 @@ func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() tim
 }
 
 // servedOnly passes on the webhooks that come from an installation PullCue
-// serves, and the ping, which comes from none. Any other is ignored, whatever
-// it says. If GitHub cannot say who owns the app, the webhook fails, and so
+// serves, and the ping, which comes from none. So does one that says an
+// installation was removed, whoever's it was: PullCue may have served it before the
+// app was transferred, and what it stored for it has to go. Any other is ignored,
+// whatever it says. If GitHub cannot say who owns the app, the webhook fails, and so
 // is asked for again.
 //
 // A webhook that says the app was installed on an account PullCue does not serve
@@ -399,6 +402,10 @@ func servedOnly(log *slog.Logger, gh *githubapp.App, uninstall *uninstaller, nex
 		if _, ping := d.Event.(githubapp.PingEvent); ping {
 			return next(ctx, d, happened)
 		}
+		e, isInstallation := d.Event.(githubapp.InstallationEvent)
+		if isInstallation && e.Action == "deleted" {
+			return next(ctx, d, happened)
+		}
 		ok, err := gh.Serves(ctx, d.From.ID)
 		if err != nil {
 			return fmt.Errorf("reading who owns the GitHub App: %w", err)
@@ -406,8 +413,7 @@ func servedOnly(log *slog.Logger, gh *githubapp.App, uninstall *uninstaller, nex
 		if ok {
 			return next(ctx, d, happened)
 		}
-		e, isInstallation := d.Event.(githubapp.InstallationEvent)
-		if !isInstallation || e.Action == "deleted" || e.InstallationID == 0 {
+		if !isInstallation || e.InstallationID == 0 {
 			return githubapp.ErrIgnored
 		}
 		_, o, err := uninstall.remove(ctx, e.InstallationID)

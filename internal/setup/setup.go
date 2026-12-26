@@ -339,7 +339,7 @@ func UninstalledPage(rw http.ResponseWriter, account, owner string) {
 	if owner != "" {
 		lines = append(lines, "This PullCue serves "+owner+", which owns the GitHub App.")
 	}
-	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{Title: "PullCue uninstalled itself", Lines: lines}})
+	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{Title: "PullCue does not serve this account", Lines: lines}})
 }
 
 // InstalledPage serves the address GitHub sends the owner to after

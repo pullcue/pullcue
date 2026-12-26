@@ -535,3 +535,15 @@ func TestAccountName(t *testing.T) {
 		t.Errorf("an enterprise is called %q", got)
 	}
 }
+
+// Go follows a 301 to a DELETE with a GET. Its success is no removal.
+func TestUninstallRedirected(t *testing.T) {
+	f := newFake(t)
+	f.handle("DELETE /app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/elsewhere", http.StatusMovedPermanently)
+	})
+	f.handle("GET /elsewhere", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") })
+	if removed, err := f.app().Uninstall(context.Background(), 9); removed || err == nil {
+		t.Errorf("removed %v, err %v", removed, err)
+	}
+}

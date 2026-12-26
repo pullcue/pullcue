@@ -10,10 +10,16 @@ import (
 	"github.com/pullcue/pullcue/internal/setup"
 )
 
-// installedChecks is how many times a minute the page at /github/installed asks
-// GitHub about an installation. Anyone can open that page, and GitHub limits the
-// calls PullCue can make.
-const installedChecks = 10
+// Anyone can open the page at /github/installed with any number, so what it reads
+// is limited. Past a limit it is the usual page.
+const (
+	// installedReads is how many times a minute it reads the store, which may
+	// cost money.
+	installedReads = 60
+	// installedChecks is how many times a minute it asks GitHub about an
+	// installation. GitHub limits the calls PullCue can make.
+	installedChecks = 10
+)
 
 // perMinute allows something a number of times a minute.
 type perMinute struct {
@@ -63,6 +69,9 @@ func (a *App) installed(w http.ResponseWriter, r *http.Request) {
 // that account does not own the app, and otherwise "".
 func (a *App) uninstalledFrom(r *http.Request, id int64) string {
 	ctx := r.Context()
+	if !a.installedReads.allow(a.now(), installedReads) {
+		return ""
+	}
 	recorded := func() string {
 		u, _, err := a.Records.Uninstalled(ctx, records.InstallationID(id))
 		if err != nil {

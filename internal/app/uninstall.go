@@ -16,6 +16,10 @@ import (
 // than this, so that it is raised only once PullCue has tried.
 const uninstallInterval = 5 * time.Minute
 
+// uninstallTimeout is how long removing one installation and recording it may take,
+// once begun.
+const uninstallTimeout = 15 * time.Second
+
 // uninstaller removes PullCue's GitHub App from the accounts that do not own it.
 // One PullCue serves one account, unless an enterprise owns the app.
 type uninstaller struct {
@@ -60,8 +64,9 @@ func (u *uninstaller) remove(ctx context.Context, installation int64) (githubapp
 // owns the app, or whose the installation is, nothing is removed.
 //
 // Several callers, or several copies of PullCue, may try the same installation.
-// GitHub accepts one call, and only that caller logs it and writes the record. If
-// GitHub's answer is lost or the store fails, there is no record.
+// Only a caller whose call GitHub accepts logs it and writes the record, which is
+// usually one of them. If GitHub's answer is lost or the store fails, there is no
+// record.
 func (u *uninstaller) removeFrom(ctx context.Context, inst githubapp.Installation) (outcome, error) {
 	if inst.ID == 0 || inst.Account.ID == 0 {
 		return nothing, nil
@@ -74,6 +79,10 @@ func (u *uninstaller) removeFrom(ctx context.Context, inst githubapp.Installatio
 		return served, nil
 	}
 	account := inst.Account.Name()
+	// Once begun, it is finished even if the browser that asked goes away.
+	// Otherwise the app would be gone with no log line and no record.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uninstallTimeout)
+	defer cancel()
 	removed, err := u.gh.Uninstall(ctx, inst.ID)
 	if err != nil {
 		return foreign, fmt.Errorf("uninstalling the GitHub App from %s: %w", account, err)
@@ -85,8 +94,7 @@ func (u *uninstaller) removeFrom(ctx context.Context, inst githubapp.Installatio
 		"account", account, "account_id", inst.Account.ID, "installation", inst.ID, "serves", owner.Login)
 	rec := records.Uninstalled{Installation: records.InstallationID(inst.ID), AccountID: records.GitHubUserID(inst.Account.ID),
 		Login: account, At: u.now()}
-	// The record is written even if the browser that asked has gone.
-	if err := u.db.CreateUninstalled(context.WithoutCancel(ctx), rec); err != nil {
+	if err := u.db.CreateUninstalled(ctx, rec); err != nil {
 		u.log.Warn("could not record that the GitHub App was uninstalled", "account", account, "installation", inst.ID, "err", err)
 	}
 	return foreign, nil

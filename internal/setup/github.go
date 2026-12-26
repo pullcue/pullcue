@@ -524,9 +524,15 @@ type elsewhere struct {
 	// app's settings page on GitHub, if PullCue can tell where it is.
 	Owner    string
 	Settings string
-	// Accounts are the accounts it is installed on that do not own it.
+	// Accounts are the accounts it is installed on that do not own it, and
+	// More is how many are left out.
 	Accounts []elsewhereAccount
+	More     int
 }
+
+// elsewhereShown is how many of those accounts are named. Anyone can add to them
+// while the app is public.
+const elsewhereShown = 10
 
 // elsewhereAccount is an account the app is installed on that does not own it.
 type elsewhereAccount struct {
@@ -544,7 +550,9 @@ func elsewhereFor(web string, owner githubapp.Account, slug string, ignored []gi
 		return nil
 	}
 	e := &elsewhere{Owner: owner.Login, Settings: owner.AppSettingsURL(web, slug)}
-	for _, i := range ignored {
+	shown := ignored[:min(len(ignored), elsewhereShown)]
+	e.More = len(ignored) - len(shown)
+	for _, i := range shown {
 		e.Accounts = append(e.Accounts, elsewhereAccount{Login: i.Account.Name(), Page: i.SettingsURL(web)})
 	}
 	return e

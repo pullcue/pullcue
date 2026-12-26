@@ -19,6 +19,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/status"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -320,13 +321,15 @@ func TestTransferredApp(t *testing.T) {
 	}
 }
 
-// A webhook that says an installation was deleted has nothing to uninstall.
+// A webhook that says an installation was deleted has nothing to uninstall. It is
+// handled whoever it is from, so that what PullCue stored for an old owner goes.
 func TestDeletedInstallationIsNotUninstalledAgain(t *testing.T) {
 	f, gh := newForeignGitHub(t, orgOwner, map[string]string{"8": installJSON(8, strangerJSON)})
-	h := servedOnly(quietLog(), gh, testUninstaller(t, gh), counting(new(int)))
+	called := 0
+	h := servedOnly(quietLog(), gh, testUninstaller(t, gh), counting(&called))
 	d := githubapp.Delivery{From: stranger, Event: githubapp.InstallationEvent{Action: "deleted", InstallationID: 8}}
-	if err := h(t.Context(), d, uninstallNow); !errors.Is(err, githubapp.ErrIgnored) {
-		t.Errorf("err = %v", err)
+	if err := h(t.Context(), d, uninstallNow); err != nil || called != 1 {
+		t.Errorf("err %v, handler called %d times", err, called)
 	}
 	if got := f.deletedIDs(); len(got) != 0 {
 		t.Errorf("uninstalled %v", got)
@@ -641,5 +644,93 @@ func TestInstalledPageAsksGitHubSeldom(t *testing.T) {
 	now = now.Add(time.Minute)
 	if w := installedRequest(a, "?installation_id=9"); !strings.Contains(w.Body.String(), "uninstall itself from other") {
 		t.Errorf("a minute later:\n%s", w.Body)
+	}
+}
+
+// An installation of an enterprise's app that a webhook or a browser names stays,
+// also when PullCue still holds the organisation that owned the app before.
+func TestEnterpriseInstallationNamedByABrowserStays(t *testing.T) {
+	for _, before := range []string{enterpriseOwner, orgOwner} {
+		f, gh := newForeignGitHub(t, before, map[string]string{"8": installJSON(8, strangerJSON)})
+		a := testAppOn(t, gh)
+		if _, err := gh.Registration(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.set(func() { f.owner = enterpriseOwner })
+		if _, o, err := a.uninstall.remove(t.Context(), 8); err != nil || o != served {
+			t.Errorf("outcome %v, err %v", o, err)
+		}
+		if w := installedRequest(a, "?installation_id=8"); !strings.Contains(w.Body.String(), "PullCue is installed") {
+			t.Errorf("the page:\n%s", w.Body)
+		}
+		if got := f.deletedIDs(); len(got) != 0 {
+			t.Errorf("uninstalled %v", got)
+		}
+	}
+}
+
+// The browser that asked goes away as GitHub takes the call. The removal is still
+// logged and recorded.
+func TestRemovalIsFinishedWithoutTheBrowser(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete:
+			cancel()
+			time.Sleep(50 * time.Millisecond)
+			w.WriteHeader(http.StatusAccepted)
+		case r.URL.Path == "/app":
+			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
+		default:
+			_, _ = io.WriteString(w, installJSON(8, strangerJSON))
+		}
+	})
+	var logs bytes.Buffer
+	gone := newUninstaller(gh, records.New(store.NewMemory()), &logs)
+	if _, o, err := gone.remove(ctx, 8); err != nil || o != foreign {
+		t.Errorf("outcome %v, err %v", o, err)
+	}
+	if _, found, _ := gone.db.Uninstalled(t.Context(), 8); !found || !strings.Contains(logs.String(), "GitHub App uninstalled") {
+		t.Errorf("record %v, log: %s", found, &logs)
+	}
+}
+
+// Each run of the timer looks at the installations, and it runs more often than
+// the time an alert about one waits.
+func TestUninstallTimer(t *testing.T) {
+	if uninstallInterval >= status.UsualWait {
+		t.Errorf("PullCue tries every %v, and the alert waits only %v", uninstallInterval, status.UsualWait)
+	}
+	f, gh := newForeignGitHub(t, orgOwner, map[string]string{"8": installJSON(8, strangerJSON)})
+	ts := testAppOn(t, gh).timers()
+	i := slices.IndexFunc(ts, func(tm timer) bool { return tm.what == "uninstalling from other accounts" })
+	if ts[i].interval != uninstallInterval {
+		t.Errorf("the interval is %v", ts[i].interval)
+	}
+	if err := ts[i].next(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.deletedIDs(); !slices.Equal(got, []string{"8"}) {
+		t.Errorf("uninstalled %v, want [8]", got)
+	}
+}
+
+// Past its limit the page does not read the store either.
+func TestInstalledPageReadsTheStoreSeldom(t *testing.T) {
+	_, gh := newForeignGitHub(t, orgOwner, map[string]string{"8": installJSON(8, strangerJSON)})
+	a := testAppOn(t, gh)
+	now := uninstallNow
+	a.now = func() time.Time { return now }
+	for range installedReads {
+		if w := installedRequest(a, "?installation_id=8"); !strings.Contains(w.Body.String(), "uninstall itself from stranger") {
+			t.Fatalf("within the limit:\n%s", w.Body)
+		}
+	}
+	if w := installedRequest(a, "?installation_id=8"); !strings.Contains(w.Body.String(), "PullCue is installed") {
+		t.Errorf("past the limit:\n%s", w.Body)
+	}
+	now = now.Add(30 * time.Second)
+	if w := installedRequest(a, "?installation_id=8"); !strings.Contains(w.Body.String(), "PullCue is installed") {
+		t.Errorf("half a minute later:\n%s", w.Body)
 	}
 }

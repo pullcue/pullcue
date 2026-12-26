@@ -2443,3 +2443,167 @@ func TestElsewhereNamesAnEnterprise(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 }
+
+// The screens name some of the other accounts, since anyone can add to them.
+func TestElsewhereNamesSome(t *testing.T) {
+	var many []githubapp.Installation
+	for n := range elsewhereShown + 2 {
+		many = append(many, githubapp.Installation{ID: int64(n + 1), Account: githubapp.Account{ID: int64(n + 1), Login: fmt.Sprintf("other%d", n)}})
+	}
+	e := elsewhereFor(testWeb, githubapp.Account{ID: 100, Login: "acme", Type: "Organization"}, "pullcue", many)
+	if len(e.Accounts) != elsewhereShown || e.More != 2 {
+		t.Errorf("%d named and %d more", len(e.Accounts), e.More)
+	}
+}
+
+// The key of a replaced app goes an hour after that app was created, not an hour
+// after it was replaced, and one that is replaced later than that is not kept.
+func TestReplacedAppKeyGoesAfterItsOwnHour(t *testing.T) {
+	held := func(w *Wizard) int {
+		w.made(w.d.Now())
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return len(w.earlierRuns)
+	}
+	f, w, clk, c, _ := madeHere(t)
+	f.set(func() { f.gone = map[int64]bool{} })
+	clk.t = clk.t.Add(heldFor - time.Minute)
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	if n := held(w); n != 1 {
+		t.Fatalf("%d held within the hour", n)
+	}
+	clk.t = clk.t.Add(2 * time.Minute)
+	if n := held(w); n != 0 {
+		t.Errorf("%d held after the first app's hour", n)
+	}
+
+	_, w, clk, _, _ = madeHere(t)
+	clk.t = clk.t.Add(heldFor + time.Minute)
+	w.mu.Lock()
+	w.retire(w.created, w.progress.GitHubApp, 999)
+	n := len(w.earlierRuns)
+	w.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d held of an app replaced after its hour", n)
+	}
+}
+
+// The earlier apps are in the setup progress, so that a restart keeps them, and
+// that GitHub no longer knows one too.
+func TestEarlierAppsSurviveARestart(t *testing.T) {
+	f := newFakeGitHub(t)
+	prog := &fakeProgress{}
+	d := flowDeps(f)
+	d.Store = Store{Name: "a store", Open: func(context.Context) (Progress, error) { return prog, nil }}
+	start := func() (*Wizard, *http.Cookie) {
+		w, _, _ := newWizard(t, d)
+		return w, signIn(t, w)
+	}
+	w, c := start()
+	get(w, c) // opens the store
+	if rec := created(w, "code-1", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+
+	// After a restart, the app of before is replaced without the home being drawn.
+	w, c = start()
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	const notice = "An earlier GitHub App was created here on"
+	if body := get(w, c).Body.String(); !strings.Contains(body, notice) {
+		t.Errorf("after replacing the app of before a restart:\n%s", body)
+	}
+	w, c = start()
+	if body := get(w, c).Body.String(); !strings.Contains(body, notice) {
+		t.Errorf("after another restart:\n%s", body)
+	}
+}
+
+// GitHub not answering says nothing of an earlier app. A 404 says that it is gone,
+// for good.
+func TestEarlierAppGoneIsKept(t *testing.T) {
+	f := newFakeGitHub(t)
+	prog := &fakeProgress{}
+	d := flowDeps(f)
+	d.Store = Store{Name: "a store", Open: func(context.Context) (Progress, error) { return prog, nil }}
+	w, _, _ := newWizard(t, d)
+	c := signIn(t, w)
+	get(w, c)
+	for _, code := range []string{"code-1", "code-2"} {
+		if rec := created(w, code, stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+			t.Fatalf("created: %d", rec.Code)
+		}
+	}
+	f.set(func() { f.appStatus = http.StatusBadGateway })
+	if body := get(w, c).Body.String(); strings.Contains(body, "still exists: ") || !strings.Contains(body, "PullCue cannot check whether it still exists") {
+		t.Errorf("GitHub down:\n%s", body)
+	}
+	f.set(func() { f.appStatus, f.gone = 0, map[int64]bool{101: true} })
+	if body := get(w, c).Body.String(); strings.Contains(body, "An earlier GitHub App") {
+		t.Errorf("deleted:\n%s", body)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	kept, _, err := prog.SetupProgress(ctx, time.Time{})
+	if err != nil || len(kept.EarlierGitHubApps) != 1 || !kept.EarlierGitHubApps[0].Deleted {
+		t.Errorf("kept %+v, %v", kept.EarlierGitHubApps, err)
+	}
+}
+
+// While the setup progress cannot be read, an app that is created may replace one
+// that PullCue does not know of. Once it can be read, what was kept and what this
+// run did both stand.
+func TestEarlierAppsWhenTheProgressIsReadLate(t *testing.T) {
+	prog := &fakeProgress{}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := prog.PutSetupProgress(ctx, records.SetupProgress{GitHubApp: &records.SetupGitHubApp{ID: 50, Name: "PullCue of before", Slug: "before", Owner: "acme", CreatedAt: eighteenth}}, eighteenth); err != nil {
+		t.Fatal(err)
+	}
+	readable := func(ok bool) {
+		prog.mu.Lock()
+		defer prog.mu.Unlock()
+		prog.readErr = nil
+		if !ok {
+			prog.readErr = errors.New("no store")
+		}
+	}
+	start := func() (*Wizard, *http.Cookie, string) {
+		readable(false)
+		d := flowDeps(newFakeGitHub(t))
+		d.Store = Store{Name: "a store", Open: func(context.Context) (Progress, error) { return prog, nil }}
+		w, _, _ := newWizard(t, d)
+		c := signIn(t, w)
+		get(w, c) // opens the store
+		return w, c, stateOf(t, w, c)
+	}
+
+	// It can be read again as the new app comes back from GitHub.
+	w, c, state := start()
+	readable(true)
+	if rec := created(w, "code-1", state, c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	if body := get(w, c).Body.String(); !strings.Contains(body, "PullCue of before") {
+		t.Errorf("the app of before is not named:\n%s", body)
+	}
+
+	// It can be read again only after two apps were created.
+	w, c, state = start()
+	if rec := created(w, "code-1", state, c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	if rec := created(w, "code-2", stateOf(t, w, c), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("created: %d", rec.Code)
+	}
+	readable(true)
+	get(w, c)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if e := w.progress.EarlierGitHubApps; len(e) != 1 || e[0].ID != 101 {
+		t.Errorf("earlier apps: %+v, want the first one of this run", e)
+	}
+}
