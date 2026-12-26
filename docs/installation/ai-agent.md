@@ -225,7 +225,7 @@ Warn the user before they reach these.
 
 Read the evidence before you suggest a fix, in this order:
 
-1. **PullCue's log.** It names a missing variable or a refused credential. It does not show a webhook that was refused for its signature, since anyone can send one. The status page's section on webhooks does, and so do the GitHub App's **Recent Deliveries** on GitHub.
+1. **PullCue's log.** It names a missing variable or a refused credential. It does not show a webhook that was refused for its signature, since anyone can send one. The status page's row "Webhooks" does, and so do the GitHub App's **Recent Deliveries** on GitHub.
 2. **The setup page or the status page.** While the setup token is set, `/setup` at the address gives each half's state, and the data store's, and the reason. Without it, `/status` on port 8081 does. Only one of the two is ever served. A working PullCue can be [put back into setup mode](troubleshooting.md#opening-the-setup-page-again), and sends nothing until it is taken out again. Use the commands there, which add the token. The ones on the deploy pages write `secrets.env` from nothing, and would delete the credentials in it. If alerts are on, an open one in Slack names the problem, but no alert does not mean no problem.
 3. **What reaches PullCue from outside.** From another network, `curl -i https://<address>/github/webhook` gives `405` when the route works, because PullCue takes only POST there. A `404`, a sign-in page or a certificate error comes from whatever is in front.
 4. **GitHub's side.** The GitHub App's settings, under **Advanced**, list **Recent Deliveries** with the answer each one got. `503` is normal during setup, and PullCue asks for those webhooks again once it is running.

@@ -230,7 +230,7 @@ The customer chooses how the GitHub App is registered. We support three models.
 
 The first two are the same path on the setup page. The customer names the account or organisation in `PULLCUE_GITHUB_OWNER`, PullCue asks GitHub which of the two it is, and the setup page registers the app there. GitHub's manifest flow does not support enterprise-owned apps, which is why that model is by hand. Registering by hand also works for an organisation, for a customer whose policy says the private key must never pass through a service.
 
-We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue uninstalls itself from every account that does not own the app, and says in its log, on the setup page and on the status page, in strong words, that the app must be made private. Approved: developer.
+We decided against a further model, an org-owned app flipped to public. It would allow installs outside the enterprise, but anyone on GitHub could install it and send webhooks to the customer's deployment. An app can still be made public by mistake, so PullCue uninstalls itself from every account that does not own the app, and says in its log, on the setup page and on the status page that the app should be private. Approved: developer.
 
 ### Who can link
 
