@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/access"
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
@@ -51,16 +52,11 @@ type OAuth interface {
 // GitHub is what the linker asks GitHub as the app's installations, for the
 // wrong-account warning and when a member leaves an organisation.
 type GitHub interface {
+	githubapp.PeopleGitHub
 	// Installations lists the installations of the app that PullCue serves.
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
-	// IsMember reports whether login is a member of org, asking as
-	// installation.
-	IsMember(ctx context.Context, installation int64, org, login string) (bool, error)
 	// Repositories lists the repositories an installation covers.
 	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
-	// Permission gives login's permission on a repository, asking as
-	// installation.
-	Permission(ctx context.Context, installation int64, owner, name, login string) (string, error)
 }
 
 // Linker links GitHub accounts to chat users and removes links.
@@ -179,7 +175,8 @@ func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 // are now a member of no organisation the app is installed on, their link is
 // removed, and everything they have chosen, whether or not they have a link. If
 // one of the installations is on a personal account, both are kept, because
-// membership cannot be checked there.
+// membership cannot be checked there. login is the one that the webhook gives,
+// which can be old by now.
 func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
 	link, linked, err := l.db.Link(ctx, id)
 	if err != nil {
@@ -191,7 +188,7 @@ func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, log
 			return err
 		}
 	}
-	belongs, err := l.belongs(ctx, login, false)
+	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, false)
 	if err != nil {
 		return err
 	}
@@ -287,7 +284,7 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 			l.log.Warn("could not send the DM that tells a chat user their link moved", "chat_user", previous.Chat.ID, "github_login", v.Login, "err", err)
 		}
 	}
-	belongs, err := l.belongs(ctx, v.Login, true)
+	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(v.GitHub), Login: v.Login}, true)
 	if err != nil {
 		l.log.Warn("could not check the linked GitHub account against the installations", "github_login", v.Login, "err", err)
 		belongs = true
@@ -298,19 +295,20 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 	return nil
 }
 
-// belongs reports whether login belongs to an account the app is installed
-// on: a member of an organisation with an installation, or, with
+// belongs reports whether a GitHub user belongs to an account the app is
+// installed on: a member of an organisation with an installation, or, with
 // checkPersonal, a user who can read a repository of a personal-account
 // installation. Without checkPersonal, any personal-account installation
 // counts as belonging.
-func (l *Linker) belongs(ctx context.Context, login string, checkPersonal bool) (bool, error) {
+func (l *Linker) belongs(ctx context.Context, who githubapp.Account, checkPersonal bool) (bool, error) {
 	insts, err := l.github.Installations(ctx)
 	if err != nil {
 		return false, err
 	}
+	people := access.NewPeople(l.github, l.db, l.log)
 	for _, inst := range insts {
 		if inst.Account.Type == "Organization" {
-			member, err := l.github.IsMember(ctx, inst.ID, inst.Account.Login, login)
+			member, err := people.IsMember(ctx, inst.ID, inst.Account.Login, who)
 			if err != nil || member {
 				return member, err
 			}
@@ -328,12 +326,9 @@ func (l *Linker) belongs(ctx context.Context, login string, checkPersonal bool) 
 			if !ok {
 				continue
 			}
-			perm, err := l.github.Permission(ctx, inst.ID, owner, name, login)
-			if err != nil {
-				return false, err
-			}
-			if perm != "" && perm != githubapp.PermissionNone {
-				return true, nil
+			reads, err := people.CanRead(ctx, inst.ID, owner, name, who)
+			if err != nil || reads {
+				return reads, err
 			}
 		}
 	}

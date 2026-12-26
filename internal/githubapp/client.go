@@ -90,16 +90,6 @@ func (c *Client) team(ctx context.Context, path string) (Team, bool, error) {
 		Secret: body.Privacy == "secret"}, err)
 }
 
-// IsMember reports whether a user is a member of an organisation.
-func (c *Client) IsMember(ctx context.Context, org, login string) (bool, error) {
-	path := "/orgs/" + url.PathEscape(org) + "/members/" + url.PathEscape(login)
-	_, err := c.call(ctx, http.MethodGet, path, nil, nil)
-	if IsNotFound(err) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 // Membership reports whether a user is a member of an organisation, and gives
 // the ID of the account that GitHub's answer is about, or 0 if it names none.
 // Someone who has been invited and has not accepted yet is not a member. GitHub

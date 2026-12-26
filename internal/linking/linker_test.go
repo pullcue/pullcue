@@ -20,6 +20,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/signed"
 	"github.com/pullcue/pullcue/internal/store"
@@ -83,8 +84,13 @@ func (f *fakeOAuthServer) tokenUses(code string) int {
 	return f.uses[code]
 }
 
+// usual are the accounts as they are when none has been renamed.
+var usual = githubtest.NewAccounts(map[string]int64{octocat.Login: octocat.ID, hubot.Login: hubot.ID, second.Login: second.ID, "someone": 104})
+
 // fakeGitHub answers the installation calls from maps.
 type fakeGitHub struct {
+	// accounts are the accounts on GitHub. Nil is usual.
+	accounts      *githubtest.Accounts
 	installations []githubapp.Installation
 	// members are the logins in each organisation.
 	members map[string][]string
@@ -98,19 +104,48 @@ func (g *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, e
 	return g.installations, g.err
 }
 
-func (g *fakeGitHub) IsMember(_ context.Context, _ int64, org, login string) (bool, error) {
-	return slices.Contains(g.members[org], login), g.err
+func (g *fakeGitHub) people() *githubtest.Accounts {
+	if g.accounts == nil {
+		return usual
+	}
+	return g.accounts
+}
+
+func (g *fakeGitHub) UserByID(ctx context.Context, inst, id int64) (githubapp.Account, bool, error) {
+	return g.people().UserByID(ctx, inst, id)
+}
+
+func (g *fakeGitHub) Membership(_ context.Context, _ int64, org, login string) (bool, int64, error) {
+	if g.err != nil {
+		return false, 0, g.err
+	}
+	id, err := g.people().ID(login)
+	if err != nil || !slices.Contains(g.members[org], login) {
+		return false, 0, githubtest.NotFound()
+	}
+	return true, id, nil
+}
+
+func (g *fakeGitHub) TeamMember(context.Context, int64, string, string, string) (bool, error) {
+	return false, errors.New("linking asked for a team")
 }
 
 func (g *fakeGitHub) Repositories(_ context.Context, inst int64) ([]githubapp.Repository, error) {
 	return g.repos[inst], g.err
 }
 
-func (g *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
-	if p, ok := g.perms[owner+"/"+name+" "+login]; ok {
-		return p, g.err
+func (g *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, int64, error) {
+	if g.err != nil {
+		return "", 0, g.err
 	}
-	return githubapp.PermissionNone, g.err
+	id, err := g.people().ID(login)
+	if err != nil {
+		return "", 0, err
+	}
+	if p, ok := g.perms[owner+"/"+name+" "+login]; ok {
+		return p, id, nil
+	}
+	return githubapp.PermissionNone, id, nil
 }
 
 var (
@@ -963,6 +998,46 @@ func TestMemberRemoved(t *testing.T) {
 			t.Error("the link or the settings were removed")
 		}
 	})
+}
+
+// Someone has renamed their GitHub account when they leave an organisation, and
+// the old login may be someone else's by then.
+func TestMemberRemovedAfterARename(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// now are the accounts on GitHub.
+		now      map[string]int64
+		installs []githubapp.Installation
+		members  []string
+		keep     bool
+		login    string
+	}{
+		{"the old login's new owner is a member", map[string]int64{"octo-new": 101, "octocat": 999}, nil, []string{"octocat"}, false, ""},
+		{"still a member under the new login", map[string]int64{"octo-new": 101, "octocat": 999}, nil, []string{"octo-new"}, true, "octo-new"},
+		{"still a member, and nobody has the old login", map[string]int64{"octo-new": 101}, nil, []string{"octo-new"}, true, "octo-new"},
+		{"GitHub gives no account for the ID", map[string]int64{"octocat": 999}, nil, []string{"octocat"}, false, ""},
+		{"no account for the ID, and a personal-account installation", map[string]int64{"octocat": 999}, []githubapp.Installation{orgInstall, personalInstall}, []string{"octocat"}, true, "octocat"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.link(t, alice, "code-octocat")
+			h.choose(t, 101)
+			if tt.installs == nil {
+				tt.installs = []githubapp.Installation{orgInstall}
+			}
+			h.linker.github = &fakeGitHub{accounts: githubtest.NewAccounts(tt.now), installations: tt.installs, members: map[string][]string{"acme": tt.members}}
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); err != nil {
+				t.Fatal(err)
+			}
+			l, found, _ := h.db.Link(ctx, 101)
+			if found != tt.keep || l.GitHubLogin != tt.login {
+				t.Errorf("link %+v, found %v", l, found)
+			}
+			if got := h.chosen(t, 101); got != tt.keep {
+				t.Errorf("settings kept %v, want %v", got, tt.keep)
+			}
+		})
+	}
 }
 
 func TestRemove(t *testing.T) {

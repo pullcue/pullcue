@@ -77,8 +77,14 @@ func newGitHubSite(t *testing.T, owner string, installations ...string) *gitHubS
 	answer("GET /orgs/Acme/teams/platform", `{"id":3,"slug":"platform","organization":{"login":"Acme"}}`)
 	answer("GET /orgs/Acme/teams/platform/memberships/octocat", `{"state":"active","role":"member"}`)
 	answer("GET /orgs/Acme/teams/platform/memberships/invited", `{"state":"pending","role":"member"}`)
-	mux.HandleFunc("GET /orgs/Acme/members/octocat", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("GET /orgs/globex/members/monalisa", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	answer("GET /orgs/Acme/memberships/octocat", `{"state":"active","user":{"login":"octocat","id":1}}`)
+	answer("GET /orgs/Acme/memberships/invited", `{"state":"active","user":{"login":"invited","id":3}}`)
+	answer("GET /orgs/globex/memberships/monalisa", `{"state":"active","user":{"login":"monalisa","id":2}}`)
+	answer("GET /user/1", `{"login":"octocat","id":1,"type":"User"}`)
+	answer("GET /user/2", `{"login":"monalisa","id":2,"type":"User"}`)
+	answer("GET /user/5", `{"login":"octo-new","id":5,"type":"User"}`)
+	answer("GET /orgs/Acme/memberships/octo-new", `{"state":"active","user":{"login":"octo-new","id":5}}`)
+	answer("GET /orgs/Acme/teams/platform/memberships/octo-new", `{"state":"active","role":"member"}`)
 	mux.HandleFunc("GET /login/oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		back := url.Values{"code": {siteCode}, "state": {q.Get("state")}}
@@ -487,6 +493,10 @@ func TestMaySeeStatus(t *testing.T) {
 		{"the organisation in another case", acmeOwner, []string{onAcme}, config.StatusTeam{Org: "aCME", Slug: "platform"}, octocat, true, ""},
 		{"not a member of the team", acmeOwner, []string{onAcme}, platform, monalisa, false, ""},
 		{"invited to the team", acmeOwner, []string{onAcme}, platform, invited, false, ""},
+		{"renamed since signing in", acmeOwner, []string{onAcme}, platform, signin.Account{ID: 5, Login: "octo-old", Type: "User"}, true, ""},
+		{"a login that a member has now", acmeOwner, []string{onAcme}, platform, signin.Account{ID: 4, Login: "octocat", Type: "User"}, false, ""},
+		{"everyone: a login that a member has now", acmeOwner, []string{onAcme}, everyone, signin.Account{ID: 4, Login: "octocat", Type: "User"}, false, ""},
+		{"everyone: renamed since signing in", acmeOwner, []string{onAcme}, everyone, signin.Account{ID: 5, Login: "octocat", Type: "User"}, true, ""},
 		{"no such team", acmeOwner, []string{onAcme}, config.StatusTeam{Org: "acme", Slug: "none"}, octocat, false, ""},
 		{"a team where the app is not installed", enterprise, []string{onGlobex}, platform, octocat, false, "not installed on acme, so check PULLCUE_STATUS_GITHUB_TEAM"},
 		{"a team where PullCue serves no installation", acmeOwner, []string{onAcme, onStranger}, config.StatusTeam{Org: "stranger", Slug: "x"}, octocat, false, "not installed on stranger"},
@@ -506,7 +516,7 @@ func TestMaySeeStatus(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			site := newGitHubSite(t, tt.owner, tt.insts...)
-			got, err := installations{NewGitHubApp(site.config(t, tt.team))}.maySeeStatus(t.Context(), tt.team, tt.acct)
+			got, err := installations{NewGitHubApp(site.config(t, tt.team))}.maySeeStatus(t.Context(), quietLog(), tt.team, tt.acct)
 			if got != tt.want || (err != nil) != (tt.err != "") || (err != nil && !strings.Contains(err.Error(), tt.err)) {
 				t.Errorf("%v, %v; want %v, %q", got, err, tt.want, tt.err)
 			}
@@ -517,7 +527,7 @@ func TestMaySeeStatus(t *testing.T) {
 	site := newGitHubSite(t, acmeOwner, onAcme)
 	cfg := site.config(t, everyone)
 	site.Close()
-	if got, err := (installations{NewGitHubApp(cfg)}).maySeeStatus(t.Context(), everyone, octocat); got || err == nil {
+	if got, err := (installations{NewGitHubApp(cfg)}).maySeeStatus(t.Context(), quietLog(), everyone, octocat); got || err == nil {
 		t.Errorf("GitHub down: %v, %v", got, err)
 	}
 }

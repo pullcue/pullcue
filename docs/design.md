@@ -416,7 +416,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
 | `PULLCUE_STATUS_BEHIND_PROXY` | No | `true` serves the status page on the main port too, without sign-in, because what is in front of PullCue protects it. Defaults to `false` |
-| `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organisations PullCue is installed on. Unset means there is no such sign-in. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
+| `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organisations PullCue is installed on. Unset means there is no such sign-in. It is a name, so change it if the organisation or the team is renamed. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |
 | `PULLCUE_TLS_KEY_FILE` | No | Path to the certificate's private key. The file itself is a secret |
 | `PULLCUE_SETUP_TOKEN` | Yes | Puts PullCue in setup mode for as long as it is set, whatever else is configured, and is what the setup page asks for. At least 20 characters |
@@ -435,7 +435,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 
 ## Open questions
 
-- **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability.
+- **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability. For managed users there is one more thing to check: whether the GitHub App can read their accounts by ID, which GitHub refuses for a managed user the caller may not see. PullCue does that only when someone's stored login has stopped matching. If the app cannot, a managed user who is renamed is refused in Slack until they link again, and loses their link and settings if they leave one of several organisations.
 - **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
 - **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organisation. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.

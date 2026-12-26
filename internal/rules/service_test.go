@@ -16,6 +16,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -31,6 +32,7 @@ var (
 
 // fakeGitHub answers from maps keyed by lower-case names.
 type fakeGitHub struct {
+	*githubtest.Accounts
 	mu sync.Mutex
 	// installs gives the installation that covers a repository.
 	installs map[string]int64
@@ -42,6 +44,8 @@ type fakeGitHub struct {
 	// membership check.
 	members   map[string]bool
 	memberErr error
+	// outsiders are the logins that are not in the organisation acme.
+	outsiders map[string]bool
 	// memberChecks counts the team membership checks.
 	memberChecks int
 	// insts are the app's installations.
@@ -57,6 +61,7 @@ type fakeGitHub struct {
 
 func newFakeGitHub() *fakeGitHub {
 	return &fakeGitHub{
+		Accounts: githubtest.NewAccounts(map[string]int64{"octocat": 1, "hubot": 2, "monalisa": 3}),
 		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7, "solo/tool": 8},
 		repos: map[string]githubapp.Repository{
 			"acme/api":    {ID: 100, FullName: "acme/api", Owner: githubapp.Account{Login: "acme", Type: "Organization"}},
@@ -99,7 +104,7 @@ func (f *fakeGitHub) call() error {
 	return f.err
 }
 
-func notFound() error { return &githubapp.Error{Status: http.StatusNotFound} }
+func notFound() error { return githubtest.NotFound() }
 
 func (f *fakeGitHub) RepositoryInstallation(_ context.Context, owner, name string) (githubapp.Installation, bool, error) {
 	if err := f.call(); err != nil {
@@ -158,18 +163,31 @@ func (f *fakeGitHub) Repository(_ context.Context, inst int64, owner, name strin
 	return r, ok, nil
 }
 
-func (f *fakeGitHub) Permission(_ context.Context, inst int64, owner, name, login string) (string, error) {
+func (f *fakeGitHub) Permission(_ context.Context, inst int64, owner, name, login string) (string, int64, error) {
 	if err := f.call(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if f.onPermission != nil {
 		f.onPermission()
 	}
 	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
 	if !ok {
-		return "", notFound()
+		return "", 0, notFound()
 	}
-	return p, nil
+	id, err := f.ID(login)
+	return p, id, err
+}
+
+// Membership has everyone as a member of acme, but whoever is in outsiders.
+func (f *fakeGitHub) Membership(_ context.Context, _ int64, org, login string) (bool, int64, error) {
+	if err := f.call(); err != nil {
+		return false, 0, err
+	}
+	id, err := f.ID(login)
+	if err != nil || org != "acme" || f.outsiders[login] {
+		return false, 0, notFound()
+	}
+	return true, id, nil
 }
 
 func (f *fakeGitHub) Team(_ context.Context, inst int64, org, slug string) (githubapp.Team, bool, error) {
@@ -1198,3 +1216,105 @@ func TestSecretTeam(t *testing.T) {
 		t.Errorf("a membership check that failed: %v", err)
 	}
 }
+
+// renameOctocat gives octocat, whom dev has linked, another login, and leaves the
+// old one to monalisa's owner, who is account 3.
+func (fx fixture) renameOctocat(to string) {
+	fx.gh.Set(to, 1)
+	fx.gh.Set("octocat", 3)
+}
+
+// login is the login in the link of a GitHub account.
+func (fx fixture) login(t *testing.T, id records.GitHubUserID) string {
+	t.Helper()
+	l, _, err := fx.db.Link(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.GitHubLogin
+}
+
+// The owner of a link has renamed their account, and someone else has the old
+// login. What the new owner of the login can read opens nothing.
+func TestRenamedAccountReadsRepositories(t *testing.T) {
+	seed := func(t *testing.T) (fixture, records.Rule) {
+		fx := newFixture(t)
+		r, err := fx.svc.Add(ctx, other, goodEdit())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fx, r
+	}
+	t.Run("only the login's new owner can read them", func(t *testing.T) {
+		fx, r := seed(t)
+		fx.renameOctocat("octo-new")
+		if ref := refusal(t, second(fx.svc.Add(ctx, dev, goodEdit()))); ref.Fields[FieldRepositories] == "" {
+			t.Errorf("refusal %+v", ref)
+		}
+		if err := fx.svc.Delete(ctx, dev, r.Number); err == nil {
+			t.Error("deleted a rule on repositories the account cannot read")
+		}
+		if got := fx.login(t, 1); got != "octo-new" {
+			t.Errorf("the link holds %q", got)
+		}
+	})
+	t.Run("only the account can read them", func(t *testing.T) {
+		fx, r := seed(t)
+		fx.renameOctocat("octo-new")
+		for _, repo := range []string{"acme/api", "acme/web"} {
+			fx.gh.perms[repo+" octo-new"] = githubapp.PermissionRead
+			fx.gh.perms[repo+" octocat"] = githubapp.PermissionNone
+		}
+		if err := second(fx.svc.Add(ctx, dev, goodEdit())); err != nil {
+			t.Error(err)
+		}
+		if n := fx.gh.Reads(); n != 1 {
+			t.Errorf("%d reads by ID for two repositories, want 1", n)
+		}
+		if err := fx.svc.Delete(ctx, dev, r.Number); err != nil {
+			t.Error(err)
+		}
+		if got := fx.login(t, 1); got != "octo-new" {
+			t.Errorf("the link holds %q", got)
+		}
+	})
+}
+
+// The same for the members of a secret team.
+func TestRenamedAccountInASecretTeam(t *testing.T) {
+	for _, tt := range []struct {
+		name, member string
+		outsider     bool
+		found        bool
+	}{
+		{"only the login's new owner is in it", "octocat", false, false},
+		{"only the login's new owner is in the organisation", "octocat", true, false},
+		{"only the account is in it", "octo-new", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.renameOctocat("octo-new")
+			fx.gh.outsiders = map[string]bool{"octo-new": tt.outsider}
+			for _, repo := range []string{"acme/api", "acme/web"} {
+				fx.gh.perms[repo+" octo-new"] = githubapp.PermissionRead
+			}
+			fx.gh.members = map[string]bool{"acme/hidden " + tt.member: true}
+			e := goodEdit()
+			e.Team = "hidden"
+			err := second(fx.svc.Add(ctx, dev, e))
+			if tt.found {
+				if err != nil {
+					t.Error(err)
+				}
+			} else if got := refusal(t, err).Fields[FieldTeam]; got != "PullCue cannot find the team acme/hidden." {
+				t.Errorf("refused with %q", got)
+			}
+			if got := fx.login(t, 1); got != "octo-new" {
+				t.Errorf("the link holds %q", got)
+			}
+		})
+	}
+}
+
+// second is the error of a call that gives two results.
+func second[T any](_ T, err error) error { return err }

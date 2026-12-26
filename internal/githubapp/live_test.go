@@ -175,7 +175,7 @@ func TestLiveClient(t *testing.T) {
 		t.Errorf("an unknown team: ok %v, err %v", ok, err)
 	}
 
-	if member, err := c.IsMember(ctx, "pullcue", "octocat"); err != nil || member {
+	if member, _, err := c.Membership(ctx, "pullcue", "octocat"); !IsNotFound(err) || member {
 		t.Errorf("octocat a member: %v, err %v", member, err)
 	}
 	if perm, _, err := c.Permission(ctx, "pullcue", "sandbox", "octocat"); err != nil || perm != PermissionRead {
@@ -225,8 +225,8 @@ func TestLiveClient(t *testing.T) {
 	}
 
 	// The author is a member of the organisation, and can be looked up.
-	if member, err := c.IsMember(ctx, "pullcue", pr.Author.Login); err != nil || !member {
-		t.Errorf("the author %s a member: %v, err %v", pr.Author.Login, member, err)
+	if member, account, err := c.Membership(ctx, "pullcue", pr.Author.Login); err != nil || !member || account != pr.Author.ID {
+		t.Errorf("the author %s a member: %v, account %d, err %v", pr.Author.Login, member, account, err)
 	}
 	if user, ok, err := c.User(ctx, pr.Author.Login); err != nil || !ok || user.ID != pr.Author.ID {
 		t.Errorf("the author %s: %+v, ok %v, err %v", pr.Author.Login, user, ok, err)

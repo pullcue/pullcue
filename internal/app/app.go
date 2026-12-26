@@ -202,7 +202,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 			OAuth:  signInOAuth{oauth},
 			Signer: signInSigner,
 			May: func(ctx context.Context, acct signin.Account) (bool, error) {
-				return installations{gh}.maySeeStatus(ctx, cfg.StatusTeam, acct)
+				return installations{gh}.maySeeStatus(ctx, log, cfg.StatusTeam, acct)
 			},
 			Secure: isHTTPS(cfg.BaseURL),
 			Now:    time.Now,
@@ -456,8 +456,12 @@ func (g installations) served(ctx context.Context, inst githubapp.Installation, 
 	return inst, true, nil
 }
 
-func (g installations) IsMember(ctx context.Context, installation int64, org, login string) (bool, error) {
-	return g.app.Client(installation).IsMember(ctx, org, login)
+func (g installations) UserByID(ctx context.Context, installation, id int64) (githubapp.Account, bool, error) {
+	return g.app.Client(installation).UserByID(ctx, id)
+}
+
+func (g installations) Membership(ctx context.Context, installation int64, org, login string) (bool, int64, error) {
+	return g.app.Client(installation).Membership(ctx, org, login)
 }
 
 func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
@@ -490,9 +494,8 @@ func (g installations) TeamMember(ctx context.Context, installation int64, org, 
 	return g.app.Client(installation).TeamMember(ctx, org, slug, login)
 }
 
-func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, error) {
-	level, _, err := g.app.Client(installation).Permission(ctx, owner, name, login)
-	return level, err
+func (g installations) Permission(ctx context.Context, installation int64, owner, name, login string) (string, int64, error) {
+	return g.app.Client(installation).Permission(ctx, owner, name, login)
 }
 
 // Run loads the configuration from configDir and environ and runs PullCue

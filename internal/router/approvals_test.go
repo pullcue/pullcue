@@ -387,6 +387,17 @@ func TestAReviewerWithATakenLogin(t *testing.T) {
 	}
 }
 
+// The reviewers that a record holds for a team are in the order of their IDs,
+// whichever reviewed first.
+func TestReviewersAreSorted(t *testing.T) {
+	late, early := approval("late", "R1", testers), approval("early", "R2", testers)
+	late.ReviewerID, early.ReviewerID = 900, 800
+	rec, _ := Diff(ref, nil, waiting(late, early), 0)
+	if got := rec.Approval(9).Reviewers; !slices.Equal(got, []records.GitHubUserID{800, 900}) {
+		t.Errorf("reviewers %v", got)
+	}
+}
+
 // Reviewers of a kind that GitHub gives no ID for are not taken for one another,
 // and are not remembered. They are still named.
 func TestAReviewerWithNoID(t *testing.T) {

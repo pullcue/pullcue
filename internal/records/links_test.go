@@ -325,3 +325,36 @@ func TestSetLinkLogin(t *testing.T) {
 		t.Error("SetLinkLogin created a link")
 	}
 }
+
+func TestLoginSeen(t *testing.T) {
+	db, mem := newDB(t)
+	if _, _, err := db.PutLink(testCtx, link(1, "old", alice)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		id    GitHubUserID
+		login string
+		want  string
+	}{
+		{1, "", "old"},
+		{1, "new", "new"},
+		{1, "new", "new"},
+		{1, "New", "New"},
+		{2, "stranger", "New"},
+		{0, "nobody", "New"},
+	} {
+		if err := db.LoginSeen(testCtx, tt.id, tt.login); err != nil {
+			t.Fatal(err)
+		}
+		l, _, err := db.Link(testCtx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l != link(1, tt.want, alice) {
+			t.Errorf("after %d %q the link is %+v", tt.id, tt.login, l)
+		}
+	}
+	if got := keys(t, mem, "links/"); len(got) != 1 {
+		t.Errorf("links %v", got)
+	}
+}

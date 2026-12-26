@@ -300,6 +300,30 @@ func TestQueriesAskForNoCommit(t *testing.T) {
 	}
 }
 
+// The fixtures have the reviewers' IDs whatever the query asks for. Without them
+// every reviewer would be read as one with no ID, and no error would say so.
+func TestQueriesAskForReviewersIDs(t *testing.T) {
+	_, fragment, _ := strings.Cut(queries, "\nfragment Reviewer on Actor {")
+	fragment, _, _ = strings.Cut(fragment, "\n}")
+	for _, kind := range []string{"User", "Bot", "Mannequin"} {
+		if !strings.Contains(fragment, "... on "+kind+" { databaseId }") {
+			t.Errorf("the reviewer's ID is not asked for on a %s", kind)
+		}
+	}
+	lists := 0
+	for line := range strings.Lines(queries) {
+		if strings.Contains(line, "onBehalfOf(") {
+			lists++
+			if !strings.Contains(line, "...Reviewer") {
+				t.Errorf("reviews are read without their reviewer's ID: %s", line)
+			}
+		}
+	}
+	if lists != 2 {
+		t.Errorf("%d lists of reviews, want 2", lists)
+	}
+}
+
 func TestCheckFailed(t *testing.T) {
 	tests := map[string]bool{
 		"FAILURE": true, "TIMED_OUT": true, "STARTUP_FAILURE": true, "ERROR": true,
@@ -473,29 +497,6 @@ func TestMembership(t *testing.T) {
 	}
 }
 
-func TestIsMember(t *testing.T) {
-	f := newFake(t)
-	f.handle("GET /orgs/{org}/members/{login}", func(w http.ResponseWriter, r *http.Request) {
-		switch r.PathValue("login") {
-		case "vibesquirrel":
-			w.WriteHeader(http.StatusNoContent)
-		case "broken":
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	})
-	c := f.app().Client(7)
-	for login, want := range map[string]bool{"vibesquirrel": true, "octocat": false} {
-		if got, err := c.IsMember(context.Background(), "pullcue", login); err != nil || got != want {
-			t.Errorf("%s: member %v, err %v", login, got, err)
-		}
-	}
-	if got, err := c.IsMember(context.Background(), "pullcue", "broken"); err == nil || got {
-		t.Errorf("a failure: member %v, err %v", got, err)
-	}
-}
-
 func TestTeamMember(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /orgs/{org}/teams/{slug}/memberships/{login}", func(w http.ResponseWriter, r *http.Request) {
@@ -547,6 +548,8 @@ func TestPermission(t *testing.T) {
 			_, _ = io.WriteString(w, apiFixture(t, "permission.admin.json"))
 		case "octocat":
 			_, _ = io.WriteString(w, apiFixture(t, "permission.read.json"))
+		case "stranger":
+			_, _ = io.WriteString(w, apiFixture(t, "permission.none.json"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -555,7 +558,7 @@ func TestPermission(t *testing.T) {
 	for _, tt := range []struct {
 		login, level string
 		account      int64
-	}{{"vibesquirrel", PermissionAdmin, 365590094}, {"octocat", PermissionRead, 583231}} {
+	}{{"vibesquirrel", PermissionAdmin, 365590094}, {"octocat", PermissionRead, 583231}, {"stranger", PermissionNone, 583231}} {
 		level, account, err := c.Permission(context.Background(), "pullcue", "sandbox", tt.login)
 		if err != nil || level != tt.level || account != tt.account {
 			t.Errorf("%s: permission %q, account %d, err %v", tt.login, level, account, err)

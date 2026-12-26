@@ -6,17 +6,18 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -40,6 +41,7 @@ const (
 
 // fakeGitHub answers from maps keyed by lower-case names.
 type fakeGitHub struct {
+	*githubtest.Accounts
 	mu       sync.Mutex
 	installs map[string]int64
 	repos    map[string]githubapp.Repository
@@ -54,6 +56,7 @@ type fakeGitHub struct {
 
 func newFakeGitHub() *fakeGitHub {
 	return &fakeGitHub{
+		Accounts: githubtest.NewAccounts(map[string]int64{alice.Login: int64(alice.ID), bob.Login: int64(bob.ID), "alice-work": 44}),
 		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7},
 		repos: map[string]githubapp.Repository{
 			"acme/api":    {ID: int64(api), FullName: "acme/api"},
@@ -136,17 +139,26 @@ func (f *fakeGitHub) RepositoryByID(ctx context.Context, inst, id int64) (github
 	return f.Repository(ctx, inst, owner, name)
 }
 
-func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
+func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, int64, error) {
 	if err := f.failing(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
 	if !ok {
-		return "", &githubapp.Error{Status: http.StatusNotFound}
+		return "", 0, githubtest.NotFound()
 	}
-	return p, nil
+	id, err := f.ID(login)
+	return p, id, err
+}
+
+func (f *fakeGitHub) Membership(context.Context, int64, string, string) (bool, int64, error) {
+	return false, 0, errors.New("a subscription asked for a membership")
+}
+
+func (f *fakeGitHub) TeamMember(context.Context, int64, string, string, string) (bool, error) {
+	return false, errors.New("a subscription asked for a team")
 }
 
 // rename gives a repository a new name, keeping its ID.
@@ -356,6 +368,62 @@ func TestTurnOnGitHubFails(t *testing.T) {
 	if _, found := fx.record(t, alice, api); found {
 		t.Error("a record was stored")
 	}
+}
+
+// alice has renamed her account, and someone else has the login she had.
+func TestTurnOnForARenamedAccount(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		taker, owner string
+		on           bool
+	}{
+		{"only the login's new owner can read it", githubapp.PermissionRead, githubapp.PermissionNone, false},
+		{"only the account can read it", githubapp.PermissionNone, githubapp.PermissionRead, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.gh.Set("alice-new", int64(alice.ID))
+			fx.gh.Set("alice", 99)
+			fx.gh.perms["acme/api alice"], fx.gh.perms["acme/api alice-new"] = tt.taker, tt.owner
+			_, err := fx.svc.Add(ctx, alice, "acme/api", Change{})
+			if tt.on && err != nil || !tt.on && err == nil {
+				t.Errorf("error %v", err)
+			}
+			if _, on := fx.record(t, alice, api); on != tt.on {
+				t.Errorf("a record: %v", on)
+			}
+			if l, _, _ := fx.db.Link(ctx, alice.ID); l.GitHubLogin != "alice-new" {
+				t.Errorf("the link holds %q", l.GitHubLogin)
+			}
+		})
+	}
+}
+
+// A form that runs out of time while the account is read by its ID still leaves
+// the new login in the link, so the next try is as quick as any.
+func TestRenamedAccountTooSlow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := newFixture(t)
+		fx.gh.Set("alice-new", int64(alice.ID))
+		fx.gh.perms["acme/api alice-new"] = githubapp.PermissionRead
+		fx.gh.OnRead(func() { time.Sleep(2 * SaveLimit) })
+		_, err := fx.svc.Add(ctx, alice, "acme/api", Change{})
+		if ref := refusal(t, err); ref.Reason != ReasonTooSlow {
+			t.Errorf("refusal %+v", ref)
+		}
+		time.Sleep(2 * SaveLimit)
+		synctest.Wait()
+		l, _, _ := fx.db.Link(ctx, alice.ID)
+		if l.GitHubLogin != "alice-new" {
+			t.Fatalf("the link holds %q", l.GitHubLogin)
+		}
+		if _, err := fx.svc.Add(ctx, Account{ID: alice.ID, Login: l.GitHubLogin}, "acme/api", Change{}); err != nil {
+			t.Error(err)
+		}
+		if n := fx.gh.Reads(); n != 1 {
+			t.Errorf("%d reads by ID, want 1", n)
+		}
+	})
 }
 
 // Running out of time anywhere is the refusal that says so, whatever the

@@ -160,6 +160,23 @@ func (db *DB) SetLinkLogin(ctx context.Context, u chat.User, id GitHubUserID, lo
 	return err
 }
 
+// LoginSeen writes to a GitHub account's link the login that GitHub gives for the
+// account now, if it has a link that holds another. A change of the link meanwhile
+// wins, and the login is written the next time.
+func (db *DB) LoginSeen(ctx context.Context, id GitHubUserID, login string) error {
+	if id <= 0 || login == "" {
+		return nil
+	}
+	link, linked, err := db.Link(ctx, id)
+	if err != nil || !linked || link.GitHubLogin == login {
+		return err
+	}
+	if err := db.SetLinkLogin(ctx, link.Chat, id, login); err != nil && !errors.Is(err, ErrConflict) {
+		return err
+	}
+	return nil
+}
+
 // DeleteLink removes a chat user's link to a GitHub account: the link if it
 // still belongs to that user, and then the user's pointer to it. Removing a
 // link that is not there succeeds.

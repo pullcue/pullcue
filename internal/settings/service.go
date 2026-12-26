@@ -13,6 +13,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/access"
 	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
@@ -213,6 +214,7 @@ type Repository struct {
 type Service struct {
 	db         *records.DB
 	access     *access.Checker
+	github     access.GitHub
 	sender     chat.Sender
 	deliveries Deliveries
 	now        func() time.Time
@@ -243,7 +245,7 @@ func NewService(d Deps) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: d.Records, access: access.NewChecker(d.GitHub), sender: d.Sender, deliveries: d.Deliveries,
+	return &Service{db: d.Records, access: access.NewChecker(d.GitHub), github: d.GitHub, sender: d.Sender, deliveries: d.Deliveries,
 		now: d.Now, log: log, githubWeb: d.GitHubWeb}
 }
 
@@ -594,7 +596,8 @@ func (s *Service) turnOn(ctx context.Context, a Account, repo access.Repo, chang
 	if repo.Owner == "" {
 		name = "this repository"
 	}
-	res := s.access.Check(ctx, repo, []string{a.Login})
+	res := s.access.Check(ctx, access.NewPeople(s.github, s.db, s.log), repo,
+		[]githubapp.Account{{ID: int64(a.ID), Login: a.Login}})
 	if res.Err != nil {
 		return records.PersonRepo{}, tooSlow(ctx, fmt.Errorf("checking %s: %w", name, res.Err))
 	}

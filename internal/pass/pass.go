@@ -258,7 +258,7 @@ func (r *Runner) gather(ctx context.Context, s subject, in *router.Input) error 
 	}
 	a := in.GitHub.Author
 	s.owner, s.name, _ = strings.Cut(in.GitHub.Repository, "/")
-	if err := r.renamed(ctx, records.GitHubUserID(a.ID), a.Login); err != nil {
+	if err := r.Records.LoginSeen(ctx, records.GitHubUserID(a.ID), a.Login); err != nil {
 		return err
 	}
 	in.Author, err = r.author(ctx, records.GitHubUserID(a.ID), a.Login, s)

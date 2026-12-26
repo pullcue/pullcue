@@ -119,20 +119,3 @@ func (r *Runner) author(ctx context.Context, id records.GitHubUserID, login stri
 	}
 	return a, nil
 }
-
-// renamed writes the author's login to their link, if GitHub has come to give
-// another. A change of the link meanwhile wins, and the login is written the next
-// time.
-func (r *Runner) renamed(ctx context.Context, id records.GitHubUserID, login string) error {
-	if id <= 0 || login == "" {
-		return nil
-	}
-	link, linked, err := r.Records.Link(ctx, id)
-	if err != nil || !linked || link.GitHubLogin == login {
-		return err
-	}
-	if err := r.Records.SetLinkLogin(ctx, link.Chat, id, login); err != nil && !errors.Is(err, records.ErrConflict) {
-		return err
-	}
-	return nil
-}

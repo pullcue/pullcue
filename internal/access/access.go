@@ -7,6 +7,7 @@ package access
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -14,8 +15,10 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// GitHub is what the check asks GitHub.
+// GitHub is what the check asks GitHub. What is asked about people goes through a
+// githubapp.People.
 type GitHub interface {
+	githubapp.PeopleGitHub
 	// RepositoryInstallation finds the app's installation that covers a
 	// repository, asking as the app. ok is false if none does.
 	RepositoryInstallation(ctx context.Context, owner, name string) (inst githubapp.Installation, ok bool, err error)
@@ -27,9 +30,27 @@ type GitHub interface {
 	Repository(ctx context.Context, installation int64, owner, name string) (repo githubapp.Repository, ok bool, err error)
 	// RepositoryByID does the same for a repository named by its ID.
 	RepositoryByID(ctx context.Context, installation int64, id int64) (repo githubapp.Repository, ok bool, err error)
-	// Permission gives login's permission on a repository, asking as an
-	// installation.
-	Permission(ctx context.Context, installation int64, owner, name, login string) (string, error)
+}
+
+// NewPeople returns what asks GitHub about people for one operation, such as
+// saving one form. An account that turns out to have another login gets it
+// written to its link.
+func NewPeople(github githubapp.PeopleGitHub, db *records.DB, log *slog.Logger) *githubapp.People {
+	return githubapp.NewPeople(github, log, func(ctx context.Context, id int64, login string) {
+		if err := db.LoginSeen(ctx, records.GitHubUserID(id), login); err != nil {
+			log.Warn("could not write a GitHub account's new login to its link", "github_user_id", id, "github_login", login, "err", err)
+		}
+	})
+}
+
+// Accounts are the GitHub accounts of a user's links, as People is asked about
+// them.
+func Accounts(links []records.Link) []githubapp.Account {
+	out := make([]githubapp.Account, len(links))
+	for i, l := range links {
+		out[i] = githubapp.Account{ID: int64(l.GitHubUserID), Login: l.GitHubLogin}
+	}
+	return out
 }
 
 // Repo names a repository to check, as owner/name. ID is set for one that
@@ -70,12 +91,12 @@ func NewChecker(github GitHub) *Checker {
 }
 
 // CheckAll checks every repository at the same time, and returns the
-// results in the order asked.
-func (c *Checker) CheckAll(ctx context.Context, repos []Repo, logins []string) []Result {
+// results in the order asked. people is the operation's.
+func (c *Checker) CheckAll(ctx context.Context, people *githubapp.People, repos []Repo, accounts []githubapp.Account) []Result {
 	out := make([]Result, len(repos))
 	var wg sync.WaitGroup
 	for i, r := range repos {
-		wg.Go(func() { out[i] = c.Check(ctx, r, logins) })
+		wg.Go(func() { out[i] = c.Check(ctx, people, r, accounts) })
 	}
 	wg.Wait()
 	return out
@@ -84,7 +105,7 @@ func (c *Checker) CheckAll(ctx context.Context, repos []Repo, logins []string) [
 // Check finds the installation that covers a repository, reads it as that
 // installation, and asks for each of the user's accounts in turn whether it
 // can read it. A repository with an ID is found by its ID.
-func (c *Checker) Check(ctx context.Context, r Repo, logins []string) Result {
+func (c *Checker) Check(ctx context.Context, people *githubapp.People, r Repo, accounts []githubapp.Account) Result {
 	res := Result{Asked: r}
 	var inst githubapp.Installation
 	var ok bool
@@ -122,17 +143,9 @@ func (c *Checker) Check(ctx context.Context, r Repo, logins []string) Result {
 		return res
 	}
 	owner, name, _ := strings.Cut(repo.FullName, "/")
-	for _, login := range logins {
-		perm, err := c.github.Permission(ctx, inst.ID, owner, name, login)
-		if githubapp.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			res.Err = err
-			return res
-		}
-		if perm != "" && perm != githubapp.PermissionNone {
-			res.Readable = true
+	for _, a := range accounts {
+		res.Readable, res.Err = people.CanRead(ctx, inst.ID, owner, name, a)
+		if res.Readable || res.Err != nil {
 			return res
 		}
 	}

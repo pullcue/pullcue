@@ -21,6 +21,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/githubapp/githubtest"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/slackapp"
@@ -124,6 +125,7 @@ func (f *fakeSlack) expect(t *testing.T, methods ...string) []slackCall {
 
 // fakeGitHub answers the rules service from maps keyed by lower-case names.
 type fakeGitHub struct {
+	*githubtest.Accounts
 	mu       sync.Mutex
 	installs map[string]int64
 	repos    map[string]githubapp.Repository
@@ -138,6 +140,7 @@ type fakeGitHub struct {
 func newFakeGitHub() *fakeGitHub {
 	org := githubapp.Account{Login: "acme", Type: "Organization"}
 	return &fakeGitHub{
+		Accounts: githubtest.NewAccounts(map[string]int64{"octocat": 101, "octocat-work": 102, "hubber": 103}),
 		installs: map[string]int64{"acme/api": 7, "acme/web": 7, "acme/secret": 7},
 		repos: map[string]githubapp.Repository{
 			"acme/api":    {ID: 100, FullName: "acme/api", Owner: org},
@@ -196,14 +199,19 @@ func (f *fakeGitHub) RepositoryByID(ctx context.Context, inst, id int64) (github
 	return f.Repository(ctx, inst, owner, name)
 }
 
-func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, error) {
+func (f *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.perms[strings.ToLower(owner+"/"+name)+" "+login]
 	if !ok {
-		return "", &githubapp.Error{Status: http.StatusNotFound}
+		return "", 0, githubtest.NotFound()
 	}
-	return p, nil
+	id, err := f.ID(login)
+	return p, id, err
+}
+
+func (f *fakeGitHub) Membership(context.Context, int64, string, string) (bool, int64, error) {
+	return false, 0, githubtest.NotFound()
 }
 
 func (f *fakeGitHub) Team(_ context.Context, _ int64, org, slug string) (githubapp.Team, bool, error) {

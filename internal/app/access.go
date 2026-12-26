@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"strings"
@@ -60,17 +61,20 @@ func (a *App) signInFacts(ctx context.Context, check githubapp.AppCheck) *status
 // maySeeStatus reports whether a GitHub account is among those who can sign in
 // to see the status page. An error means that GitHub could not be asked, so
 // that it is not known.
-func (g installations) maySeeStatus(ctx context.Context, team config.StatusTeam, acct signin.Account) (bool, error) {
+func (g installations) maySeeStatus(ctx context.Context, log *slog.Logger, team config.StatusTeam, acct signin.Account) (bool, error) {
 	insts, err := g.Installations(ctx)
 	if err != nil {
 		return false, err
 	}
+	// Whoever signs in may have no link, so a new login is not written anywhere.
+	people := githubapp.NewPeople(g, log, nil)
+	who := githubapp.Account{ID: acct.ID, Login: acct.Login}
 	if !team.Everyone {
 		inst, ok := installationOn(insts, team.Org)
 		if !ok {
 			return false, fmt.Errorf("the GitHub App is not installed on %s, so check %s", team.Org, config.VarStatusGitHubTeam)
 		}
-		return g.TeamMember(ctx, inst.ID, inst.Account.Login, team.Slug, acct.Login)
+		return people.IsTeamMember(ctx, inst.ID, inst.Account.Login, team.Slug, who)
 	}
 	// One installation that cannot be asked does not keep out someone whom
 	// another one lets in.
@@ -78,7 +82,7 @@ func (g installations) maySeeStatus(ctx context.Context, team config.StatusTeam,
 	for _, inst := range insts {
 		may := inst.Account.ID == acct.ID
 		if isOrganization(inst) {
-			may, err = g.IsMember(ctx, inst.ID, inst.Account.Login, acct.Login)
+			may, err = people.IsMember(ctx, inst.ID, inst.Account.Login, who)
 			errs = append(errs, err)
 		}
 		if may {
