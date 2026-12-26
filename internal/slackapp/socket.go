@@ -88,7 +88,8 @@ func NewSocket(appToken, apiURL string, h Handler, log *slog.Logger) *Socket {
 	// Without a limit, a call that Slack does not answer would keep the
 	// socket from ever connecting again. Each call has a new HTTP connection,
 	// because a call that runs out of time leaves an HTTP/2 connection open,
-	// and the next one would hang on it too.
+	// and the next one would hang on it too. The pings of httpclient are not
+	// enough here: a server may answer them and still not answer the call.
 	//
 	// The rest is limited by the library: 45 seconds to open the websocket,
 	// and 30 seconds without a ping from Slack before it is replaced.

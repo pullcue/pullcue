@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/pullcue/pullcue/internal/httpclient"
 )
 
 // Registrar makes the calls that creating an app from a manifest needs,
@@ -20,7 +22,7 @@ type Registrar struct {
 
 // NewRegistrar returns a Registrar for the REST API rooted at apiURL.
 func NewRegistrar(apiURL string) *Registrar {
-	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: &http.Client{Timeout: callTimeout}}}
+	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: httpclient.New(callTimeout)}}
 }
 
 // Account reads a GitHub account by its login, to tell an organisation from

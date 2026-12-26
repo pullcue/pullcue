@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/pullcue/pullcue/internal/httpclient"
 )
 
 // OAuth sends a user to GitHub to authorise the app, and turns the code
@@ -32,7 +34,7 @@ func NewOAuth(clientID, clientSecret, webURL, apiURL, callbackURL string) *OAuth
 		web:          strings.TrimRight(webURL, "/"),
 		api:          strings.TrimRight(apiURL, "/"),
 		callback:     callbackURL,
-		http:         &http.Client{Timeout: callTimeout},
+		http:         httpclient.New(callTimeout),
 	}
 }
 

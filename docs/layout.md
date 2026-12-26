@@ -27,6 +27,7 @@ internal/
   store/         the key-value interface and its backends
   records/       typed records, ID types and every key
   chat/          sending to the chat platform as the features see it: neutral types and interfaces
+  httpclient/    the HTTP clients that githubapp and slackapp call with, which give up a connection that has died
   githubapp/     GitHub: app authentication, API calls, OAuth, webhooks, manifest
   slackapp/      Slack: Web API calls, Socket Mode, install model, manifest, creating the Slack App. Implements chat
   router/        what changed on a pull request, and what follows from it: the new record, and who is told what
@@ -61,8 +62,9 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 
 | Package | Uses |
 |---|---|
-| `config`, `store`, `chat`, `githubapp`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
-| `slackapp` | `chat` |
+| `config`, `store`, `chat`, `httpclient`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
+| `githubapp` | `httpclient` |
+| `slackapp` | `chat`, `httpclient` |
 | `records` | `store`, `chat` |
 | `catchup` | `records` |
 | `access` | `records` |

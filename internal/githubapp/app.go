@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/httpclient"
 )
 
 const (
@@ -132,7 +134,7 @@ func NewApp(appID int64, key *rsa.PrivateKey, apiURL, graphQLURL string, now fun
 		key:     key,
 		api:     strings.TrimRight(apiURL, "/"),
 		graphQL: graphQLURL,
-		http:    &http.Client{Timeout: callTimeout},
+		http:    httpclient.New(callTimeout),
 		now:     now,
 		tokens:  make(map[int64]*cachedToken),
 	}

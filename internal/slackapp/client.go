@@ -22,6 +22,7 @@ import (
 	"github.com/slack-go/slack"
 
 	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/httpclient"
 )
 
 // Client calls Slack's Web API with the bot token. It is safe for
@@ -54,7 +55,7 @@ func NewClient(botToken, apiURL string) *Client {
 	if apiURL == "" {
 		apiURL = slack.APIURL
 	}
-	hc := &http.Client{Timeout: callTimeout}
+	hc := httpclient.New(callTimeout)
 	return &Client{
 		api:    slack.New(botToken, slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc)),
 		token:  botToken,
