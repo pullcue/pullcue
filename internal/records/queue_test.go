@@ -108,6 +108,17 @@ func TestEventKeys(t *testing.T) {
 	}
 }
 
+func TestParseCheckFailedKey(t *testing.T) {
+	if head, check, ok := ParseCheckFailedKey(CheckFailedKey("aaa", "ci/x")); head != "aaa" || check != "ci/x" || !ok {
+		t.Errorf("read back %q, %q, %v", head, check, ok)
+	}
+	for _, key := range []string{PostKey, ReviewsCompleteKey(1), ""} {
+		if _, _, ok := ParseCheckFailedKey(key); ok {
+			t.Errorf("%q is read as a check's key", key)
+		}
+	}
+}
+
 func TestShownDoc(t *testing.T) {
 	s := Shown{PR: pr5, Delivery: "slack", Destination: "T1/C1", Life: "9f3k2c", Told: []string{"post", "approved/0/3"}, State: PostApproved, Rule: 55,
 		Notes: map[string]string{"post": "C0123ABC/1766571302.000100"}}

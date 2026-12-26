@@ -69,6 +69,16 @@ func ChangesRequestedKey(reviewer string, round int) string {
 // CheckFailedKey is the event key of a check that failed on a head commit.
 func CheckFailedKey(head, check string) string { return "check/" + head + "/" + check }
 
+// ParseCheckFailedKey reads back a key that CheckFailedKey gave. ok is false for
+// any other event key.
+func ParseCheckFailedKey(key string) (head, check string, ok bool) {
+	rest, ok := strings.CutPrefix(key, "check/")
+	if !ok {
+		return "", "", false
+	}
+	return strings.Cut(rest, "/")
+}
+
 // WorkflowFailedKey is the event key of a failed workflow run.
 func WorkflowFailedKey(run int64) string { return "run/" + strconv.FormatInt(run, 10) }
 
