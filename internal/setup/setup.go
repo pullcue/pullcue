@@ -332,15 +332,16 @@ func (w *Wizard) Installed(rw http.ResponseWriter, r *http.Request) {
 }
 
 // UninstalledPage is the page for the person whose installation of the GitHub
-// App PullCue removed because their account does not own it. GitHub does not say
-// whether two accounts are in one enterprise, so the page says what holds if they are. owner is the
-// login of the account that does, or "" if it is not known.
+// App PullCue removed because their account does not own it. owner is the login
+// of the account that owns the app, or "" if it is not known. GitHub does not
+// say whether two accounts are in one enterprise, so the page says what holds
+// if they are.
 func UninstalledPage(rw http.ResponseWriter, account, owner string) {
 	lines := []string{"PullCue doesn't support multiple organisations for one PullCue installation, and will now uninstall itself from " + account + "."}
 	if owner != "" {
 		lines = append(lines, "This PullCue serves "+owner+", which owns the GitHub App.")
 	}
-	lines = append(lines, "If both are organisations of one GitHub enterprise, one PullCue can serve them all. For that, the enterprise has to own the GitHub App.")
+	lines = append(lines, "If this account and the one that owns the GitHub App are organisations of one GitHub enterprise, one PullCue can serve them all. For that, the enterprise has to own the GitHub App.")
 	_ = writePage(rw, http.StatusOK, screen{file: "message", bare: true, data: message{Title: "PullCue does not serve this account", Lines: lines, Links: []link{byHandGuide}}})
 }
 

@@ -2462,7 +2462,7 @@ func TestElsewhereNamesSome(t *testing.T) {
 			f.installations[i.Account.Login], f.ids[i.Account.Login] = 1, 60+n
 		}
 	})
-	if body := installedGet(w, c).Body.String(); !strings.Contains(body, " and 2 more. One PullCue serves one account") ||
+	if body := installedGet(w, c).Body.String(); !strings.Contains(body, " and 2 more. This PullCue serves only the account") ||
 		!strings.Contains(body, `register another <a href="/setup/github/manual">by hand</a>`) {
 		t.Errorf("the installed screen:\n%s", body)
 	}

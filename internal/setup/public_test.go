@@ -209,7 +209,7 @@ func TestOutsideInstallationsNotShown(t *testing.T) {
 		t.Errorf("the home:\n%s", body)
 	}
 	body := installedGet(w, c).Body.String()
-	for _, want := range []string{"The GitHub App is not installed yet", "belongs to ", ", but it is installed on stranger. One PullCue serves one account, the one that owns the GitHub App.",
+	for _, want := range []string{"The GitHub App is not installed yet", "belongs to ", ", but it is installed on stranger. This PullCue serves only the account that owns the GitHub App.",
 		"PULLCUE_GITHUB_OWNER", "make sure the GitHub App is installed on it, then make the GitHub App private", "the owner of that account uninstalls it first", "which uninstalls itself from the other accounts once it is out of setup mode", "in its settings on GitHub", "the installation on stranger", alarmHelp} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the installed screen lacks %q:\n%s", want, body)
@@ -228,7 +228,7 @@ func TestOutsideInstallationsNotShown(t *testing.T) {
 }
 
 // The card of the stored app says so when the app is installed on its owner
-// and on another account, with the two ways out, and when the owner is not the
+// and on another account, with the ways out, and when the owner is not the
 // one the variable names.
 func TestGitHubCardNamesBothAccounts(t *testing.T) {
 	check := accepted(githubapp.InstallationCheck{Installation: githubapp.Installation{Account: githubapp.Account{Login: "acme"}}, Repositories: 3})
@@ -262,7 +262,7 @@ func TestElsewhereOnTheHomeAndWhenInstalledOnBoth(t *testing.T) {
 		f.ids = map[string]int{"stranger": 66}
 	})
 	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the installed screen": installedGet(w, c).Body.String()} {
-		for _, want := range []string{"but it is installed on stranger. One PullCue serves one account", "PULLCUE_GITHUB_OWNER", "the installation on stranger"} {
+		for _, want := range []string{"but it is installed on stranger. This PullCue serves only the account", "with <strong>Enterprise</strong> as its owner", "PULLCUE_GITHUB_OWNER", "the installation on stranger"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q:\n%s", name, want, body)
 			}

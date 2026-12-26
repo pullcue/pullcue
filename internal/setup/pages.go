@@ -110,7 +110,7 @@ var (
 	howToFixStore   = link{URL: guide + "troubleshooting/", Text: "How to fix the data store", Away: true}
 	changeStore     = link{URL: guide + "datastore/#changing-to-the-other-store", Text: "Change data store", Away: true}
 	slackGrid       = link{URL: guide + "slack-app/#enterprise-grid", Text: "Read this first", Away: true}
-	guideLinks      = []link{installGuide, howToStore, howToLeave, troubleshooting, howToFixStore, changeStore, slackGrid}
+	guideLinks      = []link{installGuide, howToStore, howToLeave, byHandGuide, troubleshooting, howToFixStore, changeStore, slackGrid}
 )
 
 // secretBlock is a block of secrets as a page shows it: its lines, in the
