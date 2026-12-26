@@ -24,25 +24,38 @@ PullCue takes Slack's ID for the channel or the person, not the name.
 
 `PULLCUE_ALERTS_TO` takes the ID. It is not a secret.
 
-On Kubernetes, add it to `values.yaml`, then upgrade. The pod is replaced:
+<!-- tabs -->
+- **Package.** Add this line to `/etc/pullcue/settings.env`, then run `sudo systemctl restart pullcue`:
 
-```yaml
-settings:
-  PULLCUE_ALERTS_TO: C0123456789
-```
+  ```
+  PULLCUE_ALERTS_TO=C0123456789
+  ```
 
-```sh
-helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
-  --namespace pullcue --values values.yaml
-```
+- **Tarball.** Add this line to `settings.env`, then stop PullCue and start it again:
 
-For a container, add this line to `settings.env`, then remove the container and run it again, as in [Deploy as a container](container.md#changing-the-configuration-later):
+  ```
+  PULLCUE_ALERTS_TO=C0123456789
+  ```
 
-```
-PULLCUE_ALERTS_TO=C0123456789
-```
+- **Container.** Add this line to `settings.env`, then remove the container and run it again, as in [Deploy as a container](container.md#changing-the-configuration-later):
 
-For the package, add the same line to `/etc/pullcue/settings.env`, then run `sudo systemctl restart pullcue`. For the tarball, add it to `settings.env`, stop PullCue and start it again.
+  ```
+  PULLCUE_ALERTS_TO=C0123456789
+  ```
+
+- **Kubernetes.** Add it to `values.yaml`, then upgrade. The pod is replaced:
+
+  ```yaml
+  settings:
+    PULLCUE_ALERTS_TO: C0123456789
+  ```
+
+  ```sh
+  helm upgrade pullcue oci://ghcr.io/pullcue/charts/pullcue \
+    --namespace pullcue --values values.yaml
+  ```
+
+<!-- /tabs -->
 
 You can also set it when you first deploy. It takes effect once you have removed the setup token.
 

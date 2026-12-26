@@ -19,11 +19,28 @@ PullCue then starts work, and the setup page answers "not found".
 
 ## 2. Read the log
 
-| Way of running | Command |
-|---|---|
-| Kubernetes | `kubectl -n pullcue logs deployment/pullcue` |
-| Container | `docker logs pullcue` |
-| Package | `journalctl -u pullcue` |
+<!-- tabs -->
+- **Package.** Run:
+
+  ```sh
+  journalctl -u pullcue
+  ```
+
+- **Tarball.** PullCue writes its log to the terminal it was started in.
+
+- **Container.** Run:
+
+  ```sh
+  docker logs pullcue
+  ```
+
+- **Kubernetes.** Run:
+
+  ```sh
+  kubectl -n pullcue logs deployment/pullcue
+  ```
+
+<!-- /tabs -->
 
 The log may also hold earlier starts, from before you removed the token. The last start begins at the last `configuration loaded`. A healthy one has these lines, in this order:
 

@@ -8,21 +8,24 @@ The secrets are the two blocks in [Add the secrets to PullCue](secrets.md#what-y
 
 Set the seven variables in PullCue's environment.
 
-**On Kubernetes,** have your manager produce a Secret whose keys are the variable names, and name that Secret in the chart's `secretNames`. This is how External Secrets, Sealed Secrets and the Doppler operator are used.
+<!-- tabs -->
+- **Package, tarball or container.** Start PullCue through your manager's own wrapper, or have the manager write `secrets.env`. The file's format is in [An env file](secrets-env-file.md#the-file-format).
 
-```yaml
-secretNames:
-  - pullcue-setup
-  - pullcue-secrets
-```
+- **Kubernetes.** Have your manager produce a Secret whose keys are the variable names, and name that Secret in the chart's `secretNames`. This is how External Secrets, Sealed Secrets and the Doppler operator are used.
 
-- The list replaces the chart's default one, so keep `pullcue-setup`, the setup token's Secret, until you [remove the setup token](#remove-the-setup-token).
-- A Secret that does not exist yet is skipped. You can name it before your manager has created it.
-- One Secret can hold both blocks, or each block can have its own.
+  ```yaml
+  secretNames:
+    - pullcue-setup
+    - pullcue-secrets
+  ```
 
-The [Doppler](secrets-doppler.md) page is a worked example.
+  - The list replaces the chart's default one, so keep `pullcue-setup`, the setup token's Secret, until you [remove the setup token](#remove-the-setup-token).
+  - A Secret that does not exist yet is skipped. You can name it before your manager has created it.
+  - One Secret can hold both blocks, or each block can have its own.
 
-**On a server,** start PullCue through your manager's own wrapper, or have the manager write `secrets.env`. The file's format is in [An env file](secrets-env-file.md#the-file-format).
+  The [Doppler](secrets-doppler.md) page is a worked example.
+
+<!-- /tabs -->
 
 ## As files
 
@@ -63,14 +66,17 @@ After the restart, the setup page shows whether each half works. PullCue stays i
 
 This is the step that starts PullCue. Once the setup page shows both halves as working, remove the token from where you put it when you deployed, and restart PullCue:
 
-- **On Kubernetes,** delete the Secret and restart PullCue. You can leave its name in `secretNames`, because a Secret that does not exist is skipped.
+<!-- tabs -->
+- **Package, tarball or container.** Delete `PULLCUE_SETUP_TOKEN` from where you put it, your manager or `secrets.env`, and restart PullCue. If your manager writes `secrets.env`, delete it in the manager, or it comes back. A container has to be [re-created](container.md#changing-the-configuration-later), because it keeps the token it was created with.
+
+- **Kubernetes.** Delete the Secret and restart PullCue. You can leave its name in `secretNames`, because a Secret that does not exist is skipped.
 
   ```sh
   kubectl -n pullcue delete secret pullcue-setup
   kubectl -n pullcue rollout restart deployment/pullcue
   ```
 
-- **On a server or a Docker host,** delete `PULLCUE_SETUP_TOKEN` from where you put it, your manager or `secrets.env`, and restart PullCue. If your manager writes `secrets.env`, delete it in the manager, or it comes back. A container has to be [re-created](container.md#changing-the-configuration-later), because it keeps the token it was created with.
+<!-- /tabs -->
 
 A token that is set to nothing, or whose file is empty, counts as removed.
 
