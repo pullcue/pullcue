@@ -328,6 +328,25 @@ func TestRetryLimit(t *testing.T) {
 	}
 }
 
+// TestADeliveryNotedAndNotAskedFor covers a pass that stopped between its records
+// and its requests, on a machine that then stayed down for longer than RetryLimit.
+func TestADeliveryNotedAndNotAskedFor(t *testing.T) {
+	f := newFixture(t)
+	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	if _, err := f.db.FirstRetry(ctx, "a", t0.Add(time.Minute), f.clock.t, f.clock.t.Add(RetryRecordLife)); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.t = f.clock.t.Add(RetryLimit + time.Hour)
+	f.pass(t)
+	f.wantAsked(t, a)
+
+	// GitHub sent it again and it failed, which is the end of it.
+	f.log.fail("a", "pull_request", f.clock.t.Add(5*time.Second))
+	f.clock.t = f.clock.t.Add(Interval)
+	f.pass(t)
+	f.wantAsked(t, a)
+}
+
 func TestDeliveryThatKeepsFailing(t *testing.T) {
 	f := newFixture(t)
 	f.log.fail("a", "pull_request", t0.Add(time.Minute))

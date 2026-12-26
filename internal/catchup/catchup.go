@@ -27,7 +27,8 @@ const (
 	// reads further back.
 	LogLife = 3 * 24 * time.Hour
 	// RetryLimit is how long after first asking for a delivery again PullCue
-	// keeps asking.
+	// keeps asking. It asks once more than that if GitHub has not sent the
+	// delivery since.
 	RetryLimit = 24 * time.Hour
 	// RetryRecordLife is how long a retried-delivery record is kept: until
 	// GitHub has dropped the delivery from its log.
@@ -94,7 +95,9 @@ type group struct {
 	// inWindow is true if an attempt is newer than the time the pass reads
 	// back to.
 	inWindow bool
-	// asked is when PullCue first asked for the delivery again, once that is noted.
+	// asked is when PullCue first asked for the delivery again, once that is
+	// noted. It is noted before GitHub is asked, so a pass that stopped in
+	// between leaves the time of a request that was never made.
 	asked time.Time
 }
 
@@ -291,12 +294,12 @@ func (r *Runner) note(ctx context.Context, g *group) error {
 }
 
 // ask asks GitHub to redeliver a delivery's latest attempt, unless PullCue
-// first asked for it more than RetryLimit ago. retried is false when it gave
-// up.
+// first asked for it more than RetryLimit ago and GitHub has sent it since.
+// retried is false when it gave up.
 func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
 	attrs := []any{"delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
 		"attempt", g.latest.ID, "status", g.latest.Status, "first_asked", g.asked}
-	if r.now().Sub(g.asked) > RetryLimit {
+	if r.now().Sub(g.asked) > RetryLimit && g.latest.DeliveredAt.After(g.asked) {
 		r.log.Info("delivery given up", attrs...)
 		return false, nil
 	}
