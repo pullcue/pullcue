@@ -576,6 +576,8 @@ func (v service) Handle(ctx context.Context, job Job) Result {
 	var tell []fact
 	for _, it := range job.Items {
 		f := factOf(it.Entry)
+		// A post of an earlier job that was not recorded then never will be.
+		delete(v.a.posted, f.about)
 		if it.Level == Tell {
 			tell = append(tell, f)
 		}

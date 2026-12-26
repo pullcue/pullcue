@@ -1045,21 +1045,37 @@ func testSingleSuccess(fx *fixture) {
 }
 
 func testOneSingleTry(fx *fixture) {
-	// One job was in hand when the trouble began, and takes a while.
-	fx.rec.answers(func(_ context.Context, job Job, _ Result) Result {
+	fx.down()
+	fx.channels(5)
+	// D00 waits for an hour, unless the service comes to work again.
+	d := fx.dest("D00")
+	d.Fails, d.RetryAt = 8, time.Now().Add(time.Hour)
+	_, err := fx.db.SaveDest(context.Background(), d, time.Now().Add(destLife))
+	must(fx.t, err)
+	fx.start(fx.worker("a"))
+	fx.wait(14 * second)
+	fx.told()
+	// The service takes one message and then none, and D00's try takes a while.
+	var mu sync.Mutex
+	taken := false
+	fx.rec.answers(func(_ context.Context, job Job, res Result) Result {
 		if job.Destination == "D00" {
 			time.Sleep(50 * second)
 		}
-		return failAll(job, "HTTP 503")
+		mu.Lock()
+		defer mu.Unlock()
+		if taken {
+			return failAll(job, "HTTP 503")
+		}
+		taken = true
+		return res
 	})
-	fx.channels(4)
-	fx.start(fx.worker("a"))
 	fx.wait(50 * second)
-	if got := fx.told(); len(got) != 4 {
-		fx.t.Errorf("%d tries, want the first of each destination", len(got))
+	if got := fx.told(); len(got) != 5 {
+		fx.t.Errorf("%d tries, want one of each destination", len(got))
 	}
 	fx.rec.answers(slow(50*second, down))
-	fx.wait(50 * second)
+	fx.wait(55 * second)
 	if got := fx.told(); len(got) != 1 {
 		fx.t.Errorf("%d tries while one is under way, want that one alone", len(got))
 	}
