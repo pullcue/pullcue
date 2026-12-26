@@ -119,8 +119,9 @@ type slowSender struct {
 	dice    *dice
 	stopped *flagged
 	lose    float64
-	// lost counts the answers that were lost.
+	// lost counts the answers that were lost, and none is once over is set.
 	lost *atomic.Int32
+	over *flagged
 }
 
 func (s slowSender) step(f func() error) error {
@@ -133,7 +134,7 @@ func (s slowSender) step(f func() error) error {
 	if s.stopped.isSet() {
 		return errStopped
 	}
-	if err == nil && s.lose > 0 && s.dice.chance(s.lose) {
+	if err == nil && s.lose > 0 && !s.over.isSet() && s.dice.chance(s.lose) {
 		s.lost.Add(1)
 		return errors.New("the answer was lost")
 	}
@@ -245,11 +246,12 @@ func wholeSchedule(t *testing.T, seed uint64, x trouble) (sent, repeats int) {
 	// unsure is at most how many messages PullCue cannot know the fate of. A worker
 	// that stops can be sending one to each of the three destinations.
 	var unsure atomic.Int32
+	noMoreLost := &flagged{}
 	begin := func(i int) {
 		r := running{passes: &flagged{}, worker: &flagged{}}
 		p := parts{passes: slowStore{s.st, d, r.passes}, worker: slowStore{s.st, d, r.worker}, sender: slowSender{Sender: s.chat, dice: d, stopped: r.worker}}
 		if x == answersLost {
-			p.sender = slowSender{Sender: s.chat, dice: d, stopped: r.worker, lose: 0.2, lost: &unsure}
+			p.sender = slowSender{Sender: s.chat, dice: d, stopped: r.worker, lose: 0.2, lost: &unsure, over: noMoreLost}
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -324,7 +326,11 @@ func wholeSchedule(t *testing.T, seed uint64, x trouble) (sent, repeats int) {
 	webhooks.Wait()
 	close(over)
 	trouble.Wait()
-	time.Sleep(20 * time.Minute)
+	// A job whose answer is lost seven times in a row would wait for its next try
+	// beyond the end of the schedule.
+	time.Sleep(5 * time.Minute)
+	noMoreLost.set()
+	time.Sleep(15 * time.Minute)
 	for _, r := range all {
 		r.stop()
 	}
