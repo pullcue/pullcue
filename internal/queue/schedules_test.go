@@ -328,6 +328,8 @@ var errStore = errors.New("the store did not answer")
 // then be told again.
 func (a *actor) fails() (fails, done bool) {
 	w := a.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if a.again != nil || w.failing == 0 || w.rng.Float64() >= w.failing {
 		return false, false
 	}
