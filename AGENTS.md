@@ -75,7 +75,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
   for f in local settings.env secrets.env pullcue.db; do ln -s "/workspaces/pullcue/$f" .; done
   ```
 
-  There is one copy of each, and a change made through a link is a change to it. `local/` keeps its own git repository and backup, as `local/AGENTS.md` describes.
+  There is one copy of each, and a change made through a link is a change to it. `local/plans/` is the checkout of a repository of its own, as `local/AGENTS.md` describes.
 - **Land work on the local `main`.** When the work is done, rebase the branch onto `main` and fast-forward `main` to it: `git rebase main`, then `git -C /workspaces/pullcue merge --ff-only <branch>`. If the fast-forward is refused, because `main` moved or the main checkout has changes in the same files, rebase again or ask the developer. Do not merge `main` into the branch.
 - **Nothing lands while it still needs human testing.** If any part of the work needs a person to try it, such as a sign-in on GitHub or a form in Slack, leave it on its branch until the developer has tested it, even when the tests pass and the review is clean. Say what to test and what they should see. Land it earlier only if the developer says so.
 - **Push only when the developer says.** Pushing `main` stays theirs unless they ask.
