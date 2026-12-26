@@ -729,6 +729,7 @@ func TestTheDescriptionIsCut(t *testing.T) {
 		{"as long as it may be", strings.Repeat("é", 2000), strings.Repeat("é", 2000), false},
 		{"long", strings.Repeat(word, 300), strings.TrimSpace(strings.Repeat(word, 200)), true},
 		{"cut within a word", "a " + strings.Repeat(word, 300), "a " + strings.TrimSpace(strings.Repeat(word, 199)), true},
+		{"a long word after a short one", "a " + strings.Repeat("é", 2000), "a " + strings.Repeat("é", 1998), true},
 		{"one long word", strings.Repeat("é", 2001), strings.Repeat("é", 2000), true},
 	} {
 		if got, cut := cutText(tc.text, maxDescription); got != tc.want || cut != tc.cut {

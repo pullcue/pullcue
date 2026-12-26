@@ -171,8 +171,8 @@ func actionsBlock(buttons []chat.Button) *slack.ActionBlock {
 
 // cardBlock lays out a message's card as one container block: the card's
 // title, as rich text, and its subtitle and icon as its header, then its
-// body as a section, its quotation, and the message's lines below a divider as a context
-// block.
+// body as a section, its quotation, and the message's lines below a divider as
+// a context block.
 func cardBlock(m chat.Message) *slack.ContainerBlock {
 	var children []slack.Block
 	if body := fitLines(m.Card.Body, maxCardBody); body != "" {

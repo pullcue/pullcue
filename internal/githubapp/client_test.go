@@ -298,6 +298,11 @@ func TestQueriesAskForNoCommit(t *testing.T) {
 			t.Errorf("queries.graphql asks for %q", field)
 		}
 	}
+	// The fixtures have the text whether or not it is asked for.
+	_, reviews, _ := strings.Cut(body.String(), "latestOpinionatedReviews(")
+	if reviews, _, _ = strings.Cut(reviews, "author"); !strings.Contains(reviews, " bodyText ") {
+		t.Error("queries.graphql does not ask for the text of the latest reviews")
+	}
 }
 
 // The fixtures have the reviewers' IDs whatever the query asks for. Without them

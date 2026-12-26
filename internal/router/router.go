@@ -310,7 +310,8 @@ const (
 )
 
 // cutText gives a text, or if it is longer than limit characters its start,
-// ending after a word unless it is all one word.
+// ending after a word if one ends in the second half of that. Text in a language
+// written without spaces may have no such place.
 func cutText(text string, limit int) (start string, cut bool) {
 	text = strings.TrimSpace(text)
 	runes := []rune(text)
@@ -318,7 +319,7 @@ func cutText(text string, limit int) (start string, cut bool) {
 		return text, false
 	}
 	end := limit
-	for i := limit; i > 0; i-- {
+	for i := limit; i > limit/2; i-- {
 		if unicode.IsSpace(runes[i]) {
 			end = i
 			break

@@ -118,8 +118,8 @@ type Button struct {
 }
 
 // Card presents one item, such as a pull request: a title and a subtitle,
-// each one line, a body of lines, a quotation, and an icon, each optional. A platform may
-// cut long ones short, and show the subtitle without links or bold.
+// each one line, a body of lines, a quotation, and an icon, each optional. A
+// platform may cut long ones short, and show the subtitle without links or bold.
 type Card struct {
 	Title    Line
 	Subtitle Line

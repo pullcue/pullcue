@@ -132,6 +132,7 @@ func TestChangesRequestedQuotesTheReview(t *testing.T) {
 		{"only spaces", " \n\n ", false, ""},
 		{"one line", "Please add a test.", false, "Please add a test."},
 		{"paragraphs", "\nTwo things:\r\n\n\n\n1. a test  \n2. the docs\n\n", false, "Two things:\n\n1. a test\n2. the docs"},
+		{"other line breaks", "a\u2028b\u2029c\u0085d\re", false, "a\nb\nc\nd\ne"},
 		{"the start of a long one", "Please add", true, "Please add…"},
 		{"markup and mentions are left as text", "*Merged* <!channel> @here > `x`", false, "*Merged* <!channel> @here > `x`"},
 	} {

@@ -66,10 +66,13 @@ func descriptionStart(text string, cut bool, url string) []chat.Line {
 	return cutLines(lines, maxStart, cut, url)
 }
 
+// lineBreaks turns every character that may be shown as a line break into one.
+var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
 // descriptionLines splits a text into lines, with no space at their
 // ends.
 func descriptionLines(text string) []string {
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(lineBreaks.Replace(text), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRightFunc(l, unicode.IsSpace)
 	}
