@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -101,7 +100,7 @@ func (s *site) reset(t *testing.T, d Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return githubapp.NewApp(appID, key, gh.srv.URL, gh.srv.URL+"/graphql", time.Now), nil
+		return githubapp.NewApp(appID, key, gh.srv.URL, gh.srv.URL+"/graphql", gh.appNow), nil
 	}
 	w, _, _ := newWizard(t, d)
 	s.mu.Lock()
@@ -657,7 +656,7 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	p.sees(onOtherSite)
 	click(nextLink, "You chose all repositories")
 	click(nextLink, "What is left: add the GitHub App's secrets")
-	s.github.set(func() { s.github.publicStatus = http.StatusOK })
+	s.github.set(func() { s.github.publicStatus, s.github.ahead = http.StatusOK, privateFor })
 	open(Path, "This is a very bad idea. Make it private now.")
 	s.github.set(func() { s.github.publicStatus = 0 })
 
