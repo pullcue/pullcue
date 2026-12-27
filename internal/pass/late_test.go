@@ -52,9 +52,9 @@ func everyMode(r records.Rule, m records.Mode) records.Rule {
 	return reReviewing(modes(r, m, m, m), m)
 }
 
-// A late event edits the post and adds the emoji, and sends no message and no
-// reply, then or on a later webhook.
-func TestALateEventIsNotFollowedUpInWords(t *testing.T) {
+// A late event is followed up as its rule says, with a line that says it is late,
+// once, whatever webhook comes later.
+func TestALateEventIsFollowedUp(t *testing.T) {
 	events := []struct {
 		name          string
 		team          bool
@@ -92,10 +92,17 @@ func TestALateEventIsNotFollowedUpInWords(t *testing.T) {
 						edits++
 					case chattest.OpPost, chattest.OpReply:
 						others++
+						if text := c.Message.PlainText(); !strings.HasSuffix(text, lateLine) {
+							t.Errorf("sent %q, want it to say that it is late", text)
+						}
 					}
 				}
-				if edits != 1 || others != 0 {
-					t.Errorf("%d edits and %d posts and replies, want 1 and 0", edits, others)
+				told := 1
+				if mode == records.ModeNone || mode == records.ModeEmoji {
+					told = 0
+				}
+				if edits != 1 || others != told {
+					t.Errorf("%d edits and %d posts and replies, want 1 and %d", edits, others, told)
 				}
 				e.shows(t, chan1, ev.state, ev.icon)
 				var want []string
@@ -116,22 +123,21 @@ func TestAnEventAfterALateOneIsFollowedUp(t *testing.T) {
 	e.deliver(t, open())
 	e.deliverLate(t, approvedPR())
 	e.deliver(t, mergedPR())
-	if got, want := e.repliesIn(t, chan1), []string{"Merged into main"}; !slices.Equal(got, want) {
+	if got, want := e.repliesIn(t, chan1), []string{"Approved by @alice, @github-actions" + lateLine, "Merged into main"}; !slices.Equal(got, want) {
 		t.Errorf("replies = %q, want %q", got, want)
 	}
 }
 
-// A late approval is not told to the channel. If the pull request is marked ready
-// for review again while the approval stands, the channel is told then, since it
-// has not been told of it.
+// A late approval is told to the channel. It is not told again if the pull request
+// is marked ready for review again while the approval stands.
 func TestALateTeamApprovalOfAPullRequestMarkedReadyAgain(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, everyMode(rule(chan1, true), records.ModeThread))
 	e.deliver(t, teamed(waiting()))
 	approved := waiting(approveFor("alice", testers))
 	e.deliverLate(t, approved)
-	if got := e.repliesIn(t, chan1); len(got) != 0 {
-		t.Errorf("replies = %q, want none for the late approval", got)
+	if got := e.repliesIn(t, chan1); len(got) != 1 {
+		t.Errorf("replies = %q, want one for the late approval", got)
 	}
 	e.deliver(t, draft(approved))
 	for range 2 {
@@ -142,7 +148,7 @@ func TestALateTeamApprovalOfAPullRequestMarkedReadyAgain(t *testing.T) {
 	}
 }
 
-// A late reaction that fails is added at the next try, and no reply is sent.
+// A late reaction that fails is added at the next try.
 func TestALateReactionThatFails(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, everyMode(rule(chan1, false), records.ModeThread))
@@ -152,8 +158,8 @@ func TestALateReactionThatFails(t *testing.T) {
 	e.miss(t, e.as(approvedPR()))
 	e.chat.FailOp(chattest.OpReact, nil)
 	e.catchUp(t)
-	if got := e.replies(); len(got) != 0 {
-		t.Errorf("replies = %+v, want none", got)
+	if got := e.replies(); len(got) != 1 {
+		t.Errorf("replies = %+v, want the one in the other channel", got)
 	}
 	p, _ := e.post(t, chan2)
 	if got := e.chat.Reactions(p.Message); !slices.Equal(got, []string{"white_check_mark"}) {
@@ -176,29 +182,28 @@ func TestALatePullRequestIsPosted(t *testing.T) {
 	e.wantPosts(t, "merged", 0)
 }
 
-const latePostLine = "\n\nLate notification due to an outage. Other pull requests may have been missed: see the open pull requests."
-
 // A late post says that it is late, then and when it is edited.
 func TestTheLatePostSaysSo(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
 	e.deliverLate(t, teamed(open()))
 	e.wantPosts(t, "late", 1)
-	if got, want := e.posts()[0].Message.PlainText(), postText+latePostLine; got != want {
+	if got, want := e.posts()[0].Message.PlainText(), postText+lateLine; got != want {
 		t.Errorf("post =\n%s\nwant\n%s", got, want)
 	}
 	e.deliver(t, teamed(approvedPR()))
 	edits := e.edits()
-	if len(edits) != 1 || !strings.HasSuffix(edits[0], latePostLine) {
+	if len(edits) != 1 || !strings.HasSuffix(edits[0], lateLine) {
 		t.Errorf("edits = %q, want one that still says the post is late", edits)
 	}
 }
 
-// Late pull requests that arrive together give a channel one post, about the
-// first. Another is posted at its next change that is in time.
-func TestOneLatePostForSeveralPullRequests(t *testing.T) {
+// Late pull requests that arrive together are told to a channel in a list. A later
+// change to one of them is told in the list's thread, and none gets a post of its
+// own.
+func TestOneListForSeveralPullRequests(t *testing.T) {
 	e := newEnv(t)
-	e.addRule(t, everyMode(rule(chan1, false), records.ModeMessage))
+	e.addRule(t, everyMode(rule(chan1, false), records.ModeThread))
 	other := open()
 	other.Number, other.Title = 6, "Another"
 	e.gh.others = map[int]githubapp.PullRequest{6: other}
@@ -206,15 +211,20 @@ func TestOneLatePostForSeveralPullRequests(t *testing.T) {
 	aboutOther.Number = 6
 	e.miss(t, e.as(open()), func() githubapp.Event { return aboutOther })
 	e.wantPosts(t, "late", 1)
-	if got := e.posts()[0].Message.PlainText(); !strings.Contains(got, "Add rate limiting") || !strings.HasSuffix(got, latePostLine) {
-		t.Errorf("post = %q, want the first pull request's, which says it is late", got)
+	if got := e.posts()[0].Message.PlainText(); !strings.HasSuffix(got, "\n\n• [Open] PR 5 Add rate limiting\n• [Open] PR 6 Another") {
+		t.Errorf("post = %q, want a list of both", got)
 	}
-	other.Labels = []string{"backend"}
-	e.gh.others[6] = other
+	e.gh.others[6] = labels(other, "backend")
 	e.event(aboutOther)
-	e.wantPosts(t, "labelled in time", 2)
-	if got := e.posts()[1].Message.PlainText(); !strings.Contains(got, "Another") || strings.HasSuffix(got, latePostLine) {
-		t.Errorf("post = %q, want the other pull request's, which does not say it is late", got)
+	e.wantPosts(t, "labelled in time", 1)
+	e.deliver(t, mergedPR())
+	list, _ := e.post(t, chan1)
+	replies := e.replies()
+	if len(replies) != 1 || replies[0].Ref != list.Message || !strings.HasPrefix(replies[0].Message.PlainText(), "Merged into main  ·  ") {
+		t.Errorf("replies = %+v, want one in the list's thread", replies)
+	}
+	if got := e.edits(); len(got) != 0 {
+		t.Errorf("edits = %q, want none", got)
 	}
 }
 
@@ -257,7 +267,7 @@ func TestALatePostThatFails(t *testing.T) {
 				e.deliverLate(t, labels(open(), "backend"))
 			}
 			e.wantPosts(t, "late", 1)
-			if got := e.posts()[0].Message.PlainText(); !strings.HasSuffix(got, latePostLine) {
+			if got := e.posts()[0].Message.PlainText(); !strings.HasSuffix(got, lateLine) {
 				t.Errorf("post = %q, want the late one", got)
 			}
 		})
@@ -280,12 +290,12 @@ func TestTheLateLineIsOutsideTheCard(t *testing.T) {
 // webhooks PullCue missed, and finds what they are about. It is late too.
 func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		after   time.Duration
-		replies int
+		name  string
+		after time.Duration
+		late  bool
 	}{
-		{"in time", 30 * time.Minute, 1},
-		{"late", 31*time.Minute + time.Second, 0},
+		{"in time", 30 * time.Minute, false},
+		{"late", 31*time.Minute + time.Second, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -296,14 +306,15 @@ func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 			e.gh.set(created(approvedPR(), clock))
 			e.waitsOver(t, tt.after)
 			e.wantPosts(t, "after the wait", 2)
-			if got := len(e.replies()); got != tt.replies {
-				t.Errorf("%d replies, want %d", got, tt.replies)
+			got := e.replies()
+			if len(got) != 1 || strings.HasSuffix(got[0].Message.PlainText(), lateLine) != tt.late {
+				t.Errorf("replies = %+v, want one, late %v", got, tt.late)
 			}
 		})
 	}
 }
 
-const lateLine = "\nLate notification due to an outage. Other updates may have been missed: see your pull requests."
+const lateLine = "\n\nLate notification due to an outage"
 
 // Each kind of DM says that it is late.
 func TestALateDMSaysSo(t *testing.T) {
@@ -337,28 +348,28 @@ func TestALateDMSaysSo(t *testing.T) {
 	}
 }
 
-// Late changes that arrive together give a person one DM, about the first.
+// Late changes that arrive together give a person one DM about all of them.
 func TestOneLateDMForTwoChanges(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	e.deliverLate(t, reviewed(changesReview("bob", "R1"), changesReview("carol", "R2")))
-	if got, want := e.dms(), []string{changesDM("bob") + lateLine}; !slices.Equal(got, want) {
-		t.Fatalf("DMs = %q, want %q", got, want)
+	if got := e.dms(); len(got) != 1 || !strings.HasSuffix(got[0], "\n\n• PR 5 Add rate limiting: changes requested by @bob, changes requested by @carol") {
+		t.Fatalf("DMs = %q, want a list", got)
 	}
-	// Carol's request was left out, so her next one has a DM. Bob's was not.
+	// Both requests were told, so neither has a DM in the same round.
 	e.deliver(t, reviewed(changesReview("bob", "R3"), changesReview("carol", "R4")))
-	if got, want := e.dms()[1:], []string{changesDM("carol")}; !slices.Equal(got, want) {
-		t.Errorf("DMs in time = %q, want %q", got, want)
+	if got := e.dms()[1:]; len(got) != 0 {
+		t.Errorf("DMs in time = %q, want none", got)
 	}
 }
 
 func TestALateDMThatFails(t *testing.T) {
 	for name, tt := range map[string]struct {
-		fail error
-		want string
+		fail                  error
+		wantStart, wantSuffix string
 	}{
-		"tried again": {chattest.ErrRetryable, "PR 5 is fully approved!"},
-		"refused":     {chattest.ErrPermanent, "Required checks failed"},
+		"tried again": {chattest.ErrRetryable, "PullCue missed a few updates", ": approved, checks failed"},
+		"refused":     {chattest.ErrPermanent, "Required checks failed", lateLine},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
@@ -372,16 +383,16 @@ func TestALateDMThatFails(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.catchUp(t)
-			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], tt.want) || !strings.HasSuffix(got[0], lateLine) {
-				t.Errorf("DMs = %q, want one late DM: %s", got, tt.want)
+			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], tt.wantStart) || !strings.HasSuffix(got[0], tt.wantSuffix) {
+				t.Errorf("DMs = %q, want one late DM: %s", got, tt.wantStart)
 			}
 		})
 	}
 }
 
-// A check that fails in time on a commit whose late failure was left out has a
-// DM, which lists them all.
-func TestACheckThatFailsAfterALateOneIsTold(t *testing.T) {
+// A check that fails in time on a commit whose late failure is in a list has a DM,
+// which names them all.
+func TestACheckThatFailsAfterAListIsTold(t *testing.T) {
 	e := newEnv(t)
 	e.choose(t, allChecks)
 	e.deliver(t, open())
@@ -390,8 +401,8 @@ func TestACheckThatFailsAfterALateOneIsTold(t *testing.T) {
 		pr.Checks = []githubapp.Check{requiredFailed}
 		return pr
 	}()))
-	if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], "PR 5 is fully approved!") {
-		t.Fatalf("DMs = %q, want the late one about the approval", got)
+	if got := e.dms(); len(got) != 1 || !strings.HasSuffix(got[0], ": approved, checks failed") {
+		t.Fatalf("DMs = %q, want a list", got)
 	}
 	e.check(t, withChecks(requiredFailed, optionalFailed), failedOn("aaa"))
 	got := e.dms()[1:]

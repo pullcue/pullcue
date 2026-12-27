@@ -158,15 +158,22 @@ func forRoom(pr records.PullRequest, e records.Entry, r records.Rule, ref string
 	return it
 }
 
+func late(it queue.Item) queue.Item { it.Late = true; return it }
+
 func updateOnly(it queue.Item) queue.Item { it.Level = queue.UpdateOnly; return it }
 
-func (g *rig) handle(late bool, items ...queue.Item) queue.Result {
+// handle hands the delivery a job, whose items are all late if isLate is true.
+func (g *rig) handle(isLate bool, items ...queue.Item) queue.Result {
 	g.t.Helper()
+	items = slices.Clone(items)
+	for i := range items {
+		items[i].Late = isLate
+	}
 	to := room
 	if items[0].Entry.Account != 0 {
 		to = octocatDMs
 	}
-	res := g.d.Handle(context.Background(), queue.Job{Destination: to, Late: late, Items: items})
+	res := g.d.Handle(context.Background(), queue.Job{Destination: to, Late: isLate, Items: items})
 	if len(res.Items) != len(items) {
 		g.t.Fatalf("%d results for %d items", len(res.Items), len(items))
 	}
@@ -191,8 +198,9 @@ const (
 	dmCard       = "\nacme/api\nAdd rate limiting"
 	roomPost     = "PR 5  Add rate limiting\nacme/api  ·  for acme/testers\nLimits each client.\noctocat (@Octo)"
 	roomPostPing = "PR 5  Add rate limiting\nFor review: @U7\nacme/api  ·  for acme/testers\nLimits each client.\noctocat (@Octo)"
-	lateDMLine   = "\nLate notification due to an outage. Other updates may have been missed: see your pull requests."
-	lateRoomLine = "\n\nLate notification due to an outage. Other pull requests may have been missed: see the open pull requests."
+	lateLine     = "\n\nLate notification due to an outage"
+	listDM       = "dm T1/U42 PullCue missed a few updates due to an outage. Here is what happened to your pull requests:\n"
+	listPost     = "post C1 PullCue missed a few updates due to an outage, the following is a condensed list of updates:\n"
 	checksCard   = dmCard + "\nThe following checks failed:"
 )
 
@@ -227,7 +235,7 @@ func TestPersonEvents(t *testing.T) {
 		{name: "more checks failed", pr: change(5, nil), e: failed, notes: map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa"},
 			edited: "Required checks failed on PR 5" + checksCard + "\n• build: failed\n• lint: timed out", after: map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa"}},
 		{name: "more checks failed after a late DM", pr: change(5, nil), e: failed, notes: map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa", noteLate: "yes"},
-			edited: "Required checks failed on PR 5" + checksCard + "\n• build: failed\n• lint: timed out" + lateDMLine, after: map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa", noteLate: "yes"}},
+			edited: "Required checks failed on PR 5" + checksCard + "\n• build: failed\n• lint: timed out" + lateLine, after: map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa", noteLate: "yes"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -896,10 +904,18 @@ func TestLatePerson(t *testing.T) {
 		it.Checks = []records.FailedCheck{{Name: "build", Result: "FAILURE"}}
 		return it
 	}
-	dmNote := map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa"}
-	approved := func(n int) string {
-		return fmt.Sprintf("dm T1/U42 PR %d is fully approved!%s%s", n, dmCard, lateDMLine)
+	requested := func(n int, reviewer string) queue.Item {
+		return forPerson(change(n, func(pr *records.PullRequest) {
+			pr.Requests = []records.ChangeRequest{{ReviewerID: 11, Login: "alice", URL: "https://github.com/r1"}, {ReviewerID: 12, Login: "bob"}, {Review: "R3"}}
+		}), records.Entry{Event: records.EventChangesRequested, Reviewer: reviewer}, nil)
 	}
+	deploy := forPerson(change(7, func(pr *records.PullRequest) {
+		pr.Repository, pr.Ref.Repository = "acme/web", 101
+		pr.State, pr.Runs = records.PRMerged, []records.FailedRun{{ID: 2, Workflow: "Deploy", URL: "https://github.com/run/2"}}
+	}), records.Entry{Event: records.EventWorkflowFailed, Run: 2}, nil)
+	unbuilt := forPerson(change(5, nil), records.Entry{Event: records.EventWorkflowFailed}, nil)
+	dmNote := map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa"}
+	approved := func(n int) string { return fmt.Sprintf("dm T1/U42 PR %d is fully approved!%s", n, dmCard) }
 	edited := "edit dm-U42/1 Checks failed on PR 5" + checksCard + "\n• build: failed"
 	tests := []struct {
 		name  string
@@ -907,12 +923,16 @@ func TestLatePerson(t *testing.T) {
 		calls []string
 		want  string
 	}{
-		{"one entry", []queue.Item{complete(5)}, []string{approved(5)}, "t"},
-		{"several entries", []queue.Item{complete(6), complete(5), checks(7, nil)}, []string{approved(6)}, "t--"},
-		{"an edit goes beside the DM, and first", []queue.Item{complete(6), checks(5, dmNote)}, []string{edited, approved(6)}, "tt"},
+		{"one entry", []queue.Item{complete(5)}, []string{approved(5) + lateLine}, "t"},
+		{"several entries", []queue.Item{complete(6), requested(5, "11"), checks(7, nil), requested(5, "R3"), checks(5, nil)},
+			[]string{listDM + "\n• PR 6 Add rate limiting: approved\n• PR 5 Add rate limiting: changes requested by @alice, changes requested, checks failed\n• PR 7 Add rate limiting: checks failed"}, "ttttt"},
+		{"several repositories", []queue.Item{complete(6), deploy},
+			[]string{listDM + "\n• acme/api PR 6 Add rate limiting: approved\n• acme/web PR 7 Add rate limiting: the Deploy workflow failed after merge"}, "tt"},
+		{"an edit goes beside the DM, and first", []queue.Item{complete(6), checks(5, dmNote)}, []string{edited, approved(6) + lateLine}, "tt"},
 		{"an edit alone", []queue.Item{checks(5, dmNote)}, []string{edited}, "t"},
-		{"checks with no DM yet", []queue.Item{checks(5, nil), complete(6)}, []string{"dm T1/U42 Checks failed on PR 5" + checksCard + "\n• build: failed" + lateDMLine}, "t-"},
-		{"one with no message to build is passed over", []queue.Item{forPerson(change(5, nil), records.Entry{Event: records.EventWorkflowFailed}, nil), complete(6)}, []string{approved(6)}, "rt"},
+		{"checks with no DM yet", []queue.Item{checks(5, nil)}, []string{"dm T1/U42 Checks failed on PR 5" + checksCard + "\n• build: failed" + lateLine}, "t"},
+		{"one with no message to build is passed over", []queue.Item{unbuilt, complete(6)}, []string{approved(6) + lateLine}, "rt"},
+		{"none with a message to build", []queue.Item{unbuilt, unbuilt}, nil, "rr"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -934,64 +954,241 @@ func TestLatePerson(t *testing.T) {
 	if res := g.handle(true, checks(5, nil)); res.Items[0].Notes[noteLate] == "" {
 		t.Errorf("noted %v", res.Items[0].Notes)
 	}
-	// A DM that is refused is the run's one message all the same.
+	// A list is no DM that another failed check could be added to.
+	older := map[string]string{noteChecks: "dm-U42/1", noteHead: "older"}
+	if res := g.handle(true, checks(5, older), complete(6)); len(res.Items[0].Notes) != 0 {
+		t.Errorf("noted %v", res.Items[0].Notes)
+	}
+	m := g.fake.Calls()[len(g.fake.Calls())-1].Message
+	if name, checks := m.Lines[2][1], m.Lines[2][4]; name.URL != "https://github.com/acme/api/pull/5" || checks.URL != "https://github.com/acme/api/pull/5/checks" {
+		t.Errorf("the line links to %s and %s", name.URL, checks.URL)
+	}
 	g.done()
+	// The one DM of a run whose late entries only edit something is on time.
+	onTime := complete(6)
+	res := g.d.Handle(context.Background(), queue.Job{Destination: octocatDMs, Late: true, Items: []queue.Item{late(checks(5, dmNote)), onTime}})
+	g.want("on time beside an edit", edited, approved(6))
+	if outcomes(res) != "tt" {
+		t.Errorf("the result is %+v", res)
+	}
+
+	// A list that is refused is the run's one message all the same, and one that
+	// fails is tried again.
 	g.fake.Fail(chattest.ErrPermanent)
-	if res := g.handle(true, complete(5), complete(6)); outcomes(res) != "r-" || g.fake.Tries(chattest.OpDM) != 2 {
-		t.Errorf("the result is %+v after %d tries", res, g.fake.Tries(chattest.OpDM))
+	tries := g.fake.Tries(chattest.OpDM)
+	if res := g.handle(true, complete(5), complete(6)); outcomes(res) != "rr" || g.fake.Tries(chattest.OpDM) != tries+1 {
+		t.Errorf("the result is %+v", res)
+	}
+	g.fake.Fail(chattest.ErrRetryable)
+	if res := g.handle(true, checks(5, older), complete(6)); outcomes(res) != "--" || !res.Again || !maps.Equal(res.Items[0].Notes, older) {
+		t.Errorf("the result is %+v", res)
 	}
 }
 
-// TestLateChannel has the runs of a channel: every post is brought up to date and
-// has its reactions, no follow-up goes out in words, and one first post is made.
+// happens is an item for the room about something that happened to a pull request,
+// under a rule with one mode for every follow-up. ref is its post, if it has one,
+// which shows it as open.
+func happens(n int, ev records.Event, ref string, mode records.Mode) queue.Item {
+	state := map[records.Event]records.PostState{records.EventApproved: records.PostApproved, records.EventReviewAgain: records.PostOpen, records.EventMerged: records.PostMerged, records.EventClosed: records.PostClosed}[ev]
+	pr := change(n, func(pr *records.PullRequest) {
+		switch ev {
+		case records.EventReviewAgain:
+			pr.Approvals = []records.Approval{{Team: teamID, State: records.ApprovalNeededAgain, Seq: 1}}
+		case records.EventApproved:
+			pr.Approved = true
+		case records.EventMerged:
+			pr.State = records.PRMerged
+		case records.EventClosed:
+			pr.State = records.PRClosed
+		}
+	})
+	return forRoom(pr, records.Entry{Event: ev, Key: string(ev)}, roomRule(allModes(mode)), ref, records.PostOpen, state)
+}
+
+// pinged has an item's rule ping a user.
+func pinged(it queue.Item, id string) queue.Item {
+	it.Rule.Ping.User = chat.User{Tenant: "T1", ID: id}
+	return it
+}
+
+// asks is an item for the first post of a pull request that stands as it does.
+func asks(it queue.Item) queue.Item {
+	it.Entry.Event, it.Entry.Key, it.Shows, it.Notes = records.EventNeedsReview, records.PostKey, "", nil
+	return it
+}
+
+// inList has an item's pull request shown to the room in the list at ref.
+func inList(it queue.Item, ref string) queue.Item {
+	it.Shows, it.Notes = "", map[string]string{notePost: ref, noteList: "yes"}
+	return it
+}
+
+// openPR is an item for the first post of an open pull request.
+func openPR(n int, mode records.Mode) queue.Item {
+	return forRoom(change(n, nil), records.Entry{Event: records.EventNeedsReview, Key: records.PostKey}, roomRule(allModes(mode)), "", "", records.PostOpen)
+}
+
+// TestLateChannel has a run of a channel: every post is brought up to date and has
+// its reactions, and what is left is told in a list.
 func TestLateChannel(t *testing.T) {
 	g := newRig(t, nil)
-	if _, err := g.db.AddRule(context.Background(), roomRule(nil)); err != nil {
-		t.Fatal(err)
+	first, second, third := g.posted(), g.posted(), g.posted()
+	post := func(n int) string { return strings.Replace(roomPost, "PR 5", fmt.Sprintf("PR %d", n), 1) }
+	res := g.handle(true,
+		happens(1, records.EventMerged, first, records.ModeThread),
+		pinged(openPR(5, records.ModeThread), "U7"),
+		happens(2, records.EventMerged, second, records.ModeEmoji),
+		pinged(openPR(6, records.ModeThread), "U7"),
+		happens(3, records.EventMerged, third, records.ModeNone),
+		pinged(asks(happens(7, records.EventApproved, "", records.ModeThread)), "U8"),
+		happens(7, records.EventApproved, "", records.ModeThread))
+	g.want("the run", "edit "+first+" "+post(1), "edit "+second+" "+post(2), "edit "+third+" "+post(3), "react "+second+" tada", "react "+second+" merged",
+		listPost+"\n• [Merged] PR 1 Add rate limiting\n• [Open] PR 5 Add rate limiting\n• [Open] PR 6 Add rate limiting\n• [Open, Approved] PR 7 Add rate limiting\n\nFor review: @U7")
+	if outcomes(res) != "ttttttt" || !res.Sent {
+		t.Errorf("the result is %+v", res)
 	}
-	if _, err := g.db.AddRule(context.Background(), roomRule(func(r *records.Rule) {
-		r.Repositories = []records.RuleRepository{{ID: 101, Name: "acme/web"}}
-	})); err != nil {
-		t.Fatal(err)
+	for _, i := range []int{1, 3, 5} {
+		if it := res.Items[i]; !maps.Equal(it.Notes, map[string]string{notePost: "C1/4", noteList: "yes"}) || it.State != "" {
+			t.Errorf("the result of item %d is %+v", i, it)
+		}
 	}
-	merged := func(pr *records.PullRequest) { pr.State = records.PRMerged }
-	first, second := g.posted(), g.posted()
-	follow := func(n int, ref string, mode records.Mode) queue.Item {
-		return forRoom(change(n, merged), records.Entry{Event: records.EventMerged, Key: records.MergedKey}, roomRule(allModes(mode)), ref, records.PostOpen, records.PostMerged)
+	if it := res.Items[0]; !maps.Equal(it.Notes, map[string]string{notePost: first}) || it.State != records.PostMerged {
+		t.Errorf("the result of a pull request with a post is %+v", it)
 	}
-	needs := func(n int) queue.Item {
-		return forRoom(change(n, nil), records.Entry{Event: records.EventNeedsReview, Key: records.PostKey}, roomRule(func(r *records.Rule) { r.Ping.User = chat.User{Tenant: "T1", ID: "U7"} }), "", "", records.PostOpen)
-	}
-	post := func(n int, text string) string { return strings.Replace(text, "PR 5", fmt.Sprintf("PR %d", n), 1) }
+}
 
-	res := g.handle(true, follow(1, first, records.ModeThread), needs(5), needs(6), follow(2, second, records.ModeEmoji))
-	g.want("the run", "edit "+first+" "+post(1, roomPost), "edit "+second+" "+post(2, roomPost), "react "+second+" tada", "react "+second+" merged", "post C1 "+roomPostPing+lateRoomLine)
-	if outcomes(res) != "-t-t" || !res.Sent {
-		t.Errorf("the result is %+v", res)
+// TestLateLines has the lines of a channel's list.
+func TestLateLines(t *testing.T) {
+	elsewhere := func(it queue.Item) queue.Item {
+		it.PR.Repository, it.PR.Ref.Repository = "acme/web", 101
+		it.Entry.PR = it.PR.Ref
+		return it
 	}
-	notes := map[string]string{notePost: "C1/3", noteMentions: "user/T1/U7", noteLate: "yes"}
-	if !maps.Equal(res.Items[1].Notes, notes) || res.Items[1].State != records.PostOpen || res.Items[2].State != "" || res.Items[0].State != records.PostMerged {
-		t.Errorf("the result is %+v", res)
+	other := openPR(9, records.ModeNone)
+	const otherLine = "\n• [Open] PR 9 Add rate limiting"
+	for _, tt := range []struct {
+		name  string
+		items []queue.Item
+		lines string
+	}{
+		{"approved, under a rule that does not report it", []queue.Item{asks(happens(5, records.EventApproved, "", records.ModeNone))}, "\n• [Open] PR 5 Add rate limiting"},
+		{"approved, under a rule that adds a reaction", []queue.Item{asks(happens(5, records.EventApproved, "", records.ModeEmoji))}, "\n• [Open, Approved] PR 5 Add rate limiting"},
+		{"another review", []queue.Item{pinged(asks(happens(5, records.EventReviewAgain, "", records.ModeThread)), "U7")}, "\n• [Open, Another review required] PR 5 Add rate limiting\n\nFor review: @U7"},
+		{"another review, under a rule that does not report it", []queue.Item{asks(happens(5, records.EventReviewAgain, "", records.ModeNone))}, "\n• [Open] PR 5 Add rate limiting"},
+		{"another review of a posted one", []queue.Item{pinged(happens(5, records.EventReviewAgain, "C1/1", records.ModeThread), "U7")}, "\n• [Another review required] PR 5 Add rate limiting\n\nFor review: @U7"},
+		{"two events of a posted one", []queue.Item{pinged(happens(5, records.EventApproved, "C1/1", records.ModeThread), "U7"), pinged(happens(5, records.EventClosed, "C1/1", records.ModeMessage), "U7")}, "\n• [Approved, Closed] PR 5 Add rate limiting"},
+		{"one in an earlier list", []queue.Item{inList(happens(5, records.EventMerged, "", records.ModeEmoji), "C1/1")}, "\n• [Merged] PR 5 Add rate limiting"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRig(t, nil)
+			g.posted()
+			res := g.handle(true, append([]queue.Item{other}, tt.items...)...)
+			calls := g.done()
+			lines, review, _ := strings.Cut(tt.lines, "\n\n")
+			want := listPost + otherLine + lines
+			if review != "" {
+				want += "\n\n" + review
+			}
+			if got := calls[len(calls)-1]; got != want || strings.Trim(outcomes(res), "t") != "" {
+				t.Errorf("sent %q\nwant %q\nwith the result %+v", got, want, res)
+			}
+		})
 	}
-	m, _ := g.fake.Message("C1/3")
-	if link := m.SmallPrint[0][1].URL; link != web+"/pulls?q=is%3Aopen+is%3Apr+repo%3Aacme%2Fapi+repo%3Aacme%2Fweb" {
-		t.Errorf("the late line links to %s", link)
+
+	g := newRig(t, nil)
+	g.handle(true, openPR(5, records.ModeNone), elsewhere(openPR(5, records.ModeNone)))
+	g.want("two repositories", listPost+"\n• [Open] acme/api PR 5 Add rate limiting\n• [Open] acme/web PR 5 Add rate limiting")
+}
+
+// TestLateChannelAlone has the runs that leave a channel one thing to be told. It
+// is told as on any day, with a line that says it is late.
+func TestLateChannelAlone(t *testing.T) {
+	g := newRig(t, nil)
+	res := g.handle(true, pinged(openPR(5, records.ModeThread), "U7"))
+	g.want("a first post", "post C1 "+roomPostPing+lateLine)
+	notes := map[string]string{notePost: "C1/1", noteMentions: "user/T1/U7", noteLate: "yes"}
+	if !maps.Equal(res.Items[0].Notes, notes) || res.Items[0].State != records.PostOpen || outcomes(res) != "t" {
+		t.Errorf("the result is %+v", res)
 	}
 
 	// An edit keeps the line and the mention.
-	it := forRoom(change(5, merged), records.Entry{Event: records.EventChanged}, roomRule(nil), "C1/3", records.PostOpen, records.PostMerged)
-	it.Notes = notes
+	it := happens(5, records.EventMerged, "C1/1", records.ModeThread)
+	it.Entry.Event, it.Notes = records.EventChanged, notes
 	g.handle(false, updateOnly(it))
-	g.want("an edit of a late post", "edit C1/3 "+roomPostPing+lateRoomLine)
+	g.want("an edit of a late post", "edit C1/1 "+roomPostPing+lateLine)
 
-	for _, mode := range []records.Mode{records.ModeThread, records.ModeThreadChannel, records.ModeMessage} {
-		if res := g.handle(true, follow(1, first, mode)); outcomes(res) != "-" || res.Sent {
+	res = g.handle(true, asks(happens(5, records.EventApproved, "", records.ModeThread)), happens(5, records.EventApproved, "", records.ModeThread))
+	g.want("a first post of one that is approved", "post C1 "+roomPost+lateLine)
+	if outcomes(res) != "tt" || res.Items[1].State != records.PostApproved {
+		t.Errorf("the result is %+v", res)
+	}
+
+	edit := "edit C1/1 " + roomPost
+	for mode, sent := range map[records.Mode]string{
+		records.ModeThread:        "reply C1/1 Merged into main" + lateLine,
+		records.ModeThreadChannel: "reply C1/1+channel Merged into main" + lateLine,
+		records.ModeMessage:       "post C1 Merged into main  ·  acme/api #5  Add rate limiting" + lateLine,
+	} {
+		if res := g.handle(true, happens(5, records.EventMerged, "C1/1", mode)); outcomes(res) != "t" || !res.Sent {
 			t.Errorf("a late follow-up, %s: %+v", mode, res)
 		}
-		g.want("a late follow-up", "edit "+first+" "+post(1, roomPost))
+		g.want("a late follow-up", edit, sent)
 	}
-	if res := g.handle(true, follow(1, first, records.ModeNone)); outcomes(res) != "t" {
+	if res := g.handle(true, happens(5, records.EventMerged, "C1/1", records.ModeNone)); outcomes(res) != "t" {
 		t.Errorf("a late follow-up that is an edit alone: %+v", res)
+	}
+	g.want("an edit alone", edit)
+	if res := g.handle(true, happens(5, records.EventMerged, "", records.ModeThread)); outcomes(res) != "-" {
+		t.Errorf("a follow-up with no post: %+v", res)
+	}
+	g.want("nothing to follow up")
+}
+
+// TestShownInAList has what follows for a pull request that a channel was shown in
+// a list. The list stays as it is, and what happens is said in its thread.
+func TestShownInAList(t *testing.T) {
+	const pr = "  ·  acme/api #5  Add rate limiting"
+	for mode, sent := range map[records.Mode]string{
+		records.ModeThread:        "reply C1/1 Merged into main" + pr,
+		records.ModeThreadChannel: "reply C1/1+channel Merged into main" + pr,
+		records.ModeEmoji:         "reply C1/1 Merged into main" + pr,
+		records.ModeMessage:       "post C1 Merged into main" + pr,
+		records.ModeNone:          "",
+	} {
+		for _, isLate := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, late %v", mode, isLate), func(t *testing.T) {
+				g := newRig(t, nil)
+				it := inList(happens(5, records.EventMerged, "", mode), g.posted())
+				res := g.handle(isLate, it)
+				switch {
+				case sent == "":
+					g.want("the rule reports nothing")
+				case isLate:
+					g.want("the follow-up", sent+lateLine)
+				default:
+					g.want("the follow-up", sent)
+				}
+				if outcomes(res) != "t" || !maps.Equal(res.Items[0].Notes, it.Notes) || res.Items[0].State != "" {
+					t.Errorf("the result is %+v", res)
+				}
+				if g.handle(false, updateOnly(it)); len(g.done()) != 0 {
+					t.Error("the list was changed")
+				}
+			})
+		}
+	}
+}
+
+// A list that Slack does not take leaves everything as it was.
+func TestAChannelsListFails(t *testing.T) {
+	g := newRig(t, nil)
+	g.fake.FailOp(chattest.OpPost, chattest.ErrPermanent)
+	if res := g.handle(true, openPR(5, records.ModeThread), openPR(6, records.ModeThread)); outcomes(res) != "rr" || len(res.Items[0].Notes) != 0 {
+		t.Errorf("refused: %+v", res)
+	}
+	g.fake.FailOp(chattest.OpPost, chattest.ErrRetryable)
+	if res := g.handle(true, openPR(5, records.ModeThread), openPR(6, records.ModeThread)); outcomes(res) != "--" || !res.Again || len(res.Items[0].Notes) != 0 {
+		t.Errorf("failed: %+v", res)
 	}
 }
 
@@ -1060,20 +1257,17 @@ func TestAuthorName(t *testing.T) {
 	g.want("the store fails")
 }
 
-// A damaged record leaves something out of a post, and does not keep it back.
-func TestDamagedRecordsBesideAPost(t *testing.T) {
+// A damaged link leaves the author's name out of a post, and does not keep it back.
+func TestDamagedLinkBesideAPost(t *testing.T) {
 	s := store.NewMemory()
 	g := newRig(t, s)
-	for _, key := range []string{"links/42", "rules/8"} {
-		if _, err := s.Put(context.Background(), store.Record{Key: key, Value: []byte(`"damaged"`)}); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := s.Put(context.Background(), store.Record{Key: "links/42", Value: []byte(`"damaged"`)}); err != nil {
+		t.Fatal(err)
 	}
 	res := g.handle(true, forRoom(change(5, nil), records.Entry{Event: records.EventNeedsReview}, roomRule(nil), "", "", records.PostOpen))
-	g.want("the post", "post C1 "+strings.Replace(roomPost, " (@Octo)", "", 1)+lateRoomLine)
-	m, _ := g.fake.Message("C1/1")
-	if link := m.SmallPrint[0][1].URL; outcomes(res) != "t" || !strings.HasSuffix(link, "repo%3Aacme%2Fapi") {
-		t.Errorf("the result is %+v, and the late line links to %s", res, link)
+	g.want("the post", "post C1 "+strings.Replace(roomPost, " (@Octo)", "", 1)+lateLine)
+	if outcomes(res) != "t" {
+		t.Errorf("the result is %+v", res)
 	}
 }
 

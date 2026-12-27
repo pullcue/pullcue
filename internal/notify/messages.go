@@ -155,49 +155,10 @@ func WorkflowFailedMessage(pr records.PullRequest, run githubapp.WorkflowRunEven
 	return chat.Message{Card: prCard(pr, "A workflow failed after ", " merged", chat.IconWorkflowFailed, failed)}
 }
 
-// LateMessage adds a last line to a DM, which says that it is late and that
-// other updates may have been missed, and links to the person's pull requests
-// on githubWeb, unless that is empty.
-func LateMessage(m chat.Message, githubWeb string) chat.Message {
-	yours := chat.Text("your pull requests")
-	if githubWeb != "" {
-		yours = chat.Link(githubWeb+"/pulls", "your pull requests")
-	}
-	m.Lines = append(slices.Clone(m.Lines), chat.Line{
-		chat.Text("Late notification due to an outage. Other updates may have been missed: see "), yours, chat.Text("."),
-	})
-	return m
-}
-
-// maxLinkedRepositories is how many repositories a late post's link names. A line
-// that is too long for the chat platform is sent without its link.
-const maxLinkedRepositories = 20
-
-// latePostMessage adds small print to a channel post, which says that it is late
-// and that other pull requests may have been missed, and links to the open ones
-// in repos, by their full names, on githubWeb, unless that is empty. If there are
-// too many repositories, it links to those of their owners. The small print is
+// lateMessage adds small print to a message, which says that it is late. It is
 // outside the card, so that a collapsed card does not hide it.
-func latePostMessage(m chat.Message, githubWeb string, repos []string) chat.Message {
-	others := chat.Text("the open pull requests")
-	if githubWeb != "" {
-		var terms []string
-		for _, r := range repos {
-			term := "repo:" + r
-			if len(repos) > maxLinkedRepositories {
-				owner, _, _ := strings.Cut(r, "/")
-				term = "user:" + owner
-			}
-			if !slices.Contains(terms, term) {
-				terms = append(terms, term)
-			}
-		}
-		q := "is:open is:pr " + strings.Join(terms, " ")
-		others = chat.Link(githubWeb+"/pulls?q="+url.QueryEscape(q), "the open pull requests")
-	}
-	m.SmallPrint = append(slices.Clone(m.SmallPrint), chat.Line{
-		chat.Text("Late notification due to an outage. Other pull requests may have been missed: see "), others, chat.Text("."),
-	})
+func lateMessage(m chat.Message) chat.Message {
+	m.SmallPrint = append(slices.Clone(m.SmallPrint), chat.Line{chat.Text("Late notification due to an outage")})
 	return m
 }
 

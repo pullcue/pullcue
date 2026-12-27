@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -412,42 +411,9 @@ func TestFollowUpMessages(t *testing.T) {
 	}
 }
 
-func TestLatePostLinksToTheOpenPullRequests(t *testing.T) {
-	repos := func(channel string, names ...string) records.Rule {
-		r := records.Rule{Channel: chat.Channel{ID: channel}}
-		for i, n := range names {
-			r.Repositories = append(r.Repositories, records.RuleRepository{ID: records.RepositoryID(i + 1), Name: n})
-		}
-		return r
-	}
-	all := []records.Rule{
-		repos("C1", "acme/api", "acme/web"),
-		repos("C2", "acme/secret"),
-		repos("C1", "acme/web", "acme/docs"),
-	}
-	m := latePostMessage(chat.Message{}, "https://github.example.com", channelRepositories(all, chat.Channel{ID: "C1"}))
-	want := chat.Link("https://github.example.com/pulls?q=is%3Aopen+is%3Apr+repo%3Aacme%2Fapi+repo%3Aacme%2Fweb+repo%3Aacme%2Fdocs", "the open pull requests")
-	if got := m.SmallPrint[0][1]; got != want {
-		t.Errorf("link = %+v, want %+v", got, want)
-	}
-
-	var many []string
-	for i := range maxLinkedRepositories {
-		many = append(many, fmt.Sprintf("acme/service-%d", i))
-	}
-	m = latePostMessage(chat.Message{}, "https://github.com", append(many, "octo/web"))
-	want = chat.Link("https://github.com/pulls?q=is%3Aopen+is%3Apr+user%3Aacme+user%3Aocto", "the open pull requests")
-	if got := m.SmallPrint[0][1]; got != want {
-		t.Errorf("link for many = %+v, want %+v", got, want)
-	}
-}
-
-func TestLateMessageLinksToThePullRequests(t *testing.T) {
-	m := LateMessage(chat.Message{}, "https://github.example.com")
-	if got, want := m.Lines[0][1], chat.Link("https://github.example.com/pulls", "your pull requests"); got != want {
-		t.Errorf("link = %+v, want %+v", got, want)
-	}
-	if got := LateMessage(chat.Message{}, "").PlainText(); got != "Late notification due to an outage. Other updates may have been missed: see your pull requests." {
-		t.Errorf("without a site = %q", got)
+func TestLateMessage(t *testing.T) {
+	m := lateMessage(chat.Message{Card: &chat.Card{Collapsed: true}, SmallPrint: []chat.Line{{chat.Text("One line")}}})
+	if len(m.Lines) != 0 || len(m.SmallPrint) != 2 || m.SmallPrint[1][0].Text != "Late notification due to an outage" {
+		t.Errorf("message = %+v, want a second line of small print", m)
 	}
 }

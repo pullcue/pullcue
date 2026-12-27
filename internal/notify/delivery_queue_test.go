@@ -324,9 +324,9 @@ func TestTwoHoursOfNoMessages(t *testing.T) {
 		}
 		// A destination can have its next try 18 minutes after its last.
 		l.wait(20 * time.Minute)
-		want := []string{"dm T1/U42 A workflow failed after PR 6 merged" + dmCard + "\nThe Deploy workflow failed on main at abc." + lateDMLine}
+		want := []string{"dm T1/U42 A workflow failed after PR 6 merged" + dmCard + "\nThe Deploy workflow failed on main at abc." + lateLine}
 		for i := range rooms {
-			want = append(want, fmt.Sprintf("post R%d %s%s", i, roomPost, lateRoomLine))
+			want = append(want, fmt.Sprintf("post R%d %s%s", i, roomPost, lateLine))
 		}
 		got := l.done()
 		slices.Sort(got)
@@ -347,8 +347,7 @@ func TestTwoHoursOfNoMessages(t *testing.T) {
 	})
 }
 
-// A run of late entries is told in one message. What is not told is not recorded
-// as told.
+// A run of late entries is told in one message, and each is recorded as told.
 func TestLateRunInTheQueue(t *testing.T) {
 	inLine(t, func(l *line) {
 		old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-time.Hour); return e }
@@ -357,11 +356,9 @@ func TestLateRunInTheQueue(t *testing.T) {
 		l.queue(5, "", old(ran(1)))
 		l.queue(6, "", old(ran(2)))
 		l.wait(5 * time.Minute)
-		if got := l.done(); len(got) != 1 || !strings.Contains(got[0], "PR 5") || !strings.HasSuffix(got[0], lateDMLine) || l.left() != 0 {
-			t.Errorf("sent %q", got)
-		}
-		if !l.shown(5, octocatDMs).HasTold("run/1") || l.shown(6, octocatDMs).HasTold("run/2") {
-			t.Error("the wrong run is recorded as told")
+		l.want("the list", listDM+"\n• PR 5 Add rate limiting: the Deploy workflow failed after merge\n• PR 6 Add rate limiting: the Deploy workflow failed after merge")
+		if !l.shown(5, octocatDMs).HasTold("run/1") || !l.shown(6, octocatDMs).HasTold("run/2") || l.left() != 0 {
+			t.Error("a run is not recorded as told")
 		}
 	})
 }
@@ -573,7 +570,8 @@ func TestLongRunIsFinished(t *testing.T) {
 	}
 }
 
-// What came on time goes out as on any day, whatever late entries wait with it.
+// What came on time goes out as on any day once the late entries are told. What
+// stands between two late ones is told with them.
 func TestOnTimeBehindLate(t *testing.T) {
 	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-31 * time.Minute); return e }
 	inLine(t, func(l *line) {
@@ -598,7 +596,16 @@ func TestOnTimeBehindLate(t *testing.T) {
 		l.queue(10, room, under(needsReview, n))
 		post := func(n int) string { return strings.Replace(roomPost, "PR 5", fmt.Sprintf("PR %d", n), 1) }
 		l.wait(5 * time.Minute)
-		l.want("the channel", "edit C1/1 "+post(1), "edit C1/2 "+post(2), "reply C1/2 Merged into main", "post C1 "+post(7), "post C1 "+post(8), "post C1 "+post(9)+lateRoomLine, "post C1 "+post(10))
+		l.want("the channel", "edit C1/1 "+post(1), "edit C1/2 "+post(2), listPost+"\n• [Merged] PR 1 Add rate limiting\n• [Merged] PR 2 Add rate limiting\n• [Open] PR 7 Add rate limiting\n• [Open] PR 8 Add rate limiting\n• [Open] PR 9 Add rate limiting",
+			"post C1 "+post(10))
+		// What happens to one that is in the list is said in the list's thread.
+		l.save(7, isMerged)
+		l.queue(7, room, under(hasMerged, n))
+		l.wait(5 * time.Second)
+		l.want("after the list", "reply C1/3 Merged into main  ·  acme/api #7  Add rate limiting")
+		if s := l.shown(7, room); !s.HasTold(records.MergedKey) || s.State != "" {
+			t.Errorf("recorded %+v", s)
+		}
 
 		l.save(5, func(pr *records.PullRequest) { deployed(1)(pr); deployed(2)(pr); deployed(3)(pr) })
 		l.queue(5, "", old(ran(1)))
@@ -606,7 +613,7 @@ func TestOnTimeBehindLate(t *testing.T) {
 		l.queue(5, "", ran(3))
 		l.wait(5 * time.Minute)
 		dm := "dm T1/U42 A workflow failed after PR 5 merged" + dmCard + "\nThe Deploy workflow failed on main at abc."
-		l.want("the person", dm+lateDMLine, dm, dm)
+		l.want("the person", dm+lateLine, dm, dm)
 		if l.left() != 0 {
 			t.Errorf("%d entries left", l.left())
 		}

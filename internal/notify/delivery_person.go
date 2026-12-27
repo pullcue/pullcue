@@ -3,7 +3,6 @@ package notify
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -36,25 +35,38 @@ func (h *handling) person(ctx context.Context) error {
 			left = append(left, i)
 		}
 	}
-	if h.job.Late {
-		return h.lateDM(ctx, to, left)
-	}
-	for _, i := range left {
-		if _, err := h.dm(ctx, to, i); err != nil {
-			return err
-		}
-	}
-	return nil
+	return h.tellPerson(ctx, to, left)
 }
 
-// lateDM tells a person what is left of a late job, the items at left, in one DM.
-// It is the DM of the first of them, which says that other updates may have been
-// missed. The others tell nothing.
-func (h *handling) lateDM(ctx context.Context, to chat.User, left []int) error {
+// tellPerson sends the DM for the items at left: the usual one if there is one
+// item, and a list if there are several. An item that there is no DM to build for
+// is refused.
+func (h *handling) tellPerson(ctx context.Context, to chat.User, left []int) error {
+	var m chat.Message
+	var about []int
 	for _, i := range left {
-		// The next is told only if there is no DM to send for this one.
-		if tried, err := h.dm(ctx, to, i); err != nil || tried {
-			return err
+		one, why := h.personalMessage(h.job.Items[i])
+		if why != "" {
+			h.refuse(i, why)
+			continue
+		}
+		m, about = one, append(about, i)
+	}
+	switch len(about) {
+	case 0:
+		return nil
+	case 1:
+		return h.dm(ctx, to, about[0], m)
+	}
+	_, sent, err := h.send(ctx, about, func() (chat.MessageRef, error) { return h.Sender.DM(ctx, to, h.personalList(about)) })
+	if err != nil || !sent {
+		return err
+	}
+	for _, i := range about {
+		if e := h.job.Items[i].Entry; e.Event == records.EventChecksFailed {
+			// A line of a list cannot be edited, so the next check that fails has a
+			// DM of its own.
+			h.prs[e.PR].notes = nil
 		}
 	}
 	return nil
@@ -75,7 +87,7 @@ func (h *handling) editChecks(ctx context.Context, i int) (edited bool, err erro
 	if sum := sumOf(it.Checks); s.attempt.Edited != sum {
 		m := checksMessage(it)
 		if notes[noteLate] != "" {
-			m = LateMessage(m, h.GitHubWeb)
+			m = lateMessage(m)
 		}
 		s.attempt.Edited, s.attempt.Refused = "", ""
 		_, err = h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
@@ -95,26 +107,20 @@ func (h *handling) editChecks(ctx context.Context, i int) (edited bool, err erro
 	return true, nil
 }
 
-// dm sends the DM for an item, which says that it is late if the job is. tried is
-// false if there is no DM to build for the item, which is then refused.
-func (h *handling) dm(ctx context.Context, to chat.User, i int) (tried bool, err error) {
+// dm sends the usual DM for an item, m, which says that it is late if it is.
+func (h *handling) dm(ctx context.Context, to chat.User, i int, m chat.Message) error {
 	it := h.job.Items[i]
-	m, why := h.personalMessage(it)
-	if why != "" {
-		h.refuse(i, why)
-		return false, nil
+	if it.Late {
+		m = lateMessage(m)
 	}
-	if h.job.Late {
-		m = LateMessage(m, h.GitHubWeb)
-	}
-	ref, sent, err := h.send(ctx, i, func() (chat.MessageRef, error) { return h.Sender.DM(ctx, to, m) })
+	ref, sent, err := h.send(ctx, []int{i}, func() (chat.MessageRef, error) { return h.Sender.DM(ctx, to, m) })
 	if err != nil || !sent {
-		return true, err
+		return err
 	}
 	switch it.Entry.Event {
 	case records.EventChecksFailed:
 		notes := map[string]string{noteChecks: string(ref), noteHead: it.Entry.Head}
-		if h.job.Late {
+		if it.Late {
 			notes[noteLate] = "yes"
 		}
 		h.prs[it.Entry.PR].notes = notes
@@ -123,7 +129,7 @@ func (h *handling) dm(ctx context.Context, to chat.User, i int) (tried bool, err
 			h.Log.Warn("could not record an offer's message, so the repository may be offered again", "pr", queue.RefAttr(it.Entry.PR), "to", h.job.Destination, "err", err)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // personalMessage builds the DM for an item from the pull request's record. why
@@ -133,20 +139,19 @@ func (h *handling) personalMessage(it queue.Item) (m chat.Message, why string) {
 	case records.EventReviewsComplete:
 		return ReviewsCompleteMessage(it.PR, h.GitHubWeb), ""
 	case records.EventChangesRequested:
-		i := slices.IndexFunc(it.PR.Requests, func(r records.ChangeRequest) bool { return r.Reviewer() == it.Entry.Reviewer })
-		if i < 0 {
+		r, found := requestOf(it)
+		if !found {
 			return chat.Message{}, "the record has no review by the reviewer that requests changes"
 		}
-		return ChangesRequestedMessage(it.PR, it.PR.Requests[i], h.GitHubWeb), ""
+		return ChangesRequestedMessage(it.PR, r, h.GitHubWeb), ""
 	case records.EventChecksFailed:
 		return checksMessage(it), ""
 	case records.EventWorkflowFailed:
-		i := slices.IndexFunc(it.PR.Runs, func(r records.FailedRun) bool { return r.ID == it.Entry.Run })
-		if i < 0 {
+		r, found := runOf(it)
+		if !found {
 			return chat.Message{}, "the record does not have the workflow run"
 		}
-		r := it.PR.Runs[i]
-		return WorkflowFailedMessage(it.PR, githubapp.WorkflowRunEvent{Name: r.Workflow, URL: r.URL, HeadBranch: r.Branch, HeadSHA: r.Commit}), ""
+		return WorkflowFailedMessage(it.PR, r), ""
 	case records.EventOffer:
 		return settings.OfferMessage(it.Entry.Account, it.PR, h.GitHubWeb), ""
 	}

@@ -46,8 +46,8 @@ type Job struct {
 	// Destination is the delivery's own name for the place.
 	Destination string
 	// Late is whether an item at the level Tell is late. The delivery tells the
-	// items of a late job in one message. A job that is not late has one item at
-	// that level at most.
+	// items of a late job in one message, those between two late ones that are on
+	// time too. A job that is not late has one item at that level at most.
 	Late  bool
 	Items []Item
 }
@@ -56,6 +56,8 @@ type Job struct {
 type Item struct {
 	Entry records.Entry
 	Level Level
+	// Late is whether the entry is told later than it should have been.
+	Late bool
 	// PR is the pull request's record as it is now.
 	PR records.PullRequest
 

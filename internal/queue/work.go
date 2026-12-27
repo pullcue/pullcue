@@ -254,56 +254,66 @@ func (w *Worker) dropExpired(ctx context.Context, entries []records.Entry) ([]re
 }
 
 // jobLength is how many of the entries at the front of a destination's line make
-// up the next job: one, or if that is late a run of them, up to the first that is
-// not late, an offer or the first entry about one pull request too many.
+// up the next job: one, or if that is late a run of them, up to the last that is
+// late. A run also ends before an offer and before the first entry about one pull
+// request too many. What comes on time after the last late entry goes out as on any
+// day.
 func jobLength(entries []records.Entry, now time.Time) int {
+	n := 1
 	if !late(entries[0], now) {
-		return 1
+		return n
 	}
 	prs := map[records.PRRef]bool{}
 	for i, e := range entries {
-		// Only until a delivery tells a run in a list: it tells one entry of a run
-		// today, so one that came on time would be lost, or be told as late. With the
-		// list, this condition goes, and the run takes in what follows a late entry.
-		if !late(e, now) {
-			return i
-		}
 		prs[e.PR] = true
 		if e.Event == records.EventOffer || len(prs) > runPRs {
-			return i
+			break
+		}
+		if late(e, now) {
+			n = i + 1
 		}
 	}
-	return len(entries)
+	return n
 }
 
 // job decides what each entry is worth, hands those that are worth something to
 // the delivery and records what came of it. It returns how many of the entries it
-// was about: if none that is to be told is late, those up to the first that is to
-// be told, so that each of those goes in a message of its own. It returns errStop
-// if the job has to be tried again, the delivery's own error if that is why, and
-// records.ErrConflict if another copy has the destination.
+// was about. If none that is to be told is late, those are the entries up to the
+// first that is to be told, and otherwise those before the first that is on time
+// with no late one to tell after it. So an entry on time goes in a message of its
+// own unless it stands between two late ones. It returns errStop if the job has to
+// be tried again, the delivery's own error if that is why, and records.ErrConflict
+// if another copy has the destination.
 func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.Entry, now time.Time) (n int, err error) {
 	d := w.deliveries[t.to.Delivery]
 	j := newJudge(w.Records, d, t.to)
 	job := Job{Destination: t.to.Name}
 	var ds []decision
-	first := -1
+	// first is the first entry to tell, and after the first that is to be told and
+	// on time, since the last late one.
+	first, after := -1, -1
 	for i, e := range entries {
 		it, why, err := j.decide(l.ctx, e)
 		if err != nil && !neverDecided(err) {
 			return 0, err
 		}
 		if it.Level == Tell {
-			job.Late = job.Late || late(e, now)
 			if first < 0 {
 				first = i
+			}
+			switch it.Late = late(e, now); {
+			case it.Late:
+				job.Late, after = true, -1
+			case after < 0:
+				after = i
 			}
 		}
 		ds = append(ds, decision{it, why, err})
 	}
-	// This cuts nothing while jobLength ends a run at the first entry on time. It
-	// does once a run takes those in.
-	if !job.Late && first >= 0 {
+	switch {
+	case job.Late && after >= 0:
+		entries = entries[:after]
+	case !job.Late && first >= 0:
 		entries = entries[:first+1]
 	}
 	for i := range entries {

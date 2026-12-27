@@ -20,7 +20,16 @@ func (h *handling) channel(ctx context.Context) error {
 			return err
 		}
 	}
+	first := map[records.PRRef]bool{}
+	for _, it := range h.job.Items {
+		if it.Level == queue.Tell && it.Entry.Event == records.EventNeedsReview {
+			first[it.Entry.PR] = true
+		}
+	}
+	// left are the items that a message of their own could tell, and with those that
+	// the first post of their pull request tells.
 	var left []int
+	with := map[records.PRRef][]int{}
 	for i, it := range h.job.Items {
 		s := h.prs[it.Entry.PR]
 		switch {
@@ -29,17 +38,20 @@ func (h *handling) channel(ctx context.Context) error {
 		case it.Entry.Event == records.EventNeedsReview:
 			left = append(left, i)
 			continue
+		case first[it.Entry.PR]:
+			with[it.Entry.PR] = append(with[it.Entry.PR], i)
+			continue
 		case s.notes[notePost] == "":
 			// There is nothing to follow up.
 			continue
 		}
-		switch f := h.followUpFor(it); f.mode {
-		case records.ModeMessage, records.ModeThread, records.ModeThreadChannel:
-			left = append(left, i)
-		case records.ModeEmoji:
+		switch f := h.followUpFor(it); {
+		case f.mode == records.ModeEmoji && s.notes[noteList] == "":
 			if err := h.react(ctx, i, f.reactions); err != nil {
 				return err
 			}
+		case reports(f.mode):
+			left = append(left, i)
 		default:
 			// Bringing the post up to date was all there was to do.
 			if s.refused == "" {
@@ -47,22 +59,52 @@ func (h *handling) channel(ctx context.Context) error {
 			}
 		}
 	}
-	if err := h.tell(ctx, left); err != nil {
+	if err := h.tellChannel(ctx, left, with); err != nil {
 		return err
 	}
 	h.settleEdits()
 	return nil
 }
 
-// tell sends the new message for the items at left. A job that is not late has
-// one at most.
-func (h *handling) tell(ctx context.Context, left []int) error {
-	if h.job.Late {
-		return h.latePost(ctx, left)
+// reports says whether a rule in a mode tells the channel of an event at all.
+func reports(m records.Mode) bool {
+	switch m {
+	case records.ModeMessage, records.ModeThread, records.ModeThreadChannel, records.ModeEmoji:
+		return true
+	}
+	return false
+}
+
+// tellChannel sends the new message for the items at left: the usual one if there
+// is one item, and a list if there are several. with are the items that a pull
+// request's first post, or its line in the list, tells as well.
+func (h *handling) tellChannel(ctx context.Context, left []int, with map[records.PRRef][]int) error {
+	switch len(left) {
+	case 0:
+		return nil
+	case 1:
+		i := left[0]
+		if it := h.job.Items[i]; it.Entry.Event == records.EventNeedsReview {
+			return h.post(ctx, i, with[it.Entry.PR])
+		}
+		return h.followUp(ctx, i)
+	}
+	about := slices.Clone(left)
+	for _, i := range left {
+		if it := h.job.Items[i]; it.Entry.Event == records.EventNeedsReview {
+			about = append(about, with[it.Entry.PR]...)
+		}
+	}
+	ref, sent, err := h.send(ctx, about, func() (chat.MessageRef, error) {
+		return h.Sender.Post(ctx, chat.Channel{ID: h.job.Destination}, h.channelList(left))
+	})
+	if err != nil || !sent {
+		return err
 	}
 	for _, i := range left {
-		if err := h.message(ctx, i); err != nil {
-			return err
+		if it := h.job.Items[i]; it.Entry.Event == records.EventNeedsReview {
+			s := h.prs[it.Entry.PR]
+			s.notes, s.state = map[string]string{notePost: string(ref), noteList: "yes"}, ""
 		}
 	}
 	return nil
@@ -83,18 +125,6 @@ func (h *handling) settleEdits() {
 	}
 }
 
-// latePost tells a channel what is left of a late job, the items at left, in one
-// message. It is the first post among them, which says that other pull requests
-// may have been missed. The others tell nothing.
-func (h *handling) latePost(ctx context.Context, left []int) error {
-	for _, i := range left {
-		if h.job.Items[i].Entry.Event == records.EventNeedsReview {
-			return h.post(ctx, i)
-		}
-	}
-	return nil
-}
-
 // bringUpToDate edits the post of an item's pull request, if there is one and it
 // shows another state than it has to. An edit that was refused is not made again
 // for the job, neither for another item nor by its next try. The post goes on
@@ -103,8 +133,8 @@ func (h *handling) latePost(ctx context.Context, left []int) error {
 func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
 	s := h.prs[it.Entry.PR]
 	ref := chat.MessageRef(s.notes[notePost])
-	if ref == "" {
-		// There is no post that could show a state.
+	if ref == "" || s.notes[noteList] != "" {
+		// There is no post that could show a state. A list shows none.
 		s.state = ""
 		return nil
 	}
@@ -116,9 +146,12 @@ func (h *handling) bringUpToDate(ctx context.Context, it queue.Item) error {
 		s.refused = s.attempt.Refused
 		return nil
 	}
-	m, err := h.postMessage(ctx, it, parseMentionNote(s.notes[noteMentions]), s.notes[noteLate] != "")
+	m, err := h.postMessage(ctx, it, parseMentionNote(s.notes[noteMentions]))
 	if err != nil {
 		return err
+	}
+	if s.notes[noteLate] != "" {
+		m = lateMessage(m)
 	}
 	s.attempt.Edited, s.attempt.Refused = "", ""
 	got, err := h.call(ctx, callEdit, func() error { return h.Sender.Edit(ctx, ref, m) })
@@ -205,38 +238,44 @@ func (h *handling) react(ctx context.Context, i int, names []string) error {
 	return nil
 }
 
-// message sends the new message for an item: its pull request's first post, or
-// a follow-up in words.
-func (h *handling) message(ctx context.Context, i int) error {
+// followUp sends the follow-up in words for an item. One about a pull request that
+// the channel was shown in a list goes in the list's thread, unless the rule asks
+// for a new message, and names the pull request.
+func (h *handling) followUp(ctx context.Context, i int) error {
 	it := h.job.Items[i]
-	if it.Entry.Event == records.EventNeedsReview {
-		return h.post(ctx, i)
-	}
+	notes := h.prs[it.Entry.PR].notes
 	f := h.followUpFor(it)
-	m := followUpMessage(it.PR, it.Rule, f.event, f.approvers, f.mode == records.ModeMessage, h.GitHubWeb)
-	_, _, err := h.send(ctx, i, func() (chat.MessageRef, error) {
-		if f.mode == records.ModeMessage {
+	alone := f.mode == records.ModeMessage
+	m := followUpMessage(it.PR, it.Rule, f.event, f.approvers, alone || notes[noteList] != "", h.GitHubWeb)
+	if it.Late {
+		m = lateMessage(m)
+	}
+	_, _, err := h.send(ctx, []int{i}, func() (chat.MessageRef, error) {
+		if alone {
 			return h.Sender.Post(ctx, chat.Channel{ID: h.job.Destination}, m)
 		}
-		ref := chat.MessageRef(h.prs[it.Entry.PR].notes[notePost])
-		return h.Sender.Reply(ctx, ref, m, f.mode == records.ModeThreadChannel)
+		return h.Sender.Reply(ctx, chat.MessageRef(notes[notePost]), m, f.mode == records.ModeThreadChannel)
 	})
 	return err
 }
 
-// post makes the first post of an item's pull request. The ping asks for a
-// review, so a pull request that needs none is posted without one.
-func (h *handling) post(ctx context.Context, i int) error {
+// post makes the first post of an item's pull request, which shows what the items
+// at with tell. The ping asks for a review, so a pull request that needs none is
+// posted without one.
+func (h *handling) post(ctx context.Context, i int, with []int) error {
 	it := h.job.Items[i]
 	var ping records.Ping
 	if it.State == records.PostOpen {
 		ping = it.Rule.Ping
 	}
-	m, err := h.postMessage(ctx, it, ping, h.job.Late)
+	m, err := h.postMessage(ctx, it, ping)
 	if err != nil {
 		return err
 	}
-	ref, sent, err := h.send(ctx, i, func() (chat.MessageRef, error) {
+	if it.Late {
+		m = lateMessage(m)
+	}
+	ref, sent, err := h.send(ctx, append([]int{i}, with...), func() (chat.MessageRef, error) {
 		return h.Sender.Post(ctx, chat.Channel{ID: h.job.Destination}, m)
 	})
 	if err != nil || !sent {
@@ -246,7 +285,7 @@ func (h *handling) post(ctx context.Context, i int) error {
 	if who := mentionNote(ping); who != "" {
 		notes[noteMentions] = who
 	}
-	if h.job.Late {
+	if it.Late {
 		notes[noteLate] = "yes"
 	}
 	s := h.prs[it.Entry.PR]
@@ -256,7 +295,7 @@ func (h *handling) post(ctx context.Context, i int) error {
 
 // postMessage builds the post of an item's pull request under its rule, which
 // mentions whoever ping names. The error is that of the data store.
-func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.Ping, late bool) (chat.Message, error) {
+func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.Ping) (chat.Message, error) {
 	pr := it.PR
 	d := PostDetails{Description: pr.Description, DescriptionCut: pr.DescriptionCut, AuthorURL: pr.AuthorURL, AuthorAvatar: pr.AuthorAvatar, Ping: ping}
 	d = d.under(it.Rule)
@@ -271,40 +310,7 @@ func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.
 			d.Author, d.AuthorName = &link.Chat, h.nameOf(ctx, pr.Ref, link.Chat)
 		}
 	}
-	m := PostMessage(pr, d)
-	if !late {
-		return m, nil
-	}
-	if h.rules == nil {
-		all, err := h.Records.Rules(ctx)
-		if damaged(err) {
-			// The link then leads to the repositories of this rule alone.
-			h.Log.Warn("could not read every rule, so a late post links to the pull requests of one", "pr", queue.RefAttr(pr.Ref), "rule", it.Rule.Number, "err", err)
-			return latePostMessage(m, h.GitHubWeb, channelRepositories([]records.Rule{it.Rule}, it.Rule.Channel)), nil
-		}
-		if err != nil {
-			return chat.Message{}, err
-		}
-		h.rules = all
-	}
-	return latePostMessage(m, h.GitHubWeb, channelRepositories(h.rules, it.Rule.Channel)), nil
-}
-
-// channelRepositories returns the full names of the repositories that a
-// channel's rules name, each once.
-func channelRepositories(rs []records.Rule, c chat.Channel) []string {
-	var out []string
-	for _, r := range rs {
-		if r.Channel != c {
-			continue
-		}
-		for _, repo := range r.Repositories {
-			if !slices.Contains(out, repo.Name) {
-				out = append(out, repo.Name)
-			}
-		}
-	}
-	return out
+	return PostMessage(pr, d), nil
 }
 
 func damaged(err error) bool {

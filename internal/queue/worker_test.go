@@ -78,6 +78,7 @@ var scenarios = []struct {
 	{"a damaged destination's record is written over", testDamagedDest},
 	{"a damaged record about a pull request refuses its entries", testDamagedPR},
 	{"on-time entries behind a late one are not late", testLateNothingToTell},
+	{"on-time entries between late ones", testOnTimeBetweenLate},
 	{"a late entry waits for a reading of the queue", testLateNeedsReading},
 	{"the oldest destinations go first", testOldestFirst},
 	{"a repository is removed while a post is made", testRemovedMeanwhile},
@@ -1692,6 +1693,38 @@ func testLateNothingToTell(fx *fixture) {
 	}
 	fx.want("one message for each", "1:merged!", "2:merged", "3:merged")
 	fx.left(0)
+}
+
+// testOnTimeBetweenLate has two entries on time between two late ones. They go with
+// the late ones, unless there is no late one after them that is told.
+func testOnTimeBetweenLate(fx *fixture) {
+	n := fx.rule(nil)
+	run := func(what string, told []int, want ...string) {
+		for i := range 4 {
+			fx.pr(i+1, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+		}
+		for i := range 4 {
+			s, err := fx.db.Shown(context.Background(), ref(i+1), fake, channel)
+			must(fx.t, err)
+			s.Life, s.Told = "life1", nil
+			if slices.Contains(told, i+1) {
+				s.Told = []string{"merged"}
+			}
+			_, err = fx.db.SaveShown(context.Background(), s)
+			must(fx.t, err)
+		}
+		for i, age := range []time.Duration{time.Hour, 0, 0, time.Hour} {
+			fx.queue(fx.forChannel(i+1, records.EventMerged, records.MergedKey, n, age))
+			fx.wait(time.Second)
+		}
+		fx.wait(quiet + 2*readEvery)
+		fx.want(what, want...)
+		fx.left(0)
+	}
+	fx.start(fx.worker("a"))
+	run("both are told", nil, "1:merged 2:merged 3:merged 4:merged")
+	run("the first is told", []int{4}, "1:merged", "2:merged", "3:merged", "4:merged!")
+	run("neither is told", []int{1, 4}, "1:merged! 2:merged", "3:merged", "4:merged!")
 }
 
 func testLateNeedsReading(fx *fixture) {

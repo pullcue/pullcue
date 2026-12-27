@@ -635,18 +635,6 @@ func TestACheckThatFailsAgain(t *testing.T) {
 		name  string
 		first func(t *testing.T, e *env)
 	}{
-		{"left out as late", func(t *testing.T, e *env) {
-			// The one late DM is about the review.
-			pr := open()
-			pr.ReviewDecision = githubapp.ReviewChangesRequested
-			pr.Reviews = []githubapp.Review{changesReview("bob", "R1")}
-			failing := pr
-			failing.Checks = []githubapp.Check{requiredFailed}
-			e.miss(t, e.as(pr), e.failing(failing))
-			if got := e.dms(); len(got) != 1 || !strings.Contains(got[0], "Changes requested") {
-				t.Fatalf("DMs after the outage = %q, want one about the review", got)
-			}
-		}},
 		{"refused", func(t *testing.T, e *env) {
 			e.chat.Fail(chattest.ErrPermanent)
 			e.check(t, withChecks(requiredFailed), failedOn("aaa"))

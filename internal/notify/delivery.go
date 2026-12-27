@@ -186,8 +186,6 @@ type handling struct {
 	res queue.Result
 	prs map[records.PRRef]*standing
 
-	// rules are every rule, once they have been read.
-	rules []records.Rule
 	// names are the chat users' names that were read, and noNames is set once
 	// reading one failed in a way that the next would too.
 	names   map[chat.User]string
@@ -210,6 +208,9 @@ const (
 	// mentions, as mentionNote gives it.
 	notePost     = "post"
 	noteMentions = "mentions"
+	// noteList is there if the post is a list, which has a line for each of several
+	// pull requests. It is never edited and gets no reactions.
+	noteList = "list"
 	// noteChecks is the reference of the last checks failed DM, and noteHead the
 	// head commit it is about.
 	noteChecks = "checks"
@@ -264,19 +265,23 @@ func (h *handling) again(wait time.Duration, why string) error {
 	return errAgain
 }
 
-// send makes the call that sends the job's new message for the item i. sent is
-// false if the message was refused.
-func (h *handling) send(ctx context.Context, i int, send func() (chat.MessageRef, error)) (ref chat.MessageRef, sent bool, err error) {
+// send makes the call that sends the job's new message, which tells the items at
+// about. sent is false if the message was refused.
+func (h *handling) send(ctx context.Context, about []int, send func() (chat.MessageRef, error)) (ref chat.MessageRef, sent bool, err error) {
 	_, err = h.call(ctx, callMessage, func() (err error) { ref, err = send(); return err })
 	switch {
 	case errors.Is(err, errAgain):
 		return "", false, err
 	case err != nil:
-		h.refuse(i, err.Error())
+		for _, i := range about {
+			h.refuse(i, err.Error())
+		}
 		return "", false, nil
 	}
 	h.res.Sent = true
-	h.told(i)
+	for _, i := range about {
+		h.told(i)
+	}
 	return ref, true, nil
 }
 

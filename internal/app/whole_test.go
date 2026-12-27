@@ -897,18 +897,43 @@ func TestWholeFailuresFromBefore(t *testing.T) {
 	})
 }
 
+// channelList is the first line of a channel's list.
+const channelList = "PullCue missed a few updates due to an outage, the following is a condensed list of updates:"
+
+// sortedLines gives texts with the lines of each in order. The pull requests of a
+// list come in the order in which their webhooks were handled.
+func sortedLines(texts []string) []string {
+	var out []string
+	for _, text := range texts {
+		lines := strings.Split(text, "\n")
+		slices.Sort(lines)
+		out = append(out, strings.Join(lines, "\n"))
+	}
+	return out
+}
+
 // After an outage of more than 30 minutes, everyone who missed something gets one
-// message, which says that it is late. The posts that are there are brought up to
-// date. What happens afterwards is told as ever.
+// message about all of it. The posts that are there are brought up to date. What
+// happens afterwards is told as ever, for a pull request that is only in a list in
+// the list's thread.
 func TestWholeLongOutage(t *testing.T) {
 	onEachStore(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		c := runOutage(t, s, time.Hour, duringOutage)
 		defer c.stop()
 		s.wantLines("after the outage",
-			"C1 edit as merged: PR 7  Add events", "C1 post as review-requested: PR 8  Add events (late)",
-			"C2 edit as merged: PR 7  Add events", "C2 post as review-requested: PR 8  Add events (late)",
+			"C1 edit as merged: PR 7  Add events", "C1 post: "+channelList,
+			"C2 edit as merged: PR 7  Add events", "C2 post: "+channelList,
 			"DM: Changes requested on PR 8 (late)")
+		var lists []string
+		for _, c := range s.chat.CallsOf(chattest.OpPost) {
+			if text := c.Message.PlainText(); strings.HasPrefix(text, channelList) {
+				lists = append(lists, strings.TrimPrefix(text, channelList))
+			}
+		}
+		if want := "\n\n• [Merged] PR 7 Add events\n• [Open] PR 8 Add events\n• [Open] PR 9 Add events"; !slices.Equal(sortedLines(lists), sortedLines([]string{want, want})) {
+			t.Errorf("the lists are %q", lists)
+		}
 		if left := keys(t, st, "retries/"); len(left) != 0 {
 			t.Errorf("the records of webhooks that have come are left: %v", left)
 		}
@@ -919,7 +944,13 @@ func TestWholeLongOutage(t *testing.T) {
 		s.hub.change(10, nil)
 		s.hub.send(about("pull_request.opened", 10))
 		time.Sleep(time.Minute)
-		s.wantLines("in time", "C1 post as review-requested: PR 10  Add events", "C2 post as review-requested: PR 10  Add events", "DM: PR 9 is fully approved!")
+		// Pull request 9 is only in the lists.
+		got := s.newLines()
+		slices.Sort(got)
+		reply := " reply: Approved by @alice  ·  pullcue/sandbox #9  Add events"
+		if want := []string{"C1 post as review-requested: PR 10  Add events", "C1" + reply, "C2 post as review-requested: PR 10  Add events", "C2" + reply, "DM: PR 9 is fully approved!"}; !slices.Equal(got, want) {
+			t.Errorf("in time:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
 		s.wantDone()
 	})
 }
