@@ -423,8 +423,14 @@ func (u *UI) readForm(ctx context.Context, a slackapp.Action, id records.GitHubU
 // linked or the button is one from before settings belonged to an account, the
 // tab is drawn again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
-	toOpen, cancel := opening(ctx)
-	defer cancel()
+	// The two that open no form need no trigger, so a slow store does not stop
+	// them.
+	toOpen := ctx
+	if a.ActionID != actionFollow && a.ActionID != actionUnsubscribe {
+		var cancel context.CancelFunc
+		toOpen, cancel = opening(ctx)
+		defer cancel()
+	}
 	var id records.GitHubUserID
 	var repo records.RepositoryID
 	var ok bool
@@ -610,14 +616,17 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	f := ReadSubscriptionForm(s.Values, s.Selected, SubscriptionForm{Repository: m.Repository, Ticks: m.Shown, Shown: m.Shown})
 	change := f.change(s.Values, u.delivery)
 	var saved records.PersonRepo
-	account, err := u.settings.AccountOf(ctx, s.User, m.Account)
+	// Reading the account counts against the limit too.
+	work, done := context.WithTimeout(ctx, settings.CheckLimit)
+	account, err := u.settings.AccountOf(work, s.User, m.Account)
 	switch {
 	case err != nil:
 	case m.Repository == 0:
-		saved, err = u.settings.Add(ctx, account, f.Typed, change)
+		saved, err = u.settings.Add(work, account, f.Typed, change)
 	default:
-		saved, err = u.settings.ChangeRepository(ctx, account, m.Repository, change)
+		saved, err = u.settings.ChangeRepository(work, account, m.Repository, change)
 	}
+	done()
 	r := result{user: s.User, waiting: s.ViewID, work: time.Since(started)}
 
 	ctx, cancel := drawing(ctx)
@@ -625,20 +634,22 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	if err == nil {
 		u.log.Info("subscription saved", "chat_user", s.User.ID, "github_user", m.Account, "repository", saved.Repository)
 		name := repositoryName(saved.RepositoryName, saved.Repository)
-		done := "Subscribed to " + name
+		text := "Subscribed to " + name
 		if m.Repository != 0 {
-			done = "Saved your settings for " + name
+			text = "Saved your settings for " + name
 		}
-		r.view = ResultView(title, "Close", section("", limit(done, 3000)))
+		r.view = ResultView(title, "Close", section("", limit(text, 3000)))
 		u.draw(ctx, r)
 		u.publishHome(ctx, s.User)
 		return
 	}
 
 	// What is wrong: notice at the top of the form, and message beside what it is
-	// about. why is all of it, for a user who has no form to look at.
+	// about. why is the reason alone, for a user who has no form to look at, who
+	// is told besides how to try again.
 	const notSaved = "Your subscription was not saved."
 	notice, message, why := notSaved, "", ""
+	retry := "Close this and try again in a minute."
 	hasForm := account.ID != 0
 	refusal, refused := errors.AsType[*settings.Refusal](err)
 	switch {
@@ -646,17 +657,18 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		if view, ok := u.alreadyOn(ctx, s, account, saved.Repository); ok {
 			r.view = view
 			r.missed = notDone(chat.Line{chat.Text(notSaved)},
-				[]string{"You are subscribed to " + repositoryName(saved.RepositoryName, saved.Repository) + " already."}, toHomeTab)
+				[]string{"You are subscribed to " + repositoryName(saved.RepositoryName, saved.Repository) + " already."}, "Open the Home tab to change its settings.")
 			u.draw(ctx, r)
 			return
 		}
-		hasForm, why = false, "Something went wrong. Try again in a minute."
+		hasForm, why = false, "Something went wrong."
 	case refused:
 		u.log.Info("subscription refused", "chat_user", s.User.ID, "github_user", m.Account, "repository", m.Repository, "reason", refusal.Reason)
 		switch refusal.Reason {
 		case settings.ReasonNotLinked:
 			why = "Link your GitHub account first: run " + u.command + " connect, then try again. " +
 				"PullCue needs it to check that you can read the repository."
+			retry = ""
 		case settings.ReasonTooSlow:
 			notice, why = refusal.Message, "GitHub did not answer in time."
 		default:
@@ -672,7 +684,11 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	}
 	if !hasForm {
 		// The form cannot be drawn without the account and its settings.
-		r.view = ResultView(title, "Close", section("", notSaved), section("", limit(why, 3000)))
+		blocks := []slack.Block{section("", notSaved), section("", limit(why, 3000))}
+		if retry != "" {
+			blocks = append(blocks, section("", retry))
+		}
+		r.view = ResultView(title, "Close", blocks...)
 	}
 	u.draw(ctx, r)
 }

@@ -1795,18 +1795,81 @@ type slowList struct {
 }
 
 func (s *slowList) List(ctx context.Context, prefix string) ([]store.Record, error) {
-	if prefix == "rules/" && s.wait != 0 {
-		var after <-chan time.Time
-		if s.wait > 0 {
-			after = time.After(s.wait)
-		}
-		select {
-		case <-after:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+	if prefix == "rules/" {
+		if err := pause(ctx, s.wait); err != nil {
+			return nil, err
 		}
 	}
 	return s.Store.List(ctx, prefix)
+}
+
+// slowStore is a store that takes a time for each read after from. Below 0, it
+// never answers.
+type slowStore struct {
+	store.Store
+	wait time.Duration
+	from time.Time
+}
+
+func (s *slowStore) pause(ctx context.Context) error {
+	if time.Now().Before(s.from) {
+		return nil
+	}
+	return pause(ctx, s.wait)
+}
+
+func (s *slowStore) Get(ctx context.Context, key string) (store.Record, error) {
+	if err := s.pause(ctx); err != nil {
+		return store.Record{}, err
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func (s *slowStore) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if err := s.pause(ctx); err != nil {
+		return nil, err
+	}
+	return s.Store.List(ctx, prefix)
+}
+
+// pause waits for a time, or below 0 until ctx ends.
+func pause(ctx context.Context, wait time.Duration) error {
+	if wait == 0 {
+		return nil
+	}
+	var after <-chan time.Time
+	if wait > 0 {
+		after = time.After(wait)
+	}
+	select {
+	case <-after:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Edit and Delete read the link and the rule before they open a view, and are
+// given up with the trigger.
+func TestRuleMenuWithSlowStore(t *testing.T) {
+	st := &slowStore{Store: store.NewMemory()}
+	f := newFixture(t, st)
+	f.link(t, alice, 101, "octocat")
+	r := f.seed(t, sampleRules()[2])[0]
+	// At 2 seconds the link is read in time and the rule is not.
+	for _, wait := range []time.Duration{2 * time.Second, -1} {
+		for _, a := range []slackapp.Action{editAction(alice, strconv.Itoa(r.Number)), deleteAction(alice, r)} {
+			st.wait = wait
+			synctest.Test(t, func(t *testing.T) {
+				m := &memViews{start: time.Now()}
+				f.ui.views = m
+				f.ui.Action(ctx, a)
+				if took := time.Since(m.start); took != openLimit || len(m.opened) != 0 {
+					t.Errorf("%s with reads of %v: gave up after %v, opened %+v", a.Value, wait, took, m.opened)
+				}
+			})
+		}
+	}
 }
 
 // inTime sends a direct message only if there is time left to send it.

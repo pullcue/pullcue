@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -922,7 +923,7 @@ func TestSubscriptionFails(t *testing.T) {
 
 	f = newFixture(t, failingStore{store.NewMemory()})
 	v := f.result(t, typing(alice, "acme/api"))
-	if want := []string{"Your subscription was not saved.", "Something went wrong."}; v.CallbackID != callbackResult || !slices.Equal(sections(v), want) {
+	if want := []string{"Your subscription was not saved.", "Something went wrong.", "Close this and try again in a minute."}; v.CallbackID != callbackResult || !slices.Equal(sections(v), want) {
 		t.Errorf("showed %q", sections(v))
 	}
 }
@@ -940,7 +941,7 @@ func TestSubscriptionWithTheViewClosed(t *testing.T) {
 	}
 	f.submit(typing(alice, "acme/api"))
 	f.nonePublished(t)
-	f.expectDM(t, alice, "Your subscription was not saved.\nYou are subscribed to acme/api already.\nOpen the Home tab to try again.")
+	f.expectDM(t, alice, "Your subscription was not saved.\nYou are subscribed to acme/api already.\nOpen the Home tab to change its settings.")
 }
 
 // The limit refuses a 51st subscription from the offer and from the form.
@@ -1670,4 +1671,91 @@ func TestUseMyDefaults(t *testing.T) {
 	hasChosen(t, f.repo(t, 999), records.RepoOn, nil, customFilters())
 	hasChosen(t, f.repo(t, apiRepo), records.RepoIgnored, ticks(false, false, true, false), customFilters())
 	f.logIsQuiet(t)
+}
+
+// A slow store does not stop the buttons that open no form, and those that open
+// one are given up with the trigger.
+func TestHomeButtonsWithSlowStore(t *testing.T) {
+	st := &slowStore{Store: store.NewMemory()}
+	f := newFixture(t, st)
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, customRepo())
+	st.wait = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		m := &memViews{start: time.Now()}
+		f.ui.views = m
+		for _, a := range []slackapp.Action{press(alice, actionEdit, "101/100"), press(alice, actionSubscribe, "101"), press(alice, actionDefaults, "101")} {
+			start := time.Now()
+			f.ui.Action(ctx, a)
+			if took := time.Since(start); took > openLimit {
+				t.Errorf("%s took %v", a.ActionID, took)
+			}
+		}
+		f.ui.Action(ctx, press(alice, actionFollow, "101/100"))
+		f.ui.Action(ctx, press(alice, actionUnsubscribe, "101/100"))
+	})
+	st.wait = 0
+	if got := f.repo(t, apiRepo); got.State != records.RepoIgnored || len(got.Boxes[slackDelivery]) != 0 {
+		t.Errorf("stored %+v", got)
+	}
+}
+
+// The store never answers. The check limit covers the reading of the account.
+func TestSubscriptionWhenTheStoreNeverAnswers(t *testing.T) {
+	st := &slowStore{Store: store.NewMemory()}
+	f := newFixture(t, st)
+	f.link(t, alice, 101, "octocat")
+	st.wait = -1
+	synctest.Test(t, func(t *testing.T) {
+		m := &memViews{start: time.Now()}
+		f.ui.views = m
+		if answered, took := f.answeredAt(typing(alice, "acme/api")); answered != 0 || took != settings.CheckLimit {
+			t.Errorf("answered after %v and done after %v", answered, took)
+		}
+		if len(m.updates) != 1 || sections(m.updates[0].view)[0] != "Your subscription was not saved." {
+			t.Errorf("updates %+v", m.updates)
+		}
+	})
+}
+
+// The store stops answering during the checks, so the form cannot be drawn
+// again. The view says why, and how to try again.
+func TestSubscriptionRefusedWithSlowStore(t *testing.T) {
+	st := &slowStore{Store: store.NewMemory()}
+	f := newFixture(t, st)
+	f.link(t, alice, 101, "octocat")
+	f.github.wait = -1
+	synctest.Test(t, func(t *testing.T) {
+		m := &memViews{start: time.Now()}
+		f.ui.views = m
+		st.wait, st.from = -1, time.Now().Add(time.Second)
+		if _, took := f.answeredAt(typing(alice, "acme/api")); took != settings.CheckLimit+drawCallLimit {
+			t.Errorf("done after %v", took)
+		}
+		want := []string{"Your subscription was not saved.", "GitHub did not answer in time.", "Close this and try again in a minute."}
+		if len(m.updates) != 1 || !slices.Equal(sections(m.updates[0].view), want) {
+			t.Errorf("updates %+v", m.updates)
+		}
+	})
+}
+
+// A form that comes back after a refusal keeps what the boxes were when it was
+// first opened, so saving it again changes only the boxes the user changed.
+func TestRefusedFormKeepsWhatTheBoxesWere(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.choose(t, chosen(apiRepo, "acme/api", nil, settings.DefaultFilters()))
+	v := f.opened(t, actionEdit, "101/100")
+	if _, err := f.ui.settings.ChangeRepository(ctx, octocat, apiRepo, settings.Change{
+		Set: map[records.DeliveryName]records.Boxes{slackDelivery: {settings.WorkflowFailed: false}}}); err != nil {
+		t.Fatal(err)
+	}
+	s := submitted(alice, v, nil)
+	s.Selected[inputEvents] = []string{"reviews_complete", "checks_failed", "workflow_failed"}
+	f.github.instErr = errors.New("502 Bad Gateway")
+	again := f.result(t, s)
+	f.github.instErr = nil
+	f.saved(t, submitted(alice, again, nil), "acme/api")
+	hasChosen(t, f.repo(t, apiRepo), records.RepoOn,
+		records.Boxes{settings.ChangesRequested: false, settings.WorkflowFailed: false}, settings.DefaultFilters())
 }
