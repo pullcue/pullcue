@@ -16,9 +16,14 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// SaveLimit is how long adding, changing or deleting a rule may take, checks
-// included. Slack waits 3 seconds for the answer to a form.
-const SaveLimit = 2500 * time.Millisecond
+// CheckLimit is how long adding, changing or deleting a rule may take, checks
+// included, and how long listing the organisations may. It is one figure for
+// several calls to GitHub, one after another. Nobody waits for the answer to a
+// form meanwhile: whoever calls has given it already.
+const CheckLimit = 22 * time.Second
+
+// Limit is the most rules a channel can have. It keeps the list of them small.
+const Limit = 5
 
 // postCheckLimit is how long asking the chat platform whether PullCue can
 // post in a channel may take. The answer is wanted inside Slack's 3 seconds
@@ -27,7 +32,7 @@ const postCheckLimit = time.Second
 
 // announceLimit is how long posting the note of an added, changed or deleted
 // rule in its channel may take. The note is posted after the save, apart from
-// the answer to the form, so it does not count against SaveLimit.
+// what the user is shown, so it does not count against CheckLimit.
 const announceLimit = 10 * time.Second
 
 // announceEvery is the time between two notes that one call leads to. Slack takes
@@ -156,6 +161,10 @@ const (
 	ReasonChanged Reason = "changed"
 	// ReasonCheck means a check failed. The fields say which.
 	ReasonCheck Reason = "check failed"
+	// ReasonTooSlow means the checks were not over within CheckLimit.
+	ReasonTooSlow Reason = "too slow"
+	// ReasonLimit means the channel has Limit rules already.
+	ReasonLimit Reason = "limit"
 )
 
 // Refusal is a rule that was not saved or deleted, with a message a user can
@@ -190,9 +199,20 @@ func refuse(reason Reason, f Field, msg string) *Refusal {
 const (
 	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the rule's repositories."
 	msgChanged   = "This rule was changed or deleted since you opened it. Open the list again to see it as it is now."
-	msgTooSlow   = "Checking the repositories took too long. Try again, or name fewer repositories."
+	msgTooSlow   = "GitHub did not answer in time, so the rule could not be checked and was not saved. Save again in a minute."
 	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
+
+	msgChangedDelete = "It was changed after you opened the list. The list now shows it as it is."
+	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."
 )
+
+// LimitMessage says that a channel with n rules, Limit or more, takes no more.
+func LimitMessage(n int) string {
+	if n > Limit {
+		return fmt.Sprintf("This channel has %d rules, and PullCue allows %d. Delete %d to add another.", n, Limit, n-Limit+1)
+	}
+	return fmt.Sprintf("This channel has %d rules, the most PullCue allows. Delete one to add another.", n)
+}
 
 // Service lists, adds, changes and deletes channel rules, checking each one
 // first.
@@ -219,8 +239,8 @@ type Deps struct {
 	// ping that was removed, in the rule's channel. Nil posts nothing.
 	Sender chat.Sender
 	Now    func() time.Time
-	// Log is where a failed CanPost or a failed note is reported. Nil
-	// discards it.
+	// Log is where a failed check, a failed CanPost or a failed note is
+	// reported. Nil discards it.
 	Log *slog.Logger
 	// Platform is the chat platform's name, as the note of a removed ping gives
 	// it.
@@ -253,8 +273,11 @@ func (s *Service) CanPost(ctx context.Context, c chat.Channel) bool {
 }
 
 // Organizations lists the organisations and personal accounts PullCue is
-// installed on, which are those a rule can name, sorted by name.
+// installed on, which are those a rule can name, sorted by name. It takes at
+// most CheckLimit.
 func (s *Service) Organizations(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
+	defer cancel()
 	insts, err := s.github.Installations(ctx)
 	if err != nil {
 		return nil, err
@@ -286,17 +309,27 @@ func (s *Service) List(ctx context.Context, c chat.Channel) ([]records.Rule, err
 }
 
 // Add checks a new rule and saves it under a number no rule has had. A rule that
-// fails a check is refused with a *Refusal.
-func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule, error) {
-	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
+// fails a check, or is for a channel that has Limit rules, is refused with a
+// *Refusal. The rules are counted before the checks, so two people who add the
+// last one at the same moment can both succeed.
+func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (_ records.Rule, err error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
 	defer cancel()
+	defer func(start time.Time) { err = s.failed(ctx, start, 0, err, msgTooSlow) }(time.Now())
+	have, err := s.List(ctx, e.Channel)
+	if err != nil {
+		return records.Rule{}, err
+	}
+	if len(have) >= Limit {
+		return records.Rule{}, refuse(ReasonLimit, FieldNone, LimitMessage(len(have)))
+	}
 	r, err := s.check(ctx, user, e, nil)
 	if err != nil {
-		return records.Rule{}, tooSlow(ctx, err)
+		return records.Rule{}, err
 	}
 	saved, err := s.db.AddRule(ctx, r)
 	if err != nil {
-		return records.Rule{}, tooSlow(ctx, err)
+		return records.Rule{}, err
 	}
 	s.announce(ctx, note{saved, chat.Line{
 		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added rule %d: %s.", saved.Number, describe(saved)))}})
@@ -308,22 +341,23 @@ func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule
 // well as after, except one it named before that no installation covers any
 // more. A rule that fails a check, or has changed since it was read, is
 // refused with a *Refusal.
-func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.Rule, error) {
-	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
+func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (_ records.Rule, err error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
 	defer cancel()
+	defer func(start time.Time) { err = s.failed(ctx, start, e.Number, err, msgTooSlow) }(time.Now())
 	if len(e.Version) == 0 {
 		return records.Rule{}, refuse(ReasonChanged, FieldNone, msgChanged)
 	}
 	old, found, err := s.db.Rule(ctx, e.Number)
 	if err != nil {
-		return records.Rule{}, tooSlow(ctx, err)
+		return records.Rule{}, err
 	}
 	if !found || old.Version != e.Version {
 		return records.Rule{}, refuse(ReasonChanged, FieldNone, msgChanged)
 	}
 	r, err := s.check(ctx, user, e, &old)
 	if err != nil {
-		return records.Rule{}, tooSlow(ctx, err)
+		return records.Rule{}, err
 	}
 	r.Number, r.Version = old.Number, old.Version
 	saved, err := s.db.PutRule(ctx, r)
@@ -331,7 +365,7 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.R
 		return records.Rule{}, refuse(ReasonChanged, FieldNone, msgChanged)
 	}
 	if err != nil {
-		return records.Rule{}, tooSlow(ctx, err)
+		return records.Rule{}, err
 	}
 	s.announce(ctx, note{saved, chat.Line{
 		chat.MentionUser(user), chat.Text(fmt.Sprintf(" changed rule %d. It is now %s.", saved.Number, describe(saved)))}})
@@ -339,37 +373,54 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.R
 }
 
 // Delete deletes a rule, if the user can read every repository it names
-// that an installation still covers. Deleting a rule that is not there
-// succeeds. A refusal is a *Refusal.
-func (s *Service) Delete(ctx context.Context, user chat.User, number int) error {
-	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
+// that an installation still covers and the rule is still the version they
+// saw. Deleting a rule that is not there succeeds. A refusal is a *Refusal.
+func (s *Service) Delete(ctx context.Context, user chat.User, number int, version records.Version) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
 	defer cancel()
+	defer func(start time.Time) { err = s.failed(ctx, start, number, err, msgTooSlowDelete) }(time.Now())
 	accounts, err := s.accounts(ctx, user)
 	if err != nil {
-		return tooSlow(ctx, err)
+		return err
 	}
-	r, found, err := s.db.Rule(ctx, number)
+	r, found, err := s.asSeen(ctx, number, version)
 	if err != nil || !found {
-		return tooSlow(ctx, err)
+		return err
 	}
 	// A repository no installation covers any more is not checked, so that a
 	// rule naming one that was deleted or left the installation can still be
 	// deleted.
 	checks := s.access.CheckAll(ctx, access.NewPeople(s.github, s.db, s.log), storedRepos(r), accounts)
 	if err := access.FirstError(checks); err != nil {
-		return tooSlow(ctx, err)
+		return err
 	}
 	if bad := access.Unreadable(access.Covered(checks)); len(bad) > 0 {
 		return refuse(ReasonCheck, FieldNone, fmt.Sprintf(
 			"You cannot delete this rule, because PullCue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
 	}
+	// The checks can take a while, and someone may have changed the rule
+	// meanwhile. The store deletes whatever version there is, so a change made
+	// after this is still lost.
+	if _, found, err = s.asSeen(ctx, number, version); err != nil || !found {
+		return err
+	}
 	if err := s.db.DeleteRule(ctx, number); err != nil {
-		return tooSlow(ctx, err)
+		return err
 	}
 	s.announce(ctx, note{r, chat.Line{
 		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted rule %d (%s).", r.Number, repoNames(r)))}})
 	return nil
+}
+
+// asSeen reads a rule that a user is to delete, and refuses it if it is not the
+// version they saw. found is false if there is no such rule.
+func (s *Service) asSeen(ctx context.Context, number int, version records.Version) (r records.Rule, found bool, err error) {
+	r, found, err = s.db.Rule(ctx, number)
+	if err == nil && found && r.Version != version {
+		return records.Rule{}, false, refuse(ReasonChanged, FieldNone, msgChangedDelete)
+	}
+	return r, found, err
 }
 
 // RemovePings takes the ping off every rule that pings a chat user whose account
@@ -495,13 +546,20 @@ func repoNames(r records.Rule) string {
 	return strings.Join(names, ", ")
 }
 
-// tooSlow turns running out of time into the refusal that says so.
-func tooSlow(ctx context.Context, err error) error {
-	if err != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded)) {
-		var ref *Refusal
-		if !errors.As(err, &ref) {
-			return refuse(ReasonCheck, FieldRepositories, msgTooSlow)
-		}
+// failed is the error that adding, changing or deleting a rule returns when it
+// ended in err. A refusal is as it is. Anything else is logged with how long it
+// all took, since start, and running out of time becomes the refusal that says
+// so, with msg. number is 0 for a new rule.
+func (s *Service) failed(ctx context.Context, start time.Time, number int, err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	if _, refused := errors.AsType[*Refusal](err); refused {
+		return err
+	}
+	s.log.Warn("could not check, save or delete a rule", "rule", number, "took", time.Since(start), "err", err)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return refuse(ReasonTooSlow, FieldNone, msg)
 	}
 	return err
 }
@@ -656,7 +714,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 				} else {
 					t, ok, err := s.seeTeam(ctx, people, now[0], *team, accounts, old)
 					if err != nil {
-						return records.Rule{}, err
+						return records.Rule{}, fmt.Errorf("checking the team %s: %w", team, err)
 					}
 					if msg := teamOrg(*team, t, ok, now); msg != "" {
 						bad[FieldTeam] = msg

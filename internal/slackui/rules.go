@@ -45,8 +45,7 @@ const (
 )
 
 // answerLimit is how long the answer to a submitted form may take. Slack
-// waits 3 seconds for it, and saving a rule takes up to rules.SaveLimit of
-// that.
+// waits 3 seconds for it, and the work may take longer.
 const answerLimit = 2800 * time.Millisecond
 
 // maxListed is how many rules the list shows. Each takes three blocks, a
@@ -719,19 +718,11 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission) slackapp.S
 // deleteRule deletes a rule if it is still the given version, and returns
 // what the list should say at its top: why it was not deleted, or nothing.
 func (u *UI) deleteRule(ctx context.Context, user chat.User, channel chat.Channel, number int, version records.Version) string {
-	r, found, err := u.db.Rule(ctx, number)
-	switch {
-	case err != nil:
-		u.log.Error("could not read a rule", "rule", number, "err", err)
-		return "Something went wrong. Try again in a minute."
-	case !found:
-		return ""
-	case r.Version != version:
-		return msgChangedSinceList
-	}
-	err = u.rules.Delete(ctx, user, number)
+	err := u.rules.Delete(ctx, user, number, version)
 	var refusal *rules.Refusal
 	switch {
+	case errors.As(err, &refusal) && refusal.Reason == rules.ReasonChanged:
+		return msgChangedSinceList
 	case errors.As(err, &refusal):
 		u.log.Info("rule delete refused", "rule", number, "chat_user", user.ID, "reason", refusal.Reason)
 		return u.refusalText(refusal)

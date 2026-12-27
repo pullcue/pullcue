@@ -678,7 +678,11 @@ func rule(ctx context.Context, a *app.App, cmd string, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		if err := a.Rules.Delete(ctx, u, n); err != nil {
+		old, _, err := a.Records.Rule(ctx, n)
+		if err != nil {
+			return err
+		}
+		if err := a.Rules.Delete(ctx, u, n, old.Version); err != nil {
 			return printRefusal(out, err)
 		}
 		_, err = fmt.Fprintf(out, "deleted rule %d\n", n)

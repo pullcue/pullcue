@@ -68,7 +68,7 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 	}
 	checkNote(t, notes[1], other, " changed rule 1. It is now acme/api.")
 
-	if err := fx.svc.Delete(ctx, dev, changed.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
 		t.Fatal(err)
 	}
 	notes = fx.notes(t)
@@ -78,7 +78,7 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 	checkNote(t, notes[2], dev, " deleted rule 1 (acme/api).")
 
 	// Deleting a rule that is not there changes nothing, and says nothing.
-	if err := fx.svc.Delete(ctx, dev, changed.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(fx.notes(t)); n != 3 {
@@ -104,7 +104,7 @@ func TestARefusalIsNotAnnounced(t *testing.T) {
 	if _, err := fx.svc.Change(ctx, dev, e); err == nil {
 		t.Error("the change was not refused")
 	}
-	if err := fx.svc.Delete(ctx, dev, added.Number); err == nil {
+	if err := fx.svc.Delete(ctx, dev, added.Number, added.Version); err == nil {
 		t.Error("the delete was not refused")
 	}
 	// A change of a version that is no longer the rule's is refused too.
@@ -117,7 +117,7 @@ func TestARefusalIsNotAnnounced(t *testing.T) {
 		t.Error("the stale change was not refused")
 	}
 	// Someone with no linked account is refused.
-	if err := fx.svc.Delete(ctx, nobody, added.Number); err == nil {
+	if err := fx.svc.Delete(ctx, nobody, added.Number, added.Version); err == nil {
 		t.Error("the unlinked delete was not refused")
 	}
 	if n := len(fx.notes(t)); n != before {
@@ -145,7 +145,7 @@ func TestAFailedNoteLeavesTheChangeInPlace(t *testing.T) {
 	if stored, _, _ := fx.db.Rule(ctx, added.Number); stored.Version != changed.Version || stored.OnClose != records.ModeNone {
 		t.Errorf("stored %+v", stored)
 	}
-	if err := svc.Delete(ctx, dev, added.Number); err != nil {
+	if err := svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if n := fx.ruleNumbers(t); len(n) != 0 {

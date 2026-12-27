@@ -21,9 +21,10 @@ import (
 // that list them within the size a chat platform allows.
 const Limit = 50
 
-// SaveLimit is how long saving a repository's form may take, checks included.
-// A chat platform waits 3 seconds for the answer to one.
-const SaveLimit = 2500 * time.Millisecond
+// CheckLimit is how long saving a repository's form may take, checks included.
+// It is one figure for several calls to GitHub, one after another. Nobody waits
+// for the answer to the form meanwhile: whoever calls has given it already.
+const CheckLimit = 22 * time.Second
 
 // availableLimit is how long Read may take to ask GitHub whether each
 // repository that is on is still covered by an installation.
@@ -68,7 +69,7 @@ func (r *Refusal) Error() string {
 // The messages of refusals.
 const (
 	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the repository."
-	msgTooSlow   = "Checking the repository took too long. Try again."
+	msgTooSlow   = "GitHub did not answer in time, so the repository could not be checked and your subscription was not saved. Try again in a minute."
 	msgNotAName  = "Write the repository as owner/name, such as acme/api."
 )
 
@@ -421,17 +422,18 @@ func (s *Service) person(ctx context.Context, a Account, boxes map[records.Deliv
 
 // Add turns on a repository typed as owner/name, with the changes the form
 // makes to what a repository starts with. The repository is checked first,
-// and so is the limit, all within SaveLimit. One that is on already is not
+// and so is the limit, all within CheckLimit. One that is on already is not
 // changed: Add returns it with ErrAlreadyOn. A refusal is a *Refusal.
-func (s *Service) Add(ctx context.Context, a Account, typed string, c Change) (records.PersonRepo, error) {
-	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
+func (s *Service) Add(ctx context.Context, a Account, typed string, c Change) (_ records.PersonRepo, err error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
 	defer cancel()
+	defer func(start time.Time) { err = s.failed(ctx, start, a, err) }(time.Now())
 	owner, name, ok := strings.Cut(strings.TrimSpace(typed), "/")
 	if !ok || owner == "" || name == "" || strings.ContainsAny(owner+name, "/ \t\r\n") {
 		return records.PersonRepo{}, &Refusal{Reason: ReasonRepository, Message: msgNotAName}
 	}
 	if _, err := s.person(ctx, a, c.boxes()); err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, err)
+		return records.PersonRepo{}, err
 	}
 	return s.turnOn(ctx, a, access.Repo{Owner: owner, Name: name}, func(r *records.PersonRepo, was records.RepoState) error {
 		if was == records.RepoOn {
@@ -446,10 +448,11 @@ func (s *Service) Add(ctx context.Context, a Account, typed string, c Change) (r
 // TurnOn turns a repository on, as an offer's Subscribe button does. One that
 // is on already keeps what was chosen for it, and any other starts afresh. The
 // repository is checked first, and so is the limit. A refusal is a *Refusal.
-func (s *Service) TurnOn(ctx context.Context, a Account, repo records.RepositoryID) (records.PersonRepo, error) {
+func (s *Service) TurnOn(ctx context.Context, a Account, repo records.RepositoryID) (_ records.PersonRepo, err error) {
+	defer func(start time.Time) { err = s.failed(ctx, start, a, err) }(time.Now())
 	r, err := s.stored(ctx, a, repo)
 	if err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, err)
+		return records.PersonRepo{}, err
 	}
 	return s.turnOn(ctx, a, r, func(r *records.PersonRepo, was records.RepoState) error {
 		if was != records.RepoOn {
@@ -460,18 +463,19 @@ func (s *Service) TurnOn(ctx context.Context, a Account, repo records.Repository
 }
 
 // ChangeRepository changes what was chosen for a repository. The repository is
-// checked first, and so is the limit, all within SaveLimit. One that was
+// checked first, and so is the limit, all within CheckLimit. One that was
 // ignored while the form was open is turned on again, with what was chosen for
 // it before. A refusal is a *Refusal.
-func (s *Service) ChangeRepository(ctx context.Context, a Account, repo records.RepositoryID, c Change) (records.PersonRepo, error) {
-	ctx, cancel := context.WithTimeout(ctx, SaveLimit)
+func (s *Service) ChangeRepository(ctx context.Context, a Account, repo records.RepositoryID, c Change) (_ records.PersonRepo, err error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckLimit)
 	defer cancel()
+	defer func(start time.Time) { err = s.failed(ctx, start, a, err) }(time.Now())
 	if _, err := s.person(ctx, a, c.boxes()); err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, err)
+		return records.PersonRepo{}, err
 	}
 	r, err := s.stored(ctx, a, repo)
 	if err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, err)
+		return records.PersonRepo{}, err
 	}
 	return s.turnOn(ctx, a, r, func(r *records.PersonRepo, was records.RepoState) error {
 		if was != records.RepoOn && was != records.RepoIgnored {
@@ -599,7 +603,7 @@ func (s *Service) turnOn(ctx context.Context, a Account, repo access.Repo, chang
 	res := s.access.Check(ctx, access.NewPeople(s.github, s.db, s.log), repo,
 		[]githubapp.Account{{ID: int64(a.ID), Login: a.Login}})
 	if res.Err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, fmt.Errorf("checking %s: %w", name, res.Err))
+		return records.PersonRepo{}, fmt.Errorf("checking %s: %w", name, res.Err)
 	}
 	if !res.Readable {
 		return records.PersonRepo{}, &Refusal{Reason: ReasonRepository, Message: cantFind(name)}
@@ -608,7 +612,7 @@ func (s *Service) turnOn(ctx context.Context, a Account, repo access.Repo, chang
 
 	all, err := s.db.PersonRepos(ctx, a.ID)
 	if err != nil {
-		return records.PersonRepo{}, tooSlow(ctx, err)
+		return records.PersonRepo{}, err
 	}
 	others := 0
 	for _, r := range all {
@@ -616,7 +620,7 @@ func (s *Service) turnOn(ctx context.Context, a Account, repo access.Repo, chang
 			others++
 		}
 	}
-	saved, err := s.apply(ctx, a, id, func(r *records.PersonRepo, was records.RepoState) error {
+	return s.apply(ctx, a, id, func(r *records.PersonRepo, was records.RepoState) error {
 		if was != records.RepoOn && others >= Limit {
 			return &Refusal{Reason: ReasonLimit, Message: MsgLimit}
 		}
@@ -627,7 +631,6 @@ func (s *Service) turnOn(ctx context.Context, a Account, repo access.Repo, chang
 		r.RepositoryName = res.Repository.FullName
 		return nil
 	})
-	return saved, tooSlow(ctx, err)
 }
 
 // changeFunc changes a record. was is the state it had, or "" if there was
@@ -666,14 +669,18 @@ func (s *Service) apply(ctx context.Context, a Account, repo records.RepositoryI
 	}
 }
 
-// tooSlow turns running out of time into the refusal that says so.
-func tooSlow(ctx context.Context, err error) error {
+// failed is the error that turning on or changing a repository returns when it
+// ended in err. A refusal, and ErrAlreadyOn, are as they are. Anything else is
+// logged with how long it all took, since start, and running out of time becomes
+// the refusal that says so.
+func (s *Service) failed(ctx context.Context, start time.Time, a Account, err error) error {
 	if err == nil {
 		return nil
 	}
 	if _, ok := errors.AsType[*Refusal](err); ok || errors.Is(err, ErrAlreadyOn) {
 		return err
 	}
+	s.log.Warn("could not check or save a subscription", "github_user", a.ID, "took", time.Since(start), "err", err)
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return &Refusal{Reason: ReasonTooSlow, Message: msgTooSlow}
 	}

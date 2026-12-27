@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -495,7 +496,7 @@ func TestUnlinkedUserCanListAndNotEdit(t *testing.T) {
 	if ref := refusal(t, err); ref.Reason != ReasonNotLinked {
 		t.Errorf("change: %+v", ref)
 	}
-	if ref := refusal(t, fx.svc.Delete(ctx, nobody, added.Number)); ref.Reason != ReasonNotLinked {
+	if ref := refusal(t, fx.svc.Delete(ctx, nobody, added.Number, added.Version)); ref.Reason != ReasonNotLinked {
 		t.Errorf("delete: %+v", ref)
 	}
 	if fx.gh.calls != calls {
@@ -714,7 +715,7 @@ func TestChangeOfADeletedRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fx.svc.Delete(ctx, dev, added.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, added.Number, added.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fx.svc.Change(ctx, dev, EditOf(added)); refusal(t, err).Reason != ReasonChanged {
@@ -760,7 +761,9 @@ func TestTwoAddsAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
-			r, err := fx.svc.Add(ctx, dev, goodEdit())
+			e := goodEdit()
+			e.Channel = chat.Channel{ID: fmt.Sprint("C", i)} // One channel does not take ten.
+			r, err := fx.svc.Add(ctx, dev, e)
 			if err != nil {
 				t.Error(err)
 			}
@@ -787,18 +790,18 @@ func TestDelete(t *testing.T) {
 	}
 
 	// octocat cannot read acme/secret.
-	ref := refusal(t, fx.svc.Delete(ctx, dev, secret.Number))
+	ref := refusal(t, fx.svc.Delete(ctx, dev, secret.Number, secret.Version))
 	want := "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."
 	if ref.Reason != ReasonCheck || ref.Fields[FieldNone] != want {
 		t.Errorf("refusal %+v", ref)
 	}
-	if err := fx.svc.Delete(ctx, dev, open.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, open.Number, open.Version); err != nil {
 		t.Fatal(err)
 	}
 	if n := fx.ruleNumbers(t); !slices.Equal(n, []int{secret.Number}) {
 		t.Errorf("rules %v", n)
 	}
-	if err := fx.svc.Delete(ctx, dev, open.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, open.Number, open.Version); err != nil {
 		t.Errorf("deleting a deleted rule: %v", err)
 	}
 }
@@ -821,7 +824,7 @@ func TestChangeAndDeleteWhereThePlatformCannotPost(t *testing.T) {
 	if stored, _, _ := fx.db.Rule(ctx, added.Number); stored.Version != added.Version {
 		t.Error("the change was saved")
 	}
-	if err := fx.svc.Delete(ctx, dev, added.Number); err != nil {
+	if err := fx.svc.Delete(ctx, dev, added.Number, added.Version); err != nil {
 		t.Fatal(err)
 	}
 	if n := fx.ruleNumbers(t); len(n) != 0 {
@@ -880,7 +883,7 @@ func TestRunningOutOfTime(t *testing.T) {
 	fx.gh.err = context.DeadlineExceeded
 	_, err := fx.svc.Add(ctx, dev, goodEdit())
 	ref := refusal(t, err)
-	if ref.Fields[FieldRepositories] != msgTooSlow || len(ref.Fields) != 1 {
+	if ref.Reason != ReasonTooSlow || ref.Fields[FieldNone] != msgTooSlow || len(ref.Fields) != 1 {
 		t.Errorf("refusal %+v", ref)
 	}
 	if n := fx.ruleNumbers(t); len(n) != 0 {
@@ -918,9 +921,271 @@ func TestTheChecksHaveALimit(t *testing.T) {
 		t.Fatalf("%d calls had a deadline, want 2", len(gh.deadlines))
 	}
 	for _, dl := range gh.deadlines {
-		if dl.Before(start.Add(SaveLimit)) || dl.After(end.Add(SaveLimit)) {
-			t.Errorf("deadline %v after the start, want %v", dl.Sub(start), SaveLimit)
+		if dl.Before(start.Add(CheckLimit)) || dl.After(end.Add(CheckLimit)) {
+			t.Errorf("deadline %v after the start, want %v", dl.Sub(start), CheckLimit)
 		}
+	}
+}
+
+// slowGitHub takes a time to answer each call, or never answers one with wait 0,
+// as a call whose context ends does.
+type slowGitHub struct {
+	*fakeGitHub
+	wait time.Duration
+	// before is called when the first call starts.
+	before func()
+	once   sync.Once
+}
+
+func (g *slowGitHub) pause(ctx context.Context) error {
+	g.once.Do(func() {
+		if g.before != nil {
+			g.before()
+		}
+	})
+	if g.wait == 0 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	select {
+	case <-time.After(g.wait):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *slowGitHub) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	return g.fakeGitHub.RepositoryInstallation(ctx, owner, name)
+}
+
+func (g *slowGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	return g.fakeGitHub.RepositoryInstallationByID(ctx, id)
+}
+
+func (g *slowGitHub) Repository(ctx context.Context, inst int64, owner, name string) (githubapp.Repository, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Repository{}, false, err
+	}
+	return g.fakeGitHub.Repository(ctx, inst, owner, name)
+}
+
+func (g *slowGitHub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Repository{}, false, err
+	}
+	return g.fakeGitHub.RepositoryByID(ctx, inst, id)
+}
+
+func (g *slowGitHub) Permission(ctx context.Context, inst int64, owner, name, login string) (string, int64, error) {
+	if err := g.pause(ctx); err != nil {
+		return "", 0, err
+	}
+	return g.fakeGitHub.Permission(ctx, inst, owner, name, login)
+}
+
+func (g *slowGitHub) Team(ctx context.Context, inst int64, org, slug string) (githubapp.Team, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Team{}, false, err
+	}
+	return g.fakeGitHub.Team(ctx, inst, org, slug)
+}
+
+func (g *slowGitHub) TeamByID(ctx context.Context, inst, org, id int64) (githubapp.Team, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Team{}, false, err
+	}
+	return g.fakeGitHub.TeamByID(ctx, inst, org, id)
+}
+
+func (g *slowGitHub) Installations(ctx context.Context) ([]githubapp.Installation, error) {
+	if err := g.pause(ctx); err != nil {
+		return nil, err
+	}
+	return g.fakeGitHub.Installations(ctx)
+}
+
+// With every call to GitHub taking 5 seconds, a rule is added, changed and
+// deleted, and the organisations are listed. The rule has a team, which makes
+// four calls in a row.
+func TestASlowGitHub(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := newFixture(t)
+		svc := NewService(Deps{Records: fx.db, GitHub: &slowGitHub{fakeGitHub: fx.gh, wait: 5 * time.Second}, Directory: fx.dir, Now: time.Now})
+		added, err := svc.Add(ctx, dev, goodEdit())
+		if err != nil {
+			t.Fatalf("add: %v", err)
+		}
+		changed, err := svc.Change(ctx, dev, EditOf(added))
+		if err != nil {
+			t.Fatalf("change: %v", err)
+		}
+		if err := svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
+			t.Errorf("delete: %v", err)
+		}
+		if orgs, err := svc.Organizations(ctx); err != nil || len(orgs) != 2 {
+			t.Errorf("organisations %v, %v", orgs, err)
+		}
+	})
+}
+
+// When GitHub never answers, each operation ends at the limit with the refusal
+// that says so, and the log says how long it took and what was being checked.
+func TestGitHubNeverAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := newFixture(t)
+		added, err := fx.svc.Add(ctx, dev, goodEdit())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf strings.Builder
+		svc := NewService(Deps{Records: fx.db, GitHub: &slowGitHub{fakeGitHub: fx.gh}, Directory: fx.dir, Now: time.Now,
+			Log: slog.New(slog.NewTextHandler(&buf, nil))})
+		for _, tt := range []struct {
+			name, msg string
+			do        func() error
+		}{
+			{"add", msgTooSlow, func() error { return second(svc.Add(ctx, dev, goodEdit())) }},
+			{"change", msgTooSlow, func() error { return second(svc.Change(ctx, dev, EditOf(added))) }},
+			{"delete", msgTooSlowDelete, func() error { return svc.Delete(ctx, dev, added.Number, added.Version) }},
+		} {
+			buf.Reset()
+			start := time.Now()
+			ref := refusal(t, tt.do())
+			if ref.Reason != ReasonTooSlow || len(ref.Fields) != 1 || ref.Fields[FieldNone] != tt.msg {
+				t.Errorf("%s: refusal %+v", tt.name, ref)
+			}
+			if took := time.Since(start); took != CheckLimit {
+				t.Errorf("%s took %v, want %v", tt.name, took, CheckLimit)
+			}
+			if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "took=22s") || !strings.Contains(out, "acme/api") {
+				t.Errorf("%s: log %s", tt.name, out)
+			}
+		}
+		start := time.Now()
+		if _, err := svc.Organizations(ctx); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != CheckLimit {
+			t.Errorf("listing the organisations took %v and gave %v", time.Since(start), err)
+		}
+		if n := fx.ruleNumbers(t); !slices.Equal(n, []int{added.Number}) {
+			t.Errorf("rules %v", n)
+		}
+	})
+}
+
+// A rule that changes while the checks of its delete run is not deleted, and one
+// that somebody else deletes meanwhile is gone, which is not an error.
+func TestDeleteOfARuleThatChangesDuringTheChecks(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deleted %v", gone), func(t *testing.T) {
+			fx := newFixture(t)
+			added, err := fx.svc.Add(ctx, dev, goodEdit())
+			if err != nil {
+				t.Fatal(err)
+			}
+			fx.svc.waitForNotes()
+			notes := len(fx.notes(t))
+			gh := &slowGitHub{fakeGitHub: fx.gh, wait: time.Nanosecond, before: func() {
+				if gone {
+					err = fx.db.DeleteRule(ctx, added.Number)
+				} else {
+					added.OnClose = records.ModeNone
+					_, err = fx.db.PutRule(ctx, added)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			}}
+			svc := NewService(Deps{Records: fx.db, GitHub: gh, Directory: fx.dir, Sender: fx.dir, Now: time.Now})
+			err = svc.Delete(ctx, dev, added.Number, added.Version)
+			svc.waitForNotes()
+			if gone {
+				if err != nil {
+					t.Error(err)
+				}
+			} else {
+				if ref := refusal(t, err); ref.Reason != ReasonChanged || ref.Fields[FieldNone] != msgChangedDelete {
+					t.Errorf("refusal %+v", ref)
+				}
+				if n := fx.ruleNumbers(t); !slices.Equal(n, []int{added.Number}) {
+					t.Errorf("rules %v", n)
+				}
+			}
+			if n := len(fx.notes(t)); n != notes {
+				t.Errorf("%d notes, want %d", n, notes)
+			}
+		})
+	}
+}
+
+// A rule that changed before the delete was confirmed is refused at once,
+// without asking GitHub.
+func TestDeleteOfAnOldVersion(t *testing.T) {
+	fx := newFixture(t)
+	added, err := fx.svc.Add(ctx, dev, goodEdit())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.svc.Change(ctx, dev, EditOf(added)); err != nil {
+		t.Fatal(err)
+	}
+	calls := fx.gh.calls
+	if ref := refusal(t, fx.svc.Delete(ctx, dev, added.Number, added.Version)); ref.Reason != ReasonChanged {
+		t.Errorf("refusal %+v", ref)
+	}
+	if fx.gh.calls != calls {
+		t.Error("GitHub was asked")
+	}
+}
+
+// A channel takes Limit rules, and refuses one more without asking GitHub. One
+// that has more, from before the limit, can still have them changed and deleted.
+func TestLimit(t *testing.T) {
+	fx := newFixture(t)
+	for range Limit {
+		if _, err := fx.svc.Add(ctx, dev, goodEdit()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(want string) {
+		t.Helper()
+		calls := fx.gh.calls
+		ref := refusal(t, second(fx.svc.Add(ctx, dev, goodEdit())))
+		if ref.Reason != ReasonLimit || len(ref.Fields) != 1 || ref.Fields[FieldNone] != want {
+			t.Errorf("refusal %+v", ref)
+		}
+		if fx.gh.calls != calls {
+			t.Error("GitHub was asked")
+		}
+	}
+	refused("This channel has 5 rules, the most PullCue allows. Delete one to add another.")
+	elsewhere := goodEdit()
+	elsewhere.Channel = chat.Channel{ID: "C2"}
+	if _, err := fx.svc.Add(ctx, dev, elsewhere); err != nil {
+		t.Errorf("another channel: %v", err)
+	}
+
+	rs, err := fx.svc.List(ctx, channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := fx.db.AddRule(ctx, rs[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("This channel has 7 rules, and PullCue allows 5. Delete 3 to add another.")
+	changed, err := fx.svc.Change(ctx, dev, EditOf(rs[0]))
+	if err != nil {
+		t.Fatalf("change: %v", err)
+	}
+	if err := fx.svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
+		t.Errorf("delete: %v", err)
 	}
 }
 
@@ -1024,7 +1289,7 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 			failed: true},
 		{name: "the installation lookup runs out of time", repos: "acme/old",
 			setup:  func(gh *fakeGitHub) { gh.installErr = map[string]error{"acme/old": context.DeadlineExceeded} },
-			reason: ReasonCheck, msg: msgTooSlow},
+			reason: ReasonTooSlow, msg: msgTooSlowDelete},
 		{name: "an unlinked user", repos: "acme/old",
 			setup: func(gh *fakeGitHub) { uncover(gh, "acme/old") },
 			user:  nobody, reason: ReasonNotLinked, msg: msgNotLinked},
@@ -1044,7 +1309,7 @@ func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 			if tt.user != (chat.User{}) {
 				user = tt.user
 			}
-			err = fx.svc.Delete(ctx, user, added.Number)
+			err = fx.svc.Delete(ctx, user, added.Number, added.Version)
 			switch {
 			case tt.failed:
 				if err == nil {
@@ -1266,7 +1531,7 @@ func TestRenamedAccountReadsRepositories(t *testing.T) {
 		if ref := refusal(t, second(fx.svc.Add(ctx, dev, goodEdit()))); ref.Fields[FieldRepositories] == "" {
 			t.Errorf("refusal %+v", ref)
 		}
-		if err := fx.svc.Delete(ctx, dev, r.Number); err == nil {
+		if err := fx.svc.Delete(ctx, dev, r.Number, r.Version); err == nil {
 			t.Error("deleted a rule on repositories the account cannot read")
 		}
 		if got := fx.login(t, 1); got != "octo-new" {
@@ -1276,7 +1541,7 @@ func TestRenamedAccountReadsRepositories(t *testing.T) {
 	t.Run("deleting is the first that finds the new login", func(t *testing.T) {
 		fx, r := seed(t)
 		fx.renameOctocat("octo-new")
-		if err := fx.svc.Delete(ctx, dev, r.Number); err == nil {
+		if err := fx.svc.Delete(ctx, dev, r.Number, r.Version); err == nil {
 			t.Error("deleted a rule on repositories the account cannot read")
 		}
 		if got := fx.login(t, 1); got != "octo-new" {
@@ -1296,7 +1561,7 @@ func TestRenamedAccountReadsRepositories(t *testing.T) {
 		if n := fx.gh.Reads(); n != 1 {
 			t.Errorf("%d reads by ID for two repositories, want 1", n)
 		}
-		if err := fx.svc.Delete(ctx, dev, r.Number); err != nil {
+		if err := fx.svc.Delete(ctx, dev, r.Number, r.Version); err != nil {
 			t.Error(err)
 		}
 		if got := fx.login(t, 1); got != "octo-new" {

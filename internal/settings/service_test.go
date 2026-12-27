@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/access"
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -406,12 +407,14 @@ func TestRenamedAccountTooSlow(t *testing.T) {
 		fx := newFixture(t)
 		fx.gh.Set("alice-new", int64(alice.ID))
 		fx.gh.perms["acme/api alice-new"] = githubapp.PermissionRead
-		fx.gh.OnRead(func() { time.Sleep(2 * SaveLimit) })
+		// The read has a limit of its own, which is longer.
+		const read = CheckLimit + 5*time.Second
+		fx.gh.OnRead(func() { time.Sleep(read) })
 		_, err := fx.svc.Add(ctx, alice, "acme/api", Change{})
 		if ref := refusal(t, err); ref.Reason != ReasonTooSlow {
 			t.Errorf("refusal %+v", ref)
 		}
-		time.Sleep(2 * SaveLimit)
+		time.Sleep(read)
 		synctest.Wait()
 		l, _, _ := fx.db.Link(ctx, alice.ID)
 		if l.GitHubLogin != "alice-new" {
@@ -465,6 +468,101 @@ func TestTooSlow(t *testing.T) {
 	}
 }
 
+// slowGitHub takes a time to answer each call, or never answers one with wait 0,
+// as a call whose context ends does.
+type slowGitHub struct {
+	*fakeGitHub
+	wait time.Duration
+}
+
+func (g slowGitHub) pause(ctx context.Context) error {
+	if g.wait == 0 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	select {
+	case <-time.After(g.wait):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g slowGitHub) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	return g.fakeGitHub.RepositoryInstallation(ctx, owner, name)
+}
+
+func (g slowGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	return g.fakeGitHub.RepositoryInstallationByID(ctx, id)
+}
+
+func (g slowGitHub) Repository(ctx context.Context, inst int64, owner, name string) (githubapp.Repository, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Repository{}, false, err
+	}
+	return g.fakeGitHub.Repository(ctx, inst, owner, name)
+}
+
+func (g slowGitHub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Repository{}, false, err
+	}
+	return g.fakeGitHub.RepositoryByID(ctx, inst, id)
+}
+
+func (g slowGitHub) Permission(ctx context.Context, inst int64, owner, name, login string) (string, int64, error) {
+	if err := g.pause(ctx); err != nil {
+		return "", 0, err
+	}
+	return g.fakeGitHub.Permission(ctx, inst, owner, name, login)
+}
+
+// With every call to GitHub taking 5 seconds, a repository is added and changed.
+// When GitHub never answers, each ends at the limit with the refusal that says
+// so, and the log says how long it took and what was being checked.
+func TestASlowGitHub(t *testing.T) {
+	for _, wait := range []time.Duration{5 * time.Second, 0} {
+		t.Run(wait.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fx := newFixture(t)
+				var buf strings.Builder
+				fx.svc.log = slog.New(slog.NewTextHandler(&buf, nil))
+				slow := slowGitHub{fakeGitHub: fx.gh, wait: wait}
+				fx.svc.github, fx.svc.access = slow, access.NewChecker(slow)
+				for name, do := range map[string]func() error{
+					"add":    func() error { _, err := fx.svc.Add(ctx, alice, "acme/web", Change{}); return err },
+					"change": func() error { _, err := fx.svc.ChangeRepository(ctx, alice, api, Change{}); return err },
+				} {
+					buf.Reset()
+					start := time.Now()
+					err := do()
+					if wait != 0 {
+						if err != nil {
+							t.Errorf("%s: %v", name, err)
+						}
+						continue
+					}
+					if ref := refusal(t, err); ref.Reason != ReasonTooSlow || ref.Message != msgTooSlow {
+						t.Errorf("%s: refusal %+v", name, ref)
+					}
+					if took := time.Since(start); took != CheckLimit {
+						t.Errorf("%s took %v, want %v", name, took, CheckLimit)
+					}
+					if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "took=22s") || !strings.Contains(out, "checking ") {
+						t.Errorf("%s: log %s", name, out)
+					}
+				}
+			})
+		})
+	}
+}
+
 // How long GitHub is given. Turning on answers no form, and has the caller's
 // limit, which is none here.
 func TestTimeLimits(t *testing.T) {
@@ -473,8 +571,8 @@ func TestTimeLimits(t *testing.T) {
 		limit time.Duration
 		do    func(fixture) error
 	}{
-		{"add", SaveLimit, func(fx fixture) error { _, err := fx.svc.Add(ctx, alice, "acme/web", Change{}); return err }},
-		{"change", SaveLimit, func(fx fixture) error { _, err := fx.svc.ChangeRepository(ctx, alice, api, Change{}); return err }},
+		{"add", CheckLimit, func(fx fixture) error { _, err := fx.svc.Add(ctx, alice, "acme/web", Change{}); return err }},
+		{"change", CheckLimit, func(fx fixture) error { _, err := fx.svc.ChangeRepository(ctx, alice, api, Change{}); return err }},
 		{"read", availableLimit, func(fx fixture) error { _, err := fx.svc.Read(ctx, alice); return err }},
 		{"turn on", 0, func(fx fixture) error { _, err := fx.svc.TurnOn(ctx, alice, api); return err }},
 	} {
