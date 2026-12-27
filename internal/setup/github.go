@@ -304,7 +304,7 @@ func (w *Wizard) existing(ctx context.Context, askOwner bool) *existingApp {
 // page's content security policy.
 func (w *Wizard) createForm(ctx context.Context, now time.Time, st *createScreen) string {
 	if w.d.Owner == "" {
-		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the organisation or personal account that will own the GitHub App, then restart PullCue. The button to create it appears here once that is set."
+		st.NoCreate = "Set PULLCUE_GITHUB_OWNER to the one that will own the GitHub App, then restart PullCue. The button to create it appears here once that is set."
 		return ""
 	}
 	owner, problem := w.ownerAccount(ctx)
@@ -922,7 +922,7 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	}
 	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, p.Kind, p.Name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
-		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update."
+		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update. Steps 1 and 2 are then here."
 	} else {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
 	}

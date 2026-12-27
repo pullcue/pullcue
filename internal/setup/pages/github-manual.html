@@ -4,8 +4,9 @@ that go back and forth between this page and GitHub. Only the owner's box
 sends anything to PullCue. The block of secrets is made in the browser: the
 "Generate env file" tab needs the script, and without it only "I'll write it
 myself" shows, with no tabs. The script makes the webhook secret too, once, when
-its button is clicked, so that a page loaded again never offers another secret
-than the one GitHub has. Without the script, a command to run stands there. */}}
+its button is clicked, and only below an owner whose form is there to open:
+"Update" loads the page again, which loses the secret. Without the script, a
+command to run stands there. */}}
 
 {{define "title"}}{{if eq .Page.Kind "enterprise"}}Create the GitHub App for an enterprise{{else}}Register the GitHub App by hand{{end}}{{end}}
 
@@ -20,7 +21,8 @@ than the one GitHub has. Without the script, a command to run stands there. */}}
 {{with .Enterprises}}<p class="note">Enter the enterprise's name as it is in its address on GitHub, after {{.}}</p>
 {{end}}</form>
 </section>
-
+{{if .NoName}}<p>Enter the enterprise's name and click <strong>Update</strong>. The steps then appear here.</p>
+{{else}}{{if .FormURL}}
 <h2 class="step">1. Generate a webhook secret</h2>
 <div id="secret-here" data-needs-script hidden>
 <p>GitHub signs what it sends to PullCue with this secret. It is made in your browser and is not sent to PullCue.</p>
@@ -29,7 +31,7 @@ than the one GitHub has. Without the script, a command to run stands there. */}}
 <div class="block"><pre id="webhook-secret"></pre>
 <button type="button" class="secondary copy" data-copy="webhook-secret" data-needs-script hidden>Copy</button>
 </div>
-<p>Copy it for step 2. Step 5 already has it. <strong>Keep this page open until you have downloaded the env file.</strong> If you close it or load it again, the secret is gone from it.</p>
+<p>Copy it for step 2. Step 5 already has it. <strong>Keep this page open until you have downloaded the env file.</strong> Closing it, loading it again or clicking <strong>Update</strong> loses the secret. If GitHub has it by then, generate another and put that one in the GitHub App's settings on GitHub.</p>
 </div>
 </div>
 <div id="secret-command">
@@ -40,11 +42,10 @@ than the one GitHub has. Without the script, a command to run stands there. */}}
 </div>
 
 <h2 class="step">2. Register the GitHub App</h2>
-{{if .FormURL}}<p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
+<p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
 <p>Every field is filled in for <strong>{{.AppName}}</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>
 {{if eq .Kind "organization"}}<p>The answer to <strong>Where can this GitHub App be installed?</strong> should be <strong>Only on this account</strong>.</p>
-{{end}}{{else if .NoName}}<p>First enter the enterprise's name above and click <strong>Update</strong>. The button that opens GitHub's form is then here.</p>
-{{else}}<p class="wrong">{{.NoForm}}</p>
+{{end}}{{else}}<p class="wrong">{{.NoForm}}</p>
 {{end}}
 <h2 class="step">3. Collect the credentials</h2>
 <p>GitHub now shows the new GitHub App's settings page. On it:</p>
@@ -106,4 +107,4 @@ PULLCUE_GITHUB_WEBHOOK_SECRET=&lt;the webhook secret from step 1&gt;
 </div>
 <hr>
 <p>Then add the secrets to PullCue and restart it. {{template "link" .Store}}</p>
-{{template "finish"}}{{template "help" "/setup/github/help"}}{{end}}{{end}}
+{{template "finish"}}{{end}}{{template "help" "/setup/github/help"}}{{end}}{{end}}

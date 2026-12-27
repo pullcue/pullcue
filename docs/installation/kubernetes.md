@@ -40,7 +40,7 @@ ingress:
 ```
 
 - **`baseURL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
-- **`github.owner`** is the organisation, or personal account, that will own the GitHub App.
+- **`github.owner`** is the organisation, or personal account, that will own the GitHub App. Leave it out if an enterprise will own it.
 
 Every value is listed in [Configuration](configuration.md#helm-values).
 

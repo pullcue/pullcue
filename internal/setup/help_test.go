@@ -76,11 +76,11 @@ func TestHelp(t *testing.T) {
 		"<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>",
 		`<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>`,
 		"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>",
-		"<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>",
+		"<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret and a private key. For the webhook secret, make one in step 1 of the page below and paste it into the settings. The App ID and Client ID are shown there.</p>",
 		`<a href="/setup/github/manual#make-the-block">Make the block of secrets</a>`,
 		"<p>Choose another name on GitHub's page. The name is only a label.</p>",
 		"<p>Your browser must be able to open PullCue's address, which is <code>https://pullcue.example.com</code>. It comes from <code>PULLCUE_BASE_URL</code>. Check it with whoever deployed PullCue.</p>",
-		"<p>Only an owner of the organisation can create its GitHub App. Ask an owner to do this half.</p>",
+		"<p>Only an owner of the organisation can create its GitHub App. Ask an owner to do this half. For an enterprise's GitHub App, it takes an owner of the enterprise.</p>",
 		`<p class="note">More in the install guide: <a href="https://pullcue.dev/docs/installation/troubleshooting/" target="_blank" rel="noopener">Troubleshooting</a></p>`,
 	} {
 		if !strings.Contains(body, want) {

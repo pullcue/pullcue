@@ -47,7 +47,7 @@ sudo chmod 600 /etc/pullcue/secrets.env
 ```
 
 - **`PULLCUE_BASE_URL`** is the address PullCue is served at. The GitHub App is registered with it, so it must be final.
-- **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App.
+- **`PULLCUE_GITHUB_OWNER`** is the organisation, or personal account, that will own the GitHub App. Leave it out if an enterprise will own it.
 - **`PULLCUE_SETUP_TOKEN`** is a random value that protects the setup page. PullCue is in setup mode for as long as it is set. Removing it is the [last step of the install](verify.md#1-remove-the-setup-token).
 
 ### 2. Start the service

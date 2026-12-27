@@ -36,7 +36,7 @@ These two are the block from [Create the Slack App](slack-app.md).
 | Variable | Secret | Purpose |
 |---|---|---|
 | `PULLCUE_SETUP_TOKEN` | Yes | Puts PullCue in setup mode for as long as it is set, and is what the setup page asks for. It must be at least 20 characters long, or PullCue names it and exits. [Remove it](verify.md#1-remove-the-setup-token) to finish the install |
-| `PULLCUE_GITHUB_OWNER` | No | The organisation or personal account that will own the GitHub App. Used only by the setup page |
+| `PULLCUE_GITHUB_OWNER` | No | The organisation or personal account that will own the GitHub App. Leave it out if an enterprise will own it. Used only by the setup page |
 
 The setup token alone decides the mode. While it is set, PullCue serves the setup page and sends nothing, even when every credential works. Without it, PullCue runs normally, and if a credential is missing or refused it says which and exits. A token set to nothing counts as not set.
 

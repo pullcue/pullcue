@@ -6,7 +6,7 @@ instead. */}}
 
 {{define "title"}}Create the GitHub App{{end}}
 
-{{define "body"}}{{with .Page}}<p>PullCue reads pull requests through a GitHub App. Choose by how many organisations PullCue will watch.</p>
+{{define "body"}}{{with .Page}}<p>PullCue reads pull requests through a GitHub App.{{if not .Personal}} Choose by how many organisations PullCue will watch.{{end}}</p>
 {{with .Exists}}<div class="notice warning">
 <h2>A GitHub App already exists{{with .Name}}: {{.}}{{end}}</h2>
 <p>Delete it first, or you will have two.</p>
@@ -17,14 +17,14 @@ instead. */}}
 </ol>
 </div>
 {{end}}
-<h2 class="step">{{if .Personal}}A personal account{{else}}One organisation{{end}}</h2>
-{{if .Owner}}<p>The GitHub App will belong to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.{{if not .Personal}} This is also the way for one organisation that is part of an enterprise.{{end}}</p>
+<h2 class="step">{{if .Personal}}A personal account{{else if .FormURL}}One organisation{{else}}One organisation, or a personal account{{end}}</h2>
+{{if .FormURL}}<p>The GitHub App will belong to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.{{if not .Personal}} This is also the way for one organisation that is part of an enterprise.{{end}}</p>
 <p><strong>What happens when you click</strong></p>
 <ol>
 <li>GitHub opens and asks you to confirm the GitHub App's name. It suggests <strong>{{.AppName}}</strong>, because the name must be unique across GitHub. Change it if you like.</li>
 <li>GitHub creates it and sends you back here, to save its secrets.</li>
 </ol>
-{{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{template "link" .OwnerPage}}{{end}}</p>
+<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{template "link" .OwnerPage}}{{end}}</p>
 <form method="post" action="{{.FormURL}}">
 <input type="hidden" name="manifest" value="{{.Manifest}}">
 <p><button type="submit">Create the GitHub App</button></p>
@@ -32,7 +32,7 @@ instead. */}}
 {{else}}<p class="wrong">{{.NoCreate}}</p>
 {{end}}
 <h2 class="step">Several organisations in an enterprise</h2>
-<p>The enterprise has to own the GitHub App, and GitHub has no single button for that. You create it with GitHub's own form, which PullCue fills in for you except for one field. The next page leads you through it.</p>
+<p>The enterprise has to own the GitHub App, and GitHub has no single button for that. You create it with GitHub's own form, which PullCue fills in for you except for one field. The next page leads you through it. Organisations that are not in one enterprise cannot share one PullCue.</p>
 <p class="note">You need to be an owner of the enterprise. Afterwards, an owner of each organisation installs the GitHub App there.</p>
 <p><a class="button secondary" href="/setup/github/manual?kind=enterprise">Create the GitHub App for an enterprise</a></p>
 <hr>

@@ -1020,7 +1020,8 @@ func TestCreateButtonOwner(t *testing.T) {
 		w, _, _ := flowWizard(t, f)
 		body := githubGet(w, signIn(t, w)).Body.String()
 		if !strings.Contains(body, `<p class="wrong">GitHub has no account named acme`) || createFormRE.MatchString(body) ||
-			strings.Contains(body, "You need to be an owner of <a") || !strings.Contains(body, "will belong to <strong>acme</strong>") ||
+			strings.Contains(body, "You need to be an owner of <a") || strings.Contains(body, "will belong to") || strings.Contains(body, "What happens when you click") ||
+			!strings.Contains(body, `<h2 class="step">One organisation, or a personal account</h2>`) ||
 			!strings.Contains(body, "Create the GitHub App for an enterprise</a>") {
 			t.Errorf("screen:\n%s", body)
 		}
@@ -1441,7 +1442,8 @@ func TestManual(t *testing.T) {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") || strings.Contains(body, "Where can this") ||
-			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organisation or Enterprise above, enter its name, and click Update.</p>") ||
+			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organisation or Enterprise above, enter its name, and click Update. Steps 1 and 2 are then here.</p>") ||
+			strings.Contains(body, "data-make-secret") ||
 			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
 			t.Errorf("%q: %d\n%s", tt.query, rec.Code, body)
 		}
@@ -1453,7 +1455,8 @@ func TestManual(t *testing.T) {
 	body := manualGet(w, "kind=enterprise", c).Body.String()
 	if linkRE.MatchString(body) || strings.Contains(body, `class="wrong"`) || strings.Contains(body, "acme") ||
 		!strings.Contains(body, `value="enterprise" checked>`) || !strings.Contains(body, `<input id="name" name="name" value="" `) ||
-		!strings.Contains(body, "<p>First enter the enterprise's name above and click <strong>Update</strong>. The button that opens GitHub's form is then here.</p>") {
+		!strings.Contains(body, "<p>Enter the enterprise's name and click <strong>Update</strong>. The steps then appear here.</p>") ||
+		strings.Contains(body, `class="step"`) || strings.Contains(body, "data-make-secret") {
 		t.Errorf("an enterprise with no name yet:\n%s", body)
 	}
 	if rec := manualGet(w, "kind=organization&name=acme", nil); !isSignInForm(rec) {

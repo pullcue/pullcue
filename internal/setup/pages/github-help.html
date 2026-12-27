@@ -38,8 +38,8 @@ opens a closed details element that holds the target of the address. */}}
 <details class="card question">
 <summary>I closed the page, or PullCue restarted, before I saved the secrets</summary>
 <div id="not-saved">
-<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret, a private key and a webhook secret. The App ID and Client ID are shown there.</p>
-<p>Then write the block with the new values, as the last step of registering by hand shows: <a href="/setup/github/manual#make-the-block">Make the block of secrets</a>.</p>
+<p>The quickest fix is to delete the GitHub App and create it again, as above. Or keep it and generate each secret anew in its settings: a client secret and a private key. For the webhook secret, make one in step 1 of the page below and paste it into the settings. The App ID and Client ID are shown there.</p>
+<p>Then write the block with the new values, in the last step of that page: <a href="/setup/github/manual#make-the-block">Make the block of secrets</a>.</p>
 </div>
 </details>
 <details class="card question">
@@ -57,7 +57,7 @@ opens a closed details element that holds the target of the address. */}}
 <details class="card question">
 <summary>GitHub does not offer to create the GitHub App for my organisation</summary>
 <div id="not-offered">
-<p>Only an owner of the organisation can create its GitHub App. Ask an owner to do this half.</p>
+<p>Only an owner of the organisation can create its GitHub App. Ask an owner to do this half. For an enterprise's GitHub App, it takes an owner of the enterprise.</p>
 </div>
 </details>
 <p class="note">More in the install guide: {{template "link" .Guide}}</p>

@@ -532,8 +532,8 @@ func testGenerator(t *testing.T, s *site, p *page) {
 }
 
 // The webhook secret is made in the browser, when its button is clicked and
-// only once, and is the one that Copy copies and the block has. A page loaded
-// again has none, and so never another than the one GitHub was given.
+// once for each time the page is loaded, and is the one the block gets. A page
+// loaded again has none until the button is clicked again.
 func testMakeSecret(t *testing.T, _ *site, p *page) {
 	const makeSecret = "button[data-make-secret]"
 	browserSignIn(p)
@@ -678,7 +678,7 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 		click("button[data-make-secret]", "Step 5 already has it.")
 	}
 	open(GitHubPath, "Several organisations in an enterprise")
-	click(`a[href="/setup/github/manual?kind=enterprise"]`, "First enter the enterprise's name above")
+	click(`a[href="/setup/github/manual?kind=enterprise"]`, "The steps then appear here.")
 	p.fill("#name", "an-enterprise-with-a-long-name")
 	click(`form[action="/setup/github/manual"] button`, "Open GitHub's registration form")
 	open(HelpPath, "Nothing here is beyond repair.")

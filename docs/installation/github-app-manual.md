@@ -22,7 +22,7 @@ On PullCue's setup page, click **Set up the GitHub App**. Then:
 
 The page that opens leads through the steps on this page. Click **Generate a webhook secret**, then **Copy**. GitHub signs each webhook with this secret, and PullCue checks the signature. The secret is made in your browser and is not sent to PullCue.
 
-Keep the page open until step 5 is done. It fills in the secret there for you, and has it only until you close the page or load it again.
+Keep the page open until step 5 is done. It fills in the secret there for you. Closing the page, loading it again or clicking **Update** loses the secret. If GitHub has it by then, generate another and put that one in the GitHub App's settings on GitHub.
 
 If you would sooner not use the setup page, make the secret yourself, and keep the output for steps 2 and 5:
 
@@ -79,7 +79,7 @@ GitHub then sends you to a PullCue page. Come back to the tab with the setup pag
 
 ## 5. Make the block
 
-The easy way is the setup page's **Generate env file** tab. Type the App ID, the Client ID and the client secret, choose the `.pem` file as the private key, and click **Download**. The webhook secret from step 1 is there already. It saves the block as `pullcue-github-secrets.env`. The file is made in your browser, and nothing you type is sent to PullCue. Each box shows a tick when its value looks right and a warning when it does not, but a warning does not stop the download.
+The easy way is the setup page's **Generate env file** tab. Type the App ID, the Client ID, the client secret and the webhook secret, choose the `.pem` file as the private key, and click **Download**. If you generated the webhook secret on the same page, it is there already. It saves the block as `pullcue-github-secrets.env`. The file is made in your browser, and nothing you type is sent to PullCue. Each box shows a tick when its value looks right and a warning when it does not, but a warning does not stop the download.
 
 To write it yourself instead, choose **I'll write it myself**, or do without the setup page. Put the five values into a file named `pullcue-github-secrets.env`:
 
