@@ -7,13 +7,13 @@ PullCue can give [Prometheus](https://prometheus.io) numbers about itself, so th
 PullCue serves its metrics at `/metrics` on a port of their own, and that port serves nothing else. `/metrics` on ports 8080 and 8081 answers "not found".
 
 <!-- tabs -->
-- **Package or tarball.** Add this to `settings.env` and restart PullCue. If Prometheus runs on the same machine, use `127.0.0.1:9090`, so that nothing else can reach the port:
+- **Package or tarball.** Add this to `settings.env` and restart PullCue:
 
   ```
   PULLCUE_METRICS_LISTEN_ADDR=:9090
   ```
 
-  Prometheus itself listens on port 9090 unless it is told otherwise. If it runs on the same machine, choose another port for PullCue.
+  If Prometheus runs on the same machine, use `127.0.0.1:9091` instead. Prometheus itself listens on port 9090 unless it is told otherwise, and no other machine can reach an address that begins `127.0.0.1`.
 
 - **Container.** Add this to `settings.env` and [replace the container](container.md#changing-the-configuration-later). A Prometheus on the same Docker network can then reach port 9090 of the container:
 
@@ -21,7 +21,7 @@ PullCue serves its metrics at `/metrics` on a port of their own, and that port s
   PULLCUE_METRICS_LISTEN_ADDR=:9090
   ```
 
-  If Prometheus is elsewhere, publish the port too, on an address that only it can reach.
+  If Prometheus is elsewhere, publish the port too, with another `-p` option in the `docker run` command. Give the machine's address on the private network that Prometheus is on, such as `-p 10.0.0.5:9090:9090`.
 
 - **Kubernetes.** Add this to `values.yaml` and run the `helm upgrade` command again:
 
@@ -120,12 +120,12 @@ The labels have these values:
 | Metrics | Outcomes |
 |---|---|
 | Webhooks | `handled`. `ignored`, for an event or an account that PullCue leaves alone. `failed`, which PullCue asks GitHub to send again. `refused`, for a request that is not a webhook of your GitHub App's, or that PullCue could not read |
-| Notifications | `told`. `not_told`, when it was no longer true or wanted, or had been told before. `refused`, when Slack will not take it. `expired`, when it could not be sent for 24 hours |
+| Notifications | `told`. `not_told`, when it was no longer true or wanted, or had been told before, or when one late message stood for several. `refused`, when Slack will not take it. `expired`, when it could not be sent for 24 hours |
 | Calls to GitHub | `ok`, `not_found`, `rate_limited` or `failed`. `not_found` is often an ordinary answer, such as that someone is not in a team |
 | Calls to Slack | `ok`, `rate_limited`. `refused`, when Slack answered with another error. `failed`, when there was no such answer |
 | The data store | `ok`, `not_found`, `conflict` or `failed`. `not_found` is an ordinary answer. So is `conflict`, when another copy or another webhook was quicker |
 
 Two things to know when you write a query:
 
-- **Each copy of PullCue counts what it did itself.** With more than one, add them up with `sum`. Every copy has a connection to Slack of its own. `pullcue_catchup_last_success_timestamp_seconds` is what a copy last read or wrote in the data store, so use `max`.
+- **Each copy of PullCue counts what it did itself.** With more than one, add the counts up with `sum`. Every copy has a connection to Slack of its own. Two metrics are about something that the copies share, so do not add those up: use `min by (installation, resource)` for `pullcue_github_rate_limit_remaining`, and `max` for `pullcue_catchup_last_success_timestamp_seconds`.
 - **A count appears when there is first something to count,** and starts again when PullCue restarts. Until a notification has been refused, for example, there is no series with `outcome="refused"`.

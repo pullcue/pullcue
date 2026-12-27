@@ -4,10 +4,13 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/pullcue/pullcue/internal/installpages"
 )
@@ -30,6 +33,10 @@ var labels = map[string][]string{
 	"pullcue_store_operation_duration_seconds":       {"operation", "outcome"},
 	"pullcue_catchup_last_success_timestamp_seconds": nil,
 }
+
+// descParts takes the name, the fixed labels and the others from the text of a
+// description, which gives them in no other way.
+var descParts = regexp.MustCompile(`fqName: "([^"]*)".*constLabels: \{([^}]*)\}, variableLabels: \{([^}]*)\}`)
 
 // full returns metrics that have each been given a value.
 func full() *Metrics {
@@ -68,6 +75,35 @@ func TestLabels(t *testing.T) {
 	}
 	if !maps.EqualFunc(got, labels, slices.Equal) {
 		t.Errorf("the metrics and their labels are\n%v, want\n%v", got, labels)
+	}
+
+	// Gather leaves out a metric that has no value, and full may have missed one.
+	descs := make(chan *prometheus.Desc)
+	go func() {
+		full().registry.Describe(descs)
+		close(descs)
+	}()
+	described := map[string][]string{}
+	for d := range descs {
+		p := descParts.FindStringSubmatch(d.String())
+		if p == nil {
+			t.Fatalf("cannot read %s", d)
+		}
+		if !strings.HasPrefix(p[1], "pullcue_") {
+			continue
+		}
+		var names []string
+		if p[3] != "" {
+			names = strings.Split(p[3], ",")
+		}
+		if p[2] != "" {
+			t.Errorf("%s has fixed labels: %s", p[1], p[2])
+		}
+		slices.Sort(names)
+		described[p[1]] = names
+	}
+	if !maps.EqualFunc(described, labels, slices.Equal) {
+		t.Errorf("the metrics that can be served are\n%v, want\n%v", described, labels)
 	}
 
 	page := installpages.Read(t, "metrics.md")

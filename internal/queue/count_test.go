@@ -43,5 +43,15 @@ func TestCount(t *testing.T) {
 		fx.queue(fx.forSarah(1, run(3)))
 		fx.wait(readEvery)
 		want("refused", "workflow_failed refused")
+
+		// An entry with nothing to tell, whose post cannot be edited either.
+		n := fx.rule(nil)
+		pr := fx.pr(2, func(pr *records.PullRequest) { pr.State = records.PRMerged })
+		_, err := fx.db.SaveShown(context.Background(), records.Shown{PR: ref(2), Delivery: fake, Destination: channel, Life: pr.Life, Rule: n,
+			Told: []string{records.PostKey, records.MergedKey}, State: records.PostOpen})
+		must(t, err)
+		fx.queue(fx.forChannel(2, records.EventMerged, records.MergedKey, n))
+		fx.wait(readEvery)
+		want("told before, and the edit refused", "merged refused")
 	})
 }

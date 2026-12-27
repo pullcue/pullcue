@@ -725,8 +725,8 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	// The local port, the metrics' port, the socket, the queue's worker and the
 	// timers run beside the HTTP server. If either port fails, Slack refuses the
 	// app-level token, or a later version of PullCue converts the store, everything
-	// stops. The first catch-up pass runs now that the listener is open, so the webhooks it asks for
-	// can be received.
+	// stops. The first catch-up pass runs now that the listener is open, so the
+	// webhooks it asks for can be received.
 	//
 	// The worker stops as the requests in flight do, and within their time. What
 	// they queue meanwhile waits for another copy, or for the next start.

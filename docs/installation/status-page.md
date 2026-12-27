@@ -64,6 +64,8 @@ Once PullCue has left setup mode, it listens on two ports:
 | The main port, 8080 | Everything on [Network access](network.md#paths) but `/status`, which answers "not found" there unless you set `PULLCUE_STATUS_GITHUB_TEAM` or `PULLCUE_STATUS_BEHIND_PROXY` | Whoever you route to it |
 | The local port, 8081 | `/status` and nothing else, always over plain HTTP | Only the machine PullCue runs on, or its pod, because it listens on `127.0.0.1` |
 
+If you turn on the [metrics for Prometheus](metrics.md), PullCue serves them on a third port.
+
 - **The local port asks for no sign-in.** Whoever can reach it can read the status page, so never route it from outside.
 - **`PULLCUE_STATUS_LISTEN_ADDR` moves the local port.** Docker needs this, because it cannot publish a port that listens only inside the container. See [Deploy as a container](container.md#1-write-the-two-configuration-files). On Kubernetes, leave it unset: a port-forward works without it, and the rest of the cluster could reach the page with it.
 - **PullCue warns in its log,** and says so on the status page, when the address is not a loopback one such as `127.0.0.1`. Other machines may then be able to reach the page, unless something else stops them.

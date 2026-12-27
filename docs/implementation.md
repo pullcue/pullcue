@@ -1359,7 +1359,7 @@ With `PULLCUE_METRICS_LISTEN_ADDR` set, PullCue serves `GET /metrics` in Prometh
 - **Slack's calls** are counted in the HTTP client that the Slack library is given. It reads the answer whole, because Slack says in the body whether a call worked.
 - **A rate limit** is taken from the headers of each answer to an installation, for the limits `core` and `graphql`. It is served until the time GitHub gives for the count to start again. The number would be wrong after that, and an installation that has gone leaves none behind. Calls made as the app itself have a limit of their own, which is not served.
 - **The time of the last catch-up pass** is that in the catch-up record, whichever copy made the pass. It is set each time a pass reads or writes the record.
-- **Notifications** are counted beside each line about one in the log.
+- **Notifications** are counted when they leave the queue, each once. One that is tried again is not counted until then.
 - **The client** is Prometheus's own for Go. It adds about 2 MB to the binary.
 
 ## Timers

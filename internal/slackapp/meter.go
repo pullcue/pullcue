@@ -45,15 +45,21 @@ func (m *meter) Do(req *http.Request) (*http.Response, error) {
 	}
 	data, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	took := time.Since(start)
+	body := io.Reader(bytes.NewReader(data))
 	if err != nil {
-		m.observe(method, callFailed, took)
-		return nil, err
+		// The caller still gets the status and the headers, which may say how long
+		// to wait, and the error where it would have met it.
+		body = io.MultiReader(body, brokenOff{err})
 	}
-	resp.Body = io.NopCloser(bytes.NewReader(data))
-	m.observe(method, answerOutcome(resp.StatusCode, data), took)
+	resp.Body = io.NopCloser(body)
+	m.observe(method, answerOutcome(resp.StatusCode, data), time.Since(start))
 	return resp, nil
 }
+
+// brokenOff is the end of a body that could not be read whole.
+type brokenOff struct{ err error }
+
+func (b brokenOff) Read([]byte) (int, error) { return 0, b.err }
 
 // answerOutcome is what an answer says came of the call.
 func answerOutcome(status int, body []byte) string {

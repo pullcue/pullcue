@@ -963,10 +963,15 @@ func TestStoreFailsAfterRefusal(t *testing.T) {
 			return res
 		})
 		w := fx.worker("a")
+		var counted []string
+		w.Count = func(_ records.Entry, outcome string) { counted = append(counted, outcome) }
 		fx.start(w)
 		fx.wait(time.Hour)
 		if n, h := len(fx.told()), w.Snapshot().Services[0]; n != 4 || h.Refused != 1 {
 			t.Errorf("handed over %d times, and the service is %+v", n, h)
+		}
+		if want := []string{"refused", "told"}; !slices.Equal(counted, want) {
+			t.Errorf("counted %q, want %q", counted, want)
 		}
 		fx.left(0)
 	})

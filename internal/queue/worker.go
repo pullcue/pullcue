@@ -83,8 +83,8 @@ type Deps struct {
 	Name string
 	Now  func() time.Time
 	Log  *slog.Logger
-	// Count, if set, is told what came of an entry, once for each line about a
-	// notification in the log: told, not_told, refused or expired.
+	// Count, if set, is told what came of an entry, once it has left the queue:
+	// told, not_told, refused or expired.
 	Count func(e records.Entry, outcome string)
 }
 

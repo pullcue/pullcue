@@ -3,6 +3,7 @@ package slackapp
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
@@ -10,6 +11,28 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 )
+
+// An answer that breaks off keeps its status and headers, so that Slack's wait is
+// still respected.
+func TestObserveBrokenOff(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("cut"))
+	}))
+	defer srv.Close()
+	c := NewClient(testToken, srv.URL+"/api/")
+	var calls []string
+	c.Observe(func(method, outcome string, _ time.Duration) { calls = append(calls, method+" "+outcome) })
+	_, err := c.DM(context.Background(), chat.User{ID: "U1"}, chat.NewMessage(chat.Line{chat.Text("hello")}))
+	if wait, limited := chat.IsRateLimited(err); !limited || wait != 30*time.Second {
+		t.Errorf("rate limited %v, wait %v: %v", limited, wait, err)
+	}
+	if want := []string{"chat.postMessage rate_limited"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
 
 // Each call is reported by its method, whether PullCue or the library makes it,
 // and its answer is still read as before.
