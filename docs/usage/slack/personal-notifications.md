@@ -84,7 +84,12 @@ Shows: the direct message titled "A workflow failed after PR <number> merged", w
 
 PullCue can be stopped for a while, or Slack can have trouble. Notifications from the last 30 minutes arrive when that is over.
 
-For anything older, up to 3 days back, you usually get one direct message, and not one for each thing you missed. It ends with "Late notification due to an outage. Other updates may have been missed: see your pull requests.", with a link to your pull requests on GitHub. It can come up to 10 minutes after the trouble is over. If Slack has trouble for more than a day, the messages from before the last 24 hours are lost.
+Anything older, up to 3 days back, comes in one direct message. It can come up to 10 minutes after the trouble is over.
+
+- **If you missed one thing,** you get the usual message, with "Late notification due to an outage" under it.
+- **If you missed several,** you get a list with a line for each pull request that says what happened, such as "PR 15 Add export: changes requested by @sam, checks failed". Each links to where you can read more.
+
+You can get a second message if more comes in after the first. If Slack has trouble for more than a day, the messages from before the last 24 hours are lost.
 
 A message that no longer applies is dropped: you are not told that a pull request's reviews are complete after it has merged, or about a notification that you have switched off in the meantime.
 

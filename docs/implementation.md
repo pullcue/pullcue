@@ -752,7 +752,7 @@ A `check_run` or `status` webhook names a commit and a result. PullCue handles i
 6. When the worker comes to the entry, it reads the record again. It lists the checks that fail by then and count for the author, with any that the author has been told about on that commit. If none of them is new to the author, nothing is sent. If the author has a DM about that commit, PullCue edits it. Otherwise it sends one.
 
 - **What was told** is recorded for each check, by the head commit and the check's name. A later entry for the commit is told only if a check is failing that is not recorded. A new head commit starts again.
-- **A check that fails again.** The record has a check as failed whether or not the author was told. They were not if the DM was refused or expired, if it was left out as late, or if a filter ruled the check out at the time. So the check that the webhook names leads to an entry again if the destination has no record of being told about it. It has to have failed after an entry about the commit's checks was last queued, a time that the PR's record holds. That entry lists every check that fails when it is told, so webhooks that arrive together, or twice, queue no more.
+- **A check that fails again.** The record has a check as failed whether or not the author was told. They were not if the DM was refused or expired, or if a filter ruled the check out at the time. So the check that the webhook names leads to an entry again if the destination has no record of being told about it. It has to have failed after an entry about the commit's checks was last queued, a time that the PR's record holds. That entry lists every check that fails when it is told, so webhooks that arrive together, or twice, queue no more.
 - **Two checks that fail together** lead to an entry each. The DM for the first lists both if both are in the record by then, and the second entry has nothing left to tell.
 - **A check that passes before the DM goes out** is not in it. One that a DM lists stays listed, also if it passes later or the user ignores it later.
 - **An edit that Slack refuses,** such as one to a DM the user deleted, is logged. The checks it would have added are not recorded as told, so the next check that fails on the commit tries the edit again.
@@ -850,7 +850,7 @@ The `outcome` of an entry's `notification` line in the log is `told`, `not told:
 
 ### What a destination has been shown
 
-For each PR and destination there is one shown record. It holds the event keys of what the destination was told, the state that a channel's post shows, the rule that made the post, and the notes of the delivery: the reference of the post or of the checks failed DM, whom the post mentions, so that an edit mentions the same, and whether the message says that it is late. Only the copy that holds the destination's lease writes it, and with its version.
+For each PR and destination there is one shown record. It holds the event keys of what the destination was told, the state that a channel's post shows, the rule that made the post, and the notes of the delivery: the reference of the post or of the checks failed DM, whom the post mentions, so that an edit mentions the same, whether the message says that it is late, and whether the post is a list. Only the copy that holds the destination's lease writes it, and with its version.
 
 ### Sending once
 
@@ -872,7 +872,7 @@ For each PR and destination there is one shown record. It holds the event keys o
 
 ### Late notifications
 
-After an outage, a message for every change that was missed would flood people and channels. An entry is late when it is handled more than 30 minutes after it happened, and less is sent for it. It makes no difference whether PullCue was stopped, GitHub delivered late or Slack took no messages.
+After an outage, a message for every change that was missed would flood people and channels. An entry is late when it is handled more than 30 minutes after it happened, and the late entries of a destination are told together. It makes no difference whether PullCue was stopped, GitHub delivered late or Slack took no messages.
 
 **When it happened** is, for a webhook that PullCue asked GitHub to send again, the time of GitHub's first attempt, which the retried-delivery record holds. Otherwise it is the time in the payload:
 
@@ -887,19 +887,20 @@ For any other webhook, and if the payload gives none, it is the time PullCue rec
 
 **Late entries are held while more are coming,** so that they can be told together. A destination whose oldest entry is late is left alone while a webhook that PullCue asked GitHub for less than 10 minutes ago has not arrived, or an entry that was late when it was queued has been queued in the last 2 minutes, for anyone. It is held for 10 minutes at most, counted from when its oldest entry was queued.
 
-Then the late entries at the front of the destination's line are handled as one job, up to the first that is not late, and up to 30 PRs:
+Then the entries at the front of the destination's line are handled as one job, up to the last that is late, and up to 30 PRs. An offer ends the job before it. Entries on time that stand between two late ones are in it, because a destination's entries go in order. Those after the last late one go out as on any day, and so do those after which no late one is still to be told:
 
-- **A person** gets one DM: the first of the entries that is to be told. It ends with a line that says it is late, that other updates may have been missed, and where to see their PRs. A checks failed DM that is there already is edited first, since an edit notifies nobody, and its entry then counts as told.
-- **A channel** gets its posts brought up to date and the reactions of its rules, and no thread reply and no follow-up message. It gets one new post at most: the first PR among the entries that is still to be posted. It ends with a line that says it is late, that other PRs may have been missed, and where to see the open PRs of the repositories that the channel's rules name. If they name more than 20, the link is to the open PRs of those repositories' owners, so that the line is not too long for Slack.
-- **The other entries** are deleted, and are not recorded as told. The log says `nothing to tell`. A PR that was left out is posted at its next change on which the rules are tested, as any PR without a post is.
+- **A person** gets one DM. A checks failed DM that is there already for the same commit is edited first, since an edit notifies nobody, and its entry then counts as told. If one entry is left, the DM is the usual one with "Late notification due to an outage" in small print. If several are, it is a list with a line for each PR. The keys of the checks that a line stands for are recorded as told, and no DM is noted for the commit, because a line of a list cannot be edited. The next check that fails there has a DM of its own, which lists them all.
+- **A channel** gets its posts brought up to date and the reactions of its rules. Then it gets one message for what is left: the first posts, and the follow-ups that their rules want as a reply or a new message. If one is left, it is sent as on any day, with the same small print. If several are, it is a list, with a line for each PR. A first post shows the PR as it is, on its card or its line, so the PR's other entries in the job are told by it.
+- **A list is the post of each PR that it shows for the first time.** Its reference is in the PR's shown record, with a note that it is a list and with no state. So a pass queues no entry to bring it up to date, and the delivery neither edits it nor adds a reaction. A later follow-up is a reply in its thread that names the PR, or a new message if the rule wants one. If that follow-up is late, it is a line of the next list, as for any other PR with a post.
+- **A list is plain text and has no blocks.** Slack takes 40,000 characters of text in a message, and 3,000 in a block.
 - **A message that says it is late** goes on saying so when it is edited.
 - **The subscription offer** is never late, and is sent as on any day.
 
 Three limits are accepted for now:
 
-- **More than one late message for one outage.** A destination gets another when late entries come after the first message has gone, when more than 30 PRs are waiting, and when an entry that is on time stands between two late ones.
+- **More than one late message for one outage.** A destination gets another when late entries come after the first message has gone, when more than 30 PRs are waiting, and when a subscription offer stands between two late ones.
 - **Lateness belongs to the webhook, not to the change.** PullCue reads the PR as it is, so whichever webhook comes first handles every change. A change made during the outage is treated as on time if a webhook that is not late comes first. The other way round, a change made after the outage counts as late if a late webhook is the first to read it.
-- **Posts.** A PR that was left out may never be posted in the channel. Its author still gets their own notifications about it.
+- **A PR that came and went.** One that was opened and then merged or closed during the outage is not in a channel's list, because the rules are tested only on an open PR.
 
 ### Stopping
 

@@ -3,7 +3,7 @@ package main
 var catchingUp = diagram{
 	name:  "catching-up",
 	title: "Catching up after a stop",
-	intro: "PullCue was stopped or unreachable and GitHub's webhooks failed. It gets them back from GitHub's own log, then sends less than usual so that nobody is flooded.",
+	intro: "PullCue was stopped or unreachable and GitHub's webhooks failed. It gets them back from GitHub's own log, then tells each person and channel in one message, so that nobody is flooded.",
 	covers: []string{
 		"internal/catchup", "internal/queue", "docs/implementation.md#catching-up", "docs/implementation.md#late-notifications",
 	},
@@ -24,16 +24,16 @@ var catchingUp = diagram{
 				},
 			}.draw,
 		},
-		heading("Then the queue worker sends less than usual"),
+		heading("Then the queue worker tells what is late in one message"),
 		figure{
 			height: 290,
-			alt:    "An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends a person one DM and a channel one new post at most.",
+			alt:    "An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends each person one DM and each channel one message.",
 			draw: func(d *drawing) {
 				late := d.box(rect{left, 50, 330, 116}, inside, 0, "Did it happen more than 30 minutes ago?", "counted from GitHub's first try at the webhook")
 				usual := d.box(rect{left, 218, 330, 52}, plain, 0, "Sent as on any day", "")
 				wait := d.box(rect{490, 50, 330, 116}, inside, 0, "Wait for the rest", "until no more late news has come for 2 minutes, and for 10 minutes at most")
-				person := d.box(rect{960, 20, 420, 84}, good, 0, "A person gets one DM", "It says it is late, that they may have missed other updates, and links to their PRs.")
-				channel := d.box(rect{960, 126, 420, 84}, good, 0, "A channel gets one new post at most", "Icons on earlier posts are brought up to date. No replies in threads.")
+				person := d.box(rect{960, 20, 420, 84}, good, 0, "A person gets one DM", "The usual one, marked late, for one thing. A list with a line for each PR for several.")
+				channel := d.box(rect{960, 126, 420, 84}, good, 0, "A channel gets one message", "The same, after the icons and reactions of earlier posts are brought up to date.")
 
 				d.arrow(point{late.right(), late.midY()}, point{wait.x, wait.midY()})
 				d.above(late, wait, late.midY(), "yes, it is late")

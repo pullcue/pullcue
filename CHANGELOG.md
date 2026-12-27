@@ -11,6 +11,7 @@ The first version of PullCue. You run it yourself, and it tells people in Slack 
 
 - **Direct messages** tell the author of a pull request that it has every approval it needs, that a reviewer requested changes, that its checks failed, or that a workflow failed after it merged. Each person chooses which they want.
 - **Posts in Slack channels** announce the pull requests that match the channel's rules, by repository, team and label, and say when each one is approved, merged or closed. Anyone whose GitHub account can read the repositories can manage the rules.
+- **After an outage** of more than 30 minutes, each person and each channel gets what was missed in one message.
 - **A setup page** creates the GitHub App and the Slack App for you. PullCue runs on Kubernetes, in a container or on a Linux server.
 - **Metrics for Prometheus** are there if you turn them on.
 

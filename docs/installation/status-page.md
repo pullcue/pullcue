@@ -51,7 +51,7 @@ To be told of a problem without opening the page, turn on [alerts in Slack](aler
 PullCue keeps each notification in its data store until Slack has taken it. The row says what is there:
 
 - **How many are waiting,** for how many people and channels, and how long the oldest has waited. A post for a rule with "Skip if labelled" waits a minute elsewhere first, and is not counted here.
-- **Late notifications that are held back** appear after an outage of more than 30 minutes. PullCue holds what is late for up to 10 minutes, until all that it missed has come in, and then [sends less](maintenance.md#stopping-and-restarting).
+- **Late notifications that are held back** appear after an outage of more than 30 minutes. PullCue holds what is late for up to 10 minutes, until all that it missed has come in, and then [sends each person and channel one message](maintenance.md#stopping-and-restarting).
 - **That PullCue has not been able to send to Slack,** in red, with the time since when, Slack's last answer and what PullCue found out about the cause. PullCue tries again by itself. Once Slack works again, the first try can be about 18 minutes away. [Troubleshooting](troubleshooting.md#slack) says what to do.
 - **How many notifications PullCue has dropped since it started:** refused by Slack, or still waiting after 24 hours. The line appears only when there are some. The log has a line for each.
 

@@ -127,7 +127,7 @@ The store's interface, what is kept in it and how old records are removed are in
 PullCue does not have to run without a break. A restart is the normal way to change its configuration, and one copy is enough for any size of customer.
 
 - **It catches up when it starts.** GitHub keeps a log of the webhooks it sent. PullCue asks for the ones it missed to be sent again, and then sends the notifications that are still due.
-- **After more than 30 minutes it sends less.** A person gets one late direct message, and a channel one late post and no late replies, as [features.md](features.md#after-an-outage) describes.
+- **After more than 30 minutes it sends one message to each.** A person or a channel that missed several things gets them in one list, as [features.md](features.md#after-an-outage) describes.
 - **The limit is 3 days.** That is how long GitHub keeps the log. A PullCue stopped for longer loses the older events.
 - **The same mechanism covers failures while running.** A webhook PullCue could not handle, for example because GitHub's API was unreachable, is asked for again a few minutes later.
 - **Trouble with Slack loses nothing for a day.** What is to be told waits in the store, and PullCue tries again until Slack takes it, for up to 24 hours.

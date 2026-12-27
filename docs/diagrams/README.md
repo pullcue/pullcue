@@ -125,13 +125,13 @@ Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. T
 
 ## 6. Catching up after a stop
 
-PullCue was stopped or unreachable and GitHub's webhooks failed. It gets them back from GitHub's own log, then sends less than usual so that nobody is flooded.
+PullCue was stopped or unreachable and GitHub's webhooks failed. It gets them back from GitHub's own log, then tells each person and channel in one message, so that nobody is flooded.
 
 ![Five steps in PullCue, between GitHub above and the data store below: find the place in GitHub's log, read the log, pick the failures, ask for them again, and handle each webhook as it arrives.](catching-up.svg)
 
-### Then the queue worker sends less than usual
+### Then the queue worker tells what is late in one message
 
-![An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends a person one DM and a channel one new post at most.](catching-up-2.svg)
+![An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends each person one DM and each channel one message.](catching-up-2.svg)
 
 - **What cannot be recovered.** Webhooks older than GitHub's 3 days, those GitHub never logged, and any that still fail 24 hours after PullCue first asked for them.
 - **When someone gets a second late message.** If more late news comes after the first message has gone, or if more than 30 PRs were waiting.
