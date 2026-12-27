@@ -203,7 +203,7 @@ const (
 	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
 
 	msgChangedDelete = "The rule was changed after you opened the list."
-	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."
+	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete the rule. Try again in a minute."
 )
 
 // LimitMessage says that a channel with n rules, Limit or more, takes no more.

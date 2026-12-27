@@ -87,8 +87,7 @@ func answerWaiting(s slackapp.Submission, answer func(slackapp.SubmissionReply),
 }
 
 // ResultView says how something ended, in its title first, in the place of the
-// waiting view. closing
-// is what its close button says.
+// waiting view. closing is what its close button says.
 func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
 		Type:       slack.VTModal,
@@ -183,17 +182,22 @@ func notDone(what chat.Line, why []string, again string) chat.Message {
 	return chat.NewMessage(append(lines, chat.Line{chat.Text(again)})...)
 }
 
-// maxAlert is the most characters that an alert block holds.
-const maxAlert = 200
+// maxAlert is the most characters that an alert block holds, and maxAlerts the
+// most blocks that one error takes, so that a form with one under every field keeps
+// within the 100 blocks of a view.
+const (
+	maxAlert  = 200
+	maxAlerts = 5
+)
 
 // errorAlert shows what went wrong in red, which only an alert block can do: Slack
 // marks a field as wrong only in the answer to a submission. A message that is too
-// long for one block goes on in another. blockID is the first one's, and may be
+// long for one block goes on in another, and is cut short after maxAlerts. blockID is the first one's, and may be
 // empty.
 func errorAlert(blockID, msg string) []slack.Block {
 	var out []slack.Block
-	left := []rune(limit(msg, 3000))
-	for len(left) > maxAlert {
+	left := []rune(msg)
+	for len(left) > maxAlert && len(out) < maxAlerts-1 {
 		end := maxAlert
 		for i := maxAlert; i > 0; i-- {
 			if left[i] == ' ' {
@@ -205,7 +209,7 @@ func errorAlert(blockID, msg string) []slack.Block {
 		blockID = ""
 		left = []rune(strings.TrimSpace(string(left[end:])))
 	}
-	return append(out, alertBlock(blockID, string(left)))
+	return append(out, alertBlock(blockID, limit(string(left), maxAlert)))
 }
 
 func alertBlock(blockID, msg string) slack.Block {

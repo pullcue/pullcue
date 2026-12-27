@@ -131,7 +131,7 @@ type RuleList struct {
 func ListView(l RuleList) slack.ModalViewRequest {
 	var blocks []slack.Block
 	if l.Notice != "" {
-		blocks = append(blocks, section("notice", limit(l.Notice, 3000)))
+		blocks = append(blocks, errorAlert("notice", l.Notice)...)
 	}
 	channel := "<#" + l.Channel.ID + ">"
 	if len(l.Rules) == 0 {
@@ -825,7 +825,7 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	defer cancel()
 	u.redrawList(ctx, s.User, m.List, channel, "")
 	r := result{user: s.User, waiting: waiting, work: work,
-		view: ResultView("Rule deleted", backToList, section("", "The rule was deleted."))}
+		view: ResultView("Rule deleted", backToList, section("", "PullCue does not use it for new pull requests any more."))}
 	if why != "" {
 		r.view = ResultView(notDeleted, backToList, errorAlert("", why)...)
 		r.missed = notDone(aboutRule(channel, "deleted"), []string{why}, "Run "+u.command+" list in the channel to see its rules.")

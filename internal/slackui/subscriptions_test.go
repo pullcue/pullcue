@@ -554,7 +554,7 @@ func TestSubscriptionFormRefused(t *testing.T) {
 			before := f.repos(t, octocat.ID)
 			v := f.result(t, tt.s)
 			if tt.field == "" {
-				if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Subscription not saved", tt.msg}) {
+				if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Subscription not saved", red + tt.msg}) {
 					t.Errorf("showed %s", mustJSON(t, v))
 				}
 			} else if sections(v)[0] != "Your subscription was not saved." || v.CallbackID != callbackSubscription || v.PrivateMetadata != tt.s.PrivateMetadata ||
@@ -916,7 +916,7 @@ func TestSubscriptionFails(t *testing.T) {
 
 	f = newFixture(t, failingStore{store.NewMemory()})
 	v := f.result(t, typing(alice, "acme/api"))
-	if want := []string{"Subscription not saved", "Something went wrong.", "Close this and try again in a minute."}; v.CallbackID != callbackResult || !slices.Equal(titled(v), want) {
+	if want := []string{"Subscription not saved", red + "Something went wrong.", "Close this and try again in a minute."}; v.CallbackID != callbackResult || !slices.Equal(titled(v), want) {
 		t.Errorf("showed %q", titled(v))
 	}
 }
@@ -1725,7 +1725,7 @@ func TestSubscriptionRefusedWithSlowStore(t *testing.T) {
 		if _, took := f.answeredAt(typing(alice, "acme/api")); took != settings.CheckLimit+drawCallLimit {
 			t.Errorf("done after %v", took)
 		}
-		want := []string{"Subscription not saved", "GitHub did not answer in time.", "Close this and try again in a minute."}
+		want := []string{"Subscription not saved", red + "GitHub did not answer in time.", "Close this and try again in a minute."}
 		if len(m.updates) != 1 || !slices.Equal(titled(m.updates[0].view), want) {
 			t.Errorf("updates %+v", m.updates)
 		}

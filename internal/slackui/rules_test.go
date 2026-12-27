@@ -366,6 +366,8 @@ func TestErrorAlert(t *testing.T) {
 		{"Short.", []string{"Short."}},
 		{five, []string{strings.Join([]string{word, word, word, word}, " "), word}},
 		{strings.Repeat("a", 401), []string{strings.Repeat("a", 200), strings.Repeat("a", 200), "a"}},
+		{strings.Repeat("a", 5000), []string{strings.Repeat("a", 200), strings.Repeat("a", 200), strings.Repeat("a", 200),
+			strings.Repeat("a", 200), strings.Repeat("a", 199) + "…"}},
 	} {
 		var got []string
 		for i, b := range errorAlert("id", tt.msg) {
@@ -588,13 +590,18 @@ func TestRuleViewLimits(t *testing.T) {
 	}
 	edit := rules.EditOf(many[0])
 	edit.Repositories = strings.Join(names, ", ")
+	wrong := map[rules.Field]string{}
+	for _, f := range rules.Fields {
+		wrong[f] = long("w", 5000)
+	}
 	views := map[string]slack.ModalViewRequest{
-		"list":       ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
-		"empty list": ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
-		"new form":   FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
-		"edit form":  FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
-		"delete":     DeleteView(many[0], long("V", 30), web),
-		"connect":    ConnectView("/pullcue"),
+		"list":         ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
+		"empty list":   ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
+		"new form":     FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
+		"edit form":    FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
+		"refused form": FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong}),
+		"delete":       DeleteView(many[0], long("V", 30), web),
+		"connect":      ConnectView("/pullcue"),
 	}
 	for name, v := range views {
 		t.Run(name, func(t *testing.T) {
@@ -696,6 +703,8 @@ func TestRuleViewLimits(t *testing.T) {
 					default:
 						t.Errorf("unexpected input %T", e)
 					}
+				case *slack.AlertBlock:
+					check("alert", b.Text.Text, 200)
 				case *slack.DividerBlock:
 				default:
 					t.Errorf("unexpected block %T", b)
@@ -801,13 +810,13 @@ func listed(t *testing.T, v slack.ModalViewRequest) (numbers []string, notice st
 		t.Fatalf("view %q, want the list", v.CallbackID)
 	}
 	for _, b := range v.Blocks.BlockSet {
-		if b, ok := b.(*slack.SectionBlock); ok {
+		switch b := b.(type) {
+		case *slack.SectionBlock:
 			if n, ok := strings.CutPrefix(b.BlockID, "rule_"); ok {
 				numbers = append(numbers, n)
 			}
-			if b.BlockID == "notice" {
-				notice = b.Text.Text
-			}
+		case *slack.AlertBlock:
+			notice = strings.TrimSpace(notice + " " + b.Text.Text)
 		}
 	}
 	return numbers, notice
@@ -1237,9 +1246,9 @@ func TestDeleteMenu(t *testing.T) {
 		if calls[0].ViewID != "VLIST" || !slices.Equal(got, rules) || notice != "" {
 			t.Errorf("%s: updated %q to list %v with %q", name, calls[0].ViewID, got, notice)
 		}
-		want := []string{"Rule deleted", "The rule was deleted."}
+		want := []string{"Rule deleted", "PullCue does not use it for new pull requests any more."}
 		if why != "" {
-			want = []string{"Rule not deleted", why}
+			want = []string{"Rule not deleted", red + why}
 		}
 		if v := calls[1].view(t); calls[1].ViewID != "VDEL" || v.CallbackID != callbackResult || v.Submit != nil ||
 			v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
@@ -1498,18 +1507,36 @@ func sections(v slack.ModalViewRequest) []string {
 				out = append(out, b.Text.Text)
 			}
 		case *slack.AlertBlock:
-			if !afterInput {
-				out = append(out, b.Text.Text)
+			if afterInput {
+				// The rest of a long error is still under the input.
+				continue
 			}
+			out = append(out, b.Text.Text)
 		}
 		_, afterInput = b.(*slack.InputBlock)
 	}
 	return out
 }
 
-// titled is a view's title and then its sections.
+// red marks an error in what titled gives.
+const red = "red: "
+
+// titled is a view's title, then its sections that have a text and its errors.
 func titled(v slack.ModalViewRequest) []string {
-	return append([]string{v.Title.Text}, sections(v)...)
+	out := []string{v.Title.Text}
+	for _, b := range v.Blocks.BlockSet {
+		switch b := b.(type) {
+		case *slack.SectionBlock:
+			if b.Text != nil {
+				out = append(out, b.Text.Text)
+			}
+		case *slack.AlertBlock:
+			if b.Level == slack.AlertLevelError {
+				out = append(out, red+b.Text.Text)
+			}
+		}
+	}
+	return out
 }
 
 // under gives the errors of a form, by the block ID of the input that each is
@@ -1524,7 +1551,7 @@ func under(v slack.ModalViewRequest) map[string]string {
 			out[last] = b.ContextElements.Elements[0].(*slack.TextBlockObject).Text
 		case *slack.AlertBlock:
 			if last != "" && b.Level == slack.AlertLevelError {
-				out[last] = b.Text.Text
+				out[last] = strings.TrimSpace(out[last] + " " + b.Text.Text)
 			}
 		}
 	}
@@ -1604,7 +1631,7 @@ func TestSubmitFromList(t *testing.T) {
 	if got, _ := listed(t, c[0].view(t)); c[0].ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) {
 		t.Errorf("stale: updated %q to list %v", c[0].ViewID, got)
 	}
-	want := []string{"Rule not saved", "The rule was changed or deleted after you opened it."}
+	want := []string{"Rule not saved", red + "The rule was changed or deleted after you opened it."}
 	if v := c[1].view(t); v.CallbackID != callbackResult || v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
 		t.Errorf("stale: %s", c[1].View)
 	}
@@ -1652,7 +1679,7 @@ func TestSubmitRefused(t *testing.T) {
 	// back.
 	f.waits(t, formSubmission(alice, m, bad))
 	c := f.slack.expect(t, "views.update", "views.update")[1]
-	want := []string{"Rule not saved", "Link your GitHub account first: run /pullcue connect, then try again. " +
+	want := []string{"Rule not saved", red + "Link your GitHub account first: run /pullcue connect, then try again. " +
 		"PullCue needs it to check that you can read the rule's repositories."}
 	if v := c.view(t); v.CallbackID != callbackResult || !slices.Equal(titled(v), want) {
 		t.Errorf("unlinked: %s", c.View)
@@ -1721,7 +1748,7 @@ func TestSubmitToFullChannel(t *testing.T) {
 	why := "This channel has 5 rules, the most PullCue allows. Delete one to add another."
 	f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	v := f.slack.expect(t, "views.update", "views.update")[1].view(t)
-	if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Rule not saved", why}) {
+	if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Rule not saved", red + why}) {
 		t.Errorf("showed %q", sections(v))
 	}
 	f.slack.failWith("views.update", "internal_error")
@@ -1858,7 +1885,7 @@ func TestRuleWhenGitHubNeverAnswers(t *testing.T) {
 		f.expectDM(t, alice, "Your rule for #C1 was not saved.\nGitHub did not answer in time.\nRun /pullcue list in the channel and choose Edit to open the form again.")
 		m.stuck, m.updates = false, nil
 		f.submit(deleteSubmission(alice, r))
-		want := []string{"Rule not deleted", "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."}
+		want := []string{"Rule not deleted", red + "GitHub did not answer in time, so PullCue could not check that you can delete the rule. Try again in a minute."}
 		if len(m.updates) != 2 || !slices.Equal(titled(m.updates[1].view), want) {
 			t.Errorf("delete: updates %+v", m.updates)
 		}
@@ -1927,7 +1954,7 @@ func TestRuleWhenNothingAnswers(t *testing.T) {
 			t.Errorf("done after %v", took)
 		}
 		f.expectDM(t, alice, "Your rule for #C1 was not deleted.\n"+
-			"GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute.\n"+
+			"GitHub did not answer in time, so PullCue could not check that you can delete the rule. Try again in a minute.\n"+
 			"Run /pullcue list in the channel to see its rules.")
 	})
 }

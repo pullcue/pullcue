@@ -7,12 +7,13 @@
   },
   "blocks": [
     {
-      "type": "section",
+      "type": "alert",
       "text": {
         "type": "plain_text",
         "text": "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
         "emoji": false
       },
+      "level": "error",
       "block_id": "notice"
     },
     {
