@@ -1070,19 +1070,19 @@ PullCue checks both apps before it listens, each check limited to 30 seconds. A 
 
 ### The component of a log line
 
-A line's `component` names the part of PullCue that wrote it, in the text log and in JSON, so that one filter finds everything that part logged. There is one logger, which `main` makes. `app` hands it to each object with the object's component added. Most components are named after their package.
+A line's `component` names the part of PullCue that wrote it, in the text log and in JSON, so that one filter finds everything that part logged. A running PullCue has one logger, which `main` makes. `app` hands it to each object with the object's component added. Most components are named after their package.
 
 | Component | What logs under it |
 |---|---|
 | `webhooks` | Receiving webhooks from GitHub |
 | `pass` | Deciding what a change of a pull request leads to, and queuing it. The [waits for labels](#the-wait-for-labels) |
-| `queue` | Sending what is queued, and trying again when Slack does not take it |
-| `notify` | Showing a notification in Slack, and what Slack refused of it |
+| `queue` | Sending what is queued: what came of each notification, a refusal by Slack included, and the tries that failed |
+| `notify` | Showing a notification in Slack: an edit or a reaction that Slack refused, and what the message had to leave out |
 | `catchup` | [Catch-up](#the-catch-up-pass) |
-| `rules` | Channel rules |
-| `settings` | What people have chosen to be told |
-| `linking` | Linking accounts |
-| `slackui` | The commands, the forms and the Home tab in Slack |
+| `rules` | Checks and saves of a channel rule that failed, announcements in its channel that could not be sent, and pings removed. What people do to rules is under `slackui` |
+| `settings` | Checks and saves of a subscription that failed. What people choose is under `slackui` |
+| `linking` | GitHub's callback when someone links an account, and links that PullCue removes |
+| `slackui` | The commands, the forms and the Home tab in Slack, with what people saved, changed and deleted there |
 | `socket` | The connection to Slack and the requests that arrive on it |
 | `peopleleft` | [The daily check for people who have left](#the-daily-check-for-people-who-have-left) |
 | `uninstall` | Removing the GitHub App from accounts that do not own it |
@@ -1092,7 +1092,7 @@ A line's `component` names the part of PullCue that wrote it, in the text log an
 | `setup` | The setup page |
 | `http` | What Go's HTTP server logs, such as a failed TLS handshake |
 
-- **Lines about starting and stopping have no component.** `app` writes them itself: what the configuration and the startup checks gave, the addresses PullCue listens on, and the shutdown. What stops PullCue is logged by `main`, and has none either.
+- **The lines that `app` itself writes about starting and stopping have no component:** what the configuration and the startup checks gave, the addresses PullCue listens on, and the shutdown. The other parts' lines from that time have theirs, such as `socket` for `Slack socket connected`. What stops PullCue is logged by `main`, and has none either.
 - **A timer's failure** has the component whose work failed, and not one for the timers.
 - **`copy-store`** writes for a person, and its lines have no component.
 
