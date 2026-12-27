@@ -667,16 +667,19 @@ func TestApprovalInAList(t *testing.T) {
 	}
 }
 
-// removes is a sender that runs a function while its first post is on its way.
-type removes struct {
+// atSecondPost is a sender that runs a function while its second post is on its
+// way. Only the worker uses it.
+type atSecondPost struct {
 	chat.Sender
-	once sync.Once
-	f    func()
+	posts int
+	f     func()
 }
 
-func (r *removes) Post(ctx context.Context, to chat.Channel, m chat.Message) (chat.MessageRef, error) {
-	defer r.once.Do(r.f)
-	return r.Sender.Post(ctx, to, m)
+func (s *atSecondPost) Post(ctx context.Context, to chat.Channel, m chat.Message) (chat.MessageRef, error) {
+	if s.posts++; s.posts == 2 {
+		defer s.f()
+	}
+	return s.Sender.Post(ctx, to, m)
 }
 
 // If what a list told of one pull request cannot be recorded, the others in it are
@@ -684,6 +687,12 @@ func (r *removes) Post(ctx context.Context, to chat.Channel, m chat.Message) (ch
 func TestAListIsRecordedForTheOthers(t *testing.T) {
 	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-time.Hour); return e }
 	inLine(t, func(l *line) {
+		// The sender is in place before the worker has anything to do.
+		l.d.Sender = &atSecondPost{Sender: l.fake, f: func() {
+			if err := l.db.DeleteShown(t.Context(), l.shown(1, room)); err != nil {
+				t.Error(err)
+			}
+		}}
 		n := l.rule(allModes(records.ModeThread))
 		l.save(1, nil, n)
 		l.queue(1, room, under(needsReview, n))
@@ -695,11 +704,6 @@ func TestAListIsRecordedForTheOthers(t *testing.T) {
 			l.save(i, nil, n)
 			l.queue(i, room, old(under(needsReview, n)))
 		}
-		l.d.Sender = &removes{Sender: l.fake, f: func() {
-			if err := l.db.DeleteShown(t.Context(), l.shown(1, room)); err != nil {
-				t.Error(err)
-			}
-		}}
 		l.wait(20 * time.Minute)
 		posts := slices.DeleteFunc(l.done(), func(c string) bool { return !strings.HasPrefix(c, listPost) })
 		if len(posts) != 1 || l.left() != 0 {
