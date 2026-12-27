@@ -29,7 +29,11 @@ To run more than one copy, [keep the data in Firestore](datastore-firestore.md).
 
 ## On Kubernetes
 
-The chart creates the volume and runs one pod.
+**The built-in file needs a PersistentVolumeClaim (PVC) mounted at `/data`, and one replica only.** Without the PVC, `pullcue.db` is lost each time the pod is replaced, such as in an upgrade or when its node is drained. People then have to link their accounts again, and channel rules have to be added again.
+
+The Helm chart creates the PVC and runs one pod. If you write your own manifests, add the PVC yourself, set `replicas: 1`, and use the `Recreate` strategy, so that the old pod stops before the new one starts.
+
+With the chart:
 
 - **`persistence.size` and `persistence.storageClass`** set the volume's size and storage class. The defaults are 1 GiB and the cluster's default class. See [Helm values](configuration.md#helm-values).
 - **An upgrade stops the old pod before it starts the new one,** since the two cannot share the file. PullCue catches up on what it missed in between.

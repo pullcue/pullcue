@@ -106,7 +106,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|
-| A built-in file | `file:pullcue.db`, the default | Needs nothing else. One copy of PullCue only. On Kubernetes it lives on a persistent volume. See [Keep the data in the built-in file](datastore-file.md) |
+| A built-in file | `file:pullcue.db`, the default | One copy of PullCue only, with a disk that outlives it. On Kubernetes it needs a PersistentVolumeClaim (PVC), which the Helm chart creates. See [Keep the data in the built-in file](datastore-file.md) |
 | Cloud Firestore | `firestore://<project>`, or `firestore://<project>/<database>` for a database with a name of its own | Allows more than one copy of PullCue. Credentials are found the standard Google Cloud way, so on Google Cloud no secret is needed. See [Keep the data in Firestore](datastore-firestore.md) |
 
 ### More than one copy
