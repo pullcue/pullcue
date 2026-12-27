@@ -1858,6 +1858,10 @@ func TestDrawInAClosedView(t *testing.T) {
 		if calls := f.sender.Calls(); len(calls) != 1 || !strings.HasPrefix(calls[0].Message.PlainText(), "Your rule for #C1 was not saved.") {
 			t.Errorf("sent %+v", calls)
 		}
+		// The last try is cut off by the time limit. The view is still logged as
+		// closed.
+		m.unknown, m.stuck = 2, true
+		submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	})
 }
 

@@ -122,7 +122,7 @@ The labels have these values:
 | Webhooks | `handled`. `ignored`, for an event or an account that PullCue leaves alone. `failed`, which PullCue asks GitHub to send again. `refused`, for a request that is not a webhook of your GitHub App's, or that PullCue could not read |
 | Notifications | `told`. `not_told`, when it was no longer true or wanted, or had been told before. `refused`, when Slack will not take it. `expired`, when it could not be sent for 24 hours |
 | Calls to GitHub | `ok`, `not_found`, `rate_limited` or `failed`. `not_found` is often an ordinary answer, such as that someone is not in a team |
-| Calls to Slack | `ok`, `rate_limited`. `refused`, when Slack answered with another error. `failed`, when there was no such answer |
+| Calls to Slack | `ok`, `rate_limited`. `refused`, when Slack answered with another error, which is ordinary for `views.update`: PullCue tries it before a form is ready for its result, and someone may have closed the form. `failed`, when there was no such answer |
 | The data store | `ok`, `not_found`, `conflict` or `failed`. `not_found` is an ordinary answer. So is `conflict`, when another copy or another webhook was quicker |
 
 Two things to know when you write a query:
