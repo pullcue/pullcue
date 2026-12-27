@@ -629,7 +629,8 @@ func (u *UI) notInChannel(action string) chat.Message {
 // listRules opens the channel's rule list, or replies why it cannot, as in a
 // channel PullCue is not in, where the rules cannot post.
 func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
-	start := time.Now()
+	ctx, cancel := opening(ctx)
+	defer cancel()
 	if c.Direct {
 		return text("Run " + u.command + " list in a channel to see the rules that post there.")
 	}
@@ -642,7 +643,7 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 		return failed()
 	}
 	view := ListView(RuleList{GitHubWeb: u.githubWeb, Channel: c.Channel, Rules: list})
-	if _, err := opened(ctx, start, u.views.OpenView, c.Trigger, view); err != nil {
+	if _, err := u.views.OpenView(ctx, c.Trigger, view); err != nil {
 		u.log.Error("could not open the rule list", "chat_user", c.User.ID, "err", err)
 		return failed()
 	}
@@ -653,12 +654,13 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 // cannot, as in a channel PullCue is not in. The form opens as a loading view,
 // and the command is answered then.
 func (u *UI) addRule(ctx context.Context, c slackapp.Command, answer func(chat.Message)) {
-	start := time.Now()
-	if why := u.cannotAdd(ctx, c); len(why.Lines) > 0 {
+	toOpen, cancel := opening(ctx)
+	defer cancel()
+	if why := u.cannotAdd(toOpen, c); len(why.Lines) > 0 {
 		answer(why)
 		return
 	}
-	loading, err := opened(ctx, start, u.views.OpenView, c.Trigger, loadingView(0))
+	loading, err := u.views.OpenView(toOpen, c.Trigger, loadingView(0))
 	if err != nil {
 		u.log.Error("could not open the rule form", "chat_user", c.User.ID, "err", err)
 		answer(failed())
@@ -702,7 +704,8 @@ func (u *UI) cannotAdd(ctx context.Context, c slackapp.Command) chat.Message {
 // to confirm, or for a user with no link each pushes the view that says to link
 // first.
 func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
-	start := time.Now()
+	toOpen, cancel := opening(ctx)
+	defer cancel()
 	m, err := readMetadata(a.PrivateMetadata)
 	if err != nil {
 		u.log.Warn("could not read a rule list's state", "chat_user", a.User.ID, "err", err)
@@ -720,7 +723,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		}
 	}
 
-	links, err := u.db.LinksFor(ctx, a.User)
+	links, err := u.db.LinksFor(toOpen, a.User)
 	if err != nil {
 		u.log.Error("could not read a chat user's links", "chat_user", a.User.ID, "err", err)
 		return
@@ -732,7 +735,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	case len(links) == 0:
 		view = ConnectView(u.command)
 	case a.ActionID == actionAdd:
-		list, err := u.rules.List(ctx, channel)
+		list, err := u.rules.List(toOpen, channel)
 		if err != nil {
 			u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
 			return
@@ -745,7 +748,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		}
 		view, form = loadingView(0), &RuleForm{Edit: rules.Edit{Channel: channel}, ListView: a.ViewID}
 	default:
-		r, found, err := u.db.Rule(ctx, number)
+		r, found, err := u.db.Rule(toOpen, number)
 		if err != nil {
 			u.log.Error("could not read a rule", "rule", number, "err", err)
 			return
@@ -764,7 +767,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			view = DeleteView(r, a.ViewID, u.githubWeb)
 		}
 	}
-	pushed, err := opened(ctx, start, u.views.PushView, a.Trigger, view)
+	pushed, err := u.views.PushView(toOpen, a.Trigger, view)
 	if err != nil {
 		u.log.Error("could not push a rule view", "chat_user", a.User.ID, "err", err)
 		return

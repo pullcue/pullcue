@@ -35,14 +35,10 @@ const drawCallLimit = 2 * time.Second
 // answer.
 const openLimit = 2500 * time.Millisecond
 
-// opened opens a view with a trigger, with OpenView or PushView, and returns its
-// view ID. It gives up when openLimit has passed since start, which is when the
-// handler started.
-func opened(ctx context.Context, start time.Time, open func(context.Context, string, slack.ModalViewRequest) (string, error),
-	trigger string, view slack.ModalViewRequest) (string, error) {
-	ctx, cancel := context.WithDeadline(ctx, start.Add(openLimit))
-	defer cancel()
-	return open(ctx, trigger, view)
+// opening is the context for everything a handler does up to opening a view,
+// from when the handler starts.
+func opening(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, openLimit)
 }
 
 // waitingText is the smaller text of every waiting view, before what to do if

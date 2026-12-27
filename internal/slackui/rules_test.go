@@ -1008,28 +1008,34 @@ func TestLoadWithSlowGitHub(t *testing.T) {
 	}
 }
 
-// Slack does not open the view. The command is still answered within 3 seconds,
-// and the time its other work took counts.
+// The store takes a second to read a channel's rules, or never answers, and Slack
+// does not open the view. The command is still answered within 3 seconds.
 func TestOpenIsGivenUp(t *testing.T) {
-	timed(t, 0, func(t *testing.T, f fixture, m *memViews) {
-		m.stuck = true
-		for _, word := range []string{"add", "list"} {
-			start := time.Now()
-			got := f.command(inChannel(alice, word, false)).PlainText()
-			if took := time.Since(start); took != openLimit || got != failed().PlainText() {
-				t.Errorf("%s: after %v replied %q", word, took, got)
+	for _, wait := range []time.Duration{0, time.Second, -1} {
+		st := &slowList{Store: store.NewMemory()}
+		f := newFixture(t, st)
+		f.link(t, alice, 101, "octocat")
+		st.wait = wait
+		synctest.Test(t, func(t *testing.T) {
+			m := &memViews{start: time.Now(), stuck: true}
+			f.ui.views = m
+			for _, word := range []string{"add", "list"} {
+				start := time.Now()
+				got := f.command(inChannel(alice, word, false)).PlainText()
+				if took := time.Since(start); took != openLimit || got != failed().PlainText() {
+					t.Errorf("%s with a store that takes %v: after %v replied %q", word, wait, took, got)
+				}
 			}
-		}
-		if len(m.updates) != 0 {
-			t.Errorf("updates %+v", m.updates)
-		}
-		start := time.Now()
-		time.Sleep(time.Second)
-		_, err := opened(ctx, start, m.OpenView, "T", loadingView(0))
-		if took := time.Since(start); took != openLimit || err == nil {
-			t.Errorf("gave up after %v with %v", took, err)
-		}
-	})
+			start := time.Now()
+			f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+			if took := time.Since(start); took != openLimit {
+				t.Errorf("the button gave up after %v", took)
+			}
+			if len(m.updates) != 0 {
+				t.Errorf("updates %+v", m.updates)
+			}
+		})
+	}
 }
 
 func TestOrgSelect(t *testing.T) {
@@ -1470,7 +1476,8 @@ func (f fixture) expectDM(t *testing.T, user chat.User, want string) {
 func (f fixture) loaded(t *testing.T, method, trigger, title string) slack.ModalViewRequest {
 	t.Helper()
 	c := f.slack.expect(t, method, "views.update")
-	if v := c[0].view(t); c[0].Trigger != trigger || v.CallbackID != callbackWaiting || v.Title.Text != title || !slices.Equal(sections(v), []string{"Loading…"}) {
+	if v := c[0].view(t); c[0].Trigger != trigger || v.CallbackID != callbackWaiting || v.Title.Text != title || !slices.Equal(sections(v), []string{"Loading…"}) ||
+		under(v)[""] != "This usually takes a few seconds. If nothing changes after a minute, close this and try again." {
 		t.Errorf("%s with %q: %s", method, c[0].Trigger, c[0].View)
 	}
 	if c[1].ViewID != "VNEW" {
@@ -1539,6 +1546,8 @@ func TestSubmitFromList(t *testing.T) {
 	if calls := f.sender.Calls(); len(calls) != 0 {
 		t.Errorf("sent %+v", calls)
 	}
+	f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
+	f.expectDM(t, alice, "Your rule for #C1 was not saved.\nIt was changed or deleted after you opened it.\nRun /pullcue list in the channel to see its rules.")
 }
 
 func TestSubmitFromCommand(t *testing.T) {
@@ -1748,8 +1757,13 @@ func TestRuleWhenGitHubNeverAnswers(t *testing.T) {
 			got != "GitHub did not answer in time, so the rule could not be checked and was not saved. Save again in a minute." {
 			t.Errorf("the form starts with %q, and has %v", got, under(v))
 		}
-		m.updates = nil
 		r := f.seed(t, sampleRules()[2])[0]
+		m.stuck = true
+		f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+		f.expectDM(t, alice, "Your rule for #C1 was not saved.\nGitHub did not answer in time.\nRun /pullcue add in the channel to open the form again.")
+		f.submit(formSubmission(alice, metadata{Channel: "C1", Rule: r.Number, Version: r.Version}, goodValues()))
+		f.expectDM(t, alice, "Your rule for #C1 was not saved.\nGitHub did not answer in time.\nRun /pullcue list in the channel and choose Edit to open the form again.")
+		m.stuck, m.updates = false, nil
 		f.submit(deleteSubmission(alice, r))
 		want := []string{"This rule was not deleted.", "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."}
 		if len(m.updates) != 2 || !slices.Equal(sections(m.updates[1].view), want) {
@@ -1773,17 +1787,24 @@ func TestRuleWhenNothingAnswers(t *testing.T) {
 	})
 }
 
-// noList is a store that, once it is stuck, does not answer when a channel's
-// rules are listed.
-type noList struct {
+// slowList is a store that takes a time to list the rules. Below 0, it never
+// answers.
+type slowList struct {
 	store.Store
-	stuck bool
+	wait time.Duration
 }
 
-func (s *noList) List(ctx context.Context, prefix string) ([]store.Record, error) {
-	if s.stuck && prefix == "rules/" {
-		<-ctx.Done()
-		return nil, ctx.Err()
+func (s *slowList) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if prefix == "rules/" && s.wait != 0 {
+		var after <-chan time.Time
+		if s.wait > 0 {
+			after = time.After(s.wait)
+		}
+		select {
+		case <-after:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	return s.Store.List(ctx, prefix)
 }
@@ -1798,16 +1819,27 @@ func (s inTime) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.Me
 	return s.Fake.DM(ctx, to, msg)
 }
 
+// sampleEdit is a submitted form that changes rule 2, which seed has added, and
+// that no list is beneath.
+func (f fixture) sampleEdit(t *testing.T) slackapp.Submission {
+	t.Helper()
+	r, found, err := f.db.Rule(ctx, 2)
+	if err != nil || !found {
+		t.Fatal(found, err)
+	}
+	return formSubmission(alice, metadata{Channel: "C1", Rule: 2, Version: r.Version}, goodValues())
+}
+
 // The store does not answer when the list beneath is to be redrawn, and then
 // Slack does not either. The result is still drawn, or else the direct message
 // is still sent, even if the handler's own time has run out.
 func TestDrawWithSlowStore(t *testing.T) {
 	for _, stuck := range []bool{false, true} {
-		st := &noList{Store: store.NewMemory()}
+		st := &slowList{Store: store.NewMemory()}
 		f := newFixture(t, st)
 		f.link(t, alice, 101, "octocat")
-		r := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel})[0]
-		st.stuck = true
+		r := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel}, sampleRules()[2])[0]
+		st.wait = -1
 		synctest.Test(t, func(t *testing.T) {
 			m := &memViews{start: time.Now(), stuck: stuck}
 			f.ui.views, f.ui.sender = m, inTime{f.sender}
@@ -1823,8 +1855,18 @@ func TestDrawWithSlowStore(t *testing.T) {
 			if sent := len(f.sender.Calls()); (sent == 1) != stuck {
 				t.Errorf("stuck %v: sent %d", stuck, sent)
 			}
-			if log := f.log.String(); stuck != strings.Contains(log, "direct_message=sent") || strings.Contains(log, "work=2s") {
+			if log := f.log.String(); stuck != strings.Contains(log, "direct_message=sent") || !strings.Contains(log, "work=0s") {
 				t.Errorf("stuck %v: log %s", stuck, log)
+			}
+
+			// An edit with no list beneath, so that the store is slow only when
+			// the list is to replace the form.
+			r := f.sampleEdit(t)
+			m.updates = nil
+			f.log.Reset()
+			f.ui.Submission(context.WithoutCancel(ctx), r, func(slackapp.SubmissionReply) {})
+			if len(m.updates) != 1 || sections(m.updates[0].view)[0] != "Rule saved" || !strings.Contains(f.log.String(), "work=0s") {
+				t.Errorf("stuck %v: a save drew %+v, log %s", stuck, m.updates, f.log)
 			}
 		})
 	}

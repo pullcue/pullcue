@@ -423,7 +423,8 @@ func (u *UI) readForm(ctx context.Context, a slackapp.Action, id records.GitHubU
 // linked or the button is one from before settings belonged to an account, the
 // tab is drawn again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
-	start := time.Now()
+	toOpen, cancel := opening(ctx)
+	defer cancel()
 	var id records.GitHubUserID
 	var repo records.RepositoryID
 	var ok bool
@@ -437,7 +438,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		u.publishHome(ctx, a.User)
 		return
 	}
-	f, on, err := u.readForm(ctx, a, id, repo)
+	f, on, err := u.readForm(toOpen, a, id, repo)
 	if _, refused := errors.AsType[*settings.Refusal](err); refused || (err == nil && repo != 0 && !on) {
 		u.publishHome(ctx, a.User)
 		return
@@ -464,7 +465,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		u.publishHome(ctx, a.User)
 		return
 	}
-	if _, err := opened(ctx, start, u.views.OpenView, a.Trigger, view); err != nil {
+	if _, err := u.views.OpenView(toOpen, a.Trigger, view); err != nil {
 		u.log.Error("could not open the form", "button", a.ActionID, "chat_user", a.User.ID, "err", err)
 	}
 }
