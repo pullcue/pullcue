@@ -260,8 +260,8 @@ func TestStartSignIn(t *testing.T) {
 	}
 	log := logs.String()
 	for _, want := range []string{
-		`msg="status sign-in" github_login=octocat outcome="signed in"`,
-		`msg="status sign-in" github_login=monalisa outcome=refused`,
+		`msg="status sign-in" component=signin github_login=octocat outcome="signed in"`,
+		`msg="status sign-in" component=signin github_login=monalisa outcome=refused`,
 	} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)

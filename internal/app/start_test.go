@@ -152,6 +152,19 @@ func TestStartTellsPeople(t *testing.T) {
 		t.Errorf("stopped with %v", err)
 	}
 
+	// A line names the part of PullCue that wrote it, once.
+	for _, want := range []string{"msg=notification component=pass ", "msg=notification component=queue ", `msg="Slack socket connected" component=socket `,
+		`msg="expired records swept" component=store`, "trying again at the next tick\" component=peopleleft "} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, logs)
+		}
+	}
+	for line := range strings.Lines(logs.String()) {
+		if strings.Count(line, "component=") > 1 {
+			t.Errorf("a line has two components: %s", line)
+		}
+	}
+
 	st, err := store.Open(t.Context(), url, store.Options{})
 	if err != nil {
 		t.Fatal(err)

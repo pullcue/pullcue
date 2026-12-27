@@ -272,7 +272,7 @@ func TestStartWithAlerts(t *testing.T) {
 			if want := []string{"alert_check", "alert_hello/C1", "alerts/github-public"}; !slices.Equal(stored, want) {
 				t.Errorf("records %v, want %v", stored, want)
 			}
-			for _, line := range []string{`msg="alerts on" channel=C1 joined=true`, `msg="alert raised" alert=github-public`} {
+			for _, line := range []string{`msg="alerts on" component=alerts channel=C1 joined=true`, `msg="alert raised" component=alerts alert=github-public`} {
 				if strings.Count(logs.String(), line) != 1 {
 					t.Errorf("the log does not have %q once:\n%s", line, logs)
 				}

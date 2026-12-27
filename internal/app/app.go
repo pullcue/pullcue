@@ -91,13 +91,14 @@ type App struct {
 	signIns perMinute
 
 	now func() time.Time
+	// log has no component. What uses it adds one.
 	log *slog.Logger
 }
 
 // Build constructs every object from the configuration. Close releases what
 // it opened. Its status page and alerts name the version "dev".
 func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
-	st, err := openStore(ctx, cfg, storeOptions(cfg, log))
+	st, err := openStore(ctx, cfg, storeOptions(cfg, log.With("component", "store")))
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
@@ -112,6 +113,9 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 // Run has already used for the startup checks. version is shown on the status
 // page and in alerts. What the objects do is counted in m; the caller has the two
 // clients do the same. The App closes the store, unless build fails.
+//
+// Each object gets a logger that names its part of PullCue as the component, which
+// docs/implementation.md lists.
 func build(cfg config.Config, log *slog.Logger, version string, st store.Store, gh *githubapp.App, slack *slackapp.Client, m *metrics.Metrics) (*App, error) {
 	st = store.Observed(st, m.StoreOperation)
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
@@ -134,7 +138,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Directory: slack,
 		GitHub:    installations{gh},
 		Now:       time.Now,
-		Log:       log,
+		Log:       log.With("component", "linking"),
 		Platform:  "Slack",
 		GitHubWeb: cfg.GitHub.WebURL,
 	})
@@ -153,14 +157,14 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		GitHubWeb: cfg.GitHub.WebURL,
 		Diagnose:  slack.Diagnose,
 		Now:       time.Now,
-		Log:       log,
+		Log:       log.With("component", "notify"),
 	})
 	worker := queue.NewWorker(queue.Deps{
 		Records:    db,
 		Deliveries: []queue.Delivery{slackDelivery},
 		Name:       copyName(),
 		Now:        time.Now,
-		Log:        log,
+		Log:        log.With("component", "queue"),
 		Count: func(e records.Entry, outcome string) {
 			m.Notification(string(e.Event), string(e.Delivery), outcome)
 		},
@@ -173,7 +177,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Channels:   SlackDelivery,
 		Wake:       worker.Wake,
 		Now:        time.Now,
-		Log:        log,
+		Log:        log.With("component", "pass"),
 	})
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,
@@ -181,7 +185,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Directory: slack,
 		Sender:    slack,
 		Now:       time.Now,
-		Log:       log,
+		Log:       log.With("component", "rules"),
 		Platform:  "Slack",
 	})
 	settingsService := settings.NewService(settings.Deps{
@@ -190,34 +194,35 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Sender:     slack,
 		Deliveries: places,
 		Now:        time.Now,
-		Log:        log,
+		Log:        log.With("component", "settings"),
 		GitHubWeb:  cfg.GitHub.WebURL,
 	})
-	uninstall := &uninstaller{gh: gh, db: db, now: time.Now, log: log}
+	uninstall := &uninstaller{gh: gh, db: db, now: time.Now, log: log.With("component", "uninstall")}
+	hooks := log.With("component", "webhooks")
 	a := &App{
 		Config:   cfg,
 		Store:    st,
 		Records:  db,
 		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(hooks, db, servedOnly(uninstall.log, gh, uninstall, handleEvent(hooks, linker, passes)), time.Now), hooks),
 		Slack:    slack,
 		Linker:   linker,
 		Passes:   passes,
 		Worker:   worker,
 		Rules:    ruleService,
 		Settings: settingsService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp}),
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slack, Rules: ruleService,
-			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log}),
+			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
 		uninstall: uninstall,
 		now:       time.Now,
 		log:       log,
 	}
 	a.Webhooks.Observe = m.Webhook
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
-		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Sender: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
+		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Sender: slack, Log: log.With("component", "slackui"), GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
-	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
+	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log.With("component", "socket"))
 	a.Socket.Observe(m.SlackCall)
 	a.Socket.OnConnection = func(connected bool) {
 		a.Status.SetSocket(connected)
@@ -227,7 +232,8 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	a.Alerts = a.newAlerts(version)
 	a.Status.AlertFailure = a.alertFailure
 	if cfg.StatusTeam.IsSet() {
-		who := &viewers{gh: installations{gh}, team: cfg.StatusTeam, now: func() time.Time { return a.now() }, log: log}
+		signInLog := log.With("component", "signin")
+		who := &viewers{gh: installations{gh}, team: cfg.StatusTeam, now: func() time.Time { return a.now() }, log: signInLog}
 		a.SignIn = signin.NewGate(signin.Deps{
 			OAuth:  signInOAuth{oauth},
 			Signer: signInSigner,
@@ -235,7 +241,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 			Allow:  func() bool { return a.signIns.allow(a.now(), signInsPerMinute) },
 			Secure: isHTTPS(cfg.BaseURL),
 			Now:    time.Now,
-			Log:    log,
+			Log:    signInLog,
 		})
 	}
 	a.Handler = normalMux(a)
@@ -644,7 +650,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	// copies need: Slack allows few new connections a minute.
 	var st store.Store
 	if !inSetup {
-		if st, err = openStore(ctx, cfg, storeOptions(cfg, log)); err != nil {
+		if st, err = openStore(ctx, cfg, storeOptions(cfg, log.With("component", "store"))); err != nil {
 			return fmt.Errorf("opening the store: %w", err)
 		}
 		defer func() {
@@ -669,7 +675,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		slackCheck = &r
 	}
 	if inSetup {
-		st := newSetupStore(cfg, log)
+		st := newSetupStore(cfg, log.With("component", "store"))
 		defer func() {
 			if cerr := st.close(); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("closing the store: %w", cerr))
@@ -700,7 +706,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 			Store: setup.Store{Name: st.name, InFile: st.kind == store.KindFile, InMemory: st.kind == store.KindMemory,
 				Open: st.progress, Err: storeErr},
 			Now: time.Now,
-			Log: log,
+			Log: log.With("component", "setup"),
 		})
 		return runSetup(ctx, log, cfg, wiz, storeErr == nil, m.Handler())
 	}
@@ -896,7 +902,7 @@ func newServer(h http.Handler, cert *tls.Certificate, log *slog.Logger) *http.Se
 		// A request's headers are held while its body is waited for, and
 		// anyone can send them. Go's default is 1 MB.
 		MaxHeaderBytes: 64 << 10,
-		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		ErrorLog:       slog.NewLogLogger(log.With("component", "http").Handler(), slog.LevelWarn),
 	}
 	if cert != nil {
 		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12}

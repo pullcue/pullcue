@@ -47,7 +47,7 @@ func (a *App) newAlerts(version string) *alerts.Runner {
 		Version: version,
 		Host:    host,
 		Now:     a.now,
-		Log:     a.log,
+		Log:     a.log.With("component", "alerts"),
 	})
 }
 

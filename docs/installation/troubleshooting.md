@@ -27,6 +27,8 @@ To read the log:
 
 <!-- /tabs -->
 
+Most lines have a `component`, which names the part of PullCue that wrote the line, such as `webhooks`, `queue` or `socket`. Search for `component=queue`, or for `"component":"queue"` if the log is JSON, to see the lines of one part.
+
 PullCue never writes a secret's value to its log.
 
 ## Starting

@@ -1068,6 +1068,34 @@ PullCue checks both apps before it listens, each check limited to 30 seconds. A 
 - **What the Slack check rests on.** Two of its findings come from Slack behaviour that its documentation does not describe, as [Methods and events](#methods-and-events) says: the bot's scopes, from the `X-OAuth-Scopes` header of `auth.test`, and the app-level token's app, from `auth.test` called with that token. The scopes are compared only when the header is there, and the two apps only when both IDs are known, so a change on Slack's side leaves the check silent, not wrong. Swapped tokens are recognised from Slack's answers: `not_allowed_token_type` for the bot token in the app-level token's place, and an `auth.test` answer with an `app_id` and no user for the reverse.
 - **A healthy start** logs, among other lines and in this order, `configuration loaded`, `GitHub App registration checked`, `Slack install checked`, `listening` and `Slack socket connected`, and no warning, unless the status page's address is [not loopback](#the-status-page). A test compares these five with [verify.md](installation/verify.md#2-read-the-log).
 
+### The component of a log line
+
+A line's `component` names the part of PullCue that wrote it, in the text log and in JSON, so that one filter finds everything that part logged. There is one logger, which `main` makes. `app` hands it to each object with the object's component added. Most components are named after their package.
+
+| Component | What logs under it |
+|---|---|
+| `webhooks` | Receiving webhooks from GitHub |
+| `pass` | Deciding what a change of a pull request leads to, and queuing it. The [waits for labels](#the-wait-for-labels) |
+| `queue` | Sending what is queued, and trying again when Slack does not take it |
+| `notify` | Showing a notification in Slack, and what Slack refused of it |
+| `catchup` | [Catch-up](#the-catch-up-pass) |
+| `rules` | Channel rules |
+| `settings` | What people have chosen to be told |
+| `linking` | Linking accounts |
+| `slackui` | The commands, the forms and the Home tab in Slack |
+| `socket` | The connection to Slack and the requests that arrive on it |
+| `peopleleft` | [The daily check for people who have left](#the-daily-check-for-people-who-have-left) |
+| `uninstall` | Removing the GitHub App from accounts that do not own it |
+| `alerts` | [Alerts](#alerts) |
+| `signin` | Signing in to the status page |
+| `store` | Opening the data store, calls to it, the check of its format and the sweep of expired records |
+| `setup` | The setup page |
+| `http` | What Go's HTTP server logs, such as a failed TLS handshake |
+
+- **Lines about starting and stopping have no component.** `app` writes them itself: what the configuration and the startup checks gave, the addresses PullCue listens on, and the shutdown. What stops PullCue is logged by `main`, and has none either.
+- **A timer's failure** has the component whose work failed, and not one for the timers.
+- **`copy-store`** writes for a person, and its lines have no component.
+
 ## Setup mode
 
 Setup mode serves the setup page, where the GitHub App and the Slack App are created, or the tokens of a Slack App made by hand are checked. What the person installing sees is in [installation/](installation/index.md), and the reasons behind it are in [install-design.md](install-design.md).

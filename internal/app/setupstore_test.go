@@ -138,7 +138,7 @@ func TestSetupModeStoreCannotBeOpened(t *testing.T) {
 		t.Fatal("the store can be opened")
 	}
 	for _, want := range []string{
-		fmt.Sprintf(`level=WARN msg="the data store could not be opened, and setup goes on without it" store="the file %s" err=%q`, path, openErr),
+		fmt.Sprintf(`level=WARN msg="the data store could not be opened, and setup goes on without it" component=store store="the file %s" err=%q`, path, openErr),
 		`store_state="not open"`,
 	} {
 		if !strings.Contains(s.logs.String(), want) {
@@ -164,7 +164,7 @@ func TestSetupModeStoreCannotBeOpened(t *testing.T) {
 		})
 	}
 	loads.Wait()
-	if n := strings.Count(s.logs.String(), `msg="the data store opened" store="the file `+path+`"`); n != 1 {
+	if n := strings.Count(s.logs.String(), `msg="the data store opened" component=store store="the file `+path+`"`); n != 1 {
 		t.Errorf("the log says %d times that the store opened:\n%s", n, s.logs)
 	}
 }

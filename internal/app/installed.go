@@ -75,7 +75,7 @@ func (a *App) uninstalledFrom(r *http.Request, id int64) string {
 	recorded := func() string {
 		u, _, err := a.Records.Uninstalled(ctx, records.InstallationID(id))
 		if err != nil {
-			a.log.Warn("could not read whether the GitHub App was uninstalled", "installation", id, "err", err)
+			a.uninstall.log.Warn("could not read whether the GitHub App was uninstalled", "installation", id, "err", err)
 		}
 		return u.Login
 	}
@@ -87,7 +87,7 @@ func (a *App) uninstalledFrom(r *http.Request, id int64) string {
 	}
 	inst, o, err := a.uninstall.remove(ctx, id)
 	if err != nil {
-		a.log.Warn("could not check or remove an installation for the page after installing", "installation", id, "err", err)
+		a.uninstall.log.Warn("could not check or remove an installation for the page after installing", "installation", id, "err", err)
 	}
 	switch o {
 	case foreign:

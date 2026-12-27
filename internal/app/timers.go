@@ -30,8 +30,10 @@ func realTicker(interval time.Duration) (<-chan time.Time, func()) {
 // timer is work that runs without an event: once at startup, and then on
 // every tick of its interval.
 type timer struct {
-	what     string
-	interval time.Duration
+	what string
+	// component names the part of PullCue that does the work, for the log.
+	component string
+	interval  time.Duration
 	// first runs at startup, next on each tick.
 	first, next func(context.Context) error
 }
@@ -44,15 +46,15 @@ type timer struct {
 // take more than half an hour, and neither waits for the other.
 func (a *App) timers() []timer {
 	ts := []timer{
-		{what: "catch-up", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
-		{what: "sweep", interval: sweepInterval, first: a.sweep, next: a.sweep},
-		{what: "uninstalling from other accounts", interval: uninstallInterval, first: a.uninstall.sweep, next: a.uninstall.sweep},
-		{what: "posting what waited for labels", interval: pass.WaitInterval, first: a.Passes.WaitsOver, next: a.Passes.WaitsOver},
-		{what: "checking for people who have left GitHub", interval: peopleleft.Interval, first: a.PeopleLeft.CheckGitHub, next: a.PeopleLeft.CheckGitHub},
-		{what: "checking for people who have left Slack", interval: peopleleft.Interval, first: a.PeopleLeft.CheckChat, next: a.PeopleLeft.CheckChat},
+		{what: "catch-up", component: "catchup", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
+		{what: "sweep", component: "store", interval: sweepInterval, first: a.sweep, next: a.sweep},
+		{what: "uninstalling from other accounts", component: "uninstall", interval: uninstallInterval, first: a.uninstall.sweep, next: a.uninstall.sweep},
+		{what: "posting what waited for labels", component: "pass", interval: pass.WaitInterval, first: a.Passes.WaitsOver, next: a.Passes.WaitsOver},
+		{what: "checking for people who have left GitHub", component: "peopleleft", interval: peopleleft.Interval, first: a.PeopleLeft.CheckGitHub, next: a.PeopleLeft.CheckGitHub},
+		{what: "checking for people who have left Slack", component: "peopleleft", interval: peopleleft.Interval, first: a.PeopleLeft.CheckChat, next: a.PeopleLeft.CheckChat},
 	}
 	if a.Alerts != nil {
-		ts = append(ts, timer{what: "alerts check", interval: alerts.Interval, first: a.Alerts.Check, next: a.Alerts.TimedCheck})
+		ts = append(ts, timer{what: "alerts check", component: "alerts", interval: alerts.Interval, first: a.Alerts.Check, next: a.Alerts.TimedCheck})
 	}
 	return ts
 }
@@ -74,7 +76,7 @@ func formatTimer(db *records.DB, stop context.CancelCauseFunc) timer {
 		}
 		return err
 	}
-	return timer{what: "checking the data store's format", interval: formatInterval, first: check, next: check}
+	return timer{what: "checking the data store's format", component: "store", interval: formatInterval, first: check, next: check}
 }
 
 // sweep deletes the records whose expiry has passed.
@@ -82,7 +84,7 @@ func (a *App) sweep(ctx context.Context) error {
 	if err := a.Records.Sweep(ctx, a.now()); err != nil {
 		return err
 	}
-	a.log.Info("expired records swept")
+	a.log.With("component", "store").Info("expired records swept")
 	return nil
 }
 
@@ -92,6 +94,7 @@ func (a *App) sweep(ctx context.Context) error {
 func startTimers(ctx context.Context, log *slog.Logger, newTicker tickerFunc, ts []timer) (wait func()) {
 	var wg sync.WaitGroup
 	for _, t := range ts {
+		log := log.With("component", t.component)
 		wg.Go(func() {
 			ticks, stop := newTicker(t.interval)
 			defer stop()

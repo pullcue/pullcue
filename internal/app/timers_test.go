@@ -209,6 +209,9 @@ func TestAppTimers(t *testing.T) {
 		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
+		if ts[i].component == "" {
+			t.Errorf("the timer %q names no component for the log", ts[i].what)
+		}
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
@@ -423,10 +426,10 @@ func TestSlackUserLeavesTheApp(t *testing.T) {
 			if got, want := <-posts, "C1 PullCue removed the ping from rule 1 (acme/api), because <@U7>'s Slack account has been deactivated."; got != want {
 				t.Errorf("posted %q, want %q", got, want)
 			}
-			if n := strings.Count(logs.String(), `msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" name=@dana chat_user=U7`); n != 1 {
+			if n := strings.Count(logs.String(), `msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" component=peopleleft name=@dana chat_user=U7`); n != 1 {
 				t.Errorf("warned %d times:\n%s", n, logs.String())
 			}
-			const line = `msg="people who have left Slack checked" checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
+			const line = `msg="people who have left Slack checked" component=peopleleft checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
 			if strings.Contains(logs.String(), line) != (name == "the check") {
 				t.Errorf("log:\n%s", logs.String())
 			}
