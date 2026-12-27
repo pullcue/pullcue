@@ -1042,6 +1042,7 @@ A field's name means the same on every line that has it, in the text log and in 
 
 | Field | What it holds |
 |---|---|
+| `component` | The [part of PullCue](#the-component-of-a-log-line) that wrote the line |
 | `installation` | The ID of an installation of the GitHub App |
 | `repository`, `repository_id` | The repository's name as `owner/name`, and its ID. A line has the ID alone where the name is not at hand |
 | `pr` | The pull request's number |
