@@ -367,7 +367,7 @@ func (a *App) installationToken(ctx context.Context, installation int64) (string
 	select {
 	case t.sem <- struct{}{}:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", fmt.Errorf("waiting for a token for installation %d: %w", installation, ctx.Err())
 	}
 	defer func() { <-t.sem }()
 

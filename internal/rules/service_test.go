@@ -1035,6 +1035,53 @@ func TestASlowGitHub(t *testing.T) {
 	})
 }
 
+func (g *slowGitHub) Membership(ctx context.Context, inst int64, org, login string) (bool, int64, error) {
+	if err := g.pause(ctx); err != nil {
+		return false, 0, err
+	}
+	return g.fakeGitHub.Membership(ctx, inst, org, login)
+}
+
+func (g *slowGitHub) TeamMember(ctx context.Context, inst int64, org, slug, login string) (bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return false, err
+	}
+	return g.fakeGitHub.TeamMember(ctx, inst, org, slug, login)
+}
+
+func (g *slowGitHub) UserByID(ctx context.Context, inst, id int64) (githubapp.Account, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Account{}, false, err
+	}
+	return g.fakeGitHub.UserByID(ctx, inst, id)
+}
+
+// noTeamAnswer never answers a question about a team.
+type noTeamAnswer struct{ *fakeGitHub }
+
+func (noTeamAnswer) Team(ctx context.Context, _ int64, _, _ string) (githubapp.Team, bool, error) {
+	<-ctx.Done()
+	return githubapp.Team{}, false, ctx.Err()
+}
+
+// When it is the team that GitHub does not answer about, the log says so.
+func TestTeamNeverAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := newFixture(t)
+		var buf strings.Builder
+		svc := NewService(Deps{Records: fx.db, GitHub: noTeamAnswer{fx.gh}, Directory: fx.dir, Now: time.Now,
+			Log: slog.New(slog.NewTextHandler(&buf, nil))})
+		e := goodEdit()
+		e.Team = "payments"
+		if ref := refusal(t, second(svc.Add(ctx, dev, e))); ref.Reason != ReasonTooSlow {
+			t.Errorf("refusal %+v", ref)
+		}
+		if out := buf.String(); !strings.Contains(out, "checking the team acme/payments") {
+			t.Errorf("log %s", out)
+		}
+	})
+}
+
 // When GitHub never answers, each operation ends at the limit with the refusal
 // that says so, and the log says how long it took and what was being checked.
 func TestGitHubNeverAnswers(t *testing.T) {

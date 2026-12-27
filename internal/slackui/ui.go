@@ -28,6 +28,7 @@ type UI struct {
 	delivery records.DeliveryName
 	left     *peopleleft.Runner
 	views    Views
+	sender   chat.Sender
 	log      *slog.Logger
 	// command is the slash command, as the replies name it.
 	command string
@@ -47,14 +48,17 @@ type Deps struct {
 	// PeopleLeft removes what is stored about a user who was deactivated.
 	PeopleLeft *peopleleft.Runner
 	Views      Views
-	Log        *slog.Logger
+	// Sender sends the direct message that says a form failed, to someone who
+	// closed it before it did.
+	Sender chat.Sender
+	Log    *slog.Logger
 	// GitHubWeb is the GitHub site users visit, with no trailing slash.
 	GitHubWeb string
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, settings: d.Settings, delivery: d.Delivery, left: d.PeopleLeft, views: d.Views, log: d.Log,
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, settings: d.Settings, delivery: d.Delivery, left: d.PeopleLeft, views: d.Views, sender: d.Sender, log: d.Log,
 		command: slackapp.CurrentSpec().Command, githubWeb: d.GitHubWeb}
 }
 
@@ -155,9 +159,9 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 func (u *UI) Submission(ctx context.Context, s slackapp.Submission, answer func(slackapp.SubmissionReply)) {
 	switch s.CallbackID {
 	case callbackForm:
-		answer(u.submitRule(ctx, s))
+		u.submitRule(ctx, s, answer)
 	case callbackDelete:
-		answer(u.submitDelete(ctx, s))
+		u.submitDelete(ctx, s, answer)
 	case callbackSubscription:
 		answer(u.submitSubscription(ctx, s))
 	case callbackDefaults:

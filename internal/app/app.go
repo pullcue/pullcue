@@ -215,7 +215,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	}
 	a.Webhooks.Observe = m.Webhook
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
-		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
+		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Sender: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
 	a.Socket.Observe(m.SlackCall)

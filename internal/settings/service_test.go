@@ -516,6 +516,13 @@ func (g slowGitHub) RepositoryByID(ctx context.Context, inst, id int64) (githuba
 	return g.fakeGitHub.RepositoryByID(ctx, inst, id)
 }
 
+func (g slowGitHub) UserByID(ctx context.Context, inst, id int64) (githubapp.Account, bool, error) {
+	if err := g.pause(ctx); err != nil {
+		return githubapp.Account{}, false, err
+	}
+	return g.fakeGitHub.UserByID(ctx, inst, id)
+}
+
 func (g slowGitHub) Permission(ctx context.Context, inst int64, owner, name, login string) (string, int64, error) {
 	if err := g.pause(ctx); err != nil {
 		return "", 0, err

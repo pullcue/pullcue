@@ -1,0 +1,584 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Edit rule",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "This rule was not saved.",
+        "emoji": false
+      },
+      "block_id": "notice"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "PullCue is not in this channel, so the rules here cannot post.",
+        "emoji": false
+      },
+      "block_id": "whole"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "PullCue posts each pull request that matches this rule in \u003c#C1\u003e once, and then follows it up as you choose below."
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "org",
+      "label": {
+        "type": "plain_text",
+        "text": "Organisation",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "org",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "acme",
+              "emoji": false
+            },
+            "value": "acme"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "solo",
+              "emoji": false
+            },
+            "value": "solo"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "acme",
+            "emoji": false
+          },
+          "value": "acme"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "The GitHub organisation, or personal account, that owns the rule's repositories and team.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "repositories",
+      "label": {
+        "type": "plain_text",
+        "text": "Repositories",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "repositories",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "api, web",
+          "emoji": false
+        },
+        "initial_value": "api"
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "plain_text",
+          "text": "PullCue cannot find acme/checkuot, or you cannot read it on GitHub.",
+          "emoji": false
+        }
+      ]
+    },
+    {
+      "type": "input",
+      "block_id": "team",
+      "label": {
+        "type": "plain_text",
+        "text": "Team",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "team",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "payments",
+          "emoji": false
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "A team in the organisation, by its slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "require_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Must have labels",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "require_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "frontend",
+          "emoji": false
+        },
+        "initial_value": "frontend, needs review"
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "Labels that must all be on the pull request, separated by commas.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "exclude_labels",
+      "label": {
+        "type": "plain_text",
+        "text": "Skip if labelled",
+        "emoji": false
+      },
+      "element": {
+        "type": "plain_text_input",
+        "action_id": "exclude_labels",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "wip",
+          "emoji": false
+        },
+        "initial_value": "wip"
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "If any of these labels is on the pull request, the rule does not match it. PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "input",
+      "block_id": "card_style",
+      "label": {
+        "type": "plain_text",
+        "text": "Card",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "card_style",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Large: the whole description",
+              "emoji": false
+            },
+            "value": "large"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Medium: the first two lines of the description",
+              "emoji": false
+            },
+            "value": "medium"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Small: only the title, until it is opened",
+              "emoji": false
+            },
+            "value": "small"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Medium: the first two lines of the description",
+            "emoji": false
+          },
+          "value": "medium"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "How much of a pull request's description each post shows.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "ping",
+      "label": {
+        "type": "plain_text",
+        "text": "Ping",
+        "emoji": false
+      },
+      "element": {
+        "type": "users_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose a person",
+          "emoji": false
+        },
+        "action_id": "ping"
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "One person to mention when a review is needed. Leave it empty to ping nobody.",
+        "emoji": false
+      },
+      "optional": true
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*When ready for review*\nPullCue posts each PR when it is ready for review. Choose what happens after that."
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "notify_on_approval",
+      "label": {
+        "type": "plain_text",
+        "text": "When approved",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "notify_on_approval",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Do nothing",
+              "emoji": false
+            },
+            "value": "none"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Post a new message",
+              "emoji": false
+            },
+            "value": "message"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread",
+              "emoji": false
+            },
+            "value": "thread"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread, also in channel",
+              "emoji": false
+            },
+            "value": "thread_channel"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Add a reaction",
+              "emoji": false
+            },
+            "value": "emoji"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Post a new message",
+            "emoji": false
+          },
+          "value": "message"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "With a team, when someone approves for the team. Without one, when the pull request has every review it needs.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "notify_on_re_review",
+      "label": {
+        "type": "plain_text",
+        "text": "When another review is required",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "notify_on_re_review",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Do nothing",
+              "emoji": false
+            },
+            "value": "none"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Post a new message",
+              "emoji": false
+            },
+            "value": "message"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread",
+              "emoji": false
+            },
+            "value": "thread"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread, also in channel",
+              "emoji": false
+            },
+            "value": "thread_channel"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Add a reaction",
+              "emoji": false
+            },
+            "value": "emoji"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Do nothing",
+            "emoji": false
+          },
+          "value": "none"
+        }
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "The team approved the pull request, then its approval was dismissed, for example by a new push.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "notify_on_merge",
+      "label": {
+        "type": "plain_text",
+        "text": "When merged",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "notify_on_merge",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Do nothing",
+              "emoji": false
+            },
+            "value": "none"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Post a new message",
+              "emoji": false
+            },
+            "value": "message"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread",
+              "emoji": false
+            },
+            "value": "thread"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread, also in channel",
+              "emoji": false
+            },
+            "value": "thread_channel"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Add a reaction",
+              "emoji": false
+            },
+            "value": "emoji"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Do nothing",
+            "emoji": false
+          },
+          "value": "none"
+        }
+      }
+    },
+    {
+      "type": "input",
+      "block_id": "notify_on_close",
+      "label": {
+        "type": "plain_text",
+        "text": "When closed",
+        "emoji": false
+      },
+      "element": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "notify_on_close",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Do nothing",
+              "emoji": false
+            },
+            "value": "none"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Post a new message",
+              "emoji": false
+            },
+            "value": "message"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread",
+              "emoji": false
+            },
+            "value": "thread"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Reply in thread, also in channel",
+              "emoji": false
+            },
+            "value": "thread_channel"
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Add a reaction",
+              "emoji": false
+            },
+            "value": "emoji"
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Do nothing",
+            "emoji": false
+          },
+          "value": "none"
+        }
+      }
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "plain_text",
+          "text": "Choose one of the options.",
+          "emoji": false
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Cancel",
+    "emoji": false
+  },
+  "submit": {
+    "type": "plain_text",
+    "text": "Save",
+    "emoji": false
+  },
+  "private_metadata": "{\"channel\":\"C1\",\"list\":\"VLIST\",\"rule\":2,\"version\":\"12\"}",
+  "callback_id": "rule_form"
+}

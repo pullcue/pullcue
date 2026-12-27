@@ -1,0 +1,74 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "Edit rule",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Rule saved",
+        "emoji": false
+      }
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*Organisation*\n\u003chttps://github.com/acme|acme\u003e"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Repository*\n\u003chttps://github.com/acme/api|api\u003e"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Must have labels*\nfrontend, needs review"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Skip if labelled*\nwip"
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*Card*\nMedium"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Ping*\n\u003c!subteam^S7\u003e"
+        },
+        {
+          "type": "mrkdwn",
+          "text": ":white_check_mark: *When approved*\nPost a new message"
+        },
+        {
+          "type": "mrkdwn",
+          "text": ":arrows_counterclockwise: *When another review is required*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": ":tada: *When merged*\nDo nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": ":x: *When closed*\nDo nothing"
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Back to the list",
+    "emoji": false
+  },
+  "callback_id": "result"
+}

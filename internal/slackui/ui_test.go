@@ -56,7 +56,8 @@ type fixture struct {
 	slack  *fakeSlack
 	github *fakeGitHub
 	dir    *chattest.Fake
-	// sender is where the settings service edits offers.
+	// sender is where the settings service edits offers, and where a direct
+	// message about a form that failed goes.
 	sender *chattest.Fake
 	// notes is where the rules service posts.
 	notes *notePoster
@@ -111,7 +112,7 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	choices := settings.NewService(settings.Deps{Records: db, GitHub: gh, Sender: sender, Deliveries: places,
 		Now: func() time.Time { return now }, Log: log, GitHubWeb: "https://github.com"})
 	return fixture{
-		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Settings: choices, Delivery: slackDelivery, PeopleLeft: left, Views: views, Log: log,
+		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Settings: choices, Delivery: slackDelivery, PeopleLeft: left, Views: views, Sender: sender, Log: log,
 			GitHubWeb: "https://github.com"}),
 		db:     db,
 		signer: signer,
