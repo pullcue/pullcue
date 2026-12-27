@@ -32,6 +32,8 @@ type Client struct {
 	token  string
 	apiURL string
 	http   *http.Client
+	// calls makes every call with http.
+	calls *meter
 
 	mu      sync.Mutex
 	install Install
@@ -56,13 +58,18 @@ func NewClient(botToken, apiURL string) *Client {
 		apiURL = slack.APIURL
 	}
 	hc := httpclient.New(callTimeout)
+	calls := &meter{http: hc}
 	return &Client{
-		api:    slack.New(botToken, slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc)),
+		api:    slack.New(botToken, slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(calls)),
 		token:  botToken,
 		apiURL: apiURL,
 		http:   hc,
+		calls:  calls,
 	}
 }
+
+// Observe has observe told of each call to Slack. Call it before the first one.
+func (c *Client) Observe(observe Observer) { c.calls.observe = observe }
 
 // APIURL is the Web API's root the client calls, with a trailing slash.
 func (c *Client) APIURL() string { return c.apiURL }
@@ -177,7 +184,7 @@ func (c *Client) callWith(ctx context.Context, method, token string, out any) (h
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := c.http.Do(req)
+	resp, err := c.calls.Do(req)
 	if err != nil {
 		return nil, wrap(method, err)
 	}

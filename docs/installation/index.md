@@ -110,6 +110,7 @@ PullCue stays in setup mode for as long as it has a setup token. Once the setup 
 - [The status page](status-page.md): what it shows, how to open it, and who can see it
 - [Configuration](configuration.md): every variable and every Helm value
 - [Alerts in Slack](alerts.md): being told when something is wrong with your deployment
+- [Metrics for Prometheus](metrics.md): graphs and alerts in the tools you already have
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
 - [Registering the GitHub App by hand](github-app-manual.md), for one owned by a GitHub enterprise

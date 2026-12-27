@@ -35,14 +35,14 @@ type Team struct {
 // Repository reads a repository. ok is false if it does not exist or the
 // installation cannot see it.
 func (c *Client) Repository(ctx context.Context, owner, name string) (repo Repository, ok bool, err error) {
-	_, err = c.call(ctx, http.MethodGet, repoPath(owner, name), nil, &repo)
+	_, err = c.call(ctx, "get_repository", http.MethodGet, repoPath(owner, name), nil, &repo)
 	return found(repo, err)
 }
 
 // RepositoryByID reads a repository by its ID. ok is false if it does not
 // exist or the installation cannot see it.
 func (c *Client) RepositoryByID(ctx context.Context, id int64) (repo Repository, ok bool, err error) {
-	_, err = c.call(ctx, http.MethodGet, "/repositories/"+strconv.FormatInt(id, 10), nil, &repo)
+	_, err = c.call(ctx, "get_repository", http.MethodGet, "/repositories/"+strconv.FormatInt(id, 10), nil, &repo)
 	return found(repo, err)
 }
 
@@ -54,7 +54,7 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 		var page struct {
 			Repositories []Repository `json:"repositories"`
 		}
-		h, err := c.call(ctx, http.MethodGet, path, nil, &page)
+		h, err := c.call(ctx, "list_repositories", http.MethodGet, path, nil, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -85,7 +85,7 @@ func (c *Client) team(ctx context.Context, path string) (Team, bool, error) {
 		Organization Account `json:"organization"`
 		Privacy      string  `json:"privacy"`
 	}
-	_, err := c.call(ctx, http.MethodGet, path, nil, &body)
+	_, err := c.call(ctx, "get_team", http.MethodGet, path, nil, &body)
 	return found(Team{ID: body.ID, Slug: body.Slug, Org: body.Organization.Login, OrgID: body.Organization.ID,
 		Secret: body.Privacy == "secret"}, err)
 }
@@ -101,7 +101,7 @@ func (c *Client) Membership(ctx context.Context, org, login string) (member bool
 		User  Account `json:"user"`
 	}
 	path := "/orgs/" + url.PathEscape(org) + "/memberships/" + url.PathEscape(login)
-	if _, err := c.call(ctx, http.MethodGet, path, nil, &body); err != nil {
+	if _, err := c.call(ctx, "get_organization_membership", http.MethodGet, path, nil, &body); err != nil {
 		return false, 0, err
 	}
 	member, err = active(path, body.State)
@@ -127,7 +127,7 @@ func (c *Client) TeamMember(ctx context.Context, org, slug, login string) (bool,
 		State string `json:"state"`
 	}
 	path := "/orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(slug) + "/memberships/" + url.PathEscape(login)
-	_, err := c.call(ctx, http.MethodGet, path, nil, &body)
+	_, err := c.call(ctx, "get_team_membership", http.MethodGet, path, nil, &body)
 	if IsNotFound(err) {
 		return false, nil
 	}
@@ -157,7 +157,7 @@ func (c *Client) Permission(ctx context.Context, owner, name, login string) (lev
 		User       Account `json:"user"`
 	}
 	path := repoPath(owner, name) + "/collaborators/" + url.PathEscape(login) + "/permission"
-	if _, err := c.call(ctx, http.MethodGet, path, nil, &body); err != nil {
+	if _, err := c.call(ctx, "get_repository_permission", http.MethodGet, path, nil, &body); err != nil {
 		return "", 0, err
 	}
 	return body.Permission, body.User.ID, nil
@@ -165,14 +165,14 @@ func (c *Client) Permission(ctx context.Context, owner, name, login string) (lev
 
 // User reads a GitHub account by its login. ok is false if there is none.
 func (c *Client) User(ctx context.Context, login string) (user Account, ok bool, err error) {
-	_, err = c.call(ctx, http.MethodGet, "/users/"+url.PathEscape(login), nil, &user)
+	_, err = c.call(ctx, "get_user", http.MethodGet, "/users/"+url.PathEscape(login), nil, &user)
 	return found(user, err)
 }
 
 // UserByID reads a GitHub account by its ID. ok is false if there is none, or if
 // it is one that the app may not see.
 func (c *Client) UserByID(ctx context.Context, id int64) (user Account, ok bool, err error) {
-	_, err = c.call(ctx, http.MethodGet, "/user/"+strconv.FormatInt(id, 10), nil, &user)
+	_, err = c.call(ctx, "get_user", http.MethodGet, "/user/"+strconv.FormatInt(id, 10), nil, &user)
 	return found(user, err)
 }
 

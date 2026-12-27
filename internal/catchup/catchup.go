@@ -71,6 +71,8 @@ type Runner struct {
 	github GitHub
 	now    func() time.Time
 	log    *slog.Logger
+	// finished is never nil.
+	finished func(time.Time)
 }
 
 // Deps is what a Runner is built from.
@@ -79,11 +81,18 @@ type Deps struct {
 	GitHub  GitHub
 	Now     func() time.Time
 	Log     *slog.Logger
+	// Finished, if set, is told when a pass last succeeded, by this copy or
+	// another: after each pass, and whenever the catch-up record is read.
+	Finished func(time.Time)
 }
 
 // NewRunner returns a Runner.
 func NewRunner(d Deps) *Runner {
-	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log}
+	finished := d.Finished
+	if finished == nil {
+		finished = func(time.Time) {}
+	}
+	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log, finished: finished}
 }
 
 // group is every attempt of one delivery, by its GUID.
@@ -119,8 +128,10 @@ func (r *Runner) Pass(ctx context.Context) error {
 			return fmt.Errorf("writing the first catch-up record: %w", err)
 		}
 		r.log.Info("catch-up started", "from", start)
+		r.finished(start)
 		return nil
 	}
+	r.finished(c.FinishedAt)
 
 	since := c.ReadTo.Add(-Overlap)
 	if oldest := start.Add(-LogLife); since.Before(oldest) {
@@ -162,9 +173,11 @@ func (r *Runner) Pass(ctx context.Context) error {
 		r.log.Warn("catch-up pass failed", attrs...)
 		return errors.Join(errs...)
 	}
-	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: r.now()}); err != nil {
+	end := r.now()
+	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: end}); err != nil {
 		return fmt.Errorf("writing the catch-up record: %w", err)
 	}
+	r.finished(end)
 	r.log.Info("catch-up pass finished", attrs...)
 	return nil
 }
@@ -178,6 +191,7 @@ func (r *Runner) TimedPass(ctx context.Context) error {
 		return fmt.Errorf("reading the catch-up record: %w", err)
 	}
 	if found && r.now().Sub(c.FinishedAt) < Recent {
+		r.finished(c.FinishedAt)
 		r.log.Info("catch-up pass skipped: a pass finished recently", "finished_at", c.FinishedAt)
 		return nil
 	}

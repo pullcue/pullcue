@@ -175,7 +175,7 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "withChecks": withChecks}
-	if err := c.query(ctx, "PullRequest", vars, &data); err != nil {
+	if err := c.query(ctx, "get_pull_request", "PullRequest", vars, &data); err != nil {
 		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
 			return PullRequest{}, false, nil
 		}
@@ -218,7 +218,7 @@ func (c *Client) mergeSHA(ctx context.Context, owner, name string, number int) (
 		MergeCommitSHA string `json:"merge_commit_sha"`
 	}
 	path := repoPath(owner, name) + "/pulls/" + strconv.Itoa(number)
-	if _, err := c.call(ctx, http.MethodGet, path, nil, &pull); err != nil {
+	if _, err := c.call(ctx, "get_merged_pull_request", http.MethodGet, path, nil, &pull); err != nil {
 		return "", err
 	}
 	return pull.MergeCommitSHA, nil
@@ -236,7 +236,7 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": cursor}
-	if err := c.query(ctx, "Checks", vars, &data); err != nil {
+	if err := c.query(ctx, "list_checks", "Checks", vars, &data); err != nil {
 		return gqlChecks{}, err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.PullRequest.HeadRefOid != sha {
@@ -246,12 +246,21 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 }
 
 // query runs one operation from queries as the installation and decodes its
-// data into out. An answer with errors is a *GraphQLError.
-func (c *Client) query(ctx context.Context, operation string, vars map[string]any, out any) error {
-	token, err := c.app.installationToken(ctx, c.installation)
+// data into out. An answer with errors is a *GraphQLError. The call is reported
+// to Observe as observed.
+func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
+	creds, err := c.credentials(ctx)
 	if err != nil {
 		return err
 	}
+	start := time.Now()
+	err = c.app.graph(ctx, creds, operation, vars, out)
+	c.app.Observe.call(observed, start, err)
+	return err
+}
+
+// graph does the work of query with the credentials.
+func (a *App) graph(ctx context.Context, creds credentials, operation string, vars map[string]any, out any) error {
 	req := struct {
 		Query         string         `json:"query"`
 		OperationName string         `json:"operationName"`
@@ -261,7 +270,7 @@ func (c *Client) query(ctx context.Context, operation string, vars map[string]an
 		Data   json.RawMessage  `json:"data"`
 		Errors []GraphQLMessage `json:"errors"`
 	}
-	if _, err := c.app.do(ctx, http.MethodPost, c.app.graphQL, "token "+token, req, &resp); err != nil {
+	if _, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp); err != nil {
 		return err
 	}
 	if len(resp.Errors) > 0 {

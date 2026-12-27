@@ -77,7 +77,7 @@ func TestLiveApp(t *testing.T) {
 	}
 
 	// The installation token works for a call made as the installation.
-	if _, err := a.Client(sandbox.ID).call(ctx, http.MethodGet, "/installation/repositories", nil, nil); err != nil {
+	if _, err := a.Client(sandbox.ID).call(ctx, "list_repositories", http.MethodGet, "/installation/repositories", nil, nil); err != nil {
 		t.Errorf("a call as the installation: %v", err)
 	}
 

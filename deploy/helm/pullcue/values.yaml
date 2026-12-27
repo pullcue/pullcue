@@ -58,6 +58,12 @@ tls:
   # itself inside the cluster.
   secretName: ""
 
+metrics:
+  # Metrics for Prometheus on a port of their own, named metrics, on the pod
+  # and the Service. Sets PULLCUE_METRICS_LISTEN_ADDR.
+  enabled: false
+  port: 9090
+
 deploymentAnnotations: {}
 
 podAnnotations: {}

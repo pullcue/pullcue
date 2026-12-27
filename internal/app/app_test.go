@@ -28,6 +28,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/metrics"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -310,5 +311,5 @@ func buildOver(t *testing.T, cfg config.Config, log *slog.Logger, version string
 	if err != nil {
 		return nil, err
 	}
-	return build(cfg, log, version, st, gh, slack)
+	return build(cfg, log, version, st, gh, slack, metrics.New(version))
 }

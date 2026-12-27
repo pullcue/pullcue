@@ -12,3 +12,8 @@ spec:
     - name: {{ include "pullcue.portName" . }}
       port: 8080
       targetPort: {{ include "pullcue.portName" . }}
+    {{- if .Values.metrics.enabled }}
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: metrics
+    {{- end }}

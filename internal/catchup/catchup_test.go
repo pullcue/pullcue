@@ -575,3 +575,35 @@ func TestTimedPassFirstStart(t *testing.T) {
 		t.Errorf("record %+v, want read to %v", c, f.clock.t)
 	}
 }
+
+// Finished is told when a pass last succeeded, by any copy, and not of a pass that
+// failed.
+func TestFinished(t *testing.T) {
+	f := bare(t)
+	var told []time.Time
+	f.run.finished = func(at time.Time) { told = append(told, at) }
+	want := func(when string, times ...time.Time) {
+		t.Helper()
+		if !slices.EqualFunc(told, times, time.Time.Equal) {
+			t.Errorf("%s: told %v, want %v", when, told, times)
+		}
+		told = nil
+	}
+	first := f.clock.t
+	f.pass(t)
+	want("the first pass", first)
+	f.clock.t = first.Add(Interval)
+	f.pass(t)
+	want("the second", first, f.clock.t)
+	second := f.clock.t
+	f.clock.t = second.Add(time.Minute)
+	if err := f.run.TimedPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want("a pass that is skipped", second)
+	f.log.failPage = f.log.pages + 1
+	if err := f.run.Pass(ctx); err == nil {
+		t.Fatal("the pass succeeded")
+	}
+	want("a pass that fails", second)
+}

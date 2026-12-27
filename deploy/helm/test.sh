@@ -342,6 +342,28 @@ expect "the probes' schemes" "$(values deployment.yaml 'scheme: ')" "HTTPS HTTPS
 expect "the probes' ports" "$(values deployment.yaml 'port: ')" "https https https"
 has service.yaml '    - name: https' '      targetPort: https'
 
+# The metrics, on a port of their own that the Ingress leaves out.
+render "metrics.enabled" --values "$work/page.yaml" --set metrics.enabled=true
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_METRICS_LISTEN_ADDR"
+has deployment.yaml '              value: ":9090"' '            - name: metrics' '              containerPort: 9090'
+expect "the Service's ports" "$(values service.yaml 'port: ')" "8080 9090"
+expect "the Service's target ports" "$(values service.yaml 'targetPort: ')" "http metrics"
+expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
+expect "the Ingress's ports" "$(values ingress.yaml 'number: ')" "8080 8080"
+# The examples find the pod and the Service by the labels the chart gives them.
+for kind in ServiceMonitor PodMonitoring; do
+	case_name="metrics.md's $kind"
+	yaml_block metrics.md "create a \`$kind\`" >"$work/out/monitor.yaml"
+	expect "its labels" "$(block monitor.yaml '    matchLabels:')" "$selector"
+	has monitor.yaml '    - port: metrics' '  namespace: pullcue'
+done
+render "metrics.port" --set baseURL=$base --set metrics.enabled=true --set metrics.port=9191
+has deployment.yaml '              value: ":9191"' '              containerPort: 9191'
+has service.yaml '      port: 9191' '      targetPort: metrics'
+render "the metrics off" --set baseURL=$base
+lacks deployment.yaml metrics METRICS
+lacks service.yaml metrics
+
 # configuration.md's values for more than one copy.
 case_name="configuration.md's values for more than one copy"
 yaml_block configuration.md 'To have no gap at all' >"$work/copies.yaml"

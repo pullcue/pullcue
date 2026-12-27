@@ -59,7 +59,7 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 - **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` or `PULLCUE_STATUS_GITHUB_TEAM` set, so with neither every method on the path answers 404 there. `/status/signin` has one only with the second. A test compares the table with [network.md](installation/network.md#paths).
 - The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
 - The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
-- **Headers are limited to 64 KB** on every path and both ports. A request with larger ones is answered 431. PullCue holds a request's headers while it waits for the body, and anyone can send them.
+- **Headers are limited to 64 KB** on every path and every port. A request with larger ones is answered 431. PullCue holds a request's headers while it waits for the body, and anyone can send them.
 
 ## GitHub
 
@@ -981,6 +981,7 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 
 - **An invalid value stops PullCue,** with a message that names the variable and holds no part of the value. The one exception is a credential while the setup token is set: one that is set but cannot be used, such as a private key that does not parse, an app ID that is not a number, a `_FILE` that cannot be read or a variable set together with its `_FILE`, is kept beside the configuration as a problem on that variable. The setup page shows it as that half's reason.
 - **The status page's address,** `PULLCUE_STATUS_LISTEN_ADDR`, must name a port. Its default is `127.0.0.1:8081`.
+- **The metrics' address,** `PULLCUE_METRICS_LISTEN_ADDR`, must name a port if it is set. Unset, there is no [such port](#metrics).
 - **`PULLCUE_STATUS_BEHIND_PROXY`** is `true` or `false`, the default. Anything else is an invalid value.
 - **`PULLCUE_STATUS_GITHUB_TEAM`** is `*`, or an organisation and a team's slug around one slash, without spaces. PullCue refuses to start if it is set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. Whether the team exists is not checked at startup. The status page shows it.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
@@ -1343,6 +1344,23 @@ What happens to each kind of problem:
 - **An edit that fails** is tried at the next check, unless trying again cannot help, as when someone deleted the message. The record is then emptied.
 - **A shutdown does not cut a message off.** Claiming and sending may take 15 seconds, and writing down the result 5 more, whatever Slack does (both proposed). Together that is less than the 30 seconds Kubernetes gives a pod to stop. The first message works the same way. No other alert is begun.
 - **`socket` belongs to the copy that made the record.** That copy writes the time into it at each check. Another copy leaves the record alone until that time is 15 minutes old (proposed). The owner has then stopped, its problem counts as gone, and the resolved alert says that the copy has stopped. Two copies without a connection therefore make one alert. If the first gets its connection back, the other makes its own.
+
+## Metrics
+
+With `PULLCUE_METRICS_LISTEN_ADDR` set, PullCue serves `GET /metrics` in Prometheus's text format on that address, over plain HTTP, and nothing else there. No other port serves it. The metrics and what their labels can hold are in [installation/metrics.md](installation/metrics.md#the-metrics), and a test compares that table with the code.
+
+- **The port** opens after the others and closes with them. If it cannot be opened, or stops, so does PullCue. Setup mode serves it too, with the version and the metrics of Go and the process alone, so that a scrape does not fail during an install.
+- **It is a port of its own** because the main port may be routed whole from the internet, and the status page's listens on loopback, where Prometheus cannot reach it.
+- **A scrape reads memory only,** and the process's own numbers from `/proc`. It makes no call to GitHub, Slack or the store.
+- **PullCue counts whether or not the port is open.** The packages that do the work are each given a function to report to, and know nothing of Prometheus.
+- **No label names a repository, a person, a channel or a pull request.** A test holds the list of labels, and fails when one is added.
+- **The names are fixed.** An operation's name is written in the code beside its call. An event's is taken from a webhook only once its signature has been checked and PullCue is known to use the event. Slack's method is the last part of the address called.
+- **GitHub's calls** are each counted once for every request, so a list of three pages counts three. An answer to a query that has errors in it is not `ok`, although its status is 200.
+- **Slack's calls** are counted in the HTTP client that the Slack library is given. It reads the answer whole, because Slack says in the body whether a call worked.
+- **A rate limit** is taken from the headers of each answer to an installation, for the limits `core` and `graphql`. It is served until the time GitHub gives for the count to start again. The number would be wrong after that, and an installation that has gone leaves none behind. Calls made as the app itself have a limit of their own, which is not served.
+- **The time of the last catch-up pass** is that in the catch-up record, whichever copy made the pass. It is set each time a pass reads or writes the record.
+- **Notifications** are counted beside each line about one in the log.
+- **The client** is Prometheus's own for Go. It adds about 2 MB to the binary.
 
 ## Timers
 

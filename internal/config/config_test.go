@@ -656,6 +656,21 @@ func TestStatusListenAddr(t *testing.T) {
 	}
 }
 
+func TestMetricsListenAddr(t *testing.T) {
+	for in, want := range map[string]string{"": "", ":9090": ":9090", "127.0.0.1:9090": "127.0.0.1:9090"} {
+		cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_METRICS_LISTEN_ADDR=" + in})
+		if err != nil || cfg.MetricsListenAddr != want {
+			t.Errorf("%q: got %q, %v; want %q", in, cfg.MetricsListenAddr, err, want)
+		}
+	}
+	const want = "PULLCUE_METRICS_LISTEN_ADDR must be a port, such as :9090, or an address and port, such as 127.0.0.1:9090"
+	for _, v := range []string{"9090", "127.0.0.1", ":"} {
+		if _, _, err := Load(t.TempDir(), []string{"PULLCUE_METRICS_LISTEN_ADDR=" + v}); err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %s", v, err, want)
+		}
+	}
+}
+
 func TestStatusBehindProxy(t *testing.T) {
 	for in, want := range map[string]bool{"": false, "false": false, "true": true} {
 		cfg, _, err := Load(t.TempDir(), []string{"PULLCUE_STATUS_BEHIND_PROXY=" + in})

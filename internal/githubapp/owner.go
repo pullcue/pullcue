@@ -118,7 +118,7 @@ func (a *App) public(ctx context.Context, reg Registration, fresh bool) (bool, e
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)
 	defer cancel()
 	var seen Registration
-	_, err := a.do(ctx, http.MethodGet, a.api+"/apps/"+url.PathEscape(reg.Slug), "", nil, &seen)
+	_, err := a.do(ctx, "get_public_app", http.MethodGet, a.api+"/apps/"+url.PathEscape(reg.Slug), credentials{}, nil, &seen)
 	switch {
 	case IsNotFound(err):
 	case IsRateLimited(err) && last != nil && last.public:

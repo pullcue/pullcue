@@ -37,6 +37,7 @@ internal/
   rules/         channel rule operations and matching
   settings/      what a person has chosen to be told, under their GitHub account: the kinds of notification, the deliveries they go to, whether one is sent, changing them, and offering a repository
   access/        whether a repository is covered by an installation and readable by one of a user's GitHub accounts
+  metrics/       the numbers given to Prometheus, and the handler that serves them. The only package that uses Prometheus's client
   signed/        signing a value with an expiry, and verifying one
   linking/       account linking and unlinking
   signin/        Sign in with GitHub for the status page: the two cookies, the callback and the pages
@@ -62,7 +63,7 @@ dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every
 
 | Package | Uses |
 |---|---|
-| `config`, `chat`, `httpclient`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
+| `config`, `chat`, `httpclient`, `metrics`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
 | `githubapp`, `store` | `httpclient` |
 | `slackapp` | `chat`, `httpclient` |
 | `records` | `store`, `chat` |

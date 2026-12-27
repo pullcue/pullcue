@@ -233,7 +233,7 @@ func (c *Client) RepositoryCount(ctx context.Context) (int, error) {
 	var page struct {
 		TotalCount int `json:"total_count"`
 	}
-	if _, err := c.call(ctx, http.MethodGet, "/installation/repositories?per_page=1", nil, &page); err != nil {
+	if _, err := c.call(ctx, "list_repositories", http.MethodGet, "/installation/repositories?per_page=1", nil, &page); err != nil {
 		return 0, err
 	}
 	return page.TotalCount, nil
@@ -248,7 +248,7 @@ func (c *Client) FirstRepositories(ctx context.Context) (names []string, total i
 		Repositories []Repository `json:"repositories"`
 	}
 	path := "/installation/repositories?per_page=" + strconv.Itoa(perPage)
-	if _, err := c.call(ctx, http.MethodGet, path, nil, &page); err != nil {
+	if _, err := c.call(ctx, "list_repositories", http.MethodGet, path, nil, &page); err != nil {
 		return nil, 0, err
 	}
 	names = make([]string, 0, len(page.Repositories))

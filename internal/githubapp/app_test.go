@@ -339,7 +339,7 @@ func TestErrors(t *testing.T) {
 
 // installationCall makes a call as an installation, so its token is used.
 func installationCall(c *Client) error {
-	_, err := c.call(context.Background(), http.MethodGet, "/installation/repositories", nil, nil)
+	_, err := c.call(context.Background(), "list_repositories", http.MethodGet, "/installation/repositories", nil, nil)
 	return err
 }
 

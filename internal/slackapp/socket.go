@@ -57,7 +57,9 @@ const handlerTimeout = 30 * time.Second
 type Socket struct {
 	client *socketmode.Client
 	// http makes the call that asks Slack for a websocket to connect to.
-	http    *http.Client
+	http *http.Client
+	// calls makes that call with http.
+	calls   *meter
 	handler Handler
 	log     *slog.Logger
 	// ack sends an acknowledgement. Tests replace it.
@@ -96,10 +98,15 @@ func NewSocket(appToken, apiURL string, h Handler, log *slog.Logger) *Socket {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	hc := &http.Client{Transport: transport, Timeout: callTimeout}
-	api := slack.New("", slack.OptionAppLevelToken(appToken), slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(hc))
+	calls := &meter{http: hc}
+	api := slack.New("", slack.OptionAppLevelToken(appToken), slack.OptionAPIURL(apiURL), slack.OptionHTTPClient(calls))
 	client := socketmode.New(api)
-	return &Socket{client: client, http: hc, handler: h, log: log, ack: client.AckCtx}
+	return &Socket{client: client, http: hc, calls: calls, handler: h, log: log, ack: client.AckCtx}
 }
+
+// Observe has observe told of each call that asks Slack for a websocket. Call it
+// before Run.
+func (s *Socket) Observe(observe Observer) { s.calls.observe = observe }
 
 // Run connects and handles what arrives until ctx is done, then waits for
 // the calls to the handler in flight and returns nil. It returns an error

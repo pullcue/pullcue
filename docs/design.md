@@ -88,6 +88,7 @@ The Helm chart:
 - **Probes.** Liveness and readiness use `/healthz`. A startup probe on `/healthz` allows two minutes, because PullCue opens the data store and then checks GitHub and Slack before it listens, for up to 30 seconds for each check. Without it, a slow network would let the liveness probe kill the pod before it ever listened.
 - **The pod.** It runs as the image's user with a read-only root file system, no added capabilities and the `RuntimeDefault` seccomp profile, and the volume is given the user's group. These settings are the defaults of `podSecurityContext` and `securityContext`, which a cluster with other rules can change. Its service account's token is not mounted, since PullCue never calls the cluster. The chart creates that account, or uses one the customer names.
 - **The image's name.** `image.repository` holds the registry and the path. `image.registry` is empty by default, and replaces only the registry, so a `values.yaml` that names a mirror's full path in `image.repository` works without it. `image.digest` takes the place of the tag.
+- **The metrics,** with `metrics.enabled`, have a port named `metrics` on the pod and on the Service, and the chart sets the variable to it. The Ingress never routes there. The chart makes no `ServiceMonitor` or `PodMonitoring`, since a cluster without their custom resources would refuse the release. [metrics.md](installation/metrics.md) has an example of each.
 - **The Ingress,** when enabled, takes its host from `baseURL` and routes two path prefixes to PullCue, `/github/` and `/setup`. It routes a third, `/status`, when `settings` has `PULLCUE_STATUS_GITHUB_TEAM`, because PullCue then asks for a sign-in itself. With `PULLCUE_STATUS_BEHIND_PROXY` it does not: the annotations that make an ingress ask for a sign-in apply to all of an Ingress's paths, the webhook among them, so the customer makes a protected route of their own. The chart sees only `settings`, not a variable that comes from a Secret. Nothing else is routed.
 - **`tls.secretName`** mounts a TLS Secret and points the two TLS variables at it, and the probes then use HTTPS.
 
@@ -184,6 +185,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
 | Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
 | Status page | Browser to PullCue, on a port of its own | None. It listens on loopback, and is reached from the same machine or through a forwarded port. A customer can have it served on the main port too, behind a sign-in of their own in front of PullCue, or behind PullCue's sign-in with GitHub. It then needs to be reachable from the browsers of the people who look after PullCue |
+| Metrics, if they are turned on | Prometheus to PullCue, on a port of their own | Internal only |
 | Health check | Orchestrator to PullCue | Internal only |
 
 The webhook path is the only one that must be exposed to the internet. GitHub publishes its webhook source IP ranges, so customers can allowlist them at the ingress. Every path, and who must reach it, is in [network.md](installation/network.md).
@@ -417,6 +419,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_FIRESTORE_CREDENTIALS_FILE` | No | Path to a Google credentials file, for a Firestore store off Google Cloud. The file itself is a secret. Unset means Google's standard discovery |
 | `PULLCUE_LISTEN_ADDR` | No | Address and port to listen on. Defaults to `:8080` |
 | `PULLCUE_STATUS_LISTEN_ADDR` | No | Address and port of the status page, which has no sign-in. Defaults to `127.0.0.1:8081` |
+| `PULLCUE_METRICS_LISTEN_ADDR` | No | Address and port that serves metrics for Prometheus, and nothing else, without sign-in. Unset means there is no such port |
 | `PULLCUE_STATUS_BEHIND_PROXY` | No | `true` serves the status page on the main port too, without sign-in, because what is in front of PullCue protects it. Defaults to `false` |
 | `PULLCUE_STATUS_GITHUB_TEAM` | No | The GitHub team, as `org/team`, whose members can see the status page on the main port by signing in with GitHub. `*` means everyone in the organisations PullCue is installed on. Unset means there is no such sign-in. It is a name, so change it if the organisation or the team is renamed. Not together with `PULLCUE_STATUS_BEHIND_PROXY` |
 | `PULLCUE_TLS_CERT_FILE` | No | Path to a TLS certificate. Set with the key file to serve HTTPS |

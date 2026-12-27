@@ -28,6 +28,7 @@ const (
 	VarFirestoreCredFile  = "PULLCUE_FIRESTORE_CREDENTIALS_FILE"
 	VarListenAddr         = "PULLCUE_LISTEN_ADDR"
 	VarStatusListenAddr   = "PULLCUE_STATUS_LISTEN_ADDR"
+	VarMetricsListenAddr  = "PULLCUE_METRICS_LISTEN_ADDR"
 	VarStatusBehindProxy  = "PULLCUE_STATUS_BEHIND_PROXY"
 	VarStatusGitHubTeam   = "PULLCUE_STATUS_GITHUB_TEAM"
 	VarTLSCertFile        = "PULLCUE_TLS_CERT_FILE"
@@ -100,6 +101,9 @@ type Config struct {
 	// StatusListenAddr is the address and port of the local port, which
 	// serves the status page and nothing else.
 	StatusListenAddr string
+	// MetricsListenAddr is the address and port that serves the metrics for
+	// Prometheus and nothing else. Empty means that they are not served.
+	MetricsListenAddr string
 	// StatusBehindProxy says that something in front of PullCue protects the
 	// status page, so the main port serves it too, without sign-in.
 	StatusBehindProxy bool
@@ -416,6 +420,7 @@ func (l *loader) load() Config {
 		cfg.ListenAddr = defaultListenAddr
 	}
 	cfg.StatusListenAddr = l.statusListenAddr()
+	cfg.MetricsListenAddr = l.metricsListenAddr()
 	cfg.StatusBehindProxy = l.statusBehindProxy()
 	cfg.StatusTeam = l.statusTeam(cfg.StatusBehindProxy)
 
@@ -481,6 +486,20 @@ func (l *loader) statusListenAddr() string {
 	}
 	if _, port, err := net.SplitHostPort(v); err != nil || port == "" {
 		l.fail("%s must be an address and port, such as 127.0.0.1:8081, or a port alone, such as :8081", VarStatusListenAddr)
+		return ""
+	}
+	return v
+}
+
+// metricsListenAddr reads the address of the metrics' port, if there is to be
+// one.
+func (l *loader) metricsListenAddr() string {
+	v := l.get(VarMetricsListenAddr)
+	if v == "" {
+		return ""
+	}
+	if _, port, err := net.SplitHostPort(v); err != nil || port == "" {
+		l.fail("%s must be a port, such as :9090, or an address and port, such as 127.0.0.1:9090", VarMetricsListenAddr)
 		return ""
 	}
 	return v

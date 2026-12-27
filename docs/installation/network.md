@@ -1,6 +1,6 @@
 # Network access
 
-PullCue serves everything on one address, its base URL, except its status page, which is there only if you choose. Only one path has to be reachable from the internet. This page says who needs each path, what PullCue connects out to, and how HTTPS is served.
+PullCue serves everything on one address, its base URL, except its status page, which is there only if you choose, and its metrics. Only one path has to be reachable from the internet. This page says who needs each path, what PullCue connects out to, and how HTTPS is served.
 
 ## Paths
 
@@ -25,6 +25,10 @@ In practice:
 `/status` is [the status page](status-page.md), for whoever runs PullCue. Once PullCue has left setup mode, it serves the page on a port of its own, 8081, over plain HTTP. The port listens on `127.0.0.1`, so only the machine PullCue runs on, or its pod, can reach it.
 
 The page asks for no sign-in on that port, so never route the port from outside. On your address, `/status` answers "not found" unless you choose one of the [two ways to have the page there](status-page.md#have-the-page-at-your-address).
+
+## The metrics
+
+`/metrics` is there only if you turn the [metrics for Prometheus](metrics.md) on. It is on a port of its own, which serves nothing else, over plain HTTP and without a sign-in. Only Prometheus has to reach that port, so never route it from outside. On your address, `/metrics` answers "not found".
 
 ## Restricting the webhook path
 

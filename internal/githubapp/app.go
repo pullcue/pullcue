@@ -124,6 +124,12 @@ type App struct {
 	http    *http.Client
 	now     func() time.Time
 
+	// Observe, if set, is told of each call to GitHub, and ObserveLimit of how
+	// many calls GitHub says an installation has left. Set them before the first
+	// call.
+	Observe      Observer
+	ObserveLimit func(Limit)
+
 	mu     sync.Mutex
 	tokens map[int64]*cachedToken
 	// registration is the app's registration as last read, or nil.
@@ -151,7 +157,7 @@ func NewApp(appID int64, key *rsa.PrivateKey, apiURL, graphQLURL string, now fun
 // Registration reads the app's registration, and keeps it for Serves.
 func (a *App) Registration(ctx context.Context) (Registration, error) {
 	var reg Registration
-	if _, err := a.asApp(ctx, http.MethodGet, "/app", nil, &reg); err != nil {
+	if _, err := a.asApp(ctx, "get_app", http.MethodGet, "/app", nil, &reg); err != nil {
 		return Registration{}, err
 	}
 	a.mu.Lock()
@@ -166,7 +172,7 @@ func (a *App) Installations(ctx context.Context) ([]Installation, error) {
 	path := "/app/installations?per_page=" + strconv.Itoa(perPage)
 	for path != "" {
 		var page []Installation
-		h, err := a.asApp(ctx, http.MethodGet, path, nil, &page)
+		h, err := a.asApp(ctx, "list_installations", http.MethodGet, path, nil, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +187,7 @@ func (a *App) Installations(ctx context.Context) ([]Installation, error) {
 // Installation reads the installation with the given ID, as the app. ok is
 // false if there is none, which GitHub answers with 404.
 func (a *App) Installation(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
-	_, err = a.asApp(ctx, http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), nil, &inst)
+	_, err = a.asApp(ctx, "get_installation", http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), nil, &inst)
 	if IsNotFound(err) {
 		return Installation{}, false, nil
 	}
@@ -199,7 +205,7 @@ func (a *App) Installation(ctx context.Context, id int64) (inst Installation, ok
 // reports it.
 func (a *App) Uninstall(ctx context.Context, installation int64) (removed bool, err error) {
 	path := "/app/installations/" + strconv.FormatInt(installation, 10)
-	_, err = a.asApp(ctx, http.MethodDelete, path, nil, nil)
+	_, err = a.asApp(ctx, "delete_installation", http.MethodDelete, path, nil, nil)
 	if IsNotFound(err) {
 		err = nil
 	} else if err == nil {
@@ -215,7 +221,7 @@ func (a *App) Uninstall(ctx context.Context, installation int64) (removed bool, 
 // ok is false if the app is not installed on it.
 func (a *App) RepositoryInstallation(ctx context.Context, owner, name string) (inst Installation, ok bool, err error) {
 	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/installation"
-	_, err = a.asApp(ctx, http.MethodGet, path, nil, &inst)
+	_, err = a.asApp(ctx, "get_repository_installation", http.MethodGet, path, nil, &inst)
 	if IsNotFound(err) {
 		return Installation{}, false, nil
 	}
@@ -231,7 +237,7 @@ func (a *App) RepositoryInstallation(ctx context.Context, owner, name string) (i
 // or there is no such repository.
 func (a *App) RepositoryInstallationByID(ctx context.Context, id int64) (inst Installation, ok bool, err error) {
 	path := "/repositories/" + strconv.FormatInt(id, 10) + "/installation"
-	_, err = a.asApp(ctx, http.MethodGet, path, nil, &inst)
+	_, err = a.asApp(ctx, "get_repository_installation", http.MethodGet, path, nil, &inst)
 	if IsNotFound(err) {
 		return Installation{}, false, nil
 	}
@@ -249,7 +255,7 @@ func (a *App) Deliveries(ctx context.Context, cursor string) (attempts []Attempt
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
-	h, err := a.asApp(ctx, http.MethodGet, "/app/hook/deliveries?"+q.Encode(), nil, &attempts)
+	h, err := a.asApp(ctx, "list_webhook_deliveries", http.MethodGet, "/app/hook/deliveries?"+q.Encode(), nil, &attempts)
 	if err != nil {
 		return nil, "", err
 	}
@@ -278,7 +284,7 @@ func (a *App) DeliveryAttempt(ctx context.Context, id int64) (AttemptDetail, err
 		} `json:"request"`
 	}
 	path := "/app/hook/deliveries/" + strconv.FormatInt(id, 10)
-	if _, err := a.asApp(ctx, http.MethodGet, path, nil, &body); err != nil {
+	if _, err := a.asApp(ctx, "get_webhook_delivery", http.MethodGet, path, nil, &body); err != nil {
 		return AttemptDetail{}, err
 	}
 	return AttemptDetail{Attempt: body.Attempt, Headers: body.Request.Headers, Payload: body.Request.Payload}, nil
@@ -288,7 +294,7 @@ func (a *App) DeliveryAttempt(ctx context.Context, id int64) (AttemptDetail, err
 // sends it later, as a new attempt.
 func (a *App) Redeliver(ctx context.Context, id int64) error {
 	path := "/app/hook/deliveries/" + strconv.FormatInt(id, 10) + "/attempts"
-	_, err := a.asApp(ctx, http.MethodPost, path, nil, nil)
+	_, err := a.asApp(ctx, "redeliver_webhook", http.MethodPost, path, nil, nil)
 	return err
 }
 
@@ -304,12 +310,18 @@ type Client struct {
 }
 
 // call makes a REST call as the installation, with its token.
-func (c *Client) call(ctx context.Context, method, path string, in, out any) (http.Header, error) {
-	token, err := c.app.installationToken(ctx, c.installation)
+func (c *Client) call(ctx context.Context, operation, method, path string, in, out any) (http.Header, error) {
+	creds, err := c.credentials(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.app.do(ctx, method, c.app.api+path, "token "+token, in, out)
+	return c.app.do(ctx, operation, method, c.app.api+path, creds, in, out)
+}
+
+// credentials are the installation's, with a token that is good for a while.
+func (c *Client) credentials(ctx context.Context) (credentials, error) {
+	token, err := c.app.installationToken(ctx, c.installation)
+	return credentials{header: "token " + token, installation: c.installation}, err
 }
 
 // cachedToken is one installation's token. sem is held by the one caller
@@ -346,7 +358,7 @@ func (a *App) installationToken(ctx context.Context, installation int64) (string
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
-	if _, err := a.asApp(ctx, http.MethodPost, path, nil, &resp); err != nil {
+	if _, err := a.asApp(ctx, "create_installation_token", http.MethodPost, path, nil, &resp); err != nil {
 		return "", err
 	}
 	if resp.Token == "" {
@@ -357,18 +369,35 @@ func (a *App) installationToken(ctx context.Context, installation int64) (string
 }
 
 // asApp makes a call authenticated as the app.
-func (a *App) asApp(ctx context.Context, method, path string, in, out any) (http.Header, error) {
+func (a *App) asApp(ctx context.Context, operation, method, path string, in, out any) (http.Header, error) {
 	token, err := appToken(a.id, a.key, a.now())
 	if err != nil {
 		return nil, err
 	}
-	return a.do(ctx, method, a.api+path, "Bearer "+token, in, out)
+	return a.do(ctx, operation, method, a.api+path, credentials{header: "Bearer " + token}, in, out)
 }
 
-// do makes one call to GitHub's API at target, which may carry a query. in,
+// credentials are what a call is made with. The zero value is none.
+type credentials struct {
+	// header is the Authorization header.
+	header string
+	// installation is the one that the call is made as, or 0.
+	installation int64
+}
+
+// do makes one call as send does, and reports it to Observe under the
+// operation's name.
+func (a *App) do(ctx context.Context, operation, method, target string, creds credentials, in, out any) (http.Header, error) {
+	start := time.Now()
+	h, err := a.send(ctx, method, target, creds, in, out)
+	a.Observe.call(operation, start, err)
+	return h, err
+}
+
+// send makes one call to GitHub's API at target, which may carry a query. in,
 // if not nil, is sent as JSON, and a successful answer is decoded into out if
 // out is not nil. It returns the answer's headers.
-func (a *App) do(ctx context.Context, method, target, auth string, in, out any) (http.Header, error) {
+func (a *App) send(ctx context.Context, method, target string, creds credentials, in, out any) (http.Header, error) {
 	// Errors name a REST call by its path, without the query.
 	path := trimQuery(strings.TrimPrefix(target, a.api))
 	var body io.Reader
@@ -383,7 +412,7 @@ func (a *App) do(ctx context.Context, method, target, auth string, in, out any) 
 	if err != nil {
 		return nil, err
 	}
-	setHeaders(req, auth)
+	setHeaders(req, creds.header)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -392,6 +421,9 @@ func (a *App) do(ctx context.Context, method, target, auth string, in, out any) 
 		return nil, fmt.Errorf("GitHub %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if creds.installation != 0 {
+		a.observeLimit(creds.installation, resp.Header)
+	}
 	// Go follows some redirects of a POST or a DELETE with a GET, whose answer
 	// says nothing of the call.
 	if resp.Request.Method != method {

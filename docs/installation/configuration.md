@@ -51,6 +51,7 @@ The setup token alone decides the mode. While it is set, PullCue serves the setu
 | `PULLCUE_STATUS_LISTEN_ADDR` | `127.0.0.1:8081` | The address and port of the status page, which has no sign-in. Change it for Docker, and leave it unset on Kubernetes. See [The status page](status-page.md#the-two-ports) |
 | `PULLCUE_STATUS_BEHIND_PROXY` | `false` | `true` serves the status page on your address too, with no sign-in. Set it only when something in front of PullCue makes people sign in to see it. See [Behind a sign-in of your own](status-page.md#behind-a-sign-in-of-your-own) |
 | `PULLCUE_STATUS_GITHUB_TEAM` | None | Serves the status page on your address too, to the people who sign in with GitHub and are in this team, such as `acme/platform`. `*` lets in everyone in the organisation. It cannot be set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. See [With a sign-in with GitHub](status-page.md#with-a-sign-in-with-github) |
+| `PULLCUE_METRICS_LISTEN_ADDR` | None | The port that serves metrics for Prometheus, such as `:9090`, or an address and port. It asks for no sign-in. Unset, there are none. On Kubernetes, use `metrics.enabled` instead. See [Metrics for Prometheus](metrics.md) |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |
 | `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel rule's reaction mode adds when a pull request is approved. Names without colons, separated by commas |
@@ -149,6 +150,8 @@ Two limits apply:
 | `ingress.annotations` | Empty | Annotations for the Ingress, such as a cert-manager issuer |
 | `ingress.tls.secretName` | None | The TLS Secret the ingress serves |
 | `tls.secretName` | None | A TLS Secret for PullCue to serve HTTPS itself, inside the cluster |
+| `metrics.enabled` | `false` | Serve metrics for Prometheus. Sets `PULLCUE_METRICS_LISTEN_ADDR`, and adds a port named `metrics` to the pod and the Service. The Ingress does not route to it. See [Metrics for Prometheus](metrics.md) |
+| `metrics.port` | `9090` | The number of that port. It cannot be 8080 or 8081, which PullCue uses |
 | `deploymentAnnotations` | Empty | Annotations for the Deployment |
 | `podAnnotations` | Empty | Annotations for the pod |
 | `podLabels` | Empty | Extra labels for the pod. The install fails if they include `app.kubernetes.io/name` or `app.kubernetes.io/instance`, by which the Deployment and the Service find the pod |

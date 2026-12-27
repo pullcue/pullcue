@@ -20,6 +20,7 @@ import (
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/metrics"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/queue"
@@ -95,7 +96,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 	if err != nil {
 		return nil, fmt.Errorf("opening the store: %w", err)
 	}
-	a, err := build(cfg, log, "dev", st, NewGitHubApp(cfg), NewSlackClient(cfg))
+	a, err := build(cfg, log, "dev", st, NewGitHubApp(cfg), NewSlackClient(cfg), metrics.New("dev"))
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -104,8 +105,10 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 
 // build constructs every object around the store and the two clients, which
 // Run has already used for the startup checks. version is shown on the status
-// page and in alerts. The App closes the store, unless build fails.
-func build(cfg config.Config, log *slog.Logger, version string, st store.Store, gh *githubapp.App, slack *slackapp.Client) (*App, error) {
+// page and in alerts. What the objects do is counted in m; the caller has the two
+// clients do the same. The App closes the store, unless build fails.
+func build(cfg config.Config, log *slog.Logger, version string, st store.Store, gh *githubapp.App, slack *slackapp.Client, m *metrics.Metrics) (*App, error) {
+	st = store.Observed(st, m.StoreOperation)
 	signer, err := linking.NewSigner(cfg.GitHub.ClientSecret.Reveal())
 	if err != nil {
 		return nil, fmt.Errorf("the linking signer needs %s: %w", config.VarGitHubClientSecret, err)
@@ -117,6 +120,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	db := records.New(st)
 	oauth := githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
 		cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.CallbackURL())
+	oauth.Observe = m.GitHubCall
 	linker := linking.NewLinker(linking.Deps{
 		Records:   db,
 		OAuth:     oauth,
@@ -152,6 +156,9 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Name:       copyName(),
 		Now:        time.Now,
 		Log:        log,
+		Count: func(e records.Entry, outcome string) {
+			m.Notification(string(e.Event), string(e.Delivery), outcome)
+		},
 	})
 	passes := pass.NewRunner(pass.Deps{
 		Records:    db,
@@ -193,16 +200,22 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Worker:    worker,
 		Rules:     ruleService,
 		Settings:  settingsService,
-		CatchUp:   catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log}),
+		CatchUp:   catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
 		uninstall: uninstall,
 		now:       time.Now,
 		log:       log,
 	}
+	a.Webhooks.Observe = m.Webhook
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
 		Delivery: SlackDelivery, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
-	a.Socket.OnConnection = a.Status.SetSocket
+	a.Socket.Observe(m.SlackCall)
+	a.Socket.OnConnection = func(connected bool) {
+		a.Status.SetSocket(connected)
+		m.SlackSocket(connected)
+	}
+	m.SlackSocket(false)
 	a.Alerts = a.newAlerts(version)
 	a.Status.AlertFailure = a.alertFailure
 	if cfg.StatusTeam.IsSet() {
@@ -605,6 +618,13 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	}
 	log.Info("configuration loaded", "version", version, "base_url", cfg.BaseURL)
 
+	m := metrics.New(version)
+	if !inSetup {
+		gh.Observe = m.GitHubCall
+		gh.ObserveLimit = func(l githubapp.Limit) { m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset) }
+		slack.Observe(m.SlackCall)
+	}
+
 	// The store is opened before GitHub and Slack are called. A copy that
 	// stops because the store is newer is started again and again by what runs
 	// it, and each start would otherwise use up calls that the later version's
@@ -669,7 +689,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 			Now: time.Now,
 			Log: log,
 		})
-		return runSetup(ctx, log, cfg, wiz, storeErr == nil)
+		return runSetup(ctx, log, cfg, wiz, storeErr == nil, m.Handler())
 	}
 
 	if err := reportGitHub(log, *ghCheck); err != nil {
@@ -679,7 +699,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		return err
 	}
 
-	a, err := build(cfg, log, version, st, gh, slack)
+	a, err := build(cfg, log, version, st, gh, slack, m)
 	if err != nil {
 		return err
 	}
@@ -694,11 +714,18 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		return err
 	}
 	a.statusAddr = statusLn.Addr()
+	sides := []sidePort{{"status page", "the status page's local port", statusSrv, statusLn}}
+	metricsPort, err := openMetricsListener(log, cfg, m.Handler())
+	if err != nil {
+		_, _ = ln.Close(), statusLn.Close()
+		return err
+	}
+	sides = append(sides, metricsPort...)
 
-	// The local port, the socket, the queue's worker and the timers run beside the
-	// HTTP server. If the local port fails, Slack refuses the app-level token, or a
-	// later version of PullCue converts the store, everything stops. The first
-	// catch-up pass runs now that the listener is open, so the webhooks it asks for
+	// The local port, the metrics' port, the socket, the queue's worker and the
+	// timers run beside the HTTP server. If either port fails, Slack refuses the
+	// app-level token, or a later version of PullCue converts the store, everything
+	// stops. The first catch-up pass runs now that the listener is open, so the webhooks it asks for
 	// can be received.
 	//
 	// The worker stops as the requests in flight do, and within their time. What
@@ -718,20 +745,12 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		socketErr <- err
 		cancel()
 	}()
-	statusErr := make(chan error, 1)
-	go func() {
-		err := serve(ctx, log.With("port", "status page"), statusSrv, statusLn, shutdownWait)
-		if err != nil {
-			err = fmt.Errorf("the status page's local port: %w", err)
-		}
-		statusErr <- err
-		cancel()
-	}()
+	waitSides := serveSides(ctx, log, cancel, sides)
 	err = serve(ctx, log, srv, ln, shutdownWait)
 	cancel()
 	waitTimers()
 	working.Wait()
-	err = errors.Join(<-socketErr, <-statusErr, err)
+	err = errors.Join(<-socketErr, waitSides(), err)
 	if newer, ok := errors.AsType[*records.NewerError](context.Cause(ctx)); ok {
 		err = errors.Join(newer, err)
 	}
@@ -739,9 +758,10 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 }
 
 // runSetup serves the setup page and the paths setup mode answers until
-// ctx is done. It starts no socket, no worker and no timer. storeOpen is whether the
-// data store could be opened, which is only logged.
-func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard, storeOpen bool) error {
+// ctx is done, and the metrics on their port if there is one. It starts no socket, no
+// worker and no timer. storeOpen is whether the data store could be opened, which is
+// only logged.
+func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *setup.Wizard, storeOpen bool, metricsHandler http.Handler) error {
 	gh, sl := wiz.States()
 	storeState := "open"
 	if !storeOpen {
@@ -761,7 +781,45 @@ func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *set
 	if err != nil {
 		return err
 	}
-	return serve(ctx, log, srv, ln, shutdownWait)
+	sides, err := openMetricsListener(log, cfg, metricsHandler)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	waitSides := serveSides(ctx, log, cancel, sides)
+	err = serve(ctx, log, srv, ln, shutdownWait)
+	cancel()
+	return errors.Join(waitSides(), err)
+}
+
+// sidePort is a port served beside the main one.
+type sidePort struct {
+	// name names the port in the log, and what in an error.
+	name, what string
+	srv        *http.Server
+	ln         net.Listener
+}
+
+// serveSides serves each port until ctx is done, and calls cancel when one stops, so
+// that one that fails stops everything. wait returns once all have stopped, with
+// their errors.
+func serveSides(ctx context.Context, log *slog.Logger, cancel func(), ports []sidePort) (wait func() error) {
+	errs := make([]error, len(ports))
+	var serving sync.WaitGroup
+	for i, p := range ports {
+		serving.Go(func() {
+			defer cancel()
+			if err := serve(ctx, log.With("port", p.name), p.srv, p.ln, shutdownWait); err != nil {
+				errs[i] = fmt.Errorf("%s: %w", p.what, err)
+			}
+		})
+	}
+	return func() error {
+		serving.Wait()
+		return errors.Join(errs...)
+	}
 }
 
 // openListener opens the listener and returns the server for h.
@@ -797,6 +855,20 @@ func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*h
 			"addr", addr, "variable", config.VarStatusListenAddr)
 	}
 	return newServer(h, nil, log), ln, nil
+}
+
+// openMetricsListener opens the port that serves h, which is the metrics. It returns
+// none if the configuration names no address for it. It is always plain HTTP.
+func openMetricsListener(log *slog.Logger, cfg config.Config, h http.Handler) ([]sidePort, error) {
+	if cfg.MetricsListenAddr == "" {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", cfg.MetricsListenAddr)
+	if err != nil {
+		return nil, fmt.Errorf("listening for the metrics, so check %s: %w", config.VarMetricsListenAddr, err)
+	}
+	log.Info("metrics", "addr", ln.Addr().String())
+	return []sidePort{{"metrics", "the metrics' port", newServer(h, nil, log), ln}}, nil
 }
 
 // newServer returns a server for h, with HTTPS if cert is not nil. Its write

@@ -83,6 +83,9 @@ type Deps struct {
 	Name string
 	Now  func() time.Time
 	Log  *slog.Logger
+	// Count, if set, is told what came of an entry, once for each line about a
+	// notification in the log: told, not_told, refused or expired.
+	Count func(e records.Entry, outcome string)
 }
 
 // Worker works the queue for one copy of PullCue.
@@ -151,6 +154,12 @@ func (w *Worker) Wake(entries []records.Entry) {
 
 func placeOf(e records.Entry) router.Destination {
 	return router.Destination{Delivery: e.Delivery, Name: e.Destination}
+}
+
+func (w *Worker) count(e records.Entry, outcome string) {
+	if w.Count != nil {
+		w.Count(e, outcome)
+	}
 }
 
 func (w *Worker) nudge(to router.Destination) {

@@ -1,0 +1,178 @@
+package metrics
+
+import (
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/installpages"
+)
+
+// labels is every metric of PullCue's own, with its labels in order. A label is
+// added here only when it can hold no name of a repository, a person, a channel or
+// a pull request, and only a few values.
+var labels = map[string][]string{
+	"pullcue_build_info":                             {"version"},
+	"pullcue_webhooks_total":                         {"event", "outcome"},
+	"pullcue_webhook_duration_seconds":               {"event"},
+	"pullcue_notifications_total":                    {"delivery", "kind", "outcome"},
+	"pullcue_github_requests_total":                  {"operation", "outcome"},
+	"pullcue_github_request_duration_seconds":        {"operation", "outcome"},
+	"pullcue_github_rate_limit_remaining":            {"installation", "resource"},
+	"pullcue_slack_requests_total":                   {"method", "outcome"},
+	"pullcue_slack_request_duration_seconds":         {"method", "outcome"},
+	"pullcue_slack_socket_connected":                 nil,
+	"pullcue_store_operations_total":                 {"operation", "outcome"},
+	"pullcue_store_operation_duration_seconds":       {"operation", "outcome"},
+	"pullcue_catchup_last_success_timestamp_seconds": nil,
+}
+
+// full returns metrics that have each been given a value.
+func full() *Metrics {
+	m := New("1.2.3")
+	m.Webhook("pull_request", "handled", time.Second)
+	m.Notification("approved", "slack", "told")
+	m.GitHubCall("get_app", "ok", time.Second)
+	m.GitHubLimit(7, "core", 4999, time.Now().Add(time.Hour))
+	m.SlackCall("chat.postMessage", "ok", time.Second)
+	m.SlackSocket(true)
+	m.StoreOperation("get", "ok", time.Millisecond)
+	m.CaughtUp(time.Unix(1700000000, 0))
+	return m
+}
+
+// PullCue's metrics have the labels agreed on, and no others. The page for the
+// people who run PullCue lists the same.
+func TestLabels(t *testing.T) {
+	families, err := full().registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, f := range families {
+		if !strings.HasPrefix(f.GetName(), "pullcue_") {
+			if !strings.HasPrefix(f.GetName(), "go_") && !strings.HasPrefix(f.GetName(), "process_") {
+				t.Errorf("%s is neither PullCue's own nor one of Go or the process", f.GetName())
+			}
+			continue
+		}
+		var names []string
+		for _, l := range f.GetMetric()[0].GetLabel() {
+			names = append(names, l.GetName())
+		}
+		got[f.GetName()] = names
+	}
+	if !maps.EqualFunc(got, labels, slices.Equal) {
+		t.Errorf("the metrics and their labels are\n%v, want\n%v", got, labels)
+	}
+
+	page := installpages.Read(t, "metrics.md")
+	onPage := map[string][]string{}
+	for _, table := range page.TablesHeaded("Metric") {
+		for _, r := range table.Rows {
+			names := installpages.CodeSpans(r[1])
+			slices.Sort(names)
+			for _, name := range installpages.CodeSpans(r[0]) {
+				onPage[name] = names
+			}
+		}
+	}
+	if !maps.EqualFunc(onPage, labels, slices.Equal) {
+		t.Errorf("%s lists\n%v, want\n%v", page.Path(), onPage, labels)
+	}
+}
+
+func get(t *testing.T, m *Metrics, method, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, httptest.NewRequest(method, path, nil))
+	return w.Code, w.Body.String()
+}
+
+func TestHandler(t *testing.T) {
+	code, body := get(t, full(), http.MethodGet, "/metrics")
+	if code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	for _, want := range []string{
+		`pullcue_build_info{version="1.2.3"} 1`,
+		`pullcue_webhooks_total{event="pull_request",outcome="handled"} 1`,
+		`pullcue_webhook_duration_seconds_sum{event="pull_request"} 1`,
+		`pullcue_notifications_total{delivery="slack",kind="approved",outcome="told"} 1`,
+		`pullcue_github_requests_total{operation="get_app",outcome="ok"} 1`,
+		`pullcue_github_rate_limit_remaining{installation="7",resource="core"} 4999`,
+		`pullcue_slack_requests_total{method="chat.postMessage",outcome="ok"} 1`,
+		"pullcue_slack_socket_connected 1",
+		`pullcue_store_operations_total{operation="get",outcome="ok"} 1`,
+		"pullcue_catchup_last_success_timestamp_seconds 1.7e+09",
+		"go_goroutines ",
+		"process_start_time_seconds ",
+	} {
+		if !strings.Contains(body, "\n"+want) {
+			t.Errorf("no line begins %q", want)
+		}
+	}
+	for path, want := range map[string]int{"/": 404, "/status": 404, "/healthz": 404, "/metrics/x": 404} {
+		if code, _ := get(t, full(), http.MethodGet, path); code != want {
+			t.Errorf("%s: status %d, want %d", path, code, want)
+		}
+	}
+	if code, _ := get(t, full(), http.MethodPost, "/metrics"); code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: status %d", code)
+	}
+}
+
+// Before anything has happened there is nothing of it to read, so that no gauge
+// says something untrue.
+func TestNothingReported(t *testing.T) {
+	_, body := get(t, New("1.2.3"), http.MethodGet, "/metrics")
+	for line := range strings.Lines(body) {
+		if strings.HasPrefix(line, "pullcue_") && !strings.HasPrefix(line, "pullcue_build_info") {
+			t.Errorf("served before anything was reported: %s", line)
+		}
+	}
+}
+
+// A webhook without a name counts as other, and one that was not handled has no
+// duration.
+func TestWebhookOther(t *testing.T) {
+	m := New("1.2.3")
+	m.Webhook("", "refused", 0)
+	_, body := get(t, m, http.MethodGet, "/metrics")
+	if !strings.Contains(body, `pullcue_webhooks_total{event="other",outcome="refused"} 1`) || strings.Contains(body, "pullcue_webhook_duration") {
+		t.Errorf("served:\n%s", body)
+	}
+}
+
+// What GitHub said of a limit is served until the limit's count starts again.
+// Within one count, an answer that arrives late does not raise the number.
+func TestLimits(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	m := New("1.2.3")
+	m.limits.now = func() time.Time { return now }
+	const core = `pullcue_github_rate_limit_remaining{installation="7",resource="core"} `
+	want := func(when, value string) {
+		t.Helper()
+		_, body := get(t, m, http.MethodGet, "/metrics")
+		if value == "" && strings.Contains(body, core) || value != "" && !strings.Contains(body, core+value+"\n") {
+			t.Errorf("%s: want %q in\n%s", when, value, body)
+		}
+	}
+	reset := now.Add(time.Hour)
+	m.GitHubLimit(7, "core", 100, reset)
+	m.GitHubLimit(7, "graphql", 5, reset)
+	want("the first answer", "100")
+	m.GitHubLimit(7, "core", 98, reset)
+	m.GitHubLimit(7, "core", 99, reset)
+	want("answers out of order", "98")
+	now = reset
+	want("after the reset", "")
+	m.GitHubLimit(7, "core", 5000, reset.Add(time.Hour))
+	want("the next count", "5000")
+	m.GitHubLimit(7, "core", 1, reset)
+	want("an answer about the count before", "5000")
+}

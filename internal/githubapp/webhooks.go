@@ -79,6 +79,13 @@ type Webhooks struct {
 	log       *slog.Logger
 	timeout   time.Duration
 	unchecked budget
+
+	// Observe, if set, is told of each request answered: the event's name, what came
+	// of it, and how long its handling took. The outcome is handled, ignored, failed
+	// or refused. The name is empty for an event that PullCue does not use, and for a
+	// request whose signature was not right, since anyone can send one. The time is 0
+	// for a request that did not reach the handler. Set it before the first request.
+	Observe func(event, outcome string, took time.Duration)
 }
 
 // NewWebhooks returns a handler that verifies webhooks with secret and passes
@@ -166,11 +173,13 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		wh.log.Warn("webhook refused", "status", http.StatusBadRequest, "reason", "payload could not be decoded",
 			"event", name, "delivery", guid, "err", err)
+		wh.observe(name, "refused", 0)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
 	if ev == nil {
 		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK)
+		wh.observe("", "ignored", 0)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -180,6 +189,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, ErrIgnored) {
 		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK,
 			"reason", err, "account", from.Login)
+		wh.observe(name, "ignored", time.Since(start))
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -191,10 +201,12 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	attrs := []any{"event", name, slog.Any("", ev), "delivery", guid, "status", code, "duration", time.Since(start)}
 	if err != nil {
 		wh.log.Error("webhook failed", append(attrs, "err", err)...)
+		wh.observe(name, "failed", time.Since(start))
 		http.Error(w, http.StatusText(code), code)
 		return
 	}
 	wh.log.Info("webhook handled", attrs...)
+	wh.observe(name, "handled", time.Since(start))
 	w.WriteHeader(code)
 }
 
@@ -282,5 +294,12 @@ func (wh *Webhooks) verify(sum, body []byte) bool {
 func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, level slog.Level, code int, reason string) {
 	wh.log.Log(r.Context(), level, "webhook refused", "status", code, "reason", reason,
 		"event", r.Header.Get(headerEvent), "delivery", r.Header.Get(headerDelivery))
+	wh.observe("", "refused", 0)
 	http.Error(w, http.StatusText(code), code)
+}
+
+func (wh *Webhooks) observe(event, outcome string, took time.Duration) {
+	if wh.Observe != nil {
+		wh.Observe(event, outcome, took)
+	}
 }

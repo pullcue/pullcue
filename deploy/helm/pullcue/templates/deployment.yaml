@@ -70,6 +70,10 @@ spec:
           ports:
             - name: {{ include "pullcue.portName" . }}
               containerPort: 8080
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+            {{- end }}
           env:
             - name: PULLCUE_BASE_URL
               value: {{ include "pullcue.baseURL" . | quote }}
@@ -90,6 +94,10 @@ spec:
               value: /tls/tls.crt
             - name: PULLCUE_TLS_KEY_FILE
               value: /tls/tls.key
+            {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - name: PULLCUE_METRICS_LISTEN_ADDR
+              value: {{ printf ":%v" .Values.metrics.port | quote }}
             {{- end }}
           {{- with .Values.secretNames }}
           envFrom:

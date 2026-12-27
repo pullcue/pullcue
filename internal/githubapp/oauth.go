@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/httpclient"
 )
@@ -22,6 +23,10 @@ type OAuth struct {
 	api          string
 	callback     string
 	http         *http.Client
+
+	// Observe, if set, is told of each call to GitHub. Set it before the first
+	// call.
+	Observe Observer
 }
 
 // NewOAuth returns an OAuth for the app's client ID and secret. webURL is the
@@ -56,11 +61,16 @@ func (o *OAuth) Exchange(ctx context.Context, code string) (Account, error) {
 	if code == "" {
 		return Account{}, errors.New("GitHub sent no code")
 	}
+	start := time.Now()
 	token, err := o.token(ctx, code)
+	o.Observe.call("create_user_token", start, err)
 	if err != nil {
 		return Account{}, err
 	}
-	return o.user(ctx, token)
+	start = time.Now()
+	acct, err := o.user(ctx, token)
+	o.Observe.call("get_authenticated_user", start, err)
+	return acct, err
 }
 
 const tokenPath = "/login/oauth/access_token"
