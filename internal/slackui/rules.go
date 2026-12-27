@@ -59,10 +59,6 @@ const maxField = 2000
 // many options as Slack allows in one.
 const maxOrgs = 100
 
-// orgsLimit is how long listing the organisations may take before a view
-// opens. The view must open within 3 seconds of the trigger.
-const orgsLimit = time.Second
-
 // modeNames are the follow-up modes as the form and the list name them.
 var modeNames = map[records.Mode]string{
 	records.ModeNone:          "Do nothing",
@@ -134,7 +130,8 @@ type RuleList struct {
 }
 
 // ListView builds the rule list: the channel's rules, each with a menu to
-// edit or delete it, and an Add button.
+// edit or delete it, and an Add button, or why there is none in a channel that
+// has as many as it can.
 func ListView(l RuleList) slack.ModalViewRequest {
 	var blocks []slack.Block
 	if l.Notice != "" {
@@ -165,10 +162,13 @@ func ListView(l RuleList) slack.ModalViewRequest {
 			"This channel has %d rules, and the list shows the first %d. Delete a rule to see more.",
 			len(l.Rules), len(shown)))))
 	}
-	blocks = append(blocks,
-		slack.NewDividerBlock(),
-		slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a rule")).WithStyle(slack.StylePrimary)),
-	)
+	blocks = append(blocks, slack.NewDividerBlock())
+	if n := len(l.Rules); n >= rules.Limit {
+		blocks = append(blocks, section("full", rules.LimitMessage(n)))
+	} else {
+		blocks = append(blocks,
+			slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a rule")).WithStyle(slack.StylePrimary)))
+	}
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
 		Title:           plain("Channel rules"),
@@ -455,7 +455,7 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organisation"), plain(hint), el)
 }
 
-// NoOrgsView is pushed in place of the form when PullCue is installed on no
+// NoOrgsView is shown in place of the form when PullCue is installed on no
 // organisation or account, so that no rule could name a repository.
 func NoOrgsView() slack.ModalViewRequest {
 	return slack.ModalViewRequest{
@@ -471,16 +471,41 @@ func NoOrgsView() slack.ModalViewRequest {
 const msgNoOrgs = "PullCue is not installed on any GitHub organisation or account yet, so a rule cannot name any repositories. " +
 	"Install the GitHub App, then try again."
 
-// organisations lists the organisations a rule can name, within orgsLimit.
-// It logs a failure.
-func (u *UI) organizations(ctx context.Context, user chat.User) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, orgsLimit)
-	defer cancel()
+// msgOrgsFailed says that the form cannot be shown, because GitHub did not list
+// the organisations.
+const msgOrgsFailed = "PullCue could not reach GitHub to list your organisations. Close this and try again in a minute."
+
+// loadingView is what the rule form is opened as, until the organisations have
+// been listed. number is the rule's, or 0 for a new one.
+func loadingView(number int) slack.ModalViewRequest {
+	return WaitingView(formTitle(number), "Loading…", "try again.")
+}
+
+// loadForm lists the organisations a rule can name, and draws the form with them
+// in place of the loading view. A user who has closed that view has lost nothing,
+// so they are told nothing.
+func (u *UI) loadForm(ctx context.Context, user chat.User, loading string, f RuleForm) {
 	orgs, err := u.rules.Organizations(ctx)
-	if err != nil {
+	var view slack.ModalViewRequest
+	switch {
+	case err != nil:
 		u.log.Error("could not list the organisations PullCue is installed on", "chat_user", user.ID, "err", err)
+		view = ResultView(formTitle(f.Edit.Number), "Close", section("", msgOrgsFailed))
+	case len(orgs) == 0:
+		view = NoOrgsView()
+	default:
+		f.Organizations = orgs
+		view = FormView(f)
 	}
-	return orgs, err
+	ctx, cancel := drawing(ctx)
+	defer cancel()
+	err = u.updateView(ctx, loading, view)
+	switch {
+	case slackapp.IsViewGone(err):
+		u.log.Debug("the rule form was closed while it loaded", "chat_user", user.ID)
+	case err != nil:
+		u.log.Error("could not draw the rule form", "chat_user", user.ID, "err", err)
+	}
 }
 
 // modeSelect is a select of the follow-up modes, with the given one chosen,
@@ -608,6 +633,7 @@ func (u *UI) notInChannel(action string) chat.Message {
 // listRules opens the channel's rule list, or replies why it cannot, as in a
 // channel PullCue is not in, where the rules cannot post.
 func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
+	start := time.Now()
 	if c.Direct {
 		return text("Run " + u.command + " list in a channel to see the rules that post there.")
 	}
@@ -619,7 +645,8 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 		u.log.Error("could not read a channel's rules", "channel", c.Channel.ID, "err", err)
 		return failed()
 	}
-	if err := u.views.OpenView(ctx, c.Trigger, ListView(RuleList{GitHubWeb: u.githubWeb, Channel: c.Channel, Rules: list})); err != nil {
+	view := ListView(RuleList{GitHubWeb: u.githubWeb, Channel: c.Channel, Rules: list})
+	if _, err := opened(ctx, start, u.views.OpenView, c.Trigger, view); err != nil {
 		u.log.Error("could not open the rule list", "chat_user", c.User.ID, "err", err)
 		return failed()
 	}
@@ -627,8 +654,27 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 }
 
 // addRule opens the form for a new rule in the channel, or replies why it
-// cannot, as in a channel PullCue is not in.
-func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
+// cannot, as in a channel PullCue is not in. The form opens as a loading view,
+// and the command is answered then.
+func (u *UI) addRule(ctx context.Context, c slackapp.Command, answer func(chat.Message)) {
+	start := time.Now()
+	if why := u.cannotAdd(ctx, c); len(why.Lines) > 0 {
+		answer(why)
+		return
+	}
+	loading, err := opened(ctx, start, u.views.OpenView, c.Trigger, loadingView(0))
+	if err != nil {
+		u.log.Error("could not open the rule form", "chat_user", c.User.ID, "err", err)
+		answer(failed())
+		return
+	}
+	answer(chat.Message{})
+	u.loadForm(ctx, c.User, loading, RuleForm{Edit: rules.Edit{Channel: c.Channel}})
+}
+
+// cannotAdd is the reply to a command that asks to add a rule where the user
+// cannot, or no message. It asks GitHub nothing.
+func (u *UI) cannotAdd(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
 		return text("Run " + u.command + " add in the channel the rule should post to.")
 	}
@@ -644,24 +690,23 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command) chat.Message {
 	if !u.rules.CanPost(ctx, c.Channel) {
 		return u.notInChannel("add")
 	}
-	orgs, err := u.organizations(ctx, c.User)
+	list, err := u.rules.List(ctx, c.Channel)
 	if err != nil {
+		u.log.Error("could not read a channel's rules", "channel", c.Channel.ID, "err", err)
 		return failed()
 	}
-	if len(orgs) == 0 {
-		return text(msgNoOrgs)
-	}
-	if err := u.views.OpenView(ctx, c.Trigger, FormView(RuleForm{Edit: rules.Edit{Channel: c.Channel}, Organizations: orgs})); err != nil {
-		u.log.Error("could not open the rule form", "chat_user", c.User.ID, "err", err)
-		return failed()
+	if len(list) >= rules.Limit {
+		return text(rules.LimitMessage(len(list)))
 	}
 	return chat.Message{}
 }
 
 // ruleAction handles the rule list's Add button and each rule's menu. Add
-// and Edit push the form, and Delete the view that asks to confirm, or for a
-// user with no link each pushes the view that says to link first.
+// and Edit push the form, as a loading view first, and Delete the view that asks
+// to confirm, or for a user with no link each pushes the view that says to link
+// first.
 func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
+	start := time.Now()
 	m, err := readMetadata(a.PrivateMetadata)
 	if err != nil {
 		u.log.Warn("could not read a rule list's state", "chat_user", a.User.ID, "err", err)
@@ -684,20 +729,25 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		u.log.Error("could not read a chat user's links", "chat_user", a.User.ID, "err", err)
 		return
 	}
-	var orgs []string
-	if len(links) > 0 && (a.ActionID == actionAdd || op == menuEdit) {
-		if orgs, err = u.organizations(ctx, a.User); err != nil {
-			return
-		}
-	}
 	var view slack.ModalViewRequest
+	// form is what a loading view becomes.
+	var form *RuleForm
 	switch {
 	case len(links) == 0:
 		view = ConnectView(u.command)
-	case a.ActionID == actionAdd && len(orgs) == 0:
-		view = NoOrgsView()
 	case a.ActionID == actionAdd:
-		view = FormView(RuleForm{Edit: rules.Edit{Channel: channel}, ListView: a.ViewID, Organizations: orgs})
+		list, err := u.rules.List(ctx, channel)
+		if err != nil {
+			u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
+			return
+		}
+		if len(list) >= rules.Limit {
+			// Others have added rules since the list was drawn. It says so in
+			// place of the button.
+			u.redrawList(ctx, a.User, a.ViewID, channel, "")
+			return
+		}
+		view, form = loadingView(0), &RuleForm{Edit: rules.Edit{Channel: channel}, ListView: a.ViewID}
 	default:
 		r, found, err := u.db.Rule(ctx, number)
 		if err != nil {
@@ -709,7 +759,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			u.redrawList(ctx, a.User, a.ViewID, channel, "That rule has been deleted since you opened the list.")
 			return
 		case op == menuEdit:
-			view = FormView(RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID, Organizations: orgs})
+			view, form = loadingView(number), &RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID}
 		case r.Version != records.Version(version):
 			// Confirm the delete of only what the user saw.
 			u.redrawList(ctx, a.User, a.ViewID, channel, msgChangedSinceList)
@@ -718,8 +768,13 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 			view = DeleteView(r, a.ViewID, u.githubWeb)
 		}
 	}
-	if err := u.views.PushView(ctx, a.Trigger, view); err != nil {
+	pushed, err := opened(ctx, start, u.views.PushView, a.Trigger, view)
+	if err != nil {
 		u.log.Error("could not push a rule view", "chat_user", a.User.ID, "err", err)
+		return
+	}
+	if form != nil {
+		u.loadForm(ctx, a.User, pushed, *form)
 	}
 }
 

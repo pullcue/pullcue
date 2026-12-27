@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/slack-go/slack"
 
@@ -391,6 +392,7 @@ func (u *UI) readForm(ctx context.Context, a slackapp.Action, id records.GitHubU
 // linked or the button is one from before settings belonged to an account, the
 // tab is drawn again instead.
 func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
+	start := time.Now()
 	var id records.GitHubUserID
 	var repo records.RepositoryID
 	var ok bool
@@ -431,7 +433,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		u.publishHome(ctx, a.User)
 		return
 	}
-	if err := u.views.OpenView(ctx, a.Trigger, view); err != nil {
+	if _, err := opened(ctx, start, u.views.OpenView, a.Trigger, view); err != nil {
 		u.log.Error("could not open the form", "button", a.ActionID, "chat_user", a.User.ID, "err", err)
 	}
 }

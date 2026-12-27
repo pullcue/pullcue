@@ -876,40 +876,160 @@ func TestAddCommand(t *testing.T) {
 	if msg := f.command(inChannel(alice, " ADD ", false)); len(msg.Lines) != 0 {
 		t.Errorf("replied %q, want nothing", msg.PlainText())
 	}
-	c := f.slack.expect(t, "views.open")[0]
-	v := c.view(t)
-	if c.Trigger != "T-CMD" || v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
-		t.Errorf("opened %q %q with trigger %q", v.CallbackID, v.Title.Text, c.Trigger)
+	v := f.loaded(t, "views.open", "T-CMD", "Add a rule")
+	if v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
+		t.Errorf("showed %q %q", v.CallbackID, v.Title.Text)
 	}
 	if m, _ := readMetadata(v.PrivateMetadata); m != (metadata{Channel: "C1"}) {
 		t.Errorf("metadata %+v", m)
 	}
 }
 
-// TestAddWithoutOrganizations covers PullCue installed nowhere, and GitHub
-// failing to list the installations: no form opens.
+// TestAddWithoutOrganizations covers a form that has no organisation to list:
+// PullCue is installed nowhere, or GitHub fails.
 func TestAddWithoutOrganizations(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
+	both := func(want slack.ModalViewRequest) {
+		t.Helper()
+		if got := f.command(inChannel(alice, "add", false)); len(got.Lines) != 0 {
+			t.Errorf("replied %q", got.PlainText())
+		}
+		if v := f.loaded(t, "views.open", "T-CMD", "Add a rule"); mustJSON(t, v) != mustJSON(t, want) {
+			t.Errorf("the command showed %s", mustJSON(t, v))
+		}
+		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+		if v := f.loaded(t, "views.push", "T-ACT", "Add a rule"); mustJSON(t, v) != mustJSON(t, want) {
+			t.Errorf("the button showed %s", mustJSON(t, v))
+		}
+	}
 	f.github.insts = nil
-	if got := f.command(inChannel(alice, "add", false)).PlainText(); got != msgNoOrgs {
-		t.Errorf("replied %q", got)
-	}
-	f.slack.expect(t)
-	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-	if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackNoOrgs {
-		t.Errorf("pushed %q, want the view that says PullCue is installed nowhere", v.CallbackID)
-	}
-
+	both(NoOrgsView())
 	f.github.instsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
-	if got := f.command(inChannel(alice, "add", false)).PlainText(); got != failed().PlainText() {
-		t.Errorf("replied %q", got)
-	}
-	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-	f.slack.expect(t)
+	both(ResultView("Add a rule", "Close",
+		section("", "PullCue could not reach GitHub to list your organisations. Close this and try again in a minute.")))
 	if n := strings.Count(f.log.String(), "could not list the organisations PullCue is installed on"); n != 2 {
 		t.Errorf("logged %d failures: %s", n, f.log)
 	}
+}
+
+// TestAddToFullChannel covers a channel with as many rules as it can have: no
+// form opens, and the list says why in place of its button.
+func TestAddToFullChannel(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	add := func(n int) {
+		for range n {
+			f.seed(t, sampleRules()[2])
+		}
+	}
+	add(rules.Limit - 1)
+	f.command(inChannel(alice, "list", false))
+	if c := f.slack.expect(t, "views.open")[0]; !strings.Contains(string(c.View), actionAdd) {
+		t.Errorf("no button with a rule to spare: %s", c.View)
+	}
+	for _, tt := range []struct {
+		more int
+		want string
+	}{
+		{1, "This channel has 5 rules, the most PullCue allows. Delete one to add another."},
+		{2, "This channel has 7 rules, and PullCue allows 5. Delete 3 to add another."},
+	} {
+		add(tt.more)
+		if got := f.command(inChannel(alice, "add", false)).PlainText(); got != tt.want {
+			t.Errorf("add replied %q, want %q", got, tt.want)
+		}
+		f.slack.expect(t)
+		f.command(inChannel(alice, "list", false))
+		opened := f.slack.expect(t, "views.open")[0].view(t)
+		// A list from before still has the button. Pressing it redraws the list.
+		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+		c := f.slack.expect(t, "views.update")[0]
+		if c.ViewID != "VLIST" {
+			t.Errorf("updated %q", c.ViewID)
+		}
+		for _, v := range []slack.ModalViewRequest{opened, c.view(t)} {
+			if got := sections(v); got[len(got)-1] != tt.want || strings.Contains(mustJSON(t, v), actionAdd) {
+				t.Errorf("the list ends with %q, want %q and no button", got[len(got)-1], tt.want)
+			}
+		}
+	}
+	// A rule can still be changed.
+	f.ui.Action(ctx, editAction(alice, "1"))
+	if v := f.loaded(t, "views.push", "T-ACT", "Edit rule"); v.CallbackID != callbackForm {
+		t.Errorf("Edit showed %q", v.CallbackID)
+	}
+}
+
+// Someone who closes the form while it loads is told nothing, and it is no error.
+func TestCloseWhileLoading(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.slack.failWith("views.update", "not_found")
+	f.command(inChannel(alice, "add", false))
+	f.slack.expect(t, "views.open", "views.update")
+	if log := f.log.String(); strings.Contains(log, "ERROR") || strings.Contains(log, "WARN") {
+		t.Errorf("log %s", log)
+	}
+	if calls := f.sender.Calls(); len(calls) != 0 {
+		t.Errorf("sent %+v", calls)
+	}
+}
+
+// GitHub takes 5 seconds to list the organisations, or never does. The loading
+// view opens at once, and the command is answered then.
+func TestLoadWithSlowGitHub(t *testing.T) {
+	for _, tt := range []struct {
+		wait, took time.Duration
+		callback   string
+	}{
+		{5 * time.Second, 5 * time.Second, callbackForm},
+		{-1, rules.CheckLimit, callbackResult},
+	} {
+		timed(t, tt.wait, func(t *testing.T, f fixture, m *memViews) {
+			answered := time.Duration(-1)
+			f.ui.Command(ctx, inChannel(alice, "add", false), func(chat.Message) { answered = time.Since(m.start) })
+			f.ui.Action(ctx, listAction(alice, actionAdd, ""))
+			if answered != 0 {
+				t.Errorf("the command was answered after %v", answered)
+			}
+			if len(m.opened) != 2 || m.opened[0].at != 0 || m.opened[1].at != tt.took {
+				t.Errorf("opened %+v", m.opened)
+			}
+			if len(m.updates) != 2 {
+				t.Fatalf("updates %+v", m.updates)
+			}
+			for i, u := range m.updates {
+				if u.at != time.Duration(i+1)*tt.took || u.id != "VMEM" || u.view.CallbackID != tt.callback {
+					t.Errorf("update %d after %v: %s", i, u.at, mustJSON(t, u.view))
+				}
+			}
+		})
+	}
+}
+
+// Slack does not open the view. The command is still answered within 3 seconds,
+// and the time its other work took counts.
+func TestOpenIsGivenUp(t *testing.T) {
+	timed(t, 0, func(t *testing.T, f fixture, m *memViews) {
+		m.stuck = true
+		for _, word := range []string{"add", "list"} {
+			start := time.Now()
+			got := f.command(inChannel(alice, word, false)).PlainText()
+			if took := time.Since(start); took != openLimit || got != failed().PlainText() {
+				t.Errorf("%s: after %v replied %q", word, took, got)
+			}
+		}
+		if len(m.updates) != 0 {
+			t.Errorf("updates %+v", m.updates)
+		}
+		start := time.Now()
+		time.Sleep(time.Second)
+		_, err := opened(ctx, start, m.OpenView, "T", loadingView(0))
+		if took := time.Since(start); took != openLimit || err == nil {
+			t.Errorf("gave up after %v with %v", took, err)
+		}
+	})
 }
 
 func TestOrgSelect(t *testing.T) {
@@ -994,9 +1114,8 @@ func TestAddAndEditButtons(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	t.Run("add", func(t *testing.T) {
 		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-		c := f.slack.expect(t, "views.push")[0]
-		v := c.view(t)
-		if c.Trigger != "T-ACT" || v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
+		v := f.loaded(t, "views.push", "T-ACT", "Add a rule")
+		if v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
 			t.Errorf("pushed %q %q", v.CallbackID, v.Title.Text)
 		}
 		if m, _ := readMetadata(v.PrivateMetadata); m != (metadata{Channel: "C1", List: "VLIST"}) {
@@ -1005,7 +1124,7 @@ func TestAddAndEditButtons(t *testing.T) {
 	})
 	t.Run("edit", func(t *testing.T) {
 		f.ui.Action(ctx, editAction(alice, "1"))
-		v := f.slack.expect(t, "views.push")[0].view(t)
+		v := f.loaded(t, "views.push", "T-ACT", "Edit rule")
 		if v.Title.Text != "Edit rule" {
 			t.Errorf("title %q", v.Title.Text)
 		}
@@ -1214,7 +1333,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 	t.Run("a list already open", func(t *testing.T) {
 		for _, a := range []slackapp.Action{listAction(alice, actionAdd, ""), editAction(alice, "1")} {
 			f.ui.Action(ctx, a)
-			if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackForm {
+			if v := f.slack.expect(t, "views.push", "views.update")[1].view(t); v.CallbackID != callbackForm {
 				t.Errorf("%s pushed %q, want the form", a.ActionID, v.CallbackID)
 			}
 		}
@@ -1251,7 +1370,7 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 		t.Errorf("list opened %q, want the list", v.CallbackID)
 	}
 	f.command(inChannel(alice, "add", false))
-	if v := f.slack.expect(t, "views.open")[0].view(t); v.CallbackID != callbackForm {
+	if v := f.loaded(t, "views.open", "T-CMD", "Add a rule"); v.CallbackID != callbackForm {
 		t.Errorf("add opened %q, want the form", v.CallbackID)
 	}
 	f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
@@ -1333,6 +1452,21 @@ func (f fixture) expectDM(t *testing.T, user chat.User, want string) {
 	if c := calls[len(calls)-1]; c.Op != chattest.OpDM || c.User != user || c.Message.PlainText() != want {
 		t.Errorf("sent %s to %v: %q, want %q", c.Op, c.User, c.Message.PlainText(), want)
 	}
+}
+
+// loaded checks that a view was opened or pushed as a loading view, and that the
+// view was then replaced, and returns what replaced it. method is views.open or
+// views.push.
+func (f fixture) loaded(t *testing.T, method, trigger, title string) slack.ModalViewRequest {
+	t.Helper()
+	c := f.slack.expect(t, method, "views.update")
+	if v := c[0].view(t); c[0].Trigger != trigger || v.CallbackID != callbackWaiting || v.Title.Text != title || !slices.Equal(sections(v), []string{"Loading…"}) {
+		t.Errorf("%s with %q: %s", method, c[0].Trigger, c[0].View)
+	}
+	if c[1].ViewID != "VNEW" {
+		t.Errorf("updated %q, want the view that was opened", c[1].ViewID)
+	}
+	return c[1].view(t)
 }
 
 func goodValues() map[string]string {
@@ -1507,9 +1641,23 @@ func TestSubmitToFullChannel(t *testing.T) {
 type memViews struct {
 	fakeViews
 	start   time.Time
+	opened  []memUpdate
 	updates []memUpdate
-	// stuck makes every update wait until it is given up.
+	// stuck makes every call wait until it is given up.
 	stuck bool
+}
+
+func (m *memViews) OpenView(ctx context.Context, trigger string, v slack.ModalViewRequest) (string, error) {
+	m.opened = append(m.opened, memUpdate{time.Since(m.start), trigger, v})
+	if m.stuck {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return "VMEM", nil
+}
+
+func (m *memViews) PushView(ctx context.Context, trigger string, v slack.ModalViewRequest) (string, error) {
+	return m.OpenView(ctx, trigger, v)
 }
 
 type memUpdate struct {

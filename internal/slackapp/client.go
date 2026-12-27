@@ -480,19 +480,26 @@ func (c *Client) PublishHome(ctx context.Context, u chat.User, view slack.HomeTa
 	return wrap("views.publish", err)
 }
 
-// OpenView opens a modal with the trigger of a command or a button press.
-// A trigger works once and lasts 3 seconds.
-func (c *Client) OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+// OpenView opens a modal with the trigger of a command or a button press, and
+// returns its view ID. A trigger works once and lasts 3 seconds.
+func (c *Client) OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error) {
 	view.Type = slack.VTModal
-	_, err := c.api.OpenViewContext(ctx, trigger, view)
-	return wrap("views.open", err)
+	resp, err := c.api.OpenViewContext(ctx, trigger, view)
+	if err != nil {
+		return "", wrap("views.open", err)
+	}
+	return resp.ID, nil
 }
 
-// PushView puts a modal on top of the one whose button gave the trigger.
-func (c *Client) PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+// PushView puts a modal on top of the one whose button gave the trigger, and
+// returns its view ID.
+func (c *Client) PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error) {
 	view.Type = slack.VTModal
-	_, err := c.api.PushViewContext(ctx, trigger, view)
-	return wrap("views.push", err)
+	resp, err := c.api.PushViewContext(ctx, trigger, view)
+	if err != nil {
+		return "", wrap("views.push", err)
+	}
+	return resp.ID, nil
 }
 
 // UpdateView replaces an open modal, named by its view ID.

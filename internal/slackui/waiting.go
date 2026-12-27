@@ -29,6 +29,21 @@ const drawLimit = 6 * time.Second
 // result needs more than three.
 const drawCallLimit = 2 * time.Second
 
+// openLimit is how long after a command or a button press a view may still open.
+// Slack's trigger lasts 3 seconds, which is also how long a command waits for its
+// answer.
+const openLimit = 2500 * time.Millisecond
+
+// opened opens a view with a trigger, with OpenView or PushView, and returns its
+// view ID. It gives up when openLimit has passed since start, which is when the
+// handler started.
+func opened(ctx context.Context, start time.Time, open func(context.Context, string, slack.ModalViewRequest) (string, error),
+	trigger string, view slack.ModalViewRequest) (string, error) {
+	ctx, cancel := context.WithDeadline(ctx, start.Add(openLimit))
+	defer cancel()
+	return open(ctx, trigger, view)
+}
+
 // waitingText is the smaller text of every waiting view, before what to do if
 // nothing changes. If PullCue is killed while it works, nothing else tells the
 // user.

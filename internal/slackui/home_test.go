@@ -49,11 +49,11 @@ func (f *fakeViews) PublishHome(_ context.Context, u chat.User, view slack.HomeT
 
 // Modals go to a real slackapp.Client talking to the fake Slack server in
 // rules_test.go, so the rule flows are tested down to the calls Slack gets.
-func (f *fakeViews) OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+func (f *fakeViews) OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error) {
 	return f.modals.OpenView(ctx, trigger, view)
 }
 
-func (f *fakeViews) PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) error {
+func (f *fakeViews) PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error) {
 	return f.modals.PushView(ctx, trigger, view)
 }
 

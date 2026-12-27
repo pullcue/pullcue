@@ -715,16 +715,21 @@ func TestModalViews(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		method  string
-		call    func() error
+		call    func() (string, error)
 		trigger string
 		viewID  string
 	}{
-		{"views.open", func() error { return c.OpenView(context.Background(), "T-1", view) }, "T-1", ""},
-		{"views.push", func() error { return c.PushView(context.Background(), "T-2", view) }, "T-2", ""},
-		{"views.update", func() error { return c.UpdateView(context.Background(), "V-3", view) }, "", "V-3"},
+		{"views.open", func() (string, error) { return c.OpenView(context.Background(), "T-1", view) }, "T-1", ""},
+		{"views.push", func() (string, error) { return c.PushView(context.Background(), "T-2", view) }, "T-2", ""},
+		{"views.update", func() (string, error) { return "", c.UpdateView(context.Background(), "V-3", view) }, "", "V-3"},
 	} {
-		if err := tt.call(); err != nil {
-			t.Fatalf("%s: %v", tt.method, err)
+		wantID := ""
+		if tt.trigger != "" {
+			wantID = "VNEW"
+			f.answerJSON(tt.method, `{"ok":true,"view":{"id":"VNEW"}}`)
+		}
+		if id, err := tt.call(); err != nil || id != wantID {
+			t.Fatalf("%s: view %q, %v", tt.method, id, err)
 		}
 		calls := f.take()
 		if len(calls) != 1 || calls[0].Method != tt.method || calls[0].Auth != "Bearer "+testToken {
@@ -740,7 +745,7 @@ func TestModalViews(t *testing.T) {
 		}
 
 		f.answerJSON(tt.method, `{"ok":false,"error":"expired_trigger_id"}`)
-		if err := tt.call(); errorCode(err) != "expired_trigger_id" || !chat.IsPermanent(err) || !strings.Contains(err.Error(), tt.method) {
+		if _, err := tt.call(); errorCode(err) != "expired_trigger_id" || !chat.IsPermanent(err) || !strings.Contains(err.Error(), tt.method) {
 			t.Errorf("%s refused: %v", tt.method, err)
 		}
 		f.take()

@@ -79,7 +79,7 @@ func (u *UI) Command(ctx context.Context, c slackapp.Command, answer func(chat.M
 	case "list":
 		answer(u.listRules(ctx, c))
 	case "add":
-		answer(u.addRule(ctx, c))
+		u.addRule(ctx, c, answer)
 	default:
 		answer(u.help())
 	}

@@ -23,10 +23,11 @@ import (
 type Views interface {
 	// PublishHome publishes view as the user's App Home tab.
 	PublishHome(ctx context.Context, u chat.User, view slack.HomeTabViewRequest) error
-	// OpenView opens a modal with a trigger.
-	OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) error
-	// PushView puts a modal on top of the one whose button gave the trigger.
-	PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) error
+	// OpenView opens a modal with a trigger, and returns its view ID.
+	OpenView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error)
+	// PushView puts a modal on top of the one whose button gave the trigger,
+	// and returns its view ID.
+	PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error)
 	// UpdateView replaces an open modal.
 	UpdateView(ctx context.Context, viewID string, view slack.ModalViewRequest) error
 }
