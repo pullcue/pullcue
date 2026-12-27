@@ -279,7 +279,6 @@ func TestPeople(t *testing.T) {
 	}
 }
 
-// An organisation's member who is not in the team is not a member of the team.
 // An account whose login is not known is read by its ID, and no question is asked
 // without a login.
 func TestPeopleWithNoLogin(t *testing.T) {
@@ -308,6 +307,7 @@ func TestPeopleWithNoLogin(t *testing.T) {
 	}
 }
 
+// An organisation's member who is not in the team is not a member of the team.
 func TestPeopleNotInTeam(t *testing.T) {
 	gh := &peopleGitHub{accounts: map[string]int64{"alice": 1}, may: map[int64]bool{1: true}}
 	p := NewPeople(notInTeam{gh}, slog.New(slog.DiscardHandler), nil)

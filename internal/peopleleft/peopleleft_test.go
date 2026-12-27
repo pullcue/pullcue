@@ -55,8 +55,8 @@ type fakeGitHub struct {
 	listErr    error
 	membersErr map[string]error
 	askErr     map[string]error
-	// onMembers is called at the start of each list of members, and onAsk of each
-	// question about one person.
+	// onMembers is called at the end of each list of members, and onAsk at the start
+	// of each question about one person.
 	onMembers, onAsk func()
 	// lists counts the lists of members, and asked are the logins asked about.
 	lists int
@@ -411,14 +411,79 @@ func TestCheckWithNothingToGoBy(t *testing.T) {
 		}
 		h.has(alice)
 	})
-	t.Run("a personal account", func(t *testing.T) {
+	for name, suspended := range map[string]time.Time{"a personal account": {}, "a suspended personal account": start.Add(-30 * day)} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.globex.personal, h.globex.suspended = true, suspended
+			h.check(0)
+			h.has(alice, bob, carol, dave, erin)
+			h.recorded(nil, 1)
+			if c := h.record(); !c.GitHubFinishedAt.Equal(start) {
+				t.Errorf("record %+v, want the time", c)
+			}
+			if h.gh.lists != 0 {
+				t.Errorf("%d lists were read", h.gh.lists)
+			}
+		})
+	}
+}
+
+// Nobody is removed while the app is installed on a personal account too. The
+// organisations are watched meanwhile, so one that goes when the personal account
+// does gets its whole wait.
+func TestOrganisationsBesideAPersonalAccount(t *testing.T) {
+	everyone := []records.GitHubUserID{alice, bob, carol, dave, erin}
+	begin := func(t *testing.T) (*harness, *organisation) {
 		h := newHarness(t)
-		h.globex.personal = true
-		h.check(0)
-		h.has(alice, bob, carol, dave, erin)
-		if c := h.record(); !c.GitHubFinishedAt.Equal(start) {
-			t.Errorf("record %+v, want the time", c)
+		jane := &organisation{id: 3, login: "jane", personal: true}
+		h.gh.orgs = append(h.gh.orgs, jane)
+		return h, jane
+	}
+	t.Run("an organisation goes with it", func(t *testing.T) {
+		h, jane := begin(t)
+		for d := time.Duration(0); d <= 30*day; d += day {
+			h.check(d)
 		}
+		h.has(everyone...)
+		h.recorded(nil, 1, 2)
+		jane.gone, h.globex.gone = true, true
+		h.check(31 * day)
+		h.recorded(away{2: 31 * day}, 1, 2)
+		h.check(37 * day)
+		h.has(everyone...)
+		h.check(38 * day)
+		h.has(alice)
+	})
+	t.Run("an organisation that was away before goes with it", func(t *testing.T) {
+		h, jane := begin(t)
+		jane.gone = true
+		h.check(0)
+		h.globex.gone = true
+		h.check(day)
+		h.recorded(away{2: day}, 1, 2)
+		jane.gone, h.globex.gone = false, false
+		h.check(2 * day)
+		h.recorded(nil, 1, 2)
+		jane.gone, h.globex.gone = true, true
+		h.check(30 * day)
+		h.has(alice, bob)
+		h.recorded(away{2: 30 * day}, 1, 2)
+	})
+	// With the personal account alone, the organisations have their wait, and the
+	// record is then as it was before there was one.
+	t.Run("only it is left", func(t *testing.T) {
+		h, jane := begin(t)
+		h.check(0)
+		h.acme.gone, h.globex.gone = true, true
+		h.check(day)
+		h.recorded(away{1: day, 2: day}, 1, 2)
+		h.check(8 * day)
+		h.has(everyone...)
+		h.recorded(nil)
+		jane.gone, h.acme.gone = true, false
+		h.check(9 * day)
+		h.has(alice)
+		h.recorded(nil, 1)
 	})
 }
 
@@ -739,6 +804,25 @@ func TestTwoCopies(t *testing.T) {
 		t.Errorf("record %+v", c)
 	}
 	h.logged("asked=3 left=3", "asked=0 left=0")
+}
+
+// The change comes between the installations being read for a person and GitHub being
+// asked about them, so the answer is the one for someone who is no member.
+func TestOrganisationGoesDuringAQuestion(t *testing.T) {
+	for name, leave := range map[string]func(*organisation){
+		"uninstalled": func(o *organisation) { o.gone = true },
+		"renamed":     func(o *organisation) { o.login = "globex-new" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.globex.hidden = []string{"bob"}
+			h.gh.onAsk = func() { leave(h.globex) }
+			if err := h.fails(0); !errors.Is(err, errChanged) {
+				t.Errorf("err = %v", err)
+			}
+			h.has(alice, bob, carol, dave, erin)
+		})
+	}
 }
 
 // conflicts is a store in which another writer comes first to the next write of the

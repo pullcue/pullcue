@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -403,8 +404,61 @@ func TestInstallationTokenRefused(t *testing.T) {
 	f.handle("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	if err := installationCall(f.app().Client(9)); !IsNotFound(err) {
+	c := f.app().Client(9)
+	if err := installationCall(c); err == nil || IsNotFound(err) || !strings.Contains(err.Error(), "no token for installation 9: GitHub POST") {
 		t.Errorf("err = %v", err)
+	}
+	// An account is not taken for one that does not exist, or a member for none.
+	if _, ok, err := c.UserByID(t.Context(), 1); err == nil || ok {
+		t.Errorf("UserByID = %v, %v, want an error", ok, err)
+	}
+	p := NewPeople(membersOnly{c}, slog.New(slog.DiscardHandler), nil)
+	if member, err := p.IsMember(t.Context(), 9, "acme", Account{ID: 1, Login: "alice"}); err == nil {
+		t.Errorf("IsMember = %v with no error", member)
+	}
+}
+
+// membersOnly makes People's calls about members with one client.
+type membersOnly struct{ c *Client }
+
+func (m membersOnly) UserByID(ctx context.Context, _, id int64) (Account, bool, error) {
+	return m.c.UserByID(ctx, id)
+}
+
+func (m membersOnly) Membership(ctx context.Context, _ int64, org, login string) (bool, int64, error) {
+	return m.c.Membership(ctx, org, login)
+}
+
+func (m membersOnly) Permission(context.Context, int64, string, string, string) (string, int64, error) {
+	return "", 0, errors.New("not asked for")
+}
+
+func (m membersOnly) TeamMember(context.Context, int64, string, string, string) (bool, error) {
+	return false, errors.New("not asked for")
+}
+
+func TestSameInstallations(t *testing.T) {
+	at := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	acme := Installation{ID: 7, Account: Account{ID: 1, Login: "acme", Type: "Organization"}}
+	globex := Installation{ID: 8, Account: Account{ID: 2, Login: "globex", Type: "Organization"}}
+	renamed, suspended, again := globex, globex, globex
+	renamed.Account.Login = "globex-new"
+	suspended.SuspendedAt = at
+	again.ID = 9
+	for name, tt := range map[string]struct {
+		b    []Installation
+		want bool
+	}{
+		"the same":        {[]Installation{acme, globex}, true},
+		"another order":   {[]Installation{globex, acme}, true},
+		"one gone":        {[]Installation{acme}, false},
+		"one renamed":     {[]Installation{acme, renamed}, false},
+		"one suspended":   {[]Installation{acme, suspended}, false},
+		"installed again": {[]Installation{acme, again}, false},
+	} {
+		if got := SameInstallations([]Installation{acme, globex}, tt.b); got != tt.want {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
 	}
 }
 

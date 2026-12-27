@@ -182,10 +182,18 @@ func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, log
 	return err
 }
 
+// errChanged means that the app's installations changed while GitHub was asked
+// about a person, so its answers may not hold.
+var errChanged = errors.New("the installations of the GitHub App changed while a person was checked")
+
 // RemoveUnlessMember does what MemberRemoved describes, for the installations
 // that the function installations gives, which is called only for an account that
 // has something stored. login may be empty. removed is false if there was nothing
 // to remove or the account is kept.
+//
+// installations is called again before anything is removed, and an error or another
+// answer then keeps the account. GitHub's answer for an organisation that has been
+// renamed or has uninstalled the app is the one for someone who is no member.
 func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID, login string,
 	installations func(context.Context) ([]githubapp.Installation, error)) (removed bool, err error) {
 	link, linked, err := l.db.Link(ctx, id)
@@ -205,6 +213,13 @@ func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID
 	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, insts, false)
 	if err != nil || belongs {
 		return false, err
+	}
+	again, err := installations(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !githubapp.SameInstallations(insts, again) {
+		return false, errChanged
 	}
 	// The link goes first, so that nothing is offered or chosen for them once
 	// their settings have gone.

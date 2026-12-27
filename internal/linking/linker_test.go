@@ -1005,6 +1005,7 @@ func TestMemberRemoved(t *testing.T) {
 func TestRemoveUnlessMember(t *testing.T) {
 	h := newHarness(t)
 	h.linker.github = &fakeGitHub{installations: []githubapp.Installation{orgInstall}, members: map[string][]string{"acme": {"octocat"}}}
+	// The installations are asked for a second time before anything is removed.
 	calls := 0
 	given := func(insts ...githubapp.Installation) func(context.Context) ([]githubapp.Installation, error) {
 		return func(context.Context) ([]githubapp.Installation, error) { calls++; return insts, nil }
@@ -1026,7 +1027,26 @@ func TestRemoveUnlessMember(t *testing.T) {
 	if _, found, _ := h.db.Link(ctx, 101); !found {
 		t.Fatal("the link was removed")
 	}
-	is(true, given(otherOrgInstall), 1)
+	// What changes or fails between the two keeps the account.
+	renamed := otherOrgInstall
+	renamed.Account.Login = "globex-new"
+	for _, second := range []struct {
+		insts []githubapp.Installation
+		err   error
+		want  error
+	}{{[]githubapp.Installation{renamed}, nil, errChanged}, {nil, nil, errChanged}, {nil, failed, failed}} {
+		calls = 0
+		removed, err := h.linker.RemoveUnlessMember(ctx, 101, "octocat", func(context.Context) ([]githubapp.Installation, error) {
+			if calls++; calls == 1 {
+				return []githubapp.Installation{otherOrgInstall}, nil
+			}
+			return second.insts, second.err
+		})
+		if _, found, _ := h.db.Link(ctx, 101); removed || !found || !errors.Is(err, second.want) {
+			t.Errorf("then %v, %v: removed %v, link there %v, %v", second.insts, second.err, removed, found, err)
+		}
+	}
+	is(true, given(otherOrgInstall), 2)
 	is(false, given(otherOrgInstall), 0)
 	if _, found, _ := h.db.Link(ctx, 101); found {
 		t.Error("the link is left")

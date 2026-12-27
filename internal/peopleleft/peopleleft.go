@@ -121,21 +121,23 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 	if len(active) == 0 {
 		return nil
 	}
-	personal := func(inst githubapp.Installation) bool { return inst.Account.Type != "Organization" }
-	if slices.ContainsFunc(insts, personal) {
-		// Membership cannot be checked there, so everyone is kept.
-		return r.githubFinished(ctx)
-	}
+	orgs := slices.DeleteFunc(slices.Clone(insts), func(inst githubapp.Installation) bool { return inst.Account.Type != "Organization" })
+	// Membership cannot be checked on a personal account, so with one everyone is
+	// kept. The organisations are recorded all the same, for when it has gone.
+	personal := len(orgs) < len(insts)
 
 	var waiting []records.CheckedOrganization
 	err = r.update(ctx, func(c *records.PeopleCheck) {
 		now := r.now()
-		if waiting = settle(c, insts, now); len(waiting) > 0 {
+		if waiting = settle(c, orgs, now); personal || len(waiting) > 0 {
 			c.GitHubFinishedAt = now
 		}
 	})
 	if err != nil {
 		return fmt.Errorf("recording the organisations: %w", err)
+	}
+	if personal {
+		return nil
 	}
 	if len(waiting) > 0 {
 		last := slices.MaxFunc(waiting, func(a, b records.CheckedOrganization) int { return a.AwaySince.Compare(b.AwaySince) })
@@ -171,15 +173,15 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 	return nil
 }
 
-// settle compares the organisations in the record with the installations, and
-// changes the record to match. waiting are those that are away, because they have no
+// settle compares the organisations in the record with the installations on
+// organisations, orgs, and changes the record to match. waiting are those that are away, because they have no
 // installation or a suspended one, and that nobody may be removed because of. Each
 // is waited for until AwayLimit has passed since it was first seen to be away, and
 // is then left out of the record.
 //
 // A suspended organisation that is not in the record is one that was left out,
 // unless there was no record or it was suspended within AwayLimit.
-func settle(c *records.PeopleCheck, insts []githubapp.Installation, now time.Time) (waiting []records.CheckedOrganization) {
+func settle(c *records.PeopleCheck, orgs []githubapp.Installation, now time.Time) (waiting []records.CheckedOrganization) {
 	known := make(map[records.GitHubUserID]records.CheckedOrganization)
 	for _, o := range c.Organizations {
 		if o.AwaySince.IsZero() {
@@ -187,7 +189,7 @@ func settle(c *records.PeopleCheck, insts []githubapp.Installation, now time.Tim
 		}
 		known[o.ID] = o
 	}
-	for _, inst := range insts {
+	for _, inst := range orgs {
 		id := records.GitHubUserID(inst.Account.ID)
 		o, found := known[id]
 		switch {
@@ -268,16 +270,17 @@ var errChanged = errors.New("the installations of the GitHub App changed during 
 // are a member of no active organisation. left is how many. One that fails does
 // not stop the others, unless they would fail too.
 //
-// The installations are read again for each person. If the GitHub App was
-// uninstalled from an organisation meanwhile, its members would otherwise be
-// removed without the wait that settle keeps.
+// The installations are read again for each person, before the questions and before
+// anything is removed. If the GitHub App was uninstalled from an organisation
+// meanwhile, its members would otherwise be removed without the wait that settle
+// keeps.
 func (r *Runner) ask(ctx context.Context, people []records.Account, insts, active []githubapp.Installation) (left int, err error) {
 	unchanged := func(ctx context.Context) ([]githubapp.Installation, error) {
 		again, err := r.github.Installations(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("listing the installations: %w", err)
 		}
-		if !same(insts, again) {
+		if !githubapp.SameInstallations(insts, again) {
 			return nil, errChanged
 		}
 		return active, nil
@@ -301,22 +304,4 @@ func (r *Runner) ask(ctx context.Context, people []records.Account, insts, activ
 		return left, fmt.Errorf("%d of the %d people who are not in the lists of members could not be checked", failed, len(people))
 	}
 	return left, nil
-}
-
-// same reports whether two lists hold the same installations, on accounts with the
-// same names, with the same ones suspended.
-func same(a, b []githubapp.Installation) bool {
-	type key struct {
-		id        int64
-		account   githubapp.Account
-		suspended bool
-	}
-	keys := func(insts []githubapp.Installation) map[key]bool {
-		m := make(map[key]bool, len(insts))
-		for _, inst := range insts {
-			m[key{inst.ID, inst.Account, inst.Suspended()}] = true
-		}
-		return m
-	}
-	return maps.Equal(keys(a), keys(b))
 }

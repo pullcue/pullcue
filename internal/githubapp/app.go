@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -74,6 +75,24 @@ type Installation struct {
 	// SuspendedAt is when the installation was suspended, and zero if it is
 	// not.
 	SuspendedAt time.Time `json:"suspended_at"`
+}
+
+// SameInstallations reports whether two lists hold the same installations, on
+// accounts with the same names, with the same ones suspended.
+func SameInstallations(a, b []Installation) bool {
+	type key struct {
+		id        int64
+		account   Account
+		suspended bool
+	}
+	keys := func(insts []Installation) map[key]bool {
+		m := make(map[key]bool, len(insts))
+		for _, inst := range insts {
+			m[key{inst.ID, inst.Account, inst.Suspended()}] = true
+		}
+		return m
+	}
+	return maps.Equal(keys(a), keys(b))
 }
 
 // Suspended reports whether the installation is suspended. GitHub sends a
@@ -333,7 +352,9 @@ type cachedToken struct {
 }
 
 // installationToken returns a token for the installation, from the cache
-// unless it has less than tokenRenewal left.
+// unless it has less than tokenRenewal left. GitHub answers 404 for an
+// installation that is gone. The error does not match IsNotFound, because the call
+// that the token was for would then seem to have found nothing.
 func (a *App) installationToken(ctx context.Context, installation int64) (string, error) {
 	a.mu.Lock()
 	t := a.tokens[installation]
@@ -358,7 +379,9 @@ func (a *App) installationToken(ctx context.Context, installation int64) (string
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
-	if _, err := a.asApp(ctx, "create_installation_token", http.MethodPost, path, nil, &resp); err != nil {
+	if _, err := a.asApp(ctx, "create_installation_token", http.MethodPost, path, nil, &resp); IsNotFound(err) {
+		return "", fmt.Errorf("GitHub gives no token for installation %d: %s", installation, err.Error())
+	} else if err != nil {
 		return "", err
 	}
 	if resp.Token == "" {

@@ -38,8 +38,8 @@ type timer struct {
 
 // timers are the catch-up pass, the sweep, the removal of installations on other
 // accounts, the posts that waited for labels, the check for people who have left
-// and, unless alerts are off, the check for alerts. The catch-up pass at startup always runs; one on the timer is
-// skipped if another replica has just run one.
+// and, unless alerts are off, the check for alerts. The catch-up pass at startup
+// always runs; one on the timer is skipped if another replica has just run one.
 func (a *App) timers() []timer {
 	ts := []timer{
 		{what: "catch-up", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
