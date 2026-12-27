@@ -102,6 +102,7 @@ To catch the eye of whoever is on review duty, give the rule a **Ping**. Choose 
 - **A pull request that is already approved,** or already approved by the rule's team, when it is posted does not ping.
 - **Invite them to the channel.** Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
 - **If the person on duty changes,** edit the rule and choose the next one.
+- **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the rule stays as it is.
 - **Changing a rule's ping** affects new messages only.
 - A user group, `@here`, `@channel` and `@everyone` cannot be chosen.
 

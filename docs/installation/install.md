@@ -158,7 +158,7 @@ In setup mode the store also keeps [what was done on the setup page](datastore.m
 PullCue can post in Slack when something is wrong with the deployment itself, such as failing webhooks. The messages are for whoever runs it. They are off until `PULLCUE_ALERTS_TO` is set. See [Alerts in Slack](alerts.md).
 
 - **Suggest them for a real install.** Nobody looks at a status page every day. A trial does not need them.
-- **The variable takes one Slack ID, not a name:** a channel's, such as `C0123456789`, or a person's, such as `U0123456789`. A name stops PullCue when it starts. The ID is not a secret, so the user can paste it into the chat.
+- **The variable takes one Slack ID, not a name:** a channel's, such as `C0123456789`, or a person's, such as `U0123456789`. Suggest a channel, since a person can leave Slack. A name stops PullCue when it starts. The ID is not a secret, so the user can paste it into the chat.
 - **The channel must exist first.** PullCue does not create it.
 - **PullCue joins a public channel by itself.** For a private one, which suits alerts better, the user types `/invite @PullCue` there.
 - **They need no step of their own in the install.** Set the variable with the other settings when you deploy, or add it at the end and restart.

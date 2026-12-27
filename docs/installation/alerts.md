@@ -9,7 +9,7 @@ PullCue can post in Slack when something is wrong with your deployment, for exam
 Alerts go to one place: a channel, or one person.
 
 - **A channel is better,** because more than one person sees it. Make it private, or keep it small. Alerts name your PullCue's address and your GitHub accounts, and they are of no use to anyone who does not run PullCue.
-- **A person** gets the alerts as direct messages from PullCue.
+- **A person** gets the alerts as direct messages from PullCue. If their Slack account is deactivated later, the alerts reach nobody.
 
 **PullCue does not create the channel.** If you want a new one, such as `#pullcue-alerts`, create it in Slack first.
 
@@ -72,7 +72,7 @@ PullCue says hello as soon as it can post:
 PullCue will post here when something needs the attention of whoever runs it. PullCue 0.1.0 at pullcue.example.com.
 ```
 
-It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](status-page.md#open-the-page) also says where alerts go, and whether PullCue is in the channel.
+It comes soon after a start, or within five minutes of inviting PullCue to a private channel. Each channel or person gets it once, so a later restart does not repeat it. The [status page](status-page.md#open-the-page) also says where alerts go, and whether PullCue is in the channel or the person's Slack account is still active.
 
 If the message does not come, see [Troubleshooting](troubleshooting.md#alerts).
 

@@ -78,6 +78,7 @@ None of these needs a restart.
 
 - **Repositories.** An owner changes the GitHub App's repository selection in GitHub.
 - **Organisations.** A GitHub App owned by an enterprise can be installed on more of its organisations. One owned by one organisation cannot be installed on another.
+- **Taking PullCue off an organisation.** If it is still installed on another, PullCue waits 7 days, in case you put the GitHub App back. Then it deletes the account links and the settings of the people who were only in that organisation.
 - **Slack workspaces.** On Enterprise Grid, an Org Admin adds the Slack App to more workspaces.
 
 ## Transferring the GitHub App

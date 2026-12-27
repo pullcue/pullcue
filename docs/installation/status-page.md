@@ -38,7 +38,7 @@ PullCue checks everything each time the page is opened, so reload it to see the 
 | Slack App | The workspace the Slack App is installed in, or that it is installed for a whole Enterprise Grid organisation, and then the workspaces it has been added to |
 | Connection to Slack | That PullCue is connected, and since when. Without the connection, `/pullcue` and the Home tab may not answer |
 | Notifications | "No notifications are waiting to be sent.", or a few that have waited a moment. A red line says since when PullCue has not been able to send to Slack, and why, or that it could not read what is waiting. See [What the row "Notifications" shows](#what-the-row-notifications-shows) |
-| Alerts | That they are off, with a dash in place of the tick, unless you have turned on [alerts in Slack](alerts.md). Then, where they go and no problem reported |
+| Alerts | That they are off, with a dash in place of the tick, unless you have turned on [alerts in Slack](alerts.md). Then, where they go and no problem reported. A red line says that PullCue is not in the channel, or that the Slack account of the person who gets them has been deactivated |
 | Version | The version of PullCue, and since when it has been running |
 | This page | Who can open the page. That it cannot be opened at your address, unless you chose that. With `PULLCUE_STATUS_GITHUB_TEAM` set, who can sign in, and no red line saying that nobody can. In a container the first line says that anyone who can reach the local port can open the page, because its address is not loopback. That is expected, as long as Docker publishes the port as `127.0.0.1:8081:8081` |
 

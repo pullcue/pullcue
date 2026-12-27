@@ -106,7 +106,7 @@ Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. T
 | A form is submitted | within 3 seconds | Checks it, asking GitHub about any repository it names, then saves the rule or settings |
 | A button is pressed | acknowledged at once | Opens a form, redraws a screen, or answers a subscription offer |
 | The App Home tab is opened | acknowledged at once | Reads the person's accounts and settings, and draws the tab |
-| A user is deactivated | acknowledged at once | Removes their account links |
+| A user is deactivated | acknowledged at once | Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed |
 
 ### How PullCue checks that Slack is working
 

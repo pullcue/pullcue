@@ -65,7 +65,7 @@ To delete a rule, run `/pullcue list` in its channel. You have to be in the chan
 
 ## If you linked the wrong account
 
-The message that confirms the link names the GitHub account. If that account is not in any organisation PullCue watches, the message also warns you that PullCue will not see its pull requests.
+The message that confirms the link names the GitHub account. If that account is not in any organisation PullCue watches, the message also warns you that PullCue will not see its pull requests. PullCue removes such a link by itself, usually within a day.
 
 To fix it, sign in to GitHub as the right account and run `/pullcue connect` again. To remove the wrong one, disconnect first.
 
