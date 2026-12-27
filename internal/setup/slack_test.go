@@ -233,7 +233,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 	if got, err := base64.StdEncoding.DecodeString(m[1]); err != nil || string(got) != block {
 		t.Errorf("the download is %q, %v", got, err)
 	}
-	for _, notWant := range []string{`class="wrong"`, `class="notice danger"`, "Finish", `<img src="/setup/assets/icon.svg"`} {
+	for _, notWant := range []string{`class="wrong"`, `class="notice danger"`, "Finish", orgLeft, `<img src="/setup/assets/icon.svg"`} {
 		if strings.Contains(body, notWant) {
 			t.Errorf("the result has %q:\n%s", notWant, body)
 		}
@@ -247,8 +247,11 @@ func TestSlackCheckAccepted(t *testing.T) {
 	}
 }
 
+// orgLeft is what is left only after an org-level install.
+const orgLeft = "<li>In the organisation's admin dashboard, an Org Admin adds the Slack App to each workspace that should have it. Nobody can use PullCue until then.</li>"
+
 // For an org-level install, the last screen and the card name the
-// organisation.
+// organisation, and the screen says that it has to be added to workspaces.
 func TestSlackCheckOrgLevel(t *testing.T) {
 	f := newFakeSlack(t)
 	f.auth[goodBot] = `{"ok":true,"team":"Acme Grid","user":"pull_cue","team_id":"E1","enterprise_id":"E1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":true}`
@@ -257,6 +260,9 @@ func TestSlackCheckOrgLevel(t *testing.T) {
 	body := checkTokens(w, c, testOrigin, goodBot, goodApp).Body.String()
 	if !strings.Contains(body, `<p>Connected to the <strong>Acme Grid</strong> organisation as <span class="pill">PullCue</span>.</p>`) {
 		t.Errorf("the result does not name the organisation:\n%s", body)
+	}
+	if !strings.Contains(body, orgLeft) {
+		t.Errorf("what is left does not say to add the Slack App to workspaces:\n%s", body)
 	}
 	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, `<p>Connected to the Acme Grid organisation as <span class="pill">PullCue</span>.</p>`) {
 		t.Errorf("the card does not name the organisation:\n%s", card)
@@ -655,9 +661,9 @@ func TestSlackForm(t *testing.T) {
 
 // checkTokensScreen checks what the screen for the way by hand always holds,
 // in its order: the button that creates the Slack App for one workspace, the
-// one that creates it for an Enterprise Grid organisation, the steps to the two tokens, the app-level token's first, with two
-// empty boxes, each with its Show button and its warning, then the button
-// that checks them. The pictures, and what only some people need, are in
+// one that creates it for an Enterprise Grid organisation, the steps to the
+// two tokens, the app-level token's first, with two empty boxes, each with its
+// Show button and its warning, then the button that checks them. The pictures, and what only some people need, are in
 // disclosures that start closed. The form is novalidate, so
 // that a box's warning never stops it.
 func checkTokensScreen(t *testing.T, body string) {
@@ -671,7 +677,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<h2 class="step">1. Create the Slack App</h2>`,
 		"<p>For one workspace, on any Slack plan:</p>",
 		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App for one workspace</a>`,
-		`<p>For several workspaces of a Slack Enterprise Grid organisation, where an Org Admin has to install it. <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">How that works</a></p>`,
+		`<p>For several workspaces of a Slack Enterprise Grid organisation, create it with this link. An Org Admin has to install it. <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">How that works</a></p>`,
 		`<a class="button secondary" href="` + html.EscapeString(forOrgURL) + `" target="_blank" rel="noopener">Create the Slack App for an organisation</a>`,
 		"<p>On Slack, pick your workspace, review the summary and click <strong>Create</strong>. For an organisation, pick any of its workspaces.</p>",
 		`<details class="how">` + "\n<summary><span>Already have one?</span></summary>\n" + `<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
@@ -698,7 +704,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" loading="lazy" alt="`,
 		"<p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>\n</details>",
 		`<details class="how">` + "\n<summary><span>Installing it for an organisation?</span></summary>\n",
-		"under <strong>Integrations</strong> and then <strong>Installed apps</strong>, the Org Admin adds it to each workspace that should have it. Nobody can use PullCue until then.</p>\n</details>",
+		"under <strong>Integrations</strong> and then <strong>Installed apps</strong>, the Org Admin adds it to each workspace that should have it, with <strong>Add to more workspaces</strong> in its menu. Nobody can use PullCue until then.</p>\n</details>",
 		"<hr>\n" + `<p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>` + "\n</form>",
 	} {
 		_, after, ok := strings.Cut(rest, want)

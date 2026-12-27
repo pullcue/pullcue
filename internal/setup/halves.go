@@ -208,6 +208,10 @@ type connection struct {
 	Bot       *link
 }
 
+// IsOrganization reports whether the bot connects to a whole Enterprise Grid
+// organisation.
+func (c connection) IsOrganization() bool { return c.Kind == kindOrganization }
+
 // The two kinds a connection can be of.
 const (
 	kindWorkspace    = "workspace"

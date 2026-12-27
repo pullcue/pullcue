@@ -314,7 +314,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		`<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span>`,
 		`<button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span>`,
-		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>, or check the tokens of a Slack App you already have.</p>`,
+		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>. That page also checks the tokens of a Slack App you already have.</p>`,
 	})
 	if strings.Contains(body, "was not created") || strings.Contains(body, " value=") {
 		t.Errorf("the first screen says a creation failed, or fills in the box:\n%s", body)

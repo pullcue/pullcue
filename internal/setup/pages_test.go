@@ -584,7 +584,7 @@ func checkLinks(t *testing.T, name, body string) {
 var (
 	tagRE      = regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]*>`)
 	spokenRE   = regexp.MustCompile(`\s(?:alt|aria-label)="([^"]*)"`)
-	knownAppRE = regexp.MustCompile(`https?://\S+|GitHub GET /\S+|apps\.connections\.open|api\.slack\.com/apps|(?:GitHub|Slack) Apps?|(?:Install|Delete) App|Installed apps|App ID|[Aa]pp-[Ll]evel|Your App Configuration Tokens`)
+	knownAppRE = regexp.MustCompile(`https?://\S+|GitHub GET /\S+|apps\.connections\.open|api\.slack\.com/apps|(?:GitHub|Slack) Apps?|(?:Install|Delete) App|Installed apps|Org Level Apps|App ID|[Aa]pp-[Ll]evel|Your App Configuration Tokens`)
 	appRE      = regexp.MustCompile(`.{0,40}\b[Aa]pps?\b.{0,40}`)
 )
 
