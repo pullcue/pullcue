@@ -25,8 +25,9 @@ const (
 // the work, so that a result that came late is still drawn.
 const drawLimit = 6 * time.Second
 
-// drawCallLimit is how long each call to Slack that draws a result may take. No
-// result needs more than three.
+// drawCallLimit is how long each step of drawing a result may take. No result
+// needs more than three: what is beneath the view or in it is read and drawn, the
+// view is updated, and a direct message is sent.
 const drawCallLimit = 2 * time.Second
 
 // openLimit is how long after a command or a button press a view may still open.
@@ -82,8 +83,8 @@ type result struct {
 	// waiting is the view ID of the waiting view, and view what replaces it.
 	waiting string
 	view    slack.ModalViewRequest
-	// started is when the work began.
-	started time.Time
+	// work is how long the work took.
+	work time.Duration
 	// missed is sent to the user as a direct message if the view cannot be
 	// drawn, as when they have closed it. It is empty when they need not be told.
 	missed chat.Message
@@ -105,10 +106,9 @@ func (u *UI) updateView(ctx context.Context, viewID string, view slack.ModalView
 // draw replaces the waiting view with a result. It tries once. If that fails, a
 // user who has to be told gets a direct message, which is also tried once.
 func (u *UI) draw(ctx context.Context, r result) {
-	took := time.Since(r.started)
 	err := u.updateView(ctx, r.waiting, r.view)
 	if err == nil {
-		u.log.Info("result drawn", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", took)
+		u.log.Info("result drawn", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", r.work)
 		return
 	}
 	told := "not needed"
@@ -121,7 +121,7 @@ func (u *UI) draw(ctx context.Context, r result) {
 			u.log.Warn("could not send the direct message that says how a form ended", "chat_user", r.user.ID, "err", err)
 		}
 	}
-	u.log.Warn("could not draw a result", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", took,
+	u.log.Warn("could not draw a result", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", r.work,
 		"view_closed", slackapp.IsViewGone(err), "direct_message", told, "err", err)
 }
 

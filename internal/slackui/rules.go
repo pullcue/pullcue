@@ -787,23 +787,25 @@ const msgChangedSinceList = "That rule was changed since you opened the list, so
 // the version the view showed. The view says "Deleting…" at once, and then how
 // it ended, on top of the list, which is drawn again first.
 func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer func(slackapp.SubmissionReply)) {
+	const title = "Delete rule"
 	m, err := readMetadata(s.PrivateMetadata)
 	if err != nil || m.Rule <= 0 {
 		u.log.Warn("could not read a delete view's state", "chat_user", s.User.ID, "err", err)
-		answer(slackapp.SubmissionReply{})
+		view := ResultView(title, "Close", section("", "Something went wrong, and the rule was not deleted. Close this and try again."))
+		answer(slackapp.SubmissionReply{View: &view})
 		return
 	}
-	const title = "Delete rule"
 	started := time.Now()
 	waiting := WaitingView(title, "Deleting…", u.lookAtList())
 	answer(slackapp.SubmissionReply{View: &waiting})
 
 	channel := chat.Channel{ID: m.Channel}
 	why := u.deleteRule(ctx, s.User, channel, m.Rule, m.Version)
+	work := time.Since(started)
 	ctx, cancel := drawing(ctx)
 	defer cancel()
 	u.redrawList(ctx, s.User, m.List, channel, "")
-	r := result{user: s.User, waiting: s.ViewID, started: started,
+	r := result{user: s.User, waiting: s.ViewID, work: work,
 		view: ResultView(title, backToList, section("", "Rule deleted"))}
 	if why != "" {
 		r.view = ResultView(title, backToList, section("", "This rule was not deleted."), section("", limit(why, 3000)))
@@ -844,13 +846,16 @@ func (u *UI) deleteRule(ctx context.Context, user chat.User, channel chat.Channe
 }
 
 // redrawList draws the channel's list again in the view it is in, with a notice
-// at the top if there is one.
+// at the top if there is one. It takes at most drawCallLimit, so that a slow
+// store leaves time to draw what is above the list.
 func (u *UI) redrawList(ctx context.Context, user chat.User, listView string, channel chat.Channel, notice string) {
+	ctx, cancel := context.WithTimeout(ctx, drawCallLimit)
+	defer cancel()
 	view, err := u.listOf(ctx, channel, notice)
 	if err != nil {
 		return
 	}
-	err = u.updateView(ctx, listView, view)
+	err = u.views.UpdateView(ctx, listView, view)
 	switch {
 	case slackapp.IsViewGone(err):
 		u.log.Info("the rule list was closed before it could be redrawn", "chat_user", user.ID)
@@ -859,8 +864,11 @@ func (u *UI) redrawList(ctx context.Context, user chat.User, listView string, ch
 	}
 }
 
-// listOf is the channel's list as it is now. It logs a failure.
+// listOf is the channel's list as it is now, read within drawCallLimit. It logs a
+// failure.
 func (u *UI) listOf(ctx context.Context, channel chat.Channel, notice string) (slack.ModalViewRequest, error) {
+	ctx, cancel := context.WithTimeout(ctx, drawCallLimit)
+	defer cancel()
 	list, err := u.rules.List(ctx, channel)
 	if err != nil {
 		u.log.Error("could not read a channel's rules", "channel", channel.ID, "err", err)
@@ -898,10 +906,11 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	} else {
 		saved, err = u.rules.Change(ctx, s.User, e)
 	}
+	work := time.Since(started)
 
 	ctx, cancel := drawing(ctx)
 	defer cancel()
-	r := result{user: s.User, waiting: s.ViewID, started: started}
+	r := result{user: s.User, waiting: s.ViewID, work: work}
 	about := aboutRule(channel, "saved")
 	closing := "Close"
 	if m.List != "" {
@@ -921,7 +930,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 
 	f := RuleForm{Edit: e, ListView: m.List, Organizations: s.Options[string(rules.FieldOrg)]}
 	toList := "Run " + u.command + " list in the channel to see its rules."
-	again := toList
+	again := "Run " + u.command + " list in the channel and choose Edit to open the form again."
 	if e.Number == 0 {
 		again = "Run " + u.command + " add in the channel to open the form again."
 	}
@@ -938,7 +947,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	switch refusal.Reason {
 	case rules.ReasonNotLinked, rules.ReasonChanged, rules.ReasonLimit:
 		why := u.refusalText(refusal)
-		if refusal.Reason == rules.ReasonLimit {
+		if refusal.Reason != rules.ReasonNotLinked {
 			again = toList
 		}
 		r.missed = notDone(about, []string{why}, again)
@@ -949,7 +958,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	case rules.ReasonTooSlow:
 		f.Notice = u.refusalText(refusal)
 		r.view = FormView(f)
-		r.missed = notDone(about, []string{f.Notice}, again)
+		r.missed = notDone(about, []string{"GitHub did not answer in time."}, again)
 	default:
 		f.Notice, f.Messages = "This rule was not saved.", refusal.Fields
 		r.view = FormView(f)

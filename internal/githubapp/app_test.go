@@ -375,6 +375,22 @@ func TestInstallationTokenFetchedOnceForConcurrentCallers(t *testing.T) {
 	}
 }
 
+// A caller that gives up while another fetches the token says what it was waiting
+// for.
+func TestInstallationTokenNotWaitedFor(t *testing.T) {
+	f := newFake(t)
+	a := f.app()
+	busy := &cachedToken{sem: make(chan struct{}, 1)}
+	busy.sem <- struct{}{}
+	a.tokens[7] = busy
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := a.installationToken(ctx, 7)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "waiting for a token for installation 7") {
+		t.Errorf("gave %v", err)
+	}
+}
+
 func TestInstallationTokenRenewedNearExpiry(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /installation/repositories", func(http.ResponseWriter, *http.Request) {})

@@ -198,11 +198,11 @@ func refuse(reason Reason, f Field, msg string) *Refusal {
 // The messages of refusals that do not depend on what was typed.
 const (
 	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the rule's repositories."
-	msgChanged   = "It was changed or deleted after you opened it. The list shows the rules as they are now."
+	msgChanged   = "It was changed or deleted after you opened it."
 	msgTooSlow   = "GitHub did not answer in time, so the rule could not be checked and was not saved. Save again in a minute."
 	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
 
-	msgChangedDelete = "It was changed after you opened the list. The list shows the rules as they are now."
+	msgChangedDelete = "It was changed after you opened the list."
 	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."
 )
 
@@ -489,9 +489,9 @@ type note struct {
 // added, changed or deleted the rule, or why its ping was removed, so that nobody
 // can change what a channel is told without the channel seeing it. The notes are
 // posted apart from the caller, one after another and each with a limit of its
-// own, so that the user sees the result without waiting for them. A note
-// that cannot be posted is logged: the rule has changed already, and the user sees
-// the list either way.
+// own, so that the user sees the result without waiting for them. A note that
+// cannot be posted is logged: the rule has changed already, and the user sees the
+// result either way.
 func (s *Service) announce(ctx context.Context, notes ...note) {
 	if s.sender == nil {
 		return

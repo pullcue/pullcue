@@ -1236,7 +1236,7 @@ func TestDeleteMenu(t *testing.T) {
 		if !slices.Equal(got, []string{"1", "2"}) || notice != msgChangedSinceList {
 			t.Errorf("menu: list %v with %q", got, notice)
 		}
-		confirm("confirmed", seeded[0], []string{"1", "2"}, "It was changed after you opened the list. The list shows the rules as they are now.")
+		confirm("confirmed", seeded[0], []string{"1", "2"}, "It was changed after you opened the list.")
 	})
 
 	current, _, _ := f.db.Rule(ctx, 1)
@@ -1297,7 +1297,9 @@ func TestDeleteMenu(t *testing.T) {
 		s := deleteSubmission(alice, records.Rule{Number: 2})
 		for _, m := range []string{"garbage", metadata{Channel: "C1", List: "VLIST"}.encode()} {
 			s.PrivateMetadata = m
-			if reply := f.submit(s); reply.View != nil || reply.Errors != nil {
+			reply := f.submit(s)
+			if reply.View == nil || reply.Errors != nil || reply.View.CallbackID != callbackResult ||
+				!slices.Equal(sections(*reply.View), []string{"Something went wrong, and the rule was not deleted. Close this and try again."}) {
 				t.Errorf("%s: answered %+v", m, reply)
 			}
 		}
@@ -1409,6 +1411,11 @@ func (f fixture) waits(t *testing.T, s slackapp.Submission, title, doing string)
 	if v.Title.Text != title || v.CallbackID != callbackWaiting || v.Submit != nil || !slices.Equal(sections(v), []string{doing}) {
 		t.Errorf("answered with %s", mustJSON(t, v))
 	}
+	const help = "This usually takes a few seconds. If nothing changes after a minute, close this and " +
+		"run /pullcue list to see whether your change was made."
+	if got := under(v)[""]; got != help {
+		t.Errorf("the small text is %q", got)
+	}
 	// Slack drops an answer of 20 KB or more.
 	if n := len(mustJSON(t, v)); n > 1000 {
 		t.Errorf("the answer is %d bytes", n)
@@ -1513,7 +1520,7 @@ func TestSubmitFromList(t *testing.T) {
 	if got, _ := listed(t, c[0].view(t)); c[0].ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) {
 		t.Errorf("stale: updated %q to list %v", c[0].ViewID, got)
 	}
-	want := []string{"This rule was not saved.", "It was changed or deleted after you opened it. The list shows the rules as they are now."}
+	want := []string{"This rule was not saved.", "It was changed or deleted after you opened it."}
 	if v := c[1].view(t); v.CallbackID != callbackResult || v.Close.Text != "Back to the list" || !slices.Equal(sections(v), want) {
 		t.Errorf("stale: %s", c[1].View)
 	}
@@ -1763,6 +1770,63 @@ func TestRuleWhenNothingAnswers(t *testing.T) {
 	})
 }
 
+// noList is a store that, once it is stuck, does not answer when a channel's
+// rules are listed.
+type noList struct {
+	store.Store
+	stuck bool
+}
+
+func (s *noList) List(ctx context.Context, prefix string) ([]store.Record, error) {
+	if s.stuck && prefix == "rules/" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return s.Store.List(ctx, prefix)
+}
+
+// inTime sends a direct message only if there is time left to send it.
+type inTime struct{ *chattest.Fake }
+
+func (s inTime) DM(ctx context.Context, to chat.User, msg chat.Message) (chat.MessageRef, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return s.Fake.DM(ctx, to, msg)
+}
+
+// The store does not answer when the list beneath is to be redrawn, and then
+// Slack does not either. The result is still drawn, or else the direct message
+// is still sent, even if the handler's own time has run out.
+func TestDrawWithSlowStore(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		st := &noList{Store: store.NewMemory()}
+		f := newFixture(t, st)
+		f.link(t, alice, 101, "octocat")
+		r := f.seed(t, records.Rule{Repositories: []records.RuleRepository{{ID: 102, Name: "acme/secret"}}, Channel: devChannel})[0]
+		st.stuck = true
+		synctest.Test(t, func(t *testing.T) {
+			m := &memViews{start: time.Now(), stuck: stuck}
+			f.ui.views, f.ui.sender = m, inTime{f.sender}
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			f.ui.Submission(ctx, deleteSubmission(alice, r), func(slackapp.SubmissionReply) {})
+			if took := time.Since(m.start); took > drawLimit {
+				t.Errorf("drawing took %v", took)
+			}
+			if len(m.updates) != 1 || m.updates[0].id != "VDEL" || sections(m.updates[0].view)[0] != "This rule was not deleted." {
+				t.Errorf("stuck %v: updates %+v", stuck, m.updates)
+			}
+			if sent := len(f.sender.Calls()); (sent == 1) != stuck {
+				t.Errorf("stuck %v: sent %d", stuck, sent)
+			}
+			if log := f.log.String(); stuck != strings.Contains(log, "direct_message=sent") || strings.Contains(log, "work=2s") {
+				t.Errorf("stuck %v: log %s", stuck, log)
+			}
+		})
+	}
+}
+
 // A failure that is neither a refusal nor a lack of time brings the form back
 // too.
 func TestSubmitFails(t *testing.T) {
@@ -1777,7 +1841,10 @@ func TestSubmitFails(t *testing.T) {
 	f.slack.failWith("views.update", "internal_error")
 	f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	f.expectDM(t, alice, "Your rule for #C1 was not saved.\nSomething went wrong.\nRun /pullcue add in the channel to open the form again.")
-	if log := f.log.String(); !strings.Contains(log, "502 Bad Gateway") || !strings.Contains(log, "could not draw a result") {
+	f.sender.Fail(chattest.ErrPermanent)
+	f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+	if log := f.log.String(); !strings.Contains(log, "502 Bad Gateway") || !strings.Contains(log, "direct_message=sent") ||
+		!strings.Contains(log, "direct_message=failed") {
 		t.Errorf("log %s", log)
 	}
 }
