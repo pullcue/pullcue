@@ -1,9 +1,11 @@
 package records
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -215,6 +217,28 @@ func (db *DB) LinksFor(ctx context.Context, u chat.User) ([]Link, error) {
 			out = append(out, l)
 		}
 	}
+	return out, nil
+}
+
+// Links returns every link, in order of GitHub user ID.
+func (db *DB) Links(ctx context.Context) ([]Link, error) {
+	recs, err := db.s.List(ctx, linksPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Link, 0, len(recs))
+	for _, rec := range recs {
+		var d linkDoc
+		if err := decode(rec.Key, rec, &d); err != nil {
+			return nil, err
+		}
+		if rec.Key != linkKey(d.GitHubUserID) {
+			return nil, &DamagedError{Key: rec.Key, Err: fmt.Errorf("it holds the GitHub user %d", d.GitHubUserID)}
+		}
+		out = append(out, d.link())
+	}
+	// Keys sort as text, so links/10 comes before links/9.
+	slices.SortFunc(out, func(a, b Link) int { return cmp.Compare(a.GitHubUserID, b.GitHubUserID) })
 	return out, nil
 }
 

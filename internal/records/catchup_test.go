@@ -53,6 +53,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.ClaimAlertHello(testCtx, "C1"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.SavePeopleCheck(testCtx, PeopleCheck{ChatFinishedAt: linked}); err != nil {
+		t.Fatal(err)
+	}
 	// Records that expire.
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)

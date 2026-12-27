@@ -638,6 +638,58 @@ func TestRepoPeoplePointerWithNoRecord(t *testing.T) {
 	}
 }
 
+func TestAccountsWithSettings(t *testing.T) {
+	db, s := newDB(t)
+	is := func(want ...Account) {
+		t.Helper()
+		if got, err := db.AccountsWithSettings(testCtx); err != nil || !slices.Equal(got, want) {
+			t.Errorf("AccountsWithSettings = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	is()
+	// A link alone is not a setting.
+	if _, _, err := db.PutLink(testCtx, link(5, "linked", alice)); err != nil {
+		t.Fatal(err)
+	}
+	is()
+	// Account 100 has a person alone, 42 has a person and two repositories, and 9
+	// has repositories alone.
+	for id, login := range map[GitHubUserID]string{100: "bob", 42: "alice"} {
+		p := samplePerson(id)
+		p.Login = login
+		if _, err := db.CreatePerson(testCtx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, repo := range []RepositoryID{1, 2} {
+		mustCreatePersonRepo(t, db, samplePersonRepo(42, repo))
+		mustCreatePersonRepo(t, db, samplePersonRepo(9, repo))
+	}
+	is(Account{ID: 9}, Account{ID: 42, Login: "alice"}, Account{ID: 100, Login: "bob"})
+	for _, id := range []GitHubUserID{9, 42} {
+		if err := db.DeletePerson(testCtx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(Account{ID: 100, Login: "bob"})
+
+	for key, value := range map[string]string{
+		"people/7":         `{"github_user_id":8}`,
+		"people/8":         `"damaged"`,
+		"people_repos/x/1": `{}`,
+	} {
+		if _, err := s.Put(testCtx, store.Record{Key: key, Value: []byte(value)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := db.AccountsWithSettings(testCtx); !isDamaged(err, key) {
+			t.Errorf("AccountsWithSettings with %s holding %s = %+v, %v; want a damaged record", key, value, got, err)
+		}
+		if err := s.Delete(testCtx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestDeletePerson(t *testing.T) {
 	s := &failingWrites{Store: store.NewMemory()}
 	db := New(s)

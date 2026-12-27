@@ -249,6 +249,18 @@ func personRecord(p Person) (store.Record, error) {
 	return rec, nil
 }
 
+// readPerson decodes a stored person, checking that its key and its ID agree.
+func readPerson(rec store.Record) (Person, error) {
+	var d personDoc
+	if err := decode(rec.Key, rec, &d); err != nil {
+		return Person{}, err
+	}
+	if rec.Key != personKey(d.ID) {
+		return Person{}, &DamagedError{Key: rec.Key, Err: fmt.Errorf("it holds the GitHub user %d", d.ID)}
+	}
+	return d.person(rec.Version), nil
+}
+
 // personRepoRecord encodes a person's repository, refusing one that cannot be
 // stored. The record has its version.
 func personRepoRecord(r PersonRepo) (store.Record, error) {
@@ -297,22 +309,18 @@ func (db *DB) create(ctx context.Context, rec store.Record) (Version, error) {
 // Person reads a GitHub account's person. found is false if there is none,
 // which means nothing has been chosen.
 func (db *DB) Person(ctx context.Context, id GitHubUserID) (p Person, found bool, err error) {
-	key := personKey(id)
-	rec, err := db.s.Get(ctx, key)
+	rec, err := db.s.Get(ctx, personKey(id))
 	if errors.Is(err, store.ErrNotFound) {
 		return Person{}, false, nil
 	}
 	if err != nil {
 		return Person{}, false, err
 	}
-	var d personDoc
-	if err := decode(key, rec, &d); err != nil {
+	p, err = readPerson(rec)
+	if err != nil {
 		return Person{}, false, err
 	}
-	if d.ID != id {
-		return Person{}, false, &DamagedError{Key: key, Err: fmt.Errorf("it holds the GitHub user %d", d.ID)}
-	}
-	return d.person(rec.Version), true, nil
+	return p, true, nil
 }
 
 // CreatePerson stores a person's first record and returns it as stored. It
@@ -503,6 +511,52 @@ func (db *DB) RepoPeople(ctx context.Context, repo RepositoryID) ([]GitHubUserID
 		out = append(out, GitHubUserID(n))
 	}
 	slices.Sort(out)
+	return out, nil
+}
+
+// Account is a GitHub account with the login last seen for it.
+type Account struct {
+	ID GitHubUserID
+	// Login is empty if no record gives one.
+	Login string
+}
+
+// AccountsWithSettings returns every GitHub account that has anything
+// DeletePerson would delete, linked or not, in order of ID. The login is the one
+// in the person's record. An account can have repositories and no such record,
+// because one recorded while DeletePerson worked can be left behind.
+func (db *DB) AccountsWithSettings(ctx context.Context) ([]Account, error) {
+	people, err := db.s.List(ctx, peoplePrefix)
+	if err != nil {
+		return nil, err
+	}
+	repos, err := db.s.List(ctx, peopleReposPrefix)
+	if err != nil {
+		return nil, err
+	}
+	logins := make(map[GitHubUserID]string, len(people))
+	for _, rec := range people {
+		p, err := readPerson(rec)
+		if err != nil {
+			return nil, err
+		}
+		logins[p.ID] = p.Login
+	}
+	for _, rec := range repos {
+		id, _, _ := strings.Cut(strings.TrimPrefix(rec.Key, peopleReposPrefix), "/")
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return nil, &DamagedError{Key: rec.Key, Err: errors.New("its key names no GitHub user")}
+		}
+		if _, ok := logins[GitHubUserID(n)]; !ok {
+			logins[GitHubUserID(n)] = ""
+		}
+	}
+	out := make([]Account, 0, len(logins))
+	for id, login := range logins {
+		out = append(out, Account{ID: id, Login: login})
+	}
+	slices.SortFunc(out, func(a, b Account) int { return cmp.Compare(a.ID, b.ID) })
 	return out, nil
 }
 

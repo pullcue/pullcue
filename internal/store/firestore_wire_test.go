@@ -36,6 +36,7 @@ var keyShapes = []string{
 	"catchup",
 	"retries/8a1f6c3e-9d2b-11ef-8c4f-0242ac120002",
 	"late/12840566",
+	"people_check",
 	"a b+c~d\x00\xff%",
 	"Ünïcödé/κλειδί",
 }

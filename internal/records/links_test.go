@@ -213,6 +213,46 @@ func TestLinksForDoesNotMixUsers(t *testing.T) {
 	}
 }
 
+func TestLinks(t *testing.T) {
+	db, s := newDB(t)
+	if ls, err := db.Links(testCtx); err != nil || len(ls) != 0 {
+		t.Fatalf("Links on an empty store = %+v, %v", ls, err)
+	}
+	// One chat user with two accounts, and one stored under another tenant.
+	carol := chat.User{Tenant: "T2", ID: "U1"}
+	want := []Link{link(7, "octo-work", alice), link(42, "octocat", alice), link(100, "carol", carol)}
+	for _, l := range want {
+		if _, _, err := db.PutLink(testCtx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Records of the same people that are not links.
+	if _, err := db.ClaimLinkState(testCtx, "9", linked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreatePerson(testCtx, samplePerson(8)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Links(testCtx); err != nil || !slices.Equal(got, want) {
+		t.Errorf("Links = %+v, %v; want %+v", got, err, want)
+	}
+	if err := db.DeleteLink(testCtx, alice, 42); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Links(testCtx); err != nil || !slices.Equal(got, []Link{want[0], want[2]}) {
+		t.Errorf("Links after one was deleted = %+v, %v", got, err)
+	}
+
+	for _, value := range []string{`"damaged"`, `{"github_user_id":7}`} {
+		if _, err := s.Put(testCtx, store.Record{Key: "links/9", Value: []byte(value)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := db.Links(testCtx); !isDamaged(err, "links/9") {
+			t.Errorf("Links with %s stored = %+v, %v; want a damaged record", value, got, err)
+		}
+	}
+}
+
 func TestDeleteLink(t *testing.T) {
 	db, s := newDB(t)
 	for _, l := range []Link{link(42, "octocat", alice), link(7, "octo-work", alice)} {
