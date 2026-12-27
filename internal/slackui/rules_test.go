@@ -1856,8 +1856,9 @@ func TestRuleMenuWithSlowStore(t *testing.T) {
 	f := newFixture(t, st)
 	f.link(t, alice, 101, "octocat")
 	r := f.seed(t, sampleRules()[2])[0]
-	// At 2 seconds the link is read in time and the rule is not.
-	for _, wait := range []time.Duration{2 * time.Second, -1} {
+	// At 1 second a read, the link, which takes two, is read in time and the
+	// rule is not.
+	for _, wait := range []time.Duration{time.Second, -1} {
 		for _, a := range []slackapp.Action{editAction(alice, strconv.Itoa(r.Number)), deleteAction(alice, r)} {
 			st.wait = wait
 			synctest.Test(t, func(t *testing.T) {

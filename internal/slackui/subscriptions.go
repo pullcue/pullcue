@@ -646,7 +646,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 
 	// What is wrong: notice at the top of the form, and message beside what it is
 	// about. why is the reason alone, for a user who has no form to look at, who
-	// is told besides how to try again.
+	// is told besides to try again, if that can help.
 	const notSaved = "Your subscription was not saved."
 	notice, message, why := notSaved, "", ""
 	retry := "Close this and try again in a minute."
@@ -672,7 +672,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		case settings.ReasonTooSlow:
 			notice, why = refusal.Message, "GitHub did not answer in time."
 		default:
-			message, why = refusal.Message, refusal.Message
+			message, why, retry = refusal.Message, refusal.Message, ""
 		}
 	default:
 		u.log.Error("could not save a subscription", "chat_user", s.User.ID, "github_user", m.Account, "repository", m.Repository, "err", err)

@@ -38,7 +38,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 2. **Fill it in and press Save.** The form says "Saving…" while PullCue checks the rule with GitHub. If something is wrong, the form comes back as you filled it in and says what, under the field.
 3. **PullCue shows the channel's rules,** with the new one in it.
 
-If you close the form while it says "Saving…", PullCue still saves the rule. It sends you a direct message only if the rule was not saved.
+If you close the form while it says "Saving…", PullCue carries on. It sends you a direct message only if the rule could not be saved.
 
 The rule posts to the channel you ran the command in. The form has no field for the channel.
 

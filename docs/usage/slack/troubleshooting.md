@@ -59,11 +59,12 @@ That account was linked to another Slack user. There are three ways this happens
 
 ## I cannot save or delete a rule
 
-- **"Link your GitHub account first."** Run `/pullcue connect`.
+- **"Link your GitHub account first …"** Run `/pullcue connect`.
 - **"PullCue cannot find …"** under Repositories: the same three causes as above. You must be able to read every repository the rule names.
 - **"PullCue cannot find the team …"**: use the team's slug, the last part of its address on GitHub, such as `payments`. For a secret team, you must also be in it.
-- **"It was changed or deleted after you opened it."** Someone else edited it. Go back to the list to see it as it is now, and make your change again.
-- **"GitHub did not answer in time."** GitHub is slow at the moment. Save again in a minute.
+- **"It was changed or deleted after you opened it."**, **"It was changed after you opened the list."** or **"That rule was changed since you opened the list …"** Someone else edited it. Look at the list to see it as it is now, and make your change again.
+- **"GitHub did not answer in time …"** GitHub is slow at the moment. Try again in a minute.
+- **"PullCue could not reach GitHub to list your organisations."** The form needs that list. Close it and try again in a minute.
 - **"This channel has 5 rules, the most PullCue allows."** Delete a rule that the channel no longer needs, or name more repositories in one rule.
 - **The form still says "Saving…" after a minute.** PullCue was probably restarted. Close the form and run `/pullcue list` to see whether your change was made. For a subscription, look at the App Home tab.
 
@@ -73,7 +74,7 @@ Unsubscribe from a repository on the App Home tab, then subscribe again.
 
 ## "Something went wrong. Try again in a minute."
 
-PullCue could not finish what you asked. Try again. If it keeps happening, tell whoever looks after PullCue.
+PullCue could not reach GitHub or finish what you asked. Try again. If it keeps happening, tell whoever looks after PullCue.
 
 ## A command did nothing
 
