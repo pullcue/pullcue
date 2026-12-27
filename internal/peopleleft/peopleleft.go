@@ -23,7 +23,8 @@ const (
 	// Period is how long after it last finished the check is due again.
 	Period = 24 * time.Hour
 	// AwayLimit is how long nobody is removed after an organisation is first
-	// seen to be missing or suspended, in case the GitHub App is put back.
+	// seen to have no installation or a suspended one, in case the GitHub App is
+	// put back.
 	AwayLimit = 7 * 24 * time.Hour
 )
 
@@ -126,20 +127,20 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 		return r.githubFinished(ctx)
 	}
 
-	var away []records.GitHubUserID
-	var since time.Time
+	var waiting []records.CheckedOrganization
 	err = r.update(ctx, func(c *records.PeopleCheck) {
 		now := r.now()
-		if away = settle(c, insts, now); len(away) > 0 {
-			since, c.GitHubFinishedAt = c.AwaySince, now
+		if waiting = settle(c, insts, now); len(waiting) > 0 {
+			c.GitHubFinishedAt = now
 		}
 	})
 	if err != nil {
 		return fmt.Errorf("recording the organisations: %w", err)
 	}
-	if len(away) > 0 {
+	if len(waiting) > 0 {
+		last := slices.MaxFunc(waiting, func(a, b records.CheckedOrganization) int { return a.AwaySince.Compare(b.AwaySince) })
 		r.log.Warn("nobody who has left GitHub is removed, because the GitHub App was uninstalled or suspended in an organisation",
-			"organisations", r.names(ctx, away, insts, active[0].ID), "removals_from", since.Add(AwayLimit).UTC().Format(time.DateOnly))
+			"organisations", r.names(ctx, waiting, insts, active[0].ID), "removals_from", last.AwaySince.Add(AwayLimit).UTC().Format(time.DateOnly))
 		return nil
 	}
 
@@ -171,59 +172,64 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 }
 
 // settle compares the organisations in the record with the installations, and
-// changes the record to what the check goes by. away are the organisations because
-// of which nobody may be removed: those that are missing or suspended, until
-// AwayLimit has passed since the first of them was seen to be. After that the
-// record holds only the organisations that are there.
+// changes the record to match. waiting are those that are away, because they have no
+// installation or a suspended one, and that nobody may be removed because of. Each
+// is waited for until AwayLimit has passed since it was first seen to be away, and
+// is then left out of the record.
 //
-// A suspended organisation that is not in the record was left out once AwayLimit
-// had passed, unless it was suspended after that or there was no record.
-func settle(c *records.PeopleCheck, insts []githubapp.Installation, now time.Time) (away []records.GitHubUserID) {
-	known := slices.Clone(c.Organizations)
-	var active []records.GitHubUserID
+// A suspended organisation that is not in the record is one that was left out,
+// unless there was no record or it was suspended within AwayLimit.
+func settle(c *records.PeopleCheck, insts []githubapp.Installation, now time.Time) (waiting []records.CheckedOrganization) {
+	known := make(map[records.GitHubUserID]records.CheckedOrganization)
+	for _, o := range c.Organizations {
+		if o.AwaySince.IsZero() {
+			o.AwaySince = now
+		}
+		known[o.ID] = o
+	}
 	for _, inst := range insts {
 		id := records.GitHubUserID(inst.Account.ID)
-		if !inst.Suspended() {
-			active = append(active, id)
-		} else if len(c.Organizations) == 0 || now.Sub(inst.SuspendedAt) < AwayLimit {
-			known = append(known, id)
+		o, found := known[id]
+		switch {
+		case !inst.Suspended():
+			o = records.CheckedOrganization{ID: id}
+		case found && inst.SuspendedAt.After(o.AwaySince):
+			// It was back since it was last seen to be away.
+			o.AwaySince = inst.SuspendedAt
+		case found:
+		case len(c.Organizations) == 0 || now.Sub(inst.SuspendedAt) < AwayLimit:
+			o = records.CheckedOrganization{ID: id, AwaySince: now}
+		default:
+			continue
 		}
+		known[id] = o
 	}
-	known = sorted(known)
-	for _, id := range known {
-		if !slices.Contains(active, id) {
-			away = append(away, id)
+	c.Organizations = nil
+	for _, id := range slices.Sorted(maps.Keys(known)) {
+		o := known[id]
+		if !o.AwaySince.IsZero() {
+			if now.Sub(o.AwaySince) >= AwayLimit {
+				continue
+			}
+			waiting = append(waiting, o)
 		}
+		c.Organizations = append(c.Organizations, o)
 	}
-	if len(away) > 0 && c.AwaySince.IsZero() {
-		c.AwaySince = now
-	}
-	if len(away) > 0 && now.Sub(c.AwaySince) < AwayLimit {
-		c.Organizations = sorted(append(known, active...))
-		return away
-	}
-	c.Organizations, c.AwaySince = sorted(active), time.Time{}
-	return nil
-}
-
-// sorted puts IDs in order, each once.
-func sorted(ids []records.GitHubUserID) []records.GitHubUserID {
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return waiting
 }
 
 // names are the logins of organisations, for the log. One that has no installation
 // is read as the installation given, and is named by its ID if that fails.
-func (r *Runner) names(ctx context.Context, orgs []records.GitHubUserID, insts []githubapp.Installation, as int64) []string {
+func (r *Runner) names(ctx context.Context, orgs []records.CheckedOrganization, insts []githubapp.Installation, as int64) []string {
 	out := make([]string, 0, len(orgs))
-	for _, id := range orgs {
-		i := slices.IndexFunc(insts, func(inst githubapp.Installation) bool { return inst.Account.ID == int64(id) })
+	for _, o := range orgs {
+		i := slices.IndexFunc(insts, func(inst githubapp.Installation) bool { return inst.Account.ID == int64(o.ID) })
 		if i >= 0 {
 			out = append(out, insts[i].Account.Login)
 			continue
 		}
-		name := id.String()
-		if a, ok, err := r.github.UserByID(ctx, as, int64(id)); err == nil && ok {
+		name := o.ID.String()
+		if a, ok, err := r.github.UserByID(ctx, as, int64(o.ID)); err == nil && ok {
 			name = a.Login
 		}
 		out = append(out, name)

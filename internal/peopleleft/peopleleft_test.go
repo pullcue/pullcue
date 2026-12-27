@@ -261,21 +261,25 @@ func (h *harness) has(want ...records.GitHubUserID) {
 	}
 }
 
-// recorded checks the organisations in the record, and since when one is away.
-func (h *harness) recorded(away time.Duration, orgs ...records.GitHubUserID) {
+// away are organisations that the record has as away, by ID, each since a time after
+// the start.
+type away map[records.GitHubUserID]time.Duration
+
+// recorded checks the organisations in the record, and since when each is away.
+func (h *harness) recorded(since away, orgs ...records.GitHubUserID) {
 	h.t.Helper()
-	c := h.record()
-	want := start.Add(away)
-	if away < 0 {
-		want = time.Time{}
+	var want []records.CheckedOrganization
+	for _, id := range orgs {
+		o := records.CheckedOrganization{ID: id}
+		if d, ok := since[id]; ok {
+			o.AwaySince = start.Add(d)
+		}
+		want = append(want, o)
 	}
-	if !slices.Equal(c.Organizations, orgs) || !c.AwaySince.Equal(want) {
-		h.t.Errorf("recorded %v away since %v, want %v away since %v", c.Organizations, c.AwaySince, orgs, want)
+	if got := h.record().Organizations; !slices.Equal(got, want) {
+		h.t.Errorf("recorded %v, want %v", got, want)
 	}
 }
-
-// present is recorded's time when no organisation is away.
-const present = -1
 
 func (h *harness) logged(want ...string) {
 	h.t.Helper()
@@ -292,7 +296,7 @@ func TestCheckRemovesWhoHasLeft(t *testing.T) {
 	h := newHarness(t)
 	h.check(0)
 	h.has(alice, bob)
-	h.recorded(present, 1, 2)
+	h.recorded(nil, 1, 2)
 	if c := h.record(); !c.GitHubFinishedAt.Equal(start) || !c.ChatFinishedAt.IsZero() {
 		t.Errorf("record %+v", c)
 	}
@@ -439,7 +443,7 @@ func TestOrganisationGoes(t *testing.T) {
 			h.acme.members = nil
 			h.check(day)
 			h.has(alice, bob)
-			h.recorded(day, 1, 2)
+			h.recorded(away{2: day}, 1, 2)
 			if c := h.record(); !c.GitHubFinishedAt.Equal(start.Add(day)) {
 				t.Errorf("record %+v, want the time", c)
 			}
@@ -453,48 +457,114 @@ func TestOrganisationGoes(t *testing.T) {
 			}
 			h.check(8*day - time.Second)
 			h.has(alice, bob)
-			h.recorded(day, 1, 2)
+			h.recorded(away{2: day}, 1, 2)
 			h.check(9 * day)
 			h.has()
-			h.recorded(present, 1)
+			h.recorded(nil, 1)
 			// The organisation is not waited for a second time.
 			lists := h.gh.lists
 			h.check(10 * day)
-			h.recorded(present, 1)
+			h.recorded(nil, 1)
 			if h.gh.lists != lists+1 {
 				t.Errorf("%d lists read, want 1", h.gh.lists-lists)
 			}
 			// Back, it is one of the organisations again, with a wait of its own.
 			set(h.globex, false, time.Time{})
 			h.check(11 * day)
-			h.recorded(present, 1, 2)
+			h.recorded(nil, 1, 2)
 			set(h.globex, true, start.Add(11*day+time.Hour))
 			h.check(12 * day)
-			h.recorded(12*day, 1, 2)
+			h.recorded(away{2: 12 * day}, 1, 2)
 		})
 		t.Run(name+" and back", func(t *testing.T) {
 			h := begin(t)
 			set(h.globex, false, time.Time{})
 			h.check(3 * day)
 			h.has(bob)
-			h.recorded(present, 1, 2)
+			h.recorded(nil, 1, 2)
 			// Going again starts another 7 days.
 			set(h.globex, true, start.Add(3*day+time.Hour))
 			h.check(9 * day)
 			h.has(bob)
-			h.recorded(9*day, 1, 2)
+			h.recorded(away{2: 9 * day}, 1, 2)
 		})
 		t.Run(name+" while another comes", func(t *testing.T) {
 			h := begin(t)
 			initech := &organisation{id: 3, login: "initech", members: []string{"alice"}}
 			h.gh.orgs = append(h.gh.orgs, initech)
 			h.check(2 * day)
-			h.recorded(day, 1, 2, 3)
+			h.recorded(away{2: day}, 1, 2, 3)
 			h.check(8 * day)
 			h.has(alice)
-			h.recorded(present, 1, 3)
+			h.recorded(nil, 1, 3)
 		})
 	}
+}
+
+// Each organisation has a wait of its own. dave left all of them before the first
+// goes, and stays until none is waited for.
+func TestTwoOrganisationsGo(t *testing.T) {
+	// begin has a third organisation, erin's, which stays, and a first check with all
+	// three there. The store then has dave's settings again.
+	begin := func(t *testing.T) *harness {
+		h := newHarness(t)
+		h.gh.orgs = append(h.gh.orgs, &organisation{id: 3, login: "initech", members: []string{"erin"}})
+		h.check(0)
+		h.has(alice, bob, erin)
+		if _, err := h.db.CreatePerson(t.Context(), records.Person{ID: dave, Login: "dave"}); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	t.Run("the second during the wait for the first", func(t *testing.T) {
+		h := begin(t)
+		h.globex.gone = true
+		h.check(day)
+		h.logged("organisations=[globex] removals_from=2027-01-04")
+		h.acme.suspended = start.Add(4 * day)
+		h.check(5 * day)
+		h.recorded(away{1: 5 * day, 2: day}, 1, 2, 3)
+		h.logged("organisations=\"[acme globex]\" removals_from=2027-01-08")
+		// The first wait is over, and nobody goes before the second is.
+		h.check(8 * day)
+		h.recorded(away{1: 5 * day}, 1, 3)
+		h.logged("organisations=[acme] removals_from=2027-01-08")
+		h.check(11 * day)
+		h.has(alice, bob, dave, erin)
+		h.check(12 * day)
+		h.has(erin)
+		h.recorded(nil, 3)
+	})
+	t.Run("the second as the first comes back", func(t *testing.T) {
+		h := begin(t)
+		h.globex.gone = true
+		h.check(day)
+		h.check(6 * day)
+		h.globex.gone, h.acme.gone = false, true
+		h.check(7 * day)
+		h.recorded(away{1: 7 * day}, 1, 2, 3)
+		h.check(13 * day)
+		h.has(alice, bob, dave, erin)
+		h.check(14 * day)
+		h.has(bob, erin)
+		h.recorded(nil, 2, 3)
+	})
+	// GitHub gives the time of the latest suspension, so a return that no check saw
+	// starts the wait again.
+	t.Run("suspended again between two checks", func(t *testing.T) {
+		h := begin(t)
+		h.globex.suspended = start.Add(time.Hour)
+		h.check(day)
+		h.globex.suspended = start.Add(5*day + time.Hour)
+		h.check(8 * day)
+		h.has(alice, bob, dave, erin)
+		h.recorded(away{2: 5*day + time.Hour}, 1, 2, 3)
+		h.check(13 * day)
+		h.has(alice, erin)
+		h.recorded(nil, 1, 3)
+		h.check(14 * day)
+		h.recorded(nil, 1, 3)
+	})
 }
 
 func TestNewOrganisation(t *testing.T) {
@@ -504,7 +574,7 @@ func TestNewOrganisation(t *testing.T) {
 	h.acme.members = nil
 	h.check(day)
 	h.has(alice, bob)
-	h.recorded(present, 1, 2, 3)
+	h.recorded(nil, 1, 2, 3)
 }
 
 // An organisation that no check has seen working is waited for too.
@@ -514,7 +584,7 @@ func TestSuspendedBeforeItWasRecorded(t *testing.T) {
 		h.globex.suspended = start.Add(-30 * day)
 		h.check(0)
 		h.has(alice, bob, carol, dave, erin)
-		h.recorded(0, 1, 2)
+		h.recorded(away{2: 0}, 1, 2)
 		h.logged("organisations=[globex] removals_from=2027-01-03")
 		// Uninstalled in the wait, it is still known.
 		h.globex.gone = true
@@ -522,7 +592,7 @@ func TestSuspendedBeforeItWasRecorded(t *testing.T) {
 		h.has(alice, bob, carol, dave, erin)
 		h.check(7 * day)
 		h.has(alice)
-		h.recorded(present, 1)
+		h.recorded(nil, 1)
 	})
 	t.Run("installed and suspended between two checks", func(t *testing.T) {
 		h := newHarness(t)
@@ -531,10 +601,10 @@ func TestSuspendedBeforeItWasRecorded(t *testing.T) {
 		h.acme.members = nil
 		h.check(day)
 		h.has(alice, bob)
-		h.recorded(day, 1, 2, 3)
+		h.recorded(away{3: day}, 1, 2, 3)
 		h.check(8 * day)
 		h.has(bob)
-		h.recorded(present, 1, 2)
+		h.recorded(nil, 1, 2)
 	})
 }
 
@@ -545,7 +615,7 @@ func TestAwayOrganisationWithNoName(t *testing.T) {
 	h.check(0)
 	h.gh.orgs = []*organisation{h.acme}
 	h.check(day)
-	h.recorded(day, 1, 2)
+	h.recorded(away{2: day}, 1, 2)
 	h.logged("organisations=[2]")
 }
 
@@ -633,7 +703,7 @@ func TestOrganisationGoesDuringTheCheck(t *testing.T) {
 				t.Errorf("err = %v", err)
 			}
 			h.has(alice, bob, carol, dave, erin)
-			h.recorded(present, 1, 2)
+			h.recorded(nil, 1, 2)
 			h.gh.onMembers = nil
 			h.check(time.Hour)
 			if name == "renamed" {
@@ -641,7 +711,7 @@ func TestOrganisationGoesDuringTheCheck(t *testing.T) {
 				return
 			}
 			h.has(alice, bob, carol, dave, erin)
-			h.recorded(time.Hour, 1, 2)
+			h.recorded(away{2: time.Hour}, 1, 2)
 		})
 	}
 }
@@ -664,7 +734,7 @@ func TestTwoCopies(t *testing.T) {
 	}
 	h.check(0)
 	h.has(alice, bob)
-	h.recorded(present, 1, 2)
+	h.recorded(nil, 1, 2)
 	if c := h.record(); !c.ChatFinishedAt.Equal(chatDone) || !c.GitHubFinishedAt.Equal(start.Add(time.Hour)) {
 		t.Errorf("record %+v", c)
 	}
@@ -714,7 +784,7 @@ func TestTwoCopiesSeeAnOrganisationGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := db.PeopleCheck(t.Context())
-	if err != nil || !got.AwaySince.Equal(start.Add(day)) || !got.GitHubFinishedAt.Equal(start.Add(day+2*time.Minute)) || !slices.Equal(got.Organizations, c.Organizations) {
+	if err != nil || !got.GitHubFinishedAt.Equal(start.Add(day+2*time.Minute)) || !slices.Equal(got.Organizations, []records.CheckedOrganization{{ID: 1}, {ID: 2, AwaySince: start.Add(day)}}) {
 		t.Errorf("record %+v, %v", got, err)
 	}
 }

@@ -22,22 +22,27 @@ type PeopleCheck struct {
 	// GitHubFinishedAt is when the half that asks GitHub last finished. Zero
 	// means never.
 	GitHubFinishedAt time.Time
-	// Organizations are the account IDs of the GitHub organisations that the
-	// GitHub half last accepted as the ones PullCue serves.
-	Organizations []GitHubUserID
-	// AwaySince is since when one of Organizations has been missing or
-	// suspended. Zero means that none is.
-	AwaySince time.Time
+	// Organizations are the GitHub organisations that the GitHub half knows of:
+	// those that PullCue serves, and those that it waits for.
+	Organizations []CheckedOrganization
 
 	version store.Version
 }
 
+// CheckedOrganization is a GitHub organisation in the record of the check.
+type CheckedOrganization struct {
+	// ID is the organisation's account ID.
+	ID GitHubUserID `json:"id"`
+	// AwaySince is since when the organisation has had no installation, or a
+	// suspended one. Zero means that it has a working one.
+	AwaySince time.Time `json:"away_since,omitzero"`
+}
+
 // peopleCheckDoc is the record of the check as stored.
 type peopleCheckDoc struct {
-	ChatFinishedAt   time.Time      `json:"chat_finished_at,omitzero"`
-	GitHubFinishedAt time.Time      `json:"github_finished_at,omitzero"`
-	Organizations    []GitHubUserID `json:"organizations,omitempty"`
-	AwaySince        time.Time      `json:"away_since,omitzero"`
+	ChatFinishedAt   time.Time             `json:"chat_finished_at,omitzero"`
+	GitHubFinishedAt time.Time             `json:"github_finished_at,omitzero"`
+	Organizations    []CheckedOrganization `json:"organizations,omitempty"`
 }
 
 const peopleCheckKey = "people_check"
@@ -71,7 +76,9 @@ func (db *DB) SavePeopleCheck(ctx context.Context, c PeopleCheck) (PeopleCheck, 
 		ChatFinishedAt:   c.ChatFinishedAt.UTC(),
 		GitHubFinishedAt: c.GitHubFinishedAt.UTC(),
 		Organizations:    slices.Clone(c.Organizations),
-		AwaySince:        c.AwaySince.UTC(),
+	}
+	for i := range d.Organizations {
+		d.Organizations[i].AwaySince = d.Organizations[i].AwaySince.UTC()
 	}
 	rec, err := record(peopleCheckKey, d)
 	if err != nil {
@@ -90,7 +97,6 @@ func (d peopleCheckDoc) peopleCheck(v store.Version) PeopleCheck {
 		ChatFinishedAt:   d.ChatFinishedAt,
 		GitHubFinishedAt: d.GitHubFinishedAt,
 		Organizations:    d.Organizations,
-		AwaySince:        d.AwaySince,
 		version:          v,
 	}
 }

@@ -41,29 +41,32 @@ func TestPeopleCheck(t *testing.T) {
 
 	c = chatOnly
 	c.GitHubFinishedAt = linked.Add(time.Hour).In(abroad)
-	c.Organizations = []GitHubUserID{11, 12}
-	c.AwaySince = linked.Add(time.Minute).In(abroad)
+	c.Organizations = []CheckedOrganization{{ID: 11}, {ID: 12, AwaySince: linked.Add(time.Minute).In(abroad)}}
 	saved, err := db.SavePeopleCheck(testCtx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored(`{"chat_finished_at":"2026-12-17T10:00:00Z","github_finished_at":"2026-12-17T11:00:00Z",` +
-		`"organizations":[11,12],"away_since":"2026-12-17T10:01:00Z"}`)
+		`"organizations":[{"id":11},{"id":12,"away_since":"2026-12-17T10:01:00Z"}]}`)
 	got, err := db.PeopleCheck(testCtx)
 	if err != nil || !reflect.DeepEqual(got, saved) {
 		t.Errorf("PeopleCheck = %+v, %v; want %+v", got, err, saved)
 	}
 	if !got.ChatFinishedAt.Equal(linked) || !got.GitHubFinishedAt.Equal(linked.Add(time.Hour)) ||
-		!got.AwaySince.Equal(linked.Add(time.Minute)) || !slices.Equal(got.Organizations, []GitHubUserID{11, 12}) {
+		!slices.Equal(got.Organizations, []CheckedOrganization{{ID: 11}, {ID: 12, AwaySince: linked.Add(time.Minute)}}) {
 		t.Errorf("PeopleCheck = %+v", got)
 	}
 
+	if !c.Organizations[1].AwaySince.Equal(saved.Organizations[1].AwaySince) || c.Organizations[1].AwaySince.Location() != abroad {
+		t.Error("SavePeopleCheck changed the record it was given")
+	}
+
 	// The organisation is back.
-	got.AwaySince = time.Time{}
+	got.Organizations[1].AwaySince = time.Time{}
 	if _, err := db.SavePeopleCheck(testCtx, got); err != nil {
 		t.Fatal(err)
 	}
-	if back, err := db.PeopleCheck(testCtx); err != nil || !back.AwaySince.IsZero() || !back.GitHubFinishedAt.Equal(got.GitHubFinishedAt) {
+	if back, err := db.PeopleCheck(testCtx); err != nil || !slices.Equal(back.Organizations, []CheckedOrganization{{ID: 11}, {ID: 12}}) || !back.GitHubFinishedAt.Equal(got.GitHubFinishedAt) {
 		t.Errorf("PeopleCheck = %+v, %v; want no organisation away", back, err)
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, []string{"people_check"}) {
