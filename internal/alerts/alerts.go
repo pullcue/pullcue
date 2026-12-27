@@ -315,10 +315,10 @@ func (r *Runner) raise(ctx context.Context, a records.Alert, p Problem) error {
 		}
 		return nil
 	}
-	r.Log.Info("alert raised", "key", p.Key)
+	r.Log.Info("alert raised", "alert", p.Key)
 	claim.Ref = ref
 	if _, err := r.Records.PutAlert(ctx, claim); err != nil {
-		r.Log.Error("an alert was sent but could not be stored, so it will not be marked as resolved", "key", p.Key, "err", err)
+		r.Log.Error("an alert was sent but could not be stored, so it will not be marked as resolved", "alert", p.Key, "err", err)
 	}
 	return nil
 }
@@ -334,7 +334,7 @@ func (r *Runner) send(ctx context.Context, key string, msg chat.Message) (chat.M
 		ref, err = r.Sender.DM(ctx, r.To.User, msg)
 	}
 	if err != nil {
-		r.Log.Warn("alert", "key", key, "outcome", "failed", "err", err)
+		r.Log.Warn("alert", "alert", key, "outcome", "failed", "err", err)
 		if chat.IsPermanent(err) {
 			// The bot may have been removed from the channel, so the next
 			// check asks again.
@@ -367,7 +367,7 @@ func (r *Runner) resolve(ctx context.Context, a records.Alert, store bool) error
 	}
 	editErr := r.Sender.Edit(editCtx, a.Ref, alertMessage(a))
 	if editErr != nil && !chat.IsPermanent(editErr) {
-		r.Log.Warn("alert", "key", a.Key, "outcome", "failed", "err", editErr)
+		r.Log.Warn("alert", "alert", a.Key, "outcome", "failed", "err", editErr)
 		return nil
 	}
 
@@ -377,10 +377,10 @@ func (r *Runner) resolve(ctx context.Context, a records.Alert, store bool) error
 		return err
 	}
 	if editErr != nil {
-		r.Log.Warn("alert", "key", a.Key, "outcome", "dropped", "err", editErr)
+		r.Log.Warn("alert", "alert", a.Key, "outcome", "dropped", "err", editErr)
 		return nil
 	}
-	r.Log.Info("alert resolved", "key", a.Key)
+	r.Log.Info("alert resolved", "alert", a.Key)
 	return nil
 }
 
@@ -417,12 +417,12 @@ func (r *Runner) join(ctx context.Context) {
 // the user. If the platform cannot give the name, the ID stands alone.
 func (r *Runner) logOn(ctx context.Context) {
 	if r.To.Channel.ID != "" {
-		r.Log.Info("alerts on", "to", r.To.Channel.ID, "joined", r.member)
+		r.Log.Info("alerts on", "channel", r.To.Channel.ID, "joined", r.member)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendLimit)
 	defer cancel()
-	attrs := []any{"to", r.To.User.ID}
+	attrs := []any{"chat_user", r.To.User.ID}
 	if name, err := r.Directory.Handle(ctx, r.To.User); err == nil && name != r.To.User.ID {
 		attrs = append(attrs, "name", name)
 	}

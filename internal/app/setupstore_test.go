@@ -138,8 +138,8 @@ func TestSetupModeStoreCannotBeOpened(t *testing.T) {
 		t.Fatal("the store can be opened")
 	}
 	for _, want := range []string{
-		fmt.Sprintf(`level=WARN msg="the data store could not be opened, and setup goes on without it" store="the file %s" reason=%q`, path, openErr),
-		`store="not open"`,
+		fmt.Sprintf(`level=WARN msg="the data store could not be opened, and setup goes on without it" store="the file %s" err=%q`, path, openErr),
+		`store_state="not open"`,
 	} {
 		if !strings.Contains(s.logs.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, s.logs)

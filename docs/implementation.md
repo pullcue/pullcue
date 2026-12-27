@@ -1033,8 +1033,29 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
 - **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
 - **How the log is written,** `PULLCUE_LOG_FORMAT`, is read by itself before the rest, because the logger also reports what is wrong with the configuration. A file that cannot be read or parsed is passed over in that first reading, so set the variable in the process environment to be sure that every failed start is JSON. A value that is neither `text` nor `json` stops PullCue, and is reported as text.
-- **As JSON,** each line is an object on stdout, with the names that Google Cloud Logging reads: `severity`, whose values are `INFO`, `WARNING` and `ERROR`, `time` and `message`. The other fields have the names they have in the text log. A duration is text, such as `1.5s`. What Go's own packages log, such as the HTTP server's errors, goes there too, as `WARNING`. Only a crash of the Go runtime and the usage text for a wrong flag go to stderr. `copy-store` prints for a person, and always writes text.
+- **As JSON,** each line is an object on stdout, with the names that Google Cloud Logging reads: `severity`, whose values are `INFO`, `WARNING` and `ERROR`, `time` and `message`. The [other fields](#the-logs-fields) have the names they have in the text log. A duration is text, such as `1.5s`. What Go's own packages log, such as the HTTP server's errors, goes there too, as `WARNING`. Only a crash of the Go runtime and the usage text for a wrong flag go to stderr. `copy-store` prints for a person, and always writes text.
 - **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
+
+### The log's fields
+
+A field's name means the same on every line that has it, in the text log and in JSON, so that one filter finds everything about a pull request, a repository or a person. A new line uses these names, and does not give one of them another meaning. No field is a group with fields of its own.
+
+| Field | What it holds |
+|---|---|
+| `installation` | The ID of an installation of the GitHub App |
+| `repository`, `repository_id` | The repository's name as `owner/name`, and its ID. A line has the ID alone where the name is not at hand |
+| `pr` | The pull request's number |
+| `github_user_id`, `github_login` | A person's GitHub account. The line of a webhook has `author_id` and `author`, or `member_id` and `member`, for the account that has that part in it |
+| `chat_user`, `channel` | The Slack IDs of a person and a channel |
+| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it |
+| `event`, `action` | A webhook's event and its action |
+| `delivery` | The way a notification goes to people, which is `slack`. The metrics have it as a label |
+| `key` | What a notification tells: its [event key](#records-and-keys), or the event if its entry has none in the queue, as for `changes_requested` and `checks_failed` |
+| `to` | Where a notification goes: a channel, or a person's direct messages |
+| `alert` | The name of an [alert](#alerts) |
+| `outcome`, `reason`, `err` | What came of something, why PullCue decided it, and the error behind it |
+| `duration` | How long something took |
+| `status` | The HTTP status that PullCue answered |
 
 ### Startup validation
 
@@ -1103,7 +1124,7 @@ The setup page keeps what was done on it in the data store, in the one record `s
 
 - **Each change writes the whole record,** with no version check, since setup mode runs as one copy. Writes are made one at a time, each with the latest picture.
 - **A page waits for the write before it answers,** but for no more than 3 seconds, so that a store that stops answering does not hold setup up. The write goes on without the page, and is given up after 10 seconds, or later if it waits for a token from Google.
-- **It is read when the store opens,** at the start or at a later try, and PullCue logs `setup progress read`, with whether it holds anything of each half, as `github` and `slack`. Where this run has already changed something, what this run did stands, and the record gives the rest. The result is saved.
+- **It is read when the store opens,** at the start or at a later try, and PullCue logs `setup progress read`, with whether it holds anything of each half, as `github_kept` and `slack_kept`. Where this run has already changed something, what this run did stands, and the record gives the rest. The result is saved.
 - **A failure is a warning,** `setup progress could not be read` or `setup progress could not be saved`, with the reason, and setup carries on from memory. The next change, or the next drawing of the home, tries again. PullCue does not write the record before it has read what is there. A record it cannot decode counts as none.
 - **It lasts 30 days** after it was last written. Setup mode does not run the sweep, so it treats a record past that as none, and the sweep deletes it once PullCue runs normally. A normal start does not read it.
 
@@ -1279,7 +1300,7 @@ What is held, and for how long:
 | `true` | Set | PullCue does not start | |
 
 - **The local port** is `PULLCUE_STATUS_LISTEN_ADDR`, by default `127.0.0.1:8081`, so only the same machine or pod can reach it. It serves `GET /status` and nothing else, and always over plain HTTP, whatever the main port serves.
-- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `local`, and `main_port` as `not served`, `behind a proxy` or `sign in with GitHub`.
+- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `addr`, and `main_port` as `not served`, `behind a proxy` or `sign in with GitHub`.
 - **An address that is not loopback** is allowed, because Docker cannot publish a port that listens on the container's loopback. PullCue logs a warning, since anyone who can reach the port can read the page.
 - **Behind a proxy,** PullCue checks nothing: it asks for no sign-in, sets no cookie and reads no header that the proxy adds.
 - **With neither variable set,** the main port has no such route, and `/status` answers 404 as any unknown path does. PullCue makes no call to GitHub for the sign-in.

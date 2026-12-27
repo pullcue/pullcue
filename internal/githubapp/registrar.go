@@ -58,7 +58,7 @@ func (c CreatedApp) GoString() string { return c.String() }
 
 // LogValue logs the app without its credentials.
 func (c CreatedApp) LogValue() slog.Value {
-	return slog.GroupValue(slog.Int64("id", c.ID), slog.String("slug", c.Slug))
+	return slog.GroupValue(slog.Int64("github_app_id", c.ID), slog.String("github_app", c.Slug))
 }
 
 // ErrNoWebhookSecret is the conversion's error when GitHub created the app

@@ -72,7 +72,7 @@ func (s *setupStore) openAtStart(ctx context.Context, wait time.Duration) error 
 		return err
 	}
 	s.late = true
-	s.log.Warn("the data store could not be opened, and setup goes on without it", "store", s.name, "reason", err)
+	s.log.Warn("the data store could not be opened, and setup goes on without it", "store", s.name, "err", err)
 	return err
 }
 

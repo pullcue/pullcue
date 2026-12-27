@@ -61,10 +61,10 @@ func (r *Runner) waitOver(ctx context.Context, w records.Wait) error {
 	case err == nil:
 		return r.Records.DeleteWait(ctx, w)
 	case r.Now().Sub(w.Until) > waitRetryLimit:
-		r.Log.Warn("a post that waited for labels is given up", "pr", queue.RefAttr(w.PR), "err", err)
+		r.Log.Warn("a post that waited for labels is given up", queue.PRAttr(w.PR, w.Repository), "err", err)
 		return r.Records.DeleteWait(ctx, w)
 	}
 	w.RetryAt = r.Now().Add(waitRetry)
-	r.Log.Warn("a post that waited for labels failed", "pr", queue.RefAttr(w.PR), "retry_at", w.RetryAt, "err", err)
+	r.Log.Warn("a post that waited for labels failed", queue.PRAttr(w.PR, w.Repository), "retry_at", w.RetryAt, "err", err)
 	return r.Records.RetryWait(ctx, w)
 }

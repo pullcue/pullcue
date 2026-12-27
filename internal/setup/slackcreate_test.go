@@ -277,8 +277,8 @@ func TestSlackCreateInstall(t *testing.T) {
 	}
 
 	log := logs.String()
-	for _, want := range []string{`msg="Slack App creation" outcome=created app.id=A1 app.workspace=example`,
-		`msg="Slack App install" outcome=installed app.id=A1 app.workspace=example bot_token=accepted app_token=accepted problems=0`} {
+	for _, want := range []string{`msg="Slack App creation" outcome=created slack_app=A1 workspace=example`,
+		`msg="Slack App install" outcome=installed slack_app=A1 workspace=example bot_token=accepted app_token=accepted problems=0`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)
 		}

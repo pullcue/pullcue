@@ -307,7 +307,7 @@ func (w *Wizard) Page(rw http.ResponseWriter, r *http.Request) {
 // runs normally.
 func (w *Wizard) Webhook(rw http.ResponseWriter, r *http.Request) {
 	w.d.Log.Debug("webhook not handled in setup mode", "event", r.Header.Get("X-GitHub-Event"),
-		"delivery", r.Header.Get("X-GitHub-Delivery"), "status", http.StatusServiceUnavailable)
+		"github_delivery", r.Header.Get("X-GitHub-Delivery"), "status", http.StatusServiceUnavailable)
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = rw.Write([]byte("PullCue is being set up\n"))

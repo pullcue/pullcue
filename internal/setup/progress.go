@@ -82,7 +82,7 @@ func (w *Wizard) saveProgress(ctx context.Context, store Progress, done chan str
 			return err
 		})
 		if err != nil {
-			w.d.Log.Warn("setup progress could not be read", "reason", err)
+			w.d.Log.Warn("setup progress could not be read", "err", err)
 			// Writing over a record that could not be asked for would lose what
 			// it holds. One that cannot be decoded is as good as none.
 			if !errors.Is(err, records.ErrSetupProgressUnreadable) {
@@ -95,7 +95,7 @@ func (w *Wizard) saveProgress(ctx context.Context, store Progress, done chan str
 		p := w.progress
 		w.unsaved = false
 		if err := step(func(ctx context.Context) error { return store.PutSetupProgress(ctx, p, w.d.Now()) }); err != nil {
-			w.d.Log.Warn("setup progress could not be saved", "reason", err)
+			w.d.Log.Warn("setup progress could not be saved", "err", err)
 			w.unsaved = true
 			return
 		}
@@ -110,7 +110,7 @@ func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 	w.progressRead = true
 	github, slack := kept.GitHubApp != nil || !kept.UncheckedInstallAt.IsZero(), kept.SlackApp != nil || kept.SlackCheck != nil
 	if github || slack {
-		w.d.Log.Info("setup progress read", "github", github, "slack", slack)
+		w.d.Log.Info("setup progress read", "github_kept", github, "slack_kept", slack)
 	}
 	if !w.changed.github {
 		w.progress.GitHubApp, w.progress.EarlierGitHubApps = kept.GitHubApp, kept.EarlierGitHubApps

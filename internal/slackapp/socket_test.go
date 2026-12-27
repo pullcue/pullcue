@@ -292,8 +292,8 @@ func TestDispatchLog(t *testing.T) {
 			t.Errorf("the log holds %s:\n%s", marker, out)
 		}
 	}
-	for _, want := range []string{"event.kind=command", "event.command=/pullcue", "reply=ephemeral", "event.kind=action", "event.action=edit", "event.action=events",
-		"event.kind=submission", "event.callback=rule_form", "reply=errors", "event.kind=home_opened", "event.kind=user_change", "event.deactivated=true"} {
+	for _, want := range []string{"kind=command", "command=/pullcue", "reply=ephemeral", "kind=action", "action_id=edit", "action_id=events",
+		"kind=submission", "callback=rule_form", "reply=errors", "kind=home_opened", "kind=user_change", "deactivated=true"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the log does not hold %s:\n%s", want, out)
 		}

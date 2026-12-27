@@ -183,7 +183,7 @@ func TestWebhookFromAnotherAccountUninstalls(t *testing.T) {
 	if n := strings.Count(logs.String(), "level=WARN"); n != 1 {
 		t.Errorf("%d Warn lines, want 1:\n%s", n, &logs)
 	}
-	for _, want := range []string{"uninstalled from an account that does not own it, because PullCue serves only", "account=stranger", "installation=8", "serves=pullcue"} {
+	for _, want := range []string{"uninstalled from an account that does not own it, because PullCue serves only", "account=stranger", "installation=8", "owner=pullcue"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, &logs)
 		}

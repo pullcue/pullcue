@@ -155,7 +155,7 @@ func (u *UI) updateWaiting(ctx context.Context, externalID string, view slack.Mo
 func (u *UI) draw(ctx context.Context, r result) {
 	err := u.updateWaiting(ctx, r.waiting, r.view)
 	if err == nil {
-		u.log.Info("result drawn", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", r.work)
+		u.log.Info("result drawn", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work)
 		return
 	}
 	told := "not needed"
@@ -168,7 +168,7 @@ func (u *UI) draw(ctx context.Context, r result) {
 			u.log.Warn("could not send the direct message that says how a form ended", "chat_user", r.user.ID, "err", err)
 		}
 	}
-	u.log.Warn("could not draw a result", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", r.work,
+	u.log.Warn("could not draw a result", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work,
 		"view_closed", slackapp.IsViewGone(err), "direct_message", told, "err", err)
 }
 

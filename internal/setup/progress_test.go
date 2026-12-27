@@ -339,7 +339,7 @@ func TestProgressAfterARestart(t *testing.T) {
 	if after.progress.GitHubApp == nil || after.progress.SlackApp == nil || !reflect.DeepEqual(after.progress, w.progress) {
 		t.Errorf("the second wizard has\n%s\nand the first\n%s", asJSON(t, after.progress), asJSON(t, w.progress))
 	}
-	if !strings.Contains(logs.String(), `level=INFO msg="setup progress read" github=true slack=true`) {
+	if !strings.Contains(logs.String(), `level=INFO msg="setup progress read" github_kept=true slack_kept=true`) {
 		t.Errorf("the log does not say what was read:\n%s", logs)
 	}
 	saves := rec.saves
@@ -358,10 +358,10 @@ func TestProgressAfterARestart(t *testing.T) {
 		kept records.SetupProgress
 		want string
 	}{
-		{gitHubKept, "github=true slack=false"},
-		{records.SetupProgress{UncheckedInstallAt: earlier}, "github=true slack=false"},
-		{slackKept, "github=false slack=true"},
-		{records.SetupProgress{SlackCheck: &records.SetupSlackCheck{PassedAt: earlier}}, "github=false slack=true"},
+		{gitHubKept, "github_kept=true slack_kept=false"},
+		{records.SetupProgress{UncheckedInstallAt: earlier}, "github_kept=true slack_kept=false"},
+		{slackKept, "github_kept=false slack_kept=true"},
+		{records.SetupProgress{SlackCheck: &records.SetupSlackCheck{PassedAt: earlier}}, "github_kept=false slack_kept=true"},
 	} {
 		if _, _, logs, _ := keptWizard(t, gh, sl, holding(t, tt.kept).store()); !strings.Contains(logs.String(), tt.want) {
 			t.Errorf("the log lacks %q:\n%s", tt.want, logs)
@@ -443,7 +443,7 @@ func TestProgressCannotBeSaved(t *testing.T) {
 	if a := postConfig(w, c, testOrigin, goodConfig); a.Code != http.StatusSeeOther || a.Header().Get("Location") != SlackInstallPath {
 		t.Errorf("creating the Slack App: %d to %q", a.Code, a.Header().Get("Location"))
 	}
-	if !strings.Contains(logs.String(), `level=WARN msg="setup progress could not be saved" reason="the disk is full"`) {
+	if !strings.Contains(logs.String(), `level=WARN msg="setup progress could not be saved" err="the disk is full"`) {
 		t.Errorf("the log does not say so:\n%s", logs)
 	}
 	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, "In progress") {
@@ -460,7 +460,7 @@ func TestProgressCannotBeRead(t *testing.T) {
 	rec := holding(t, gitHubKept)
 	rec.readErr = errors.New("the network is gone")
 	w, clk, logs, c := keptWizard(t, newFakeGitHub(t), newFakeSlack(t), rec.store())
-	if !strings.Contains(logs.String(), `level=WARN msg="setup progress could not be read" reason="the network is gone"`) {
+	if !strings.Contains(logs.String(), `level=WARN msg="setup progress could not be read" err="the network is gone"`) {
 		t.Errorf("the log does not say so:\n%s", logs)
 	}
 	if a := postConfig(w, c, testOrigin, goodConfig); a.Code != http.StatusSeeOther {

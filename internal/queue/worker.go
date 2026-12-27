@@ -529,16 +529,20 @@ func (w *Worker) Snapshot() Snapshot {
 }
 
 // LogAttrs gives the attributes that name an entry in the log. Every line about a
-// notification has them.
-func LogAttrs(e records.Entry) []any {
-	return []any{"key", cmp.Or(e.Key, string(e.Event)), "pr", RefAttr(e.PR), "delivery", string(e.Delivery), "to", e.Destination}
+// notification has them. repository is the repository's name, as for PRAttr.
+func LogAttrs(e records.Entry, repository string) []any {
+	return []any{"key", cmp.Or(e.Key, string(e.Event)), PRAttr(e.PR, repository), "delivery", string(e.Delivery), "to", e.Destination}
 }
 
-// RefAttr names a pull request in the log.
-func RefAttr(ref records.PRRef) slog.Value {
-	return slog.GroupValue(
-		slog.Int64("installation", int64(ref.Installation)),
-		slog.Int64("repository", int64(ref.Repository)),
-		slog.Int("number", ref.Number),
-	)
+// PRAttr names a pull request in the log, in the fields that a webhook's line has
+// for it. repository is the repository's name as owner/name, and is left out if it
+// is empty, because it is not known.
+func PRAttr(ref records.PRRef, repository string) slog.Attr {
+	attrs := []slog.Attr{slog.Int64("installation", int64(ref.Installation))}
+	if repository != "" {
+		attrs = append(attrs, slog.String("repository", repository))
+	}
+	attrs = append(attrs, slog.Int64("repository_id", int64(ref.Repository)), slog.Int("pr", ref.Number))
+	// A group without a name is inlined into the line.
+	return slog.GroupAttrs("", attrs...)
 }

@@ -69,7 +69,7 @@ func TestStartStatusPort(t *testing.T) {
 				t.Fatalf("no local port after 30 seconds:\n%s", logs)
 			}
 			mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
-			local := logged(t, logs.String(), `msg="status page" local=(\S+) main_port="`+mode.mainPort+`"`)
+			local := logged(t, logs.String(), `msg="status page" addr=(\S+) main_port="`+mode.mainPort+`"`)
 
 			for _, tt := range []struct {
 				method, url string

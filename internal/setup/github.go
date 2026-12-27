@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -643,7 +644,7 @@ func (w *Wizard) listInstallations(ctx context.Context, run *createdApp, p *inst
 		if githubapp.IsNotFound(err) {
 			w.keepDeleted(ctx, run)
 		}
-		w.d.Log.Warn("the new GitHub App's installations could not be listed", "app", run.app, "err", err)
+		w.d.Log.Warn("the new GitHub App's installations could not be listed", slog.Any("", run.app), "err", err)
 		p.Problem = fmt.Sprintf("GitHub could not list the new GitHub App's installations: %v.", err)
 		p.Retry = true
 		return
@@ -730,7 +731,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		attrs := []any{"outcome", "exchange failed", "err", err, "status", http.StatusBadGateway}
 		if app.ID != 0 {
-			attrs = append(attrs, "app", app)
+			attrs = append(attrs, slog.Any("", app))
 		}
 		w.d.Log.Warn("GitHub App creation", attrs...)
 		if errors.Is(err, githubapp.ErrNoWebhookSecret) {
@@ -746,14 +747,14 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	// is the answer kept then, and there is no problem to tell.
 	owner, _ := w.ownerAccount(ctx)
 	if app.Owner.ID != owner.ID {
-		w.d.Log.Warn("GitHub App creation", "outcome", "wrong owner", "app", app, "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
+		w.d.Log.Warn("GitHub App creation", "outcome", "wrong owner", slog.Any("", app), "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
 		w.render(rw, http.StatusConflict, wrongOwner(app, owner.Login, w.d.GitHubWeb))
 		return
 	}
 	c := &createdApp{app: app, at: now}
 	c.client, c.clientErr = w.d.NewApp(app.ID, app.PEM)
 	if c.clientErr != nil {
-		w.d.Log.Warn("the new GitHub App's key cannot be used for the install check", "app", app, "err", c.clientErr)
+		w.d.Log.Warn("the new GitHub App's key cannot be used for the install check", slog.Any("", app), "err", c.clientErr)
 	}
 	w.keepProgress(ctx) // reads what was kept, so that a replaced app is known
 	w.mu.Lock()
@@ -762,7 +763,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.setGitHubApp(records.SetupGitHubApp{ID: app.ID, Name: app.Name, Slug: app.Slug, Owner: app.Owner.Login, CreatedAt: now.UTC()})
 	w.setUnchecked(time.Time{})
 	w.mu.Unlock()
-	w.d.Log.Info("GitHub App creation", "outcome", "created", "app", app)
+	w.d.Log.Info("GitHub App creation", "outcome", "created", slog.Any("", app))
 	w.keepProgress(ctx)
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Referrer-Policy", "no-referrer")

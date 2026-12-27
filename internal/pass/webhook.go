@@ -132,7 +132,7 @@ func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.Installat
 		if err := r.Records.DeleteRepository(ctx, inst, records.RepositoryID(id)); err != nil {
 			return err
 		}
-		r.Log.Info("repository removed, so its pull requests are forgotten", "installation", int64(inst), "repository", id)
+		r.Log.Info("repository removed, so its pull requests are forgotten", "installation", int64(inst), "repository_id", id)
 	}
 	return nil
 }

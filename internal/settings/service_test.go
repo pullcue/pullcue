@@ -561,7 +561,7 @@ func TestASlowGitHub(t *testing.T) {
 					if took := time.Since(start); took != CheckLimit {
 						t.Errorf("%s took %v, want %v", name, took, CheckLimit)
 					}
-					if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "took=22s") || !strings.Contains(out, "checking ") {
+					if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "duration=22s") || !strings.Contains(out, "checking ") {
 						t.Errorf("%s: log %s", name, out)
 					}
 				}

@@ -53,7 +53,7 @@ func startWithMetrics(t *testing.T, setup bool) metricsRun {
 	}
 	r := metricsRun{main: logged(t, logs.String(), `msg=listening addr=(\S+)`), metrics: logged(t, logs.String(), `msg=metrics addr=(\S+)`), stop: stop}
 	if !setup {
-		r.local = logged(t, logs.String(), `msg="status page" local=(\S+)`)
+		r.local = logged(t, logs.String(), `msg="status page" addr=(\S+)`)
 	}
 	return r
 }

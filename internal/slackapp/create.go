@@ -45,7 +45,7 @@ type install struct {
 
 // LogValue logs the Slack App's ID and workspace.
 func (a CreatedApp) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("id", a.ID), slog.String("workspace", a.Workspace))
+	return slog.GroupValue(slog.String("slack_app", a.ID), slog.String("workspace", a.Workspace))
 }
 
 // AppToken is the Slack App's app-level token.

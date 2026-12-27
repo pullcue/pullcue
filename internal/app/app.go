@@ -311,10 +311,10 @@ func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 	}
 	reg := c.Registration
 	for _, d := range c.Differences {
-		log.Warn("the GitHub App's registration differs from what this release needs", "app", reg.Slug, "difference", d)
+		log.Warn("the GitHub App's registration differs from what this release needs", "github_app", reg.Slug, "difference", d)
 	}
 	if len(c.Differences) == 0 {
-		log.Info("GitHub App registration checked", "app", reg.Slug, "owner", reg.Owner.Login)
+		log.Info("GitHub App registration checked", "github_app", reg.Slug, "owner", reg.Owner.Login)
 	}
 	return nil
 }
@@ -324,7 +324,7 @@ func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 func reportPublic(log *slog.Logger, web string, c githubapp.AppCheck) {
 	switch {
 	case c.Public:
-		log.Warn(strings.Join(c.Registration.PublicWarning(web).Lines(), " "), "app", c.Registration.Slug)
+		log.Warn(strings.Join(c.Registration.PublicWarning(web).Lines(), " "), "github_app", c.Registration.Slug)
 	case c.PublicErr != nil:
 		log.Info("could not check whether the GitHub App is public", "err", c.PublicErr)
 	}
@@ -370,8 +370,8 @@ func reportSlack(log *slog.Logger, res slackapp.Check) error {
 		log.Warn("the Slack App's tokens are not as this release needs", "problem", p)
 	}
 	inst := res.Install
-	log.Info("Slack install checked", "model", inst.Model(), "team", inst.TeamID,
-		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "app", res.AppID)
+	log.Info("Slack install checked", "model", inst.Model(), "workspace_id", inst.TeamID,
+		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "slack_app", res.AppID)
 	return nil
 }
 
@@ -400,7 +400,7 @@ func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() tim
 		err = next(ctx, d, router.Happened(first, d.Event, received))
 		if asked && (err == nil || errors.Is(err, githubapp.ErrIgnored)) {
 			if derr := db.DeleteRetry(ctx, d.GUID); derr != nil {
-				log.Warn("could not delete the record of a webhook that was asked for again", "delivery", d.GUID, "err", derr)
+				log.Warn("could not delete the record of a webhook that was asked for again", "github_delivery", d.GUID, "err", derr)
 			}
 		}
 		return err
@@ -459,7 +459,7 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, passes *pass.Runner) 
 	return func(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 		switch e := d.Event.(type) {
 		case githubapp.PingEvent:
-			log.Info("GitHub ping received", "delivery", d.GUID)
+			log.Info("GitHub ping received", "github_delivery", d.GUID)
 			return nil
 		case githubapp.OrganizationEvent:
 			if e.Action == "member_removed" && e.Member.ID > 0 {
@@ -781,7 +781,7 @@ func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *set
 		storeState = "not open"
 	}
 	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State,
-		"reason", config.VarSetupToken+" is set", "store", storeState)
+		"reason", config.VarSetupToken+" is set", "store_state", storeState)
 	for _, h := range []struct {
 		name  string
 		state setup.HalfState
@@ -862,7 +862,7 @@ func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*h
 	case cfg.StatusTeam.IsSet():
 		mainPort = "sign in with GitHub"
 	}
-	log.Info("status page", "local", addr, "main_port", mainPort)
+	log.Info("status page", "addr", addr, "main_port", mainPort)
 	if !isLoopback(ln.Addr()) {
 		log.Warn("the status page has no sign-in and its address is not loopback, so anyone who can reach that port can read it",
 			"addr", addr, "variable", config.VarStatusListenAddr)

@@ -262,10 +262,10 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 		p := recover()
 		ack("none", nil)
 		if p != nil {
-			s.log.Error("Slack request handler panicked", "event", ev, "panic", fmt.Sprint(p), "answered", answered, "duration", time.Since(start))
+			s.log.Error("Slack request handler panicked", slog.Any("", ev), "panic", fmt.Sprint(p), "answered", answered, "duration", time.Since(start))
 			return
 		}
-		s.log.Info("Slack request", "event", ev, "reply", reply, "answered", answered, "duration", time.Since(start))
+		s.log.Info("Slack request", slog.Any("", ev), "reply", reply, "answered", answered, "duration", time.Since(start))
 	}()
 
 	switch ev := ev.(type) {

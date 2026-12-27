@@ -512,7 +512,7 @@ func TestOrganisationGoes(t *testing.T) {
 			if c := h.record(); !c.GitHubFinishedAt.Equal(start.Add(day)) {
 				t.Errorf("record %+v, want the time", c)
 			}
-			h.logged("level=WARN", "nobody who has left GitHub is removed", "organisations=[globex] removals_from=2027-01-04")
+			h.logged("level=WARN", "nobody who has left GitHub is removed", "organisation_names=[globex] removals_from=2027-01-04")
 			return h
 		}
 		t.Run(name+" for 7 days", func(t *testing.T) {
@@ -585,15 +585,15 @@ func TestTwoOrganisationsGo(t *testing.T) {
 		h := begin(t)
 		h.globex.gone = true
 		h.check(day)
-		h.logged("organisations=[globex] removals_from=2027-01-04")
+		h.logged("organisation_names=[globex] removals_from=2027-01-04")
 		h.acme.suspended = start.Add(4 * day)
 		h.check(5 * day)
 		h.recorded(away{1: 5 * day, 2: day}, 1, 2, 3)
-		h.logged("organisations=\"[acme globex]\" removals_from=2027-01-08")
+		h.logged("organisation_names=\"[acme globex]\" removals_from=2027-01-08")
 		// The first wait is over, and nobody goes before the second is.
 		h.check(8 * day)
 		h.recorded(away{1: 5 * day}, 1, 3)
-		h.logged("organisations=[acme] removals_from=2027-01-08")
+		h.logged("organisation_names=[acme] removals_from=2027-01-08")
 		h.check(11 * day)
 		h.has(alice, bob, dave, erin)
 		h.check(12 * day)
@@ -650,7 +650,7 @@ func TestSuspendedBeforeItWasRecorded(t *testing.T) {
 		h.check(0)
 		h.has(alice, bob, carol, dave, erin)
 		h.recorded(away{2: 0}, 1, 2)
-		h.logged("organisations=[globex] removals_from=2027-01-03")
+		h.logged("organisation_names=[globex] removals_from=2027-01-03")
 		// Uninstalled in the wait, it is still known.
 		h.globex.gone = true
 		h.check(day)
@@ -681,7 +681,7 @@ func TestAwayOrganisationWithNoName(t *testing.T) {
 	h.gh.orgs = []*organisation{h.acme}
 	h.check(day)
 	h.recorded(away{2: day}, 1, 2)
-	h.logged("organisations=[2]")
+	h.logged("organisation_names=[2]")
 }
 
 func TestCheckFailures(t *testing.T) {

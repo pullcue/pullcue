@@ -557,7 +557,7 @@ func (s *Service) failed(ctx context.Context, start time.Time, number int, err e
 	if _, refused := errors.AsType[*Refusal](err); refused {
 		return err
 	}
-	s.log.Warn("could not check, save or delete a rule", "rule", number, "took", time.Since(start), "err", err)
+	s.log.Warn("could not check, save or delete a rule", "rule", number, "duration", time.Since(start), "err", err)
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return refuse(ReasonTooSlow, FieldNone, msg)
 	}

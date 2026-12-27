@@ -370,7 +370,7 @@ func (s *Service) available(ctx context.Context, a Account, repos []Repository) 
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		s.log.Warn("could not ask GitHub whether each repository is still available; showing them as available",
-			"github_user", a.ID, "err", err)
+			"github_user_id", a.ID, "err", err)
 	}
 }
 
@@ -680,7 +680,7 @@ func (s *Service) failed(ctx context.Context, start time.Time, a Account, err er
 	if _, ok := errors.AsType[*Refusal](err); ok || errors.Is(err, ErrAlreadyOn) {
 		return err
 	}
-	s.log.Warn("could not check or save a subscription", "github_user", a.ID, "took", time.Since(start), "err", err)
+	s.log.Warn("could not check or save a subscription", "github_user_id", a.ID, "duration", time.Since(start), "err", err)
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return &Refusal{Reason: ReasonTooSlow, Message: msgTooSlow}
 	}

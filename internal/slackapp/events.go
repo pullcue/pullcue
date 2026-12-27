@@ -124,7 +124,7 @@ func (c Command) LogValue() slog.Value {
 		slog.String("kind", "command"),
 		slog.String("command", c.Name),
 		slog.String("tenant", c.User.Tenant),
-		slog.String("user", c.User.ID),
+		slog.String("chat_user", c.User.ID),
 		slog.String("channel", c.Channel.ID),
 		slog.Bool("direct", c.Direct),
 	)
@@ -135,9 +135,9 @@ func (c Command) LogValue() slog.Value {
 func (a Action) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("kind", "action"),
-		slog.String("action", a.ActionID),
+		slog.String("action_id", a.ActionID),
 		slog.String("tenant", a.User.Tenant),
-		slog.String("user", a.User.ID),
+		slog.String("chat_user", a.User.ID),
 		slog.String("channel", a.Channel.ID),
 		slog.String("view", a.ViewID),
 	)
@@ -150,7 +150,7 @@ func (s Submission) LogValue() slog.Value {
 		slog.String("kind", "submission"),
 		slog.String("callback", s.CallbackID),
 		slog.String("tenant", s.User.Tenant),
-		slog.String("user", s.User.ID),
+		slog.String("chat_user", s.User.ID),
 		slog.String("view", s.ViewID),
 	)
 }
@@ -161,7 +161,7 @@ func (h HomeOpened) LogValue() slog.Value {
 		slog.String("kind", "home_opened"),
 		slog.String("tab", h.Tab),
 		slog.String("tenant", h.User.Tenant),
-		slog.String("user", h.User.ID),
+		slog.String("chat_user", h.User.ID),
 	)
 }
 
@@ -170,7 +170,7 @@ func (u UserChange) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("kind", "user_change"),
 		slog.String("tenant", u.User.Tenant),
-		slog.String("user", u.User.ID),
+		slog.String("chat_user", u.User.ID),
 		slog.Bool("deactivated", u.Deactivated),
 	)
 }

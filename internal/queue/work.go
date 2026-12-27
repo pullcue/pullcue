@@ -244,7 +244,10 @@ func (w *Worker) dropExpired(ctx context.Context, entries []records.Entry) ([]re
 		if err := w.Records.DeleteEntry(ctx, e); err != nil {
 			return nil, err
 		}
-		w.Log.Warn("notification", append(LogAttrs(e), "outcome", "expired", "queued", e.Queued)...)
+		// The record is read for the repository's name only, so the line does
+		// without it if that fails.
+		pr, _, _ := w.Records.PR(ctx, e.PR)
+		w.Log.Warn("notification", append(LogAttrs(e, pr.Repository), "outcome", "expired", "queued", e.Queued)...)
 		w.count(e, "expired")
 		w.mu.Lock()
 		w.health[e.Delivery].expired++
@@ -328,7 +331,7 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 		if err := w.finish(l, j, entries, outcomes(entries, ds, nil)); err != nil {
 			return 0, err
 		}
-		w.dropped(entries, ds)
+		w.dropped(j, entries, ds)
 		return len(entries), nil
 	}
 	if err := w.doubt(l.ctx, j, job); err != nil {
@@ -345,7 +348,7 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	if err := w.record(l, t, j, entries, ds, job, res); err != nil {
 		return 0, err
 	}
-	w.dropped(entries, ds)
+	w.dropped(j, entries, ds)
 	return len(entries), nil
 }
 
@@ -366,14 +369,14 @@ func neverDecided(err error) bool {
 
 // dropped logs the entries of a finished job that its delivery was not to tell,
 // and counts those that could not be decided.
-func (w *Worker) dropped(entries []records.Entry, ds []decision) {
+func (w *Worker) dropped(j *judge, entries []records.Entry, ds []decision) {
 	for i, e := range entries {
 		switch d := ds[i]; {
 		case d.err != nil:
-			w.Log.Warn("notification", append(LogAttrs(e), "outcome", "refused", "err", d.err)...)
+			w.Log.Warn("notification", append(LogAttrs(e, j.repository(e.PR)), "outcome", "refused", "err", d.err)...)
 			w.refused(e.Delivery, 1)
 		case d.item.Level != Tell && e.Event != records.EventChanged:
-			w.Log.Info("notification", append(LogAttrs(e), "outcome", "not told: "+d.why)...)
+			w.Log.Info("notification", append(LogAttrs(e, j.repository(e.PR)), "outcome", "not told: "+d.why)...)
 		}
 	}
 }
@@ -478,17 +481,17 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds
 		switch {
 		case r.Outcome == Refused:
 			refused++
-			w.Log.Warn("notification", append(LogAttrs(it.Entry), "outcome", "refused", "err", r.Why)...)
+			w.Log.Warn("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "refused", "err", r.Why)...)
 			items[i] = "refused"
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
 			if r.Approved {
 				s.shown = tellApproval(s.shown, it)
 			}
-			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "told", "late", it.Late)...)
+			w.Log.Info("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "told", "late", it.Late)...)
 			items[i] = "told"
 		case it.Level == Tell:
-			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "nothing to tell")...)
+			w.Log.Info("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "nothing to tell")...)
 		}
 	}
 	w.observe(t, res, refused > 0)

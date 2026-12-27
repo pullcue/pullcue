@@ -1,0 +1,86 @@
+package pass
+
+import (
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/settings"
+)
+
+// logged has the passes and the worker write their log to the returned builder.
+func (e *env) logged() *strings.Builder {
+	var log strings.Builder
+	e.log = slog.New(slog.NewTextHandler(&log, nil))
+	e.r = e.runner()
+	return &log
+}
+
+// takeLines gives the lines written since the last call, from the message on.
+func takeLines(log *strings.Builder) []string {
+	var out []string
+	for line := range strings.Lines(log.String()) {
+		_, line, _ = strings.Cut(strings.TrimSpace(line), " msg=")
+		out = append(out, regexp.MustCompile(` late=\S+`).ReplaceAllString(line, ""))
+	}
+	log.Reset()
+	return out
+}
+
+func wantLines(t *testing.T, when string, log *strings.Builder, want ...string) {
+	t.Helper()
+	if got := takeLines(log); !slices.Equal(got, want) {
+		t.Errorf("%s: logged\n%s\nwant\n%s", when, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Every line about a pull request names it in the fields that a webhook's line has
+// for it.
+func TestPullRequestsInTheLog(t *testing.T) {
+	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
+	e := newEnv(t)
+	log := e.logged()
+
+	e.gh.set(approvedPR())
+	e.event(aboutPR)
+	const toAuthor = "delivery=desk to=T1/U42 outcome="
+	wantLines(t, "an approval", log,
+		"notification key=complete/1"+about+toAuthor+"queued",
+		"notification key=complete/1"+about+toAuthor+"told")
+
+	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.WorkflowFailed, false) })
+	e.gh.set(mergedPR())
+	e.event(aboutPR)
+	e.event(failedRun(time.Minute))
+	wantLines(t, "a workflow that is not ticked", log,
+		"notification key=workflow_failed"+about+toAuthor+`"skipped: `+settings.WhyNotTicked+`"`)
+}
+
+func TestAWaitForLabelsInTheLog(t *testing.T) {
+	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
+	e := newEnv(t)
+	log := e.logged()
+	e.addRule(t, skipping(rule(chan1, false), "wip"))
+	e.gh.set(created(open(), clock))
+	e.event(aboutPR)
+	wantLines(t, "opened", log, `"a post waits for the labels that a workflow may add"`+about+"until=2026-12-17T15:01:00.000Z")
+	e.waitsOver(t, time.Minute)
+	wantLines(t, "once the wait is over", log,
+		"notification key=post"+about+"delivery=desk to="+chan1.ID+" outcome=queued",
+		"notification key=post"+about+"delivery=desk to="+chan1.ID+" outcome=told")
+}
+
+// A pull request that is not there is named by its webhook.
+func TestAPullRequestNotFoundInTheLog(t *testing.T) {
+	e := newEnv(t)
+	log := e.logged()
+	if err := e.handle(githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 6}); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "no such pull request", log, `"pull request not found, so nothing to do" installation=7 repository=acme/api repository_id=100 pr=6`)
+}

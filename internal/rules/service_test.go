@@ -1111,7 +1111,7 @@ func TestGitHubNeverAnswers(t *testing.T) {
 			if took := time.Since(start); took != CheckLimit {
 				t.Errorf("%s took %v, want %v", tt.name, took, CheckLimit)
 			}
-			if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "took=22s") || !strings.Contains(out, "acme/api") {
+			if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "duration=22s") || !strings.Contains(out, "acme/api") {
 				t.Errorf("%s: log %s", tt.name, out)
 			}
 		}

@@ -149,7 +149,7 @@ func TestRunInSetupMode(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return Run(ctx, log, "1.2.3-test", dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
 	})
-	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set" store=open`,
+	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set" store_state=open`,
 		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
@@ -218,7 +218,7 @@ func TestStartWorkingWithToken(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set" store=open`; !strings.Contains(log, want) {
+	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set" store_state=open`; !strings.Contains(log, want) {
 		t.Errorf("the log lacks %q:\n%s", want, log)
 	}
 	for _, s := range []string{"level=WARN", "status page", "Slack socket", testSetupToken} {

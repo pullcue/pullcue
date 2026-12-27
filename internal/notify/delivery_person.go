@@ -126,7 +126,7 @@ func (h *handling) dm(ctx context.Context, to chat.User, i int, m chat.Message) 
 		h.prs[it.Entry.PR].notes = notes
 	case records.EventOffer:
 		if err := h.noteOffer(ctx, it.Entry, ref); err != nil {
-			h.Log.Warn("could not record an offer's message, so the repository may be offered again", "pr", queue.RefAttr(it.Entry.PR), "to", h.job.Destination, "err", err)
+			h.Log.Warn("could not record an offer's message, so the repository may be offered again", queue.PRAttr(it.Entry.PR, it.PR.Repository), "to", h.job.Destination, "err", err)
 		}
 	}
 	return nil

@@ -234,7 +234,7 @@ func TestStartSignIn(t *testing.T) {
 		t.Fatalf("no local port after 30 seconds:\n%s", logs)
 	}
 	mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
-	local := logged(t, logs.String(), `msg="status page" local=(\S+) main_port="sign in with GitHub"`)
+	local := logged(t, logs.String(), `msg="status page" addr=(\S+) main_port="sign in with GitHub"`)
 	const page, start = "http://pullcue.test/status", "http://pullcue.test/status/signin"
 	const asks, drawn = "Sign in with GitHub to see this page.", "Connection to Slack"
 	const who = "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>"

@@ -2091,7 +2091,7 @@ func TestDrawWithSlowStore(t *testing.T) {
 			if sent := len(f.sender.Calls()); (sent == 1) != stuck {
 				t.Errorf("stuck %v: sent %d", stuck, sent)
 			}
-			if log := f.log.String(); stuck != strings.Contains(log, "direct_message=sent") || !strings.Contains(log, "work=0s") {
+			if log := f.log.String(); stuck != strings.Contains(log, "direct_message=sent") || !strings.Contains(log, "duration=0s") {
 				t.Errorf("stuck %v: log %s", stuck, log)
 			}
 
@@ -2101,7 +2101,7 @@ func TestDrawWithSlowStore(t *testing.T) {
 			m.updates = nil
 			f.log.Reset()
 			f.ui.Submission(context.WithoutCancel(ctx), r, func(slackapp.SubmissionReply) {})
-			if len(m.updates) != 1 || titled(m.updates[0].view)[0] != "Rule saved" || !strings.Contains(f.log.String(), "work=0s") {
+			if len(m.updates) != 1 || titled(m.updates[0].view)[0] != "Rule saved" || !strings.Contains(f.log.String(), "duration=0s") {
 				t.Errorf("stuck %v: a save drew %+v, log %s", stuck, m.updates, f.log)
 			}
 		})

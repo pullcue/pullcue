@@ -356,6 +356,15 @@ func (j *judge) subject(ctx context.Context, ref records.PRRef) (*subject, error
 	return s, nil
 }
 
+// repository is the name of a pull request's repository as owner/name, or empty if
+// no record that says it has been read.
+func (j *judge) repository(ref records.PRRef) string {
+	if s := j.subjects[ref]; s != nil {
+		return s.pr.Repository
+	}
+	return ""
+}
+
 func (j *judge) rule(ctx context.Context, n int) (*records.Rule, error) {
 	if r, ok := j.rules[n]; ok {
 		return r, nil

@@ -172,13 +172,13 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		wh.log.Warn("webhook refused", "status", http.StatusBadRequest, "reason", "payload could not be decoded",
-			"event", name, "delivery", guid, "err", err)
+			"event", name, "github_delivery", guid, "err", err)
 		wh.observe(name, "refused", 0)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
 	if ev == nil {
-		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK)
+		wh.log.Info("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK)
 		wh.observe("", "ignored", 0)
 		w.WriteHeader(http.StatusOK)
 		return
@@ -187,7 +187,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d := Delivery{Name: name, GUID: guid, From: from, Event: ev}
 	err = wh.call(r.Context(), d)
 	if errors.Is(err, ErrIgnored) {
-		wh.log.Info("webhook ignored", "event", name, "delivery", guid, "status", http.StatusOK,
+		wh.log.Info("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK,
 			"reason", err, "account", from.Login)
 		wh.observe(name, "ignored", time.Since(start))
 		w.WriteHeader(http.StatusOK)
@@ -198,7 +198,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusInternalServerError
 	}
 	// The event's own fields are inlined into the line.
-	attrs := []any{"event", name, slog.Any("", ev), "delivery", guid, "status", code, "duration", time.Since(start)}
+	attrs := []any{"event", name, slog.Any("", ev), "github_delivery", guid, "status", code, "duration", time.Since(start)}
 	if err != nil {
 		wh.log.Error("webhook failed", append(attrs, "err", err)...)
 		wh.observe(name, "failed", time.Since(start))
@@ -217,7 +217,7 @@ func (wh *Webhooks) call(parent context.Context, d Delivery) (err error) {
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {
-			wh.log.Error("webhook handler panicked", "event", d.Name, "delivery", d.GUID, "stack", string(debug.Stack()))
+			wh.log.Error("webhook handler panicked", "event", d.Name, "github_delivery", d.GUID, "stack", string(debug.Stack()))
 			err = fmt.Errorf("handler panicked: %v", p)
 		}
 	}()
@@ -293,7 +293,7 @@ func (wh *Webhooks) verify(sum, body []byte) bool {
 
 func (wh *Webhooks) refuse(w http.ResponseWriter, r *http.Request, level slog.Level, code int, reason string) {
 	wh.log.Log(r.Context(), level, "webhook refused", "status", code, "reason", reason,
-		"event", r.Header.Get(headerEvent), "delivery", r.Header.Get(headerDelivery))
+		"event", r.Header.Get(headerEvent), "github_delivery", r.Header.Get(headerDelivery))
 	wh.observe("", "refused", 0)
 	http.Error(w, http.StatusText(code), code)
 }

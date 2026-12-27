@@ -251,7 +251,7 @@ func TestWebhookBudget(t *testing.T) {
 			if got := webhook(); got != http.StatusServiceUnavailable {
 				t.Errorf("status with the budget full = %d, want 503", got)
 			}
-			if line := buf.String(); !strings.Contains(line, `msg="webhook refused" status=503`) || !strings.Contains(line, "delivery=guid-1") {
+			if line := buf.String(); !strings.Contains(line, `msg="webhook refused" status=503`) || !strings.Contains(line, "github_delivery=guid-1") {
 				t.Errorf("log: %s", line)
 			}
 
@@ -550,7 +550,7 @@ func TestWebhookLogLine(t *testing.T) {
 	for _, want := range []string{
 		"event=pull_request", "action=review_requested", "installation=3", "repository=o/r", "repository_id=5",
 		"pr=7", "author=a", "author_id=9", "author_type=User", "team=t", "team_id=11",
-		"delivery=guid-1", "status=200", "duration=",
+		"github_delivery=guid-1", "status=200", "duration=",
 	} {
 		if !strings.Contains(line, " "+want) {
 			t.Errorf("log line lacks %q: %s", want, line)

@@ -196,7 +196,7 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 	if len(waiting) > 0 {
 		last := slices.MaxFunc(waiting, func(a, b records.CheckedOrganization) int { return a.AwaySince.Compare(b.AwaySince) })
 		r.log.Warn("nobody who has left GitHub is removed, because the GitHub App was uninstalled or suspended in an organisation",
-			"organisations", r.names(ctx, waiting, insts, active[0].ID), "removals_from", last.AwaySince.Add(AwayLimit).UTC().Format(time.DateOnly))
+			"organisation_names", r.names(ctx, waiting, insts, active[0].ID), "removals_from", last.AwaySince.Add(AwayLimit).UTC().Format(time.DateOnly))
 		return nil
 	}
 

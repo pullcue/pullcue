@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -263,7 +264,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 		attrs := []any{"outcome", "not created", "err", err}
 		c.reason = slackapp.CreateReason(err)
 		if errors.Is(err, slackapp.ErrIncomplete) {
-			attrs = append(attrs, "app", app)
+			attrs = append(attrs, slog.Any("", app))
 			c.settings = slackSettingsURL(app.ID)
 			w.mu.Lock()
 			w.slackUnfinished = &existingSlackApp{}
@@ -275,7 +276,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 		w.d.Log.Warn("Slack App creation", attrs...)
 		return c
 	}
-	w.d.Log.Info("Slack App creation", "outcome", "created", "app", app)
+	w.d.Log.Info("Slack App creation", "outcome", "created", slog.Any("", app))
 	run := &slackRun{app: app, at: w.d.Now()}
 	w.mu.Lock()
 	w.slackRun, w.slackUnfinished = run, nil
@@ -358,12 +359,12 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	case reason == "access_denied":
-		w.d.Log.Info("Slack App install", "outcome", "cancelled on Slack", "app", run.app)
+		w.d.Log.Info("Slack App install", "outcome", "cancelled on Slack", slog.Any("", run.app))
 		w.render(rw, http.StatusOK, slackNotInstalled("You clicked Cancel on Slack, so nothing was installed. The Slack App still exists, and PullCue still holds what it needs to install it."))
 		return
 	case reason != "":
 		what := "Slack sent you back without installing the Slack App."
-		attrs := []any{"outcome", "refused by Slack", "app", run.app}
+		attrs := []any{"outcome", "refused by Slack", slog.Any("", run.app)}
 		if slackapp.IsCode(reason) {
 			what += " Its reason was " + reason + "."
 			attrs = append(attrs, "reason", reason)
@@ -378,7 +379,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	bot, err := run.app.Exchange(ctx, w.d.SlackAPI, q.Get("code"))
 	if err != nil {
-		w.d.Log.Warn("Slack App install", "outcome", "exchange failed", "app", run.app, "err", err, "status", http.StatusBadGateway)
+		w.d.Log.Warn("Slack App install", "outcome", "exchange failed", slog.Any("", run.app), "err", err, "status", http.StatusBadGateway)
 		w.render(rw, http.StatusBadGateway, slackNotInstalled(slackapp.ExchangeReason(err)))
 		return
 	}
@@ -393,11 +394,11 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		done.trouble = troubleWith(c)
 	}
 	if !w.keepInstalled(ctx, done) {
-		w.d.Log.Info("Slack App install", "outcome", "replaced by another Slack App", "app", done.app, "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App install", "outcome", "replaced by another Slack App", slog.Any("", done.app), "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	}
-	w.d.Log.Info("Slack App install", "outcome", "installed", "app", done.app,
+	w.d.Log.Info("Slack App install", "outcome", "installed", slog.Any("", done.app),
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	w.toSlackSecrets(rw, r)
 }

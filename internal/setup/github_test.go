@@ -660,7 +660,7 @@ func TestGitHubFlow(t *testing.T) {
 	if v := holdsAny(logs.String(), append(secrets, "code-1")); v != "" {
 		t.Errorf("the log holds %q:\n%s", v, logs)
 	}
-	if !strings.Contains(logs.String(), "outcome=created") || !strings.Contains(logs.String(), "app.slug=pullcue-acme") {
+	if !strings.Contains(logs.String(), "outcome=created") || !strings.Contains(logs.String(), "github_app=pullcue-acme") {
 		t.Errorf("the creation is not logged:\n%s", logs)
 	}
 }
@@ -1679,7 +1679,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 		if !strings.Contains(body, want) || !strings.Contains(body, "<h1>Check the installation</h1>") || strings.Contains(body, happyFace) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
-		if !strings.Contains(logs.String(), "the new GitHub App's installations could not be listed") || !strings.Contains(logs.String(), "app.slug=pullcue-acme") {
+		if !strings.Contains(logs.String(), "the new GitHub App's installations could not be listed") || !strings.Contains(logs.String(), "github_app=pullcue-acme") {
 			t.Errorf("not logged:\n%s", logs)
 		}
 		// Reloading asks again.

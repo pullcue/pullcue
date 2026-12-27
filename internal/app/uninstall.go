@@ -91,7 +91,7 @@ func (u *uninstaller) removeFrom(ctx context.Context, inst githubapp.Installatio
 		return foreign, nil
 	}
 	u.log.Warn("GitHub App uninstalled from an account that does not own it, because PullCue serves only the account that does",
-		"account", account, "account_id", inst.Account.ID, "installation", inst.ID, "serves", owner.Login)
+		"account", account, "account_id", inst.Account.ID, "installation", inst.ID, "owner", owner.Login)
 	rec := records.Uninstalled{Installation: records.InstallationID(inst.ID), AccountID: records.GitHubUserID(inst.Account.ID),
 		Login: account, At: u.now()}
 	if err := u.db.CreateUninstalled(ctx, rec); err != nil {

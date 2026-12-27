@@ -303,12 +303,12 @@ func (h *handling) postMessage(ctx context.Context, it queue.Item, ping records.
 	if pr.AuthorID > 0 {
 		link, linked, err := h.Records.Link(ctx, pr.AuthorID)
 		if damaged(err) {
-			h.Log.Warn("could not read the author's link, so the post leaves out their name in the chat app", "pr", queue.RefAttr(pr.Ref), "err", err)
+			h.Log.Warn("could not read the author's link, so the post leaves out their name in the chat app", queue.PRAttr(pr.Ref, pr.Repository), "err", err)
 		} else if err != nil {
 			return chat.Message{}, err
 		}
 		if linked {
-			d.Author, d.AuthorName = &link.Chat, h.nameOf(ctx, pr.Ref, link.Chat)
+			d.Author, d.AuthorName = &link.Chat, h.nameOf(ctx, pr, link.Chat)
 		}
 	}
 	return PostMessage(pr, d), nil
@@ -323,14 +323,14 @@ func damaged(err error) bool {
 // without the name is better than none. Once reading one has failed in a way that
 // the next would too, no other is read for the job, so that the time it has goes
 // to its posts.
-func (h *handling) nameOf(ctx context.Context, pr records.PRRef, u chat.User) string {
+func (h *handling) nameOf(ctx context.Context, pr records.PullRequest, u chat.User) string {
 	name, known := h.names[u]
 	if known || h.noNames || h.heldFor(callName) > 0 {
 		return name
 	}
 	name, err := h.Directory.DisplayName(ctx, u)
 	if err != nil {
-		h.Log.Warn("could not read the author's name in the chat app, so the post leaves it out", "pr", queue.RefAttr(pr), "chat_user", u.ID, "err", err)
+		h.Log.Warn("could not read the author's name in the chat app, so the post leaves it out", queue.PRAttr(pr.Ref, pr.Repository), "chat_user", u.ID, "err", err)
 		if wait, limited := chat.IsRateLimited(err); limited {
 			h.hold(callName, wait)
 		}

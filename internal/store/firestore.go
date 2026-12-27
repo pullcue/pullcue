@@ -766,7 +766,7 @@ func (f *Firestore) Put(ctx context.Context, r Record) (Version, error) {
 		v, err := f.commitOnce(ctx, w)
 		switch firestoreKind(err) {
 		case fsAborted:
-			f.log.Info("Firestore answered ABORTED to a write with a version; it counts as a conflict", "key", r.Key)
+			f.log.Info("Firestore answered ABORTED to a write with a version; it counts as a conflict", "store_key", r.Key)
 			return "", ErrConflict
 		case fsFailedPrecondition, fsNotFound:
 			return "", ErrConflict
@@ -822,7 +822,7 @@ func (f *Firestore) commit(ctx context.Context, w fsWrite) (Version, error) {
 		if firestoreKind(err) != fsAborted || i == firestoreRepeats {
 			return v, err
 		}
-		f.log.Info("Firestore answered ABORTED to a write; repeating it", "key", w.key(), "repeat", i+1)
+		f.log.Info("Firestore answered ABORTED to a write; repeating it", "store_key", w.key(), "repeat", i+1)
 		if err := f.wait(ctx, d); err != nil {
 			return "", err
 		}

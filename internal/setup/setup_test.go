@@ -542,7 +542,7 @@ func TestWebhookLoggedAtDebug(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/github/webhook", strings.NewReader(`{"zen":"x"}`))
 	r.Header.Set("X-GitHub-Delivery", "guid-1")
 	w.Webhook(httptest.NewRecorder(), r)
-	if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "delivery=guid-1") {
+	if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "github_delivery=guid-1") {
 		t.Errorf("log: %s", logs)
 	}
 }
@@ -558,7 +558,7 @@ func TestOtherPaths(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("webhook: %d", rec.Code)
 	}
-	if strings.Contains(logs.String(), "delivery=guid-1") {
+	if strings.Contains(logs.String(), "github_delivery=guid-1") {
 		t.Errorf("a webhook in setup mode is logged at Info:\n%s", logs)
 	}
 

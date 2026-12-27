@@ -201,7 +201,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return nil
 		}
 		if s.checkFailed() {
-			r.logSkipped(s.ref, router.NoChecks(in.Author, record))
+			r.logSkipped(record, router.NoChecks(in.Author, record))
 		}
 		return r.finish(ctx, record, s.look(record.Look), s.happened)
 	}
@@ -295,9 +295,9 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 			return err
 		}
 	}
-	r.logSkipped(in.Ref, d.Skipped)
+	r.logSkipped(d.Record, d.Skipped)
 	if d.Wait != nil {
-		r.Log.Info("a post waits for the labels that a workflow may add", "pr", queue.RefAttr(in.Ref), "until", d.Wait.Until)
+		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until)
 	}
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
@@ -315,7 +315,7 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 		return err
 	}
 	for _, e := range pr.Owed {
-		r.Log.Info("notification", append(queue.LogAttrs(e), "outcome", "queued")...)
+		r.Log.Info("notification", append(queue.LogAttrs(e, pr.Repository), "outcome", "queued")...)
 	}
 	r.Wake(pr.Owed)
 	return nil
@@ -386,9 +386,9 @@ func (r *Runner) save(ctx context.Context) func(pr records.PullRequest, save boo
 
 // logSkipped logs what an author is not told. The worker says what comes of each
 // entry.
-func (r *Runner) logSkipped(ref records.PRRef, skipped []router.Skipped) {
+func (r *Runner) logSkipped(pr records.PullRequest, skipped []router.Skipped) {
 	for _, s := range skipped {
-		e := records.Entry{Event: s.Event, QueuePlace: records.QueuePlace{Delivery: s.Destination.Delivery, Destination: s.Destination.Name, PR: ref}}
-		r.Log.Info("notification", append(queue.LogAttrs(e), "outcome", "skipped: "+s.Why)...)
+		e := records.Entry{Event: s.Event, QueuePlace: records.QueuePlace{Delivery: s.Destination.Delivery, Destination: s.Destination.Name, PR: pr.Ref}}
+		r.Log.Info("notification", append(queue.LogAttrs(e, pr.Repository), "outcome", "skipped: "+s.Why)...)
 	}
 }

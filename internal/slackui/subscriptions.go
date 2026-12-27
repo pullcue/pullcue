@@ -379,11 +379,11 @@ func (u *UI) subscriptionEventsChanged(ctx context.Context, a slackapp.Action) {
 	f, _, err := u.readForm(ctx, a, m.Account, m.Repository)
 	if refusal, refused := errors.AsType[*settings.Refusal](err); refused {
 		// The account has been unlinked since. Saving the form says so.
-		u.log.Info("subscription form not drawn again", "chat_user", a.User.ID, "github_user", m.Account, "reason", refusal.Reason)
+		u.log.Info("subscription form not drawn again", "chat_user", a.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
 		return
 	}
 	if err != nil {
-		u.log.Error("could not read a subscription", "chat_user", a.User.ID, "github_user", m.Account, "repository", m.Repository, "err", err)
+		u.log.Error("could not read a subscription", "chat_user", a.User.ID, "github_user_id", m.Account, "repository_id", m.Repository, "err", err)
 		return
 	}
 	f.Shown, f.Already = m.Shown, m.Already
@@ -450,7 +450,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		return
 	}
 	if err != nil {
-		u.log.Error("could not read the settings for a press", "button", a.ActionID, "chat_user", a.User.ID, "github_user", id, "repository", repo, "err", err)
+		u.log.Error("could not read the settings for a press", "action_id", a.ActionID, "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo, "err", err)
 		return
 	}
 	view := SubscriptionFormView(f)
@@ -464,15 +464,15 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		// Nothing is checked first, so a repository that has gone can still
 		// be unsubscribed from.
 		if _, err := u.settings.Ignore(ctx, f.Account, repo); err != nil {
-			u.log.Error("could not unsubscribe", "chat_user", a.User.ID, "github_user", id, "repository", repo, "err", err)
+			u.log.Error("could not unsubscribe", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo, "err", err)
 			return
 		}
-		u.log.Info("unsubscribed", "chat_user", a.User.ID, "github_user", id, "repository", repo)
+		u.log.Info("unsubscribed", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo)
 		u.publishHome(ctx, a.User)
 		return
 	}
 	if _, err := u.views.OpenView(toOpen, a.Trigger, view); err != nil {
-		u.log.Error("could not open the form", "button", a.ActionID, "chat_user", a.User.ID, "err", err)
+		u.log.Error("could not open the form", "action_id", a.ActionID, "chat_user", a.User.ID, "err", err)
 	}
 }
 
@@ -482,11 +482,11 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 func (u *UI) followDefaults(ctx context.Context, a slackapp.Action, f SubscriptionForm) {
 	_, err := u.settings.UseDefaults(ctx, f.Account, f.Repository, u.delivery)
 	if err != nil && !errors.Is(err, settings.ErrNotOn) {
-		u.log.Error("could not return a repository to the defaults", "chat_user", a.User.ID, "github_user", f.Account.ID, "repository", f.Repository, "err", err)
+		u.log.Error("could not return a repository to the defaults", "chat_user", a.User.ID, "github_user_id", f.Account.ID, "repository_id", f.Repository, "err", err)
 		return
 	}
 	if err == nil {
-		u.log.Info("repository returned to the defaults", "chat_user", a.User.ID, "github_user", f.Account.ID, "repository", f.Repository)
+		u.log.Info("repository returned to the defaults", "chat_user", a.User.ID, "github_user_id", f.Account.ID, "repository_id", f.Repository)
 	}
 	u.publishHome(ctx, a.User)
 }
@@ -568,13 +568,13 @@ func (u *UI) saveDefaults(ctx context.Context, s slackapp.Submission) slackapp.S
 	refusal, refused := errors.AsType[*settings.Refusal](err)
 	switch {
 	case refused:
-		u.log.Info("defaults refused", "chat_user", s.User.ID, "github_user", m.Account, "reason", refusal.Reason)
+		u.log.Info("defaults refused", "chat_user", s.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
 		return refuse("This GitHub account is not linked to your Slack account any more. Run " + u.command + " connect to link it, then try again.")
 	case err != nil:
-		u.log.Error("could not save the defaults", "chat_user", s.User.ID, "github_user", m.Account, "err", err)
+		u.log.Error("could not save the defaults", "chat_user", s.User.ID, "github_user_id", m.Account, "err", err)
 		return refuse("Something went wrong. Try again in a minute.")
 	}
-	u.log.Info("defaults saved", "chat_user", s.User.ID, "github_user", m.Account)
+	u.log.Info("defaults saved", "chat_user", s.User.ID, "github_user_id", m.Account)
 	return slackapp.SubmissionReply{}
 }
 
@@ -589,11 +589,11 @@ func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 	}
 	subscribe := a.ActionID == settings.ButtonSubscribe
 	if err := u.settings.AnswerOffer(ctx, a.User, a.Message, id, repo, subscribe); err != nil {
-		u.log.Error("could not answer a subscription offer", "chat_user", a.User.ID, "github_user", id, "repository", repo,
+		u.log.Error("could not answer a subscription offer", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo,
 			"subscribe", subscribe, "err", err)
 		return
 	}
-	u.log.Info("subscription offer answered", "chat_user", a.User.ID, "github_user", id, "repository", repo, "subscribe", subscribe)
+	u.log.Info("subscription offer answered", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo, "subscribe", subscribe)
 }
 
 // submitSubscription saves a submitted subscription form. The view says
@@ -630,7 +630,8 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	ctx, cancel := drawing(ctx)
 	defer cancel()
 	if err == nil {
-		u.log.Info("subscription saved", "chat_user", s.User.ID, "github_user", m.Account, "repository", saved.Repository)
+		u.log.Info("subscription saved", "chat_user", s.User.ID, "github_user_id", m.Account,
+			"repository", saved.RepositoryName, "repository_id", saved.Repository)
 		name := repositoryName(saved.RepositoryName, saved.Repository)
 		text := "Subscribed to " + name
 		if m.Repository != 0 {
@@ -661,7 +662,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		}
 		hasForm, why = false, "Something went wrong."
 	case refused:
-		u.log.Info("subscription refused", "chat_user", s.User.ID, "github_user", m.Account, "repository", m.Repository, "reason", refusal.Reason)
+		u.log.Info("subscription refused", "chat_user", s.User.ID, "github_user_id", m.Account, "repository_id", m.Repository, "reason", refusal.Reason)
 		switch refusal.Reason {
 		case settings.ReasonNotLinked:
 			why = "Link your GitHub account first: run " + u.command + " connect, then try again. " +
@@ -673,7 +674,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 			message, why, retry = refusal.Message, refusal.Message, ""
 		}
 	default:
-		u.log.Error("could not save a subscription", "chat_user", s.User.ID, "github_user", m.Account, "repository", m.Repository, "err", err)
+		u.log.Error("could not save a subscription", "chat_user", s.User.ID, "github_user_id", m.Account, "repository_id", m.Repository, "err", err)
 		notice, why = "Something went wrong, and your subscription was not saved. Try again in a minute.", "Something went wrong."
 	}
 	r.missed = notDone(chat.Line{chat.Text(notSaved)}, []string{why}, toHomeTab)
@@ -714,7 +715,7 @@ func (u *UI) alreadyOn(ctx context.Context, s slackapp.Submission, a settings.Ac
 	if !ok {
 		return slack.ModalViewRequest{}, false
 	}
-	u.log.Info("subscription form replaced by the one already saved", "chat_user", s.User.ID, "github_user", a.ID, "repository", repo)
+	u.log.Info("subscription form replaced by the one already saved", "chat_user", s.User.ID, "github_user_id", a.ID, "repository_id", repo)
 	f.Already = true
 	return SubscriptionFormView(f), true
 }
@@ -726,7 +727,7 @@ func (u *UI) storedForm(ctx context.Context, user chat.User, a settings.Account,
 	defer cancel()
 	current, err := u.settings.ReadRepository(ctx, a, repo)
 	if err != nil {
-		u.log.Error("could not read a subscription", "chat_user", user.ID, "github_user", a.ID, "repository", repo, "err", err)
+		u.log.Error("could not read a subscription", "chat_user", user.ID, "github_user_id", a.ID, "repository_id", repo, "err", err)
 		return SubscriptionForm{}, false
 	}
 	return formOf(a, repo, current, u.delivery), true

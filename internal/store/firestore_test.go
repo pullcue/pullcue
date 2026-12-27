@@ -239,7 +239,7 @@ func TestFirestoreAbortedCreate(t *testing.T) {
 	if err != nil || v != "2026-12-18T04:15:55.165307Z" || s.calls != 3 {
 		t.Fatalf("got %q, %v after %d calls", v, err, s.calls)
 	}
-	if n := strings.Count(log.String(), "key=a%b repeat="); n != 2 {
+	if n := strings.Count(log.String(), "store_key=a%b repeat="); n != 2 {
 		t.Errorf("%d repeat lines in log %q, want 2", n, log.String())
 	}
 	if !slices.Equal(waits, []time.Duration{20 * time.Millisecond, 40 * time.Millisecond}) {

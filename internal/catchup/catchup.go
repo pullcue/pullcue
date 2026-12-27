@@ -300,7 +300,7 @@ func (r *Runner) note(ctx context.Context, g *group) error {
 	now := r.now()
 	first, err := r.db.FirstRetry(ctx, g.guid, g.first.DeliveredAt, now, now.Add(RetryRecordLife))
 	if err != nil {
-		r.log.Warn("could not record a retried delivery", "delivery", g.guid, "err", err)
+		r.log.Warn("could not record a retried delivery", "github_delivery", g.guid, "err", err)
 		return fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)
 	}
 	g.asked = first
@@ -311,8 +311,8 @@ func (r *Runner) note(ctx context.Context, g *group) error {
 // first asked for it more than RetryLimit ago and GitHub has sent it since.
 // retried is false when it gave up.
 func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
-	attrs := []any{"delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
-		"attempt", g.latest.ID, "status", g.latest.Status, "first_asked", g.asked}
+	attrs := []any{"github_delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
+		"attempt_id", g.latest.ID, "attempt_status", g.latest.Status, "first_asked", g.asked}
 	if r.now().Sub(g.asked) > RetryLimit && g.latest.DeliveredAt.After(g.asked) {
 		r.log.Info("delivery given up", attrs...)
 		return false, nil

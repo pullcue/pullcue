@@ -1,0 +1,86 @@
+package queue
+
+import (
+	"context"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
+)
+
+// logTo has a worker write its log to the returned builder.
+func logTo(w *Worker) *strings.Builder {
+	var log strings.Builder
+	w.Log = slog.New(slog.NewTextHandler(&log, nil))
+	return &log
+}
+
+// notifications gives the fields of a log's lines about notifications, without
+// what is only in some of them.
+func notifications(log string) []string {
+	var out []string
+	for line := range strings.Lines(log) {
+		if _, fields, ok := strings.Cut(strings.TrimSpace(line), " msg=notification "); ok {
+			out = append(out, regexp.MustCompile(` (late|err|queued)=("[^"]*"|\S+)`).ReplaceAllString(fields, ""))
+		}
+	}
+	return out
+}
+
+// Every line about a notification names the pull request in the fields that a
+// webhook's line has for it.
+func TestNotificationsInTheLog(t *testing.T) {
+	const (
+		named = "installation=7 repository=acme/api repository_id=100 pr="
+		bare  = "installation=7 repository_id=100 pr="
+		to    = " delivery=fake to=T1/U42 outcome="
+	)
+	for name, tt := range map[string]struct {
+		do   func(fx *fixture)
+		want []string
+	}{
+		"told": {func(fx *fixture) {
+			fx.queue(fx.forSarah(1, run(1)))
+			fx.wait(2 * time.Second)
+		}, []string{"key=run/1 " + named + "1" + to + "told"}},
+		"refused": {func(fx *fixture) {
+			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return refuseAll(job, "too long") })
+			fx.queue(fx.forSarah(1, run(1)))
+			fx.wait(2 * time.Second)
+		}, []string{"key=run/1 " + named + "1" + to + "refused"}},
+		"not told": {func(fx *fixture) {
+			fx.changeRepo(func(r *records.PersonRepo) { r.State = records.RepoIgnored })
+			fx.queue(fx.forSarah(1, run(1)))
+			fx.wait(2 * time.Second)
+		}, []string{"key=run/1 " + named + "1" + to + `"not told: the repository is not on"`}},
+		"the record has gone": {func(fx *fixture) {
+			fx.queue(fx.forSarah(2, run(1)))
+			fx.wait(2 * time.Second)
+		}, []string{"key=run/1 " + bare + "2" + to + `"not told: the pull request's record has gone"`}},
+		"expired": {func(fx *fixture) {
+			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return failAll(job, "HTTP 503") })
+			fx.queue(fx.forSarah(1, run(1)))
+			fx.wait(expireAfter + time.Hour)
+		}, []string{"key=run/1 " + named + "1" + to + "expired"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scenario(t, store.NewMemory(), func(fx *fixture) {
+				fx.subscribe(fake)
+				fx.pr(1, nil)
+				w := fx.worker("a")
+				log := logTo(w)
+				stop := fx.start(w)
+				tt.do(fx)
+				stop()
+				if got := notifications(log.String()); !slices.Equal(got, tt.want) {
+					t.Errorf("logged %q\nwant   %q", got, tt.want)
+				}
+			})
+		})
+	}
+}
