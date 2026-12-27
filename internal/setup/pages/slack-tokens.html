@@ -20,7 +20,7 @@ warning never stops it being sent. */}}
 <h2 class="step">1. Create the Slack App</h2>
 <p>For one workspace, on any Slack plan:</p>
 <p><a class="button" href="{{.CreateApp.URL}}" target="_blank" rel="noopener">{{.CreateApp.Text}}</a></p>
-<p>For several workspaces of a Slack Enterprise Grid organisation, create it with this link. An Org Admin has to install it. {{template "link" .Grid}}</p>
+<p>For several workspaces of a Slack Enterprise Grid organisation, use this button instead. An Org Admin has to install the Slack App. {{template "link" .Grid}}</p>
 <p><a class="button secondary" href="{{.CreateForOrg.URL}}" target="_blank" rel="noopener">{{.CreateForOrg.Text}}</a></p>
 <p>On Slack, pick your workspace, review the summary and click <strong>Create</strong>. For an organisation, pick any of its workspaces.</p>
 <details class="how">
@@ -65,7 +65,8 @@ warning never stops it being sent. */}}
 </details>
 <details class="how">
 <summary><span>Installing it for an organisation?</span></summary>
-<p>If you are not an Org Admin, add one to the Slack App under <strong>Collaborators</strong>, or request the install and wait for an Org Admin to approve it. If you created it for one workspace, click <strong>Opt-In</strong> under <strong>Org Level Apps</strong> in its settings before that.</p>
+<p>If you created the Slack App for one workspace, first click <strong>Opt-In</strong> under <strong>Org Level Apps</strong> in its settings.</p>
+<p>If you are not an Org Admin, add one to the Slack App under <strong>Collaborators</strong>, or request the install and wait for an Org Admin to approve it.</p>
 <p>The install puts the Slack App in no workspace yet. In the organisation's admin dashboard, under <strong>Integrations</strong> and then <strong>Installed apps</strong>, the Org Admin adds it to each workspace that should have it, with <strong>Add to more workspaces</strong> in its menu. Nobody can use PullCue until then.</p>
 </details>
 <hr>
