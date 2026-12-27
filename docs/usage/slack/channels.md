@@ -35,7 +35,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
    Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the four "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
-2. **Fill it in and press Save.** The form says "Saving…" while PullCue checks the rule with GitHub. If something is wrong, the form comes back as you filled it in and says what, under the field.
+2. **Fill it in and press Save.** The form says "Saving…" while PullCue checks the rule with GitHub. If something is wrong, the form comes back as you filled it in. The top of it names the fields to look at, and the reason is under each.
 3. **PullCue shows the channel's rules,** with the new one in it.
 
 If you close the form while it says "Saving…", PullCue carries on. It sends you a direct message only if the rule could not be saved.

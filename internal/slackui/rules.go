@@ -388,11 +388,13 @@ func formTitle(number int) string {
 	return "Edit rule"
 }
 
-// withMessages adds the form's notice and messages to its blocks.
+// withMessages adds the form's notice and messages to its blocks. The notice names
+// the fields that have a message, because a message is small and may be further
+// down than the view shows.
 func (f RuleForm) withMessages(blocks []slack.Block) []slack.Block {
 	var out []slack.Block
 	if f.Notice != "" {
-		out = append(out, section("notice", limit(f.Notice, 3000)))
+		out = append(out, section("notice", limit(f.Notice+f.whereMessagesAre(blocks), 3000)))
 	}
 	if msg := f.Messages[rules.FieldNone]; msg != "" {
 		out = append(out, section("whole", limit(msg, 3000)))
@@ -406,6 +408,25 @@ func (f RuleForm) withMessages(blocks []slack.Block) []slack.Block {
 		}
 	}
 	return out
+}
+
+// whereMessagesAre ends the notice with the labels of the fields that have a
+// message, or is empty if none has.
+func (f RuleForm) whereMessagesAre(blocks []slack.Block) string {
+	var labels []string
+	for _, b := range blocks {
+		if in, ok := b.(*slack.InputBlock); ok && f.Messages[rules.Field(in.BlockID)] != "" {
+			labels = append(labels, `"`+in.Label.Text+`"`)
+		}
+	}
+	switch n := len(labels); n {
+	case 0:
+		return ""
+	case 1:
+		return " See the message under " + labels[0] + "."
+	default:
+		return " See the messages under " + strings.Join(labels[:n-1], ", ") + " and " + labels[n-1] + "."
+	}
 }
 
 // textInput is a one-line text input whose block and action IDs are the

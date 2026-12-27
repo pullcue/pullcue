@@ -1615,7 +1615,7 @@ func TestSubmitRefused(t *testing.T) {
 	if got, _ := readMetadata(v.PrivateMetadata); c.ViewID != "VFORM" || v.CallbackID != callbackForm || v.Submit == nil || got != m {
 		t.Errorf("updated %q to %s", c.ViewID, c.View)
 	}
-	if got := sections(v)[0]; got != "This rule was not saved." {
+	if got := sections(v)[0]; got != `This rule was not saved. See the messages under "Repositories", "Skip if labelled" and "When approved".` {
 		t.Errorf("the form starts with %q", got)
 	}
 	msgs := under(v)
@@ -1640,7 +1640,7 @@ func TestSubmitRefused(t *testing.T) {
 	again["repositories"] = "acme api"
 	f.submit(formSubmission(alice, m, again))
 	v = f.slack.expect(t, "views.update")[0].view(t)
-	if got := sections(v); got[0] != "This rule was not saved." || !strings.HasPrefix(got[1], "PullCue is not in this channel, so the rules here cannot post.") {
+	if got := sections(v); got[0] != `This rule was not saved. See the message under "Repositories".` || !strings.HasPrefix(got[1], "PullCue is not in this channel, so the rules here cannot post.") {
 		t.Errorf("the form starts with %q", got[:2])
 	}
 	if got := under(v); len(got) != 1 || !strings.Contains(got["repositories"], `"acme api" is not a repository name.`) {

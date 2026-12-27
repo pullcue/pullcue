@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "This rule was not saved.",
+        "text": "This rule was not saved. See the messages under \"Repositories\" and \"When closed\".",
         "emoji": false
       },
       "block_id": "notice"
