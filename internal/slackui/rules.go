@@ -44,10 +44,6 @@ const (
 	menuDelete = "delete"
 )
 
-// answerLimit is how long the answer to a submitted form may take. Slack
-// waits 3 seconds for it, and the work may take longer.
-const answerLimit = 2800 * time.Millisecond
-
 // maxListed is how many rules the list shows. Each takes three blocks, a
 // divider and two sections, and a view may hold 100.
 const maxListed = 30

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slack-go/slack"
 
@@ -426,6 +427,44 @@ func listedOn(v slack.HomeTabViewRequest) []string {
 	return out
 }
 
+// saved submits a subscription form, and checks that it says it is saving and then
+// that the repository's subscription was saved.
+func (f fixture) saved(t *testing.T, s slackapp.Submission, name string) {
+	t.Helper()
+	m, err := readSubMetadata(s.PrivateMetadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, want := "New subscription", "Subscribed to "+name
+	if m.Repository != 0 {
+		title, want = "Edit subscription", "Saved your settings for "+name
+	}
+	before := len(f.sender.Calls())
+	if v := f.result(t, s); v.CallbackID != callbackResult || v.Title.Text != title || v.Close.Text != "Close" || v.Submit != nil ||
+		!slices.Equal(sections(v), []string{want}) {
+		t.Fatalf("showed %s, want %q", mustJSON(t, v), want)
+	}
+	if calls := f.sender.Calls()[before:]; len(calls) != 0 {
+		t.Errorf("sent %+v", calls)
+	}
+}
+
+// result submits a subscription form, and returns what replaced the view that
+// said it was saving.
+func (f fixture) result(t *testing.T, s slackapp.Submission) slack.ModalViewRequest {
+	t.Helper()
+	m, err := readSubMetadata(s.PrivateMetadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waits(t, s, subscriptionTitle(m.Repository), "Saving…")
+	c := f.slack.expect(t, "views.update")[0]
+	if c.ViewID != "VFORM" {
+		t.Errorf("updated %q", c.ViewID)
+	}
+	return c.view(t)
+}
+
 func TestSubscribeFromHome(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
@@ -436,9 +475,7 @@ func TestSubscribeFromHome(t *testing.T) {
 
 	s := submitted(alice, v, customTyped(" acme/api "))
 	s.Selected[inputEvents] = []string{"checks_failed"}
-	if reply := f.submit(s); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Errorf("reply %+v, want the form closed", reply)
-	}
+	f.saved(t, s, "acme/api")
 	got := f.repo(t, apiRepo)
 	if got.RepositoryName != "acme/api" {
 		t.Errorf("stored %+v", got)
@@ -468,9 +505,7 @@ func TestSubscribeWithTheSecondAccount(t *testing.T) {
 	if got := mustJSON(t, v); !strings.Contains(got, "Your GitHub account @octocat-work must be able to read it.") {
 		t.Errorf("opened %s, want it to name the second account", got)
 	}
-	if reply := f.submit(submitted(alice, v, map[string]string{inputRepository: "acme/api"})); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, submitted(alice, v, map[string]string{inputRepository: "acme/api"}), "acme/api")
 	got := f.repos(t, work.ID)
 	if len(got) != 1 {
 		t.Fatalf("the second account has %+v, want one repository", got)
@@ -499,7 +534,7 @@ func TestSubscriptionFormRefused(t *testing.T) {
 	tests := []struct {
 		name  string
 		s     slackapp.Submission
-		field string
+		field string // Empty if the form cannot come back.
 		msg   string
 	}{
 		{"no such repository", typing(alice, "acme/nothing"), inputRepository,
@@ -508,8 +543,8 @@ func TestSubscriptionFormRefused(t *testing.T) {
 			"PullCue can't find acme/secret, or your GitHub account can't read it."},
 		{"not owner/name", typing(alice, "api"), inputRepository,
 			"Write the repository as owner/name, such as acme/api."},
-		{"another person's account", typing(bob, "acme/api"), inputRepository, notLinked},
-		{"another person's repository", submitted(bob, SubscriptionFormView(gone), nil), inputEvents, notLinked},
+		{"another person's account", typing(bob, "acme/api"), "", notLinked},
+		{"another person's repository", submitted(bob, SubscriptionFormView(gone), nil), "", notLinked},
 		{"fixed repository no longer available", submitted(alice, SubscriptionFormView(gone), nil), inputEvents,
 			"PullCue can't find acme/deleted, or your GitHub account can't read it."},
 	}
@@ -520,10 +555,26 @@ func TestSubscriptionFormRefused(t *testing.T) {
 			f.link(t, bob, 103, "hubber")
 			f.choose(t, chosen(999, "acme/deleted", nil, settings.DefaultFilters()))
 			before := f.repos(t, octocat.ID)
-			reply := f.submit(tt.s)
-			if !reflect.DeepEqual(reply.Errors, map[string]string{tt.field: tt.msg}) || reply.View != nil {
-				t.Errorf("reply %+v", reply)
+			v := f.result(t, tt.s)
+			if got := sections(v); got[0] != "Your subscription was not saved." {
+				t.Errorf("starts with %q", got[0])
 			}
+			if tt.field == "" {
+				if v.CallbackID != callbackResult || sections(v)[1] != tt.msg {
+					t.Errorf("showed %s", mustJSON(t, v))
+				}
+			} else if v.CallbackID != callbackSubscription || v.PrivateMetadata != tt.s.PrivateMetadata ||
+				!maps.Equal(under(v), map[string]string{tt.field: tt.msg}) {
+				t.Errorf("showed %s", mustJSON(t, v))
+			} else if got, want := mustJSON(t, submitted(tt.s.User, v, nil)), mustJSON(t, tt.s); got != want {
+				t.Errorf("submitting the form again sends %s, want %s", got, want)
+			}
+
+			// With the view closed, a direct message says it.
+			f.slack.failWith("views.update", "not_found")
+			f.submit(tt.s)
+			f.expectDM(t, tt.s.User, "Your subscription was not saved.\n"+tt.msg+"\nOpen the Home tab to try again.")
+			f.slack.expect(t, "views.update")
 			if got := f.repos(t, 103); len(got) != 0 {
 				t.Errorf("hubber has %+v", got)
 			}
@@ -541,13 +592,10 @@ func TestSubscriptionFormAlreadySubscribed(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	f.choose(t, customRepo())
 	before := f.repo(t, apiRepo)
-	reply := f.submit(typing(alice, "ACME/api"))
-	if reply.Errors != nil || reply.View == nil {
-		t.Fatalf("reply %+v, want the form replaced", reply)
-	}
+	v := f.result(t, typing(alice, "ACME/api"))
 	want := editForm(customRepo())
 	want.Already = true
-	if got := mustJSON(t, reply.View); got != mustJSON(t, SubscriptionFormView(want)) {
+	if got := mustJSON(t, v); got != mustJSON(t, SubscriptionFormView(want)) {
 		t.Errorf("replaced with %s", got)
 	}
 	if after := f.repo(t, apiRepo); !reflect.DeepEqual(after, before) {
@@ -568,9 +616,7 @@ func TestEditFromHome(t *testing.T) {
 	s := submitted(alice, v, map[string]string{inputChecks: checksRequired, inputRequireLabels: "", inputExcludeLabels: "",
 		inputIgnoreChecks: "", inputIgnoreWorkflows: "release"})
 	s.Selected[inputEvents] = []string{"reviews_complete", "changes_requested", "checks_failed", "workflow_failed"}
-	if reply := f.submit(s); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Errorf("reply %+v", reply)
-	}
+	f.saved(t, s, "acme/api")
 	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, ticks(true, true, true, true),
 		records.RepoFilters{RequiredChecksOnly: true, IgnoreWorkflows: []string{"release"}})
 	f.onePublished(t, alice)
@@ -600,9 +646,7 @@ func TestSaveNamesOnlyTheBoxesChanged(t *testing.T) {
 	}
 	s := submitted(alice, v, nil)
 	s.Selected[inputEvents] = []string{"reviews_complete", "checks_failed", "workflow_failed"}
-	if reply := f.submit(s); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, s, "acme/api")
 	hasChosen(t, f.repo(t, apiRepo), records.RepoOn,
 		records.Boxes{settings.ChangesRequested: false, settings.WorkflowFailed: false}, settings.DefaultFilters())
 }
@@ -800,10 +844,7 @@ func TestOldCustomizeButtonDoesNothing(t *testing.T) {
 // last decision wins.
 func TestOfferAnsweredFromHomeFirst(t *testing.T) {
 	f, ref := offerFixture(t)
-	reply := f.submit(submitted(alice, SubscriptionFormView(newForm()), customTyped("acme/api")))
-	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, submitted(alice, SubscriptionFormView(newForm()), customTyped("acme/api")), "acme/api")
 	f.onePublished(t, alice)
 	f.ui.Action(ctx, press(alice, actionUnsubscribe, "101/100"))
 	f.onePublished(t, alice)
@@ -816,6 +857,90 @@ func TestOfferAnsweredFromHomeFirst(t *testing.T) {
 	if text, _ := f.edited(t, ref); text != subscribedText {
 		t.Errorf("offer edited to %q", text)
 	}
+}
+
+// With each call to GitHub taking 5 seconds, a subscription is saved, and with
+// one that never answers the form comes back. Both are answered at once.
+func TestSubscriptionWithSlowGitHub(t *testing.T) {
+	timed(t, 5*time.Second, func(t *testing.T, f fixture, m *memViews) {
+		if answered, _ := f.answeredAt(typing(alice, "acme/api")); answered != 0 {
+			t.Errorf("answered after %v", answered)
+		}
+		if len(m.updates) != 1 || m.updates[0].at != 15*time.Second || sections(m.updates[0].view)[0] != "Subscribed to acme/api" {
+			t.Errorf("updates %+v", m.updates)
+		}
+		if got := f.repo(t, apiRepo); got.State != records.RepoOn {
+			t.Errorf("stored %+v", got)
+		}
+		if got := m.take(); len(got) != 1 {
+			t.Errorf("published the tab %d times", len(got))
+		}
+	})
+	timed(t, -1, func(t *testing.T, f fixture, m *memViews) {
+		s := submitted(alice, SubscriptionFormView(newForm()), customTyped("acme/api"))
+		if answered, took := f.answeredAt(s); answered != 0 || took != settings.CheckLimit {
+			t.Errorf("answered after %v and done after %v", answered, took)
+		}
+		v := m.updates[0].view
+		if got := sections(v)[0]; v.CallbackID != callbackSubscription || len(under(v)) != 0 ||
+			got != "GitHub did not answer in time, so the repository could not be checked and your subscription was not saved. Try again in a minute." {
+			t.Errorf("starts with %q, and has %v", got, under(v))
+		}
+		if got, want := mustJSON(t, submitted(alice, v, nil)), mustJSON(t, s); got != want {
+			t.Errorf("submitting the form again sends %s, want %s", got, want)
+		}
+		m.stuck = true
+		if _, took := f.answeredAt(s); took != settings.CheckLimit+drawCallLimit {
+			t.Errorf("done after %v", took)
+		}
+		f.expectDM(t, alice, "Your subscription was not saved.\nGitHub did not answer in time.\nOpen the Home tab to try again.")
+	})
+}
+
+// The defaults form is answered when it is saved, before the tab is drawn.
+func TestDefaultsAnsweredBeforeTheTab(t *testing.T) {
+	timed(t, -1, func(t *testing.T, f fixture, m *memViews) {
+		f.choose(t, customRepo())
+		answered, took := f.answeredAt(savingDefaults(alice, DefaultsFormView(newForm()), settings.ChecksFailed))
+		if answered != 0 || took != 2*time.Second || len(m.take()) != 1 {
+			t.Errorf("answered after %v and done after %v", answered, took)
+		}
+	})
+}
+
+// A failure that is not a refusal brings the form back, or without the account
+// only the reason.
+func TestSubscriptionFails(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.github.instErr = errors.New("502 Bad Gateway")
+	const notice = "Something went wrong, and your subscription was not saved. Try again in a minute."
+	if v := f.result(t, typing(alice, "acme/api")); v.CallbackID != callbackSubscription || sections(v)[0] != notice {
+		t.Errorf("showed %q", sections(v))
+	}
+	f.nonePublished(t)
+
+	f = newFixture(t, failingStore{store.NewMemory()})
+	v := f.result(t, typing(alice, "acme/api"))
+	if want := []string{"Your subscription was not saved.", "Something went wrong."}; v.CallbackID != callbackResult || !slices.Equal(sections(v), want) {
+		t.Errorf("showed %q", sections(v))
+	}
+}
+
+// Someone who closed the view is not told that a subscription was saved, which
+// the tab shows, and is told that one they have already was not changed.
+func TestSubscriptionWithTheViewClosed(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	f.slack.failWith("views.update", "not_found")
+	f.submit(typing(alice, "acme/api"))
+	f.onePublished(t, alice)
+	if calls := f.sender.Calls(); len(calls) != 0 {
+		t.Errorf("sent %+v", calls)
+	}
+	f.submit(typing(alice, "acme/api"))
+	f.nonePublished(t)
+	f.expectDM(t, alice, "Your subscription was not saved.\nYou are subscribed to acme/api already.\nOpen the Home tab to try again.")
 }
 
 // The limit refuses a 51st subscription from the offer and from the form.
@@ -842,9 +967,8 @@ func TestSubscriptionLimitFromEachPlace(t *testing.T) {
 	})
 	t.Run("Subscribe to a repository", func(t *testing.T) {
 		f, _ := full(t)
-		reply := f.submit(typing(alice, "acme/web"))
-		if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: settings.MsgLimit}) {
-			t.Errorf("reply %+v", reply)
+		if got := under(f.result(t, typing(alice, "acme/web"))); !maps.Equal(got, map[string]string{inputRepository: settings.MsgLimit}) {
+			t.Errorf("messages %v", got)
 		}
 		f.nonePublished(t)
 	})
@@ -1114,9 +1238,7 @@ func TestSubscriptionFormRedraw(t *testing.T) {
 	}
 
 	// Saving keeps the hidden fields' stored values.
-	if reply := f.submit(submitted(alice, v3, nil)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, submitted(alice, v3, nil), "acme/api")
 	want := customFilters()
 	want.RequireLabels, want.ExcludeLabels = []string{"typed label"}, []string{"skip me"}
 	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, ticks(true, false, false, false), want)
@@ -1149,17 +1271,17 @@ func TestNewSubscriptionFormRedraw(t *testing.T) {
 		t.Errorf("the repository starts with %q", got)
 	}
 
-	reply := f.submit(submitted(alice, v1, nil))
-	if !reflect.DeepEqual(reply.Errors, map[string]string{inputRepository: "PullCue can't find acme/nothing, or your GitHub account can't read it."}) ||
-		reply.View != nil {
-		t.Errorf("reply %+v", reply)
+	// The refused form keeps what was typed, and hides the same fields.
+	v2 := f.result(t, submitted(alice, v1, nil))
+	if got := under(v2); !maps.Equal(got, map[string]string{inputRepository: "PullCue can't find acme/nothing, or your GitHub account can't read it."}) {
+		t.Errorf("messages %v", got)
+	}
+	if got := inputIDs(v2); !reflect.DeepEqual(got, inputIDs(v1)) {
+		t.Errorf("the refused form has %v", got)
 	}
 	f.nonePublished(t)
 
-	reply = f.submit(submitted(alice, v1, map[string]string{inputRepository: "acme/api"}))
-	if !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, submitted(alice, v2, map[string]string{inputRepository: "acme/api"}), "acme/api")
 	hasChosen(t, f.repo(t, apiRepo), records.RepoOn, records.Boxes{settings.ChangesRequested: false, settings.ChecksFailed: false,
 		settings.WorkflowFailed: false}, records.RepoFilters{RequiredChecksOnly: true, RequireLabels: []string{"frontend"}})
 	f.onePublished(t, alice)
@@ -1171,16 +1293,13 @@ func TestSubscriptionFormRedrawKeepsNotice(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.choose(t, customRepo())
-	reply := f.submit(typing(alice, "acme/api"))
-	if reply.View == nil {
-		t.Fatalf("reply %+v", reply)
-	}
+	v0 := f.result(t, typing(alice, "acme/api"))
 	const notice = "You are subscribed to acme/api already. These are its settings."
-	if !strings.Contains(mustJSON(t, reply.View), notice) {
-		t.Fatalf("replaced with %s", mustJSON(t, reply.View))
+	if !strings.Contains(mustJSON(t, v0), notice) {
+		t.Fatalf("replaced with %s", mustJSON(t, v0))
 	}
-	v := f.redrawn(t, tick(alice, *reply.View, nil, settings.ChecksFailed, settings.WorkflowFailed))
-	sameFrame(t, *reply.View, v)
+	v := f.redrawn(t, tick(alice, v0, nil, settings.ChecksFailed, settings.WorkflowFailed))
+	sameFrame(t, v0, v)
 	if !strings.Contains(mustJSON(t, v), notice) {
 		t.Errorf("redrawn as %s", mustJSON(t, v))
 	}
@@ -1214,9 +1333,7 @@ func TestRedrawKeepsWhatTheBoxesWere(t *testing.T) {
 		t.Fatal(err)
 	}
 	v = f.redrawn(t, tick(alice, v, nil, settings.ReviewsComplete, settings.ChecksFailed, settings.WorkflowFailed))
-	if reply := f.submit(submitted(alice, v, nil)); !reflect.DeepEqual(reply, slackapp.SubmissionReply{}) {
-		t.Fatalf("reply %+v", reply)
-	}
+	f.saved(t, submitted(alice, v, nil), "acme/api")
 	hasChosen(t, f.repo(t, apiRepo), records.RepoOn,
 		records.Boxes{settings.ChangesRequested: false, settings.WorkflowFailed: false}, settings.DefaultFilters())
 }
@@ -1234,9 +1351,8 @@ func TestSubscriptionFormAfterUnlinking(t *testing.T) {
 	f.ui.Action(ctx, tick(alice, v, nil, settings.ReviewsComplete))
 	f.slack.expect(t)
 	f.logIsQuiet(t)
-	reply := f.submit(submitted(alice, v, nil))
-	if msg := reply.Errors[inputEvents]; !strings.HasPrefix(msg, "Link your GitHub account first") {
-		t.Errorf("reply %+v", reply)
+	if got := sections(f.result(t, submitted(alice, v, nil))); len(got) != 2 || !strings.HasPrefix(got[1], "Link your GitHub account first") {
+		t.Errorf("showed %q", got)
 	}
 }
 
@@ -1348,6 +1464,15 @@ func (f fixture) shownFor(t *testing.T) (api, web string) {
 		t.Fatalf("the tab lists %q", texts)
 	}
 	return texts[0], texts[1]
+}
+
+func TestSubscriptionFormRefusedView(t *testing.T) {
+	f := newForm()
+	f.Typed, f.Notice, f.Message = "acme/apy", "Your subscription was not saved.", "PullCue can't find acme/apy, or your GitHub account can't read it."
+	golden(t, "subscription.new.refused.json", SubscriptionFormView(f))
+	f = editForm(customRepo())
+	f.Notice, f.Message = "Your subscription was not saved.", "PullCue can't find acme/api, or your GitHub account can't read it."
+	golden(t, "subscription.edit.refused.json", SubscriptionFormView(f))
 }
 
 func TestDefaultsFormView(t *testing.T) {

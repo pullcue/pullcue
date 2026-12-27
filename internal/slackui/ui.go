@@ -163,9 +163,9 @@ func (u *UI) Submission(ctx context.Context, s slackapp.Submission, answer func(
 	case callbackDelete:
 		u.submitDelete(ctx, s, answer)
 	case callbackSubscription:
-		answer(u.submitSubscription(ctx, s))
+		u.submitSubscription(ctx, s, answer)
 	case callbackDefaults:
-		answer(u.submitDefaults(ctx, s))
+		u.submitDefaults(ctx, s, answer)
 	default:
 		answer(slackapp.SubmissionReply{})
 	}

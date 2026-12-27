@@ -1411,9 +1411,12 @@ func (f fixture) waits(t *testing.T, s slackapp.Submission, title, doing string)
 	if v.Title.Text != title || v.CallbackID != callbackWaiting || v.Submit != nil || !slices.Equal(sections(v), []string{doing}) {
 		t.Errorf("answered with %s", mustJSON(t, v))
 	}
-	const help = "This usually takes a few seconds. If nothing changes after a minute, close this and " +
-		"run /pullcue list to see whether your change was made."
-	if got := under(v)[""]; got != help {
+	where := "run /pullcue list"
+	if s.CallbackID == callbackSubscription {
+		where = "look at the Home tab"
+	}
+	if got := under(v)[""]; got != "This usually takes a few seconds. If nothing changes after a minute, close this and "+
+		where+" to see whether your change was made." {
 		t.Errorf("the small text is %q", got)
 	}
 	// Slack drops an answer of 20 KB or more.
