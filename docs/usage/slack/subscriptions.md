@@ -32,7 +32,7 @@ Shows: the App Home tab of a linked user with no repositories: the heading "Subs
 There are two ways.
 
 - **Answer the offer.** The first time PullCue sees one of your pull requests in a repository, it [offers you a subscription](personal-notifications.md#the-first-message-an-offer). **Subscribe** turns on the messages that are ticked in [your defaults](#your-defaults), which is all four to start with.
-- **From the App Home tab.** Press **Subscribe to a repository**, type the repository as `owner/name`, such as `acme/api`, and choose your settings.
+- **From the App Home tab.** Press **Subscribe to a repository**, type the repository as `owner/name`, such as `acme/api`, choose your settings and press **Subscribe**. The form says "Saving…" while PullCue checks the repository with GitHub, and then "Subscribed to acme/api".
 
 You can subscribe to a repository if your GitHub account can read it and PullCue watches it. Otherwise the form says "PullCue can't find acme/api, or your GitHub account can't read it". Ask whoever looks after PullCue whether it is installed on that repository.
 
@@ -57,7 +57,7 @@ Shows: the top of the "Edit subscription" form, with one box under "Notify me wh
 -->
 
 1. Press **Edit** on the repository.
-2. Tick or clear the box and save.
+2. Tick or clear the box and press **Save**. When the form says that your settings are saved, close it.
 
 That box is now set for this repository, and the form marks it so. Changing your defaults does not change it. The boxes you left alone still follow your defaults.
 

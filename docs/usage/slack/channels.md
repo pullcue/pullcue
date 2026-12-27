@@ -29,14 +29,16 @@ A rule belongs to one channel, and says which pull requests are posted there.
 
 ## Add a rule
 
-1. **In the channel, run `/pullcue add`.** A form opens that only you can see.
+1. **In the channel, run `/pullcue add`.** A form opens that only you can see. It may say "Loading…" for a moment.
 
    <!-- SCREENSHOT images/rule-form.png
    Shows: the "Add a rule" form: the line that begins "PullCue posts each pull request that matches this rule in #<channel> once", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the four "When" menus, filled in with example values (api, web / payments / frontend).
    -->
 
-2. **Fill it in and press Save.** If something is wrong, the form stays open and says what, beside the field.
+2. **Fill it in and press Save.** The form says "Saving…" while PullCue checks the rule with GitHub. If something is wrong, the form comes back as you filled it in and says what, under the field.
 3. **PullCue shows the channel's rules,** with the new one in it.
+
+If you close the form while it says "Saving…", PullCue still saves the rule. It sends you a direct message only if the rule was not saved.
 
 The rule posts to the channel you ran the command in. The form has no field for the channel.
 
@@ -50,7 +52,8 @@ Shows: the "Channel rules" window for a channel with two rules. Each rule shows 
 
 - Each rule shows what it matches and what happens afterwards. Its organisation, repositories and team link to GitHub.
 - The menu beside a rule has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
-- **Add a rule** is at the bottom.
+- After you save or delete, press **Back to the list**.
+- **Add a rule** is at the bottom. A channel can have 5 rules. If it has that many, delete one to add another.
 - To move a rule to another channel, delete it and add it there.
 - **The channel is told.** When someone adds, changes or deletes a rule, PullCue says so in the channel, in small print, naming them and the rule's repositories, team and labels. For example: "@alice changed rule 3. It is now acme/api, team acme/payments." For a deleted rule it names only the repositories.
 

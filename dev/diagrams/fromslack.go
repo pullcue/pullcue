@@ -42,7 +42,7 @@ var fromSlack = diagram{
 			rows: [][]string{
 				{"/pullcue connect, disconnect", "within 3 seconds", "Replies with a link to GitHub, or removes the person's links"},
 				{"/pullcue list, add", "within 3 seconds", "Opens the channel's list of rules, or the form for a new one"},
-				{"A form is submitted", "within 3 seconds", "Checks it, asking GitHub about any repository it names, then saves the rule or settings"},
+				{"A form is submitted", "within 3 seconds", "Shows \"Saving…\", asks GitHub about any repository it names, saves, then shows the result"},
 				{"A button is pressed", "acknowledged at once", "Opens a form, redraws a screen, or answers a subscription offer"},
 				{"The App Home tab is opened", "acknowledged at once", "Reads the person's accounts and settings, and draws the tab"},
 				{"A user is deactivated", "acknowledged at once", "Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed"},
@@ -59,7 +59,7 @@ var fromSlack = diagram{
 		heading("Asking GitHub during a save"),
 		notes{
 			{0, "Renamed GitHub accounts", "PullCue identifies people by account ID. If GitHub's answer is not about that account, PullCue looks up its login by ID and asks again if it has changed."},
-			{0, "The 3 seconds", "This is Slack's limit. A save gives its GitHub checks 2.5 seconds, then asks the person to try again."},
+			{0, "If GitHub is slow", "The form is answered before GitHub is asked. GitHub then has 22 seconds, after which the person is asked to try again."},
 		},
 	},
 }
