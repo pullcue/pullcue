@@ -1,6 +1,6 @@
 # Metrics for Prometheus
 
-PullCue can give [Prometheus](https://prometheus.io) numbers about itself, so that you can graph them and set alerts with the tools you already have. This page says how to turn the metrics on, how to have Prometheus read them, and what each one is. They are optional, and off by default.
+PullCue can give [Prometheus](https://prometheus.io) numbers about itself, so that you can graph them and set alerts with the tools you already have. This page says how to turn the metrics on, how to have Prometheus read them, and what each one is. They are optional, and off by default. For Grafana, there is a [ready-made dashboard](grafana.md).
 
 ## Turn them on
 

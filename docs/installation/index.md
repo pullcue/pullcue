@@ -111,6 +111,7 @@ PullCue stays in setup mode for as long as it has a setup token. Once the setup 
 - [Configuration](configuration.md): every variable and every Helm value
 - [Alerts in Slack](alerts.md): being told when something is wrong with your deployment
 - [Metrics for Prometheus](metrics.md): graphs and alerts in the tools you already have
+- [Grafana dashboard](grafana.md): a ready-made dashboard that draws those metrics
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
 - [Registering the GitHub App by hand](github-app-manual.md), for one owned by a GitHub enterprise

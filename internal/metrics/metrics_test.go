@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -119,6 +120,29 @@ func TestLabels(t *testing.T) {
 	}
 	if !maps.EqualFunc(onPage, labels, slices.Equal) {
 		t.Errorf("%s lists\n%v, want\n%v", page.Path(), onPage, labels)
+	}
+}
+
+// The Grafana dashboard that grafana.md offers asks only for metrics that PullCue
+// has. A histogram is asked for by its buckets.
+func TestDashboard(t *testing.T) {
+	const file = "grafana/pullcue-dashboard.json"
+	if page := installpages.Read(t, "grafana.md"); !strings.Contains(page.Text, "]("+file+")") {
+		t.Errorf("%s does not link %s", page.Path(), file)
+	}
+	text := installpages.Read(t, file).Text
+	if !json.Valid([]byte(text)) {
+		t.Fatalf("%s is not JSON", file)
+	}
+	names := regexp.MustCompile(`pullcue_[a-z_]+`).FindAllString(text, -1)
+	if len(names) == 0 {
+		t.Fatalf("%s names no metric", file)
+	}
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		if _, ok := labels[strings.TrimSuffix(name, "_bucket")]; !ok {
+			t.Errorf("%s asks for %s, which PullCue does not have", file, name)
+		}
 	}
 }
 
