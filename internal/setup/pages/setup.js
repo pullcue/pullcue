@@ -11,6 +11,8 @@
 //   it, and loaded again when the browser shows it as it was left.
 // - A download link to a data: address, as a block of secrets has, gets a
 //   blob: address with the same bytes.
+// - A button with data-make-secret="<id>" makes a random secret, once, shows
+//   it in that element and puts it in the box that data-fill names.
 // - A link with data-generate downloads the GitHub App's block of secrets,
 //   made from the boxes of the page that registers the app by hand.
 //
@@ -121,6 +123,25 @@
     if (event.persisted && emptied) {
       history.go(0);
     }
+  });
+
+  // Make a secret: 32 random bytes as 64 characters of 0-9 and a-f, as
+  // "openssl rand -hex 32" prints. The button goes once it is clicked, so that
+  // the page never replaces a secret that GitHub may have by now. The box is
+  // told of its new value, as if it had been typed.
+  document.querySelectorAll("button[data-make-secret]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var shown = document.getElementById(button.getAttribute("data-make-secret"));
+      var box = document.getElementById(button.getAttribute("data-fill"));
+      var secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), function (b) {
+        return b.toString(16).padStart(2, "0");
+      }).join("");
+      shown.textContent = secret;
+      box.value = secret;
+      box.dispatchEvent(new Event("input"));
+      document.getElementById(shown.id + "-made").hidden = false;
+      button.hidden = true;
+    });
   });
 
   // Generate env file: the block of five lines, as the server writes a

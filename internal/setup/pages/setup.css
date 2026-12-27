@@ -89,6 +89,8 @@ button.small { padding: 0.2rem 0.7rem; font-size: 0.85rem; }
 #tab-write:checked ~ #panel-generate { display: none; }
 #tab-generate:checked ~ #panel-generate:not([hidden]) ~ #panel-write { display: none; }
 
+#secret-here:not([hidden]) + #secret-command { display: none; }
+
 .field { display: grid; grid-template-columns: 8rem 1fr 12rem; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
 .with-show { display: flex; gap: 0.4rem; align-items: center; }
 .with-show input { flex: 1; min-width: 0; }

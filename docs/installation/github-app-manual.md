@@ -15,22 +15,22 @@ Register a new GitHub App for PullCue, and do not reuse one that serves another 
 
 ## 1. Generate a webhook secret
 
-GitHub signs each webhook with this value, and PullCue checks the signature.
-
-```sh
-openssl rand -hex 32
-```
-
-Keep the output for steps 2 and 5.
-
-## 2. Register the GitHub App
-
 On PullCue's setup page, click **Set up the GitHub App**. Then:
 
 - **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
 - **For one organisation,** click **register the GitHub App by hand instead**. The page starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another one, enter its name and click **Update**.
 
-The page that opens leads through the steps on this page.
+The page that opens leads through the steps on this page. Click **Generate a webhook secret**, then **Copy**. GitHub signs each webhook with this secret, and PullCue checks the signature. The secret is made in your browser and is not sent to PullCue.
+
+Keep the page open until step 5 is done. It fills in the secret there for you, and has it only until you close the page or load it again.
+
+If you would sooner not use the setup page, make the secret yourself, and keep the output for steps 2 and 5:
+
+```sh
+openssl rand -hex 32
+```
+
+## 2. Register the GitHub App
 
 Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
 
@@ -79,7 +79,7 @@ GitHub then sends you to a PullCue page. Come back to the tab with the setup pag
 
 ## 5. Make the block
 
-The easy way is the setup page's **Generate env file** tab. Type the App ID, the Client ID, the client secret and the webhook secret, choose the `.pem` file as the private key, and click **Download**. It saves the block as `pullcue-github-secrets.env`. The file is made in your browser, and nothing you type is sent to PullCue. Each box shows a tick when its value looks right and a warning when it does not, but a warning does not stop the download.
+The easy way is the setup page's **Generate env file** tab. Type the App ID, the Client ID and the client secret, choose the `.pem` file as the private key, and click **Download**. The webhook secret from step 1 is there already. It saves the block as `pullcue-github-secrets.env`. The file is made in your browser, and nothing you type is sent to PullCue. Each box shows a tick when its value looks right and a warning when it does not, but a warning does not stop the download.
 
 To write it yourself instead, choose **I'll write it myself**, or do without the setup page. Put the five values into a file named `pullcue-github-secrets.env`:
 

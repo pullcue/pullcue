@@ -3,7 +3,9 @@ enterprise, and has a title of its own then: who will own it, then five steps
 that go back and forth between this page and GitHub. Only the owner's box
 sends anything to PullCue. The block of secrets is made in the browser: the
 "Generate env file" tab needs the script, and without it only "I'll write it
-myself" shows, with no tabs. */}}
+myself" shows, with no tabs. The script makes the webhook secret too, once, when
+its button is clicked, so that a page loaded again never offers another secret
+than the one GitHub has. Without the script, a command to run stands there. */}}
 
 {{define "title"}}{{if eq .Page.Kind "enterprise"}}Create the GitHub App for an enterprise{{else}}Register the GitHub App by hand{{end}}{{end}}
 
@@ -20,10 +22,22 @@ myself" shows, with no tabs. */}}
 </section>
 
 <h2 class="step">1. Generate a webhook secret</h2>
+<div id="secret-here" data-needs-script hidden>
+<p>GitHub signs what it sends to PullCue with this secret. It is made in your browser and is not sent to PullCue.</p>
+<p><button type="button" class="secondary" data-make-secret="webhook-secret" data-fill="PULLCUE_GITHUB_WEBHOOK_SECRET">Generate a webhook secret</button></p>
+<div id="webhook-secret-made" hidden>
+<div class="block"><pre id="webhook-secret"></pre>
+<button type="button" class="secondary copy" data-copy="webhook-secret" data-needs-script hidden>Copy</button>
+</div>
+<p>Copy it for step 2. Step 5 already has it. <strong>Keep this page open until you have downloaded the env file.</strong> If you close it or load it again, the secret is gone from it.</p>
+</div>
+</div>
+<div id="secret-command">
 <div class="block"><pre id="webhook-secret-command">openssl rand -hex 32</pre>
 <button type="button" class="secondary copy" data-copy="webhook-secret-command" data-needs-script hidden>Copy</button>
 </div>
 <p>Keep the output. You need it in steps 2 and 5.</p>
+</div>
 
 <h2 class="step">2. Register the GitHub App</h2>
 {{if .FormURL}}<p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
@@ -67,7 +81,7 @@ myself" shows, with no tabs. */}}
 <div class="field"><label for="PULLCUE_GITHUB_WEBHOOK_SECRET">Webhook secret</label>
 <span class="with-show"><input id="PULLCUE_GITHUB_WEBHOOK_SECRET" type="password" autocomplete="off" spellcheck="false">
 <button type="button" class="secondary small" data-show="PULLCUE_GITHUB_WEBHOOK_SECRET">Show</button></span>
-<span><span class="ok" id="PULLCUE_GITHUB_WEBHOOK_SECRET-ok" hidden>&#10003;</span><span class="warn" id="PULLCUE_GITHUB_WEBHOOK_SECRET-warn" hidden>Should be the 64 characters step 1 printed</span></span></div>
+<span><span class="ok" id="PULLCUE_GITHUB_WEBHOOK_SECRET-ok" hidden>&#10003;</span><span class="warn" id="PULLCUE_GITHUB_WEBHOOK_SECRET-warn" hidden>Should be the 64 characters from step 1</span></span></div>
 <p><a class="button secondary" data-generate download="{{.File}}">Download</a> <span class="note">The file is made in your browser.</span></p>
 </div>
 <div class="panel" id="panel-write">

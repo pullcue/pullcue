@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ var browserTests = []struct {
 	{"The address of a block ends when its page is left or the block changes", testBlockAddressEnds},
 	{"Show shows a token and Hide hides it", testShow},
 	{"A token of the wrong kind gets a warning", testPrefixWarnings},
+	{"The webhook secret is made in the browser, once", testMakeSecret},
 	{"The block made in the browser is the one the server writes", testGenerator},
 	{"A value that looks wrong gets a warning", testGeneratorWarnings},
 	{"A disclosure opens and only then loads its picture", testDisclosure},
@@ -344,7 +346,8 @@ func testCopy(t *testing.T, s *site, p *page) {
 	check("pullcue-slack-secrets", slackBlock(goodBot, goodApp))
 	// A command is copied from an element that is not a box.
 	p.open(ManualPath, onManual)
-	check("webhook-secret-command", "openssl rand -hex 32")
+	p.click("label[for=tab-write]")
+	check("encode-macos", "base64 -i key.pem")
 }
 
 // A block's Download link, and the generator's.
@@ -528,6 +531,35 @@ func testGenerator(t *testing.T, s *site, p *page) {
 	}
 }
 
+// The webhook secret is made in the browser, when its button is clicked and
+// only once, and is the one that Copy copies and the block has. A page loaded
+// again has none, and so never another than the one GitHub was given.
+func testMakeSecret(t *testing.T, _ *site, p *page) {
+	const makeSecret = "button[data-make-secret]"
+	browserSignIn(p)
+	made := map[string]bool{}
+	for range 2 {
+		p.open(ManualPath, onManual)
+		if !p.visible(makeSecret) || p.visible("#webhook-secret-made") || p.visible("#secret-command") {
+			t.Error("the screen does not open with the button alone")
+		}
+		var box, shown string
+		if p.eval(element("#PULLCUE_GITHUB_WEBHOOK_SECRET")+".value", &box); box != "" {
+			t.Error("the box is filled in before the button is clicked")
+		}
+		p.click(makeSecret)
+		p.eval(element("#webhook-secret")+".textContent", &shown)
+		p.eval(element("#PULLCUE_GITHUB_WEBHOOK_SECRET")+".value", &box)
+		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(shown) || box != shown || made[shown] {
+			t.Errorf("shown %q, and the box has %q", shown, box)
+		}
+		made[shown] = true
+		if p.visible(makeSecret) || !p.visible("#webhook-secret") || !p.visible("button[data-copy=webhook-secret]") || !p.visible("#PULLCUE_GITHUB_WEBHOOK_SECRET-ok") {
+			t.Error("the button is still there, or the secret, its Copy button or its tick is not")
+		}
+	}
+}
+
 func testGeneratorWarnings(t *testing.T, _ *site, p *page) {
 	browserSignIn(p)
 	p.open(ManualPath, onManual)
@@ -636,8 +668,14 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	open(Path, "PullCue opened its data store, "+storeFile+", and can write to it.")
 
 	open(ManualPath, onManual)
+	if p.visible("#secret-command") == script || p.visible("button[data-make-secret]") != script {
+		t.Errorf("script %v, and the ways to a webhook secret are the other way round", script)
+	}
 	if p.visible("#panel-write") == script {
 		t.Errorf("script %v, and the lines to write by hand are the other way round", script)
+	}
+	if script {
+		click("button[data-make-secret]", "Step 5 already has it.")
 	}
 	open(GitHubPath, "Several organisations in an enterprise")
 	click(`a[href="/setup/github/manual?kind=enterprise"]`, "First enter the enterprise's name above")
