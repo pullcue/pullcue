@@ -315,11 +315,10 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 		if err := l.renew(); err != nil {
 			return 0, err
 		}
-		if err := w.finish(l, j, entries); err != nil {
+		if err := w.finish(l, j, entries, outcomes(entries, ds, nil)); err != nil {
 			return 0, err
 		}
 		w.dropped(entries, ds)
-		w.countAll(entries, ds, nil)
 		return len(entries), nil
 	}
 	if err := w.doubt(l.ctx, j, job); err != nil {
@@ -333,12 +332,10 @@ func (w *Worker) job(ctx context.Context, l *lease, t *turn, entries []records.E
 	}
 	w.trying(t.to)
 	res := w.handle(ctx, d, job)
-	outcomes, err := w.record(l, t, j, entries, job, res)
-	if err != nil {
+	if err := w.record(l, t, j, entries, ds, job, res); err != nil {
 		return 0, err
 	}
 	w.dropped(entries, ds)
-	w.countAll(entries, ds, outcomes)
 	return len(entries), nil
 }
 
@@ -371,25 +368,23 @@ func (w *Worker) dropped(entries []records.Entry, ds []decision) {
 	}
 }
 
-// countAll counts the entries of a finished job, each once. outcomes are what
-// record says came of the job's items, which are the entries worth something, in
-// order.
-func (w *Worker) countAll(entries []records.Entry, ds []decision, outcomes []string) {
+// outcomes gives what to count each entry of a job as, or "" for one that is not
+// counted. items are what came of the job's items, which are the entries worth
+// something, in order: "told", "refused" or "".
+func outcomes(entries []records.Entry, ds []decision, items []string) []string {
+	all := make([]string, len(entries))
 	for i, e := range entries {
-		outcome := ""
 		if ds[i].item.Level != Nothing {
-			outcome, outcomes = outcomes[0], outcomes[1:]
+			all[i], items = items[0], items[1:]
 		}
 		switch {
 		case ds[i].err != nil:
-			outcome = "refused"
-		case outcome == "" && e.Event != records.EventChanged:
-			outcome = "not_told"
-		}
-		if outcome != "" {
-			w.count(e, outcome)
+			all[i] = "refused"
+		case all[i] == "" && e.Event != records.EventChanged:
+			all[i] = "not_told"
 		}
 	}
+	return all
 }
 
 // refused counts entries that were refused and have left the queue.
@@ -451,14 +446,13 @@ func noResult(it Item) ItemResult {
 
 // record records the result of a job: what each destination has been told and
 // shown first, and then the entries' deletion. If the job has to be tried again,
-// no entry is deleted or recorded as told. It returns "told" or "refused" for each
-// item of which that came, and "" for the others.
-func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, job Job, res Result) ([]string, error) {
+// no entry is deleted or recorded as told. ds are what the entries are worth.
+func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds []decision, job Job, res Result) error {
 	again := res.Again || res.Err != nil
 	// A failure of PullCue's own says nothing about the service.
 	res.Again = res.Again && res.Err == nil
 	refused := 0
-	outcomes := make([]string, len(job.Items))
+	items := make([]string, len(job.Items))
 	for i, it := range job.Items {
 		s, r := j.subjects[it.Entry.PR], res.Items[i]
 		if it.Entry.Event != records.EventOffer {
@@ -475,11 +469,11 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		case r.Outcome == Refused:
 			refused++
 			w.Log.Warn("notification", append(LogAttrs(it.Entry), "outcome", "refused", "err", r.Why)...)
-			outcomes[i] = "refused"
+			items[i] = "refused"
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
 			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "told", "late", job.Late)...)
-			outcomes[i] = "told"
+			items[i] = "told"
 		case it.Level == Tell:
 			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "nothing to tell")...)
 		}
@@ -505,13 +499,13 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, jo
 		if res.Again {
 			w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
 		}
-		return nil, cmp.Or(res.Err, errStop)
+		return cmp.Or(res.Err, errStop)
 	}
-	if err := w.finish(l, j, entries); err != nil {
-		return nil, err
+	if err := w.finish(l, j, entries, outcomes(entries, ds, items)); err != nil {
+		return err
 	}
 	w.refused(t.to.Delivery, refused)
-	return outcomes, nil
+	return nil
 }
 
 // observe takes a job's result into what is known of the delivery's service. A
@@ -530,12 +524,14 @@ func (w *Worker) observe(t *turn, res Result, refused bool) {
 }
 
 // finish records what the destination has been told and shown, and then deletes
-// a job's entries. The tries that failed before count no longer.
-func (w *Worker) finish(l *lease, j *judge, entries []records.Entry) error {
+// a job's entries. Each is counted as its outcome once it has gone, so that a
+// failure on the way neither misses one nor counts one twice. The tries that
+// failed before count no longer.
+func (w *Worker) finish(l *lease, j *judge, entries []records.Entry, outcomes []string) error {
 	if err := w.saveShown(l.ctx, j); err != nil {
 		return err
 	}
-	for _, e := range entries {
+	for i, e := range entries {
 		if s := j.subjects[e.PR]; s != nil && s.stored.Stored() && s.stored.Life == e.Life && (!s.found || s.pr.Life != e.Life) {
 			// It was made for a record that has gone, by a copy that stopped before
 			// it could find that out.
@@ -546,6 +542,9 @@ func (w *Worker) finish(l *lease, j *judge, entries []records.Entry) error {
 		}
 		if err := w.Records.DeleteEntry(l.ctx, e); err != nil {
 			return err
+		}
+		if outcomes[i] != "" {
+			w.count(e, outcomes[i])
 		}
 	}
 	l.done()

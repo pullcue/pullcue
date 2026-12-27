@@ -2,7 +2,9 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,5 +55,41 @@ func TestCount(t *testing.T) {
 		fx.queue(fx.forChannel(2, records.EventMerged, records.MergedKey, n))
 		fx.wait(readEvery)
 		want("told before, and the edit refused", "merged refused")
+	})
+}
+
+// stuck is a store that fails to delete a queue entry once, after letting through
+// as many as pass.
+type stuck struct {
+	store.Store
+	pass int
+}
+
+func (s *stuck) Delete(ctx context.Context, key string) error {
+	if strings.HasPrefix(key, "queue/") {
+		if s.pass--; s.pass == -1 {
+			return errors.New("the store does not answer")
+		}
+	}
+	return s.Store.Delete(ctx, key)
+}
+
+// Entries that have gone when the deletion of a later one fails are counted too.
+func TestCountDeleteFails(t *testing.T) {
+	scenario(t, &stuck{Store: store.NewMemory(), pass: 1}, func(fx *fixture) {
+		fx.pr(1, nil)
+		fx.subscribe(fake)
+		w := fx.worker("one")
+		var counted []string
+		w.Count = func(e records.Entry, outcome string) { counted = append(counted, e.Key+" "+outcome) }
+		fx.queue(fx.forSarah(1, run(1)), fx.forSarah(1, run(2)), fx.forSarah(1, run(3)))
+		fx.wait(time.Hour)
+		fx.start(w)
+		fx.wait(time.Hour)
+		fx.left(0)
+		// The second and third were told before the failure.
+		if want := []string{"run/1 told", "run/2 not_told", "run/3 not_told"}; !slices.Equal(counted, want) {
+			t.Errorf("counted %q, want %q", counted, want)
+		}
 	})
 }
