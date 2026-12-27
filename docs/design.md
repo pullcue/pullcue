@@ -172,7 +172,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 
 - **Nothing at runtime is configured by size.** The binary and the variables are the same in every column. PullCue reads what it has been installed on from GitHub and Slack and adapts.
 - **Lists from the start.** GitHub installations and Slack workspaces are both lists. The smallest deployment has one entry in each.
-- **Enterprise steps are opt-in.** The setup page's button registers a GitHub App owned by one account or organisation, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
+- **Enterprise steps are opt-in.** The setup page's first button registers a GitHub App owned by one account or organisation, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
 - **No paid plan is required.** The first version must not depend on a paid Slack or GitHub plan. Features that do are optional additions.
 
 ## Connectivity

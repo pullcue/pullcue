@@ -1,9 +1,11 @@
 # Registering the GitHub App by hand
 
-Most installs create the GitHub App with [one button on the setup page](github-app.md). Register it by hand in two cases:
+How you create the GitHub App depends on how many organisations PullCue will watch:
 
-- **A GitHub enterprise owns it,** so that it can be installed on several of the enterprise's organisations. GitHub does not offer the one-button path for that.
-- **Your policy says the private key must never pass through a service.** By hand, the key goes from GitHub straight to you.
+- **One organisation.** You do not need this page, even if the organisation is part of an enterprise. [One button on the setup page](github-app.md) creates the GitHub App.
+- **Several organisations in an enterprise.** Follow this page. The enterprise has to own the GitHub App, so that it can be installed on each of those organisations, and GitHub has no single button for that. You create it with GitHub's own form, which the setup page fills in for you except for one field.
+
+Follow this page for one organisation too if your policy says that the private key must never pass through a service. By hand, the key goes from GitHub straight to you.
 
 Register a new GitHub App for PullCue, and do not reuse one that serves another purpose. PullCue uninstalls its GitHub App from every account that does not own it, unless an enterprise owns it.
 
@@ -23,7 +25,12 @@ Keep the output for steps 2 and 5.
 
 ## 2. Register the GitHub App
 
-On PullCue's setup page, click **Set up the GitHub App**, then **Register the GitHub App by hand instead**. The page that opens leads through the steps on this page. Under "Who will own the GitHub App?", it starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another owner, or an enterprise, choose **Organisation** or **Enterprise**, enter its name and click **Update**.
+On PullCue's setup page, click **Set up the GitHub App**. Then:
+
+- **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
+- **For one organisation,** click **register the GitHub App by hand instead**. The page starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another one, enter its name and click **Update**.
+
+The page that opens leads through the steps on this page.
 
 Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
 

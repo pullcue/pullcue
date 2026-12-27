@@ -639,6 +639,10 @@ func everyPage(t *testing.T, s *site, p *page, script bool) {
 	if p.visible("#panel-write") == script {
 		t.Errorf("script %v, and the lines to write by hand are the other way round", script)
 	}
+	open(GitHubPath, "Several organisations in an enterprise")
+	click(`a[href="/setup/github/manual?kind=enterprise"]`, "First enter the enterprise's name above")
+	p.fill("#name", "an-enterprise-with-a-long-name")
+	click(`form[action="/setup/github/manual"] button`, "Open GitHub's registration form")
 	open(HelpPath, "Nothing here is beyond repair.")
 	p.click("details.question summary")
 	if !p.visible("#wrong-values") {

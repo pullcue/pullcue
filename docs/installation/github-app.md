@@ -1,12 +1,17 @@
 # Create the GitHub App
 
-PullCue reads pull requests through a GitHub App that belongs to your organisation. This page creates it from PullCue's setup page. It takes a few minutes, and nothing is typed into GitHub.
+PullCue reads pull requests through a GitHub App. How you create it depends on how many organisations PullCue will watch:
+
+- **One organisation.** Follow this page. The setup page creates the GitHub App with one button, and your organisation owns it. This is also the way for one organisation that is part of an enterprise, and for a personal account.
+- **Several organisations in an enterprise.** Follow [Registering the GitHub App by hand](github-app-manual.md). The enterprise has to own the GitHub App, and GitHub has no single button for that. You create it with GitHub's own form, which the setup page fills in for you except for one field.
+
+Several organisations that are not in one enterprise cannot share one PullCue.
+
+The rest of this page is for one organisation. It takes a few minutes, and nothing is typed into GitHub.
 
 **Who does this:** an owner of the GitHub organisation. For a personal account, the account's owner.
 
 **It ends with:** a block of five lines to [add to PullCue](secrets.md).
-
-If the GitHub App is to be owned by a GitHub enterprise and installed on several organisations, GitHub does not allow this short path. Use [Registering the GitHub App by hand](github-app-manual.md).
 
 ## Before you start
 
@@ -19,7 +24,7 @@ Open the setup page and enter the setup token. The page shows two cards, GitHub 
 
 ## 2. Create the GitHub App
 
-Click **Set up the GitHub App**. The page says what happens next, and has one button: **Create the GitHub App**. Click it.
+Click **Set up the GitHub App**. Under **One organisation**, the page says what happens next. Click **Create the GitHub App**.
 
 GitHub opens and asks you to confirm the GitHub App's name. The suggested name is PullCue followed by your organisation's name, because the name must be unique across all of GitHub. Change it if you like, then confirm.
 
@@ -89,7 +94,7 @@ More in [Troubleshooting](troubleshooting.md).
 
 ## Notes
 
-- **A personal account** works the same way. Be signed in to GitHub as the account that `PULLCUE_GITHUB_OWNER` names before you click, because GitHub creates the GitHub App under whichever account is signed in. If it was another one, PullCue says so and does not show the block. There are no teams there, so channel rules use repositories and labels. Only the account's owner can link their GitHub account to Slack. If other people need personal notifications, use an organisation, which can be a free one, and make them members.
+- **A personal account** works the same way. The setup page then says **A personal account** in place of **One organisation**. Be signed in to GitHub as the account that `PULLCUE_GITHUB_OWNER` names before you click, because GitHub creates the GitHub App under whichever account is signed in. If it was another one, PullCue says so and does not show the block. There are no teams there, so channel rules use repositories and labels. Only the account's owner can link their GitHub account to Slack. If other people need personal notifications, use an organisation, which can be a free one, and make them members.
 - **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` set to your server's hostname before PullCue starts. See [Configuration](configuration.md).
 - **The private key passes through PullCue once,** on its way from GitHub to your screen. If your policy needs a key that no service has seen, generate a new one in the GitHub App's settings after setup and delete the first, or [register the GitHub App by hand](github-app-manual.md).
 

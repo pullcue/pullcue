@@ -1,29 +1,40 @@
-{{/* The GitHub half's first screen: the button that creates the app, and
-below the rule the way to register it by hand instead. */}}
+{{/* The GitHub half's first screen: a choice by how many organisations PullCue
+will watch. For one, or a personal account, the button that creates the app.
+For several, which are in one enterprise, the way to the screen that registers
+an app the enterprise owns. Below the rule is the way to register it by hand
+instead. */}}
 
 {{define "title"}}Create the GitHub App{{end}}
 
-{{define "body"}}{{with .Page}}{{if .Owner}}<p>PullCue reads pull requests through a GitHub App that belongs to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.</p>
+{{define "body"}}{{with .Page}}<p>PullCue reads pull requests through a GitHub App. Choose by how many organisations PullCue will watch.</p>
+{{with .Exists}}<div class="notice warning">
+<h2>A GitHub App already exists{{with .Name}}: {{.}}{{end}}</h2>
+<p>Delete it first, or you will have two.</p>
+<ol>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
+<li>Come back and create a new one here.</li>
+<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
+</ol>
+</div>
+{{end}}
+<h2 class="step">{{if .Personal}}A personal account{{else}}One organisation{{end}}</h2>
+{{if .Owner}}<p>The GitHub App will belong to <strong>{{.Owner}}</strong>. This button creates it. You type nothing into GitHub.{{if not .Personal}} This is also the way for one organisation that is part of an enterprise.{{end}}</p>
 <p><strong>What happens when you click</strong></p>
 <ol>
 <li>GitHub opens and asks you to confirm the GitHub App's name. It suggests <strong>{{.AppName}}</strong>, because the name must be unique across GitHub. Change it if you like.</li>
 <li>GitHub creates it and sends you back here, to save its secrets.</li>
 </ol>
 {{end}}{{if .FormURL}}<p class="note">{{if .Personal}}You need to be signed in to GitHub as {{.Owner}}.{{else}}You need to be an owner of {{template "link" .OwnerPage}}{{end}}</p>
-{{end}}{{with .Exists}}<div class="notice warning">
-<h2>A GitHub App already exists{{with .Name}}: {{.}}{{end}}</h2>
-<p>Delete it first, or you will have two.</p>
-<ol>
-<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
-<li>Come back and click <strong>Create the GitHub App</strong>.</li>
-<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
-</ol>
-</div>
-{{end}}{{if .FormURL}}<form method="post" action="{{.FormURL}}">
+<form method="post" action="{{.FormURL}}">
 <input type="hidden" name="manifest" value="{{.Manifest}}">
 <p><button type="submit">Create the GitHub App</button></p>
 </form>
 {{else}}<p class="wrong">{{.NoCreate}}</p>
-{{end}}<hr>
-<p><a href="/setup/github/manual">Register the GitHub App by hand instead</a>, for one owned by a GitHub enterprise, or when the private key must never pass through a service.</p>
+{{end}}
+<h2 class="step">Several organisations in an enterprise</h2>
+<p>The enterprise has to own the GitHub App, and GitHub has no single button for that. You create it with GitHub's own form, which PullCue fills in for you except for one field. The next page leads you through it.</p>
+<p class="note">You need to be an owner of the enterprise. Afterwards, an owner of each organisation installs the GitHub App there.</p>
+<p><a class="button secondary" href="/setup/github/manual?kind=enterprise">Create the GitHub App for an enterprise</a></p>
+<hr>
+<p>If the private key must never pass through a service, <a href="/setup/github/manual">register the GitHub App by hand instead</a>.</p>
 {{template "help" "/setup/github/help"}}{{end}}{{end}}

@@ -193,6 +193,7 @@ func TestScreensDraw(t *testing.T) {
 	for _, p := range []manualScreen{
 		{Kind: githubapp.Organization, Name: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?name=PullCue+acme", File: githubBlockFile, Store: howToStore},
 		{Kind: githubapp.Enterprise, Name: "acme-ent", AppName: "PullCue acme-ent", FormURL: testWeb + "/enterprises/acme-ent/settings/apps/new", File: githubBlockFile, Store: howToStore},
+		{Kind: githubapp.Enterprise, NoName: true, Enterprises: testWeb + "/enterprises/", NoForm: "There is no link to GitHub's form.", File: githubBlockFile, Store: howToStore},
 		{Kind: "user", Name: "", NoForm: "There is no link to GitHub's form.", File: githubBlockFile, Store: howToStore},
 	} {
 		cases = append(cases, screen{file: "github-manual", data: p, trail: manualTrail})

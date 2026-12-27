@@ -406,13 +406,17 @@ func TestGitHubFlow(t *testing.T) {
 	for _, want := range []string{
 		"<title>Create the GitHub App - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / GitHub App · Step 1 of 4</p>`,
-		"<p>PullCue reads pull requests through a GitHub App that belongs to <strong>acme</strong>. This button creates it. You type nothing into GitHub.</p>",
+		"<p>PullCue reads pull requests through a GitHub App. Choose by how many organisations PullCue will watch.</p>",
+		`<h2 class="step">One organisation</h2>`,
+		"<p>The GitHub App will belong to <strong>acme</strong>. This button creates it. You type nothing into GitHub. This is also the way for one organisation that is part of an enterprise.</p>",
 		"<p><strong>What happens when you click</strong></p>",
 		"It suggests <strong>PullCue acme</strong>, because the name must be unique across GitHub. Change it if you like.</li>",
 		"<li>GitHub creates it and sends you back here, to save its secrets.</li>",
 		`<p class="note">You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`,
 		`<button type="submit">Create the GitHub App</button>`,
-		`<p><a href="/setup/github/manual">Register the GitHub App by hand instead</a>, for one owned by a GitHub enterprise, or when the private key must never pass through a service.</p>`,
+		`<h2 class="step">Several organisations in an enterprise</h2>`,
+		`<p><a class="button secondary" href="/setup/github/manual?kind=enterprise">Create the GitHub App for an enterprise</a></p>`,
+		`<p>If the private key must never pass through a service, <a href="/setup/github/manual">register the GitHub App by hand instead</a>.</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
@@ -994,10 +998,11 @@ func TestCreateButtonOwner(t *testing.T) {
 		w, _, _ := newWizard(t, Deps{GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 		rec := githubGet(w, signIn(t, w))
 		body := rec.Body.String()
-		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, `<a href="/setup/github/manual">Register the GitHub App by hand instead</a>`) {
+		if !strings.Contains(body, `<p class="wrong">Set PULLCUE_GITHUB_OWNER`) || createFormRE.MatchString(body) || !strings.Contains(body, `<a href="/setup/github/manual">register the GitHub App by hand instead</a>`) ||
+			!strings.Contains(body, `href="/setup/github/manual?kind=enterprise">Create the GitHub App for an enterprise</a>`) {
 			t.Errorf("screen:\n%s", body)
 		}
-		for _, notWant := range []string{"belongs to", "What happens when you click", "You need to"} {
+		for _, notWant := range []string{"will belong to", "What happens when you click", "You need to be an owner of <a", "You need to be signed in"} {
 			if strings.Contains(body, notWant) {
 				t.Errorf("with no owner, the screen has %q:\n%s", notWant, body)
 			}
@@ -1015,7 +1020,8 @@ func TestCreateButtonOwner(t *testing.T) {
 		w, _, _ := flowWizard(t, f)
 		body := githubGet(w, signIn(t, w)).Body.String()
 		if !strings.Contains(body, `<p class="wrong">GitHub has no account named acme`) || createFormRE.MatchString(body) ||
-			strings.Contains(body, "You need to") || !strings.Contains(body, "belongs to <strong>acme</strong>") {
+			strings.Contains(body, "You need to be an owner of <a") || !strings.Contains(body, "will belong to <strong>acme</strong>") ||
+			!strings.Contains(body, "Create the GitHub App for an enterprise</a>") {
 			t.Errorf("screen:\n%s", body)
 		}
 	})
@@ -1051,7 +1057,8 @@ func TestCreateButtonOwner(t *testing.T) {
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' "+testWeb+"/settings/apps/new;") {
 			t.Errorf("CSP %q", csp)
 		}
-		if body := rec.Body.String(); !strings.Contains(body, `<p class="note">You need to be signed in to GitHub as acme.</p>`) || strings.Contains(body, "an owner of") {
+		if body := rec.Body.String(); !strings.Contains(body, `<p class="note">You need to be signed in to GitHub as acme.</p>`) || strings.Contains(body, "an owner of <a") ||
+			!strings.Contains(body, `<h2 class="step">A personal account</h2>`) || strings.Contains(body, "One organisation") || strings.Contains(body, "is part of an enterprise") {
 			t.Errorf("screen:\n%s", body)
 		}
 	})
@@ -1065,7 +1072,7 @@ func TestCreateScreenOwnerAsGitHubWritesIt(t *testing.T) {
 	w, _, _ := newWizard(t, Deps{Owner: "ACME", GitHubWeb: testWeb, GitHubAPI: f.srv.URL, GitHubSpec: githubapp.CurrentSpec()})
 	body := githubGet(w, signIn(t, w)).Body.String()
 	_, manifest := createForm(t, body)
-	for _, want := range []string{"belongs to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", `You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`} {
+	for _, want := range []string{"will belong to <strong>acme</strong>.", "It suggests <strong>PullCue acme</strong>,", `You need to be an owner of <a href="` + testWeb + `/acme" target="_blank" rel="noopener">` + testWeb + `/acme</a></p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
@@ -1278,7 +1285,7 @@ func TestStartAgainNotice(t *testing.T) {
 			for _, want := range []string{
 				`<div class="notice warning">` + "\n<h2>" + tt.heading + "</h2>",
 				"<p>Delete it first, or you will have two.</p>",
-				"<li>Come back and click <strong>Create the GitHub App</strong>.</li>",
+				"<li>Come back and create a new one here.</li>",
 				"<li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>",
 				", choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.",
 			} {
@@ -1327,7 +1334,6 @@ func TestManual(t *testing.T) {
 		{"kind=organization&name=+other+", "other", "/organizations/other/settings/apps/new", false},
 		{"name=other", "other", "/organizations/other/settings/apps/new", false},
 		{"kind=enterprise&name=acme-ent", "acme-ent", "/enterprises/acme-ent/settings/apps/new", true},
-		{"kind=enterprise", "acme", "/enterprises/acme/settings/apps/new", true},
 	} {
 		rec := manualGet(w, tt.query, c)
 		checkHeaders(t, rec)
@@ -1353,10 +1359,17 @@ func TestManual(t *testing.T) {
 				t.Errorf("%q: %s = %q", tt.query, perm, q.Get(perm))
 			}
 		}
+		title, trail, intro := "Register the GitHub App by hand", "Register by hand", "For when the private key must never pass through a service."
+		if tt.enterprise {
+			title, trail, intro = "Create the GitHub App for an enterprise", "For an enterprise", "An enterprise's GitHub App can be installed on several of its organisations, and PullCue then watches them all."
+		}
+		if note := "after " + testWeb + "/enterprises/</p>"; strings.Contains(body, note) != tt.enterprise {
+			t.Errorf("%q: the note on an enterprise's name is there: %v", tt.query, !tt.enterprise)
+		}
 		for _, want := range []string{
-			"<title>Register the GitHub App by hand - PullCue</title>",
-			`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / Register by hand</p>`,
-			"<p>For a GitHub App owned by a GitHub enterprise, or when the private key must never pass through a service. <strong>Nothing you type on this page is sent to PullCue.</strong></p>",
+			"<title>" + title + " - PullCue</title>",
+			`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/github">GitHub App</a> / ` + trail + `</p>`,
+			"<p>" + intro + " <strong>No secret you type on this page is sent to PullCue.</strong></p>",
 			"<h2>Who will own the GitHub App?</h2>",
 			`<input type="radio" name="kind" value="organization"` + checked[!tt.enterprise] + `> Organisation</label>`,
 			`<input type="radio" name="kind" value="enterprise"` + checked[tt.enterprise] + `> Enterprise</label>`,
@@ -1419,6 +1432,7 @@ func TestManual(t *testing.T) {
 	}{
 		{w, "kind=organization&name=+", "the owner&#39;s name is empty"},
 		{w, "kind=user&name=acme", "a GitHub App is registered by hand for an organisation or an enterprise, not &#34;user&#34;"},
+		{w, "kind=enterprise&name=", "the owner&#39;s name is empty"},
 		{noOwner, "", "the owner&#39;s name is empty"},
 	} {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
@@ -1428,6 +1442,16 @@ func TestManual(t *testing.T) {
 			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
 			t.Errorf("%q: %d\n%s", tt.query, rec.Code, body)
 		}
+	}
+
+	// An enterprise whose name nobody has given yet, as the first screen's
+	// button leads to: the box is empty, not filled in with the organisation,
+	// and the screen asks for the name with no error.
+	body := manualGet(w, "kind=enterprise", c).Body.String()
+	if linkRE.MatchString(body) || strings.Contains(body, `class="wrong"`) || strings.Contains(body, "acme") ||
+		!strings.Contains(body, `value="enterprise" checked>`) || !strings.Contains(body, `<input id="name" name="name" value="" `) ||
+		!strings.Contains(body, "<p>First enter the enterprise's name above and click <strong>Update</strong>. The button that opens GitHub's form is then here.</p>") {
+		t.Errorf("an enterprise with no name yet:\n%s", body)
 	}
 	if rec := manualGet(w, "kind=organization&name=acme", nil); !isSignInForm(rec) {
 		t.Errorf("not signed in:\n%s", rec.Body)
@@ -2122,7 +2146,7 @@ const unnamedNotice = `<div class="notice warning">
 <p>Delete it first, or you will have two.</p>
 <ol>
 <li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>
-<li>Come back and click <strong>Create the GitHub App</strong>.</li>
+<li>Come back and create a new one here.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
 </ol>
 </div>`
@@ -2463,7 +2487,7 @@ func TestElsewhereNamesSome(t *testing.T) {
 		}
 	})
 	if body := installedGet(w, c).Body.String(); !strings.Contains(body, " and 2 more. This PullCue serves only the account") ||
-		!strings.Contains(body, `register another <a href="/setup/github/manual">by hand</a>`) {
+		!strings.Contains(body, `<a href="/setup/github/manual?kind=enterprise">create another for the enterprise</a>`) {
 		t.Errorf("the installed screen:\n%s", body)
 	}
 }

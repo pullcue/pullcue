@@ -114,4 +114,4 @@ PullCue stays in setup mode for as long as it has a setup token. Once the setup 
 - [Grafana dashboard](grafana.md): a ready-made dashboard that draws those metrics
 - [Troubleshooting](troubleshooting.md)
 - [Upgrades and later changes](maintenance.md)
-- [Registering the GitHub App by hand](github-app-manual.md), for one owned by a GitHub enterprise
+- [Registering the GitHub App by hand](github-app-manual.md), for several organisations in a GitHub enterprise

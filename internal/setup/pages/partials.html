@@ -57,6 +57,6 @@ account, unless an enterprise owns the app. */}}
 <ul>
 <li>If {{with index .Accounts 0}}{{.Login}}{{end}}{{if gt (len .Accounts) 1}} (or another of those accounts){{end}} is the right account, delete the GitHub App{{if .Settings}} <a href="{{.Settings}}" target="_blank" rel="noopener">in its settings on GitHub</a>{{end}}, set <code>PULLCUE_GITHUB_OWNER</code> to it, restart PullCue and create the GitHub App again.</li>
 <li>If {{.Owner}} is the right account, make sure the GitHub App is installed on it, then make the GitHub App private. GitHub refuses that while another account has the GitHub App installed, so the owner of that account uninstalls it first{{range .Accounts}}{{if .Page}} (<a href="{{.Page}}" target="_blank" rel="noopener">the installation on {{.Login}}</a>){{end}}{{end}}, or leaves it to PullCue, which uninstalls itself from the other accounts once it is out of setup mode.</li>
-<li>If you want PullCue in several organisations of one GitHub enterprise, the enterprise has to own the GitHub App. Delete this one and register another <a href="/setup/github/manual">by hand</a>, with <strong>Enterprise</strong> as its owner. Then replace the GitHub App's secrets in PullCue and restart it.</li>
+<li>If you want PullCue in several organisations of one GitHub enterprise, the enterprise has to own the GitHub App. Delete this one and <a href="/setup/github/manual?kind=enterprise">create another for the enterprise</a>. Then replace the GitHub App's secrets in PullCue and restart it.</li>
 </ul>
 {{end}}

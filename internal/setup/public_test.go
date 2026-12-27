@@ -262,7 +262,7 @@ func TestElsewhereOnTheHomeAndWhenInstalledOnBoth(t *testing.T) {
 		f.ids = map[string]int{"stranger": 66}
 	})
 	for name, body := range map[string]string{"the home": get(w, c).Body.String(), "the installed screen": installedGet(w, c).Body.String()} {
-		for _, want := range []string{"but it is installed on stranger. This PullCue serves only the account", "with <strong>Enterprise</strong> as its owner", "PULLCUE_GITHUB_OWNER", "the installation on stranger"} {
+		for _, want := range []string{"but it is installed on stranger. This PullCue serves only the account", "create another for the enterprise</a>", "PULLCUE_GITHUB_OWNER", "the installation on stranger"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q:\n%s", name, want, body)
 			}

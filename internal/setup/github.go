@@ -132,7 +132,8 @@ type existingApp struct {
 }
 
 // GitHubPage serves GET /setup/github, the GitHub half's first screen: the
-// button that creates the app, with a notice to delete the app that already
+// button that creates an app for one account, and the way to create one for an
+// enterprise, with a notice to delete the app that already
 // exists, if one does. Like the home, it checks the stored GitHub variables
 // again if their last check is worth making again, so that the notice can
 // name the app, and it checks the app created in this run, so that there is
@@ -872,6 +873,11 @@ type manualScreen struct {
 	AppName string
 	FormURL string
 	NoForm  string
+	// Enterprises is the start of an enterprise's address on GitHub, for the
+	// note on its name, and "" for an organisation. NoName says that nobody
+	// has given the enterprise's name yet, which is no mistake.
+	Enterprises string
+	NoName      bool
 	// File is the name the block made in the browser is downloaded as, and
 	// Store links to the install guide's page on storing secrets.
 	File  string
@@ -882,12 +888,16 @@ type manualScreen struct {
 // GitHub half's first screen and the setup home.
 var manualTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: "GitHub App"}, {Text: "Register by hand"}}
 
+// enterpriseTrail is manualTrail for an app that an enterprise will own.
+var enterpriseTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, Text: "GitHub App"}, {Text: "For an enterprise"}}
+
 // Manual serves GET /setup/github/manual, the screen that leads through
 // registering the app by hand, with a link to GitHub's registration form
 // filled in for the organisation or enterprise in its kind and name
 // parameters. Without them it is filled in for the organisation named by
-// PULLCUE_GITHUB_OWNER. They are all that reaches PullCue from the screen:
-// the block of secrets is made in the browser, by the script. The screen
+// PULLCUE_GITHUB_OWNER. With an enterprise and no name, it asks for the name,
+// which PullCue has no setting for. They are all that reaches PullCue from the
+// screen: the block of secrets is made in the browser, by the script. The screen
 // holds no secret.
 func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
@@ -902,13 +912,21 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	if q.Has("name") {
 		p.Name = strings.TrimSpace(q.Get("name"))
 	}
+	trail := manualTrail
+	if p.Kind == githubapp.Enterprise {
+		trail = enterpriseTrail
+		p.Enterprises = strings.TrimRight(w.d.GitHubWeb, "/") + "/enterprises/"
+		if !q.Has("name") {
+			p.Name, p.NoName = "", true
+		}
+	}
 	form, err := w.d.GitHubSpec.RegistrationURL(w.d.GitHubWeb, p.Kind, p.Name, appAddresses(w.d.BaseURL, w.d.GitHubSpec))
 	if err != nil {
 		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update."
 	} else {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
 	}
-	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: manualTrail})
+	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: trail})
 }
 
 // helpLink is the link to the GitHub half's help screen.
