@@ -80,7 +80,7 @@ If both pass, the page says "Slack accepted both tokens" and where the bot conne
 
 **This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so that page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. Once you have saved it, tick **I have downloaded the block or copied it somewhere safe** and click **I have saved it**. That leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, that its secrets were marked as saved, and what is left: add the Slack App's secrets to PullCue, then restart it. PullCue keeps that much for 30 days, also if it restarts, and nothing of the tokens.
 
-The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing `connections:write` scope, or tokens from the wrong workspace.
+The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing scope, or two tokens that belong to different Slack Apps. It cannot tell that you picked the wrong workspace, so check the workspace's name on the page.
 
 ### 6. Save the block
 

@@ -40,7 +40,7 @@ PullCue also checks every webhook's signature against the webhook secret and ref
 
 PullCue connects out to:
 
-- **GitHub's API,** over HTTPS.
+- **GitHub,** over HTTPS: its API at `api.github.com`, and `github.com` itself, which PullCue calls when a person links their GitHub account or signs in to see the status page. With GitHub Enterprise Server, both are your server.
 - **Slack's API,** over HTTPS, and a websocket to Slack that it keeps open. Slack's events and commands arrive over that websocket, which is why Slack needs no route in to you.
 - **Your data store,** if you use one other than the built-in file. [Cloud Firestore](datastore-firestore.md) is `firestore.googleapis.com`, over HTTPS. With a key file, PullCue also gets its tokens from `oauth2.googleapis.com`.
 
