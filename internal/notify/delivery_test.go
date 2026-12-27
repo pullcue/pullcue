@@ -913,6 +913,12 @@ func TestLatePerson(t *testing.T) {
 		pr.Repository, pr.Ref.Repository = "acme/web", 101
 		pr.State, pr.Runs = records.PRMerged, []records.FailedRun{{ID: 2, Workflow: "Deploy", URL: "https://github.com/run/2"}}
 	}), records.Entry{Event: records.EventWorkflowFailed, Run: 2}, nil)
+	rerun := func(id int64) queue.Item {
+		return forPerson(change(7, func(pr *records.PullRequest) {
+			pr.State = records.PRMerged
+			pr.Runs = []records.FailedRun{{ID: 1, Workflow: "Deploy", URL: "https://github.com/run/1"}, {ID: 2, Workflow: "Deploy", URL: "https://github.com/run/2"}}
+		}), records.Entry{Event: records.EventWorkflowFailed, Run: id}, nil)
+	}
 	unbuilt := forPerson(change(5, nil), records.Entry{Event: records.EventWorkflowFailed}, nil)
 	dmNote := map[string]string{noteChecks: "dm-U42/1", noteHead: "aaa"}
 	approved := func(n int) string { return fmt.Sprintf("dm T1/U42 PR %d is fully approved!%s", n, dmCard) }
@@ -928,6 +934,8 @@ func TestLatePerson(t *testing.T) {
 			[]string{listDM + "\n• PR 6 Add rate limiting: approved\n• PR 5 Add rate limiting: changes requested by @alice, changes requested, checks failed\n• PR 7 Add rate limiting: checks failed"}, "ttttt"},
 		{"several repositories", []queue.Item{complete(6), deploy},
 			[]string{listDM + "\n• acme/api PR 6 Add rate limiting: approved\n• acme/web PR 7 Add rate limiting: the Deploy workflow failed after merge"}, "tt"},
+		{"two runs of a workflow", []queue.Item{rerun(1), rerun(2)},
+			[]string{listDM + "\n• PR 7 Add rate limiting: the Deploy workflow failed after merge"}, "tt"},
 		{"an edit goes beside the DM, and first", []queue.Item{complete(6), checks(5, dmNote)}, []string{edited, approved(6) + lateLine}, "tt"},
 		{"an edit alone", []queue.Item{checks(5, dmNote)}, []string{edited}, "t"},
 		{"checks with no DM yet", []queue.Item{checks(5, nil)}, []string{"dm T1/U42 Checks failed on PR 5" + checksCard + "\n• build: failed" + lateLine}, "t"},

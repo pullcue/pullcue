@@ -482,7 +482,10 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds
 			items[i] = "refused"
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
-			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "told", "late", job.Late)...)
+			if r.Approved {
+				s.shown = tellApproval(s.shown, it)
+			}
+			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "told", "late", it.Late)...)
 			items[i] = "told"
 		case it.Level == Tell:
 			w.Log.Info("notification", append(LogAttrs(it.Entry), "outcome", "nothing to tell")...)
@@ -562,37 +565,42 @@ func (w *Worker) finish(l *lease, j *judge, entries []records.Entry, outcomes []
 }
 
 // saveShown writes what a destination has been told and shown about each pull
-// request that a job handled, if that has changed.
+// request that a job handled, if that has changed. If it cannot be written for one,
+// it is for the others all the same, because the message that told them has gone.
 func (w *Worker) saveShown(ctx context.Context, j *judge) error {
+	var errs []error
 	for _, ref := range j.order {
-		s := j.subjects[ref]
-		if !s.handled || sameShown(s.stored, s.shown) {
-			continue
+		if s := j.subjects[ref]; s.handled && !sameShown(s.stored, s.shown) {
+			errs = append(errs, w.saveSubject(ctx, ref, s))
 		}
-		// The version is that of the last write, which doubt may have made.
-		next := s.stored
-		next.Life, next.Told, next.State, next.Rule, next.Notes = s.shown.Life, s.shown.Told, s.shown.State, s.shown.Rule, s.shown.Notes
-		saved, err := w.Records.SaveShown(ctx, next)
-		if err != nil {
-			return fmt.Errorf("recording what a destination was shown: %w", err)
-		}
-		created := !s.stored.Stored()
-		s.stored = saved
-		if !created {
-			continue
-		}
-		// The repository may have left the installation since the pull request's
-		// record was read, and then nothing else deletes this one.
-		pr, found, err := w.Records.PR(ctx, ref)
-		if err != nil {
+	}
+	return errors.Join(errs...)
+}
+
+func (w *Worker) saveSubject(ctx context.Context, ref records.PRRef, s *subject) error {
+	// The version is that of the last write, which doubt may have made.
+	next := s.stored
+	next.Life, next.Told, next.State, next.Rule, next.Notes = s.shown.Life, s.shown.Told, s.shown.State, s.shown.Rule, s.shown.Notes
+	saved, err := w.Records.SaveShown(ctx, next)
+	if err != nil {
+		return fmt.Errorf("recording what a destination was shown: %w", err)
+	}
+	created := !s.stored.Stored()
+	s.stored = saved
+	if !created {
+		return nil
+	}
+	// The repository may have left the installation since the pull request's
+	// record was read, and then nothing else deletes this one.
+	pr, found, err := w.Records.PR(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if !found || pr.Life != saved.Life {
+		if err := w.Records.DeleteShown(ctx, saved); err != nil {
 			return err
 		}
-		if !found || pr.Life != saved.Life {
-			if err := w.Records.DeleteShown(ctx, saved); err != nil {
-				return err
-			}
-			s.stored = records.Shown{}
-		}
+		s.stored = records.Shown{}
 	}
 	return nil
 }

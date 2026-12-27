@@ -112,6 +112,9 @@ type ItemResult struct {
 	// records.PostUnknown after an edit that may or may not have been made, and
 	// empty if there is no post of the pull request's own.
 	State records.PostState
+	// Approved is whether the message that told a first post says in words that the
+	// pull request is approved. Its approval is then not told as well.
+	Approved bool
 }
 
 // Result is what a delivery made of a job.

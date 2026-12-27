@@ -201,26 +201,25 @@ func TestEditingACardCutsItsText(t *testing.T) {
 		t.Fatalf("calls = %+v, want one edit", calls)
 	}
 	got := calls[0].Form.Get("text")
-	if n := utf8.RuneCountInString(got); n > maxEditText || n < maxEditText-10 {
-		t.Errorf("the edit's text has %d characters, want nearly %d", n, maxEditText)
+	if n := utf8.RuneCountInString(got); n > maxText || n < maxText-10 {
+		t.Errorf("the edit's text has %d characters, want nearly %d", n, maxText)
 	}
 	if got := calls[0].Form.Get("blocks"); got != mustMarshal(t, blocks(msg)) {
 		t.Errorf("the edit's blocks = %s", got)
 	}
 }
 
-// A message with small print and no card has blocks too, so its text is cut
-// the same way. One with no blocks is its text, which is never cut.
+// A long message with no card has blocks too, so its text is cut the same way,
+// with and without small print.
 func TestEditingWithoutACard(t *testing.T) {
 	f := newFakeSlack(t)
 	c := f.client()
 	msg := chat.NewMessage(chat.Line{chat.Text(strings.Repeat("a & b ", 900))})
 	for _, small := range []bool{false, true} {
-		want := render(msg)
 		if small {
 			msg.SmallPrint = []chat.Line{{chat.Text("small")}}
-			want = fitLines(msg.AllLines(), maxEditText)
 		}
+		want := fitLines(msg.AllLines(), maxText)
 		if err := c.Edit(context.Background(), makeRef("C1", "1.2"), msg); err != nil {
 			t.Fatal(err)
 		}

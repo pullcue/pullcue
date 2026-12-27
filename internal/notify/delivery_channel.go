@@ -105,6 +105,7 @@ func (h *handling) tellChannel(ctx context.Context, left []int, with map[records
 		if it := h.job.Items[i]; it.Entry.Event == records.EventNeedsReview {
 			s := h.prs[it.Entry.PR]
 			s.notes, s.state = map[string]string{notePost: string(ref), noteList: "yes"}, ""
+			h.res.Items[i].Approved = listsApproval(it)
 		}
 	}
 	return nil

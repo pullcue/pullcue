@@ -620,6 +620,94 @@ func TestOnTimeBehindLate(t *testing.T) {
 	})
 }
 
+// An approval that the line of a list says is not told again, whether its own entry
+// is late or not. A later one is.
+func TestApprovalInAList(t *testing.T) {
+	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-time.Hour); return e }
+	approved := func(rule, seq int) records.Entry {
+		return under(records.Entry{Event: records.EventApproved, Key: records.ApprovedKey(0, seq)}, rule)
+	}
+	for _, late := range []bool{true, false} {
+		for _, mode := range []records.Mode{records.ModeThread, records.ModeNone} {
+			t.Run(fmt.Sprintf("late %v, %s", late, mode), func(t *testing.T) {
+				inLine(t, func(l *line) {
+					n := l.rule(allModes(mode))
+					for _, i := range []int{1, 2} {
+						l.save(i, nil, n)
+						l.queue(i, room, old(under(needsReview, n)))
+					}
+					l.wait(30 * time.Second)
+					l.save(1, func(pr *records.PullRequest) { pr.Approved, pr.ApprovalSeq = true, 1 })
+					e := approved(n, 1)
+					if late {
+						e = old(e)
+					}
+					l.queue(1, room, e)
+					l.wait(15 * time.Minute)
+					state := "Open, Approved"
+					if mode == records.ModeNone {
+						state = "Open"
+					}
+					l.want("the channel", listPost+"\n• ["+state+"] PR 1 Add rate limiting\n• [Open] PR 2 Add rate limiting")
+					if s := l.shown(1, room); !s.HasTold(records.ApprovedKey(0, 1)) || l.left() != 0 {
+						t.Errorf("recorded %+v, %d entries left", s, l.left())
+					}
+					if mode == records.ModeNone {
+						return
+					}
+					l.save(1, func(pr *records.PullRequest) { pr.ApprovalSeq = 2 })
+					l.queue(1, room, approved(n, 2))
+					l.wait(5 * time.Second)
+					if calls := l.done(); len(calls) != 1 || !strings.HasPrefix(calls[0], "reply C1/1 Approved") {
+						t.Errorf("a later approval gave %q", calls)
+					}
+				})
+			})
+		}
+	}
+}
+
+// removes is a sender that runs a function while its first post is on its way.
+type removes struct {
+	chat.Sender
+	once sync.Once
+	f    func()
+}
+
+func (r *removes) Post(ctx context.Context, to chat.Channel, m chat.Message) (chat.MessageRef, error) {
+	defer r.once.Do(r.f)
+	return r.Sender.Post(ctx, to, m)
+}
+
+// If what a list told of one pull request cannot be recorded, the others in it are
+// not told again.
+func TestAListIsRecordedForTheOthers(t *testing.T) {
+	old := func(e records.Entry) records.Entry { e.Happened = time.Now().Add(-time.Hour); return e }
+	inLine(t, func(l *line) {
+		n := l.rule(allModes(records.ModeThread))
+		l.save(1, nil, n)
+		l.queue(1, room, under(needsReview, n))
+		l.wait(10 * time.Second)
+		l.done()
+		l.save(1, isMerged)
+		l.queue(1, room, old(under(hasMerged, n)))
+		for _, i := range []int{2, 3} {
+			l.save(i, nil, n)
+			l.queue(i, room, old(under(needsReview, n)))
+		}
+		l.d.Sender = &removes{Sender: l.fake, f: func() {
+			if err := l.db.DeleteShown(t.Context(), l.shown(1, room)); err != nil {
+				t.Error(err)
+			}
+		}}
+		l.wait(20 * time.Minute)
+		posts := slices.DeleteFunc(l.done(), func(c string) bool { return !strings.HasPrefix(c, listPost) })
+		if len(posts) != 1 || l.left() != 0 {
+			t.Errorf("posted %q, with %d entries left", posts, l.left())
+		}
+	})
+}
+
 // unlinked is a store that cannot read the account links while it is down.
 type unlinked struct {
 	store.Store

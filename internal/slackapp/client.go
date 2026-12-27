@@ -427,8 +427,9 @@ func (c *Client) Reply(ctx context.Context, to chat.MessageRef, msg chat.Message
 	return c.post(ctx, channel, opts...)
 }
 
-// maxEditText is how many characters of text Slack's chat.update takes.
-const maxEditText = 4000
+// maxText is how many characters of text Slack's chat.update takes, and
+// chat.postMessage takes without splitting the message in several.
+const maxText = 4000
 
 // Edit replaces a message's text, and its blocks: an edit with none removes
 // any the message had. The text of a message with blocks, which stands in for
@@ -440,8 +441,8 @@ func (c *Client) Edit(ctx context.Context, ref chat.MessageRef, msg chat.Message
 	}
 	msg = c.withDeepLinks(msg)
 	text, b := render(msg), blocks(msg)
-	if len(b) > 0 && utf8.RuneCountInString(text) > maxEditText {
-		text = fitLines(msg.AllLines(), maxEditText)
+	if len(b) > 0 && utf8.RuneCountInString(text) > maxText {
+		text = fitLines(msg.AllLines(), maxText)
 	}
 	_, _, _, err = c.api.UpdateMessageContext(ctx, channel, ts,
 		slack.MsgOptionText(text, false), slack.MsgOptionBlocks(b...))

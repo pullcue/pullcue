@@ -54,12 +54,19 @@ func (h *handling) personalList(about []int) chat.Message {
 	lines, several := h.linesOf(about)
 	for _, l := range lines {
 		line := append(chat.Line{chat.Text("• ")}, l.name(several)...)
-		for i, it := range l.items {
+		var said []string
+		for _, it := range l.items {
+			what := happened(it, h.GitHubWeb)
+			words := chat.NewMessage(what).PlainText()
+			if slices.Contains(said, words) {
+				// Another run of the same workflow failed too.
+				continue
+			}
 			sep := ", "
-			if i == 0 {
+			if len(said) == 0 {
 				sep = ": "
 			}
-			line = append(append(line, chat.Text(sep)), happened(it, h.GitHubWeb)...)
+			line, said = append(append(line, chat.Text(sep)), what...), append(said, words)
 		}
 		out = append(out, line)
 	}
@@ -184,10 +191,16 @@ func (l listed) states() []listState {
 	}
 	it := l.items[first]
 	switch r := it.Rule; {
-	case it.State == records.PostApproved && reports(r.OnApproval):
+	case listsApproval(it):
 		return []listState{listOpen, listApproved}
 	case it.State != records.PostApproved && reports(r.OnReReview) && it.PR.Approval(r.TeamID()).State == records.ApprovalNeededAgain:
 		return []listState{listOpen, listReviewAgain}
 	}
 	return []listState{listOpen}
+}
+
+// listsApproval says whether the line of a pull request that the channel has not
+// been shown, for which it is the item of the first post, says that it is approved.
+func listsApproval(it queue.Item) bool {
+	return it.State == records.PostApproved && reports(it.Rule.OnApproval)
 }

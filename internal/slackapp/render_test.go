@@ -328,6 +328,30 @@ func TestFitLines(t *testing.T) {
 	}
 }
 
+// A message that is too long for one text is laid out in sections, which Slack
+// does not split in several messages as it does a long text.
+func TestBlocksOfALongText(t *testing.T) {
+	m := chat.NewMessage(chat.Line{chat.Text("Updates:")}, chat.Line{chat.Text("")})
+	for range 10 {
+		m.Lines = append(m.Lines, chat.Line{chat.Text(strings.Repeat("x", 398))})
+	}
+	if n := utf8.RuneCountInString(render(m)); n > maxText || blocks(m) != nil {
+		t.Fatalf("a text of %d characters has blocks", n)
+	}
+	m.Lines = append(m.Lines, chat.Line{chat.Text("the last")})
+	var texts []string
+	for _, b := range blocks(m) {
+		text := b.(*slack.SectionBlock).Text.Text
+		if n := utf8.RuneCountInString(text); n > maxCardBody {
+			t.Errorf("a section of %d characters", n)
+		}
+		texts = append(texts, text)
+	}
+	if got := strings.Join(texts, "\n"); len(texts) != 2 || got != render(m) {
+		t.Errorf("%d sections: %q", len(texts), got)
+	}
+}
+
 func TestPlainFit(t *testing.T) {
 	if got := plainFit(chat.Line{chat.Link("https://example.com/", "PR 1"), chat.Text(" & <b>")}, 150); got != "PR 1 & <b>" {
 		t.Errorf("short line = %q", got)

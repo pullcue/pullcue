@@ -220,6 +220,25 @@ func tell(s records.Shown, it Item) records.Shown {
 	return s
 }
 
+// tellApproval gives a shown record as it is once a message has said that the pull
+// request of an item is approved.
+func tellApproval(s records.Shown, it Item) records.Shown {
+	var keys []string
+	if it.PR.Approved {
+		keys = append(keys, records.ApprovedKey(0, it.PR.ApprovalSeq))
+	}
+	if a := it.PR.Approval(it.Rule.TeamID()); a.Team != 0 && a.State == records.ApprovalGiven {
+		keys = append(keys, records.ApprovedKey(a.Team, a.Seq))
+	}
+	s.Told = slices.Clone(s.Told)
+	for _, key := range keys {
+		if !s.HasTold(key) {
+			s.Told = append(s.Told, key)
+		}
+	}
+	return s
+}
+
 // subject is a pull request that a job is about, as its destination knows it.
 type subject struct {
 	pr    records.PullRequest

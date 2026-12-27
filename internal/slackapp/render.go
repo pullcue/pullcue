@@ -116,9 +116,9 @@ var iconAlt = map[chat.Icon]string{
 // group it does not know, and a section's text it takes as it is. Small print
 // is a context block after those, and buttons are an actions block after the
 // rest. Blocks take the place of the text, so a message with no card has its
-// lines in a context block if it is small, and otherwise in a section if it
-// has small print or buttons. Any other message has no blocks, and is its
-// text.
+// lines in a context block if it is small, and otherwise in sections if it has
+// small print or buttons, or is too long for one text. Any other message has no
+// blocks, and is its text.
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
@@ -132,8 +132,8 @@ func blocks(m chat.Message) []slack.Block {
 		out = append(out, cardBlock(m))
 	case m.Small:
 		out = append(out, slack.NewContextBlock("", contextItems(m.Lines)...))
-	case len(m.SmallPrint) > 0 || len(m.Buttons) > 0:
-		if text := fitLines(m.Lines, maxCardBody); text != "" {
+	case len(m.SmallPrint) > 0 || len(m.Buttons) > 0 || utf8.RuneCountInString(render(m)) > maxText:
+		for _, text := range packLines(m.Lines, maxCardBody) {
 			// Expanded, so that Slack does not fold the end of a long one.
 			out = append(out, slack.NewSectionBlock(
 				markup(text), nil, nil, slack.SectionBlockOptionExpand(true)))
@@ -271,6 +271,29 @@ func plainFit(line chat.Line, max int) string {
 		return string(plain)
 	}
 	return string(plain[:max-1]) + "…"
+}
+
+// packLines renders lines, one per line, in texts of at most max characters each.
+// A line that is too long for a text of its own is cut as fit cuts it.
+func packLines(lines []chat.Line, max int) []string {
+	var out []string
+	n := 0
+	for _, line := range lines {
+		if len(line) == 0 {
+			continue
+		}
+		s := fit(line, max)
+		size := utf8.RuneCountInString(s)
+		switch {
+		case len(out) > 0 && n+1+size <= max:
+			out[len(out)-1] += "\n" + s
+			n += 1 + size
+		case s != "":
+			out = append(out, s)
+			n = size
+		}
+	}
+	return out
 }
 
 // fitLines renders lines, one per line, in at most max characters. The line
