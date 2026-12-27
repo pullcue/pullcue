@@ -53,6 +53,7 @@ dev/tool/        a command for development only, never shipped: reads GitHub's d
 dev/browser/     runs the tests of the setup pages that need a browser, with a pinned Chromium in a Docker container
 dev/packages/    check.sh, which installs, starts, upgrades and removes a .deb or an .rpm under systemd. The packages workflow runs it
 dev/licenses/    generates THIRD_PARTY_LICENSES, the licences of Go and of every module in the binary, with go-licenses
+dev/diagrams/    draws docs/diagrams, the diagrams of how the data flows, from one Go file for each. A test fails if docs/diagrams is not what they give
 ```
 
 `githubapp` and `slackapp` are named that way so that they do not clash with the package names of client libraries.

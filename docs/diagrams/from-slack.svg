@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 480" role="img" aria-label="A submitted form goes from Slack to the socket, the Slack screens and the rules, which ask GitHub whether the person may do this and save the rule in the data store. The answer goes back the same way." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="480" fill="#f8f3eb"/>
+<rect x="304" y="170" width="852" height="206" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="170,264 311,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="320,264 311,259 311,269" fill="#6f6878"/>
+<polyline points="320,309 179,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="170,309 179,304 179,314" fill="#6f6878"/>
+<polyline points="510,264 621,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="630,264 621,259 621,269" fill="#6f6878"/>
+<polyline points="630,309 519,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="510,309 519,304 519,314" fill="#6f6878"/>
+<polyline points="830,264 941,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,264 941,259 941,269" fill="#6f6878"/>
+<polyline points="950,309 839,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="830,309 839,304 839,314" fill="#6f6878"/>
+<polyline points="1140,287 1231,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1240,287 1231,282 1231,292" fill="#6f6878"/>
+<polyline points="1013,220 1013,89" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1013,80 1008,89 1018,89" fill="#6f6878"/>
+<polyline points="1076,80 1076,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1076,220 1071,211 1081,211" fill="#6f6878"/>
+<polyline points="730,354 730,420 95,420 95,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="95,354 90,363 100,363" fill="#6f6878"/>
+<text x="318" y="194" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="220" width="150" height="134" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="95" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack</text>
+<text x="95" y="293" text-anchor="middle" font-size="15" fill="#625d68">someone presses</text>
+<text x="95" y="313" text-anchor="middle" font-size="15" fill="#625d68">Save</text>
+<rect x="320" y="220" width="190" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="383" cy="276" r="10" fill="#211d2d"/>
+<text x="383" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="429" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Socket</text>
+<text x="415" y="303" text-anchor="middle" font-size="15" fill="#625d68">reads the request</text>
+<rect x="630" y="220" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="669" cy="276" r="10" fill="#211d2d"/>
+<text x="669" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="744" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="730" y="303" text-anchor="middle" font-size="15" fill="#625d68">work out what was asked</text>
+<rect x="950" y="220" width="190" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1018" cy="276" r="10" fill="#211d2d"/>
+<text x="1018" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="1059" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Rules</text>
+<text x="1045" y="303" text-anchor="middle" font-size="15" fill="#625d68">may this person do this?</text>
+<rect x="1240" y="220" width="140" height="134" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1310" y="292" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="950" y="20" width="190" height="60" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="1045" y="55" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="245" y="253" text-anchor="middle" font-size="15" fill="#211d2d">the form</text>
+<text x="245" y="330" text-anchor="middle" font-size="15" fill="#211d2d">saved, or what</text>
+<text x="245" y="350" text-anchor="middle" font-size="15" fill="#211d2d">to put right</text>
+<text x="570" y="233" text-anchor="middle" font-size="15" fill="#211d2d">what was</text>
+<text x="570" y="253" text-anchor="middle" font-size="15" fill="#211d2d">filled in</text>
+<text x="570" y="330" text-anchor="middle" font-size="15" fill="#211d2d">answer</text>
+<text x="890" y="253" text-anchor="middle" font-size="15" fill="#211d2d">“save this”</text>
+<text x="890" y="330" text-anchor="middle" font-size="15" fill="#211d2d">yes, or</text>
+<text x="890" y="350" text-anchor="middle" font-size="15" fill="#211d2d">why not</text>
+<text x="1198" y="276" text-anchor="middle" font-size="15" fill="#211d2d">the rule</text>
+<text x="1003" y="120" text-anchor="end" font-size="15" fill="#211d2d">can they read</text>
+<text x="1003" y="140" text-anchor="end" font-size="15" fill="#211d2d">these repositories?</text>
+<text x="1086" y="130" text-anchor="start" font-size="15" fill="#211d2d">yes or no</text>
+<text x="412" y="443" text-anchor="middle" font-size="15" fill="#211d2d">an ordinary call to Slack, which opens a form or redraws a screen</text>
+</svg>
