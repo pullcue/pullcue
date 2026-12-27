@@ -33,11 +33,12 @@
 <rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
 <rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="88" cy="266" r="10" fill="#211d2d"/>
-<text x="88" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
-<text x="139" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Check it</text>
-<text x="125" y="293" text-anchor="middle" font-size="15" fill="#625d68">is the signature</text>
-<text x="125" y="313" text-anchor="middle" font-size="15" fill="#625d68">GitHub&#39;s?</text>
+<circle cx="88" cy="256" r="10" fill="#211d2d"/>
+<text x="88" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Check it</text>
+<text x="125" y="283" text-anchor="middle" font-size="15" fill="#625d68">signed by GitHub, and</text>
+<text x="125" y="303" text-anchor="middle" font-size="15" fill="#625d68">from an account it</text>
+<text x="125" y="323" text-anchor="middle" font-size="15" fill="#625d68">serves?</text>
 <text x="135" y="133" text-anchor="start" font-size="15" fill="#211d2d">webhook</text>
 <rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <circle cx="310" cy="266" r="10" fill="#211d2d"/>

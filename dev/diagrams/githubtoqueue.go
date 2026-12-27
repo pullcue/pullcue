@@ -5,7 +5,7 @@ var githubToQueue = diagram{
 	title: "From GitHub to the queue",
 	intro: "One webhook, from arriving to being answered. The webhook only says which pull request to look at. PullCue then reads the current state from GitHub.",
 	covers: []string{
-		"internal/githubapp", "internal/pass", "internal/router", "docs/implementation.md#handling-a-webhook", "docs/implementation.md#the-pass",
+		"internal/githubapp", "internal/pass", "internal/router", "docs/implementation.md#uninstalling-from-other-accounts", "docs/implementation.md#handling-a-webhook", "docs/implementation.md#the-pass",
 		"docs/implementation.md#failures-that-arrive-before-their-pull-request",
 	},
 	parts: []part{
@@ -16,7 +16,7 @@ var githubToQueue = diagram{
 				top:  "GitHub",
 				band: "PullCue",
 				steps: []step{
-					{title: "Check it", text: "is the signature GitHub's?", above: []flow{in("webhook")}},
+					{title: "Check it", text: "signed by GitHub, and from an account it serves?", above: []flow{in("webhook")}},
 					{title: "Last state", text: "what this PR was like before", below: []flow{in("the PR's record")}},
 					{title: "Current state", text: "what this PR is like at this moment", above: []flow{out("one query"), in("title, labels, reviews,|checks, open or merged")}},
 					{title: "Compare", text: "what changed, and who is to be told", below: []flow{in("the rules, the|author's settings,|what was told")}},
@@ -31,6 +31,8 @@ var githubToQueue = diagram{
 			{0, "Two webhooks at once", "A save fails if another pass saved the record first. The pass then starts again from step 2. It gives up after 10 starts."},
 			{0, "If a step fails", "PullCue answers with an error. GitHub logs the failure, and catch-up asks for the webhook again, as diagram 6 shows."},
 			{0, "Checks and workflows", "They name a commit, not a PR. PullCue looks up which PR has that commit. A failure that arrives before its PR is kept for 24 hours."},
+			{0, "Webhooks from other accounts", "PullCue serves only the account or enterprise that owns its GitHub App. It ignores webhooks from any other account, and uninstalls itself from there."},
+			{0, "Renamed reviewers", "The record identifies reviewers by the ID of their GitHub account, so a new login does not make someone a new reviewer."},
 			{0, "What is in an entry", "The event and who to tell, with no text. The message is written when it is sent, from the PR as it is by then."},
 		},
 	},

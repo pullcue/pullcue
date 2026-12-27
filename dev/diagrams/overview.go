@@ -5,12 +5,13 @@ var overview = diagram{
 	title: "The whole picture",
 	intro: "GitHub says something changed, PullCue works out who should hear about it, and Slack tells them. The parts of PullCue leave work for each other in the data store.",
 	covers: []string{
-		"internal/app", "internal/linking", "docs/implementation.md#overview", "docs/layout.md#how-a-request-moves-through-the-packages",
+		"internal/app", "internal/linking", "internal/status", "internal/metrics", "docs/implementation.md#overview",
+		"docs/implementation.md#the-status-page", "docs/implementation.md#metrics", "docs/layout.md#how-a-request-moves-through-the-packages",
 	},
 	parts: []part{
 		figure{
 			height: 850,
-			alt:    "GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, catch-up, the queue worker, the Slack screens and account linking, around the data store.",
+			alt:    "GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, catch-up, the queue worker, the Slack screens, account linking, and the status page and metrics, around the data store.",
 			draw: func(d *drawing) {
 				d.band(rect{183, 20, 1034, 590}, "PullCue")
 				github := d.box(rect{left, 86, 150, 370}, outside, 0, "GitHub", "pull requests, reviews, checks")
@@ -23,6 +24,9 @@ var overview = diagram{
 				linking := d.box(rect{590, 510, 220, 80}, inside, 0, "Account linking", "whose GitHub is whose Slack")
 				browser := d.box(rect{590, 730, 220, 90}, outside, 0, "A person's browser", "signs in to GitHub, then confirms")
 
+				health := d.box(rect{900, 510, 200, 80}, inside, 0, "Status and metrics", "how PullCue itself is doing")
+				operator := d.box(rect{890, 730, 220, 90}, outside, 0, "Whoever runs PullCue", "in a browser, or with Prometheus")
+
 				d.pair(github, pass, pass, "webhooks", "reads the PR")
 				d.pair(github, catchUp, catchUp, "delivery log", "“send it again”")
 				d.pair(pass, store, pass, "PR record,|queue entries", "rules, settings,|links")
@@ -33,9 +37,15 @@ var overview = diagram{
 				d.pair(screens, slack, screens, "screens", "commands,|clicks")
 
 				d.arrow(point{linking.midX(), linking.y}, point{store.midX(), store.bottom()})
-				d.label(store.midX()+10, (store.bottom()+linking.y)/2, "start", "the link")
+				d.label(store.midX()-10, (store.bottom()+linking.y)/2, "end", "the link")
 				d.arrow(point{browser.midX(), browser.y}, point{linking.midX(), linking.bottom()})
 				d.label(browser.midX()+10, 670, "start", "proof of the|GitHub account")
+
+				const under = 483
+				d.arrow(point{745, store.bottom()}, point{745, under}, point{health.midX(), under}, point{health.midX(), health.y})
+				d.label(855, under+16, "middle", "last catch-up")
+				d.arrow(point{health.midX(), health.bottom()}, point{operator.midX(), operator.y})
+				d.label(health.midX()+10, 670, "start", "the status page,|and numbers to graph")
 			},
 		},
 		notes{
@@ -44,7 +54,8 @@ var overview = diagram{
 			{4, "Remembering", "Everything that has to last is in the store. PullCue can stop at any moment and carry on from there."},
 			{5, "Being asked", "What people do in Slack arrives over a websocket that PullCue opens itself, so Slack never has to reach in."},
 			{6, "Catching up", "GitHub keeps a log of every webhook for 3 days. PullCue reads it and asks for the ones it missed."},
-			{0, "The numbers", "Each number is the diagram below that goes further into that part."},
+			{0, "Watching it", "The status page asks GitHub and Slack how things stand, and shows what this copy of PullCue has seen. The metrics are counts that PullCue keeps in memory."},
+			{0, "The numbers in the boxes", "Each number is the diagram below that goes further into that part."},
 		},
 	},
 }

@@ -5,7 +5,7 @@ var fromSlack = diagram{
 	title: "What comes back from Slack",
 	intro: "Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.",
 	covers: []string{
-		"internal/slackapp", "internal/slackui", "internal/rules", "internal/settings", "internal/alerts", "docs/implementation.md#slack", "docs/implementation.md#startup-validation",
+		"internal/slackapp", "internal/slackui", "internal/rules", "internal/access", "internal/settings", "internal/alerts", "docs/implementation.md#questions-about-a-person", "docs/implementation.md#slack", "docs/implementation.md#startup-validation",
 	},
 	parts: []part{
 		figure{
@@ -55,6 +55,10 @@ var fromSlack = diagram{
 			{0, "While sending", "Its own messages show whether Slack takes them. If they fail, it asks Slack at most once a minute what is wrong, for the log and status page."},
 			{0, "Every 5 minutes", "If alerts are on, it checks the install, the bot's permissions and the websocket, and posts an alert when something needs fixing."},
 			{0, "If PullCue is stopped", "Slack keeps nothing to send again. The command or form fails in front of the person, who tries again."},
+		},
+		heading("Asking GitHub during a save"),
+		notes{
+			{0, "Renamed GitHub accounts", "PullCue identifies people by account ID. If GitHub's answer is not about that account, PullCue looks up its login by ID and asks again if it has changed."},
 			{0, "The 3 seconds", "This is Slack's limit. A save gives its GitHub checks 2.5 seconds, then asks the person to try again."},
 		},
 	},
