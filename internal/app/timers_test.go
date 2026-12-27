@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/pass"
+	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/store"
 )
@@ -197,14 +200,14 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if len(ts) != 4 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval {
+	if len(ts) != 5 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval || ts[4].interval != peopleleft.Interval {
 		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
-	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, uninstallInterval, pass.WaitInterval)
+	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval)
 	ctx, cancel := context.WithCancel(ctx)
 	wait := startTimers(ctx, quietLog(), tickers.start, ts)
 	defer func() { cancel(); wait() }()
@@ -260,6 +263,46 @@ func TestAppTimers(t *testing.T) {
 	}
 	if ks := keys(t, a.Store, "link_states/"); len(ks) != 0 {
 		t.Errorf("after the daily sweep %v", ks)
+	}
+}
+
+// The timer's check for people who have left runs at startup, through the app's own
+// GitHub client and Linker. It removes someone who left the organisation while
+// PullCue was stopped.
+func TestPeopleLeftTimer(t *testing.T) {
+	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
+		case "/app/installations":
+			// The installation on another account is not PullCue's to serve.
+			_, _ = io.WriteString(w, "["+installJSON(7, accountJSON(370073078, "pullcue"))+","+installJSON(8, strangerJSON)+"]")
+		case "/app/installations/7/access_tokens":
+			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/orgs/pullcue/members":
+			_, _ = io.WriteString(w, "["+`{"id":1,"login":"alice","type":"User"}`+"]")
+		case "/orgs/pullcue/memberships/bob":
+			w.WriteHeader(http.StatusNotFound)
+		case "/user/2":
+			_, _ = io.WriteString(w, `{"id":2,"login":"bob","type":"User"}`)
+		default:
+			t.Errorf("GitHub: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	ctx := t.Context()
+	for id, login := range map[records.GitHubUserID]string{1: "alice", 2: "bob"} {
+		if _, err := a.Records.CreatePerson(ctx, records.Person{ID: id, Login: login}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := a.timers()
+	i := slices.IndexFunc(ts, func(tm timer) bool { return tm.what == "checking for people who have left" })
+	if err := ts[i].first(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(t, a.Store, "people"); !slices.Equal(got, []string{"people/1", "people_check"}) {
+		t.Errorf("stored %v, want alice and the record of the check", got)
 	}
 }
 

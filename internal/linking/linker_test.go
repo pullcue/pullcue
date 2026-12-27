@@ -1000,6 +1000,39 @@ func TestMemberRemoved(t *testing.T) {
 	})
 }
 
+// RemoveUnlessMember goes by the installations it is given, asks for them only if
+// something is stored, and says whether it removed anything.
+func TestRemoveUnlessMember(t *testing.T) {
+	h := newHarness(t)
+	h.linker.github = &fakeGitHub{installations: []githubapp.Installation{orgInstall}, members: map[string][]string{"acme": {"octocat"}}}
+	calls := 0
+	given := func(insts ...githubapp.Installation) func(context.Context) ([]githubapp.Installation, error) {
+		return func(context.Context) ([]githubapp.Installation, error) { calls++; return insts, nil }
+	}
+	is := func(removed bool, insts func(context.Context) ([]githubapp.Installation, error), wantCalls int) {
+		t.Helper()
+		calls = 0
+		if got, err := h.linker.RemoveUnlessMember(ctx, 101, "", insts); err != nil || got != removed || calls != wantCalls {
+			t.Errorf("removed %v, %v, with %d calls; want %v with %d", got, err, calls, removed, wantCalls)
+		}
+	}
+	is(false, given(otherOrgInstall), 0)
+	h.link(t, alice, "code-octocat")
+	is(false, given(orgInstall, otherOrgInstall), 1)
+	failed := errors.New("no answer")
+	if _, err := h.linker.RemoveUnlessMember(ctx, 101, "octocat", func(context.Context) ([]githubapp.Installation, error) { return nil, failed }); !errors.Is(err, failed) {
+		t.Errorf("err = %v", err)
+	}
+	if _, found, _ := h.db.Link(ctx, 101); !found {
+		t.Fatal("the link was removed")
+	}
+	is(true, given(otherOrgInstall), 1)
+	is(false, given(otherOrgInstall), 0)
+	if _, found, _ := h.db.Link(ctx, 101); found {
+		t.Error("the link is left")
+	}
+}
+
 // Someone has renamed their GitHub account when they leave an organisation, and
 // the old login may be someone else's by then.
 func TestMemberRemovedAfterARename(t *testing.T) {

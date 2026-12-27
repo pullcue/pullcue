@@ -23,6 +23,7 @@ import (
 	"github.com/pullcue/pullcue/internal/metrics"
 	"github.com/pullcue/pullcue/internal/notify"
 	"github.com/pullcue/pullcue/internal/pass"
+	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/queue"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
@@ -63,6 +64,8 @@ type App struct {
 	Socket *slackapp.Socket
 	// CatchUp asks GitHub again for the webhooks PullCue missed.
 	CatchUp *catchup.Runner
+	// PeopleLeft removes what is stored about people who have left.
+	PeopleLeft *peopleleft.Runner
 	// Status serves the status page.
 	Status *status.Status
 	// Alerts tells whoever runs PullCue what is wrong with the deployment.
@@ -191,21 +194,22 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	})
 	uninstall := &uninstaller{gh: gh, db: db, now: time.Now, log: log}
 	a := &App{
-		Config:    cfg,
-		Store:     st,
-		Records:   db,
-		GitHub:    gh,
-		Webhooks:  githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
-		Slack:     slack,
-		Linker:    linker,
-		Passes:    passes,
-		Worker:    worker,
-		Rules:     ruleService,
-		Settings:  settingsService,
-		CatchUp:   catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
-		uninstall: uninstall,
-		now:       time.Now,
-		log:       log,
+		Config:     cfg,
+		Store:      st,
+		Records:    db,
+		GitHub:     gh,
+		Webhooks:   githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
+		Slack:      slack,
+		Linker:     linker,
+		Passes:     passes,
+		Worker:     worker,
+		Rules:      ruleService,
+		Settings:   settingsService,
+		CatchUp:    catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
+		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Now: time.Now, Log: log}),
+		uninstall:  uninstall,
+		now:        time.Now,
+		log:        log,
 	}
 	a.Webhooks.Observe = m.Webhook
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
@@ -466,8 +470,9 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, passes *pass.Runner) 
 }
 
 // installations makes the GitHub calls of the linker, the passes, the rule
-// service and the sign-in, each as the installation it names, or as the app. An
-// installation PullCue does not serve is to them one that does not exist.
+// service, the check for people who have left and the sign-in, each as the
+// installation it names, or as the app. An installation PullCue does not serve is
+// to them one that does not exist.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
@@ -510,6 +515,10 @@ func (g installations) UserByID(ctx context.Context, installation, id int64) (gi
 
 func (g installations) Membership(ctx context.Context, installation int64, org, login string) (bool, int64, error) {
 	return g.app.Client(installation).Membership(ctx, org, login)
+}
+
+func (g installations) Members(ctx context.Context, installation int64, org string) ([]githubapp.Account, error) {
+	return g.app.Client(installation).Members(ctx, org)
 }
 
 func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {

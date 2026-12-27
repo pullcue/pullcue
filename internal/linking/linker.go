@@ -178,36 +178,47 @@ func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
 // membership cannot be checked there. login is the one that the webhook gives,
 // which can be old by now.
 func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
+	_, err := l.RemoveUnlessMember(ctx, id, login, l.github.Installations)
+	return err
+}
+
+// RemoveUnlessMember does what MemberRemoved describes, for the installations
+// that the function installations gives, which is called only for an account that
+// has something stored. login may be empty. removed is false if there was nothing
+// to remove or the account is kept.
+func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID, login string,
+	installations func(context.Context) ([]githubapp.Installation, error)) (removed bool, err error) {
 	link, linked, err := l.db.Link(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !linked {
 		known, err := l.hasSettings(ctx, id)
 		if err != nil || !known {
-			return err
+			return false, err
 		}
 	}
-	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, false)
+	insts, err := installations(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if belongs {
-		return nil
+	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, insts, false)
+	if err != nil || belongs {
+		return false, err
 	}
 	// The link goes first, so that nothing is offered or chosen for them once
 	// their settings have gone.
 	if linked {
 		if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
-			return err
+			return false, err
 		}
-		l.log.Info("link removed for a GitHub user in no installed organisation", "github_login", login, "chat_user", link.Chat.ID)
+		l.log.Info("link removed for a GitHub user in no installed organisation", "github_user_id", id, "github_login", login, "chat_user", link.Chat.ID)
 	}
 	if err := l.db.DeletePerson(ctx, id); err != nil {
-		return err
+		return false, err
 	}
-	l.log.Info("settings removed for a GitHub user in no installed organisation", "github_login", login)
-	return nil
+	l.log.Info("settings removed for a GitHub user in no installed organisation", "github_user_id", id, "github_login", login)
+	return true, nil
 }
 
 // hasSettings says whether anything is stored that a GitHub user has chosen.
@@ -284,7 +295,11 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 			l.log.Warn("could not send the DM that tells a chat user their link moved", "chat_user", previous.Chat.ID, "github_login", v.Login, "err", err)
 		}
 	}
-	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(v.GitHub), Login: v.Login}, true)
+	belongs := false
+	insts, err := l.github.Installations(ctx)
+	if err == nil {
+		belongs, err = l.belongs(ctx, githubapp.Account{ID: int64(v.GitHub), Login: v.Login}, insts, true)
+	}
 	if err != nil {
 		l.log.Warn("could not check the linked GitHub account against the installations", "github_login", v.Login, "err", err)
 		belongs = true
@@ -295,16 +310,12 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 	return nil
 }
 
-// belongs reports whether a GitHub user belongs to an account the app is
-// installed on: a member of an organisation with an installation, or, with
+// belongs reports whether a GitHub user belongs to an account of one of the
+// installations: a member of an organisation with an installation, or, with
 // checkPersonal, a user who can read a repository of a personal-account
 // installation. Without checkPersonal, any personal-account installation
 // counts as belonging.
-func (l *Linker) belongs(ctx context.Context, who githubapp.Account, checkPersonal bool) (bool, error) {
-	insts, err := l.github.Installations(ctx)
-	if err != nil {
-		return false, err
-	}
+func (l *Linker) belongs(ctx context.Context, who githubapp.Account, insts []githubapp.Installation, checkPersonal bool) (bool, error) {
 	people := access.NewPeople(l.github, l.db, l.log)
 	for _, inst := range insts {
 		if inst.Account.Type == "Organization" {
