@@ -9,9 +9,17 @@ import (
 	"testing"
 )
 
+// markdownOnly holds the files that pullcue.dev publishes as markdown and not
+// as a page, so docs/nav.json does not list them. The website's site.yaml has
+// the same list.
+var markdownOnly = map[string]bool{
+	"installation/install": true, // the install guide for AI agents
+}
+
 // TestNav checks docs/nav.json, which gives the sidebar of each docs folder
 // that pullcue.dev publishes: every page it lists is a file in the folder,
-// once, and every Markdown file in the folder is listed.
+// once, and every Markdown file in the folder is listed, except those in
+// markdownOnly.
 func TestNav(t *testing.T) {
 	root, err := Root()
 	if err != nil {
@@ -62,6 +70,12 @@ func TestNav(t *testing.T) {
 		}
 		for _, f := range files {
 			name := strings.TrimSuffix(filepath.Base(f), ".md")
+			if markdownOnly[folder+"/"+name] {
+				if listed[name] {
+					t.Errorf("docs/nav.json lists %s/%s, which has no page on pullcue.dev", folder, name)
+				}
+				continue
+			}
 			if !listed[name] {
 				t.Errorf("docs/%s/%s.md is not in docs/nav.json", folder, name)
 			}
