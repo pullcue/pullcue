@@ -186,8 +186,8 @@ func TestHandler(t *testing.T) {
 	}
 }
 
-// Before anything has happened there is nothing of it to read, so that no gauge
-// says something untrue.
+// Before the counts are started and anything has happened there is nothing of it to
+// read, which is what setup mode serves.
 func TestNothingReported(t *testing.T) {
 	_, body := get(t, New("1.2.3"), http.MethodGet, "/metrics")
 	for line := range strings.Lines(body) {

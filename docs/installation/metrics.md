@@ -128,4 +128,4 @@ The labels have these values:
 Two things to know when you write a query:
 
 - **Each copy of PullCue counts what it did itself.** With more than one, add the counts up with `sum`. Every copy has a connection to Slack of its own. Two metrics are about something that the copies share, so do not add those up: use `min by (installation, resource)` for `pullcue_github_rate_limit_remaining`, and `max` for `pullcue_catchup_last_success_timestamp_seconds`.
-- **A count appears when there is first something to count,** and starts again when PullCue restarts. Until a notification has been refused, for example, there is no series with `outcome="refused"`.
+- **Each count is there from the start, at 0,** and goes back to 0 when PullCue restarts. Once Prometheus has read the counts for the first time, `increase()` and `rate()` therefore see the first failure of each kind too. This is so for PullCue's own metrics whose names end in `_total`. Its histograms appear when there is first something to time. In setup mode there are neither.

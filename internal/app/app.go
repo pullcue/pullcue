@@ -639,6 +639,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 
 	m := metrics.New(version)
 	if !inSetup {
+		m.StartCounts()
 		gh.Observe = m.GitHubCall
 		gh.ObserveLimit = func(l githubapp.Limit) { m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset) }
 		slack.Observe(m.SlackCall)

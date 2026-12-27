@@ -35,7 +35,8 @@ var (
 )
 
 // Metrics is this copy's numbers. Its methods can be called at any time, from any
-// goroutine. A metric about something that has not happened is not served.
+// goroutine. After StartCounts the counts are served from 0. Any other metric about
+// something that has not happened is not served.
 type Metrics struct {
 	registry *prometheus.Registry
 
@@ -50,8 +51,8 @@ type Metrics struct {
 	caughtUp        *prometheus.GaugeVec
 }
 
-// New returns the metrics of a copy of the version. Until something is reported
-// they are the version and those of Go and the process.
+// New returns the metrics of a copy of the version. Until StartCounts is called or
+// something is reported, they are the version and those of Go and the process.
 func New(version string) *Metrics {
 	m := &Metrics{
 		registry: prometheus.NewRegistry(),

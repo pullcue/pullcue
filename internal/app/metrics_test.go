@@ -6,11 +6,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/metrics"
 )
 
 // metricsRun is a PullCue that serves its metrics.
@@ -72,6 +76,18 @@ func fetch(t *testing.T, addr, path string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
+// counts is the name and labels of each of PullCue's counts in what the metrics'
+// port answered.
+func counts(body string) []string {
+	var all []string
+	for line := range strings.Lines(body) {
+		if name, _, ok := strings.Cut(line, "} "); ok && strings.HasPrefix(name, "pullcue_") && strings.Contains(name, "_total{") {
+			all = append(all, name)
+		}
+	}
+	return all
+}
+
 // The metrics are on their own port alone. They count what PullCue does from its
 // start, the checks of the two apps included, and reading them calls nothing.
 func TestStartMetrics(t *testing.T) {
@@ -92,15 +108,21 @@ func TestStartMetrics(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	want := []string{
+	want := []*regexp.Regexp{}
+	for _, line := range []string{
 		`pullcue_build_info{version="1.2.3"} 1`,
 		`pullcue_webhooks_total{event="other",outcome="refused"} 1`,
-		`pullcue_github_requests_total{operation="get_app",outcome="ok"} `,
-		`pullcue_slack_requests_total{method="auth.test",outcome="ok"} `,
-		`pullcue_slack_requests_total{method="apps.connections.open",outcome="ok"} `,
-		"pullcue_slack_socket_connected 1",
-		`pullcue_store_operations_total{operation="list",outcome="ok"} `,
-		"pullcue_catchup_last_success_timestamp_seconds ",
+		// The counts are there from the start, at 0, so these must have grown.
+		`pullcue_github_requests_total{operation="get_app",outcome="ok"} [1-9]`,
+		`pullcue_slack_requests_total{method="auth.test",outcome="ok"} [1-9]`,
+		`pullcue_slack_requests_total{method="apps.connections.open",outcome="ok"} [1-9]`,
+		`pullcue_store_operations_total{operation="list",outcome="ok"} [1-9]`,
+		// Nothing has been told.
+		`pullcue_notifications_total{delivery="slack",kind="approved",outcome="refused"} 0`,
+		`pullcue_slack_socket_connected 1`,
+		`pullcue_catchup_last_success_timestamp_seconds [1-9]`,
+	} {
+		want = append(want, regexp.MustCompile(`(?m)^`+strings.ReplaceAll(line, "{", `\{`)))
 	}
 	// The timers and the worker start beside the socket.
 	var body string
@@ -112,17 +134,25 @@ func TestStartMetrics(t *testing.T) {
 		}
 		missing := ""
 		for _, line := range want {
-			if !strings.Contains(body, "\n"+line) {
-				missing = line
+			if !line.MatchString(body) {
+				missing = line.String()
 			}
 		}
 		if missing == "" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no line begins %q:\n%s", missing, body)
+			t.Fatalf("no line matches %s:\n%s", missing, body)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	// Whatever has happened so far was counted under names that started at 0.
+	fresh := metrics.New("1.2.3")
+	fresh.StartCounts()
+	w := httptest.NewRecorder()
+	fresh.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, metrics.Path, nil))
+	if got, want := counts(body), counts(w.Body.String()); !slices.Equal(got, want) {
+		t.Errorf("the counts are\n%q, want\n%q", got, want)
 	}
 	r.stop()
 	if conn, err := net.Dial("tcp", r.metrics); err == nil {
