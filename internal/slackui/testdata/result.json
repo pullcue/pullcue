@@ -2,18 +2,10 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Edit rule",
+    "text": "Rule saved",
     "emoji": false
   },
   "blocks": [
-    {
-      "type": "section",
-      "text": {
-        "type": "plain_text",
-        "text": "Rule saved",
-        "emoji": false
-      }
-    },
     {
       "type": "section",
       "fields": [

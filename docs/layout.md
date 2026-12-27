@@ -218,7 +218,7 @@ A GitHub webhook about a pull request:
 Adding a rule from a channel's list:
 
 1. `slackapp.Socket` decodes the press of the Add button and calls `slackui.UI`, which pushes a loading view through `slackapp.Client`, lists the organisations through `rules.Service`, and replaces the view with the form.
-2. The user submits the form. `slackapp.Socket` decodes the submission and calls `slackui.UI` again. The UI answers with a view that says "Saving…", which `slackapp.Socket` sends as the acknowledgement.
+2. The user submits the form. `slackapp.Socket` decodes the submission and calls `slackui.UI` again. The UI answers with a view that says "Saving rule…", which `slackapp.Socket` sends as the acknowledgement.
 3. `slackui.ReadForm` builds a `rules.Edit`, and the UI calls `rules.Service`.
 4. The service checks the user's link, the repositories, the team and the channel, then writes the rule through `records.DB`.
 5. The UI redraws the list through `slackapp.Client`, and replaces the waiting view with the saved rule, or with the form and what is wrong with it.

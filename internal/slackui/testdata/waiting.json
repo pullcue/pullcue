@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Edit rule",
+    "text": "Saving rule…",
     "emoji": false
   },
   "blocks": [
@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "Saving…",
+        "text": "PullCue is checking the rule with GitHub.",
         "emoji": false
       }
     },

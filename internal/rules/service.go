@@ -198,11 +198,11 @@ func refuse(reason Reason, f Field, msg string) *Refusal {
 // The messages of refusals that do not depend on what was typed.
 const (
 	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the rule's repositories."
-	msgChanged   = "It was changed or deleted after you opened it."
+	msgChanged   = "The rule was changed or deleted after you opened it."
 	msgTooSlow   = "GitHub did not answer in time, so the rule could not be checked and was not saved. Save again in a minute."
 	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
 
-	msgChangedDelete = "It was changed after you opened the list."
+	msgChangedDelete = "The rule was changed after you opened the list."
 	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."
 )
 

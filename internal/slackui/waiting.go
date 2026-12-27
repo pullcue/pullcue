@@ -3,6 +3,7 @@ package slackui
 import (
 	"context"
 	"crypto/rand"
+	"strings"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -55,8 +56,8 @@ func opening(ctx context.Context) (context.Context, context.CancelFunc) {
 // user.
 const waitingText = "This usually takes a few seconds. If nothing changes after a minute, close this and "
 
-// WaitingView says what PullCue is doing, in the place of a view with the title.
-// stuck is what to do if nothing changes, and ends its smaller text.
+// WaitingView says in its title what is happening, and in its text what PullCue is
+// doing. stuck is what to do if nothing changes, and ends its smaller text.
 func WaitingView(title, doing, stuck string) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
 		Type:       slack.VTModal,
@@ -85,7 +86,8 @@ func answerWaiting(s slackapp.Submission, answer func(slackapp.SubmissionReply),
 	return view.ExternalID
 }
 
-// ResultView says how something ended, in the place of the waiting view. closing
+// ResultView says how something ended, in its title first, in the place of the
+// waiting view. closing
 // is what its close button says.
 func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
@@ -181,11 +183,31 @@ func notDone(what chat.Line, why []string, again string) chat.Message {
 	return chat.NewMessage(append(lines, chat.Line{chat.Text(again)})...)
 }
 
-// maxFieldMessage is the most characters of a message shown under a field, which
-// is what a text in a context block holds.
-const maxFieldMessage = 3000
+// maxAlert is the most characters that an alert block holds.
+const maxAlert = 200
 
-// fieldMessage is a refusal's message, to go under the field it is about.
-func fieldMessage(msg string) slack.Block {
-	return slack.NewContextBlock("", plain(limit(msg, maxFieldMessage)))
+// errorAlert shows what went wrong in red, which only an alert block can do: Slack
+// marks a field as wrong only in the answer to a submission. A message that is too
+// long for one block goes on in another. blockID is the first one's, and may be
+// empty.
+func errorAlert(blockID, msg string) []slack.Block {
+	var out []slack.Block
+	left := []rune(limit(msg, 3000))
+	for len(left) > maxAlert {
+		end := maxAlert
+		for i := maxAlert; i > 0; i-- {
+			if left[i] == ' ' {
+				end = i
+				break
+			}
+		}
+		out = append(out, alertBlock(blockID, string(left[:end])))
+		blockID = ""
+		left = []rune(strings.TrimSpace(string(left[end:])))
+	}
+	return append(out, alertBlock(blockID, string(left)))
+}
+
+func alertBlock(blockID, msg string) slack.Block {
+	return slack.NewAlertBlock(plain(msg), slack.AlertBlockOptionLevel(slack.AlertLevelError), slack.AlertBlockOptionBlockID(blockID))
 }

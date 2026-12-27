@@ -7,21 +7,23 @@
   },
   "blocks": [
     {
-      "type": "section",
+      "type": "alert",
       "text": {
         "type": "plain_text",
         "text": "This rule was not saved. See the messages under \"Repositories\" and \"When closed\".",
         "emoji": false
       },
+      "level": "error",
       "block_id": "notice"
     },
     {
-      "type": "section",
+      "type": "alert",
       "text": {
         "type": "plain_text",
         "text": "PullCue is not in this channel, so the rules here cannot post.",
         "emoji": false
       },
+      "level": "error",
       "block_id": "whole"
     },
     {
@@ -105,14 +107,13 @@
       }
     },
     {
-      "type": "context",
-      "elements": [
-        {
-          "type": "plain_text",
-          "text": "PullCue cannot find acme/checkuot, or you cannot read it on GitHub.",
-          "emoji": false
-        }
-      ]
+      "type": "alert",
+      "text": {
+        "type": "plain_text",
+        "text": "PullCue cannot find acme/checkuot, or you cannot read it on GitHub.",
+        "emoji": false
+      },
+      "level": "error"
     },
     {
       "type": "input",
@@ -559,14 +560,13 @@
       }
     },
     {
-      "type": "context",
-      "elements": [
-        {
-          "type": "plain_text",
-          "text": "Choose one of the options.",
-          "emoji": false
-        }
-      ]
+      "type": "alert",
+      "text": {
+        "type": "plain_text",
+        "text": "Choose one of the options.",
+        "emoji": false
+      },
+      "level": "error"
     }
   ],
   "close": {

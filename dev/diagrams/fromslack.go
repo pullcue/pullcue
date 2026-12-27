@@ -42,7 +42,7 @@ var fromSlack = diagram{
 			rows: [][]string{
 				{"/pullcue connect, disconnect", "within 3 seconds", "Replies with a link to GitHub, or removes the person's links"},
 				{"/pullcue list, add", "within 3 seconds", "Opens the channel's list of rules, or the form for a new one"},
-				{"A form is submitted", "within 3 seconds", "Shows \"Saving…\", asks GitHub about any repository it names, saves, then shows the result"},
+				{"A form is submitted", "within 3 seconds", "Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result"},
 				{"A button is pressed", "acknowledged at once", "Opens a form, redraws a screen, or answers a subscription offer"},
 				{"The App Home tab is opened", "acknowledged at once", "Reads the person's accounts and settings, and draws the tab"},
 				{"A user is deactivated", "acknowledged at once", "Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed"},

@@ -354,14 +354,41 @@ func golden(t *testing.T, file string, v any) {
 	}
 }
 
+// An alert block holds 200 characters, so a longer error goes on in another, cut
+// between words.
+func TestErrorAlert(t *testing.T) {
+	word := strings.Repeat("é", 49)
+	five := strings.Join([]string{word, word, word, word, word}, " ")
+	for _, tt := range []struct {
+		msg  string
+		want []string
+	}{
+		{"Short.", []string{"Short."}},
+		{five, []string{strings.Join([]string{word, word, word, word}, " "), word}},
+		{strings.Repeat("a", 401), []string{strings.Repeat("a", 200), strings.Repeat("a", 200), "a"}},
+	} {
+		var got []string
+		for i, b := range errorAlert("id", tt.msg) {
+			a := b.(*slack.AlertBlock)
+			got = append(got, a.Text.Text)
+			if a.Level != slack.AlertLevelError || (a.BlockID == "id") != (i == 0) {
+				t.Errorf("block %d is %+v", i, a)
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%q was cut into %q", tt.msg, got)
+		}
+	}
+}
+
 func TestListView(t *testing.T) {
 	golden(t, "list.none.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel}))
 	golden(t, "list.one.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()[:1]}))
 	golden(t, "list.many.json", ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules(),
 		Notice: "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
 	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST", web))
-	golden(t, "waiting.json", WaitingView("Edit rule", "Saving…", "try again."))
-	golden(t, "result.json", ResultView("Edit rule", backToList, append([]slack.Block{section("", "Rule saved")}, ruleBlocks(sampleRules()[1], web, "", nil)...)...))
+	golden(t, "waiting.json", WaitingView("Saving rule…", "PullCue is checking the rule with GitHub.", "try again."))
+	golden(t, "result.json", ResultView("Rule saved", backToList, ruleBlocks(sampleRules()[1], web, "", nil)...))
 }
 
 // TestListViewEscapes checks that names PullCue did not write cannot add
@@ -893,7 +920,7 @@ func TestAddCommand(t *testing.T) {
 	if msg := f.command(inChannel(alice, " ADD ", false)); len(msg.Lines) != 0 {
 		t.Errorf("replied %q, want nothing", msg.PlainText())
 	}
-	v := f.loaded(t, "views.open", "T-CMD", "Add a rule")
+	v := f.loaded(t, "views.open", "T-CMD")
 	if v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
 		t.Errorf("showed %q %q", v.CallbackID, v.Title.Text)
 	}
@@ -912,19 +939,19 @@ func TestAddWithoutOrganizations(t *testing.T) {
 		if got := f.command(inChannel(alice, "add", false)); len(got.Lines) != 0 {
 			t.Errorf("replied %q", got.PlainText())
 		}
-		if v := f.loaded(t, "views.open", "T-CMD", "Add a rule"); mustJSON(t, v) != mustJSON(t, want) {
+		if v := f.loaded(t, "views.open", "T-CMD"); mustJSON(t, v) != mustJSON(t, want) {
 			t.Errorf("the command showed %s", mustJSON(t, v))
 		}
 		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-		if v := f.loaded(t, "views.push", "T-ACT", "Add a rule"); mustJSON(t, v) != mustJSON(t, want) {
+		if v := f.loaded(t, "views.push", "T-ACT"); mustJSON(t, v) != mustJSON(t, want) {
 			t.Errorf("the button showed %s", mustJSON(t, v))
 		}
 	}
 	f.github.insts = nil
 	both(NoOrgsView())
 	f.github.instsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
-	both(ResultView("Add a rule", "Close",
-		section("", "PullCue could not reach GitHub to list your organisations. Close this and try again in a minute.")))
+	both(ResultView("Form not loaded", "Close",
+		errorAlert("", "PullCue could not reach GitHub to list your organisations. Close this and try again in a minute.")...))
 	if n := strings.Count(f.log.String(), "could not list the organisations PullCue is installed on"); n != 2 {
 		t.Errorf("logged %d failures: %s", n, f.log)
 	}
@@ -973,7 +1000,7 @@ func TestAddToFullChannel(t *testing.T) {
 	}
 	// A rule can still be changed.
 	f.ui.Action(ctx, editAction(alice, "1"))
-	if v := f.loaded(t, "views.push", "T-ACT", "Edit rule"); v.CallbackID != callbackForm {
+	if v := f.loaded(t, "views.push", "T-ACT"); v.CallbackID != callbackForm {
 		t.Errorf("Edit showed %q", v.CallbackID)
 	}
 }
@@ -1137,7 +1164,7 @@ func TestAddAndEditButtons(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	t.Run("add", func(t *testing.T) {
 		f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-		v := f.loaded(t, "views.push", "T-ACT", "Add a rule")
+		v := f.loaded(t, "views.push", "T-ACT")
 		if v.CallbackID != callbackForm || v.Title.Text != "Add a rule" {
 			t.Errorf("pushed %q %q", v.CallbackID, v.Title.Text)
 		}
@@ -1147,7 +1174,7 @@ func TestAddAndEditButtons(t *testing.T) {
 	})
 	t.Run("edit", func(t *testing.T) {
 		f.ui.Action(ctx, editAction(alice, "1"))
-		v := f.loaded(t, "views.push", "T-ACT", "Edit rule")
+		v := f.loaded(t, "views.push", "T-ACT")
 		if v.Title.Text != "Edit rule" {
 			t.Errorf("title %q", v.Title.Text)
 		}
@@ -1204,18 +1231,18 @@ func TestDeleteMenu(t *testing.T) {
 	// was not deleted, or that it was if why is empty.
 	confirm := func(name string, r records.Rule, rules []string, why string) {
 		t.Helper()
-		f.waits(t, deleteSubmission(alice, r), "Delete rule", "Deleting…")
+		f.waits(t, deleteSubmission(alice, r))
 		calls := f.slack.expect(t, "views.update", "views.update")
 		got, notice := listed(t, calls[0].view(t))
 		if calls[0].ViewID != "VLIST" || !slices.Equal(got, rules) || notice != "" {
 			t.Errorf("%s: updated %q to list %v with %q", name, calls[0].ViewID, got, notice)
 		}
-		want := []string{"Rule deleted"}
+		want := []string{"Rule deleted", "The rule was deleted."}
 		if why != "" {
-			want = []string{"This rule was not deleted.", why}
+			want = []string{"Rule not deleted", why}
 		}
 		if v := calls[1].view(t); calls[1].ViewID != "VDEL" || v.CallbackID != callbackResult || v.Submit != nil ||
-			v.Close.Text != "Back to the list" || !slices.Equal(sections(v), want) {
+			v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
 			t.Errorf("%s: updated %q to %s, want %q", name, calls[1].ViewID, calls[1].View, want)
 		}
 		if dms := f.sender.Calls(); len(dms) != 0 {
@@ -1259,7 +1286,7 @@ func TestDeleteMenu(t *testing.T) {
 		if !slices.Equal(got, []string{"1", "2"}) || notice != msgChangedSinceList {
 			t.Errorf("menu: list %v with %q", got, notice)
 		}
-		confirm("confirmed", seeded[0], []string{"1", "2"}, "It was changed after you opened the list.")
+		confirm("confirmed", seeded[0], []string{"1", "2"}, "The rule was changed after you opened the list.")
 	})
 
 	current, _, _ := f.db.Rule(ctx, 1)
@@ -1395,7 +1422,7 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 		t.Errorf("list opened %q, want the list", v.CallbackID)
 	}
 	f.command(inChannel(alice, "add", false))
-	if v := f.loaded(t, "views.open", "T-CMD", "Add a rule"); v.CallbackID != callbackForm {
+	if v := f.loaded(t, "views.open", "T-CMD"); v.CallbackID != callbackForm {
 		t.Errorf("add opened %q, want the form", v.CallbackID)
 	}
 	f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
@@ -1416,9 +1443,15 @@ func formSubmission(user chat.User, m metadata, values map[string]string) slacka
 }
 
 // waits submits a form, and checks that it is answered once, with a waiting view
-// that has the title and says what PullCue is doing.
-func (f fixture) waits(t *testing.T, s slackapp.Submission, title, doing string) {
+// that says what PullCue is doing.
+func (f fixture) waits(t *testing.T, s slackapp.Submission) {
 	t.Helper()
+	says := map[string][2]string{
+		callbackForm:         {"Saving rule…", "PullCue is checking the rule with GitHub."},
+		callbackDelete:       {"Deleting rule…", "PullCue is checking with GitHub that you can delete this rule."},
+		callbackSubscription: {"Saving subscription…", "PullCue is checking the repository with GitHub."},
+	}[s.CallbackID]
+	title, doing := says[0], says[1]
 	var got []slackapp.SubmissionReply
 	before := len(f.slack.peek())
 	f.ui.Submission(ctx, s, func(r slackapp.SubmissionReply) {
@@ -1453,19 +1486,34 @@ func (f fixture) waits(t *testing.T, s slackapp.Submission, title, doing string)
 	}
 }
 
-// sections are the texts of a view's sections that have one.
+// sections are the texts of a view's sections that have one, and of its errors
+// that are not under an input.
 func sections(v slack.ModalViewRequest) []string {
 	var out []string
+	afterInput := false
 	for _, b := range v.Blocks.BlockSet {
-		if b, ok := b.(*slack.SectionBlock); ok && b.Text != nil {
-			out = append(out, b.Text.Text)
+		switch b := b.(type) {
+		case *slack.SectionBlock:
+			if b.Text != nil {
+				out = append(out, b.Text.Text)
+			}
+		case *slack.AlertBlock:
+			if !afterInput {
+				out = append(out, b.Text.Text)
+			}
 		}
+		_, afterInput = b.(*slack.InputBlock)
 	}
 	return out
 }
 
-// under gives the messages of a form, by the block ID of the input that each is
-// straight after.
+// titled is a view's title and then its sections.
+func titled(v slack.ModalViewRequest) []string {
+	return append([]string{v.Title.Text}, sections(v)...)
+}
+
+// under gives the errors of a form, by the block ID of the input that each is
+// straight after, and a waiting view's small text, under "".
 func under(v slack.ModalViewRequest) map[string]string {
 	out, last := map[string]string{}, ""
 	for _, b := range v.Blocks.BlockSet {
@@ -1474,6 +1522,10 @@ func under(v slack.ModalViewRequest) map[string]string {
 			last = b.BlockID
 		case *slack.ContextBlock:
 			out[last] = b.ContextElements.Elements[0].(*slack.TextBlockObject).Text
+		case *slack.AlertBlock:
+			if last != "" && b.Level == slack.AlertLevelError {
+				out[last] = b.Text.Text
+			}
 		}
 	}
 	return out
@@ -1495,10 +1547,10 @@ func (f fixture) expectDM(t *testing.T, user chat.User, want string) {
 // loaded checks that a view was opened or pushed as a loading view, and that the
 // view was then replaced, and returns what replaced it. method is views.open or
 // views.push.
-func (f fixture) loaded(t *testing.T, method, trigger, title string) slack.ModalViewRequest {
+func (f fixture) loaded(t *testing.T, method, trigger string) slack.ModalViewRequest {
 	t.Helper()
 	c := f.slack.expect(t, method, "views.update")
-	if v := c[0].view(t); c[0].Trigger != trigger || v.CallbackID != callbackWaiting || v.Title.Text != title || !slices.Equal(sections(v), []string{"Loading…"}) ||
+	if v := c[0].view(t); c[0].Trigger != trigger || v.CallbackID != callbackWaiting || v.Title.Text != "Loading rule form…" || !slices.Equal(sections(v), []string{"PullCue is asking GitHub which organisations it is installed on."}) ||
 		under(v)[""] != "This usually takes a few seconds. If nothing changes after a minute, close this and try again." {
 		t.Errorf("%s with %q: %s", method, c[0].Trigger, c[0].View)
 	}
@@ -1518,14 +1570,14 @@ func goodValues() map[string]string {
 func TestSubmitFromList(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	f.waits(t, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()), "Add a rule", "Saving…")
+	f.waits(t, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	// The list beneath is redrawn, and then the view above it shows the rule.
 	c := f.slack.expect(t, "views.update", "views.update")
 	if got, _ := listed(t, c[0].view(t)); c[0].ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) {
 		t.Errorf("updated %q to list %v", c[0].ViewID, got)
 	}
-	if v := c[1].view(t); c[1].ViewID != "VFORM" || v.CallbackID != callbackResult || v.Title.Text != "Add a rule" ||
-		v.Close.Text != "Back to the list" || v.Submit != nil || !slices.Equal(sections(v), []string{"Rule saved"}) ||
+	if v := c[1].view(t); c[1].ViewID != "VFORM" || v.CallbackID != callbackResult ||
+		v.Close.Text != "Back to the list" || v.Submit != nil || !slices.Equal(titled(v), []string{"Rule saved"}) ||
 		!strings.Contains(string(c[1].View), "github.com/acme/api|api") {
 		t.Errorf("updated %q to %s", c[1].ViewID, c[1].View)
 	}
@@ -1538,7 +1590,7 @@ func TestSubmitFromList(t *testing.T) {
 	// Edit it from the list.
 	v := goodValues()
 	v["notify_on_close"] = "emoji"
-	f.waits(t, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v), "Edit rule", "Saving…")
+	f.waits(t, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
 	f.slack.expect(t, "views.update", "views.update")
 	changed, _, _ := f.db.Rule(ctx, 1)
 	if changed.OnClose != records.ModeEmoji || changed.Version == saved.Version {
@@ -1552,8 +1604,8 @@ func TestSubmitFromList(t *testing.T) {
 	if got, _ := listed(t, c[0].view(t)); c[0].ViewID != "VLIST" || !slices.Equal(got, []string{"1"}) {
 		t.Errorf("stale: updated %q to list %v", c[0].ViewID, got)
 	}
-	want := []string{"This rule was not saved.", "It was changed or deleted after you opened it."}
-	if v := c[1].view(t); v.CallbackID != callbackResult || v.Close.Text != "Back to the list" || !slices.Equal(sections(v), want) {
+	want := []string{"Rule not saved", "The rule was changed or deleted after you opened it."}
+	if v := c[1].view(t); v.CallbackID != callbackResult || v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
 		t.Errorf("stale: %s", c[1].View)
 	}
 
@@ -1569,14 +1621,14 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("sent %+v", calls)
 	}
 	f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
-	f.expectDM(t, alice, "Your rule for #C1 was not saved.\nIt was changed or deleted after you opened it.\nRun /pullcue list in the channel to see its rules.")
+	f.expectDM(t, alice, "Your rule for #C1 was not saved.\nThe rule was changed or deleted after you opened it.\nRun /pullcue list in the channel to see its rules.")
 }
 
 func TestSubmitFromCommand(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.seed(t, sampleRules()[2])
-	f.waits(t, formSubmission(alice, metadata{Channel: "C1"}, goodValues()), "Add a rule", "Saving…")
+	f.waits(t, formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	c := f.slack.expect(t, "views.update")[0]
 	v := c.view(t)
 	if got, _ := listed(t, v); c.ViewID != "VFORM" || !slices.Equal(got, []string{"1", "2"}) {
@@ -1598,18 +1650,18 @@ func TestSubmitRefused(t *testing.T) {
 
 	// Saving again cannot help someone with no link, so the form does not come
 	// back.
-	f.waits(t, formSubmission(alice, m, bad), "Add a rule", "Saving…")
+	f.waits(t, formSubmission(alice, m, bad))
 	c := f.slack.expect(t, "views.update", "views.update")[1]
-	want := []string{"This rule was not saved.", "Link your GitHub account first: run /pullcue connect, then try again. " +
+	want := []string{"Rule not saved", "Link your GitHub account first: run /pullcue connect, then try again. " +
 		"PullCue needs it to check that you can read the rule's repositories."}
-	if v := c.view(t); v.CallbackID != callbackResult || !slices.Equal(sections(v), want) {
+	if v := c.view(t); v.CallbackID != callbackResult || !slices.Equal(titled(v), want) {
 		t.Errorf("unlinked: %s", c.View)
 	}
 
 	// The form comes back with what was typed, and each message straight under
 	// its field.
 	f.link(t, alice, 101, "octocat")
-	f.waits(t, formSubmission(alice, m, bad), "Add a rule", "Saving…")
+	f.waits(t, formSubmission(alice, m, bad))
 	c = f.slack.expect(t, "views.update")[0]
 	v := c.view(t)
 	if got, _ := readMetadata(v.PrivateMetadata); c.ViewID != "VFORM" || v.CallbackID != callbackForm || v.Submit == nil || got != m {
@@ -1669,7 +1721,7 @@ func TestSubmitToFullChannel(t *testing.T) {
 	why := "This channel has 5 rules, the most PullCue allows. Delete one to add another."
 	f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	v := f.slack.expect(t, "views.update", "views.update")[1].view(t)
-	if v.CallbackID != callbackResult || !slices.Equal(sections(v), []string{"This rule was not saved.", why}) {
+	if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Rule not saved", why}) {
 		t.Errorf("showed %q", sections(v))
 	}
 	f.slack.failWith("views.update", "internal_error")
@@ -1765,7 +1817,7 @@ func TestRuleWithSlowGitHub(t *testing.T) {
 		if answered != 0 || took != 20*time.Second {
 			t.Errorf("answered after %v and done after %v", answered, took)
 		}
-		if len(m.updates) != 2 || m.updates[1].id != "VFORM" || sections(m.updates[1].view)[0] != "Rule saved" {
+		if len(m.updates) != 2 || m.updates[1].id != "VFORM" || titled(m.updates[1].view)[0] != "Rule saved" {
 			t.Errorf("updates %+v", m.updates)
 		}
 		r, found, _ := f.db.Rule(ctx, 1)
@@ -1806,8 +1858,8 @@ func TestRuleWhenGitHubNeverAnswers(t *testing.T) {
 		f.expectDM(t, alice, "Your rule for #C1 was not saved.\nGitHub did not answer in time.\nRun /pullcue list in the channel and choose Edit to open the form again.")
 		m.stuck, m.updates = false, nil
 		f.submit(deleteSubmission(alice, r))
-		want := []string{"This rule was not deleted.", "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."}
-		if len(m.updates) != 2 || !slices.Equal(sections(m.updates[1].view), want) {
+		want := []string{"Rule not deleted", "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."}
+		if len(m.updates) != 2 || !slices.Equal(titled(m.updates[1].view), want) {
 			t.Errorf("delete: updates %+v", m.updates)
 		}
 	})
@@ -2006,7 +2058,7 @@ func TestDrawWithSlowStore(t *testing.T) {
 			if took := time.Since(m.start); took > drawLimit {
 				t.Errorf("drawing took %v", took)
 			}
-			if len(m.updates) != 1 || m.updates[0].id != "VDEL" || sections(m.updates[0].view)[0] != "This rule was not deleted." {
+			if len(m.updates) != 1 || m.updates[0].id != "VDEL" || titled(m.updates[0].view)[0] != "Rule not deleted" {
 				t.Errorf("stuck %v: updates %+v", stuck, m.updates)
 			}
 			if sent := len(f.sender.Calls()); (sent == 1) != stuck {
@@ -2022,7 +2074,7 @@ func TestDrawWithSlowStore(t *testing.T) {
 			m.updates = nil
 			f.log.Reset()
 			f.ui.Submission(context.WithoutCancel(ctx), r, func(slackapp.SubmissionReply) {})
-			if len(m.updates) != 1 || sections(m.updates[0].view)[0] != "Rule saved" || !strings.Contains(f.log.String(), "work=0s") {
+			if len(m.updates) != 1 || titled(m.updates[0].view)[0] != "Rule saved" || !strings.Contains(f.log.String(), "work=0s") {
 				t.Errorf("stuck %v: a save drew %+v, log %s", stuck, m.updates, f.log)
 			}
 		})

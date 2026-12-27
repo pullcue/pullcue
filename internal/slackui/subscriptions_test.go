@@ -436,12 +436,12 @@ func (f fixture) saved(t *testing.T, s slackapp.Submission, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	title, want := "New subscription", "Subscribed to "+name
+	want := "Subscribed to " + name
 	if m.Repository != 0 {
-		title, want = "Edit subscription", "Saved your settings for "+name
+		want = "Saved your settings for " + name
 	}
 	before := len(f.sender.Calls())
-	if v := f.result(t, s); v.CallbackID != callbackResult || v.Title.Text != title || v.Close.Text != "Close" || v.Submit != nil ||
+	if v := f.result(t, s); v.CallbackID != callbackResult || v.Title.Text != "Subscription saved" || v.Close.Text != "Close" || v.Submit != nil ||
 		!slices.Equal(sections(v), []string{want}) {
 		t.Fatalf("showed %s, want %q", mustJSON(t, v), want)
 	}
@@ -454,11 +454,7 @@ func (f fixture) saved(t *testing.T, s slackapp.Submission, name string) {
 // said it was saving.
 func (f fixture) result(t *testing.T, s slackapp.Submission) slack.ModalViewRequest {
 	t.Helper()
-	m, err := readSubMetadata(s.PrivateMetadata)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.waits(t, s, subscriptionTitle(m.Repository), "Saving…")
+	f.waits(t, s)
 	c := f.slack.expect(t, "views.update")[0]
 	if c.ViewID != "VFORM" {
 		t.Errorf("updated %q", c.ViewID)
@@ -557,14 +553,11 @@ func TestSubscriptionFormRefused(t *testing.T) {
 			f.choose(t, chosen(999, "acme/deleted", nil, settings.DefaultFilters()))
 			before := f.repos(t, octocat.ID)
 			v := f.result(t, tt.s)
-			if got := sections(v); got[0] != "Your subscription was not saved." {
-				t.Errorf("starts with %q", got[0])
-			}
 			if tt.field == "" {
-				if v.CallbackID != callbackResult || sections(v)[1] != tt.msg {
+				if v.CallbackID != callbackResult || !slices.Equal(titled(v), []string{"Subscription not saved", tt.msg}) {
 					t.Errorf("showed %s", mustJSON(t, v))
 				}
-			} else if v.CallbackID != callbackSubscription || v.PrivateMetadata != tt.s.PrivateMetadata ||
+			} else if sections(v)[0] != "Your subscription was not saved." || v.CallbackID != callbackSubscription || v.PrivateMetadata != tt.s.PrivateMetadata ||
 				!maps.Equal(under(v), map[string]string{tt.field: tt.msg}) {
 				t.Errorf("showed %s", mustJSON(t, v))
 			} else if got, want := mustJSON(t, submitted(tt.s.User, v, nil)), mustJSON(t, tt.s); got != want {
@@ -923,8 +916,8 @@ func TestSubscriptionFails(t *testing.T) {
 
 	f = newFixture(t, failingStore{store.NewMemory()})
 	v := f.result(t, typing(alice, "acme/api"))
-	if want := []string{"Your subscription was not saved.", "Something went wrong.", "Close this and try again in a minute."}; v.CallbackID != callbackResult || !slices.Equal(sections(v), want) {
-		t.Errorf("showed %q", sections(v))
+	if want := []string{"Subscription not saved", "Something went wrong.", "Close this and try again in a minute."}; v.CallbackID != callbackResult || !slices.Equal(titled(v), want) {
+		t.Errorf("showed %q", titled(v))
 	}
 }
 
@@ -1352,7 +1345,7 @@ func TestSubscriptionFormAfterUnlinking(t *testing.T) {
 	f.ui.Action(ctx, tick(alice, v, nil, settings.ReviewsComplete))
 	f.slack.expect(t)
 	f.logIsQuiet(t)
-	if got := sections(f.result(t, submitted(alice, v, nil))); len(got) != 2 || !strings.HasPrefix(got[1], "Link your GitHub account first") {
+	if got := sections(f.result(t, submitted(alice, v, nil))); len(got) != 1 || !strings.HasPrefix(got[0], "Link your GitHub account first") {
 		t.Errorf("showed %q", got)
 	}
 }
@@ -1712,7 +1705,7 @@ func TestSubscriptionWhenTheStoreNeverAnswers(t *testing.T) {
 		if answered, took := f.answeredAt(typing(alice, "acme/api")); answered != 0 || took != settings.CheckLimit {
 			t.Errorf("answered after %v and done after %v", answered, took)
 		}
-		if len(m.updates) != 1 || sections(m.updates[0].view)[0] != "Your subscription was not saved." {
+		if len(m.updates) != 1 || titled(m.updates[0].view)[0] != "Subscription not saved" {
 			t.Errorf("updates %+v", m.updates)
 		}
 	})
@@ -1732,8 +1725,8 @@ func TestSubscriptionRefusedWithSlowStore(t *testing.T) {
 		if _, took := f.answeredAt(typing(alice, "acme/api")); took != settings.CheckLimit+drawCallLimit {
 			t.Errorf("done after %v", took)
 		}
-		want := []string{"Your subscription was not saved.", "GitHub did not answer in time.", "Close this and try again in a minute."}
-		if len(m.updates) != 1 || !slices.Equal(sections(m.updates[0].view), want) {
+		want := []string{"Subscription not saved", "GitHub did not answer in time.", "Close this and try again in a minute."}
+		if len(m.updates) != 1 || !slices.Equal(titled(m.updates[0].view), want) {
 			t.Errorf("updates %+v", m.updates)
 		}
 	})

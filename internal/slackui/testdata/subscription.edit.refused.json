@@ -7,12 +7,13 @@
   },
   "blocks": [
     {
-      "type": "section",
+      "type": "alert",
       "text": {
         "type": "plain_text",
         "text": "Your subscription was not saved.",
         "emoji": false
       },
+      "level": "error",
       "block_id": "refused"
     },
     {
@@ -112,14 +113,13 @@
       "dispatch_action": true
     },
     {
-      "type": "context",
-      "elements": [
-        {
-          "type": "plain_text",
-          "text": "PullCue can't find acme/api, or your GitHub account can't read it.",
-          "emoji": false
-        }
-      ]
+      "type": "alert",
+      "text": {
+        "type": "plain_text",
+        "text": "PullCue can't find acme/api, or your GitHub account can't read it.",
+        "emoji": false
+      },
+      "level": "error"
     },
     {
       "type": "input",

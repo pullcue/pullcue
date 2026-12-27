@@ -217,7 +217,7 @@ func SubscriptionFormView(f SubscriptionForm) slack.ModalViewRequest {
 	already := f.Already && f.Repository != 0
 	var blocks []slack.Block
 	if f.Notice != "" {
-		blocks = append(blocks, section("refused", limit(f.Notice, 3000)))
+		blocks = append(blocks, errorAlert("refused", f.Notice)...)
 	}
 	if already {
 		blocks = append(blocks, section("notice", limit("You are subscribed to "+name+" already. These are its settings.", 3000)))
@@ -294,7 +294,7 @@ func (f SubscriptionForm) withMessage(blocks []slack.Block) []slack.Block {
 		about = inputEvents
 	}
 	i := slices.IndexFunc(blocks, func(b slack.Block) bool { return b.ID() == about })
-	return slices.Insert(blocks, i+1, fieldMessage(f.Message))
+	return slices.Insert(blocks, i+1, errorAlert("", f.Message)...)
 }
 
 // subTextInput is an optional text input whose block and action IDs are id.
@@ -596,10 +596,10 @@ func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 	u.log.Info("subscription offer answered", "chat_user", a.User.ID, "github_user", id, "repository", repo, "subscribe", subscribe)
 }
 
-// submitSubscription saves a submitted subscription form. The form says
-// "Saving…" at once, and then that it was saved, and the App Home tab is drawn
-// again. A form that was refused, or could not be checked, comes back with what
-// the user typed and what is wrong. If they typed a repository they are
+// submitSubscription saves a submitted subscription form. The view says
+// "Saving subscription…" at once, and then that it was saved, and the App Home tab
+// is drawn again. A form that was refused, or could not be checked, comes back with
+// what the user typed and what is wrong. If they typed a repository they are
 // subscribed to already, the form of that subscription is shown.
 func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answer func(slackapp.SubmissionReply)) {
 	m, err := readSubMetadata(s.PrivateMetadata)
@@ -608,9 +608,8 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		answer(slackapp.SubmissionReply{Errors: map[string]string{inputEvents: "Something went wrong. Close the form and open it again."}})
 		return
 	}
-	title := subscriptionTitle(m.Repository)
 	started := time.Now()
-	waiting := answerWaiting(s, answer, title, "Saving…", "look at the Home tab to see whether your change was made.")
+	waiting := answerWaiting(s, answer, "Saving subscription…", "PullCue is checking the repository with GitHub.", "look at the Home tab to see whether your change was made.")
 
 	f := ReadSubscriptionForm(s.Values, s.Selected, SubscriptionForm{Repository: m.Repository, Ticks: m.Shown, Shown: m.Shown})
 	change := f.change(s.Values, u.delivery)
@@ -637,7 +636,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		if m.Repository != 0 {
 			text = "Saved your settings for " + name
 		}
-		r.view = ResultView(title, "Close", section("", limit(text, 3000)))
+		r.view = ResultView("Subscription saved", "Close", section("", limit(text, 3000)))
 		u.draw(ctx, r)
 		u.publishHome(ctx, s.User)
 		return
@@ -683,11 +682,11 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	}
 	if !hasForm {
 		// The form cannot be drawn without the account and its settings.
-		blocks := []slack.Block{section("", notSaved), section("", limit(why, 3000))}
+		blocks := errorAlert("", why)
 		if retry != "" {
 			blocks = append(blocks, section("", retry))
 		}
-		r.view = ResultView(title, "Close", blocks...)
+		r.view = ResultView("Subscription not saved", "Close", blocks...)
 	}
 	u.draw(ctx, r)
 }
