@@ -72,7 +72,7 @@ Still under **Install App**, click **Copy** next to **Bot User OAuth Token**. It
 
 If PullCue is deployed and in setup mode, it can check the two tokens before you add them to it.
 
-Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**, then **Create the Slack App by hand instead**. That page is at `/setup/slack/manual`. It has the same steps as these, in the same order: a **Create the Slack App** button, which opens the same link as step 1, then where to find each token, with a box to paste it into and a picture of its place under **Show me where**. If you have created the Slack App already, go straight to the two boxes. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
+Open PullCue's setup page, such as `https://pullcue.example.com/setup`, enter the setup token, and click **Set up the Slack App**, then **Create the Slack App by hand instead**. That page is at `/setup/slack/manual`. It has the same steps as these, in the same order: two buttons, **Create the Slack App for one workspace**, which opens the same link as step 1, and **Create the Slack App for an organisation**, which opens the one for [Enterprise Grid](#enterprise-grid), then where to find each token, with a box to paste it into and a picture of its place under **Show me where**. If you have created the Slack App already, go straight to the two boxes. Paste both tokens and click **Check the tokens**. A box warns as soon as what is pasted into it does not start as its kind of token does, but the check runs anyway. PullCue asks Slack about each token and tells you what it found.
 
 If a token does not pass, the page comes back with the reasons at the top and both boxes empty, since PullCue kept neither token. Correct what is wrong and paste both again.
 
@@ -121,7 +121,7 @@ On Enterprise Grid you can install the Slack App once for the whole organisation
 
 A Grid organisation whose engineers are all in one workspace can ignore this section and follow the steps [by hand](#by-hand) for that workspace.
 
-1. **Create the Slack App** with **[Create the Slack App for an organisation][create-org]**, and pick any workspace in the organisation to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organisation-wide install.
+1. **Create the Slack App** with **[Create the Slack App for an organisation][create-org]**, and pick any workspace in the organisation to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organisation-wide install. The setup page has it too, as **Create the Slack App for an organisation**, behind **Create the Slack App by hand instead**.
 2. **Create the app-level token,** as in step 2 of [By hand](#by-hand).
 3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on it, or request the install and wait for an Org Admin to approve it.
 4. **Install to the organisation.** This gives one bot token, starting `xoxb-`, for the whole organisation.

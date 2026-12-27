@@ -302,6 +302,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		"<title>Create the Slack App - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 1 of 3</p>`,
 		"<main>\n<p>PullCue talks to Slack through a Slack App in your workspace. PullCue can create it for you: you paste one token from Slack, click <strong>Allow</strong> once, and come back here for the Slack App's secrets.</p>",
+		`<p class="note">For several workspaces of a Slack Enterprise Grid organisation, <a href="/setup/slack/manual">create the Slack App by hand</a>. That page has a link for an organisation.</p>`,
 		`<h2 class="step">1. Generate a configuration token</h2>`,
 		`<a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>`,
 		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. Copy the <strong>access token</strong>, not the refresh token.</p>",
@@ -313,7 +314,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		`<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span>`,
 		`<button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span>`,
-		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>, for a Slack Enterprise Grid organisation, or to check the tokens of a Slack App you already have.</p>`,
+		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>, or check the tokens of a Slack App you already have.</p>`,
 	})
 	if strings.Contains(body, "was not created") || strings.Contains(body, " value=") {
 		t.Errorf("the first screen says a creation failed, or fills in the box:\n%s", body)

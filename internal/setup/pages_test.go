@@ -137,7 +137,8 @@ func TestScreensDraw(t *testing.T) {
 	slackPill := &link{URL: slackSettingsURL("A1"), Text: "PullCue", Away: true}
 	slackBlockShown := newBlock("PULLCUE_SLACK_BOT_TOKEN=x\nPULLCUE_SLACK_APP_TOKEN=y\n", slackBlockFile)
 
-	createApp := link{URL: "https://api.slack.com/apps?new_app=1", Text: "Create the Slack App", Away: true}
+	createApp := link{URL: "https://api.slack.com/apps?new_app=1", Text: "Create the Slack App for one workspace", Away: true}
+	createForOrg := link{URL: "https://api.slack.com/apps?new_app=1&org=1", Text: "Create the Slack App for an organisation", Away: true}
 
 	cases := []screen{
 		{file: "signin", data: signInForm{}},
@@ -150,8 +151,8 @@ func TestScreensDraw(t *testing.T) {
 		{file: "home", data: home{Cards: cards, Leave: howToLeave, Guide: installGuide, Trouble: troubleshooting, Public: []githubapp.PublicWarning{
 			{Danger: "A danger.", Why: "Why.", Fix: "A fix.", SettingsURL: testWeb + "/organizations/acme/settings/apps/pullcue-acme"},
 			{Danger: "Another.", Why: "Why.", Fix: "A fix."}}}},
-		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid}},
-		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, CreateForOrg: createForOrg, Grid: slackGrid}},
+		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, CreateForOrg: createForOrg, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},
 		{file: "slack-secrets", data: slackSecretsScreen{Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}},
 			Block: slackBlockShown, Store: howToStore}, trail: slackManualTrail, face: true},
@@ -583,7 +584,7 @@ func checkLinks(t *testing.T, name, body string) {
 var (
 	tagRE      = regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]*>`)
 	spokenRE   = regexp.MustCompile(`\s(?:alt|aria-label)="([^"]*)"`)
-	knownAppRE = regexp.MustCompile(`https?://\S+|GitHub GET /\S+|apps\.connections\.open|api\.slack\.com/apps|(?:GitHub|Slack) Apps?|(?:Install|Delete) App|App ID|[Aa]pp-[Ll]evel|Your App Configuration Tokens`)
+	knownAppRE = regexp.MustCompile(`https?://\S+|GitHub GET /\S+|apps\.connections\.open|api\.slack\.com/apps|(?:GitHub|Slack) Apps?|(?:Install|Delete) App|Installed apps|App ID|[Aa]pp-[Ll]evel|Your App Configuration Tokens`)
 	appRE      = regexp.MustCompile(`.{0,40}\b[Aa]pps?\b.{0,40}`)
 )
 

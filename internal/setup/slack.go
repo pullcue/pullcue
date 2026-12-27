@@ -26,7 +26,7 @@ const (
 )
 
 // SlackManual serves GET /setup/slack/manual, the screen for creating the
-// Slack App by hand: the link that creates it on Slack, and the form that
+// Slack App by hand: the links that create it on Slack, and the form that
 // takes its two tokens. It holds no token.
 func (w *Wizard) SlackManual(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
@@ -37,20 +37,24 @@ func (w *Wizard) SlackManual(rw http.ResponseWriter, r *http.Request) {
 }
 
 // tokensScreen is what the screen for the way by hand shows: CreateApp,
-// which opens Slack's page for creating the Slack App, the steps to each
-// token, and the form that takes them. Reasons, if any, say why the tokens
-// just checked did not pass. The screen never holds a token.
+// which opens Slack's page for creating the Slack App for one workspace,
+// CreateForOrg, which does the same for an Enterprise Grid organisation, with
+// Grid, the install guide's section on that, the steps to each token, and the
+// form that takes them. Reasons, if any, say why the tokens just checked did
+// not pass. The screen never holds a token.
 type tokensScreen struct {
-	CreateApp link
-	Grid      link
-	Reasons   []string
+	CreateApp    link
+	CreateForOrg link
+	Grid         link
+	Reasons      []string
 }
 
 // tokensPage is the screen for the way by hand, with the reasons the tokens
 // just checked did not pass, if there are any.
 func (w *Wizard) tokensPage(reasons []string) screen {
-	create := link{URL: w.d.SlackSpec.CreateURL(false), Text: "Create the Slack App", Away: true}
-	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: create, Grid: slackGrid, Reasons: reasons},
+	create := link{URL: w.d.SlackSpec.CreateURL(false), Text: "Create the Slack App for one workspace", Away: true}
+	forOrg := link{URL: w.d.SlackSpec.CreateURL(true), Text: "Create the Slack App for an organisation", Away: true}
+	return screen{file: "slack-tokens", data: tokensScreen{CreateApp: create, CreateForOrg: forOrg, Grid: slackGrid, Reasons: reasons},
 		trail: slackManualTrail}
 }
 

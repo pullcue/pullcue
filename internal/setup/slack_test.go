@@ -654,25 +654,26 @@ func TestSlackForm(t *testing.T) {
 }
 
 // checkTokensScreen checks what the screen for the way by hand always holds,
-// in its order: the link for Enterprise Grid, which comes before the button
-// that creates the Slack App because that makes one for one workspace, the
-// button, the steps to the two tokens, the app-level token's first, with two
+// in its order: the button that creates the Slack App for one workspace, the
+// one that creates it for an Enterprise Grid organisation, the steps to the two tokens, the app-level token's first, with two
 // empty boxes, each with its Show button and its warning, then the button
 // that checks them. The pictures, and what only some people need, are in
 // disclosures that start closed. The form is novalidate, so
 // that a box's warning never stops it.
 func checkTokensScreen(t *testing.T, body string) {
 	t.Helper()
-	createURL := slackapp.CurrentSpec().CreateURL(false)
+	createURL, forOrgURL := slackapp.CurrentSpec().CreateURL(false), slackapp.CurrentSpec().CreateURL(true)
 	rest := body
 	for _, want := range []string{
 		"<title>Connect the Slack App - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / <a href="/setup/slack">Slack App</a> / By hand</p>`,
 		"<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>",
 		`<h2 class="step">1. Create the Slack App</h2>`,
-		`<p class="note">Setting up for a Slack Enterprise Grid organisation? <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">Read this first</a></p>`,
-		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App</a>`,
-		"<p>Pick your workspace, review the summary and click <strong>Create</strong>.</p>",
+		"<p>For one workspace, on any Slack plan:</p>",
+		`<a class="button" href="` + html.EscapeString(createURL) + `" target="_blank" rel="noopener">Create the Slack App for one workspace</a>`,
+		`<p>For several workspaces of a Slack Enterprise Grid organisation, where an Org Admin has to install it. <a href="https://pullcue.dev/docs/installation/slack-app/#enterprise-grid" target="_blank" rel="noopener">How that works</a></p>`,
+		`<a class="button secondary" href="` + html.EscapeString(forOrgURL) + `" target="_blank" rel="noopener">Create the Slack App for an organisation</a>`,
+		"<p>On Slack, pick your workspace, review the summary and click <strong>Create</strong>. For an organisation, pick any of its workspaces.</p>",
 		`<details class="how">` + "\n<summary><span>Already have one?</span></summary>\n" + `<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>`,
 		`<div class="notice warning">` + "\n" + `<p>That page also has "Your App Configuration Tokens" with a <strong>Generate Token</strong> button. This way does not need one. Leave it alone.</p>` + "\n</div>\n</details>",
 		`<form method="post" action="/setup/slack/check" novalidate>`,
@@ -688,7 +689,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		"<p>Leave <strong>Token rotation</strong> off. PullCue needs a token that does not expire, and Slack cannot turn rotation off again.</p>",
 		"<p>Already have a token listed there? Click its name, then <strong>Copy</strong>.</p>\n</details>",
 		`<h2 class="step">3. Install the Slack App and copy the bot token</h2>`,
-		"<ol>\n<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace.</li>\n" +
+		"<ol>\n<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace. For an organisation, an Org Admin installs it to the organisation.</li>\n" +
 			"<li>Click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</li>\n</ol>",
 		`<label for="bot">Bot User OAuth Token</label>`,
 		`<input id="bot" name="bot" type="password" autocomplete="off" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*" data-clear>`,
@@ -696,6 +697,8 @@ func checkTokensScreen(t *testing.T, body string) {
 		`<span class="prefix">A bot token starts with xoxb-. This one does not.</span>`,
 		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" loading="lazy" alt="`,
 		"<p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>\n</details>",
+		`<details class="how">` + "\n<summary><span>Installing it for an organisation?</span></summary>\n",
+		"under <strong>Integrations</strong> and then <strong>Installed apps</strong>, the Org Admin adds it to each workspace that should have it. Nobody can use PullCue until then.</p>\n</details>",
 		"<hr>\n" + `<p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>` + "\n</form>",
 	} {
 		_, after, ok := strings.Cut(rest, want)
@@ -708,8 +711,8 @@ func checkTokensScreen(t *testing.T, body string) {
 	if strings.Contains(body, " value=") || strings.Contains(body, " required") {
 		t.Errorf("a box is filled in or required:\n%s", body)
 	}
-	if strings.Contains(body, " open") || strings.Count(body, "<details") != 3 {
-		t.Errorf("a disclosure is open, or there are not three:\n%s", body)
+	if strings.Contains(body, " open") || strings.Count(body, "<details") != 4 {
+		t.Errorf("a disclosure is open, or there are not four:\n%s", body)
 	}
 }
 

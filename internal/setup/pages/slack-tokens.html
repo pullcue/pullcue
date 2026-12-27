@@ -1,5 +1,6 @@
-{{/* Creating the Slack App by hand: the link that creates it on Slack, where
-to find its two tokens, and the form that takes them. What only some people
+{{/* Creating the Slack App by hand: the two links that create it on Slack, for
+one workspace and for an Enterprise Grid organisation, where to find its two
+tokens, and the form that takes them. What only some people
 need is in disclosures, which open with no script, and whose pictures load
 once they are open. After a check that did not pass, the reasons head it, and
 the boxes are empty: no token is ever written into it, and the script empties
@@ -17,9 +18,11 @@ warning never stops it being sent. */}}
 {{end}}<p>PullCue talks to Slack through a Slack App in your workspace. Create it, then paste its two tokens below and PullCue checks them with Slack. <strong>It does not store them.</strong> It forgets them as soon as it has answered.</p>
 
 <h2 class="step">1. Create the Slack App</h2>
-<p class="note">Setting up for a Slack Enterprise Grid organisation? {{template "link" .Grid}}</p>
+<p>For one workspace, on any Slack plan:</p>
 <p><a class="button" href="{{.CreateApp.URL}}" target="_blank" rel="noopener">{{.CreateApp.Text}}</a></p>
-<p>Pick your workspace, review the summary and click <strong>Create</strong>.</p>
+<p>For several workspaces of a Slack Enterprise Grid organisation, where an Org Admin has to install it. {{template "link" .Grid}}</p>
+<p><a class="button secondary" href="{{.CreateForOrg.URL}}" target="_blank" rel="noopener">{{.CreateForOrg.Text}}</a></p>
+<p>On Slack, pick your workspace, review the summary and click <strong>Create</strong>. For an organisation, pick any of its workspaces.</p>
 <details class="how">
 <summary><span>Already have one?</span></summary>
 <p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a> and click <strong>PullCue</strong> in the list.</p>
@@ -48,7 +51,7 @@ warning never stops it being sent. */}}
 
 <h2 class="step">3. Install the Slack App and copy the bot token</h2>
 <ol>
-<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace.</li>
+<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace. For an organisation, an Org Admin installs it to the organisation.</li>
 <li>Click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</li>
 </ol>
 <p class="token"><label for="bot">Bot User OAuth Token</label>
@@ -59,6 +62,11 @@ warning never stops it being sent. */}}
 <summary><span>Show me where</span></summary>
 <img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" loading="lazy" alt="Slack's Install App page: Install App picked out in the sidebar, and the Bot User OAuth Token with its Copy button.">
 <p>If your workspace requires approval, the button asks for approval instead: install once an admin has approved the request.</p>
+</details>
+<details class="how">
+<summary><span>Installing it for an organisation?</span></summary>
+<p>If you are not an Org Admin, add one to the Slack App under <strong>Collaborators</strong>, or request the install and wait for an Org Admin to approve it.</p>
+<p>The install puts the Slack App in no workspace yet. In the organisation's admin dashboard, under <strong>Integrations</strong> and then <strong>Installed apps</strong>, the Org Admin adds it to each workspace that should have it. Nobody can use PullCue until then.</p>
 </details>
 <hr>
 <p><button type="submit">Check the tokens</button> <span class="note">PullCue asks Slack about each and says what it found.</span></p>
