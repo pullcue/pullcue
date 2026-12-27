@@ -107,6 +107,8 @@ const (
 // UserChange is a change to a user's account.
 type UserChange struct {
 	User chat.User
+	// Handle is what Client.Handle gives for the user.
+	Handle string
 	// Deactivated is true when the account has been deactivated.
 	Deactivated bool
 }
@@ -377,7 +379,7 @@ func decodeEvent(payload []byte) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("decoding user_change: %w", err)
 		}
-		return UserChange{User: u, Deactivated: inner.User.Deleted}, nil
+		return UserChange{User: u, Handle: handle(u.ID, inner.User.Name), Deactivated: inner.User.Deleted}, nil
 	}
 	return nil, nil
 }

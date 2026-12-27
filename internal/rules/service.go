@@ -200,6 +200,8 @@ type Service struct {
 	sender chat.Sender
 	now    func() time.Time
 	log    *slog.Logger
+	// platform is the chat platform's name, as the notes give it.
+	platform string
 	// announcing counts the notes of changes still being posted.
 	announcing sync.WaitGroup
 }
@@ -209,13 +211,16 @@ type Deps struct {
 	Records   *records.DB
 	GitHub    GitHub
 	Directory chat.Directory
-	// Sender posts the note of each added, changed or deleted rule in the
-	// rule's channel. Nil posts nothing.
+	// Sender posts the note of each added, changed or deleted rule, and of a
+	// ping that was removed, in the rule's channel. Nil posts nothing.
 	Sender chat.Sender
 	Now    func() time.Time
 	// Log is where a failed CanPost or a failed note is reported. Nil
 	// discards it.
 	Log *slog.Logger
+	// Platform is the chat platform's name, as the note of a removed ping gives
+	// it.
+	Platform string
 }
 
 // NewService returns a Service.
@@ -224,7 +229,7 @@ func NewService(d Deps) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, sender: d.Sender, now: d.Now, log: log}
+	return &Service{db: d.Records, github: d.GitHub, access: access.NewChecker(d.GitHub), dir: d.Directory, sender: d.Sender, now: d.Now, log: log, platform: d.Platform}
 }
 
 // CanPost says whether PullCue can post in a channel, and so whether the
@@ -363,9 +368,64 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 	return nil
 }
 
+// RemovePings takes the ping off every rule that pings a chat user whose account
+// was deactivated, says so in each rule's channel, and returns how many there were.
+// A ping that cannot be removed does not keep the others.
+//
+// The user is given by the ID alone, whatever tenant a ping is stored with. That
+// is the tenant of whoever saved the rule, which need not be the tenant of the
+// person they chose.
+func (s *Service) RemovePings(ctx context.Context, userID string) (removed int, err error) {
+	if userID == "" {
+		return 0, errors.New("a rule that pings nobody has no ping to remove")
+	}
+	all, err := s.db.Rules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var errs []error
+	for _, r := range all {
+		ok, err := s.removePing(ctx, r, userID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("removing the ping from rule %d: %w", r.Number, err))
+		}
+		if ok {
+			removed++
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
+// removePing takes the ping off one rule, as it was read, if it pings the user. If
+// the rule has changed since, it is read again. So of several that remove the same
+// ping, one does, and posts the note. Who saved the rule last, and when, stay as
+// they are, because no person saved it.
+func (s *Service) removePing(ctx context.Context, r records.Rule, userID string) (removed bool, err error) {
+	for r.Ping.User.ID == userID {
+		user := r.Ping.User
+		r.Ping = records.Ping{}
+		_, err := s.db.PutRule(ctx, r)
+		if err == nil {
+			s.log.Info("ping removed from a rule, because the chat user was deactivated", "rule", r.Number, "channel", r.Channel.ID, "chat_user", userID)
+			s.announce(ctx, r.Channel, r.Number, chat.Line{
+				chat.Text(fmt.Sprintf("PullCue removed the ping from rule %d (%s), because ", r.Number, repoNames(r))),
+				chat.MentionUser(user), chat.Text("'s " + s.platform + " account has been deactivated.")})
+			return true, nil
+		}
+		if !errors.Is(err, records.ErrConflict) {
+			return false, err
+		}
+		var found bool
+		if r, found, err = s.db.Rule(ctx, r.Number); err != nil || !found {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 // announce posts a note in a rule's channel, in small print, saying who
-// added, changed or deleted the rule, so that nobody can change what a
-// channel is told without the channel seeing it. The note is posted apart
+// added, changed or deleted the rule, or why its ping was removed, so that nobody
+// can change what a channel is told without the channel seeing it. The note is posted apart
 // from the caller, with a limit of its own, so that the form is answered in
 // time whatever the platform does. A note that cannot be posted is logged:
 // the rule has changed already, and the user sees the list either way.

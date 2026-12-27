@@ -898,8 +898,8 @@ func TestUserDeactivated(t *testing.T) {
 	h.link(t, bob, "code-second")
 	h.choose(t, 101)
 	h.choose(t, 103)
-	if err := h.linker.UserDeactivated(ctx, alice); err != nil {
-		t.Fatal(err)
+	if n, err := h.linker.UserDeactivated(ctx, alice.ID); n != 1 || err != nil {
+		t.Fatalf("removed %d links, %v", n, err)
 	}
 	if _, found, _ := h.db.Link(ctx, 101); found {
 		t.Error("alice's link is left")
@@ -1241,11 +1241,35 @@ func TestMemberRemovedFailsPartWay(t *testing.T) {
 	}
 }
 
+// A link that cannot be removed does not keep the user's others, and the next call
+// removes it.
 func TestUserDeactivatedFails(t *testing.T) {
 	h := newHarness(t)
 	h.link(t, alice, "code-octocat")
+	h.link(t, alice, "code-second")
 	h.failDeleteOf("links/101")
-	if err := h.linker.UserDeactivated(ctx, alice); err == nil {
-		t.Error("UserDeactivated = nil, want the store's error")
+	if n, err := h.linker.UserDeactivated(ctx, alice.ID); n != 1 || err == nil {
+		t.Errorf("UserDeactivated = %d, %v; want one link and the store's error", n, err)
+	}
+	if n, err := h.linker.UserDeactivated(ctx, alice.ID); n != 1 || err != nil {
+		t.Errorf("the second call = %d, %v", n, err)
+	}
+	if links, err := h.db.Links(ctx); len(links) != 0 || err != nil {
+		t.Errorf("links %v, %v", links, err)
+	}
+}
+
+// Each link goes under the tenant it is stored with, which can be another than that
+// of the user's other links.
+func TestUserDeactivatedInSeveralTenants(t *testing.T) {
+	h := newHarness(t)
+	h.link(t, alice, "code-octocat")
+	elsewhere := chat.User{Tenant: "E9", ID: alice.ID}
+	h.link(t, elsewhere, "code-second")
+	if n, err := h.linker.UserDeactivated(ctx, alice.ID); n != 2 || err != nil {
+		t.Errorf("UserDeactivated = %d, %v", n, err)
+	}
+	if left := h.keys(t, "links"); len(left) != 0 {
+		t.Errorf("left are %v", left)
 	}
 }

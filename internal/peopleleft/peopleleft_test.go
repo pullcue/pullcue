@@ -216,7 +216,7 @@ func (h *harness) copy(db *records.DB) *Runner {
 func (h *harness) check(at time.Duration) {
 	h.t.Helper()
 	h.clock = start.Add(at)
-	if err := h.Check(h.t.Context()); err != nil {
+	if err := h.CheckGitHub(h.t.Context()); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -226,7 +226,7 @@ func (h *harness) fails(at time.Duration) error {
 	h.t.Helper()
 	before := h.record()
 	h.clock = start.Add(at)
-	err := h.Check(h.t.Context())
+	err := h.CheckGitHub(h.t.Context())
 	if err == nil {
 		h.t.Error("the check did not fail")
 	}
@@ -317,7 +317,7 @@ func TestCheckIsDueOnceADay(t *testing.T) {
 	other := h.copy(h.db)
 	h.check(0)
 	h.check(Period - time.Second)
-	if err := other.Check(t.Context()); err != nil {
+	if err := other.CheckGitHub(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if h.gh.lists != 2 {
@@ -741,7 +741,7 @@ func TestCheckFailures(t *testing.T) {
 		if _, err := s.Put(t.Context(), store.Record{Key: "people_check", Value: []byte(`"damaged"`)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.copy(records.New(s)).Check(t.Context()); err == nil {
+		if err := h.copy(records.New(s)).CheckGitHub(t.Context()); err == nil {
 			t.Error("the check did not fail")
 		}
 	})
@@ -792,7 +792,7 @@ func TestTwoCopies(t *testing.T) {
 		if err := h.update(t.Context(), func(c *records.PeopleCheck) { c.ChatFinishedAt = chatDone }); err != nil {
 			t.Error(err)
 		}
-		if err := other.Check(t.Context()); err != nil {
+		if err := other.CheckGitHub(t.Context()); err != nil {
 			t.Error(err)
 		}
 		h.clock = start.Add(time.Hour)
@@ -858,13 +858,13 @@ func TestTwoCopiesSeeAnOrganisationGo(t *testing.T) {
 	other := h.copy(db)
 	s.first = func() {
 		h.clock = start.Add(day)
-		if err := other.Check(t.Context()); err != nil {
+		if err := other.CheckGitHub(t.Context()); err != nil {
 			t.Error(err)
 		}
 		h.clock = start.Add(day + 2*time.Minute)
 	}
 	late := h.copy(records.New(s))
-	if err := late.Check(t.Context()); err != nil {
+	if err := late.CheckGitHub(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := db.PeopleCheck(t.Context())

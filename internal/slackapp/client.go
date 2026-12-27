@@ -528,11 +528,36 @@ func (c *Client) Handle(ctx context.Context, u chat.User) (string, error) {
 	if err != nil {
 		return "", wrap("users.info", err)
 	}
+	return handle(u.ID, info.Name), nil
+}
+
+// handle is the handle of the user with the ID, from the name field of Slack's
+// user object, as Handle describes.
+func handle(id, name string) string {
 	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
-	if info.Name == "" || strings.ContainsFunc(info.Name, unprintable) {
-		return u.ID, nil
+	if name == "" || strings.ContainsFunc(name, unprintable) {
+		return id
 	}
-	return "@" + info.Name, nil
+	return "@" + name
+}
+
+// unknownUserCodes are Slack's answers to users.info about a user that it does
+// not know or does not show to the bot. The bot of another workspace gets them
+// for everyone.
+var unknownUserCodes = map[string]bool{"user_not_found": true, "user_not_visible": true}
+
+// Account asks Slack about a user with users.info. The account is deactivated only
+// if Slack gives the user and says that they are deleted, which is what the
+// user_change event says of someone who was deactivated.
+func (c *Client) Account(ctx context.Context, u chat.User) (a chat.Account, known bool, err error) {
+	info, err := c.api.GetUserInfoContext(ctx, u.ID)
+	if unknownUserCodes[errorCode(err)] {
+		return chat.Account{}, false, nil
+	}
+	if err != nil {
+		return chat.Account{}, false, wrap("users.info", err)
+	}
+	return chat.Account{Handle: handle(u.ID, info.Name), Deactivated: info.Deleted}, true, nil
 }
 
 // membershipScopes are the bot scopes CanPost needs: channels:read for public

@@ -37,16 +37,19 @@ type timer struct {
 }
 
 // timers are the catch-up pass, the sweep, the removal of installations on other
-// accounts, the posts that waited for labels, the check for people who have left
-// and, unless alerts are off, the check for alerts. The catch-up pass at startup
-// always runs; one on the timer is skipped if another replica has just run one.
+// accounts, the posts that waited for labels, the two halves of the check for people
+// who have left and, unless alerts are off, the check for alerts. The catch-up pass
+// at startup always runs; one on the timer is skipped if another replica has just
+// run one. The two halves are timers of their own, because the one for Slack can
+// take more than half an hour, and neither waits for the other.
 func (a *App) timers() []timer {
 	ts := []timer{
 		{what: "catch-up", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
 		{what: "sweep", interval: sweepInterval, first: a.sweep, next: a.sweep},
 		{what: "uninstalling from other accounts", interval: uninstallInterval, first: a.uninstall.sweep, next: a.uninstall.sweep},
 		{what: "posting what waited for labels", interval: pass.WaitInterval, first: a.Passes.WaitsOver, next: a.Passes.WaitsOver},
-		{what: "checking for people who have left", interval: peopleleft.Interval, first: a.PeopleLeft.Check, next: a.PeopleLeft.Check},
+		{what: "checking for people who have left GitHub", interval: peopleleft.Interval, first: a.PeopleLeft.CheckGitHub, next: a.PeopleLeft.CheckGitHub},
+		{what: "checking for people who have left Slack", interval: peopleleft.Interval, first: a.PeopleLeft.CheckChat, next: a.PeopleLeft.CheckChat},
 	}
 	if a.Alerts != nil {
 		ts = append(ts, timer{what: "alerts check", interval: alerts.Interval, first: a.Alerts.Check, next: a.Alerts.TimedCheck})

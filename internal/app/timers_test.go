@@ -1,20 +1,25 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/catchup"
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/store"
 )
 
@@ -200,7 +205,7 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if len(ts) != 5 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval || ts[4].interval != peopleleft.Interval {
+	if len(ts) != 6 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval || ts[4].interval != peopleleft.Interval || ts[5].interval != peopleleft.Interval {
 		t.Fatalf("timers %+v", ts)
 	}
 	for i := range ts {
@@ -296,13 +301,168 @@ func TestPeopleLeftTimer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ts := a.timers()
-	i := slices.IndexFunc(ts, func(tm timer) bool { return tm.what == "checking for people who have left" })
-	if err := ts[i].first(ctx); err != nil {
+	if err := timerNamed(t, a, "checking for people who have left GitHub").first(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := keys(t, a.Store, "people"); !slices.Equal(got, []string{"people/1", "people_check"}) {
 		t.Errorf("stored %v, want alice and the record of the check", got)
+	}
+}
+
+// usersInfo is a Slack that answers users.info as given, and everything else.
+func usersInfo(t *testing.T, answer http.HandlerFunc) *slackapp.Client {
+	return slackStandIn(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/users.info" {
+			return false
+		}
+		answer(w, r)
+		return true
+	})
+}
+
+// chatLeftApp is an app with one linked Slack user, whom a rule pings.
+func chatLeftApp(t *testing.T, gh *githubapp.App, slack *slackapp.Client, log *slog.Logger, alertsTo string) *App {
+	t.Helper()
+	cfg := fullConfig(t)
+	cfg.AlertsTo.UserID = alertsTo
+	a, err := buildOver(t, cfg, log, "dev", gh, slack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	user := chat.User{Tenant: "T1", ID: "U7"}
+	if _, _, err := a.Records.PutLink(t.Context(), records.Link{GitHubUserID: 1, GitHubLogin: "alice", Chat: user, Source: records.SourceSelf}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Records.AddRule(t.Context(), records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}},
+		Channel: chat.Channel{ID: "C1"}, Ping: records.Ping{User: user}}); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func timerNamed(t *testing.T, a *App, what string) timer {
+	t.Helper()
+	ts := a.timers()
+	i := slices.IndexFunc(ts, func(tm timer) bool { return tm.what == what })
+	if i < 0 {
+		t.Fatalf("no timer for %s", what)
+	}
+	return ts[i]
+}
+
+// What the timer's check makes of each of Slack's answers, through the app's own
+// Slack client.
+func TestPeopleLeftSlackTimer(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer http.HandlerFunc
+		// removed is whether the user goes, and stops whether the check fails.
+		removed, stops bool
+	}{
+		"deactivated":           {says(200, `{"ok":true,"user":{"id":"U7","name":"dana","deleted":true}}`), true, false},
+		"active":                {says(200, `{"ok":true,"user":{"id":"U7","name":"dana","deleted":false}}`), false, false},
+		"does not say":          {says(200, `{"ok":true,"user":{"id":"U7","name":"dana"}}`), false, false},
+		"user_not_found":        {code("user_not_found"), false, false},
+		"user_not_visible":      {code("user_not_visible"), false, false},
+		"token_revoked":         {code("token_revoked"), false, true},
+		"account_inactive":      {code("account_inactive"), false, true},
+		"missing_scope":         {code("missing_scope"), false, true},
+		"internal_error":        {code("internal_error"), false, true},
+		"a code of no meaning":  {code("something_new"), false, true},
+		"an error of a gateway": {says(502, `<html>`), false, true},
+		"no answer":             {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := chatLeftApp(t, ownedApp(t, orgOwner, nil), usersInfo(t, tt.answer), quietLog(), "")
+			ctx := t.Context()
+			if err := timerNamed(t, a, "checking for people who have left Slack").first(ctx); (err != nil) != tt.stops {
+				t.Errorf("err = %v, want a failure: %v", err, tt.stops)
+			}
+			_, linked, err := a.Records.Link(ctx, 1)
+			if err != nil || linked == tt.removed {
+				t.Errorf("linked %v, %v", linked, err)
+			}
+			if r, _, err := a.Records.Rule(ctx, 1); err != nil || (r.Ping == records.Ping{}) != tt.removed {
+				t.Errorf("rule %+v, %v", r, err)
+			}
+			if c, err := a.Records.PeopleCheck(ctx); err != nil || c.ChatFinishedAt.IsZero() != tt.stops || !c.GitHubFinishedAt.IsZero() {
+				t.Errorf("record %+v, %v", c, err)
+			}
+		})
+	}
+}
+
+// The check and the event reach the same function, which knows Slack by its name and
+// the user that alerts go to.
+func TestSlackUserLeavesTheApp(t *testing.T) {
+	for name, leave := range map[string]func(*App) error{
+		"the check": func(a *App) error { return a.PeopleLeft.CheckChat(t.Context()) },
+		"the event": func(a *App) error {
+			a.UI.UserChanged(t.Context(), slackapp.UserChange{User: chat.User{Tenant: "T1", ID: "U7"}, Handle: "@dana", Deactivated: true})
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			posts := make(chan string, 10)
+			a := chatLeftApp(t, ownedApp(t, orgOwner, nil), slackStandIn(t, func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/api/users.info":
+					_, _ = io.WriteString(w, `{"ok":true,"user":{"id":"U7","name":"dana","deleted":true}}`)
+				case "/api/chat.postMessage":
+					posts <- r.FormValue("channel") + " " + r.FormValue("text")
+					_, _ = io.WriteString(w, `{"ok":true,"channel":"C1","ts":"9.9"}`)
+				default:
+					return false
+				}
+				return true
+			}), slog.New(slog.NewTextHandler(&logs, nil)), "U7")
+			if err := leave(a); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := <-posts, "C1 PullCue removed the ping from rule 1 (acme/api), because <@U7>'s Slack account has been deactivated."; got != want {
+				t.Errorf("posted %q, want %q", got, want)
+			}
+			if n := strings.Count(logs.String(), `msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" name=@dana chat_user=U7`); n != 1 {
+				t.Errorf("warned %d times:\n%s", n, logs.String())
+			}
+			const line = `msg="people who have left Slack checked" checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
+			if strings.Contains(logs.String(), line) != (name == "the check") {
+				t.Errorf("log:\n%s", logs.String())
+			}
+		})
+	}
+}
+
+// While the check for Slack goes on, the one for GitHub finishes, and a shutdown
+// does not wait for Slack.
+func TestPeopleLeftHalvesRunApart(t *testing.T) {
+	asked := make(chan struct{})
+	a := chatLeftApp(t, ownedApp(t, orgOwner, map[string]string{
+		"/app/installations": "[" + installJSON(7, accountJSON(370073078, "pullcue")) + "]", "/app/installations/7/access_tokens": `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`,
+		"/orgs/pullcue/members": `[{"id":1,"login":"alice","type":"User"}]`,
+	}), usersInfo(t, func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(asked)
+		<-r.Context().Done()
+	}), quietLog(), "")
+	gitHub, chatHalf := timerNamed(t, a, "checking for people who have left GitHub"), timerNamed(t, a, "checking for people who have left Slack")
+	runs := make(chan run, 2)
+	gitHub.first, chatHalf.first = observed("GitHub", gitHub.first, runs), observed("Slack", chatHalf.first, runs)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wait := startTimers(ctx, quietLog(), newFakeTickers(peopleleft.Interval).start, []timer{chatHalf, gitHub})
+	<-asked
+	if err := next(t, runs, "GitHub"); err != nil {
+		t.Error(err)
+	}
+	cancel()
+	wait()
+	if err := next(t, runs, "Slack"); !errors.Is(err, context.Canceled) {
+		t.Errorf("the check for Slack returned %v", err)
+	}
+	if c, err := a.Records.PeopleCheck(t.Context()); err != nil || c.GitHubFinishedAt.IsZero() || !c.ChatFinishedAt.IsZero() {
+		t.Errorf("record %+v, %v", c, err)
 	}
 }
 

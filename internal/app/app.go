@@ -182,6 +182,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Sender:    slack,
 		Now:       time.Now,
 		Log:       log,
+		Platform:  "Slack",
 	})
 	settingsService := settings.NewService(settings.Deps{
 		Records:    db,
@@ -194,26 +195,27 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	})
 	uninstall := &uninstaller{gh: gh, db: db, now: time.Now, log: log}
 	a := &App{
-		Config:     cfg,
-		Store:      st,
-		Records:    db,
-		GitHub:     gh,
-		Webhooks:   githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
-		Slack:      slack,
-		Linker:     linker,
-		Passes:     passes,
-		Worker:     worker,
-		Rules:      ruleService,
-		Settings:   settingsService,
-		CatchUp:    catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
-		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Now: time.Now, Log: log}),
-		uninstall:  uninstall,
-		now:        time.Now,
-		log:        log,
+		Config:   cfg,
+		Store:    st,
+		Records:  db,
+		GitHub:   gh,
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(log, db, servedOnly(log, gh, uninstall, handleEvent(log, linker, passes)), time.Now), log),
+		Slack:    slack,
+		Linker:   linker,
+		Passes:   passes,
+		Worker:   worker,
+		Rules:    ruleService,
+		Settings: settingsService,
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log, Finished: m.CaughtUp}),
+		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slack, Rules: ruleService,
+			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log}),
+		uninstall: uninstall,
+		now:       time.Now,
+		log:       log,
 	}
 	a.Webhooks.Observe = m.Webhook
 	a.UI = slackui.New(slackui.Deps{Linker: linker, Records: db, Rules: ruleService, Settings: settingsService,
-		Delivery: SlackDelivery, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
+		Delivery: SlackDelivery, PeopleLeft: a.PeopleLeft, Views: slack, Log: log, GitHubWeb: cfg.GitHub.WebURL})
 	a.Status = status.New(a.statusFacts, a.now, version, copyName())
 	a.Socket = slackapp.NewSocket(cfg.Slack.AppToken.Reveal(), slack.APIURL(), a.UI, log)
 	a.Socket.Observe(m.SlackCall)

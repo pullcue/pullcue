@@ -226,6 +226,7 @@ func (f *fakeGitHub) TeamMember(_ context.Context, inst int64, org, slug, login 
 
 type fixture struct {
 	svc *Service
+	st  store.Store
 	db  *records.DB
 	gh  *fakeGitHub
 	dir *chattest.Fake
@@ -234,7 +235,8 @@ type fixture struct {
 // newFixture links dev to octocat, and other to octocat's colleague hubot.
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	db := records.New(store.NewMemory())
+	st := store.NewMemory()
+	db := records.New(st)
 	for _, l := range []records.Link{
 		{GitHubUserID: 1, GitHubLogin: "octocat", Chat: dev, Source: records.SourceSelf},
 		{GitHubUserID: 2, GitHubLogin: "hubot", Chat: other, Source: records.SourceSelf},
@@ -246,7 +248,7 @@ func newFixture(t *testing.T) fixture {
 	gh := newFakeGitHub()
 	dir := &chattest.Fake{}
 	svc := NewService(Deps{Records: db, GitHub: gh, Directory: dir, Sender: dir, Now: func() time.Time { return now }})
-	return fixture{svc: svc, db: db, gh: gh, dir: dir}
+	return fixture{svc: svc, st: st, db: db, gh: gh, dir: dir}
 }
 
 func goodEdit() Edit {

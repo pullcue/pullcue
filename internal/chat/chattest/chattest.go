@@ -59,6 +59,9 @@ type Fake struct {
 	Handles map[chat.User]string
 	// HandleErr, if set, is the error Handle gives for every user.
 	HandleErr error
+	// AccountOf, if set, answers Account. Without it every user is known and
+	// active.
+	AccountOf func(chat.User) (a chat.Account, known bool, err error)
 	// NoPost are the channels CanPost answers no for. Join takes a channel
 	// out of it.
 	NoPost map[chat.Channel]bool
@@ -279,6 +282,16 @@ func (f *Fake) Handle(_ context.Context, u chat.User) (string, error) {
 		return h, nil
 	}
 	return u.ID, nil
+}
+
+// Account gives what AccountOf says of the user, or else an active account with
+// the user's handle from Handles, or their ID.
+func (f *Fake) Account(ctx context.Context, u chat.User) (chat.Account, bool, error) {
+	if f.AccountOf != nil {
+		return f.AccountOf(u)
+	}
+	handle, err := f.Handle(ctx, u)
+	return chat.Account{Handle: handle}, err == nil, err
 }
 
 // CanPost answers yes unless the channel is in NoPost, or fails with

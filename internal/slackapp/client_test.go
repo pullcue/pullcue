@@ -613,6 +613,49 @@ func TestHandle(t *testing.T) {
 	}
 }
 
+func TestAccount(t *testing.T) {
+	const active, gone = `{"name":"dev","deleted":false}`, `{"name":"dev","deleted":true}`
+	tests := []struct {
+		name   string
+		status int
+		answer string
+		want   chat.Account
+		known  bool
+		// fails is whether there must be an error, and limited whether it says that
+		// Slack was asked too often.
+		fails, limited bool
+	}{
+		{"active", 200, `{"ok":true,"user":` + active + `}`, chat.Account{Handle: "@dev"}, true, false, false},
+		{"deactivated", 200, `{"ok":true,"user":` + gone + `}`, chat.Account{Handle: "@dev", Deactivated: true}, true, false, false},
+		{"does not say", 200, `{"ok":true,"user":{"name":"dev"}}`, chat.Account{Handle: "@dev"}, true, false, false},
+		{"no user", 200, `{"ok":true}`, chat.Account{Handle: "U0DEV"}, true, false, false},
+		{"not found", 200, `{"ok":false,"error":"user_not_found"}`, chat.Account{}, false, false, false},
+		{"not visible", 200, `{"ok":false,"error":"user_not_visible"}`, chat.Account{}, false, false, false},
+		{"refused, with a user", 200, `{"ok":false,"error":"internal_error","user":` + gone + `}`, chat.Account{}, false, true, false},
+		{"an error of the server, with a user", 500, `{"ok":true,"user":` + gone + `}`, chat.Account{}, false, true, false},
+		{"not JSON", 200, `<html>`, chat.Account{}, false, true, false},
+		{"token revoked", 200, `{"ok":false,"error":"token_revoked"}`, chat.Account{}, false, true, false},
+		{"scope missing", 200, `{"ok":false,"error":"missing_scope"}`, chat.Account{}, false, true, false},
+		{"a code PullCue does not know", 200, `{"ok":false,"error":"users_not_found"}`, chat.Account{}, false, true, false},
+		{"limited by status", 429, ``, chat.Account{}, false, true, true},
+		{"limited by code", 200, `{"ok":false,"error":"ratelimited"}`, chat.Account{}, false, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			f.answer("users.info", func(url.Values) (int, string) { return tt.status, tt.answer })
+			got, known, err := f.client().Account(context.Background(), chat.User{Tenant: "T1", ID: "U0DEV"})
+			if got != tt.want || known != tt.known || (err != nil) != tt.fails {
+				t.Errorf("Account = %+v, %v, %v; want %+v, %v, failure %v", got, known, err, tt.want, tt.known, tt.fails)
+			}
+			if wait, limited := chat.IsRateLimited(err); limited != tt.limited || tt.status == 429 && wait != 30*time.Second {
+				t.Errorf("limited %v, wait %v", limited, wait)
+			}
+			f.expect("users.info", map[string]string{"user": "U0DEV"})
+		})
+	}
+}
+
 func TestPublishHome(t *testing.T) {
 	f := newFakeSlack(t)
 	view := slack.HomeTabViewRequest{Blocks: slack.Blocks{BlockSet: []slack.Block{

@@ -15,6 +15,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/settings"
@@ -57,7 +58,21 @@ type fixture struct {
 	dir    *chattest.Fake
 	// sender is where the settings service edits offers.
 	sender *chattest.Fake
-	log    *bytes.Buffer
+	// notes is where the rules service posts.
+	notes *notePoster
+	log   *bytes.Buffer
+}
+
+// notePoster is a chat platform that tells of each post in a channel, which the
+// rules service makes apart from the change.
+type notePoster struct {
+	chattest.Fake
+	posted chan chat.Message
+}
+
+func (p *notePoster) Post(ctx context.Context, c chat.Channel, m chat.Message) (chat.MessageRef, error) {
+	defer func() { p.posted <- m }()
+	return p.Fake.Post(ctx, c, m)
 }
 
 func newFixture(t *testing.T, st store.Store) fixture {
@@ -84,7 +99,9 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	views := &fakeViews{modals: slackapp.NewClient("xoxb-test-token", sl.srv.URL+"/api/")}
 	gh := newFakeGitHub()
 	dir := &chattest.Fake{}
-	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Now: func() time.Time { return now }, Log: log})
+	notes := &notePoster{posted: make(chan chat.Message, 100)}
+	svc := rules.NewService(rules.Deps{Records: db, GitHub: gh, Directory: dir, Sender: notes, Now: func() time.Time { return now }, Log: log, Platform: "Slack"})
+	left := peopleleft.NewRunner(peopleleft.Deps{Records: db, Linker: linker, Rules: svc, AlertsTo: bob, Platform: "Slack", Log: log})
 	sender := &chattest.Fake{}
 	places := settings.Deliveries{First: ticks(true, true, true, true), All: []settings.Delivery{{Name: slackDelivery,
 		Connected: func(ctx context.Context, id records.GitHubUserID) (bool, error) {
@@ -94,7 +111,7 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	choices := settings.NewService(settings.Deps{Records: db, GitHub: gh, Sender: sender, Deliveries: places,
 		Now: func() time.Time { return now }, Log: log, GitHubWeb: "https://github.com"})
 	return fixture{
-		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Settings: choices, Delivery: slackDelivery, Views: views, Log: log,
+		ui: New(Deps{Linker: linker, Records: db, Rules: svc, Settings: choices, Delivery: slackDelivery, PeopleLeft: left, Views: views, Log: log,
 			GitHubWeb: "https://github.com"}),
 		db:     db,
 		signer: signer,
@@ -103,6 +120,7 @@ func newFixture(t *testing.T, st store.Store) fixture {
 		github: gh,
 		dir:    dir,
 		sender: sender,
+		notes:  notes,
 		log:    &buf,
 	}
 }
@@ -293,6 +311,61 @@ func TestUserDeactivated(t *testing.T) {
 	}
 	if got := f.logins(t, bob); len(got) != 1 {
 		t.Errorf("bob has %v, want his one link kept", got)
+	}
+}
+
+// The event takes the ping off a rule too, and tells the channel. It finds the user
+// whatever tenant it gives them.
+func TestUserDeactivatedWhoIsPinged(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	r, err := f.db.AddRule(ctx, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}},
+		Channel: chat.Channel{ID: "C1"}, Ping: records.Ping{User: alice}, SavedBy: bob, SavedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := slackapp.UserChange{User: chat.User{Tenant: "E9", ID: alice.ID}, Handle: "@alice"}
+	f.ui.UserChanged(ctx, event)
+	if stored, _, _ := f.db.Rule(ctx, r.Number); stored.Version != r.Version {
+		t.Error("an ordinary change of the user changed the rule")
+	}
+
+	event.Deactivated = true
+	f.ui.UserChanged(ctx, event)
+	const note = "PullCue removed the ping from rule 1 (acme/api), because @U1's Slack account has been deactivated."
+	if m := <-f.notes.posted; m.PlainText() != note || !m.Small {
+		t.Errorf("note %q, small %v", m.PlainText(), m.Small)
+	}
+	if stored, _, err := f.db.Rule(ctx, r.Number); err != nil || stored.Ping != (records.Ping{}) || stored.SavedBy != bob {
+		t.Errorf("stored %+v, %v", stored, err)
+	}
+	if got := f.logins(t, alice); len(got) != 0 {
+		t.Errorf("alice still has %v", got)
+	}
+	// Slack sends the event again when the profile of a deactivated user changes.
+	f.ui.UserChanged(ctx, event)
+	if n := len(f.notes.CallsOf(chattest.OpPost)); n != 1 {
+		t.Errorf("%d notes, want 1", n)
+	}
+	if strings.Contains(f.log.String(), "PULLCUE_ALERTS_TO") {
+		t.Errorf("the log warns of a user that alerts do not go to: %s", f.log)
+	}
+}
+
+func TestDeactivatedUserThatAlertsGoTo(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.ui.UserChanged(ctx, slackapp.UserChange{User: bob, Handle: "@bob", Deactivated: true})
+	const want = `level=WARN msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" name=@bob chat_user=U2`
+	if n := strings.Count(f.log.String(), want); n != 1 {
+		t.Errorf("warned %d times, want once: %s", n, f.log)
+	}
+}
+
+func TestUserDeactivatedFails(t *testing.T) {
+	f := newFixture(t, failingStore{store.NewMemory()})
+	f.ui.UserChanged(ctx, slackapp.UserChange{User: alice, Deactivated: true})
+	if !strings.Contains(f.log.String(), `level=ERROR msg="could not remove everything stored about a deactivated chat user" chat_user=U1`) {
+		t.Errorf("log: %s", f.log)
 	}
 }
 

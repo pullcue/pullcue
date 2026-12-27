@@ -1,6 +1,9 @@
 // Package peopleleft looks once a day for people who have left, and removes what
-// is stored about them. The webhooks do the same sooner. The check is for those
-// that PullCue missed.
+// is stored about them. The webhooks and the chat platform's events do the same
+// sooner. The check is for those that PullCue missed.
+//
+// The check has two halves, one for GitHub and one for the chat platform. Each has
+// a time of its own in the record, so neither depends on the other.
 package peopleleft
 
 import (
@@ -13,14 +16,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 )
 
 const (
-	// Interval is how often PullCue looks whether the check is due.
+	// Interval is how often PullCue looks whether each half of the check is due.
 	Interval = time.Hour
-	// Period is how long after it last finished the check is due again.
+	// Period is how long after it last finished a half is due again.
 	Period = 24 * time.Hour
 	// AwayLimit is how long nobody is removed after an organisation is first
 	// seen to have no installation or a suspended one, in case the GitHub App is
@@ -38,8 +42,25 @@ type GitHub interface {
 	UserByID(ctx context.Context, installation, id int64) (account githubapp.Account, ok bool, err error)
 }
 
+// Chat is what the check asks the chat platform. A chat.Directory is one.
+type Chat interface {
+	// Account gives what the platform says of a user's account. known is false if
+	// the platform answers that it has no such user to show.
+	Account(ctx context.Context, u chat.User) (a chat.Account, known bool, err error)
+}
+
+// Rules removes a chat user from the channel rules. rules.Service is one.
+type Rules interface {
+	// RemovePings takes the ping off every rule that pings the user, and tells the
+	// rule's channel. removed is how many there were.
+	RemovePings(ctx context.Context, userID string) (removed int, err error)
+}
+
 // Linker removes what is stored about one person. linking.Linker is one.
 type Linker interface {
+	// UserDeactivated removes every link of a chat user. removed is how many there
+	// were.
+	UserDeactivated(ctx context.Context, userID string) (removed int, err error)
 	// RemoveUnlessMember removes a GitHub account's link and settings, unless
 	// GitHub says that it is a member of an organisation of the installations.
 	RemoveUnlessMember(ctx context.Context, id records.GitHubUserID, login string,
@@ -49,11 +70,16 @@ type Linker interface {
 // Runner runs the check. It keeps nothing between runs: what it must remember is
 // in the store, where the copies of PullCue share it.
 type Runner struct {
-	db     *records.DB
-	github GitHub
-	linker Linker
-	now    func() time.Time
-	log    *slog.Logger
+	db       *records.DB
+	github   GitHub
+	linker   Linker
+	chat     Chat
+	rules    Rules
+	alertsTo chat.User
+	platform string
+	now      func() time.Time
+	pause    func(context.Context, time.Duration) error
+	log      *slog.Logger
 }
 
 // Deps is what a Runner is built from.
@@ -61,29 +87,57 @@ type Deps struct {
 	Records *records.DB
 	GitHub  GitHub
 	Linker  Linker
-	Now     func() time.Time
-	Log     *slog.Logger
+	Chat    Chat
+	Rules   Rules
+	// AlertsTo is the chat user that alerts go to, or zero if they go to a channel
+	// or are off.
+	AlertsTo chat.User
+	// Platform is the chat platform's name, for the log.
+	Platform string
+	Now      func() time.Time
+	// Pause waits for a time, or until ctx is done, which is an error. Nil waits for
+	// real.
+	Pause func(ctx context.Context, d time.Duration) error
+	Log   *slog.Logger
 }
 
 // NewRunner returns a Runner.
 func NewRunner(d Deps) *Runner {
-	return &Runner{db: d.Records, github: d.GitHub, linker: d.Linker, now: d.Now, log: d.Log}
+	if d.Pause == nil {
+		d.Pause = pause
+	}
+	return &Runner{db: d.Records, github: d.GitHub, linker: d.Linker, chat: d.Chat, rules: d.Rules, alertsTo: d.AlertsTo,
+		platform: d.Platform, now: d.Now, pause: d.Pause, log: d.Log}
 }
 
-// Check runs the check if it is due, whichever copy of PullCue ran it last. One
-// that fails is still due.
-func (r *Runner) Check(ctx context.Context) error {
+// pause waits for a time, or until ctx is done, and then returns its error.
+func pause(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// CheckGitHub runs the GitHub half of the check if it is due, whichever copy of
+// PullCue ran it last. One that fails is still due.
+func (r *Runner) CheckGitHub(ctx context.Context) error {
+	return r.ifDue(ctx, func(c records.PeopleCheck) time.Time { return c.GitHubFinishedAt }, r.checkGitHub)
+}
+
+// ifDue runs a half of the check, unless it last finished less than Period ago.
+func (r *Runner) ifDue(ctx context.Context, finished func(records.PeopleCheck) time.Time, half func(context.Context) error) error {
 	c, err := r.db.PeopleCheck(ctx)
 	if err != nil {
 		return fmt.Errorf("reading when the check last finished: %w", err)
 	}
-	if r.now().Sub(c.GitHubFinishedAt) < Period {
+	if r.now().Sub(finished(c)) < Period {
 		return nil
 	}
-	if err := r.checkGitHub(ctx); err != nil {
-		return fmt.Errorf("GitHub: %w", err)
-	}
-	return nil
+	return half(ctx)
 }
 
 // update changes the record of the check. change is given the record as it is, and
@@ -174,10 +228,10 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 }
 
 // settle compares the organisations in the record with the installations on
-// organisations, orgs, and changes the record to match. waiting are those that are away, because they have no
-// installation or a suspended one, and that nobody may be removed because of. Each
-// is waited for until AwayLimit has passed since it was first seen to be away, and
-// is then left out of the record.
+// organisations, orgs, and changes the record to match. waiting are those that are
+// away, because they have no installation or a suspended one, and that nobody may
+// be removed because of. Each is waited for until AwayLimit has passed since it was
+// first seen to be away, and is then left out of the record.
 //
 // A suspended organisation that is not in the record is one that was left out,
 // unless there was no record or it was suspended within AwayLimit.

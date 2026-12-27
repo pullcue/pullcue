@@ -12,6 +12,7 @@ import (
 
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/linking"
+	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/rules"
 	"github.com/pullcue/pullcue/internal/settings"
@@ -25,6 +26,7 @@ type UI struct {
 	rules    *rules.Service
 	settings *settings.Service
 	delivery records.DeliveryName
+	left     *peopleleft.Runner
 	views    Views
 	log      *slog.Logger
 	// command is the slash command, as the replies name it.
@@ -42,15 +44,17 @@ type Deps struct {
 	// it calls Slack.
 	Settings *settings.Service
 	Delivery records.DeliveryName
-	Views    Views
-	Log      *slog.Logger
+	// PeopleLeft removes what is stored about a user who was deactivated.
+	PeopleLeft *peopleleft.Runner
+	Views      Views
+	Log        *slog.Logger
 	// GitHubWeb is the GitHub site users visit, with no trailing slash.
 	GitHubWeb string
 }
 
 // New returns a UI.
 func New(d Deps) *UI {
-	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, settings: d.Settings, delivery: d.Delivery, views: d.Views, log: d.Log,
+	return &UI{linker: d.Linker, db: d.Records, rules: d.Rules, settings: d.Settings, delivery: d.Delivery, left: d.PeopleLeft, views: d.Views, log: d.Log,
 		command: slackapp.CurrentSpec().Command, githubWeb: d.GitHubWeb}
 }
 
@@ -161,14 +165,14 @@ func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.Sub
 	return slackapp.SubmissionReply{}
 }
 
-// UserChanged removes the links of a user whose account was deactivated. Any
-// other change is ignored.
+// UserChanged removes what is stored about a user whose account was deactivated.
+// Any other change is ignored. What cannot be removed waits for the daily check.
 func (u *UI) UserChanged(ctx context.Context, c slackapp.UserChange) {
 	if !c.Deactivated {
 		return
 	}
-	if err := u.linker.UserDeactivated(ctx, c.User); err != nil {
-		u.log.Error("could not remove a deactivated chat user's links", "chat_user", c.User.ID, "err", err)
+	if _, _, err := u.left.ChatUserLeft(ctx, c.User.ID, c.Handle); err != nil {
+		u.log.Error("could not remove everything stored about a deactivated chat user", "chat_user", c.User.ID, "err", err)
 	}
 }
 

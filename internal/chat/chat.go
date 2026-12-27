@@ -66,6 +66,11 @@ type Directory interface {
 	// such name. It is never the display name. An error means the platform
 	// could not be asked.
 	Handle(ctx context.Context, u User) (string, error)
+	// Account gives what the platform says of a user's account. known is false
+	// if the platform answers that it has no such user to show to the bot, which
+	// does not mean that the account was deactivated. An error says, through
+	// IsRateLimited, whether the platform took the question.
+	Account(ctx context.Context, u User) (a Account, known bool, err error)
 	// CanPost says whether the bot can post in a channel: whether it is a
 	// member. An error means the platform could not tell.
 	CanPost(ctx context.Context, c Channel) (bool, error)
@@ -74,6 +79,15 @@ type Directory interface {
 	// membership to post. An error says, through IsPermanent, whether trying
 	// again could help.
 	Join(ctx context.Context, c Channel) error
+}
+
+// Account is what the platform says of a user's account.
+type Account struct {
+	// Handle is what Directory.Handle gives for the user.
+	Handle string
+	// Deactivated is true if the platform says that the account has been
+	// deactivated.
+	Deactivated bool
 }
 
 // Message is a message with no platform's markup in it: lines made of spans.

@@ -161,14 +161,34 @@ func (l *Linker) Disconnect(ctx context.Context, user chat.User) ([]string, erro
 }
 
 // UserDeactivated removes the links of a chat user whose account was
-// deactivated. What they have chosen belongs to their GitHub account, and
-// waits for a new link.
-func (l *Linker) UserDeactivated(ctx context.Context, user chat.User) error {
-	logins, err := l.Disconnect(ctx, user)
-	if len(logins) > 0 {
-		l.log.Info("links removed for a deactivated chat user", "chat_user", user.ID, "github_logins", logins)
+// deactivated, and returns how many there were. What they have chosen belongs to
+// their GitHub account, and waits for a new link.
+//
+// The user is given by the ID alone, and each link is removed under the tenant it
+// is stored with. What says that an account was deactivated can name another
+// tenant than the one the user linked under. A link that cannot be removed does
+// not keep the others.
+func (l *Linker) UserDeactivated(ctx context.Context, userID string) (removed int, err error) {
+	links, err := l.db.Links(ctx)
+	if err != nil {
+		return 0, err
 	}
-	return err
+	var logins []string
+	var errs []error
+	for _, k := range links {
+		if k.Chat.ID != userID {
+			continue
+		}
+		if err := l.db.DeleteLink(ctx, k.Chat, k.GitHubUserID); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		logins = append(logins, k.GitHubLogin)
+	}
+	if len(logins) > 0 {
+		l.log.Info("links removed for a deactivated chat user", "chat_user", userID, "github_logins", logins)
+	}
+	return len(logins), errors.Join(errs...)
 }
 
 // MemberRemoved is called when a GitHub user leaves an organisation. If they

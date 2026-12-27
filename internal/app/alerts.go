@@ -8,6 +8,8 @@ import (
 
 	"github.com/pullcue/pullcue/internal/alerts"
 	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/config"
+	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
 )
 
@@ -20,7 +22,7 @@ func (a *App) newAlerts(version string) *alerts.Runner {
 	}
 	dest := alerts.Destination{Channel: chat.Channel{ID: to.ChannelID}}
 	if to.UserID != "" {
-		dest = alerts.Destination{User: chat.User{Tenant: a.Slack.Install().Tenant(), ID: to.UserID}}
+		dest = alerts.Destination{User: alertsUser(a.Config, a.Slack)}
 	}
 	host := ""
 	if u, err := url.Parse(a.Config.BaseURL); err == nil {
@@ -47,6 +49,15 @@ func (a *App) newAlerts(version string) *alerts.Runner {
 		Now:     a.now,
 		Log:     a.log,
 	})
+}
+
+// alertsUser is the Slack user that alerts go to, or zero if they go to a channel
+// or are off.
+func alertsUser(cfg config.Config, slack *slackapp.Client) chat.User {
+	if cfg.AlertsTo.UserID == "" {
+		return chat.User{}
+	}
+	return chat.User{Tenant: slack.Install().Tenant(), ID: cfg.AlertsTo.UserID}
 }
 
 // reading judges the facts for a check. started is when this copy started.

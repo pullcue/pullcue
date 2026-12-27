@@ -3,6 +3,8 @@ package rules
 import (
 	"context"
 	"log/slog"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 // notes gives the notes posted so far, after waiting for any still being
@@ -206,5 +209,182 @@ func TestNoSenderNoNotes(t *testing.T) {
 	svc.waitForNotes()
 	if calls := fx.dir.Calls(); len(calls) != 0 {
 		t.Errorf("calls %+v", calls)
+	}
+}
+
+// writeHook runs a function before a rule is written, once.
+type writeHook struct {
+	store.Store
+	before func()
+}
+
+func (h *writeHook) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if f := h.before; f != nil && strings.HasPrefix(r.Key, "rules/") {
+		h.before = nil
+		f()
+	}
+	return h.Store.Put(ctx, r)
+}
+
+var (
+	dana      = chat.User{Tenant: "T1", ID: "U4"}
+	pingsDana = records.Ping{User: dana}
+)
+
+// pinging stores a rule, and gives it as stored.
+func (fx fixture) pinging(t *testing.T, p records.Ping, repos ...string) records.Rule {
+	t.Helper()
+	r := records.Rule{Channel: channel, Ping: p, OnMerge: records.ModeThread, SavedBy: other, SavedAt: now.Add(-time.Hour)}
+	for i, name := range repos {
+		r.Repositories = append(r.Repositories, records.RuleRepository{ID: records.RepositoryID(100 + i), Name: name})
+	}
+	r, err := fx.db.AddRule(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, err = fx.db.Rule(ctx, r.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// removePings removes dana's pings, and checks how many there were.
+func removePings(t *testing.T, svc *Service, want int) {
+	t.Helper()
+	if n, err := svc.RemovePings(ctx, dana.ID); n != want || err != nil {
+		t.Errorf("RemovePings = %d, %v; want %d", n, err, want)
+	}
+}
+
+func TestRemovePings(t *testing.T) {
+	fx := newFixture(t)
+	fx.svc.platform = "Slack"
+	one := fx.pinging(t, pingsDana, "acme/api")
+	// The tenant is that of whoever saved the rule.
+	elsewhere := chat.User{Tenant: "E9", ID: dana.ID}
+	several := fx.pinging(t, records.Ping{User: elsewhere}, "acme/api", "acme/web")
+	var kept []records.Rule
+	for _, p := range []records.Ping{{User: other}, {Group: chat.Group{ID: dana.ID}}, {}} {
+		kept = append(kept, fx.pinging(t, p, "acme/api"))
+	}
+	removePings(t, fx.svc, 2)
+
+	notes := fx.notes(t)
+	slices.SortFunc(notes, func(a, b chattest.Call) int { return strings.Compare(a.Message.PlainText(), b.Message.PlainText()) })
+	want := []chat.Line{
+		{chat.Text("PullCue removed the ping from rule 1 (acme/api), because "), chat.MentionUser(dana), chat.Text("'s Slack account has been deactivated.")},
+		{chat.Text("PullCue removed the ping from rule 2 (acme/api, acme/web), because "), chat.MentionUser(elsewhere), chat.Text("'s Slack account has been deactivated.")},
+	}
+	if len(notes) != len(want) {
+		t.Fatalf("%d notes, want %d", len(notes), len(want))
+	}
+	for i, n := range notes {
+		if m := (chat.Message{Lines: want[i : i+1], Small: true}); n.Channel != channel || !reflect.DeepEqual(n.Message, m) {
+			t.Errorf("note in %v: %+v\nwant %+v", n.Channel, n.Message, m)
+		}
+	}
+	// Nothing else of the rules has changed, who saved them included.
+	for _, r := range []records.Rule{one, several} {
+		stored, _, err := fx.db.Rule(ctx, r.Number)
+		if err != nil || stored.Version == r.Version {
+			t.Fatalf("rule %d: %+v, %v", r.Number, stored, err)
+		}
+		if r.Ping, r.Version = (records.Ping{}), stored.Version; !reflect.DeepEqual(stored, r) {
+			t.Errorf("stored\n%+v\nwant\n%+v", stored, r)
+		}
+	}
+	for _, r := range kept {
+		if stored, _, _ := fx.db.Rule(ctx, r.Number); stored.Version != r.Version {
+			t.Errorf("rule %d was written: %+v", r.Number, stored)
+		}
+	}
+
+	removePings(t, fx.svc, 0)
+	if n := len(fx.notes(t)); n != 2 {
+		t.Errorf("%d notes after a second call, want 2", n)
+	}
+	// Nobody is no user, so that a group is not taken off.
+	if n, err := fx.svc.RemovePings(ctx, ""); n != 0 || err == nil {
+		t.Errorf("RemovePings of nobody = %d, %v", n, err)
+	}
+}
+
+// Someone changes the rule, or deletes it, between the reading and the write.
+func TestRemovePingsOfARuleThatChanges(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change  func(*records.Rule)
+		removed int
+		ping    records.Ping
+	}{
+		"still pinging them":     {func(r *records.Rule) { r.OnMerge = records.ModeEmoji }, 1, records.Ping{}},
+		"pinging someone else":   {func(r *records.Rule) { r.OnMerge, r.Ping.User = records.ModeEmoji, dev }, 0, records.Ping{User: dev}},
+		"pinging nobody already": {func(r *records.Rule) { r.OnMerge, r.Ping = records.ModeEmoji, records.Ping{} }, 0, records.Ping{}},
+		"deleted":                {nil, 0, records.Ping{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			r := fx.pinging(t, pingsDana, "acme/api")
+			hook := &writeHook{Store: fx.st}
+			hook.before = func() {
+				if tt.change == nil {
+					if err := fx.db.DeleteRule(ctx, r.Number); err != nil {
+						t.Error(err)
+					}
+					return
+				}
+				changed := r
+				tt.change(&changed)
+				changed.SavedBy = dev
+				if _, err := fx.db.PutRule(ctx, changed); err != nil {
+					t.Error(err)
+				}
+			}
+			svc := NewService(Deps{Records: records.New(hook), Sender: fx.dir, Platform: "Slack"})
+			removePings(t, svc, tt.removed)
+			svc.waitForNotes()
+			if n := len(fx.dir.CallsOf(chattest.OpPost)); n != tt.removed {
+				t.Errorf("%d notes, want %d", n, tt.removed)
+			}
+			stored, found, err := fx.db.Rule(ctx, r.Number)
+			if err != nil || found == (tt.change == nil) || stored.Ping != tt.ping {
+				t.Errorf("stored %+v, %v, %v", stored, found, err)
+			}
+			if found && (stored.OnMerge != records.ModeEmoji || stored.SavedBy != dev) {
+				t.Errorf("the change was lost: %+v", stored)
+			}
+		})
+	}
+}
+
+// Another copy of PullCue removes the ping between the reading and the write. One
+// note is posted.
+func TestRemovePingsByTwoCopies(t *testing.T) {
+	fx := newFixture(t)
+	fx.pinging(t, pingsDana, "acme/api")
+	hook := &writeHook{Store: fx.st}
+	hook.before = func() { removePings(t, fx.svc, 1) }
+	other := NewService(Deps{Records: records.New(hook), Sender: fx.dir})
+	removePings(t, other, 0)
+	other.waitForNotes()
+	if n := len(fx.notes(t)); n != 1 {
+		t.Errorf("%d notes, want 1", n)
+	}
+}
+
+// A note that cannot be posted is logged, and the ping stays removed.
+func TestAFailedNoteLeavesThePingRemoved(t *testing.T) {
+	fx := newFixture(t)
+	fx.pinging(t, pingsDana, "acme/api")
+	fx.dir.Fail(chattest.ErrRetryable)
+	var buf strings.Builder
+	svc := NewService(Deps{Records: fx.db, Sender: fx.dir, Log: slog.New(slog.NewTextHandler(&buf, nil))})
+	removePings(t, svc, 1)
+	svc.waitForNotes()
+	if r, _, _ := fx.db.Rule(ctx, 1); r.Ping != (records.Ping{}) {
+		t.Errorf("ping %+v", r.Ping)
+	}
+	if !strings.Contains(buf.String(), `level=WARN msg="could not tell a channel that its rule changed" rule=1 channel=C1`) {
+		t.Errorf("log %s", buf.String())
 	}
 }
