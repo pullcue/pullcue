@@ -27,7 +27,10 @@ type link struct {
 var tryAgain = &link{Text: "Try again", Path: pagePath}
 
 // tryLater is what the pages say when GitHub could not be asked.
-var tryLater = []string{"Try again in a moment. If it keeps failing, whoever runs PullCue can open the status page on its local port, which needs no sign-in."}
+var tryLater = []string{"Try again in a moment. " + localPort}
+
+// localPort is the way in that needs no sign-in.
+const localPort = "If it keeps failing, whoever runs PullCue can open the status page on its local port, which needs no sign-in."
 
 // The pages that are the same for everyone.
 var (
@@ -44,6 +47,11 @@ var (
 	pageExpired = page{
 		Title: "This sign-in has expired, or was started in another browser",
 		Lines: []string{"Nothing was changed."},
+		Link:  tryAgain,
+	}
+	pageTooMany = page{
+		Title: "Too many sign-ins in the last minute",
+		Lines: []string{"Try again in a minute. " + localPort},
 		Link:  tryAgain,
 	}
 	pageNotConfirmed = page{

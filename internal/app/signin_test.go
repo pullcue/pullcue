@@ -48,6 +48,8 @@ type gitHubSite struct {
 	mu sync.Mutex
 	// user is who is signed in to GitHub in the browser.
 	user string
+	// listDown is whether GitHub fails to list the installations.
+	listDown bool
 	// requests are the method and path of every request so far.
 	requests []string
 }
@@ -110,7 +112,12 @@ func newGitHubSite(t *testing.T, owner string, installations ...string) *gitHubS
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests = append(s.requests, r.Method+" "+r.URL.Path)
+		down := s.listDown && r.URL.Path == "/app/installations"
 		s.mu.Unlock()
+		if down {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(s.Close)
@@ -517,7 +524,7 @@ func TestMaySeeStatus(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			site := newGitHubSite(t, tt.owner, tt.insts...)
-			got, err := installations{NewGitHubApp(site.config(t, tt.team))}.maySeeStatus(t.Context(), quietLog(), tt.team, tt.acct)
+			got, err := newViewers(site.config(t, tt.team)).maySee(t.Context(), tt.acct)
 			if got != tt.want || (err != nil) != (tt.err != "") || (err != nil && !strings.Contains(err.Error(), tt.err)) {
 				t.Errorf("%v, %v; want %v, %q", got, err, tt.want, tt.err)
 			}
@@ -528,8 +535,132 @@ func TestMaySeeStatus(t *testing.T) {
 	site := newGitHubSite(t, acmeOwner, onAcme)
 	cfg := site.config(t, everyone)
 	site.Close()
-	if got, err := (installations{NewGitHubApp(cfg)}).maySeeStatus(t.Context(), quietLog(), everyone, octocat); got || err == nil {
+	if got, err := newViewers(cfg).maySee(t.Context(), octocat); got || err == nil {
 		t.Errorf("GitHub down: %v, %v", got, err)
+	}
+}
+
+func newViewers(cfg config.Config) *viewers {
+	return &viewers{gh: installations{NewGitHubApp(cfg)}, team: cfg.StatusTeam, now: time.Now, log: quietLog()}
+}
+
+// What GitHub says of who may see the status page is used for 5 minutes, and a
+// failure to ask is not.
+func TestMaySeeStatusRemembers(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	const list, token = "GET /app/installations", "POST /app/installations/7/access_tokens"
+	const inAcme, inTeam = "GET /orgs/Acme/memberships/", "GET /orgs/Acme/teams/platform/memberships/"
+	octocat := signin.Account{ID: 1, Login: "octocat", Type: "User"}
+	monalisa := signin.Account{ID: 2, Login: "monalisa", Type: "User"}
+	noneOfAcme := []string{inAcme + "monalisa", "GET /user/2"}
+
+	site := newGitHubSite(t, acmeOwner, onAcme)
+	v := newViewers(site.config(t, platform))
+	v.now = func() time.Time { return now }
+	site.asked()
+	for _, step := range []struct {
+		name  string
+		after time.Duration
+		acct  signin.Account
+		want  bool
+		asks  []string
+	}{
+		{"a member", 0, octocat, true, []string{"GET /app", list, inAcme + "octocat", inTeam + "octocat", token}},
+		{"the same member", 0, octocat, true, nil},
+		{"the member under another login", 0, signin.Account{ID: 1, Login: "octo-new", Type: "User"}, true, nil},
+		{"someone else, with the installations known", 2 * time.Minute, monalisa, false, noneOfAcme},
+		{"the member, at the end of the 5 minutes", 5*time.Minute - time.Second, octocat, true, nil},
+		{"the member, after 5 minutes", 5 * time.Minute, octocat, true, []string{list, inAcme + "octocat", inTeam + "octocat"}},
+		{"someone else, whose answer came from the installations of before", 5 * time.Minute, monalisa, false, noneOfAcme},
+		{"someone else, again", 6 * time.Minute, monalisa, false, nil},
+	} {
+		now = time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC).Add(step.after)
+		got, err := v.maySee(t.Context(), step.acct)
+		if err != nil || got != step.want {
+			t.Errorf("%s: %v, %v; want %v", step.name, got, err, step.want)
+		}
+		if asks := site.asked(); !slices.Equal(asks, slices.Sorted(slices.Values(step.asks))) {
+			t.Errorf("%s: asked GitHub for\n%q, want\n%q", step.name, asks, step.asks)
+		}
+	}
+	// What is too old is not kept, for one account or for many at once.
+	now = now.Add(time.Hour)
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if got, err := v.maySee(t.Context(), octocat); err != nil || !got {
+				t.Errorf("many at once: %v, %v", got, err)
+			}
+		})
+	}
+	all.Wait()
+	if len(v.answers) != 1 {
+		t.Errorf("after an hour %d answers are kept", len(v.answers))
+	}
+
+	// A list of installations that could not be read is asked for again.
+	site.mu.Lock()
+	site.listDown = true
+	site.mu.Unlock()
+	now = now.Add(time.Hour)
+	if got, err := v.maySee(t.Context(), octocat); got || err == nil {
+		t.Errorf("with no list of installations: %v, %v", got, err)
+	}
+	site.mu.Lock()
+	site.listDown = false
+	site.mu.Unlock()
+	if got, err := v.maySee(t.Context(), octocat); !got || err != nil {
+		t.Errorf("once the list can be read again: %v, %v", got, err)
+	}
+
+	broken := newGitHubSite(t, enterpriseOwner, onBroken)
+	v = newViewers(broken.config(t, config.StatusTeam{Org: "broken", Slug: "x"}))
+	for range 2 {
+		broken.asked()
+		if got, err := v.maySee(t.Context(), octocat); got || err == nil {
+			t.Errorf("an organisation that cannot be asked: %v, %v", got, err)
+		}
+		if asks := broken.asked(); !slices.Contains(asks, "GET /orgs/broken/memberships/octocat") {
+			t.Errorf("after a failure GitHub was asked for %q", asks)
+		}
+	}
+}
+
+// One browser that calls the callback over and over with one state, which needs
+// no GitHub account, is stopped at 30 a minute.
+func TestSignInLimit(t *testing.T) {
+	site := newGitHubSite(t, acmeOwner, onAcme)
+	a, _ := site.build(t, site.config(t, platform), quietLog())
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	w := httptest.NewRecorder()
+	a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/status/signin", nil))
+	to, err := w.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := func() int {
+		r := httptest.NewRequest(http.MethodGet, "/github/callback?"+url.Values{"code": {"made-up"}, "state": {to.Query().Get("state")}}.Encode(), nil)
+		for _, c := range w.Result().Cookies() {
+			r.AddCookie(c)
+		}
+		got := httptest.NewRecorder()
+		a.Handler.ServeHTTP(got, r)
+		return got.Code
+	}
+	site.asked()
+	for i := range 40 {
+		now = now.Add(time.Second)
+		if got, want := callback(), map[bool]int{true: 502, false: 429}[i < 30]; got != want {
+			t.Errorf("callback %d answered %d, want %d", i+1, got, want)
+		}
+	}
+	if n := len(site.asked()); n != 30 {
+		t.Errorf("GitHub was asked %d times, want 30", n)
+	}
+	now = now.Add(time.Minute)
+	if got := callback(); got != 502 {
+		t.Errorf("a minute later the callback answered %d", got)
 	}
 }
 

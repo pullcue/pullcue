@@ -1,6 +1,6 @@
 // Package signin puts Sign in with GitHub in front of PullCue's status page.
-// It stores nothing: what it must remember is in two cookies and in the state
-// GitHub sends back, so any copy of PullCue can serve any step.
+// It stores nothing: what it must remember of a sign-in is in two cookies and in
+// the state GitHub sends back, so any copy of PullCue can serve any step.
 package signin
 
 import (
@@ -80,6 +80,7 @@ type Gate struct {
 	oauth  OAuth
 	signer *signed.Signer
 	may    func(context.Context, Account) (bool, error)
+	allow  func() bool
 	secure bool
 	now    func() time.Time
 	log    *slog.Logger
@@ -92,6 +93,10 @@ type Deps struct {
 	// May says whether an account may see the page. An error means that it
 	// could not be found out, and why. The reason is logged and not shown.
 	May func(context.Context, Account) (bool, error)
+	// Allow says whether one more sign-in may go on to ask GitHub, and counts
+	// it if so. Anyone can call the callback over and over with a state from
+	// Start and a made-up code, and PullCue asks GitHub about each code.
+	Allow func() bool
 	// Secure is whether the cookies are sent over HTTPS only.
 	Secure bool
 	Now    func() time.Time
@@ -104,6 +109,7 @@ func NewGate(d Deps) *Gate {
 		oauth:  d.OAuth,
 		signer: d.Signer,
 		may:    d.May,
+		allow:  d.Allow,
 		secure: d.Secure,
 		now:    d.Now,
 		log:    d.Log,
@@ -192,6 +198,11 @@ func (g *Gate) Callback(w http.ResponseWriter, r *http.Request) {
 	if !startedHere(r, st) {
 		g.log.Info(logLine, "outcome", "another browser")
 		render(w, http.StatusBadRequest, pageExpired)
+		return
+	}
+	if !g.allow() {
+		g.log.Warn(logLine, "outcome", "rate limited")
+		render(w, http.StatusTooManyRequests, pageTooMany)
 		return
 	}
 	acct, err := g.oauth.Exchange(ctx, q.Get("code"))

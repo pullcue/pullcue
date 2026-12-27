@@ -52,6 +52,10 @@ type harness struct {
 	exchangeErr error
 	may         bool
 	mayErr      error
+	// limited is whether there have been too many sign-ins, and counted how
+	// many were counted.
+	limited bool
+	counted int
 
 	// codes are the codes exchanged, and asked the accounts asked about.
 	codes []string
@@ -97,6 +101,10 @@ func (h *harness) restart(t *testing.T, secure bool) {
 		May: func(_ context.Context, a Account) (bool, error) {
 			h.asked = append(h.asked, a)
 			return h.may, h.mayErr
+		},
+		Allow: func() bool {
+			h.counted++
+			return !h.limited
 		},
 		Secure: secure,
 		Now:    func() time.Time { return h.now },
@@ -454,6 +462,9 @@ func TestCallbackRefuses(t *testing.T) {
 		log       string
 		exchanged bool
 		asked     bool
+		// counted is whether it was counted against the limit though the code
+		// was not exchanged.
+		counted bool
 	}{
 		{
 			name: "GitHub sent an error", query: "&error=access_denied",
@@ -529,6 +540,15 @@ func TestCallbackRefuses(t *testing.T) {
 			log: `level=INFO msg="status sign-in" outcome="another browser"`,
 		},
 		{
+			name:    "too many sign-ins",
+			arrange: func(_ *testing.T, h *harness, state string) string { h.limited = true; return state },
+			status:  429, title: "Too many sign-ins in the last minute",
+			lines:   []string{"Try again in a minute. If it keeps failing, whoever runs PullCue can open the status page on its local port, which needs no sign-in."},
+			link:    again,
+			log:     `level=WARN msg="status sign-in" outcome="rate limited"`,
+			counted: true,
+		},
+		{
 			name: "the code could not be exchanged",
 			arrange: func(_ *testing.T, h *harness, state string) string {
 				h.exchangeErr = errors.New("bad_verification_code")
@@ -586,6 +606,9 @@ func TestCallbackRefuses(t *testing.T) {
 			}
 			if (len(h.codes) == 1) != tt.exchanged || (len(h.asked) == 1) != tt.asked {
 				t.Errorf("exchanged %d codes and asked about %d accounts", len(h.codes), len(h.asked))
+			}
+			if (h.counted == 1) != (tt.exchanged || tt.counted) {
+				t.Errorf("counted %d sign-ins", h.counted)
 			}
 			wantSignInPage(t, h.get(t, "/status"))
 			if h.drawn != 0 {

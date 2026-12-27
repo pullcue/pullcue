@@ -84,6 +84,8 @@ type App struct {
 	// installedAsks and installedReads limit how often the page after installing asks
 	// GitHub and reads the store.
 	installedAsks, installedReads perMinute
+	// signIns limits how often a sign-in to the status page asks GitHub.
+	signIns perMinute
 
 	now func() time.Time
 	log *slog.Logger
@@ -219,12 +221,12 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	a.Alerts = a.newAlerts(version)
 	a.Status.AlertFailure = a.alertFailure
 	if cfg.StatusTeam.IsSet() {
+		who := &viewers{gh: installations{gh}, team: cfg.StatusTeam, now: func() time.Time { return a.now() }, log: log}
 		a.SignIn = signin.NewGate(signin.Deps{
 			OAuth:  signInOAuth{oauth},
 			Signer: signInSigner,
-			May: func(ctx context.Context, acct signin.Account) (bool, error) {
-				return installations{gh}.maySeeStatus(ctx, log, cfg.StatusTeam, acct)
-			},
+			May:    who.maySee,
+			Allow:  func() bool { return a.signIns.allow(a.now(), signInsPerMinute) },
 			Secure: isHTTPS(cfg.BaseURL),
 			Now:    time.Now,
 			Log:    log,
