@@ -1059,7 +1059,7 @@ func TestCreateButtonOwner(t *testing.T) {
 			t.Errorf("CSP %q", csp)
 		}
 		if body := rec.Body.String(); !strings.Contains(body, `<p class="note">You need to be signed in to GitHub as acme.</p>`) || strings.Contains(body, "an owner of <a") ||
-			!strings.Contains(body, `<h2 class="step">A personal account</h2>`) || strings.Contains(body, "One organisation") || strings.Contains(body, "is part of an enterprise") {
+			!strings.Contains(body, `<h2 class="step">A personal account</h2>`) || strings.Contains(body, "One organisation") || strings.Contains(body, "is part of an enterprise") || strings.Contains(body, "by hand instead") {
 			t.Errorf("screen:\n%s", body)
 		}
 	})

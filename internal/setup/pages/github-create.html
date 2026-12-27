@@ -2,7 +2,7 @@
 will watch. For one, or a personal account, the button that creates the app.
 For several, which are in one enterprise, the way to the screen that registers
 an app the enterprise owns. Below the rule is the way to register it by hand
-instead. */}}
+instead, which PullCue has for an organisation only. */}}
 
 {{define "title"}}Create the GitHub App{{end}}
 
@@ -36,5 +36,5 @@ instead. */}}
 <p class="note">You need to be an owner of the enterprise. Afterwards, an owner of each organisation installs the GitHub App there.</p>
 <p><a class="button secondary" href="/setup/github/manual?kind=enterprise">Create the GitHub App for an enterprise</a></p>
 <hr>
-<p>If the private key must never pass through a service, <a href="/setup/github/manual">register the GitHub App by hand instead</a>.</p>
-{{template "help" "/setup/github/help"}}{{end}}{{end}}
+{{if not .Personal}}<p>If the private key must never pass through a service, <a href="/setup/github/manual">register the GitHub App by hand instead</a>.</p>
+{{end}}{{template "help" "/setup/github/help"}}{{end}}{{end}}

@@ -7,7 +7,8 @@ baseURL: ""
 
 github:
   # Sets PULLCUE_GITHUB_OWNER: the organisation or personal account that will
-  # own the GitHub App. Used only by the setup page.
+  # own the GitHub App. Leave it out if an enterprise will own it. Used only
+  # by the setup page.
   owner: ""
   # Sets PULLCUE_GITHUB_HOST, for GitHub Enterprise Server.
   host: ""
