@@ -70,7 +70,7 @@ PullCue signs a short-lived token with the app's private key and exchanges it fo
 ### Installations
 
 - Installations are a list, and PullCue keeps no copy of it, except for [signing in](#signing-in) to the status page. Every webhook carries an installation ID, and API tokens are minted per installation. When PullCue needs the whole list, or the installation that covers a repository, it asks GitHub.
-- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, the [daily check for people who have left](#the-daily-check-for-people-who-have-left), drawing the status page, signing in to see it, and the [check for alerts](#what-a-check-does) every 5 minutes. Each costs one extra API call, though a member leaving costs two, the daily check costs two more for each person it asks about, and sign-ins to the status page share one for 5 minutes. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
+- Only rare actions need the list: opening the rule form, saving a rule, the membership checks after a user links or a member leaves, the [daily check for people who have left](#the-daily-check-for-people-who-have-left), drawing the status page, signing in to see it, and the [check for alerts](#what-a-check-does) every 5 minutes. Each costs one extra API call, though a member leaving costs two, the daily check costs up to two more for each person it asks about, and sign-ins to the status page share one for 5 minutes. Handling a webhook never needs it, which is why a cached copy would save almost nothing.
 - Everything stored about a repository or a pull request is keyed on the installation ID first.
 - The `installation` and `installation_repositories` events tell PullCue when an installation or a repository has been removed, so that it can delete what it stored for them.
 - PullCue serves an installation only if its account is the app's owner, compared by ID. A private app can be installed nowhere else, but a public one can be installed by anyone. PullCue [uninstalls itself](#uninstalling-from-other-accounts) from any other account. An enterprise-owned app, which GitHub allows only on the enterprise's organisations, has all its installations served. Its owner in `GET /app` has no `type`, which is how PullCue tells.
@@ -502,8 +502,8 @@ PullCue can miss an event for good: a Slack user deactivated while it was stoppe
 **The Slack half** asks `users.info` about each Slack user that a link or a rule's ping names, and about the one that alerts go to, each once and a second apart.
 
 - **Only Slack's word that the account is deactivated removes anyone,** as the `user_change` event does. A user Slack does not know, or does not show to the bot, is kept. The bot of another workspace gets that answer for everyone.
-- **If Slack cannot be asked, the half ends there.** If Slack says it was asked too often, PullCue waits for as long as Slack wants and asks again, up to three times about one user.
-- **A removal that has begun is finished at a shutdown.** It has up to 30 seconds more.
+- **If Slack cannot be asked, the half ends there.** If Slack says it was asked too often, PullCue waits for as long as Slack wants and asks again. It asks about one user at most three times.
+- **A removal that has begun is finished at a shutdown.** It has up to 30 seconds more. A note that is still to be posted in a channel then is lost, as the note of any other change to a rule would be, and the ping stays removed.
 - **A user group that a rule pings is not checked.** The form does not offer one, and reading groups needs a scope PullCue does not ask for.
 
 **The GitHub half** finds the accounts that are in no organisation with an installation.
@@ -671,6 +671,7 @@ Records are removed in two ways: at once when an event makes them pointless, and
 | Catch-up | None | Never |
 | Alert | Its problem is over. The record is emptied, not deleted, so at most eleven empty ones stay, one for each kind of problem | Never |
 | Alert check, and first message of alerts | None | Never |
+| People check | None | Never |
 | Uninstalled installation | None | 30 days after PullCue uninstalled itself |
 | Setup progress | None | 30 days after it was last written |
 | Pull request, with its head and merge pointers and what its destinations have been shown | Its repository leaves the installation, or the installation is deleted | A set time after the PR is closed or merged. Proposed: 30 days |

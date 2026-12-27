@@ -499,8 +499,7 @@ func (s stopping) Put(ctx context.Context, r store.Record) (store.Version, error
 	return v, cmp.Or(ctx.Err(), err)
 }
 
-// A shutdown while a user is being removed does not cut that short, so the ping does
-// not go without its note.
+// A shutdown while a user is being removed does not cut that short.
 func TestCheckChatFinishesAUserAtShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newChatHarness(t, "")

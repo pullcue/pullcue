@@ -5,7 +5,7 @@ var fromSlack = diagram{
 	title: "What comes back from Slack",
 	intro: "Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.",
 	covers: []string{
-		"internal/slackapp", "internal/slackui", "internal/rules", "internal/access", "internal/settings", "internal/alerts", "docs/implementation.md#questions-about-a-person", "docs/implementation.md#slack", "docs/implementation.md#startup-validation",
+		"internal/slackapp", "internal/slackui", "internal/rules", "internal/access", "internal/settings", "internal/alerts", "internal/peopleleft", "docs/implementation.md#questions-about-a-person", "docs/implementation.md#when-links-are-removed", "docs/implementation.md#slack", "docs/implementation.md#startup-validation",
 	},
 	parts: []part{
 		figure{

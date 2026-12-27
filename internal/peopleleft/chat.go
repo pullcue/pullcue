@@ -82,8 +82,8 @@ func (r *Runner) checkChat(ctx context.Context) error {
 }
 
 // remove is ChatUserLeft for the check. Once begun it is not cut short when PullCue
-// stops, as the event is not. A rule whose write was cut off could have lost its
-// ping without a note in the channel.
+// stops, as the event is not. If the write of a rule were cut off, the ping could be
+// gone with no attempt at a note in the channel.
 func (r *Runner) remove(ctx context.Context, userID, handle string) (links, pings int, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeLimit)
 	defer cancel()
