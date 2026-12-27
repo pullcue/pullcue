@@ -84,6 +84,8 @@ func TestEntryDocs(t *testing.T) {
 		{entry(Entry{Event: EventChangesRequested, Account: 42, Reviewer: "12"}), `{"event":"changes_requested","life":"9f3k2c","account":42,"reviewer":"12",` + times},
 		{entry(Entry{Event: EventChecksFailed, Account: 42, Head: "aaa"}), `{"event":"checks_failed","life":"9f3k2c","account":42,"head":"aaa",` + times},
 		{entry(Entry{Event: EventWorkflowFailed, Key: WorkflowFailedKey(77), Account: 42, Run: 77}), `{"event":"workflow_failed","key":"run/77","life":"9f3k2c","account":42,"run":77,` + times},
+		{entry(Entry{Event: EventMerged, Key: MergedKey, Rule: 55, GitHubDelivery: "guid-1"}), `{"event":"merged","key":"merged","life":"9f3k2c","rule":55,` +
+			strings.TrimSuffix(times, "}") + `,"github_delivery":"guid-1"}`},
 	} {
 		got := mustJSON(t, tc.entry.doc())
 		if got != tc.want {

@@ -591,7 +591,7 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Queue entry | `queue/<delivery>/<destination>/<saved>/<installation>/<repository>/<number>/<n>` | One event for one person or channel, that is still to be told. See [An entry](#an-entry) |
 | Destination | `dest/<delivery>/<destination>` | Which copy of PullCue may send to one person or channel and until when, a time before which nothing is sent there, how many tries have failed in a row and when the next is due. See [Working a destination](#working-a-destination) |
 | Kept failure | `unmatched/<installation>/<repository>/<commit>/checks` and `unmatched/<installation>/<repository>/<commit>/run/<run>` | A check, or a workflow run, that failed on a commit, for a PR whose record does not have the commit yet. See [Failures that arrive before their pull request](#failures-that-arrive-before-their-pull-request) |
-| Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, and after a failure when to try again |
+| Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, GitHub's ID of the webhook that began it, for the log, and after a failure when to try again |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again, and when GitHub first attempted it |
 | Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the lines that say what is wrong and what to do, and which PullCue posted it. Once the problem is taken to be over, the status that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
@@ -857,7 +857,7 @@ These go through the queue: the personal notifications, the subscription offer, 
 
 ### An entry
 
-An entry is one event for one destination, which is one person's DMs or one channel. It holds the event, its key, the few facts that name it, such as the GitHub account, the rule, the reviewer, by the ID of their account, or the run, when it was queued, and when it happened. It holds no text. The message is written when it is sent, from the PR's record as it is by then.
+An entry is one event for one destination, which is one person's DMs or one channel. It holds the event, its key, the few facts that name it, such as the GitHub account, the rule, the reviewer, by the ID of their account, or the run, when it was queued, when it happened, and [GitHub's ID of the webhook](#the-logs-fields) that led to it, which is only for the log. It holds no text. The message is written when it is sent, from the PR's record as it is by then.
 
 An entry is never changed. It is deleted when it is finished with, and not before, so a copy that stops loses nothing.
 
@@ -1047,7 +1047,7 @@ A field's name means the same on every line that has it, in the text log and in 
 | `pr` | The pull request's number |
 | `github_user_id`, `github_login` | A person's GitHub account. The line of a webhook has `author_id` and `author`, or `member_id` and `member`, for the account that has that part in it |
 | `chat_user`, `channel` | The Slack IDs of a person and a channel |
-| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it |
+| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it. The lines `notification` have that of the webhook that led to the notification, so one filter finds the webhook and all that came of it. A post made at the end of a wait for labels has that of the webhook that began the wait, and a [failure that came before its pull request](#failures-that-arrive-before-their-pull-request) that of the webhook whose pass finds it |
 | `event`, `action` | A webhook's event and its action |
 | `delivery` | The way a notification goes to people, which is `slack`. The metrics have it as a label |
 | `key` | What a notification tells: its [event key](#records-and-keys), or the event if its entry has none in the queue, as for `changes_requested` and `checks_failed` |

@@ -141,6 +141,9 @@ type Entry struct {
 	// Happened is when the event took place, as far as the webhook that led to
 	// the entry says. It is late by this time.
 	Happened time.Time
+	// GitHubDelivery is GitHub's ID of that webhook, for the log. It is empty if it
+	// is not known.
+	GitHubDelivery string
 }
 
 // entryDoc is an entry as stored. Its place is in its key.
@@ -155,6 +158,8 @@ type entryDoc struct {
 	Run      int64        `json:"run,omitempty"`
 	Queued   time.Time    `json:"queued"`
 	Happened time.Time    `json:"happened"`
+
+	GitHubDelivery string `json:"github_delivery,omitempty"`
 }
 
 // owedDoc is an entry as the record of its pull request holds it.
@@ -168,12 +173,12 @@ type owedDoc struct {
 
 func (e Entry) doc() entryDoc {
 	return entryDoc{Event: e.Event, Key: e.Key, Life: e.Life, Account: e.Account, Rule: e.Rule,
-		Reviewer: e.Reviewer, Head: e.Head, Run: e.Run, Queued: e.Queued.UTC(), Happened: e.Happened.UTC()}
+		Reviewer: e.Reviewer, Head: e.Head, Run: e.Run, Queued: e.Queued.UTC(), Happened: e.Happened.UTC(), GitHubDelivery: e.GitHubDelivery}
 }
 
 func (d entryDoc) entry(at QueuePlace) Entry {
 	return Entry{QueuePlace: at, Event: d.Event, Key: d.Key, Life: d.Life, Account: d.Account, Rule: d.Rule,
-		Reviewer: d.Reviewer, Head: d.Head, Run: d.Run, Queued: d.Queued, Happened: d.Happened}
+		Reviewer: d.Reviewer, Head: d.Head, Run: d.Run, Queued: d.Queued, Happened: d.Happened, GitHubDelivery: d.GitHubDelivery}
 }
 
 const (

@@ -30,7 +30,7 @@ func (e *env) miss(t *testing.T, webhooks ...func() githubapp.Event) {
 	t.Helper()
 	e.t = t
 	for _, w := range webhooks {
-		if err := e.r.Handle(ctx, w(), missed); err != nil {
+		if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: w()}, missed); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -379,7 +379,7 @@ func TestALateDMThatFails(t *testing.T) {
 			e.chat.Fail(nil)
 			pr := approvedPR()
 			pr.Checks = []githubapp.Check{requiredFailed}
-			if err := e.r.Handle(ctx, e.failing(pr)(), missed); err != nil {
+			if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: e.failing(pr)()}, missed); err != nil {
 				t.Fatal(err)
 			}
 			e.catchUp(t)

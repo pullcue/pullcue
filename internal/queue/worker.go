@@ -531,7 +531,11 @@ func (w *Worker) Snapshot() Snapshot {
 // LogAttrs gives the attributes that name an entry in the log. Every line about a
 // notification has them. repository is the repository's name, as for PRAttr.
 func LogAttrs(e records.Entry, repository string) []any {
-	return []any{"key", cmp.Or(e.Key, string(e.Event)), PRAttr(e.PR, repository), "delivery", string(e.Delivery), "to", e.Destination}
+	attrs := []any{"key", cmp.Or(e.Key, string(e.Event)), PRAttr(e.PR, repository), "delivery", string(e.Delivery), "to", e.Destination}
+	if e.GitHubDelivery != "" {
+		attrs = append(attrs, "github_delivery", e.GitHubDelivery)
+	}
+	return attrs
 }
 
 // PRAttr names a pull request in the log, in the fields that a webhook's line has

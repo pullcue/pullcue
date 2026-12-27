@@ -23,6 +23,9 @@ type Wait struct {
 	Until time.Time
 	// RetryAt is when to try again, after a try that failed.
 	RetryAt time.Time
+	// GitHubDelivery is GitHub's ID of the webhook that led to the wait, for the
+	// log. It is empty if it is not known.
+	GitHubDelivery string
 }
 
 type waitDoc struct {
@@ -32,6 +35,8 @@ type waitDoc struct {
 	Repository   string         `json:"repository"`
 	Until        time.Time      `json:"until"`
 	RetryAt      *time.Time     `json:"retry_at,omitempty"`
+
+	GitHubDelivery string `json:"github_delivery,omitempty"`
 }
 
 func (w Wait) key() string {
@@ -40,7 +45,7 @@ func (w Wait) key() string {
 
 func (w Wait) doc() waitDoc {
 	return waitDoc{Installation: w.PR.Installation, RepositoryID: w.PR.Repository, Number: w.PR.Number,
-		Repository: w.Repository, Until: w.Until.UTC(), RetryAt: timePtr(w.RetryAt)}
+		Repository: w.Repository, Until: w.Until.UTC(), RetryAt: timePtr(w.RetryAt), GitHubDelivery: w.GitHubDelivery}
 }
 
 // AddWait records a wait, unless it is recorded already.
@@ -69,7 +74,7 @@ func (db *DB) Waits(ctx context.Context) ([]Wait, error) {
 			return nil, err
 		}
 		out = append(out, Wait{PR: PRRef{Installation: d.Installation, Repository: d.RepositoryID, Number: d.Number},
-			Repository: d.Repository, Until: d.Until, RetryAt: timeVal(d.RetryAt)})
+			Repository: d.Repository, Until: d.Until, RetryAt: timeVal(d.RetryAt), GitHubDelivery: d.GitHubDelivery})
 	}
 	return out, nil
 }

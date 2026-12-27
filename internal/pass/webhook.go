@@ -15,22 +15,22 @@ import (
 // happened is when it took place, as router.Happened gives it. Any other webhook
 // is nothing to it. An error means that something failed which trying again could
 // fix.
-func (r *Runner) Handle(ctx context.Context, e githubapp.Event, happened time.Time) error {
-	switch e := e.(type) {
+func (r *Runner) Handle(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
+	switch e := d.Event.(type) {
 	case githubapp.PullRequestEvent:
-		s := pullRequest(e.InstallationID, e.Repository, e.Number, happened)
+		s := pullRequest(e.InstallationID, e.Repository, e.Number, happened, d.GUID)
 		if e.RequestedTeam != nil {
 			s.team = records.TeamID(e.RequestedTeam.ID)
 		}
 		return r.changed(ctx, s)
 	case githubapp.PullRequestReviewEvent:
-		return r.changed(ctx, pullRequest(e.InstallationID, e.Repository, e.Number, happened))
+		return r.changed(ctx, pullRequest(e.InstallationID, e.Repository, e.Number, happened, d.GUID))
 	case githubapp.CheckRunEvent:
-		return r.checkFinished(ctx, router.CheckRun(e), e.Repository, happened)
+		return r.checkFinished(ctx, router.CheckRun(e), e.Repository, happened, d.GUID)
 	case githubapp.StatusEvent:
-		return r.checkFinished(ctx, router.Status(e), e.Repository, happened)
+		return r.checkFinished(ctx, router.Status(e), e.Repository, happened, d.GUID)
 	case githubapp.WorkflowRunEvent:
-		return r.runFinished(ctx, e, happened)
+		return r.runFinished(ctx, e, happened, d.GUID)
 	case githubapp.InstallationEvent:
 		if e.Action == "deleted" {
 			return r.installationRemoved(ctx, records.InstallationID(e.InstallationID))
@@ -44,9 +44,9 @@ func (r *Runner) Handle(ctx context.Context, e githubapp.Event, happened time.Ti
 }
 
 // pullRequest is the subject of a webhook that names a pull request.
-func pullRequest(inst int64, repo githubapp.RepoRef, number int, happened time.Time) subject {
+func pullRequest(inst int64, repo githubapp.RepoRef, number int, happened time.Time, githubDelivery string) subject {
 	return subject{ref: records.PRRef{Installation: records.InstallationID(inst), Repository: records.RepositoryID(repo.ID), Number: number},
-		owner: repo.Owner, name: repo.Name, happened: happened}
+		owner: repo.Owner, name: repo.Name, happened: happened, githubDelivery: githubDelivery}
 }
 
 // changed makes the pass of a webhook that names a pull request. One that names
@@ -66,7 +66,7 @@ func (r *Runner) changed(ctx context.Context, s subject) error {
 // in the hands of another pass. That pass looks for failures once it has saved its
 // record, so it finds this one, unless it saved before the failure was kept. Then
 // the record is there for the pass that this webhook makes.
-func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo githubapp.RepoRef, happened time.Time) error {
+func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo githubapp.RepoRef, happened time.Time, githubDelivery string) error {
 	if !c.Finished || c.Installation <= 0 || c.Repository <= 0 || c.SHA == "" {
 		return nil
 	}
@@ -82,7 +82,7 @@ func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo
 	// One that fails does not hold up the others.
 	var errs []error
 	for _, ref := range refs {
-		if err := r.over(ctx, subject{ref: ref, owner: repo.Owner, name: repo.Name, happened: happened, check: &c}); err != nil {
+		if err := r.over(ctx, subject{ref: ref, owner: repo.Owner, name: repo.Name, happened: happened, githubDelivery: githubDelivery, check: &c}); err != nil {
 			errs = append(errs, fmt.Errorf("pull request #%d: %w", ref.Number, err))
 		}
 	}
@@ -91,7 +91,7 @@ func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo
 
 // runFinished makes a pass for the pull request whose merge commit a failed
 // workflow run ran on. The failure is kept first, as checkFinished does.
-func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, happened time.Time) error {
+func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, happened time.Time, githubDelivery string) error {
 	inst, repo, run := records.InstallationID(e.InstallationID), records.RepositoryID(e.Repository.ID), router.RunOf(e)
 	if !router.RunFailed(e) || inst <= 0 || repo <= 0 || run.ID <= 0 || run.Commit == "" {
 		return nil
@@ -103,7 +103,7 @@ func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, 
 	if err != nil || !found {
 		return err
 	}
-	return r.over(ctx, subject{ref: ref, owner: e.Repository.Owner, name: e.Repository.Name, happened: happened, run: &run})
+	return r.over(ctx, subject{ref: ref, owner: e.Repository.Owner, name: e.Repository.Name, happened: happened, githubDelivery: githubDelivery, run: &run})
 }
 
 // installationRemoved deletes everything stored about the pull requests of an

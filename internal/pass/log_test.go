@@ -48,7 +48,7 @@ func TestPullRequestsInTheLog(t *testing.T) {
 
 	e.gh.set(approvedPR())
 	e.event(aboutPR)
-	const toAuthor = "delivery=desk to=T1/U42 outcome="
+	const toAuthor = "delivery=desk to=T1/U42 github_delivery=guid-1 outcome="
 	wantLines(t, "an approval", log,
 		"notification key=complete/1"+about+toAuthor+"queued",
 		"notification key=complete/1"+about+toAuthor+"told")
@@ -61,6 +61,41 @@ func TestPullRequestsInTheLog(t *testing.T) {
 		"notification key=workflow_failed"+about+toAuthor+`"skipped: `+settings.WhyNotTicked+`"`)
 }
 
+// What an earlier pass left owed names the webhook of that pass, and not the one whose
+// pass puts it in the queue.
+func TestAnOwedEntryInTheLog(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	pr, _ := e.record(t)
+	pr.Owed = []records.Entry{{Event: records.EventWorkflowFailed, Key: "run/900", Life: pr.Life, Account: 42, Run: 900, Queued: clock, Happened: clock,
+		GitHubDelivery: "guid-owed", QueuePlace: records.QueuePlace{Delivery: desk, Destination: authorDMs, Saved: pr.Saved, PR: ref}}}
+	if _, err := e.db.SavePR(ctx, pr); err != nil {
+		t.Fatal(err)
+	}
+	log := e.logged()
+	if err := e.handle(aboutPR); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "what was owed", log,
+		"notification key=run/900 installation=7 repository=acme/api repository_id=100 pr=5 delivery=desk to=T1/U42 github_delivery=guid-owed outcome=queued")
+}
+
+// A failure that came before its pull request had the commit names the webhook that
+// brought the commit.
+func TestAKeptFailureInTheLog(t *testing.T) {
+	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
+	e := newEnv(t)
+	log := e.logged()
+	e.event(failedRun(time.Minute))
+	wantLines(t, "a run before its pull request", log)
+	e.gh.set(mergedPR())
+	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: "guid-2", Event: aboutPR}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "the pull request", log, "notification key=run/900"+about+"delivery=desk to=T1/U42 github_delivery=guid-2 outcome=queued")
+}
+
+// What waited for labels names the webhook that began the wait.
 func TestAWaitForLabelsInTheLog(t *testing.T) {
 	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
 	e := newEnv(t)
@@ -68,11 +103,11 @@ func TestAWaitForLabelsInTheLog(t *testing.T) {
 	e.addRule(t, skipping(rule(chan1, false), "wip"))
 	e.gh.set(created(open(), clock))
 	e.event(aboutPR)
-	wantLines(t, "opened", log, `"a post waits for the labels that a workflow may add"`+about+"until=2026-12-17T15:01:00.000Z")
+	wantLines(t, "opened", log, `"a post waits for the labels that a workflow may add"`+about+"until=2026-12-17T15:01:00.000Z github_delivery=guid-1")
 	e.waitsOver(t, time.Minute)
 	wantLines(t, "once the wait is over", log,
-		"notification key=post"+about+"delivery=desk to="+chan1.ID+" outcome=queued",
-		"notification key=post"+about+"delivery=desk to="+chan1.ID+" outcome=told")
+		"notification key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=queued",
+		"notification key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=told")
 }
 
 // A pull request that is not there is named by its webhook.
@@ -82,5 +117,5 @@ func TestAPullRequestNotFoundInTheLog(t *testing.T) {
 	if err := e.handle(githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 6}); err != nil {
 		t.Fatal(err)
 	}
-	wantLines(t, "no such pull request", log, `"pull request not found, so nothing to do" installation=7 repository=acme/api repository_id=100 pr=6`)
+	wantLines(t, "no such pull request", log, `"pull request not found, so nothing to do" installation=7 repository=acme/api repository_id=100 pr=6 github_delivery=guid-1`)
 }

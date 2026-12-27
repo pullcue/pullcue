@@ -294,7 +294,7 @@ func slowFirestore(t *testing.T) (cfg config.Config, asked chan struct{}, answer
 // which share it, and neither does stopping.
 func TestSetupStoreDoesNotWaitForASlowTry(t *testing.T) {
 	cfg, asked, answer := slowFirestore(t)
-	logs := newWaitLog("reason=")
+	logs := newWaitLog("err=")
 	s := newSetupStore(cfg, slog.New(slog.NewTextHandler(logs, nil)))
 	if err := s.openAtStart(context.Background(), 50*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("at the start, err = %v", err)
@@ -353,7 +353,7 @@ func TestSetupStoreTokenServiceSilent(t *testing.T) {
 // Stopping PullCue while it opens the store says nothing about the store.
 func TestSetupStoreStoppedAtStart(t *testing.T) {
 	cfg, _, _ := slowFirestore(t)
-	logs := newWaitLog("reason=")
+	logs := newWaitLog("err=")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	s := newSetupStore(cfg, slog.New(slog.NewTextHandler(logs, nil)))

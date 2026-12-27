@@ -166,7 +166,7 @@ func (p *pass) testRules() map[string]bool {
 			continue
 		}
 		if len(r.ExcludeLabels) > 0 && p.now.Before(by) {
-			p.Wait = &records.Wait{PR: p.Ref, Repository: p.next.Repository, Until: by}
+			p.Wait = &records.Wait{PR: p.Ref, Repository: p.next.Repository, Until: by, GitHubDelivery: p.GitHubDelivery}
 			continue
 		}
 		i := slices.IndexFunc(p.next.Channels, func(c records.PRChannel) bool { return c.Delivery == p.Delivery && c.Channel == r.Channel.ID })

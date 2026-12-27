@@ -58,7 +58,9 @@ type Input struct {
 	// Happened is when the webhook took place, as Happened gives it. At the end
 	// of a wait for labels it is when the wait was due to end.
 	Happened time.Time
-	Now      time.Time
+	// GitHubDelivery is GitHub's ID of that webhook, for the log.
+	GitHubDelivery string
+	Now            time.Time
 	// Life is a random value, for the record if it has none.
 	Life string
 }
@@ -192,6 +194,7 @@ func (p *pass) unowed() records.PullRequest {
 func (p *pass) queue(to Destination, e records.Entry) {
 	e.QueuePlace = records.QueuePlace{Delivery: to.Delivery, Destination: to.Name, Saved: p.saved, PR: p.Ref, N: p.queued[to]}
 	e.Life, e.Queued, e.Happened = p.next.Life, p.now, p.Happened.UTC()
+	e.GitHubDelivery = p.GitHubDelivery
 	p.queued[to]++
 	p.entries = append(p.entries, e)
 }

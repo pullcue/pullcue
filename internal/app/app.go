@@ -467,7 +467,7 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, passes *pass.Runner) 
 			}
 			return nil
 		}
-		return passes.Handle(ctx, d.Event, happened)
+		return passes.Handle(ctx, d, happened)
 	}
 }
 

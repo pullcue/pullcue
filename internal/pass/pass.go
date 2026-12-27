@@ -97,6 +97,9 @@ type subject struct {
 	// those of the webhook, which can be newer than the record's.
 	owner, name string
 	happened    time.Time
+	// githubDelivery is GitHub's ID of the webhook that calls for the pass, or that
+	// led to the wait for labels that has ended.
+	githubDelivery string
 
 	// team is the team that a webhook says was requested as a reviewer, or zero.
 	team records.TeamID
@@ -178,7 +181,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 		return err
 	}
 	in := router.Input{Ref: s.ref, RequestedTeam: s.team, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
-		Delivery: r.Channels, Happened: s.happened}
+		Delivery: r.Channels, Happened: s.happened, GitHubDelivery: s.githubDelivery}
 	if s.check != nil && s.check.Failed {
 		in.FailedCheck = s.check.Name
 	}
@@ -201,9 +204,9 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return nil
 		}
 		if s.checkFailed() {
-			r.logSkipped(record, router.NoChecks(in.Author, record))
+			r.logSkipped(record, router.NoChecks(in.Author, record), s.githubDelivery)
 		}
-		return r.finish(ctx, record, s.look(record.Look), s.happened)
+		return r.finish(ctx, record, s.look(record.Look), s.happened, s.githubDelivery)
 	}
 
 	if s.failedRun() == nil {
@@ -212,7 +215,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 			return err
 		}
 		if !ok {
-			return r.finish(ctx, record, nil, s.happened)
+			return r.finish(ctx, record, nil, s.happened, s.githubDelivery)
 		}
 		in.GitHub = &current
 	}
@@ -295,14 +298,14 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 			return err
 		}
 	}
-	r.logSkipped(d.Record, d.Skipped)
+	r.logSkipped(d.Record, d.Skipped, in.GitHubDelivery)
 	if d.Wait != nil {
-		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until)
+		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until, "github_delivery", in.GitHubDelivery)
 	}
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
 	}
-	return r.finish(ctx, saved, d.Look, in.Happened)
+	return r.finish(ctx, saved, d.Look, in.Happened, in.GitHubDelivery)
 }
 
 // handOver puts the entries that a saved record owes in the queue, and tells the
@@ -329,8 +332,10 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 //
 // happened is when the webhook of this pass took place. A failure that is older
 // counts from then: the pull request did not have the commit before, so there was
-// nobody to tell, and the notification is not late.
-func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []string, happened time.Time) error {
+// nobody to tell, and the notification is not late. githubDelivery is
+// the ID of the same webhook, which is the one that the log names for such a
+// failure.
+func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []string, happened time.Time, githubDelivery string) error {
 	var found []records.Unmatched
 	var none, some []string
 	for _, commit := range look {
@@ -358,7 +363,7 @@ func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []stri
 		if at.Before(happened) {
 			at = happened
 		}
-		errs = append(errs, r.over(ctx, subject{ref: pr.Ref, owner: owner, name: name, happened: at, kept: &u}))
+		errs = append(errs, r.over(ctx, subject{ref: pr.Ref, owner: owner, name: name, happened: at, githubDelivery: githubDelivery, kept: &u}))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("handling a failure that came before its pull request: %w", err)
@@ -386,9 +391,9 @@ func (r *Runner) save(ctx context.Context) func(pr records.PullRequest, save boo
 
 // logSkipped logs what an author is not told. The worker says what comes of each
 // entry.
-func (r *Runner) logSkipped(pr records.PullRequest, skipped []router.Skipped) {
+func (r *Runner) logSkipped(pr records.PullRequest, skipped []router.Skipped, githubDelivery string) {
 	for _, s := range skipped {
-		e := records.Entry{Event: s.Event, QueuePlace: records.QueuePlace{Delivery: s.Destination.Delivery, Destination: s.Destination.Name, PR: pr.Ref}}
+		e := records.Entry{Event: s.Event, GitHubDelivery: githubDelivery, QueuePlace: records.QueuePlace{Delivery: s.Destination.Delivery, Destination: s.Destination.Name, PR: pr.Ref}}
 		r.Log.Info("notification", append(queue.LogAttrs(e, pr.Repository), "outcome", "skipped: "+s.Why)...)
 	}
 }

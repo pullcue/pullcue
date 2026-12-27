@@ -31,6 +31,9 @@ var (
 	aboutPR = githubapp.PullRequestEvent{InstallationID: 7, Repository: repoRef, Number: 5}
 )
 
+// guid is GitHub's ID of every webhook that the tests hand the passes.
+const guid = "guid-1"
+
 // authorDMs is the destination of the author's notifications.
 const authorDMs = "T1/U42"
 
@@ -279,7 +282,9 @@ func (e *env) queued() []records.Entry {
 
 // handle hands the passes a webhook that takes place now, and leaves what is
 // queued.
-func (e *env) handle(ev githubapp.Event) error { return e.r.Handle(ctx, ev, e.now) }
+func (e *env) handle(ev githubapp.Event) error {
+	return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: ev}, e.now)
+}
 
 // event hands the passes a webhook, and has the worker tell what follows. Nothing
 // may be left in the queue.
@@ -290,7 +295,7 @@ func (e *env) event(ev githubapp.Event) {
 
 func (e *env) eventAt(ev githubapp.Event, happened time.Time) {
 	e.t.Helper()
-	if err := e.r.Handle(ctx, ev, happened); err != nil {
+	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: ev}, happened); err != nil {
 		e.t.Fatalf("Handle(%T): %v", ev, err)
 	}
 	e.settle()

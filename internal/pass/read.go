@@ -29,7 +29,7 @@ func (r *Runner) readOnce(ctx context.Context, s subject) (githubapp.PullRequest
 		return githubapp.PullRequest{}, false, err
 	}
 	if !ok || pr.RepositoryID != int64(s.ref.Repository) {
-		r.Log.Info("pull request not found, so nothing to do", queue.PRAttr(s.ref, s.repository()))
+		r.Log.Info("pull request not found, so nothing to do", queue.PRAttr(s.ref, s.repository()), "github_delivery", s.githubDelivery)
 		return githubapp.PullRequest{}, false, nil
 	}
 	return pr, true, nil
@@ -67,7 +67,7 @@ func (r *Runner) teamsNamed(ctx context.Context, s subject, old records.PullRequ
 		}
 		again, ok, err := r.readOnce(ctx, s)
 		if err != nil {
-			r.Log.Warn("could not read the pull request again for the teams of an approval, so the read before is used", queue.PRAttr(s.ref, current.Repository), "err", err)
+			r.Log.Warn("could not read the pull request again for the teams of an approval, so the read before is used", queue.PRAttr(s.ref, current.Repository), "github_delivery", s.githubDelivery, "err", err)
 			break
 		}
 		if !ok {

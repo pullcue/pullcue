@@ -221,7 +221,7 @@ func TestAMergeWhileThePostIsSent(t *testing.T) {
 	e.deliver(t, open())
 	merge := func() error {
 		e.gh.set(mergedTeamed())
-		return e.r.Handle(ctx, aboutPR, e.time())
+		return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: aboutPR}, e.time())
 	}
 	e.sender = posting{e.chat, func() error { return merge() }}
 	e.deliver(t, teamed(open()))

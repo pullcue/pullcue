@@ -491,8 +491,10 @@ func TestAnOldFailureAfterAnOutage(t *testing.T) {
 						e.deliver(t, pr)
 					}
 					e.gh.set(tc.after)
-					fail := func() error { return e.r.Handle(ctx, tc.failure, missed.Add(-older)) }
-					change := func() error { return e.r.Handle(ctx, aboutPR, missed) }
+					fail := func() error {
+						return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: tc.failure}, missed.Add(-older))
+					}
+					change := func() error { return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: aboutPR}, missed) }
 					both := []func() error{fail, change}
 					if !failureFirst {
 						slices.Reverse(both)
@@ -541,12 +543,12 @@ func TestAnOldFailureThatALaterPassFinds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &unlistable{}
 			e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
-			if err := e.r.Handle(ctx, failedOn("aaa"), missed.Add(-40*time.Minute)); err != nil {
+			if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: failedOn("aaa")}, missed.Add(-40*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
 			s.prefix = "unmatched/"
 			e.gh.set(withChecks(requiredFailed))
-			if err := e.r.Handle(ctx, aboutPR, missed); !errors.Is(err, errUnlistable) {
+			if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: aboutPR}, missed); !errors.Is(err, errUnlistable) {
 				t.Fatalf("Handle: %v, want %v", err, errUnlistable)
 			}
 			s.prefix = ""
@@ -681,7 +683,7 @@ func TestFailuresWhileThePlatformFails(t *testing.T) {
 	optional.Name = optionalFailed.Name
 	handle := func(ev githubapp.Event, happened time.Time, want int) {
 		t.Helper()
-		if err := e.r.Handle(ctx, ev, happened); err != nil {
+		if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: ev}, happened); err != nil {
 			t.Fatal(err)
 		}
 		if got := len(e.queued()); got != want {

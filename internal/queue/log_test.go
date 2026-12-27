@@ -32,39 +32,46 @@ func notifications(log string) []string {
 	return out
 }
 
+// traced is run with the ID of a webhook.
+func traced(id int64) records.Entry {
+	e := run(id)
+	e.GitHubDelivery = "guid-1"
+	return e
+}
+
 // Every line about a notification names the pull request in the fields that a
-// webhook's line has for it.
+// webhook's line has for it, and the webhook that led to it.
 func TestNotificationsInTheLog(t *testing.T) {
 	const (
 		named = "installation=7 repository=acme/api repository_id=100 pr="
 		bare  = "installation=7 repository_id=100 pr="
-		to    = " delivery=fake to=T1/U42 outcome="
+		to    = " delivery=fake to=T1/U42 github_delivery=guid-1 outcome="
 	)
 	for name, tt := range map[string]struct {
 		do   func(fx *fixture)
 		want []string
 	}{
 		"told": {func(fx *fixture) {
-			fx.queue(fx.forSarah(1, run(1)))
+			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(2 * time.Second)
 		}, []string{"key=run/1 " + named + "1" + to + "told"}},
 		"refused": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return refuseAll(job, "too long") })
-			fx.queue(fx.forSarah(1, run(1)))
+			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(2 * time.Second)
 		}, []string{"key=run/1 " + named + "1" + to + "refused"}},
 		"not told": {func(fx *fixture) {
 			fx.changeRepo(func(r *records.PersonRepo) { r.State = records.RepoIgnored })
-			fx.queue(fx.forSarah(1, run(1)))
+			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(2 * time.Second)
 		}, []string{"key=run/1 " + named + "1" + to + `"not told: the repository is not on"`}},
 		"the record has gone": {func(fx *fixture) {
-			fx.queue(fx.forSarah(2, run(1)))
+			fx.queue(fx.forSarah(2, traced(1)))
 			fx.wait(2 * time.Second)
 		}, []string{"key=run/1 " + bare + "2" + to + `"not told: the pull request's record has gone"`}},
 		"expired": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return failAll(job, "HTTP 503") })
-			fx.queue(fx.forSarah(1, run(1)))
+			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(expireAfter + time.Hour)
 		}, []string{"key=run/1 " + named + "1" + to + "expired"}},
 	} {

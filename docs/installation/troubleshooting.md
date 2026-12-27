@@ -214,6 +214,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | A message is missing, and the log has a `notification` line with the `outcome` `expired` | Slack took no messages for 24 hours. The lines before it say why |
 | A message, a reaction or a change of a post is missing, and the log has a `notification` line with the `outcome` `refused`, `reaction refused` or `edit refused` | Slack refused it, and `err` gives Slack's reason. PullCue does not send it again. `invalid_name` means that Slack does not know an emoji named in a `PULLCUE_REACTIONS_` variable. Correct the name and restart PullCue |
 | A person gets no direct messages | They have not linked their account with `/pullcue connect`, or they have not subscribed to the repository or have turned that notification off on PullCue's Home tab. For the last two, the log has a `notification` line whose `outcome` begins with `skipped` and gives the reason |
+| You want to know which webhook led to a message | The `notification` lines in the log name the pull request, in `repository` and `pr`, and the webhook, in `github_delivery`. That is the ID that GitHub shows under **Recent Deliveries**, and the `webhook handled` line of the same webhook has it too |
 
 ## Alerts
 

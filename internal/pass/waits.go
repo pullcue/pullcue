@@ -52,7 +52,7 @@ func (r *Runner) waitOver(ctx context.Context, w records.Wait) error {
 	ctx = context.WithoutCancel(ctx)
 	owner, name, _ := strings.Cut(w.Repository, "/")
 	limited, cancel := context.WithTimeout(ctx, waitTimeout)
-	err := r.over(limited, subject{ref: w.PR, owner: owner, name: name, happened: w.Until, labelsWaited: true})
+	err := r.over(limited, subject{ref: w.PR, owner: owner, name: name, happened: w.Until, githubDelivery: w.GitHubDelivery, labelsWaited: true})
 	cancel()
 
 	ctx, cancel = context.WithTimeout(ctx, noteTimeout)
@@ -61,10 +61,10 @@ func (r *Runner) waitOver(ctx context.Context, w records.Wait) error {
 	case err == nil:
 		return r.Records.DeleteWait(ctx, w)
 	case r.Now().Sub(w.Until) > waitRetryLimit:
-		r.Log.Warn("a post that waited for labels is given up", queue.PRAttr(w.PR, w.Repository), "err", err)
+		r.Log.Warn("a post that waited for labels is given up", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "err", err)
 		return r.Records.DeleteWait(ctx, w)
 	}
 	w.RetryAt = r.Now().Add(waitRetry)
-	r.Log.Warn("a post that waited for labels failed", queue.PRAttr(w.PR, w.Repository), "retry_at", w.RetryAt, "err", err)
+	r.Log.Warn("a post that waited for labels failed", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "retry_at", w.RetryAt, "err", err)
 	return r.Records.RetryWait(ctx, w)
 }
