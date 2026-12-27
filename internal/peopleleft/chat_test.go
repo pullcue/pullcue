@@ -2,6 +2,7 @@ package peopleleft
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -480,6 +481,42 @@ func TestCheckChatByTwoCopies(t *testing.T) {
 			t.Errorf("%d notes, want 1: %+v", len(posts), posts)
 		}
 		h.logged("ping removed from a rule", 1)
+	})
+}
+
+// stopping is a store that begins a shutdown just before a rule is written, and
+// loses the answer to a write whose context has ended.
+type stopping struct {
+	store.Store
+	stop context.CancelFunc
+}
+
+func (s stopping) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if strings.HasPrefix(r.Key, "rules/") {
+		s.stop()
+	}
+	v, err := s.Store.Put(ctx, r)
+	return v, cmp.Or(ctx.Err(), err)
+}
+
+// A shutdown while a user is being removed does not cut that short, so the ping does
+// not go without its note.
+func TestCheckChatFinishesAUserAtShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newChatHarness(t, "")
+		h.rule("T1", "U1")
+		h.link(2, "T1", "U2")
+		h.answers = map[string][]answer{"U1": {gone}, "U2": {gone}}
+		ctx, cancel := context.WithCancel(t.Context())
+		h.store.Store = stopping{h.store.Store, cancel}
+		if err := h.CheckChat(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v", err)
+		}
+		synctest.Wait()
+		h.has("link U2")
+		if posts := h.fake.CallsOf(chattest.OpPost); len(posts) != 1 {
+			t.Errorf("%d notes, want 1", len(posts))
+		}
 	})
 }
 

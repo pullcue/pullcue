@@ -21,6 +21,8 @@ const (
 	limitedTries = 3
 	// limitedWait is the wait after such an answer that does not say how long.
 	limitedWait = time.Minute
+	// removeLimit is how long removing what is stored about one user may take.
+	removeLimit = 30 * time.Second
 )
 
 // CheckChat runs the chat platform's half of the check if it is due, whichever copy
@@ -57,7 +59,7 @@ func (r *Runner) checkChat(ctx context.Context) error {
 			continue
 		}
 		left++
-		l, p, err := r.ChatUserLeft(ctx, u.ID, a.Handle)
+		l, p, err := r.remove(ctx, u.ID, a.Handle)
 		links, pings = links+l, pings+p
 		if err == nil {
 			continue
@@ -77,6 +79,15 @@ func (r *Runner) checkChat(ctx context.Context) error {
 	r.log.Info("people who have left "+r.platform+" checked", "checked", len(users), "left", left,
 		"links_removed", links, "pings_removed", pings, "not_answered_for", unanswered)
 	return nil
+}
+
+// remove is ChatUserLeft for the check. Once begun it is not cut short when PullCue
+// stops, as the event is not. A rule whose write was cut off could have lost its
+// ping without a note in the channel.
+func (r *Runner) remove(ctx context.Context, userID, handle string) (links, pings int, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeLimit)
+	defer cancel()
+	return r.ChatUserLeft(ctx, userID, handle)
 }
 
 // ChatUserLeft removes what is stored about a chat user whose account was

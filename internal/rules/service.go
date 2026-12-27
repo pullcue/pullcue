@@ -30,6 +30,10 @@ const postCheckLimit = time.Second
 // the answer to the form, so it does not count against SaveLimit.
 const announceLimit = 10 * time.Second
 
+// announceEvery is the time between two notes that one call leads to. Slack takes
+// about one message a second in a channel.
+const announceEvery = time.Second
+
 // GitHub is what the service asks GitHub to check a rule: what the
 // repository check asks, and the team and the installations.
 type GitHub interface {
@@ -294,8 +298,8 @@ func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (records.Rule
 	if err != nil {
 		return records.Rule{}, tooSlow(ctx, err)
 	}
-	s.announce(ctx, saved.Channel, saved.Number, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added rule %d: %s.", saved.Number, describe(saved)))})
+	s.announce(ctx, note{saved, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added rule %d: %s.", saved.Number, describe(saved)))}})
 	return saved, nil
 }
 
@@ -329,8 +333,8 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (records.R
 	if err != nil {
 		return records.Rule{}, tooSlow(ctx, err)
 	}
-	s.announce(ctx, saved.Channel, saved.Number, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" changed rule %d. It is now %s.", saved.Number, describe(saved)))})
+	s.announce(ctx, note{saved, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" changed rule %d. It is now %s.", saved.Number, describe(saved)))}})
 	return saved, nil
 }
 
@@ -363,8 +367,8 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int) error 
 	if err := s.db.DeleteRule(ctx, number); err != nil {
 		return tooSlow(ctx, err)
 	}
-	s.announce(ctx, r.Channel, r.Number, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted rule %d (%s).", r.Number, repoNames(r)))})
+	s.announce(ctx, note{r, chat.Line{
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted rule %d (%s).", r.Number, repoNames(r)))}})
 	return nil
 }
 
@@ -383,64 +387,82 @@ func (s *Service) RemovePings(ctx context.Context, userID string) (removed int, 
 	if err != nil {
 		return 0, err
 	}
+	var notes []note
 	var errs []error
 	for _, r := range all {
-		ok, err := s.removePing(ctx, r, userID)
+		n, ok, err := s.removePing(ctx, r, userID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("removing the ping from rule %d: %w", r.Number, err))
 		}
 		if ok {
-			removed++
+			notes = append(notes, n)
 		}
 	}
-	return removed, errors.Join(errs...)
+	s.announce(ctx, notes...)
+	return len(notes), errors.Join(errs...)
 }
 
 // removePing takes the ping off one rule, as it was read, if it pings the user. If
 // the rule has changed since, it is read again. So of several that remove the same
-// ping, one does, and posts the note. Who saved the rule last, and when, stay as
-// they are, because no person saved it.
-func (s *Service) removePing(ctx context.Context, r records.Rule, userID string) (removed bool, err error) {
+// ping, one does, and gets the note to post. Who saved the rule last, and when, stay
+// as they are, because no person saved it.
+func (s *Service) removePing(ctx context.Context, r records.Rule, userID string) (n note, removed bool, err error) {
 	for r.Ping.User.ID == userID {
 		user := r.Ping.User
 		r.Ping = records.Ping{}
 		_, err := s.db.PutRule(ctx, r)
 		if err == nil {
 			s.log.Info("ping removed from a rule, because the chat user was deactivated", "rule", r.Number, "channel", r.Channel.ID, "chat_user", userID)
-			s.announce(ctx, r.Channel, r.Number, chat.Line{
+			return note{r, chat.Line{
 				chat.Text(fmt.Sprintf("PullCue removed the ping from rule %d (%s), because ", r.Number, repoNames(r))),
-				chat.MentionUser(user), chat.Text("'s " + s.platform + " account has been deactivated.")})
-			return true, nil
+				chat.MentionUser(user), chat.Text("'s " + s.platform + " account has been deactivated.")}}, true, nil
 		}
 		if !errors.Is(err, records.ErrConflict) {
-			return false, err
+			return note{}, false, err
 		}
 		var found bool
 		if r, found, err = s.db.Rule(ctx, r.Number); err != nil || !found {
-			return false, err
+			return note{}, false, err
 		}
 	}
-	return false, nil
+	return note{}, false, nil
 }
 
-// announce posts a note in a rule's channel, in small print, saying who
+// note is what a rule's channel is told about the rule.
+type note struct {
+	rule records.Rule
+	line chat.Line
+}
+
+// announce posts a note in each rule's channel, in small print, saying who
 // added, changed or deleted the rule, or why its ping was removed, so that nobody
-// can change what a channel is told without the channel seeing it. The note is posted apart
-// from the caller, with a limit of its own, so that the form is answered in
-// time whatever the platform does. A note that cannot be posted is logged:
-// the rule has changed already, and the user sees the list either way.
-func (s *Service) announce(ctx context.Context, c chat.Channel, number int, line chat.Line) {
+// can change what a channel is told without the channel seeing it. The notes are
+// posted apart from the caller, one after another and each with a limit of its
+// own, so that the form is answered in time whatever the platform does. A note
+// that cannot be posted is logged: the rule has changed already, and the user sees
+// the list either way.
+func (s *Service) announce(ctx context.Context, notes ...note) {
 	if s.sender == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
 	s.announcing.Go(func() {
-		ctx, cancel := context.WithTimeout(ctx, announceLimit)
-		defer cancel()
-		if _, err := s.sender.Post(ctx, c, chat.Message{Lines: []chat.Line{line}, Small: true}); err != nil {
-			s.log.Warn("could not tell a channel that its rule changed", "rule", number, "channel", c.ID, "err", err)
+		for i, n := range notes {
+			if i > 0 {
+				time.Sleep(announceEvery)
+			}
+			s.post(ctx, n)
 		}
 	})
+}
+
+// post posts one note, and logs a failure.
+func (s *Service) post(ctx context.Context, n note) {
+	ctx, cancel := context.WithTimeout(ctx, announceLimit)
+	defer cancel()
+	if _, err := s.sender.Post(ctx, n.rule.Channel, chat.Message{Lines: []chat.Line{n.line}, Small: true}); err != nil {
+		s.log.Warn("could not tell a channel that its rule changed", "rule", n.rule.Number, "channel", n.rule.Channel.ID, "err", err)
+	}
 }
 
 // waitForNotes waits until every note of a change that has been started is

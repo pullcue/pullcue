@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -257,7 +258,9 @@ func removePings(t *testing.T, svc *Service, want int) {
 	}
 }
 
-func TestRemovePings(t *testing.T) {
+func TestRemovePings(t *testing.T) { synctest.Test(t, testRemovePings) }
+
+func testRemovePings(t *testing.T) {
 	fx := newFixture(t)
 	fx.svc.platform = "Slack"
 	one := fx.pinging(t, pingsDana, "acme/api")
@@ -271,7 +274,6 @@ func TestRemovePings(t *testing.T) {
 	removePings(t, fx.svc, 2)
 
 	notes := fx.notes(t)
-	slices.SortFunc(notes, func(a, b chattest.Call) int { return strings.Compare(a.Message.PlainText(), b.Message.PlainText()) })
 	want := []chat.Line{
 		{chat.Text("PullCue removed the ping from rule 1 (acme/api), because "), chat.MentionUser(dana), chat.Text("'s Slack account has been deactivated.")},
 		{chat.Text("PullCue removed the ping from rule 2 (acme/api, acme/web), because "), chat.MentionUser(elsewhere), chat.Text("'s Slack account has been deactivated.")},
@@ -308,6 +310,48 @@ func TestRemovePings(t *testing.T) {
 	if n, err := fx.svc.RemovePings(ctx, ""); n != 0 || err == nil {
 		t.Errorf("RemovePings of nobody = %d, %v", n, err)
 	}
+}
+
+// noteTimes records when each note is posted and how long it may take, and never
+// posts the first.
+type noteTimes struct {
+	chattest.Fake
+	at, limits []time.Duration
+	start      time.Time
+}
+
+func (n *noteTimes) Post(ctx context.Context, c chat.Channel, m chat.Message) (chat.MessageRef, error) {
+	d, _ := ctx.Deadline()
+	n.at, n.limits = append(n.at, time.Since(n.start)), append(n.limits, time.Until(d))
+	if len(n.at) == 1 {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return n.Fake.Post(ctx, c, m)
+}
+
+// The notes of one call are a second apart, each with the whole limit, whatever
+// became of the one before. The caller does not wait for them.
+func TestTheNotesOfRemovedPingsArePostedInTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := newFixture(t)
+		for range 3 {
+			fx.pinging(t, pingsDana, "acme/api")
+		}
+		sender := &noteTimes{start: time.Now()}
+		svc := NewService(Deps{Records: fx.db, Sender: sender})
+		removePings(t, svc, 3)
+		if took := time.Since(sender.start); took != 0 {
+			t.Errorf("RemovePings took %v", took)
+		}
+		svc.waitForNotes()
+		if want := []time.Duration{0, announceLimit + announceEvery, announceLimit + 2*announceEvery}; !slices.Equal(sender.at, want) {
+			t.Errorf("posted at %v, want %v", sender.at, want)
+		}
+		if want := slices.Repeat([]time.Duration{announceLimit}, 3); !slices.Equal(sender.limits, want) {
+			t.Errorf("limits %v, want %v", sender.limits, want)
+		}
+	})
 }
 
 // Someone changes the rule, or deletes it, between the reading and the write.
