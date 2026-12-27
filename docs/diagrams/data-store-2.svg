@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 620" role="img" aria-label="The main writers and readers of each kind of record: account links, people&#39;s settings, channel rules, pull requests, the queue, and what was told." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="620" fill="#f8f3eb"/>
+<polyline points="360,84 491,84" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,84 491,79 491,89" fill="#6f6878"/>
+<polyline points="900,84 1031,84" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,84 1031,79 1031,89" fill="#6f6878"/>
+<polyline points="360,180 491,180" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,180 491,175 491,185" fill="#6f6878"/>
+<polyline points="900,180 1031,180" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,180 1031,175 1031,185" fill="#6f6878"/>
+<polyline points="360,276 491,276" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,276 491,271 491,281" fill="#6f6878"/>
+<polyline points="900,276 1031,276" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,276 1031,271 1031,281" fill="#6f6878"/>
+<polyline points="360,372 491,372" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,372 491,367 491,377" fill="#6f6878"/>
+<polyline points="900,372 1031,372" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,372 1031,367 1031,377" fill="#6f6878"/>
+<polyline points="360,468 491,468" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,468 491,463 491,473" fill="#6f6878"/>
+<polyline points="900,468 1031,468" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,468 1031,463 1031,473" fill="#6f6878"/>
+<polyline points="360,564 491,564" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,564 491,559 491,569" fill="#6f6878"/>
+<polyline points="900,564 1031,564" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,564 1031,559 1031,569" fill="#6f6878"/>
+<text x="190" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Written by</text>
+<text x="700" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Kept in the store</text>
+<text x="1210" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Read by</text>
+<rect x="20" y="46" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Account linking</text>
+<text x="190" y="100" text-anchor="middle" font-size="15" fill="#625d68">in the browser, once per account</text>
+<rect x="500" y="46" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Account links</text>
+<text x="700" y="100" text-anchor="middle" font-size="15" fill="#625d68">which GitHub account is which Slack user</text>
+<rect x="1040" y="46" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="100" text-anchor="middle" font-size="15" fill="#625d68">where do this author&#39;s DMs go?</text>
+<rect x="20" y="142" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="190" y="196" text-anchor="middle" font-size="15" fill="#625d68">the App Home tab, a subscription offer</text>
+<rect x="500" y="142" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">People&#39;s settings</text>
+<text x="700" y="196" text-anchor="middle" font-size="15" fill="#625d68">repositories, events and filters</text>
+<rect x="1040" y="142" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="196" text-anchor="middle" font-size="15" fill="#625d68">does this author want to hear?</text>
+<rect x="20" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="190" y="292" text-anchor="middle" font-size="15" fill="#625d68">the rule form</text>
+<rect x="500" y="238" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Channel rules</text>
+<text x="700" y="292" text-anchor="middle" font-size="15" fill="#625d68">which PRs go to which channel</text>
+<rect x="1040" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="292" text-anchor="middle" font-size="15" fill="#625d68">which channels get this PR?</text>
+<rect x="20" y="334" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass</text>
+<text x="190" y="388" text-anchor="middle" font-size="15" fill="#625d68">each time a PR changes</text>
+<rect x="500" y="334" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Pull requests</text>
+<text x="700" y="388" text-anchor="middle" font-size="15" fill="#625d68">each PR as last read from GitHub</text>
+<rect x="1040" y="334" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The next pass, the worker</text>
+<text x="1210" y="388" text-anchor="middle" font-size="15" fill="#625d68">what changed? what should it say?</text>
+<rect x="20" y="430" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass</text>
+<text x="190" y="484" text-anchor="middle" font-size="15" fill="#625d68">one entry per person or channel</text>
+<rect x="500" y="430" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The queue</text>
+<text x="700" y="484" text-anchor="middle" font-size="15" fill="#625d68">what is still to be told</text>
+<rect x="1040" y="430" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker</text>
+<text x="1210" y="484" text-anchor="middle" font-size="15" fill="#625d68">what is waiting? deletes it when done</text>
+<rect x="20" y="526" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker</text>
+<text x="190" y="580" text-anchor="middle" font-size="15" fill="#625d68">after Slack takes a message</text>
+<rect x="500" y="526" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">What was told</text>
+<text x="700" y="580" text-anchor="middle" font-size="15" fill="#625d68">per PR, for each person and channel</text>
+<rect x="1040" y="526" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker and the pass</text>
+<text x="1210" y="580" text-anchor="middle" font-size="15" fill="#625d68">told already? which post to edit?</text>
+</svg>

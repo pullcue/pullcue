@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 210" role="img" aria-label="Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk or in Cloud Firestore." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="210" fill="#f8f3eb"/>
+<polyline points="250,86 371,86" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="380,86 371,81 371,91" fill="#6f6878"/>
+<polyline points="380,123 259,123" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="250,123 259,118 259,128" fill="#6f6878"/>
+<polyline points="610,86 731,86" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="740,86 731,81 731,91" fill="#6f6878"/>
+<polyline points="740,123 619,123" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="610,123 619,118 619,128" fill="#6f6878"/>
+<polyline points="1080,105 979,105" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="970,105 979,100 979,110" fill="#6f6878"/>
+<polyline points="1080,57 1080,153" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polyline points="1080,57 1141,57" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1150,57 1141,52 1141,62" fill="#6f6878"/>
+<polyline points="1080,153 1141,153" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1150,153 1141,148 1141,158" fill="#6f6878"/>
+<rect x="20" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="135" y="90" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Any part of PullCue</text>
+<text x="135" y="111" text-anchor="middle" font-size="15" fill="#625d68">the pass, the worker, the</text>
+<text x="135" y="131" text-anchor="middle" font-size="15" fill="#625d68">screens</text>
+<rect x="380" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="495" y="90" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Records</text>
+<text x="495" y="111" text-anchor="middle" font-size="15" fill="#625d68">has the shape and key of each</text>
+<text x="495" y="131" text-anchor="middle" font-size="15" fill="#625d68">kind of record</text>
+<rect x="740" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="855" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Store</text>
+<text x="855" y="121" text-anchor="middle" font-size="15" fill="#625d68">get, put, create, delete, list</text>
+<rect x="1150" y="24" width="230" height="66" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1265" y="52" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A file on disk</text>
+<text x="1265" y="73" text-anchor="middle" font-size="15" fill="#625d68">bbolt, the default</text>
+<rect x="1150" y="120" width="230" height="66" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1265" y="148" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Cloud Firestore</text>
+<text x="1265" y="169" text-anchor="middle" font-size="15" fill="#625d68">over HTTPS</text>
+<text x="315" y="75" text-anchor="middle" font-size="15" fill="#211d2d">a PR to save</text>
+<text x="315" y="144" text-anchor="middle" font-size="15" fill="#211d2d">a PR read</text>
+<text x="675" y="75" text-anchor="middle" font-size="15" fill="#211d2d">key + JSON</text>
+<text x="675" y="144" text-anchor="middle" font-size="15" fill="#211d2d">JSON, version</text>
+<text x="1025" y="74" text-anchor="middle" font-size="15" fill="#211d2d">one or the</text>
+<text x="1025" y="94" text-anchor="middle" font-size="15" fill="#211d2d">other</text>
+</svg>

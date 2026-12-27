@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>How PullCue's data flows</title>
+<style>
+body { margin: 0; background: #f8f3eb; color: #211d2d; font: 17px/1.55 Helvetica, Arial, "Liberation Sans", sans-serif; }
+main, header { max-width: 1400px; margin: 0 auto; padding: 0 24px; }
+header { padding-top: 40px; }
+h1 { font-size: 40px; line-height: 1.15; margin: 0 0 20px; }
+h2 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; }
+h3 { font-size: 21px; margin: 36px 0 12px; }
+a { color: #a9361f; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+section { padding: 40px 0 48px; border-top: 1px solid #d8d0c7; }
+header + main section:first-child { margin-top: 32px; }
+.intro { font-size: 19px; color: #625d68; max-width: 900px; margin: 0 0 24px; }
+.figure { overflow-x: auto; margin: 0 0 28px; }
+.figure svg { display: block; width: 100%; min-width: 900px; height: auto; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px 40px; }
+.notes div { border-top: 1px solid #d8d0c7; padding-top: 12px; }
+.notes p { margin: 2px 0 0; color: #625d68; }
+.number { display: inline-block; width: 22px; height: 22px; margin-right: 8px; border-radius: 11px; background: #211d2d; color: #ffffff; font-size: 13px; line-height: 22px; text-align: center; text-decoration: none; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 10px 20px 10px 0; border-top: 1px solid #d8d0c7; }
+tbody th { white-space: nowrap; }
+thead th { color: #625d68; font-weight: 400; border-top: 0; }
+.covers { margin: 28px 0 0; font-size: 14px; color: #625d68; overflow-wrap: anywhere; }
+@media print { section { break-before: page; border: 0; } .figure { overflow: visible; } .figure svg { min-width: 0; } }
+</style>
+</head>
+<body>
+<header>
+<h1>How PullCue's data flows</h1>
+<nav>
+<a href="#overview">1. The whole picture</a>
+<a href="#github-to-queue">2. From GitHub to the queue</a>
+<a href="#queue-to-slack">3. From the queue to Slack</a>
+<a href="#data-store">4. The data store, there and back</a>
+<a href="#from-slack">5. What comes back from Slack</a>
+<a href="#catching-up">6. Catching up after a stop</a>
+</nav>
+</header>
+<main>
+<section id="overview">
+<h2>1. The whole picture</h2>
+<p class="intro">GitHub says something changed, PullCue works out who should hear about it, and Slack tells them. The parts of PullCue leave work for each other in the data store.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 850" role="img" aria-label="GitHub on the left, Slack on the right, and PullCue between them. Its parts are the pass, catch-up, the queue worker, the Slack screens and account linking, around the data store." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="850" fill="#f8f3eb"/>
+<rect x="183" y="20" width="1034" height="590" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="170,130 291,130" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="300,130 291,125 291,135" fill="#6f6878"/>
+<polyline points="300,175 179,175" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="170,175 179,170 179,180" fill="#6f6878"/>
+<polyline points="170,366 291,366" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="300,366 291,361 291,371" fill="#6f6878"/>
+<polyline points="300,411 179,411" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="170,411 179,406 179,416" fill="#6f6878"/>
+<polyline points="500,130 621,130" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="630,130 621,125 621,135" fill="#6f6878"/>
+<polyline points="630,175 509,175" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,175 509,170 509,180" fill="#6f6878"/>
+<polyline points="500,366 621,366" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="630,366 621,361 621,371" fill="#6f6878"/>
+<polyline points="630,411 509,411" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,411 509,406 509,416" fill="#6f6878"/>
+<polyline points="770,130 891,130" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="900,130 891,125 891,135" fill="#6f6878"/>
+<polyline points="900,175 779,175" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="770,175 779,170 779,180" fill="#6f6878"/>
+<polyline points="770,366 891,366" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="900,366 891,361 891,371" fill="#6f6878"/>
+<polyline points="900,411 779,411" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="770,411 779,406 779,416" fill="#6f6878"/>
+<polyline points="1100,130 1221,130" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1230,130 1221,125 1221,135" fill="#6f6878"/>
+<polyline points="1230,175 1109,175" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1100,175 1109,170 1109,180" fill="#6f6878"/>
+<polyline points="1100,366 1221,366" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1230,366 1221,361 1221,371" fill="#6f6878"/>
+<polyline points="1230,411 1109,411" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1100,411 1109,406 1109,416" fill="#6f6878"/>
+<polyline points="700,510 700,465" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="700,456 695,465 705,465" fill="#6f6878"/>
+<polyline points="700,730 700,599" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="700,590 695,599 705,599" fill="#6f6878"/>
+<text x="197" y="44" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="86" width="150" height="370" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="95" y="256" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="95" y="277" text-anchor="middle" font-size="15" fill="#625d68">pull requests,</text>
+<text x="95" y="297" text-anchor="middle" font-size="15" fill="#625d68">reviews, checks</text>
+<rect x="1230" y="86" width="150" height="370" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="1305" y="256" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack</text>
+<text x="1305" y="277" text-anchor="middle" font-size="15" fill="#625d68">DMs, channels, the</text>
+<text x="1305" y="297" text-anchor="middle" font-size="15" fill="#625d68">App Home tab</text>
+<rect x="630" y="86" width="140" height="370" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="678" cy="249" r="10" fill="#211d2d"/>
+<text x="678" y="253" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="714" y="255" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data</text>
+<text x="700" y="278" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">store</text>
+<text x="700" y="299" text-anchor="middle" font-size="15" fill="#625d68">a file, or Firestore</text>
+<rect x="300" y="86" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="359" cy="132" r="10" fill="#211d2d"/>
+<text x="359" y="136" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="414" y="138" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass</text>
+<text x="400" y="159" text-anchor="middle" font-size="15" fill="#625d68">works out what changed</text>
+<text x="400" y="179" text-anchor="middle" font-size="15" fill="#625d68">and who is told</text>
+<rect x="300" y="322" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="359" cy="368" r="10" fill="#211d2d"/>
+<text x="359" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="414" y="374" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Catch-up</text>
+<text x="400" y="395" text-anchor="middle" font-size="15" fill="#625d68">finds the webhooks that</text>
+<text x="400" y="415" text-anchor="middle" font-size="15" fill="#625d68">were missed</text>
+<rect x="900" y="86" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="939" cy="142" r="10" fill="#211d2d"/>
+<text x="939" y="146" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="1014" y="148" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Queue worker</text>
+<text x="1000" y="169" text-anchor="middle" font-size="15" fill="#625d68">sends what is waiting</text>
+<rect x="900" y="322" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="939" cy="368" r="10" fill="#211d2d"/>
+<text x="939" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1014" y="374" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="1000" y="395" text-anchor="middle" font-size="15" fill="#625d68">commands, buttons and</text>
+<text x="1000" y="415" text-anchor="middle" font-size="15" fill="#625d68">forms</text>
+<rect x="590" y="510" width="220" height="80" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="700" y="545" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Account linking</text>
+<text x="700" y="566" text-anchor="middle" font-size="15" fill="#625d68">whose GitHub is whose Slack</text>
+<rect x="590" y="730" width="220" height="90" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="760" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A person&#39;s browser</text>
+<text x="700" y="781" text-anchor="middle" font-size="15" fill="#625d68">signs in to GitHub, then</text>
+<text x="700" y="801" text-anchor="middle" font-size="15" fill="#625d68">confirms</text>
+<text x="235" y="119" text-anchor="middle" font-size="15" fill="#211d2d">webhooks</text>
+<text x="235" y="196" text-anchor="middle" font-size="15" fill="#211d2d">reads the PR</text>
+<text x="235" y="355" text-anchor="middle" font-size="15" fill="#211d2d">delivery log</text>
+<text x="235" y="432" text-anchor="middle" font-size="15" fill="#211d2d">“send it again”</text>
+<text x="565" y="99" text-anchor="middle" font-size="15" fill="#211d2d">PR record,</text>
+<text x="565" y="119" text-anchor="middle" font-size="15" fill="#211d2d">queue entries</text>
+<text x="565" y="196" text-anchor="middle" font-size="15" fill="#211d2d">rules, settings,</text>
+<text x="565" y="216" text-anchor="middle" font-size="15" fill="#211d2d">links</text>
+<text x="565" y="335" text-anchor="middle" font-size="15" fill="#211d2d">what it</text>
+<text x="565" y="355" text-anchor="middle" font-size="15" fill="#211d2d">asked for</text>
+<text x="565" y="432" text-anchor="middle" font-size="15" fill="#211d2d">read up to</text>
+<text x="565" y="452" text-anchor="middle" font-size="15" fill="#211d2d">when</text>
+<text x="835" y="99" text-anchor="middle" font-size="15" fill="#211d2d">queue entries,</text>
+<text x="835" y="119" text-anchor="middle" font-size="15" fill="#211d2d">PR record</text>
+<text x="835" y="196" text-anchor="middle" font-size="15" fill="#211d2d">what was told</text>
+<text x="835" y="355" text-anchor="middle" font-size="15" fill="#211d2d">what to show</text>
+<text x="835" y="432" text-anchor="middle" font-size="15" fill="#211d2d">rules,</text>
+<text x="835" y="452" text-anchor="middle" font-size="15" fill="#211d2d">settings</text>
+<text x="1165" y="99" text-anchor="middle" font-size="15" fill="#211d2d">messages,</text>
+<text x="1165" y="119" text-anchor="middle" font-size="15" fill="#211d2d">edits, emoji</text>
+<text x="1165" y="196" text-anchor="middle" font-size="15" fill="#211d2d">taken, or not</text>
+<text x="1165" y="355" text-anchor="middle" font-size="15" fill="#211d2d">screens</text>
+<text x="1165" y="432" text-anchor="middle" font-size="15" fill="#211d2d">commands,</text>
+<text x="1165" y="452" text-anchor="middle" font-size="15" fill="#211d2d">clicks</text>
+<text x="710" y="488" text-anchor="start" font-size="15" fill="#211d2d">the link</text>
+<text x="710" y="665" text-anchor="start" font-size="15" fill="#211d2d">proof of the</text>
+<text x="710" y="685" text-anchor="start" font-size="15" fill="#211d2d">GitHub account</text>
+</svg>
+</div>
+<div class="notes">
+<div><span class="number">2</span><b>Deciding</b><p>A webhook about a pull request leads to a pass over it. The pass never calls Slack, so trouble with Slack cannot fail a webhook.</p></div>
+<div><span class="number">3</span><b>Telling</b><p>The worker takes entries from the queue one person or channel at a time, and keeps each until Slack has answered.</p></div>
+<div><span class="number">4</span><b>Remembering</b><p>Everything that has to last is in the store. PullCue can stop at any moment and carry on from there.</p></div>
+<div><span class="number">5</span><b>Being asked</b><p>What people do in Slack arrives over a websocket that PullCue opens itself, so Slack never has to reach in.</p></div>
+<div><span class="number">6</span><b>Catching up</b><p>GitHub keeps a log of every webhook for 3 days. PullCue reads it and asks for the ones it missed.</p></div>
+<div><b>The numbers</b><p>Each number is the diagram below that goes further into that part.</p></div>
+</div>
+<p class="covers">Shows internal/app, internal/linking, docs/implementation.md#overview, docs/layout.md#how-a-request-moves-through-the-packages</p>
+</section>
+<section id="github-to-queue">
+<h2>2. From GitHub to the queue</h2>
+<p class="intro">One webhook, from arriving to being answered. The webhook only says which pull request to look at. PullCue then reads the current state from GitHub.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: check the webhook, read the last state, read the current state, compare, save, and answer." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="574" fill="#f8f3eb"/>
+<rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="125,84 125,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="125,220 120,211 130,211" fill="#6f6878"/>
+<polyline points="217,287 254,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="263,287 254,282 254,292" fill="#6f6878"/>
+<polyline points="354,490 354,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="354,354 349,363 359,363" fill="#6f6878"/>
+<polyline points="446,287 483,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="492,287 483,282 483,292" fill="#6f6878"/>
+<polyline points="553,220 553,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="553,84 548,93 558,93" fill="#6f6878"/>
+<polyline points="614,84 614,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="614,220 609,211 619,211" fill="#6f6878"/>
+<polyline points="675,287 712,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="721,287 712,282 712,292" fill="#6f6878"/>
+<polyline points="812,490 812,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,354 807,363 817,363" fill="#6f6878"/>
+<polyline points="904,287 941,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,287 941,282 941,292" fill="#6f6878"/>
+<polyline points="1011,354 1011,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1011,490 1006,481 1016,481" fill="#6f6878"/>
+<polyline points="1072,354 1072,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1072,490 1067,481 1077,481" fill="#6f6878"/>
+<polyline points="1133,287 1170,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1179,287 1170,282 1170,292" fill="#6f6878"/>
+<polyline points="1270,220 1270,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1270,84 1265,93 1275,93" fill="#6f6878"/>
+<rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="57" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="88" cy="266" r="10" fill="#211d2d"/>
+<text x="88" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Check it</text>
+<text x="125" y="293" text-anchor="middle" font-size="15" fill="#625d68">is the signature</text>
+<text x="125" y="313" text-anchor="middle" font-size="15" fill="#625d68">GitHub&#39;s?</text>
+<text x="135" y="133" text-anchor="start" font-size="15" fill="#211d2d">webhook</text>
+<rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="310" cy="266" r="10" fill="#211d2d"/>
+<text x="310" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="368" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Last state</text>
+<text x="354" y="293" text-anchor="middle" font-size="15" fill="#625d68">what this PR was like</text>
+<text x="354" y="313" text-anchor="middle" font-size="15" fill="#625d68">before</text>
+<text x="364" y="436" text-anchor="start" font-size="15" fill="#211d2d">the PR&#39;s record</text>
+<rect x="492" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="526" cy="266" r="10" fill="#211d2d"/>
+<text x="526" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Current state</text>
+<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">what this PR is like at</text>
+<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">this moment</text>
+<text x="543" y="133" text-anchor="end" font-size="15" fill="#211d2d">one query</text>
+<text x="624" y="123" text-anchor="start" font-size="15" fill="#211d2d">title, labels, reviews,</text>
+<text x="624" y="143" text-anchor="start" font-size="15" fill="#211d2d">checks, open or merged</text>
+<rect x="721" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="771" cy="266" r="10" fill="#211d2d"/>
+<text x="771" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="826" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Compare</text>
+<text x="812" y="293" text-anchor="middle" font-size="15" fill="#625d68">what changed, and who</text>
+<text x="812" y="313" text-anchor="middle" font-size="15" fill="#625d68">is to be told</text>
+<text x="822" y="416" text-anchor="start" font-size="15" fill="#211d2d">the rules, the</text>
+<text x="822" y="436" text-anchor="start" font-size="15" fill="#211d2d">author&#39;s settings,</text>
+<text x="822" y="456" text-anchor="start" font-size="15" fill="#211d2d">what was told</text>
+<rect x="950" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1017" cy="256" r="10" fill="#211d2d"/>
+<text x="1017" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1055" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Save</text>
+<text x="1041" y="283" text-anchor="middle" font-size="15" fill="#625d68">the new state, then the</text>
+<text x="1041" y="303" text-anchor="middle" font-size="15" fill="#625d68">entries, and wake the</text>
+<text x="1041" y="323" text-anchor="middle" font-size="15" fill="#625d68">worker</text>
+<text x="1001" y="426" text-anchor="end" font-size="15" fill="#211d2d">new</text>
+<text x="1001" y="446" text-anchor="end" font-size="15" fill="#211d2d">record</text>
+<text x="1082" y="436" text-anchor="start" font-size="15" fill="#211d2d">queue entries</text>
+<rect x="1179" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1235" cy="276" r="10" fill="#211d2d"/>
+<text x="1235" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="1284" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Answer</text>
+<text x="1270" y="303" text-anchor="middle" font-size="15" fill="#625d68">once all of that is done</text>
+<text x="1280" y="133" text-anchor="start" font-size="15" fill="#211d2d">success</text>
+</svg>
+</div>
+<div class="notes">
+<div><b>Repeats do no harm</b><p>A webhook that arrives twice finds nothing changed the second time, so it queues nothing.</p></div>
+<div><b>The record is saved first</b><p>It lists the entries it owes. If PullCue stops before they are queued, the next pass for that PR queues them.</p></div>
+<div><b>Two webhooks at once</b><p>A save fails if another pass saved the record first. The pass then starts again from step 2. It gives up after 10 starts.</p></div>
+<div><b>If a step fails</b><p>PullCue answers with an error. GitHub logs the failure, and catch-up asks for the webhook again, as diagram 6 shows.</p></div>
+<div><b>Checks and workflows</b><p>They name a commit, not a PR. PullCue looks up which PR has that commit. A failure that arrives before its PR is kept for 24 hours.</p></div>
+<div><b>What is in an entry</b><p>The event and who to tell, with no text. The message is written when it is sent, from the PR as it is by then.</p></div>
+</div>
+<p class="covers">Shows internal/githubapp, internal/pass, internal/router, docs/implementation.md#handling-a-webhook, docs/implementation.md#the-pass, docs/implementation.md#failures-that-arrive-before-their-pull-request</p>
+</section>
+<section id="queue-to-slack">
+<h2>3. From the queue to Slack</h2>
+<p class="intro">How one waiting entry becomes a message. An entry is one event for one destination: a person&#39;s DMs, or a channel.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Five steps in the queue worker, between Slack above and the data store below: find work, reserve it, check again, write and send, and record it." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="574" fill="#f8f3eb"/>
+<rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="148,490 148,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="148,354 143,363 153,363" fill="#6f6878"/>
+<polyline points="263,287 300,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="309,287 300,282 300,292" fill="#6f6878"/>
+<polyline points="423,354 423,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="423,490 418,481 428,481" fill="#6f6878"/>
+<polyline points="538,287 575,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="584,287 575,282 575,292" fill="#6f6878"/>
+<polyline points="698,490 698,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="698,354 693,363 703,363" fill="#6f6878"/>
+<polyline points="813,287 850,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="859,287 850,282 850,292" fill="#6f6878"/>
+<polyline points="935,220 935,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="935,84 930,93 940,93" fill="#6f6878"/>
+<polyline points="1011,84 1011,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1011,220 1006,211 1016,211" fill="#6f6878"/>
+<polyline points="1088,287 1125,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1134,287 1125,282 1125,292" fill="#6f6878"/>
+<polyline points="1210,354 1210,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1210,490 1205,481 1215,481" fill="#6f6878"/>
+<polyline points="1286,354 1286,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1286,490 1281,481 1291,481" fill="#6f6878"/>
+<rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="57" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue: the queue worker</text>
+<rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="34" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="104" cy="266" r="10" fill="#211d2d"/>
+<text x="104" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="162" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Find work</text>
+<text x="148" y="293" text-anchor="middle" font-size="15" fill="#625d68">woken by the pass, or reading</text>
+<text x="148" y="313" text-anchor="middle" font-size="15" fill="#625d68">the queue every 15 seconds</text>
+<text x="158" y="436" text-anchor="start" font-size="15" fill="#211d2d">entries, oldest first</text>
+<rect x="309" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="378" cy="266" r="10" fill="#211d2d"/>
+<text x="378" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="437" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Reserve it</text>
+<text x="423" y="293" text-anchor="middle" font-size="15" fill="#625d68">one copy of PullCue per</text>
+<text x="423" y="313" text-anchor="middle" font-size="15" fill="#625d68">destination</text>
+<text x="433" y="436" text-anchor="start" font-size="15" fill="#211d2d">held for 3 minutes</text>
+<rect x="584" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="644" cy="266" r="10" fill="#211d2d"/>
+<text x="644" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="712" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Check again</text>
+<text x="698" y="293" text-anchor="middle" font-size="15" fill="#625d68">still wanted, true and not told?</text>
+<text x="698" y="313" text-anchor="middle" font-size="15" fill="#625d68">If not, it is dropped</text>
+<text x="708" y="426" text-anchor="start" font-size="15" fill="#211d2d">PR record, rule or</text>
+<text x="708" y="446" text-anchor="start" font-size="15" fill="#211d2d">settings, what was told</text>
+<rect x="859" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="908" cy="276" r="10" fill="#211d2d"/>
+<text x="908" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="987" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Write and send</text>
+<text x="973" y="303" text-anchor="middle" font-size="15" fill="#625d68">from the PR as it is by now</text>
+<text x="925" y="123" text-anchor="end" font-size="15" fill="#211d2d">DM, post, edit,</text>
+<text x="925" y="143" text-anchor="end" font-size="15" fill="#211d2d">reply or emoji</text>
+<text x="1021" y="133" text-anchor="start" font-size="15" fill="#211d2d">its answer</text>
+<rect x="1134" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1207" cy="266" r="10" fill="#211d2d"/>
+<text x="1207" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1262" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Record it</text>
+<text x="1248" y="293" text-anchor="middle" font-size="15" fill="#625d68">then take the next entry, a</text>
+<text x="1248" y="313" text-anchor="middle" font-size="15" fill="#625d68">second later</text>
+<text x="1200" y="436" text-anchor="end" font-size="15" fill="#211d2d">what was told</text>
+<text x="1296" y="426" text-anchor="start" font-size="15" fill="#211d2d">deletes</text>
+<text x="1296" y="446" text-anchor="start" font-size="15" fill="#211d2d">the entry</text>
+</svg>
+</div>
+<h3>What Slack&#39;s answer leads to</h3>
+<div class="table"><table>
+<thead><tr><th>Slack&#39;s answer</th><th>What happens to the entry</th></tr></thead>
+<tbody>
+<tr><th>Slack took it</th><td>It is recorded as told and deleted.</td></tr>
+<tr><th>Slack refused it</th><td>It is logged and deleted, and the destination&#39;s other entries go on. An example is a channel that the bot is not in.</td></tr>
+<tr><th>Slack did not manage it</th><td>It stays in the queue and is tried again. Examples are a timeout, a server error and being told to slow down.</td></tr>
+</tbody>
+</table></div>
+<h3>When things go wrong</h3>
+<div class="notes">
+<div><b>Trying again</b><p>After 10 seconds, then twice as long each time up to 15 minutes. After 24 hours the entry is given up and logged.</p></div>
+<div><b>When Slack is down for everyone</b><p>After 3 failures in a row the worker tries one destination at a time. The first success releases everyone who is waiting.</p></div>
+<div><b>When a message can go twice</b><p>Only if PullCue is killed between Slack taking it and step 5, or if Slack&#39;s answer is lost. A repeat was preferred to a lost message.</p></div>
+</div>
+<p class="covers">Shows internal/queue, internal/notify, docs/implementation.md#the-queue, docs/implementation.md#when-a-message-is-not-taken</p>
+</section>
+<section id="data-store">
+<h2>4. The data store, there and back</h2>
+<p class="intro">Every read and write takes the same path. The store holds small JSON records under text keys, with no queries and no joins.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 210" role="img" aria-label="Any part of PullCue reads and writes through the records package, which uses the store, which keeps its data in a file on disk or in Cloud Firestore." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="210" fill="#f8f3eb"/>
+<polyline points="250,86 371,86" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="380,86 371,81 371,91" fill="#6f6878"/>
+<polyline points="380,123 259,123" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="250,123 259,118 259,128" fill="#6f6878"/>
+<polyline points="610,86 731,86" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="740,86 731,81 731,91" fill="#6f6878"/>
+<polyline points="740,123 619,123" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="610,123 619,118 619,128" fill="#6f6878"/>
+<polyline points="1080,105 979,105" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="970,105 979,100 979,110" fill="#6f6878"/>
+<polyline points="1080,57 1080,153" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polyline points="1080,57 1141,57" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1150,57 1141,52 1141,62" fill="#6f6878"/>
+<polyline points="1080,153 1141,153" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1150,153 1141,148 1141,158" fill="#6f6878"/>
+<rect x="20" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="135" y="90" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Any part of PullCue</text>
+<text x="135" y="111" text-anchor="middle" font-size="15" fill="#625d68">the pass, the worker, the</text>
+<text x="135" y="131" text-anchor="middle" font-size="15" fill="#625d68">screens</text>
+<rect x="380" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="495" y="90" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Records</text>
+<text x="495" y="111" text-anchor="middle" font-size="15" fill="#625d68">has the shape and key of each</text>
+<text x="495" y="131" text-anchor="middle" font-size="15" fill="#625d68">kind of record</text>
+<rect x="740" y="50" width="230" height="110" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="855" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Store</text>
+<text x="855" y="121" text-anchor="middle" font-size="15" fill="#625d68">get, put, create, delete, list</text>
+<rect x="1150" y="24" width="230" height="66" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1265" y="52" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A file on disk</text>
+<text x="1265" y="73" text-anchor="middle" font-size="15" fill="#625d68">bbolt, the default</text>
+<rect x="1150" y="120" width="230" height="66" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1265" y="148" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Cloud Firestore</text>
+<text x="1265" y="169" text-anchor="middle" font-size="15" fill="#625d68">over HTTPS</text>
+<text x="315" y="75" text-anchor="middle" font-size="15" fill="#211d2d">a PR to save</text>
+<text x="315" y="144" text-anchor="middle" font-size="15" fill="#211d2d">a PR read</text>
+<text x="675" y="75" text-anchor="middle" font-size="15" fill="#211d2d">key + JSON</text>
+<text x="675" y="144" text-anchor="middle" font-size="15" fill="#211d2d">JSON, version</text>
+<text x="1025" y="74" text-anchor="middle" font-size="15" fill="#211d2d">one or the</text>
+<text x="1025" y="94" text-anchor="middle" font-size="15" fill="#211d2d">other</text>
+</svg>
+</div>
+<h3>What is kept, who writes it and who reads it back</h3>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 620" role="img" aria-label="The main writers and readers of each kind of record: account links, people&#39;s settings, channel rules, pull requests, the queue, and what was told." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="620" fill="#f8f3eb"/>
+<polyline points="360,84 491,84" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,84 491,79 491,89" fill="#6f6878"/>
+<polyline points="900,84 1031,84" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,84 1031,79 1031,89" fill="#6f6878"/>
+<polyline points="360,180 491,180" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,180 491,175 491,185" fill="#6f6878"/>
+<polyline points="900,180 1031,180" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,180 1031,175 1031,185" fill="#6f6878"/>
+<polyline points="360,276 491,276" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,276 491,271 491,281" fill="#6f6878"/>
+<polyline points="900,276 1031,276" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,276 1031,271 1031,281" fill="#6f6878"/>
+<polyline points="360,372 491,372" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,372 491,367 491,377" fill="#6f6878"/>
+<polyline points="900,372 1031,372" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,372 1031,367 1031,377" fill="#6f6878"/>
+<polyline points="360,468 491,468" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,468 491,463 491,473" fill="#6f6878"/>
+<polyline points="900,468 1031,468" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,468 1031,463 1031,473" fill="#6f6878"/>
+<polyline points="360,564 491,564" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="500,564 491,559 491,569" fill="#6f6878"/>
+<polyline points="900,564 1031,564" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1040,564 1031,559 1031,569" fill="#6f6878"/>
+<text x="190" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Written by</text>
+<text x="700" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Kept in the store</text>
+<text x="1210" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#a9361f">Read by</text>
+<rect x="20" y="46" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Account linking</text>
+<text x="190" y="100" text-anchor="middle" font-size="15" fill="#625d68">in the browser, once per account</text>
+<rect x="500" y="46" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Account links</text>
+<text x="700" y="100" text-anchor="middle" font-size="15" fill="#625d68">which GitHub account is which Slack user</text>
+<rect x="1040" y="46" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="79" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="100" text-anchor="middle" font-size="15" fill="#625d68">where do this author&#39;s DMs go?</text>
+<rect x="20" y="142" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="190" y="196" text-anchor="middle" font-size="15" fill="#625d68">the App Home tab, a subscription offer</text>
+<rect x="500" y="142" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">People&#39;s settings</text>
+<text x="700" y="196" text-anchor="middle" font-size="15" fill="#625d68">repositories, events and filters</text>
+<rect x="1040" y="142" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="175" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="196" text-anchor="middle" font-size="15" fill="#625d68">does this author want to hear?</text>
+<rect x="20" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="190" y="292" text-anchor="middle" font-size="15" fill="#625d68">the rule form</text>
+<rect x="500" y="238" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Channel rules</text>
+<text x="700" y="292" text-anchor="middle" font-size="15" fill="#625d68">which PRs go to which channel</text>
+<rect x="1040" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
+<text x="1210" y="292" text-anchor="middle" font-size="15" fill="#625d68">which channels get this PR?</text>
+<rect x="20" y="334" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass</text>
+<text x="190" y="388" text-anchor="middle" font-size="15" fill="#625d68">each time a PR changes</text>
+<rect x="500" y="334" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Pull requests</text>
+<text x="700" y="388" text-anchor="middle" font-size="15" fill="#625d68">each PR as last read from GitHub</text>
+<rect x="1040" y="334" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="367" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The next pass, the worker</text>
+<text x="1210" y="388" text-anchor="middle" font-size="15" fill="#625d68">what changed? what should it say?</text>
+<rect x="20" y="430" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass</text>
+<text x="190" y="484" text-anchor="middle" font-size="15" fill="#625d68">one entry per person or channel</text>
+<rect x="500" y="430" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The queue</text>
+<text x="700" y="484" text-anchor="middle" font-size="15" fill="#625d68">what is still to be told</text>
+<rect x="1040" y="430" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="463" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker</text>
+<text x="1210" y="484" text-anchor="middle" font-size="15" fill="#625d68">what is waiting? deletes it when done</text>
+<rect x="20" y="526" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="190" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker</text>
+<text x="190" y="580" text-anchor="middle" font-size="15" fill="#625d68">after Slack takes a message</text>
+<rect x="500" y="526" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">What was told</text>
+<text x="700" y="580" text-anchor="middle" font-size="15" fill="#625d68">per PR, for each person and channel</text>
+<rect x="1040" y="526" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="1210" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The worker and the pass</text>
+<text x="1210" y="580" text-anchor="middle" font-size="15" fill="#625d68">told already? which post to edit?</text>
+</svg>
+</div>
+<div class="notes">
+<div><b>Saving without losing a change</b><p>Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over.</p></div>
+<div><b>Why several copies are safe</b><p>That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file.</p></div>
+<div><b>What is not shown</b><p>Short-lived bookkeeping, such as reservations, webhooks asked for again and alerts. Most of it has an expiry, and a daily sweep clears it.</p></div>
+<div><b>What is never stored</b><p>Tokens, keys and other secrets. Those come from the configuration.</p></div>
+</div>
+<p class="covers">Shows internal/store, internal/records, docs/implementation.md#storage</p>
+</section>
+<section id="from-slack">
+<h2>5. What comes back from Slack</h2>
+<p class="intro">Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 480" role="img" aria-label="A submitted form goes from Slack to the socket, the Slack screens and the rules, which ask GitHub whether the person may do this and save the rule in the data store. The answer goes back the same way." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="480" fill="#f8f3eb"/>
+<rect x="304" y="170" width="852" height="206" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="170,264 311,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="320,264 311,259 311,269" fill="#6f6878"/>
+<polyline points="320,309 179,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="170,309 179,304 179,314" fill="#6f6878"/>
+<polyline points="510,264 621,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="630,264 621,259 621,269" fill="#6f6878"/>
+<polyline points="630,309 519,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="510,309 519,304 519,314" fill="#6f6878"/>
+<polyline points="830,264 941,264" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,264 941,259 941,269" fill="#6f6878"/>
+<polyline points="950,309 839,309" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="830,309 839,304 839,314" fill="#6f6878"/>
+<polyline points="1140,287 1231,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1240,287 1231,282 1231,292" fill="#6f6878"/>
+<polyline points="1013,220 1013,89" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1013,80 1008,89 1018,89" fill="#6f6878"/>
+<polyline points="1076,80 1076,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1076,220 1071,211 1081,211" fill="#6f6878"/>
+<polyline points="730,354 730,420 95,420 95,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="95,354 90,363 100,363" fill="#6f6878"/>
+<text x="318" y="194" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="220" width="150" height="134" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="95" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack</text>
+<text x="95" y="293" text-anchor="middle" font-size="15" fill="#625d68">someone presses</text>
+<text x="95" y="313" text-anchor="middle" font-size="15" fill="#625d68">Save</text>
+<rect x="320" y="220" width="190" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="383" cy="276" r="10" fill="#211d2d"/>
+<text x="383" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="429" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Socket</text>
+<text x="415" y="303" text-anchor="middle" font-size="15" fill="#625d68">reads the request</text>
+<rect x="630" y="220" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="669" cy="276" r="10" fill="#211d2d"/>
+<text x="669" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="744" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
+<text x="730" y="303" text-anchor="middle" font-size="15" fill="#625d68">work out what was asked</text>
+<rect x="950" y="220" width="190" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1018" cy="276" r="10" fill="#211d2d"/>
+<text x="1018" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="1059" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Rules</text>
+<text x="1045" y="303" text-anchor="middle" font-size="15" fill="#625d68">may this person do this?</text>
+<rect x="1240" y="220" width="140" height="134" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="1310" y="292" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="950" y="20" width="190" height="60" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="1045" y="55" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="245" y="253" text-anchor="middle" font-size="15" fill="#211d2d">the form</text>
+<text x="245" y="330" text-anchor="middle" font-size="15" fill="#211d2d">saved, or what</text>
+<text x="245" y="350" text-anchor="middle" font-size="15" fill="#211d2d">to put right</text>
+<text x="570" y="233" text-anchor="middle" font-size="15" fill="#211d2d">what was</text>
+<text x="570" y="253" text-anchor="middle" font-size="15" fill="#211d2d">filled in</text>
+<text x="570" y="330" text-anchor="middle" font-size="15" fill="#211d2d">answer</text>
+<text x="890" y="253" text-anchor="middle" font-size="15" fill="#211d2d">“save this”</text>
+<text x="890" y="330" text-anchor="middle" font-size="15" fill="#211d2d">yes, or</text>
+<text x="890" y="350" text-anchor="middle" font-size="15" fill="#211d2d">why not</text>
+<text x="1198" y="276" text-anchor="middle" font-size="15" fill="#211d2d">the rule</text>
+<text x="1003" y="120" text-anchor="end" font-size="15" fill="#211d2d">can they read</text>
+<text x="1003" y="140" text-anchor="end" font-size="15" fill="#211d2d">these repositories?</text>
+<text x="1086" y="130" text-anchor="start" font-size="15" fill="#211d2d">yes or no</text>
+<text x="412" y="443" text-anchor="middle" font-size="15" fill="#211d2d">an ordinary call to Slack, which opens a form or redraws a screen</text>
+</svg>
+</div>
+<h3>Everything that arrives this way</h3>
+<div class="table"><table>
+<thead><tr><th>What arrives</th><th>Its answer</th><th>What PullCue does</th></tr></thead>
+<tbody>
+<tr><th>/pullcue connect, disconnect</th><td>within 3 seconds</td><td>Replies with a link to GitHub, or removes the person&#39;s links</td></tr>
+<tr><th>/pullcue list, add</th><td>within 3 seconds</td><td>Opens the channel&#39;s list of rules, or the form for a new one</td></tr>
+<tr><th>A form is submitted</th><td>within 3 seconds</td><td>Checks it, asking GitHub about any repository it names, then saves the rule or settings</td></tr>
+<tr><th>A button is pressed</th><td>acknowledged at once</td><td>Opens a form, redraws a screen, or answers a subscription offer</td></tr>
+<tr><th>The App Home tab is opened</th><td>acknowledged at once</td><td>Reads the person&#39;s accounts and settings, and draws the tab</td></tr>
+<tr><th>A user is deactivated</th><td>acknowledged at once</td><td>Removes their account links</td></tr>
+</tbody>
+</table></div>
+<h3>How PullCue checks that Slack is working</h3>
+<div class="notes">
+<div><b>At startup</b><p>It tries both Slack tokens. If Slack refuses one, PullCue stops with an error. If Slack cannot be reached, it starts anyway.</p></div>
+<div><b>While connected</b><p>Slack pings the websocket. After 30 seconds without a ping PullCue replaces it, and it keeps trying if Slack is away.</p></div>
+<div><b>While sending</b><p>Its own messages show whether Slack takes them. If they fail, it asks Slack at most once a minute what is wrong, for the log and status page.</p></div>
+<div><b>Every 5 minutes</b><p>If alerts are on, it checks the install, the bot&#39;s permissions and the websocket, and posts an alert when something needs fixing.</p></div>
+<div><b>If PullCue is stopped</b><p>Slack keeps nothing to send again. The command or form fails in front of the person, who tries again.</p></div>
+<div><b>The 3 seconds</b><p>This is Slack&#39;s limit. A save gives its GitHub checks 2.5 seconds, then asks the person to try again.</p></div>
+</div>
+<p class="covers">Shows internal/slackapp, internal/slackui, internal/rules, internal/settings, internal/alerts, docs/implementation.md#slack, docs/implementation.md#startup-validation</p>
+</section>
+<section id="catching-up">
+<h2>6. Catching up after a stop</h2>
+<p class="intro">PullCue was stopped or unreachable and GitHub&#39;s webhooks failed. It gets them back from GitHub&#39;s own log, then sends less than usual so that nobody is flooded.</p>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Five steps in PullCue, between GitHub above and the data store below: find the place in GitHub&#39;s log, read the log, pick the failures, ask for them again, and handle each webhook as it arrives." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="574" fill="#f8f3eb"/>
+<rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="148,490 148,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="148,354 143,363 153,363" fill="#6f6878"/>
+<polyline points="263,287 300,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="309,287 300,282 300,292" fill="#6f6878"/>
+<polyline points="423,84 423,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="423,220 418,211 428,211" fill="#6f6878"/>
+<polyline points="538,287 575,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="584,287 575,282 575,292" fill="#6f6878"/>
+<polyline points="698,354 698,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="698,490 693,481 703,481" fill="#6f6878"/>
+<polyline points="813,287 850,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="859,287 850,282 850,292" fill="#6f6878"/>
+<polyline points="973,220 973,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="973,84 968,93 978,93" fill="#6f6878"/>
+<polyline points="973,354 973,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="973,490 968,481 978,481" fill="#6f6878"/>
+<polyline points="1248,84 1248,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1248,220 1243,211 1253,211" fill="#6f6878"/>
+<polyline points="1210,354 1210,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1210,490 1205,481 1215,481" fill="#6f6878"/>
+<polyline points="1286,354 1286,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1286,490 1281,481 1291,481" fill="#6f6878"/>
+<rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="700" y="68" text-anchor="middle" font-size="15" fill="#625d68">keeps a log of every webhook for 3 days</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue: at startup and every 15 minutes</text>
+<rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="34" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="90" cy="276" r="10" fill="#211d2d"/>
+<text x="90" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="162" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Find its place</text>
+<text x="148" y="303" text-anchor="middle" font-size="15" fill="#625d68">when the log was last read</text>
+<text x="158" y="436" text-anchor="start" font-size="15" fill="#211d2d">a time</text>
+<rect x="309" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="368" cy="266" r="10" fill="#211d2d"/>
+<text x="368" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="437" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Read the log</text>
+<text x="423" y="293" text-anchor="middle" font-size="15" fill="#625d68">back to then, and 5 minutes</text>
+<text x="423" y="313" text-anchor="middle" font-size="15" fill="#625d68">more</text>
+<text x="433" y="123" text-anchor="start" font-size="15" fill="#211d2d">each delivery and</text>
+<text x="433" y="143" text-anchor="start" font-size="15" fill="#211d2d">whether it worked</text>
+<rect x="584" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="629" cy="276" r="10" fill="#211d2d"/>
+<text x="629" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="712" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Pick the failures</text>
+<text x="698" y="303" text-anchor="middle" font-size="15" fill="#625d68">those that never got through</text>
+<text x="708" y="426" text-anchor="start" font-size="15" fill="#211d2d">a note for each one</text>
+<text x="708" y="446" text-anchor="start" font-size="15" fill="#211d2d">still to come</text>
+<rect x="859" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="929" cy="276" r="10" fill="#211d2d"/>
+<text x="929" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="987" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Ask again</text>
+<text x="973" y="303" text-anchor="middle" font-size="15" fill="#625d68">oldest first</text>
+<text x="983" y="133" text-anchor="start" font-size="15" fill="#211d2d">“send this one again”</text>
+<text x="983" y="426" text-anchor="start" font-size="15" fill="#211d2d">log read</text>
+<text x="983" y="446" text-anchor="start" font-size="15" fill="#211d2d">up to now</text>
+<rect x="1134" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1208" cy="276" r="10" fill="#211d2d"/>
+<text x="1208" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1262" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Handle it</text>
+<text x="1248" y="303" text-anchor="middle" font-size="15" fill="#625d68">as in diagram 2</text>
+<text x="1258" y="123" text-anchor="start" font-size="15" fill="#211d2d">the same</text>
+<text x="1258" y="143" text-anchor="start" font-size="15" fill="#211d2d">webhook</text>
+<text x="1200" y="426" text-anchor="end" font-size="15" fill="#211d2d">queue</text>
+<text x="1200" y="446" text-anchor="end" font-size="15" fill="#211d2d">entries</text>
+<text x="1296" y="426" text-anchor="start" font-size="15" fill="#211d2d">clears</text>
+<text x="1296" y="446" text-anchor="start" font-size="15" fill="#211d2d">its note</text>
+</svg>
+</div>
+<h3>Then the queue worker sends less than usual</h3>
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 290" role="img" aria-label="An entry whose event is less than 30 minutes old is sent as on any day. For later ones the worker waits for the rest, then sends a person one DM and a channel one new post at most." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="290" fill="#f8f3eb"/>
+<polyline points="350,108 481,108" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="490,108 481,103 481,113" fill="#6f6878"/>
+<polyline points="185,166 185,209" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="185,218 180,209 190,209" fill="#6f6878"/>
+<polyline points="820,108 890,108" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polyline points="890,62 890,168" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polyline points="890,62 951,62" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="960,62 951,57 951,67" fill="#6f6878"/>
+<polyline points="890,168 951,168" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="960,168 951,163 951,173" fill="#6f6878"/>
+<rect x="20" y="50" width="330" height="116" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="185" y="92" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Did it happen more than 30 minutes</text>
+<text x="185" y="115" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">ago?</text>
+<text x="185" y="136" text-anchor="middle" font-size="15" fill="#625d68">counted from GitHub&#39;s first try at the webhook</text>
+<rect x="20" y="218" width="330" height="52" rx="10" fill="#ffffff" stroke="#d8d0c7" stroke-width="1.5"/>
+<text x="185" y="249" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Sent as on any day</text>
+<rect x="490" y="50" width="330" height="116" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<text x="655" y="93" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Wait for the rest</text>
+<text x="655" y="114" text-anchor="middle" font-size="15" fill="#625d68">until no more late news has come for 2</text>
+<text x="655" y="134" text-anchor="middle" font-size="15" fill="#625d68">minutes, and for 10 minutes at most</text>
+<rect x="960" y="20" width="420" height="84" rx="10" fill="#eef3ea" stroke="#6c8a5c" stroke-width="1.5"/>
+<text x="1170" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A person gets one DM</text>
+<text x="1170" y="68" text-anchor="middle" font-size="15" fill="#625d68">It says it is late, that they may have missed other updates,</text>
+<text x="1170" y="88" text-anchor="middle" font-size="15" fill="#625d68">and links to their PRs.</text>
+<rect x="960" y="126" width="420" height="84" rx="10" fill="#eef3ea" stroke="#6c8a5c" stroke-width="1.5"/>
+<text x="1170" y="153" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">A channel gets one new post at most</text>
+<text x="1170" y="174" text-anchor="middle" font-size="15" fill="#625d68">Icons on earlier posts are brought up to date. No replies in</text>
+<text x="1170" y="194" text-anchor="middle" font-size="15" fill="#625d68">threads.</text>
+<text x="420" y="97" text-anchor="middle" font-size="15" fill="#211d2d">yes, it is late</text>
+<text x="195" y="197" text-anchor="start" font-size="15" fill="#211d2d">no</text>
+</svg>
+</div>
+<div class="notes">
+<div><b>What cannot be recovered</b><p>Webhooks older than GitHub&#39;s 3 days, those GitHub never logged, and any that still fail 24 hours after PullCue first asked for them.</p></div>
+<div><b>When someone gets a second late message</b><p>If more late news comes after the first message has gone, or if more than 30 PRs were waiting.</p></div>
+<div><b>When Slack was the one down</b><p>No webhook was missed. The entries waited in the queue, and the same rule for late messages applies.</p></div>
+</div>
+<p class="covers">Shows internal/catchup, internal/queue, docs/implementation.md#catching-up, docs/implementation.md#late-notifications</p>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: check the webhook, read the last state, read the current state, compare, save, and answer." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<rect width="1400" height="574" fill="#f8f3eb"/>
+<rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
+<polyline points="125,84 125,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="125,220 120,211 130,211" fill="#6f6878"/>
+<polyline points="217,287 254,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="263,287 254,282 254,292" fill="#6f6878"/>
+<polyline points="354,490 354,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="354,354 349,363 359,363" fill="#6f6878"/>
+<polyline points="446,287 483,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="492,287 483,282 483,292" fill="#6f6878"/>
+<polyline points="553,220 553,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="553,84 548,93 558,93" fill="#6f6878"/>
+<polyline points="614,84 614,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="614,220 609,211 619,211" fill="#6f6878"/>
+<polyline points="675,287 712,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="721,287 712,282 712,292" fill="#6f6878"/>
+<polyline points="812,490 812,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,354 807,363 817,363" fill="#6f6878"/>
+<polyline points="904,287 941,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,287 941,282 941,292" fill="#6f6878"/>
+<polyline points="1011,354 1011,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1011,490 1006,481 1016,481" fill="#6f6878"/>
+<polyline points="1072,354 1072,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1072,490 1067,481 1077,481" fill="#6f6878"/>
+<polyline points="1133,287 1170,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1179,287 1170,282 1170,292" fill="#6f6878"/>
+<polyline points="1270,220 1270,93" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1270,84 1265,93 1275,93" fill="#6f6878"/>
+<rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
+<text x="700" y="57" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
+<rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
+<rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="88" cy="266" r="10" fill="#211d2d"/>
+<text x="88" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Check it</text>
+<text x="125" y="293" text-anchor="middle" font-size="15" fill="#625d68">is the signature</text>
+<text x="125" y="313" text-anchor="middle" font-size="15" fill="#625d68">GitHub&#39;s?</text>
+<text x="135" y="133" text-anchor="start" font-size="15" fill="#211d2d">webhook</text>
+<rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="310" cy="266" r="10" fill="#211d2d"/>
+<text x="310" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="368" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Last state</text>
+<text x="354" y="293" text-anchor="middle" font-size="15" fill="#625d68">what this PR was like</text>
+<text x="354" y="313" text-anchor="middle" font-size="15" fill="#625d68">before</text>
+<text x="364" y="436" text-anchor="start" font-size="15" fill="#211d2d">the PR&#39;s record</text>
+<rect x="492" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="526" cy="266" r="10" fill="#211d2d"/>
+<text x="526" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Current state</text>
+<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">what this PR is like at</text>
+<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">this moment</text>
+<text x="543" y="133" text-anchor="end" font-size="15" fill="#211d2d">one query</text>
+<text x="624" y="123" text-anchor="start" font-size="15" fill="#211d2d">title, labels, reviews,</text>
+<text x="624" y="143" text-anchor="start" font-size="15" fill="#211d2d">checks, open or merged</text>
+<rect x="721" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="771" cy="266" r="10" fill="#211d2d"/>
+<text x="771" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="826" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Compare</text>
+<text x="812" y="293" text-anchor="middle" font-size="15" fill="#625d68">what changed, and who</text>
+<text x="812" y="313" text-anchor="middle" font-size="15" fill="#625d68">is to be told</text>
+<text x="822" y="416" text-anchor="start" font-size="15" fill="#211d2d">the rules, the</text>
+<text x="822" y="436" text-anchor="start" font-size="15" fill="#211d2d">author&#39;s settings,</text>
+<text x="822" y="456" text-anchor="start" font-size="15" fill="#211d2d">what was told</text>
+<rect x="950" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1017" cy="256" r="10" fill="#211d2d"/>
+<text x="1017" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1055" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Save</text>
+<text x="1041" y="283" text-anchor="middle" font-size="15" fill="#625d68">the new state, then the</text>
+<text x="1041" y="303" text-anchor="middle" font-size="15" fill="#625d68">entries, and wake the</text>
+<text x="1041" y="323" text-anchor="middle" font-size="15" fill="#625d68">worker</text>
+<text x="1001" y="426" text-anchor="end" font-size="15" fill="#211d2d">new</text>
+<text x="1001" y="446" text-anchor="end" font-size="15" fill="#211d2d">record</text>
+<text x="1082" y="436" text-anchor="start" font-size="15" fill="#211d2d">queue entries</text>
+<rect x="1179" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1235" cy="276" r="10" fill="#211d2d"/>
+<text x="1235" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="1284" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Answer</text>
+<text x="1270" y="303" text-anchor="middle" font-size="15" fill="#625d68">once all of that is done</text>
+<text x="1280" y="133" text-anchor="start" font-size="15" fill="#211d2d">success</text>
+</svg>
