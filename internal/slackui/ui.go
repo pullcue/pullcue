@@ -62,22 +62,23 @@ var _ slackapp.Handler = (*UI)(nil)
 
 // Command routes a slash command by the first word of its text, ignoring
 // case and anything after it. The text itself is never logged.
-func (u *UI) Command(ctx context.Context, c slackapp.Command) chat.Message {
+func (u *UI) Command(ctx context.Context, c slackapp.Command, answer func(chat.Message)) {
 	word := ""
 	if f := strings.Fields(c.Text); len(f) > 0 {
 		word = strings.ToLower(f[0])
 	}
 	switch word {
 	case "connect":
-		return u.connect(ctx, c.User)
+		answer(u.connect(ctx, c.User))
 	case "disconnect":
-		return u.disconnect(ctx, c.User)
+		answer(u.disconnect(ctx, c.User))
 	case "list":
-		return u.listRules(ctx, c)
+		answer(u.listRules(ctx, c))
 	case "add":
-		return u.addRule(ctx, c)
+		answer(u.addRule(ctx, c))
+	default:
+		answer(u.help())
 	}
-	return u.help()
 }
 
 // help lists the command's four words.
@@ -151,18 +152,19 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 
 // Submission handles a submitted rule form, a confirmed delete, or a submitted
 // subscription form or form of an account's defaults. Any other form is closed.
-func (u *UI) Submission(ctx context.Context, s slackapp.Submission) slackapp.SubmissionReply {
+func (u *UI) Submission(ctx context.Context, s slackapp.Submission, answer func(slackapp.SubmissionReply)) {
 	switch s.CallbackID {
 	case callbackForm:
-		return u.submitRule(ctx, s)
+		answer(u.submitRule(ctx, s))
 	case callbackDelete:
-		return u.submitDelete(ctx, s)
+		answer(u.submitDelete(ctx, s))
 	case callbackSubscription:
-		return u.submitSubscription(ctx, s)
+		answer(u.submitSubscription(ctx, s))
 	case callbackDefaults:
-		return u.submitDefaults(ctx, s)
+		answer(u.submitDefaults(ctx, s))
+	default:
+		answer(slackapp.SubmissionReply{})
 	}
-	return slackapp.SubmissionReply{}
 }
 
 // UserChanged removes what is stored about a user whose account was deactivated.

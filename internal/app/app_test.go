@@ -293,11 +293,13 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 func TestBuildWiresTheCommand(t *testing.T) {
 	a := testApp(t)
 	user := chat.User{Tenant: "T1", ID: "U1"}
-	msg := a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "connect"})
+	var msg chat.Message
+	answer := func(m chat.Message) { msg = m }
+	a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "connect"}, answer)
 	if got := msg.PlainText(); !strings.Contains(got, "Connect GitHub") {
 		t.Errorf("connect replied %q", got)
 	}
-	msg = a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "disconnect"})
+	a.UI.Command(context.Background(), slackapp.Command{User: user, Name: "/pullcue", Text: "disconnect"}, answer)
 	if got := msg.PlainText(); !strings.Contains(got, "not linked") {
 		t.Errorf("disconnect replied %q", got)
 	}

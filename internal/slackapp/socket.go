@@ -19,13 +19,19 @@ import (
 // Handler receives what arrives on the socket. Each call is made in its own
 // goroutine.
 type Handler interface {
-	// Command handles a slash command. The message it returns is sent as
+	// Command handles a slash command. The message it answers with is sent as
 	// the command's acknowledgement, seen only by the user who ran it. An
 	// empty message sends nothing. Slack waits 3 seconds for it.
-	Command(ctx context.Context, c Command) chat.Message
-	// Submission handles a submitted form. What it returns is sent as the
-	// acknowledgement. Slack waits 3 seconds for it.
-	Submission(ctx context.Context, s Submission) SubmissionReply
+	//
+	// Only the first call of answer does anything, and the handler may go on
+	// working after it. A handler that returns without calling it acknowledges
+	// with nothing. answer does not say whether Slack received the answer,
+	// because PullCue cannot know: at best it learns that the answer was written
+	// to the websocket.
+	Command(ctx context.Context, c Command, answer func(chat.Message))
+	// Submission handles a submitted form. What it answers with is sent as the
+	// acknowledgement. Slack waits 3 seconds for it. answer is as for Command.
+	Submission(ctx context.Context, s Submission, answer func(SubmissionReply))
 	// Action handles a button press or other block action. It is called
 	// after the action has been acknowledged.
 	Action(ctx context.Context, a Action)
@@ -47,8 +53,8 @@ type SubmissionReply struct {
 	View *slack.ModalViewRequest
 }
 
-// handlerTimeout bounds each call to the handler. Slack gives a command or
-// a form 3 seconds, so this only stops a call that has hung.
+// handlerTimeout bounds each call to the handler, the work it does after its
+// answer included.
 const handlerTimeout = 30 * time.Second
 
 // Socket runs the Socket Mode websocket: it connects with the app-level
@@ -222,9 +228,9 @@ type commandAck struct {
 }
 
 // dispatch decodes one request, calls the handler and acknowledges the
-// request: a command or a submitted form with what the handler returns,
-// anything else at once and before the handler is called. It writes one
-// log line.
+// request: a command or a submitted form when the handler answers it, and
+// anything else at once and before the handler is called. It writes one log
+// line, which says how long the answer took and how long the whole call did.
 func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Request) {
 	start := time.Now()
 	ev, err := decode(req)
@@ -241,52 +247,55 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 
 	ctx, cancel := context.WithTimeout(handlerCtx, handlerTimeout)
 	defer cancel()
-	acked := false
-	ack := func(payload any) {
-		acked = true
-		s.acknowledge(ackCtx, req.EnvelopeID, payload)
-	}
+	var once sync.Once
+	var answered time.Duration
 	reply := "none"
+	// ack acknowledges the request the first time it is called. as names the
+	// answer in the log.
+	ack := func(as string, payload any) {
+		once.Do(func() {
+			reply, answered = as, time.Since(start)
+			s.acknowledge(ackCtx, req.EnvelopeID, payload)
+		})
+	}
 	defer func() {
-		if p := recover(); p != nil {
-			if !acked {
-				ack(nil)
-			}
-			s.log.Error("Slack request handler panicked", "event", ev, "panic", fmt.Sprint(p), "duration", time.Since(start))
+		p := recover()
+		ack("none", nil)
+		if p != nil {
+			s.log.Error("Slack request handler panicked", "event", ev, "panic", fmt.Sprint(p), "answered", answered, "duration", time.Since(start))
 			return
 		}
-		s.log.Info("Slack request", "event", ev, "reply", reply, "duration", time.Since(start))
+		s.log.Info("Slack request", "event", ev, "reply", reply, "answered", answered, "duration", time.Since(start))
 	}()
 
 	switch ev := ev.(type) {
 	case Command:
-		msg := s.handler.Command(ctx, ev)
-		var payload any
-		if len(msg.AllLines()) > 0 {
-			payload = commandAck{ResponseType: "ephemeral", Text: render(msg)}
-			reply = "ephemeral"
-		}
-		ack(payload)
+		s.handler.Command(ctx, ev, func(msg chat.Message) {
+			if len(msg.AllLines()) == 0 {
+				ack("none", nil)
+				return
+			}
+			ack("ephemeral", commandAck{ResponseType: "ephemeral", Text: render(msg)})
+		})
 	case Submission:
-		r := s.handler.Submission(ctx, ev)
-		var payload any
-		switch {
-		case len(r.Errors) > 0:
-			payload = slack.NewErrorsViewSubmissionResponse(r.Errors)
-			reply = "errors"
-		case r.View != nil:
-			payload = slack.NewUpdateViewSubmissionResponse(r.View)
-			reply = "view"
-		}
-		ack(payload)
+		s.handler.Submission(ctx, ev, func(r SubmissionReply) {
+			switch {
+			case len(r.Errors) > 0:
+				ack("errors", slack.NewErrorsViewSubmissionResponse(r.Errors))
+			case r.View != nil:
+				ack("view", slack.NewUpdateViewSubmissionResponse(r.View))
+			default:
+				ack("none", nil)
+			}
+		})
 	case Action:
-		ack(nil)
+		ack("none", nil)
 		s.handler.Action(ctx, ev)
 	case HomeOpened:
-		ack(nil)
+		ack("none", nil)
 		s.handler.HomeOpened(ctx, ev)
 	case UserChange:
-		ack(nil)
+		ack("none", nil)
 		s.handler.UserChanged(ctx, ev)
 	}
 }

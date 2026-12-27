@@ -99,6 +99,12 @@ func submissionPayload(team, enterprise string) string {
  "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
  "api_app_id":"A1","token":"verification","trigger_id":"1.2.TRIGGERMARKER",
  "view":{"id":"V2","team_id":"T1","type":"modal","callback_id":"rule_form","private_metadata":"METADATAMARKER",
+   "blocks":[
+     {"type":"section","block_id":"intro","text":{"type":"mrkdwn","text":"About"}},
+     {"type":"input","block_id":"org","label":{"type":"plain_text","text":"Organisation"},"element":{"type":"static_select","action_id":"org",
+       "options":[{"text":{"type":"plain_text","text":"acme"},"value":"acme"},{"text":{"type":"plain_text","text":"globex"},"value":"globex"}]}},
+     {"type":"input","block_id":"repositories","label":{"type":"plain_text","text":"Repositories"},"element":{"type":"plain_text_input","action_id":"repositories"}},
+     {"type":"input","block_id":"ping","label":{"type":"plain_text","text":"Ping"},"element":{"type":"users_select","action_id":"ping"}}],
    "state":{"values":{
      "repositories":{"repositories":{"type":"plain_text_input","value":"pullcue/VALUEMARKER"}},
      "team":{"team":{"type":"plain_text_input","value":null}},
@@ -136,12 +142,13 @@ var (
 	gridUser      = chat.User{Tenant: "E1", ID: "U1"}
 )
 
-// submissionValues and submissionSelected are what submissionPayload's state
-// decodes to.
+// submissionValues, submissionSelected and submissionOptions are what
+// submissionPayload's state and blocks decode to.
 var (
 	submissionValues = map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread",
 		"events": "", "none": ""}
 	submissionSelected = map[string][]string{"events": {"reviews_complete", "checks_failed"}, "none": {}}
+	submissionOptions  = map[string][]string{"org": {"acme", "globex"}}
 )
 
 func TestDecode(t *testing.T) {
@@ -198,21 +205,25 @@ func TestDecode(t *testing.T) {
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
+			Options:  submissionOptions,
 		}},
 		{"submission on grid", request("interactive", submissionPayload(`{"id":"T1","domain":"acme","enterprise_id":"E1"}`, `{"id":"E1","name":"Acme"}`)), Submission{
 			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
+			Options:  submissionOptions,
 		}},
 		{"submission with no team, from an org-level install", request("interactive", submissionPayload("null", `{"id":"E1","name":"Acme"}`)), Submission{
 			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
+			Options:  submissionOptions,
 		}},
 		{"submission with no team and no enterprise", request("interactive", submissionPayload("null", "null")), Submission{
 			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
+			Options:  submissionOptions,
 		}},
 		{"home opened", request("events_api", eventPayload("", homeOpened)), HomeOpened{User: workspaceUser, Tab: TabHome}},
 		{"home opened on grid", request("events_api", eventPayload(`"enterprise_id":"E1",`, homeOpened)), HomeOpened{User: gridUser, Tab: TabHome}},

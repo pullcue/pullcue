@@ -125,6 +125,27 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	}
 }
 
+// command runs a slash command and returns the first message it is answered
+// with, which is the one that Slack gets.
+func (f fixture) command(c slackapp.Command) chat.Message {
+	var got []chat.Message
+	f.ui.Command(ctx, c, func(m chat.Message) { got = append(got, m) })
+	if len(got) == 0 {
+		return chat.Message{}
+	}
+	return got[0]
+}
+
+// submit submits a form and returns the first answer.
+func (f fixture) submit(s slackapp.Submission) slackapp.SubmissionReply {
+	var got []slackapp.SubmissionReply
+	f.ui.Submission(ctx, s, func(r slackapp.SubmissionReply) { got = append(got, r) })
+	if len(got) == 0 {
+		return slackapp.SubmissionReply{}
+	}
+	return got[0]
+}
+
 func (f fixture) link(t *testing.T, user chat.User, id records.GitHubUserID, login string) {
 	t.Helper()
 	_, _, err := f.db.PutLink(ctx, records.Link{GitHubUserID: id, GitHubLogin: login, Chat: user, Source: records.SourceSelf, LinkedAt: now})
@@ -189,7 +210,7 @@ func (f fixture) connectLink(t *testing.T, msg chat.Message, user chat.User) str
 func TestHelp(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	for _, text := range []string{"", "   ", "help", "conect", "list-rules", "rules", "connectx", "?"} {
-		got := f.ui.Command(ctx, command(alice, text)).PlainText()
+		got := f.command(command(alice, text)).PlainText()
 		if got != helpMessage {
 			t.Errorf("%q gave %q", text, got)
 		}
@@ -202,7 +223,7 @@ func TestConnect(t *testing.T) {
 		"It works once and expires in 10 minutes.\n" +
 		"If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation."
 	for _, text := range []string{"connect", "  Connect  ", "CONNECT now", "\tconnect"} {
-		msg := f.ui.Command(ctx, command(alice, text))
+		msg := f.command(command(alice, text))
 		if got := f.connectLink(t, msg, alice); got != want {
 			t.Errorf("%q gave %q, want %q", text, got, want)
 		}
@@ -219,14 +240,14 @@ func TestConnectNamesLinks(t *testing.T) {
 		"To link another GitHub account, open this link and authorise on GitHub as that account: Connect GitHub\n" +
 		"It works once and expires in 10 minutes.\n" +
 		"If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation."
-	if got := f.connectLink(t, f.ui.Command(ctx, command(alice, "connect")), alice); got != want {
+	if got := f.connectLink(t, f.command(command(alice, "connect")), alice); got != want {
 		t.Errorf("one link: %q, want %q", got, want)
 	}
 
 	f.link(t, alice, 102, "octocat-work")
 	f.link(t, bob, 103, "hubber")
 	want = strings.Replace(want, "@octocat.", "@octocat and @octocat-work.", 1)
-	if got := f.connectLink(t, f.ui.Command(ctx, command(alice, "connect")), alice); got != want {
+	if got := f.connectLink(t, f.command(command(alice, "connect")), alice); got != want {
 		t.Errorf("two links: %q, want %q", got, want)
 	}
 }
@@ -234,13 +255,13 @@ func TestConnectNamesLinks(t *testing.T) {
 func TestDisconnect(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	none := "Your Slack account is not linked to any GitHub account. Run /pullcue connect to link one."
-	if got := f.ui.Command(ctx, command(alice, "disconnect")).PlainText(); got != none {
+	if got := f.command(command(alice, "disconnect")).PlainText(); got != none {
 		t.Errorf("no links: %q, want %q", got, none)
 	}
 
 	f.link(t, alice, 101, "octocat")
 	want := "Your Slack account is no longer linked to GitHub @octocat. Run /pullcue connect to link again."
-	if got := f.ui.Command(ctx, command(alice, " Disconnect ")).PlainText(); got != want {
+	if got := f.command(command(alice, " Disconnect ")).PlainText(); got != want {
 		t.Errorf("one link: %q, want %q", got, want)
 	}
 
@@ -248,7 +269,7 @@ func TestDisconnect(t *testing.T) {
 	f.link(t, alice, 102, "octocat-work")
 	f.link(t, bob, 103, "hubber")
 	want = "Your Slack account is no longer linked to GitHub @octocat and @octocat-work. Run /pullcue connect to link again."
-	if got := f.ui.Command(ctx, command(alice, "DISCONNECT all")).PlainText(); got != want {
+	if got := f.command(command(alice, "DISCONNECT all")).PlainText(); got != want {
 		t.Errorf("two links: %q, want %q", got, want)
 	}
 	if got := f.logins(t, alice); len(got) != 0 {
@@ -257,7 +278,7 @@ func TestDisconnect(t *testing.T) {
 	if got := f.logins(t, bob); len(got) != 1 {
 		t.Errorf("bob has %v, want his one link kept", got)
 	}
-	if got := f.ui.Command(ctx, command(alice, "disconnect")).PlainText(); got != none {
+	if got := f.command(command(alice, "disconnect")).PlainText(); got != none {
 		t.Errorf("again: %q, want %q", got, none)
 	}
 }
@@ -266,7 +287,7 @@ func TestStoreFailure(t *testing.T) {
 	f := newFixture(t, failingStore{store.NewMemory()})
 	want := "Something went wrong. Try again in a minute."
 	for _, text := range []string{"connect", "disconnect"} {
-		if got := f.ui.Command(ctx, command(alice, text)).PlainText(); got != want {
+		if got := f.command(command(alice, text)).PlainText(); got != want {
 			t.Errorf("%s: %q, want %q", text, got, want)
 		}
 	}
@@ -279,9 +300,9 @@ func TestCommandTextNotLogged(t *testing.T) {
 	for _, st := range []store.Store{store.NewMemory(), failingStore{store.NewMemory()}} {
 		f := newFixture(t, st)
 		f.link(t, alice, 101, "octocat")
-		f.ui.Command(ctx, command(alice, "connect secret-words"))
-		f.ui.Command(ctx, command(alice, "disconnect secret-words"))
-		f.ui.Command(ctx, command(alice, "secret-words"))
+		f.command(command(alice, "connect secret-words"))
+		f.command(command(alice, "disconnect secret-words"))
+		f.command(command(alice, "secret-words"))
 		if s := f.log.String(); strings.Contains(s, "secret-words") || strings.Contains(s, "github.example") {
 			t.Errorf("the log holds the command's text or a link: %s", s)
 		}

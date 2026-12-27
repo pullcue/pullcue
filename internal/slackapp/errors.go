@@ -110,3 +110,7 @@ func wrap(method string, err error) error {
 // IsRefused reports whether err is Slack refusing the token a call was made
 // with.
 func IsRefused(err error) bool { return refusedCodes[errorCode(err)] }
+
+// IsViewGone reports whether err is Slack finding no view to update, as when
+// the user has closed it.
+func IsViewGone(err error) bool { return errorCode(err) == "not_found" }

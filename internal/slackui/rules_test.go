@@ -659,7 +659,7 @@ func TestSubmitPing(t *testing.T) {
 		{"", records.Ping{}},
 	} {
 		v["ping"] = step.value
-		if r := f.ui.Submission(ctx, formSubmission(alice, m, v)); r.Errors != nil {
+		if r := f.submit(formSubmission(alice, m, v)); r.Errors != nil {
 			t.Fatalf("%q was refused: %v", step.value, r.Errors)
 		}
 		saved, found, err := f.db.Rule(ctx, 1)
@@ -775,7 +775,7 @@ func TestListCommand(t *testing.T) {
 	f.seed(t, sampleRules()[0], records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}}, Channel: otherChan}, sampleRules()[1])
 
 	// Unlinked users can list.
-	if msg := f.ui.Command(ctx, inChannel(bob, "list", false)); len(msg.Lines) != 0 {
+	if msg := f.command(inChannel(bob, "list", false)); len(msg.Lines) != 0 {
 		t.Errorf("replied %q, want nothing", msg.PlainText())
 	}
 	c := f.slack.expect(t, "views.open")[0]
@@ -787,7 +787,7 @@ func TestListCommand(t *testing.T) {
 	}
 
 	f.slack.failWith("views.open", "expired_trigger_id")
-	if got := f.ui.Command(ctx, inChannel(bob, "list", false)).PlainText(); got != "Something went wrong. Try again in a minute." {
+	if got := f.command(inChannel(bob, "list", false)).PlainText(); got != "Something went wrong. Try again in a minute." {
 		t.Errorf("a failed open replied %q", got)
 	}
 	f.slack.expect(t, "views.open")
@@ -803,7 +803,7 @@ func TestRuleCommandsInDirectMessage(t *testing.T) {
 		"list": "Run /pullcue list in a channel to see the rules that post there.",
 		"add":  "Run /pullcue add in the channel the rule should post to.",
 	} {
-		if got := f.ui.Command(ctx, inChannel(alice, text, true)).PlainText(); got != want {
+		if got := f.command(inChannel(alice, text, true)).PlainText(); got != want {
 			t.Errorf("%s: %q, want %q", text, got, want)
 		}
 	}
@@ -814,13 +814,13 @@ func TestAddCommand(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	want := "To add a rule, link your GitHub account first: run /pullcue connect. " +
 		"PullCue needs it to check that you can read the rule's repositories."
-	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != want {
+	if got := f.command(inChannel(alice, "add", false)).PlainText(); got != want {
 		t.Errorf("unlinked: %q, want %q", got, want)
 	}
 	f.slack.expect(t)
 
 	f.link(t, alice, 101, "octocat")
-	if msg := f.ui.Command(ctx, inChannel(alice, " ADD ", false)); len(msg.Lines) != 0 {
+	if msg := f.command(inChannel(alice, " ADD ", false)); len(msg.Lines) != 0 {
 		t.Errorf("replied %q, want nothing", msg.PlainText())
 	}
 	c := f.slack.expect(t, "views.open")[0]
@@ -839,7 +839,7 @@ func TestAddWithoutOrganizations(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.github.insts = nil
-	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != msgNoOrgs {
+	if got := f.command(inChannel(alice, "add", false)).PlainText(); got != msgNoOrgs {
 		t.Errorf("replied %q", got)
 	}
 	f.slack.expect(t)
@@ -849,7 +849,7 @@ func TestAddWithoutOrganizations(t *testing.T) {
 	}
 
 	f.github.instsErr = errors.New("GitHub GET /app/installations: 502 Bad Gateway")
-	if got := f.ui.Command(ctx, inChannel(alice, "add", false)).PlainText(); got != failed().PlainText() {
+	if got := f.command(inChannel(alice, "add", false)).PlainText(); got != failed().PlainText() {
 		t.Errorf("replied %q", got)
 	}
 	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
@@ -915,7 +915,7 @@ func TestOrgSelect(t *testing.T) {
 func TestRuleCommandStoreFailure(t *testing.T) {
 	f := newFixture(t, failingStore{store.NewMemory()})
 	for _, text := range []string{"list", "add"} {
-		if got := f.ui.Command(ctx, inChannel(alice, text, false)).PlainText(); got != "Something went wrong. Try again in a minute." {
+		if got := f.command(inChannel(alice, text, false)).PlainText(); got != "Something went wrong. Try again in a minute." {
 			t.Errorf("%s: %q", text, got)
 		}
 	}
@@ -1008,7 +1008,7 @@ func TestDeleteMenu(t *testing.T) {
 	// list, redrawn with these rules and this notice.
 	confirm := func(name string, r records.Rule, rules []string, notice string) {
 		t.Helper()
-		reply := f.ui.Submission(ctx, deleteSubmission(alice, r))
+		reply := f.submit(deleteSubmission(alice, r))
 		c := f.slack.expect(t, "views.update")[0]
 		got, gotNotice := listed(t, c.view(t))
 		if reply.View != nil || reply.Errors != nil || c.ViewID != "VLIST" || !slices.Equal(got, rules) || gotNotice != notice {
@@ -1090,7 +1090,7 @@ func TestDeleteMenu(t *testing.T) {
 		f.link(t, alice, 101, "octocat")
 		f.slack.failWith("views.update", "not_found")
 		r, _, _ := f.db.Rule(ctx, 3)
-		reply := f.ui.Submission(ctx, deleteSubmission(alice, r))
+		reply := f.submit(deleteSubmission(alice, r))
 		f.slack.expect(t, "views.update")
 		if reply.View == nil {
 			t.Fatal("the delete view was not replaced by the list")
@@ -1104,7 +1104,7 @@ func TestDeleteMenu(t *testing.T) {
 		s := deleteSubmission(alice, records.Rule{Number: 2})
 		for _, m := range []string{"garbage", metadata{Channel: "C1", List: "VLIST"}.encode()} {
 			s.PrivateMetadata = m
-			if reply := f.ui.Submission(ctx, s); reply.View != nil || reply.Errors != nil {
+			if reply := f.submit(s); reply.View != nil || reply.Errors != nil {
 				t.Errorf("%s: answered %+v", m, reply)
 			}
 		}
@@ -1131,7 +1131,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			want := "PullCue is not in this channel, so it cannot post here. " +
 				"Run /invite @PullCue to invite it, then run /pullcue " + action + " again."
-			if got := f.ui.Command(ctx, inChannel(alice, action, false)).PlainText(); got != want {
+			if got := f.command(inChannel(alice, action, false)).PlainText(); got != want {
 				t.Errorf("replied %q, want %q", got, want)
 			}
 			f.slack.expect(t)
@@ -1144,7 +1144,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 				t.Errorf("%s pushed %q, want the form", a.ActionID, v.CallbackID)
 			}
 		}
-		r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: devChannel.ID, List: "VLIST"}, goodValues()))
+		r := f.submit(formSubmission(alice, metadata{Channel: devChannel.ID, List: "VLIST"}, goodValues()))
 		if got := r.Errors["repositories"]; !strings.HasPrefix(got, "PullCue is not in this channel") {
 			t.Errorf("the save answered %+v", r)
 		}
@@ -1153,7 +1153,7 @@ func TestRulesWherePullCueIsNotIn(t *testing.T) {
 		if v := f.slack.expect(t, "views.push")[0].view(t); v.CallbackID != callbackDelete {
 			t.Errorf("Delete pushed %q, want the delete view", v.CallbackID)
 		}
-		f.ui.Submission(ctx, deleteSubmission(alice, seeded[0]))
+		f.submit(deleteSubmission(alice, seeded[0]))
 		v := f.slack.expect(t, "views.update")[0].view(t)
 		if got, notice := listed(t, v); !slices.Equal(got, []string{"2"}) || notice != "" {
 			t.Errorf("after the delete: listed %v with %q", got, notice)
@@ -1172,15 +1172,15 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	f.link(t, alice, 101, "octocat")
 	f.dir.CanPostErr = errors.New("slack conversations.info: missing_scope: the Slack App needs the bot scopes channels:read and groups:read")
 
-	f.ui.Command(ctx, inChannel(alice, "list", false))
+	f.command(inChannel(alice, "list", false))
 	if v := f.slack.expect(t, "views.open")[0].view(t); v.CallbackID != callbackList {
 		t.Errorf("list opened %q, want the list", v.CallbackID)
 	}
-	f.ui.Command(ctx, inChannel(alice, "add", false))
+	f.command(inChannel(alice, "add", false))
 	if v := f.slack.expect(t, "views.open")[0].view(t); v.CallbackID != callbackForm {
 		t.Errorf("add opened %q, want the form", v.CallbackID)
 	}
-	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+	r := f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	if r.Errors != nil || r.View == nil {
 		t.Errorf("the save answered %+v", r)
 	}
@@ -1209,7 +1209,7 @@ func goodValues() map[string]string {
 func TestSubmitFromList(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
+	r := f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	// The list was redrawn before the answer, which closes the form.
 	c := f.slack.expect(t, "views.update")[0]
 	if r.Errors != nil || r.View != nil {
@@ -1227,7 +1227,7 @@ func TestSubmitFromList(t *testing.T) {
 	// Edit it from the list.
 	v := goodValues()
 	v["notify_on_close"] = "emoji"
-	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
+	r = f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
 	f.slack.expect(t, "views.update")
 	if r.Errors != nil || r.View != nil {
 		t.Errorf("answered %+v, want nothing", r)
@@ -1238,7 +1238,7 @@ func TestSubmitFromList(t *testing.T) {
 	}
 
 	// The same form again holds the old version.
-	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
+	r = f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST", Rule: 1, Version: saved.Version}, v))
 	f.slack.expect(t)
 	want := "This rule was changed or deleted since you opened it. Open the list again to see it as it is now."
 	if r.Errors["repositories"] != want || len(r.Errors) != 1 {
@@ -1248,7 +1248,7 @@ func TestSubmitFromList(t *testing.T) {
 	// The rule is saved, and if the list beneath cannot be redrawn, the form
 	// is replaced by the list.
 	f.slack.failWith("views.update", "not_found")
-	r = f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
+	r = f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	f.slack.expect(t, "views.update")
 	if r.Errors != nil || r.View == nil {
 		t.Fatalf("answered %+v, want the list", r)
@@ -1265,7 +1265,7 @@ func TestSubmitFromCommand(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
 	f.seed(t, sampleRules()[2])
-	r := f.ui.Submission(ctx, formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+	r := f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	f.slack.expect(t)
 	if r.Errors != nil || r.View == nil {
 		t.Fatalf("answered %+v, want the list", r)
@@ -1287,7 +1287,7 @@ func TestSubmitRefused(t *testing.T) {
 	}
 	m := metadata{Channel: "C1", List: "VLIST"}
 
-	r := f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	r := f.submit(formSubmission(alice, m, bad))
 	want := map[string]string{"repositories": "Link your GitHub account first: run /pullcue connect, then try again. " +
 		"PullCue needs it to check that you can read the rule's repositories."}
 	if !maps.Equal(r.Errors, want) {
@@ -1295,7 +1295,7 @@ func TestSubmitRefused(t *testing.T) {
 	}
 
 	f.link(t, alice, 101, "octocat")
-	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	r = f.submit(formSubmission(alice, m, bad))
 	for _, field := range []string{"repositories", "exclude_labels", "notify_on_approval"} {
 		if r.Errors[field] == "" {
 			t.Errorf("no message on %s: %v", field, r.Errors)
@@ -1308,7 +1308,7 @@ func TestSubmitRefused(t *testing.T) {
 	// A refusal about the rule as a whole goes beside the repositories, first.
 	f.dir.NoPost = map[chat.Channel]bool{devChannel: true}
 	bad["repositories"] = "acme api"
-	r = f.ui.Submission(ctx, formSubmission(alice, m, bad))
+	r = f.submit(formSubmission(alice, m, bad))
 	if got := r.Errors["repositories"]; !strings.HasPrefix(got, "PullCue is not in this channel, so the rules here cannot post.") ||
 		!strings.Contains(got, `"acme api" is not a repository name.`) {
 		t.Errorf("repositories: %q", got)
@@ -1323,13 +1323,13 @@ func TestSubmitRefused(t *testing.T) {
 func TestSubmitOtherForms(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	r := f.ui.Submission(ctx, slackapp.Submission{User: alice, CallbackID: "something_else", Values: goodValues()})
+	r := f.submit(slackapp.Submission{User: alice, CallbackID: "something_else", Values: goodValues()})
 	if r.Errors != nil || r.View != nil {
 		t.Errorf("answered %+v", r)
 	}
 	s := formSubmission(alice, metadata{}, goodValues())
 	s.PrivateMetadata = "garbage"
-	if r := f.ui.Submission(ctx, s); r.Errors["repositories"] != "Something went wrong. Close the form and open it again." {
+	if r := f.submit(s); r.Errors["repositories"] != "Something went wrong. Close the form and open it again." {
 		t.Errorf("bad metadata: %v", r.Errors)
 	}
 	f.slack.expect(t)
@@ -1344,15 +1344,15 @@ func TestRuleFlowsLogNoValues(t *testing.T) {
 	m := metadata{Channel: "C1", List: "VSECRETLIST"}
 	v := goodValues()
 	v["require_labels"] = "secret-label"
-	f.ui.Command(ctx, inChannel(alice, "list", false))
-	f.ui.Command(ctx, inChannel(alice, "add", false))
+	f.command(inChannel(alice, "list", false))
+	f.command(inChannel(alice, "add", false))
 	f.ui.Action(ctx, listAction(alice, actionAdd, ""))
-	f.ui.Submission(ctx, formSubmission(alice, m, v))
+	f.submit(formSubmission(alice, m, v))
 	v["notify_on_approval"] = "secret-mode"
-	f.ui.Submission(ctx, formSubmission(alice, m, v))
+	f.submit(formSubmission(alice, m, v))
 	saved, _, _ := f.db.Rule(ctx, 1)
 	f.ui.Action(ctx, deleteAction(alice, saved))
-	f.ui.Submission(ctx, deleteSubmission(alice, saved))
+	f.submit(deleteSubmission(alice, saved))
 	s := f.log.String()
 	for _, secret := range []string{"T-CMD", "T-ACT", "T-SUB", "VSECRETLIST", "secret-label", "secret-mode", `"channel"`} {
 		if strings.Contains(s, secret) {

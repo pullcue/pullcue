@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -34,6 +35,9 @@ type fakeHandler struct {
 	command chat.Message
 	reply   SubmissionReply
 	panics  bool
+	// early answers before the event is recorded, and again after it. silent
+	// never answers.
+	early, silent bool
 }
 
 func (h *fakeHandler) record(ev any) {
@@ -46,14 +50,24 @@ func (h *fakeHandler) record(ev any) {
 	}
 }
 
-func (h *fakeHandler) Command(_ context.Context, c Command) chat.Message {
-	h.record(c)
-	return h.command
+func (h *fakeHandler) Command(_ context.Context, c Command, answer func(chat.Message)) {
+	h.around(c, func() { answer(h.command) })
 }
 
-func (h *fakeHandler) Submission(_ context.Context, s Submission) SubmissionReply {
-	h.record(s)
-	return h.reply
+func (h *fakeHandler) Submission(_ context.Context, s Submission, answer func(SubmissionReply)) {
+	h.around(s, func() { answer(h.reply) })
+}
+
+// around records an event and answers it: first if the handler is early, not
+// at all if it is silent, and otherwise afterwards.
+func (h *fakeHandler) around(ev any, answer func()) {
+	if h.early {
+		answer()
+	}
+	h.record(ev)
+	if !h.silent {
+		answer()
+	}
 }
 
 func (h *fakeHandler) Action(_ context.Context, a Action)          { h.record(a) }
@@ -150,6 +164,39 @@ func TestDispatchAcknowledgements(t *testing.T) {
 			handler:   &fakeHandler{reply: SubmissionReply{View: view}},
 			wantAck:   `{"response_action":"update","view":{"type":"modal","title":{"type":"plain_text","text":"Rules","emoji":false},"blocks":null}}`,
 			wantOrder: "handle ack",
+		},
+		{
+			name:      "a command answered before the work",
+			req:       request("slash_commands", commandPayload("")),
+			handler:   &fakeHandler{early: true, command: chat.NewMessage(chat.Line{chat.Text("once")})},
+			wantAck:   `{"response_type":"ephemeral","text":"once"}`,
+			wantOrder: "ack handle",
+		},
+		{
+			name:      "a submission answered before the work",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{early: true, reply: SubmissionReply{Errors: map[string]string{"repositories": "Not found"}}},
+			wantAck:   `{"response_action":"errors","errors":{"repositories":"Not found"}}`,
+			wantOrder: "ack handle",
+		},
+		{
+			name:      "a command never answered",
+			req:       request("slash_commands", commandPayload("")),
+			handler:   &fakeHandler{silent: true},
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a submission never answered",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{silent: true},
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a submission whose handler panics after its answer",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{early: true, panics: true, reply: SubmissionReply{Errors: map[string]string{"repositories": "Not found"}}},
+			wantAck:   `{"response_action":"errors","errors":{"repositories":"Not found"}}`,
+			wantOrder: "ack handle",
 		},
 		{
 			name:      "an action",
@@ -250,6 +297,36 @@ func TestDispatchLog(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the log does not hold %s:\n%s", want, out)
 		}
+	}
+}
+
+// TestDispatchLogsTheAnswer checks that the log says when a request was
+// answered, apart from how long the whole call took, also when it panicked.
+func TestDispatchLogsTheAnswer(t *testing.T) {
+	for _, panics := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			s, _, _, logs := testSocket(t, &fakeHandler{})
+			s.handler = slowHandler{Handler: s.handler, panics: panics}
+			s.dispatch(t.Context(), t.Context(), request("interactive", submissionPayload(`{"id":"T1"}`, "null")))
+			if out := logs.String(); !strings.Contains(out, "answered=1s duration=5s") {
+				t.Errorf("the log does not say when the answer was sent:\n%s", out)
+			}
+		})
+	}
+}
+
+// slowHandler answers a submission after a second, and works for 4 more.
+type slowHandler struct {
+	Handler
+	panics bool
+}
+
+func (h slowHandler) Submission(_ context.Context, _ Submission, answer func(SubmissionReply)) {
+	time.Sleep(time.Second)
+	answer(SubmissionReply{})
+	time.Sleep(4 * time.Second)
+	if h.panics {
+		panic("handler failed")
 	}
 }
 

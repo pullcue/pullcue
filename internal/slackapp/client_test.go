@@ -327,6 +327,7 @@ func TestErrorClass(t *testing.T) {
 		{"no text", 200, `{"ok":false,"error":"no_text"}`, true, false},
 		{"bad arguments", 200, `{"ok":false,"error":"invalid_arguments"}`, true, false},
 		{"DMs to the app turned off", 200, `{"ok":false,"error":"messages_tab_disabled"}`, true, false},
+		{"a view that is closed", 200, `{"ok":false,"error":"not_found"}`, true, false},
 		{"a code PullCue does not know", 200, `{"ok":false,"error":"something_new"}`, true, false},
 		{"a request that is too large", 413, `<html>too large</html>`, true, false},
 		{"a proxy in the way", 403, `<html>no</html>`, false, false},
@@ -350,7 +351,7 @@ func TestErrorClass(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeSlack(t)
-			for _, m := range []string{"chat.postMessage", "chat.update", "reactions.add", "users.info", "auth.test"} {
+			for _, m := range []string{"chat.postMessage", "chat.update", "reactions.add", "users.info", "auth.test", "views.update"} {
 				f.answer(m, func(url.Values) (int, string) { return tt.status, tt.body })
 			}
 			c := f.client()
@@ -365,6 +366,7 @@ func TestErrorClass(t *testing.T) {
 				"post": postErr, "dm": dmErr, "reply": replyErr,
 				"edit": c.Edit(ctx, ref, testMessage), "react": c.React(ctx, ref, "x"),
 				"users.info": nameErr, "auth.test": authErr,
+				"views.update": c.UpdateView(ctx, "V1", slack.ModalViewRequest{}),
 			}
 			for op, err := range errs {
 				if err == nil {
@@ -376,6 +378,9 @@ func TestErrorClass(t *testing.T) {
 				}
 				if IsRefused(err) != tt.refused {
 					t.Errorf("%s: %v: refused %v, want %v", op, err, IsRefused(err), tt.refused)
+				}
+				if gone := strings.Contains(tt.body, `"not_found"`); IsViewGone(err) != gone {
+					t.Errorf("%s: %v: view gone %v, want %v", op, err, IsViewGone(err), gone)
 				}
 				if strings.Contains(err.Error(), testToken) {
 					t.Errorf("%s: the error shows the token", op)

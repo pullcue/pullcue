@@ -86,6 +86,10 @@ type Submission struct {
 	// set of checkboxes or a multi-select. It is empty for a block with none
 	// chosen, and has no entry for any other input.
 	Selected map[string][]string
+	// Options holds, by block ID, the value of every option that each static
+	// select of the view offers, chosen or not, so that the form can be drawn
+	// again with the same ones. It has no entry for any other input.
+	Options map[string][]string
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
 	Trigger string
@@ -262,6 +266,7 @@ func decodeInteraction(payload []byte) (any, error) {
 			PrivateMetadata: ic.View.PrivateMetadata,
 			Values:          values(ic.View.State),
 			Selected:        selectedValues(ic.View.State),
+			Options:         options(ic.View.Blocks),
 			Trigger:         ic.TriggerID,
 		}, nil
 	}
@@ -342,6 +347,28 @@ func selectedValues(state *slack.ViewState) map[string][]string {
 				out[blockID] = append([]string{}, selected(a)...)
 			}
 		}
+	}
+	return out
+}
+
+// options gives, by block ID, the values of the options in each static select
+// of a view's input blocks.
+func options(blocks slack.Blocks) map[string][]string {
+	out := map[string][]string{}
+	for _, b := range blocks.BlockSet {
+		in, ok := b.(*slack.InputBlock)
+		if !ok {
+			continue
+		}
+		sel, ok := in.Element.(*slack.SelectBlockElement)
+		if !ok || sel.Type != slack.OptTypeStatic {
+			continue
+		}
+		vals := make([]string, len(sel.Options))
+		for i, o := range sel.Options {
+			vals[i] = o.Value
+		}
+		out[in.BlockID] = vals
 	}
 	return out
 }
