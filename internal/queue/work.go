@@ -567,14 +567,26 @@ func (w *Worker) finish(l *lease, j *judge, entries []records.Entry, outcomes []
 // saveShown writes what a destination has been told and shown about each pull
 // request that a job handled, if that has changed. If it cannot be written for one,
 // it is for the others all the same, because the message that told them has gone.
+// Only a data store that fails twice ends that. Its failure is the error rather
+// than a conflict, so that the message waits before it goes again.
 func (w *Worker) saveShown(ctx context.Context, j *judge) error {
-	var errs []error
+	var conflict, failure error
 	for _, ref := range j.order {
-		if s := j.subjects[ref]; s.handled && !sameShown(s.stored, s.shown) {
-			errs = append(errs, w.saveSubject(ctx, ref, s))
+		s := j.subjects[ref]
+		if !s.handled || sameShown(s.stored, s.shown) {
+			continue
+		}
+		switch err := w.saveSubject(ctx, ref, s); {
+		case err == nil:
+		case errors.Is(err, records.ErrConflict):
+			conflict = err
+		case failure != nil:
+			return failure
+		default:
+			failure = err
 		}
 	}
-	return errors.Join(errs...)
+	return cmp.Or(failure, conflict)
 }
 
 func (w *Worker) saveSubject(ctx context.Context, ref records.PRRef, s *subject) error {
