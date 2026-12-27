@@ -571,8 +571,8 @@ func TestSubscriptionFormRefused(t *testing.T) {
 				t.Errorf("submitting the form again sends %s, want %s", got, want)
 			}
 
-			// With the view closed, a direct message says it.
-			f.slack.failWith("views.update", "not_found")
+			// If the view cannot be drawn, a direct message says it.
+			f.slack.failWith("views.update", "internal_error")
 			f.submit(tt.s)
 			f.expectDM(t, tt.s.User, "Your subscription was not saved.\n"+tt.msg+"\nOpen the Home tab to try again.")
 			f.slack.expect(t, "views.update")
@@ -928,12 +928,12 @@ func TestSubscriptionFails(t *testing.T) {
 	}
 }
 
-// Someone who closed the view is not told that a subscription was saved, which
-// the tab shows, and is told that one they have already was not changed.
-func TestSubscriptionWithTheViewClosed(t *testing.T) {
+// Someone whose view cannot be drawn, as when they closed it, is not told that a
+// subscription was saved, which the tab shows, and is told that one they have already was not changed.
+func TestSubscriptionNotDrawn(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	f.slack.failWith("views.update", "not_found")
+	f.slack.failWith("views.update", "internal_error")
 	f.submit(typing(alice, "acme/api"))
 	f.onePublished(t, alice)
 	if calls := f.sender.Calls(); len(calls) != 0 {

@@ -795,8 +795,7 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 		return
 	}
 	started := time.Now()
-	waiting := WaitingView(title, "Deleting…", u.lookAtList())
-	answer(slackapp.SubmissionReply{View: &waiting})
+	waiting := answerWaiting(s, answer, title, "Deleting…", u.lookAtList())
 
 	channel := chat.Channel{ID: m.Channel}
 	why := u.deleteRule(ctx, s.User, channel, m.Rule, m.Version)
@@ -804,7 +803,7 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	ctx, cancel := drawing(ctx)
 	defer cancel()
 	u.redrawList(ctx, s.User, m.List, channel, "")
-	r := result{user: s.User, waiting: s.ViewID, work: work,
+	r := result{user: s.User, waiting: waiting, work: work,
 		view: ResultView(title, backToList, section("", "Rule deleted"))}
 	if why != "" {
 		r.view = ResultView(title, backToList, section("", "This rule was not deleted."), section("", limit(why, 3000)))
@@ -891,8 +890,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 	title := formTitle(m.Rule)
 	started := time.Now()
-	waiting := WaitingView(title, "Saving…", u.lookAtList())
-	answer(slackapp.SubmissionReply{View: &waiting})
+	waiting := answerWaiting(s, answer, title, "Saving…", u.lookAtList())
 
 	channel := chat.Channel{ID: m.Channel}
 	e := ReadForm(s.Values)
@@ -909,7 +907,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 
 	ctx, cancel := drawing(ctx)
 	defer cancel()
-	r := result{user: s.User, waiting: s.ViewID, work: work}
+	r := result{user: s.User, waiting: waiting, work: work}
 	about := aboutRule(channel, "saved")
 	closing := "Close"
 	if m.List != "" {

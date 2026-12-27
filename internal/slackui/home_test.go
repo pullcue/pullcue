@@ -61,6 +61,10 @@ func (f *fakeViews) UpdateView(ctx context.Context, viewID string, view slack.Mo
 	return f.modals.UpdateView(ctx, viewID, view)
 }
 
+func (f *fakeViews) UpdateExternalView(ctx context.Context, externalID string, view slack.ModalViewRequest) error {
+	return f.modals.UpdateExternalView(ctx, externalID, view)
+}
+
 // take returns the views published since the last take.
 func (f *fakeViews) take() []publishedView {
 	f.mu.Lock()

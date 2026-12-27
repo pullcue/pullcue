@@ -610,8 +610,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 	}
 	title := subscriptionTitle(m.Repository)
 	started := time.Now()
-	waiting := WaitingView(title, "Saving…", "look at the Home tab to see whether your change was made.")
-	answer(slackapp.SubmissionReply{View: &waiting})
+	waiting := answerWaiting(s, answer, title, "Saving…", "look at the Home tab to see whether your change was made.")
 
 	f := ReadSubscriptionForm(s.Values, s.Selected, SubscriptionForm{Repository: m.Repository, Ticks: m.Shown, Shown: m.Shown})
 	change := f.change(s.Values, u.delivery)
@@ -627,7 +626,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		saved, err = u.settings.ChangeRepository(work, account, m.Repository, change)
 	}
 	done()
-	r := result{user: s.User, waiting: s.ViewID, work: time.Since(started)}
+	r := result{user: s.User, waiting: waiting, work: time.Since(started)}
 
 	ctx, cancel := drawing(ctx)
 	defer cancel()

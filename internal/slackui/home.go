@@ -30,6 +30,8 @@ type Views interface {
 	PushView(ctx context.Context, trigger string, view slack.ModalViewRequest) (string, error)
 	// UpdateView replaces an open modal.
 	UpdateView(ctx context.Context, viewID string, view slack.ModalViewRequest) error
+	// UpdateExternalView replaces an open modal, named by its external ID.
+	UpdateExternalView(ctx context.Context, externalID string, view slack.ModalViewRequest) error
 }
 
 // The action IDs of the App Home tab's elements: Connect GitHub,

@@ -705,9 +705,10 @@ func TestModalViews(t *testing.T) {
 		}},
 	}
 	type sent struct {
-		Trigger string `json:"trigger_id"`
-		ViewID  string `json:"view_id"`
-		View    struct {
+		Trigger    string `json:"trigger_id"`
+		ViewID     string `json:"view_id"`
+		ExternalID string `json:"external_id"`
+		View       struct {
 			Type            string            `json:"type"`
 			PrivateMetadata string            `json:"private_metadata"`
 			Blocks          []json.RawMessage `json:"blocks"`
@@ -722,12 +723,13 @@ func TestModalViews(t *testing.T) {
 		{"views.open", func() (string, error) { return c.OpenView(context.Background(), "T-1", view) }, "T-1", ""},
 		{"views.push", func() (string, error) { return c.PushView(context.Background(), "T-2", view) }, "T-2", ""},
 		{"views.update", func() (string, error) { return "", c.UpdateView(context.Background(), "V-3", view) }, "", "V-3"},
+		{"views.update", func() (string, error) { return "", c.UpdateExternalView(context.Background(), "V-4-ID", view) }, "", ""},
 	} {
 		wantID := ""
 		if tt.trigger != "" {
 			wantID = "VNEW"
-			f.answerJSON(tt.method, `{"ok":true,"view":{"id":"VNEW"}}`)
 		}
+		f.answerJSON(tt.method, `{"ok":true,"view":{"id":"VNEW"}}`)
 		if id, err := tt.call(); err != nil || id != wantID {
 			t.Fatalf("%s: view %q, %v", tt.method, id, err)
 		}
@@ -738,6 +740,9 @@ func TestModalViews(t *testing.T) {
 		var got sent
 		if err := json.Unmarshal(calls[0].Body, &got); err != nil {
 			t.Fatalf("body %s: %v", calls[0].Body, err)
+		}
+		if wantExternal := tt.method == "views.update" && tt.viewID == ""; (got.ExternalID == "V-4-ID") != wantExternal {
+			t.Errorf("%s sent %s", tt.method, calls[0].Body)
 		}
 		if got.Trigger != tt.trigger || got.ViewID != tt.viewID || got.View.Type != "modal" ||
 			got.View.PrivateMetadata != `{"channel":"C1"}` || len(got.View.Blocks) != 1 {

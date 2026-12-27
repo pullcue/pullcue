@@ -2,6 +2,7 @@ package slackui
 
 import (
 	"context"
+	"crypto/rand"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -29,6 +30,14 @@ const drawLimit = 6 * time.Second
 // needs more than three: what is beneath the view or in it is read and drawn, the
 // view is updated, and a direct message is sent.
 const drawCallLimit = 2 * time.Second
+
+// firstRetry and maxRetry are the first and the longest wait between tries to
+// replace a waiting view that Slack does not know yet. Each wait is twice the one
+// before.
+const (
+	firstRetry = 100 * time.Millisecond
+	maxRetry   = 400 * time.Millisecond
+)
 
 // openLimit is how long after a command or a button press a view may still open.
 // Slack's trigger lasts 3 seconds, which is also how long a command waits for its
@@ -61,6 +70,21 @@ func WaitingView(title, doing, stuck string) slack.ModalViewRequest {
 	}
 }
 
+// answerWaiting answers a submission with a waiting view, and returns the
+// external ID to draw the result by. The ID is a new one each time, because a form
+// that comes back can be submitted again in the same view.
+//
+// The view's own ID would not do. It is the ID of the form as well, and Slack takes
+// an update sent straight after the answer before the answer itself, which then
+// covers the result. The external ID is not known to Slack until it has taken the
+// answer.
+func answerWaiting(s slackapp.Submission, answer func(slackapp.SubmissionReply), title, doing, stuck string) string {
+	view := WaitingView(title, doing, stuck)
+	view.ExternalID = s.ViewID + "-" + rand.Text()
+	answer(slackapp.SubmissionReply{View: &view})
+	return view.ExternalID
+}
+
 // ResultView says how something ended, in the place of the waiting view. closing
 // is what its close button says.
 func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewRequest {
@@ -76,7 +100,7 @@ func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewReq
 // result is how something ended, for draw.
 type result struct {
 	user chat.User
-	// waiting is the view ID of the waiting view, and view what replaces it.
+	// waiting is the external ID of the waiting view, and view what replaces it.
 	waiting string
 	view    slack.ModalViewRequest
 	// work is how long the work took.
@@ -99,10 +123,36 @@ func (u *UI) updateView(ctx context.Context, viewID string, view slack.ModalView
 	return u.views.UpdateView(ctx, viewID, view)
 }
 
-// draw replaces the waiting view with a result. It tries once. If that fails, a
-// user who has to be told gets a direct message, which is also tried once.
+// updateWaiting replaces a waiting view, within drawCallLimit. While Slack does
+// not know the view, it tries again: Slack may not have taken the answer that
+// showed it yet. A view that was closed looks the same, so the last error is then
+// that the view is gone.
+func (u *UI) updateWaiting(ctx context.Context, externalID string, view slack.ModalViewRequest) error {
+	ctx, cancel := context.WithTimeout(ctx, drawCallLimit)
+	defer cancel()
+	var gone error
+	for wait := firstRetry; ; wait = min(2*wait, maxRetry) {
+		err := u.views.UpdateExternalView(ctx, externalID, view)
+		switch {
+		case slackapp.IsViewGone(err):
+			gone = err
+		case err != nil && gone != nil && ctx.Err() != nil:
+			return gone
+		default:
+			return err
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return gone
+		}
+	}
+}
+
+// draw replaces the waiting view with a result. If that fails, a user who has to
+// be told gets a direct message, which is tried once.
 func (u *UI) draw(ctx context.Context, r result) {
-	err := u.updateView(ctx, r.waiting, r.view)
+	err := u.updateWaiting(ctx, r.waiting, r.view)
 	if err == nil {
 		u.log.Info("result drawn", "chat_user", r.user.ID, "result", r.view.CallbackID, "work", r.work)
 		return

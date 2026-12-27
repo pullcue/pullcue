@@ -509,6 +509,15 @@ func (c *Client) UpdateView(ctx context.Context, viewID string, view slack.Modal
 	return wrap("views.update", err)
 }
 
+// UpdateExternalView replaces an open modal, named by the external ID it was
+// given. IsViewGone reports the error for a view that is not open, which one
+// given in the answer to a submission is not until Slack has taken the answer.
+func (c *Client) UpdateExternalView(ctx context.Context, externalID string, view slack.ModalViewRequest) error {
+	view.Type = slack.VTModal
+	_, err := c.api.UpdateViewContext(ctx, view, externalID, "", "")
+	return wrap("views.update", err)
+}
+
 // DisplayName gives the user's display name, or their real name if they
 // have none, or their user name.
 func (c *Client) DisplayName(ctx context.Context, u chat.User) (string, error) {

@@ -36,8 +36,18 @@ import (
 type slackCall struct {
 	Method  string
 	Trigger string `json:"trigger_id"`
-	ViewID  string `json:"view_id"`
-	View    json.RawMessage
+	// ViewID is the view that is updated. For one named by an external ID, which
+	// is kept too, it is the view of the submission that gave it that ID.
+	ViewID     string `json:"view_id"`
+	ExternalID string `json:"external_id"`
+	View       json.RawMessage
+}
+
+// submittedIn is the view whose submission was answered with a waiting view that
+// has the external ID.
+func submittedIn(externalID string) string {
+	id, _, _ := strings.Cut(externalID, "-")
+	return id
 }
 
 // view decodes the call's view.
@@ -69,14 +79,21 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		}
 		c := slackCall{Method: method}
 		var req struct {
-			Trigger string          `json:"trigger_id"`
-			ViewID  string          `json:"view_id"`
-			View    json.RawMessage `json:"view"`
+			Trigger    string          `json:"trigger_id"`
+			ViewID     string          `json:"view_id"`
+			ExternalID string          `json:"external_id"`
+			View       json.RawMessage `json:"view"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			t.Errorf("%s: the body is not JSON: %v", method, err)
 		}
-		c.Trigger, c.ViewID, c.View = req.Trigger, req.ViewID, req.View
+		c.Trigger, c.ViewID, c.ExternalID, c.View = req.Trigger, req.ViewID, req.ExternalID, req.View
+		if c.ExternalID != "" {
+			if c.ViewID != "" {
+				t.Errorf("%s names a view by both of its IDs", method)
+			}
+			c.ViewID = submittedIn(c.ExternalID)
+		}
 		if r.Header.Get("Authorization") != "Bearer xoxb-test-token" {
 			t.Errorf("%s was not sent the bot token", method)
 		}
@@ -1276,11 +1293,11 @@ func TestDeleteMenu(t *testing.T) {
 			"PullCue needs it to check that you can read the rule's repositories.")
 	})
 
-	// The user closed both views while the rule was being deleted: the delete
-	// is done, and they are told nothing more.
-	t.Run("deleted with the view closed", func(t *testing.T) {
+	// The views cannot be drawn: the delete is done, and the user is told nothing
+	// more. TestDrawInAClosedView covers a user who closed them.
+	t.Run("deleted and not drawn", func(t *testing.T) {
 		f.link(t, alice, 101, "octocat")
-		f.slack.failWith("views.update", "not_found")
+		f.slack.failWith("views.update", "internal_error")
 		r, _, _ := f.db.Rule(ctx, 3)
 		f.submit(deleteSubmission(alice, r))
 		f.slack.expect(t, "views.update", "views.update")
@@ -1291,7 +1308,7 @@ func TestDeleteMenu(t *testing.T) {
 			t.Errorf("sent %+v", dms)
 		}
 	})
-	t.Run("refused with the view closed", func(t *testing.T) {
+	t.Run("refused and not drawn", func(t *testing.T) {
 		f.submit(deleteSubmission(alice, seeded[1]))
 		f.slack.expect(t, "views.update", "views.update")
 		f.expectDM(t, alice, "Your rule for #C1 was not deleted.\n"+
@@ -1414,6 +1431,11 @@ func (f fixture) waits(t *testing.T, s slackapp.Submission, title, doing string)
 		t.Fatalf("answered %+v, want one waiting view", got)
 	}
 	v := *got[0].View
+	// The result is drawn by the ID of the waiting view, which the form never had.
+	calls := f.slack.peek()
+	if last := calls[len(calls)-1]; v.ExternalID == "" || last.ExternalID != v.ExternalID || submittedIn(v.ExternalID) != s.ViewID {
+		t.Errorf("answered with the view %q, and drew the result in %q", v.ExternalID, last.ExternalID)
+	}
 	if v.Title.Text != title || v.CallbackID != callbackWaiting || v.Submit != nil || !slices.Equal(sections(v), []string{doing}) {
 		t.Errorf("answered with %s", mustJSON(t, v))
 	}
@@ -1535,9 +1557,9 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("stale: %s", c[1].View)
 	}
 
-	// The user closed the views while the rule was being saved. It is saved, and
+	// The views cannot be drawn. The rule is saved, and
 	// the note in the channel says so, so they get no direct message.
-	f.slack.failWith("views.update", "not_found")
+	f.slack.failWith("views.update", "internal_error")
 	f.submit(formSubmission(alice, metadata{Channel: "C1", List: "VLIST"}, goodValues()))
 	f.slack.expect(t, "views.update", "views.update")
 	if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
@@ -1625,8 +1647,8 @@ func TestSubmitRefused(t *testing.T) {
 		t.Errorf("messages %v", got)
 	}
 
-	// With the view closed, a direct message says all of it.
-	f.slack.failWith("views.update", "not_found")
+	// If the view cannot be drawn, a direct message says all of it.
+	f.slack.failWith("views.update", "internal_error")
 	f.submit(formSubmission(alice, m, again))
 	f.slack.expect(t, "views.update")
 	f.expectDM(t, alice, "Your rule for #C1 was not saved.\n"+sections(v)[1]+"\n"+under(v)["repositories"]+
@@ -1650,7 +1672,7 @@ func TestSubmitToFullChannel(t *testing.T) {
 	if v.CallbackID != callbackResult || !slices.Equal(sections(v), []string{"This rule was not saved.", why}) {
 		t.Errorf("showed %q", sections(v))
 	}
-	f.slack.failWith("views.update", "not_found")
+	f.slack.failWith("views.update", "internal_error")
 	f.submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
 	f.expectDM(t, alice, "Your rule for #C1 was not saved.\n"+why+"\nRun /pullcue list in the channel to see its rules.")
 }
@@ -1664,6 +1686,12 @@ type memViews struct {
 	updates []memUpdate
 	// stuck makes every call wait until it is given up.
 	stuck bool
+	// unknown is how many times an external ID is not found before it is, or below
+	// 0 that it never is. missed is when each of those tries was made.
+	unknown int
+	missed  []time.Duration
+	// external are the external IDs of the updates that named one.
+	external []string
 }
 
 func (m *memViews) OpenView(ctx context.Context, trigger string, v slack.ModalViewRequest) (string, error) {
@@ -1693,6 +1721,19 @@ func (m *memViews) UpdateView(ctx context.Context, id string, v slack.ModalViewR
 	}
 	return nil
 }
+
+func (m *memViews) UpdateExternalView(ctx context.Context, id string, v slack.ModalViewRequest) error {
+	if m.unknown != 0 {
+		m.unknown--
+		m.missed = append(m.missed, time.Since(m.start))
+		return errViewGone
+	}
+	m.external = append(m.external, id)
+	return m.UpdateView(ctx, submittedIn(id), v)
+}
+
+// errViewGone is what slackapp.Client gives for a view that Slack does not know.
+var errViewGone = fmt.Errorf("slack views.update: %w", slack.SlackErrorResponse{Err: "not_found"})
 
 // timed runs a test in fake time, with GitHub taking wait for each call, or never
 // answering below 0. The user alice is linked.
@@ -1768,6 +1809,54 @@ func TestRuleWhenGitHubNeverAnswers(t *testing.T) {
 		want := []string{"This rule was not deleted.", "GitHub did not answer in time, so PullCue could not check that you can delete it. Try again in a minute."}
 		if len(m.updates) != 2 || !slices.Equal(sections(m.updates[1].view), want) {
 			t.Errorf("delete: updates %+v", m.updates)
+		}
+	})
+}
+
+// Slack does not know the waiting view until it has taken the answer, so the
+// result is tried again until it does.
+func TestDrawBeforeSlackHasTheAnswer(t *testing.T) {
+	timed(t, 0, func(t *testing.T, f fixture, m *memViews) {
+		m.unknown = 3
+		s := formSubmission(alice, metadata{Channel: "C1"}, goodValues())
+		f.submit(s)
+		want := []time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond}
+		if !slices.Equal(m.missed, want) || len(m.updates) != 1 || m.updates[0].at != 700*time.Millisecond || m.updates[0].id != "VFORM" {
+			t.Errorf("tried at %v, updates %+v", m.missed, m.updates)
+		}
+		// The same form, submitted again in the same view, gets another ID.
+		f.submit(s)
+		if len(m.external) != 2 || m.external[0] == m.external[1] {
+			t.Errorf("external IDs %q", m.external)
+		}
+	})
+}
+
+// A view that the user closed looks as one whose answer Slack has not taken yet.
+// The drawing is given up in time for the direct message, which only someone whose
+// form was not saved gets.
+func TestDrawInAClosedView(t *testing.T) {
+	timed(t, 0, func(t *testing.T, f fixture, m *memViews) {
+		m.unknown = -1
+		submit := func(s slackapp.Submission) {
+			t.Helper()
+			f.log.Reset()
+			if _, took := f.answeredAt(s); took != drawCallLimit {
+				t.Errorf("drawing took %v", took)
+			}
+			if log := f.log.String(); !strings.Contains(log, "view_closed=true") {
+				t.Errorf("log %s", log)
+			}
+		}
+		submit(formSubmission(alice, metadata{Channel: "C1"}, goodValues()))
+		if calls := f.sender.Calls(); len(calls) != 0 {
+			t.Errorf("sent %+v", calls)
+		}
+		bad := goodValues()
+		bad["repositories"] = "secret"
+		submit(formSubmission(alice, metadata{Channel: "C1"}, bad))
+		if calls := f.sender.Calls(); len(calls) != 1 || !strings.HasPrefix(calls[0].Message.PlainText(), "Your rule for #C1 was not saved.") {
+			t.Errorf("sent %+v", calls)
 		}
 	})
 }
