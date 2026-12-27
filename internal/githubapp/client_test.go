@@ -502,6 +502,36 @@ func TestMembership(t *testing.T) {
 	}
 }
 
+func TestMembersPaging(t *testing.T) {
+	f := newFake(t)
+	fail := false
+	f.handle("GET /orgs/{org}/members", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("org") != "acme" || r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("asked for %s", r.URL)
+		}
+		switch {
+		case r.URL.Query().Get("page") != "2":
+			w.Header().Set("Link", fmt.Sprintf(`<%s/orgs/acme/members?per_page=100&page=2>; rel="next"`, f.srv.URL))
+			_, _ = io.WriteString(w, `[{"id":1,"login":"alice","type":"User"},{"id":2,"login":"bob","type":"User"}]`)
+		case fail:
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			_, _ = io.WriteString(w, `[{"id":3,"login":"carol","type":"User"}]`)
+		}
+	})
+	c := f.app().Client(7)
+	got, err := c.Members(context.Background(), "acme")
+	if want := []Account{{ID: 1, Login: "alice", Type: "User"}, {ID: 2, Login: "bob", Type: "User"}, {ID: 3, Login: "carol", Type: "User"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Members = %+v, %v", got, err)
+	}
+	// Part of a list is not returned as the whole.
+	fail = true
+	if got, err := c.Members(context.Background(), "acme"); !IsRateLimited(err) || got != nil {
+		t.Errorf("Members with no calls left = %+v, %v", got, err)
+	}
+}
+
 func TestTeamMember(t *testing.T) {
 	f := newFake(t)
 	f.handle("GET /orgs/{org}/teams/{slug}/memberships/{login}", func(w http.ResponseWriter, r *http.Request) {

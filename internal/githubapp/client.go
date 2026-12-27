@@ -108,6 +108,27 @@ func (c *Client) Membership(ctx context.Context, org, login string) (member bool
 	return member, body.User.ID, err
 }
 
+// Members lists the members of an organisation. GitHub gives an installation those
+// who conceal their membership too, but its reference does not say so. An account
+// that is not in the list is therefore to be asked about before it is taken for no
+// member.
+func (c *Client) Members(ctx context.Context, org string) ([]Account, error) {
+	var all []Account
+	path := "/orgs/" + url.PathEscape(org) + "/members?per_page=" + strconv.Itoa(perPage)
+	for path != "" {
+		var page []Account
+		h, err := c.call(ctx, "list_organization_members", http.MethodGet, path, nil, &page)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if path, err = c.app.nextPage(h); err != nil {
+			return nil, err
+		}
+	}
+	return all, nil
+}
+
 // active reads the state of a membership: active, or pending for someone who has
 // been invited and has not accepted yet.
 func active(path, state string) (bool, error) {

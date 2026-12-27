@@ -36,7 +36,8 @@ type PeopleGitHub interface {
 // it. GitHub's addresses take a login, and a login can be given up and taken by
 // someone else. So an answer counts only if it is about the account with the
 // ID. When it is not, the account is read by its ID, and the question is asked
-// again with the login it has now.
+// again with the login it has now. An account whose login is empty is read by its
+// ID first.
 //
 // A People is for one operation, such as saving one form: it reads an account by
 // its ID once, however many questions need that. An installation that is not given
@@ -116,13 +117,18 @@ func (p *People) ask(ctx context.Context, installation int64, who Account, quest
 	about := func(account int64) bool { return account != 0 && account == who.ID }
 
 	login = p.lastLogin(who)
-	yes, account, err := question(login)
-	missing := IsNotFound(err)
-	if err != nil && !missing {
-		return false, "", err
-	}
-	if !missing && about(account) {
-		return yes, login, nil
+	var account int64
+	missing := false
+	// Without a login, the question would name no account.
+	if login != "" {
+		yes, account, err = question(login)
+		missing = IsNotFound(err)
+		if err != nil && !missing {
+			return false, "", err
+		}
+		if !missing && about(account) {
+			return yes, login, nil
+		}
 	}
 
 	now, found, err := p.read(ctx, installation, who)

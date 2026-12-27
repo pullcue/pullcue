@@ -280,6 +280,34 @@ func TestPeople(t *testing.T) {
 }
 
 // An organisation's member who is not in the team is not a member of the team.
+// An account whose login is not known is read by its ID, and no question is asked
+// without a login.
+func TestPeopleWithNoLogin(t *testing.T) {
+	who := Account{ID: 1}
+	for what, question := range questions {
+		for _, tt := range []struct {
+			name string
+			gh   *peopleGitHub
+			want bool
+			// asks is whether a question follows the read.
+			asks, fails bool
+		}{
+			{"yes", &peopleGitHub{accounts: map[string]int64{"alice": 1}, may: map[int64]bool{1: true}}, true, true, false},
+			{"no", &peopleGitHub{accounts: map[string]int64{"alice": 1}}, false, true, false},
+			{"no account for the ID", &peopleGitHub{accounts: map[string]int64{"bob": 2}, may: map[int64]bool{2: true}}, false, false, false},
+			{"the read fails", &peopleGitHub{accounts: map[string]int64{"alice": 1}, readErr: errors.New("no answer")}, false, false, true},
+		} {
+			got, err := question(NewPeople(tt.gh, slog.New(slog.DiscardHandler), nil), t.Context(), who)
+			if got != tt.want || (err != nil) != tt.fails {
+				t.Errorf("%s, %s: %v, %v", what, tt.name, got, err)
+			}
+			if len(tt.gh.calls) == 0 || tt.gh.calls[0] != "user" || (len(tt.gh.calls) > 1) != tt.asks {
+				t.Errorf("%s, %s: calls %q", what, tt.name, tt.gh.calls)
+			}
+		}
+	}
+}
+
 func TestPeopleNotInTeam(t *testing.T) {
 	gh := &peopleGitHub{accounts: map[string]int64{"alice": 1}, may: map[int64]bool{1: true}}
 	p := NewPeople(notInTeam{gh}, slog.New(slog.DiscardHandler), nil)

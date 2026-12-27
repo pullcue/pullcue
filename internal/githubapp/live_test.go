@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -321,6 +322,45 @@ func TestLivePeople(t *testing.T) {
 		if renamed != tt.now {
 			t.Errorf("%d as %s: new login %q, want %q", tt.id, tt.login, renamed, tt.now)
 		}
+	}
+}
+
+// TestLiveMembers lists the members of the pullcue organisation as its
+// installation. vibesquirrel conceals its membership. It also reads the
+// organisation's name by its ID. It only reads.
+func TestLiveMembers(t *testing.T) {
+	a, _ := liveApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "sandbox")
+	if err != nil || !ok {
+		t.Fatalf("the sandbox's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+	members, err := c.Members(ctx, "pullcue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members {
+		t.Logf("listed: %s (%s %d)", m.Login, m.Type, m.ID)
+	}
+	var public []Account
+	if _, err := c.call(ctx, "list_public_members", http.MethodGet, "/orgs/pullcue/public_members", nil, &public); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range public {
+		t.Logf("public: %s (%s %d)", m.Login, m.Type, m.ID)
+	}
+	const squirrel = 365590094
+	is := func(m Account) bool { return m.ID == squirrel }
+	if slices.ContainsFunc(public, is) {
+		t.Error("vibesquirrel's membership is public, so this says nothing of concealed members")
+	}
+	if !slices.ContainsFunc(members, is) {
+		t.Error("the list leaves out vibesquirrel, whose membership is concealed")
+	}
+	if org, ok, err := c.UserByID(ctx, inst.Account.ID); err != nil || !ok || org.Login != "pullcue" || org.Type != "Organization" {
+		t.Errorf("the organisation by its ID: %+v, ok %v, err %v", org, ok, err)
 	}
 }
 
