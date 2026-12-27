@@ -196,10 +196,17 @@ type AlertsTo struct {
 	// ChannelName is the channel's name, without its #. It is empty when
 	// Slack did not give it.
 	ChannelName string
-	// InChannel is whether the bot is in the channel. Err is why that could
-	// not be found out.
+	// InChannel is whether the bot is in the channel.
 	InChannel bool
-	Err       error
+	// UserHandle is the user's name in Slack, such as "@dana", or their ID if
+	// they have none. It is empty when Slack did not give it. UserKnown is
+	// whether Slack knows the user, and UserDeactivated whether it says that
+	// their account has been deactivated.
+	UserHandle      string
+	UserKnown       bool
+	UserDeactivated bool
+	// Err is why Slack could not be asked about the channel or the user.
+	Err error
 }
 
 // Access is who can read the status page, on each of PullCue's two ports.

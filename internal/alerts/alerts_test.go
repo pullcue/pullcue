@@ -532,6 +532,31 @@ func TestAUserGetsADM(t *testing.T) {
 	w.want("once resolved", "✅ Resolved: The GitHub App is public")
 }
 
+// The log line at startup names a user whom alerts go to, or gives the ID alone.
+func TestTheLogNamesTheUser(t *testing.T) {
+	user := chat.User{ID: "U1"}
+	tests := []struct {
+		name string
+		chat func(*chattest.Fake)
+		want string
+	}{
+		{"a name", func(f *chattest.Fake) { f.Handles = map[chat.User]string{user: "@dana"} }, `msg="alerts on" to=U1 name=@dana` + "\n"},
+		{"no name", func(*chattest.Fake) {}, `msg="alerts on" to=U1` + "\n"},
+		{"no answer", func(f *chattest.Fake) { f.HandleErr = errors.New("ratelimited") }, `msg="alerts on" to=U1` + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.to = Destination{User: user}
+			tt.chat(w.chat)
+			w.start("a").first()
+			if !strings.Contains(w.log.String(), tt.want) {
+				t.Errorf("the log has no %q:\n%s", tt.want, w.log)
+			}
+		})
+	}
+}
+
 func TestJoin(t *testing.T) {
 	w := newWorld(t)
 	w.chat.NoPost = map[chat.Channel]bool{w.to.Channel: true}

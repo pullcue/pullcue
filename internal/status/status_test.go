@@ -509,7 +509,11 @@ func TestNotificationsRowAtTheStart(t *testing.T) {
 }
 
 func TestAlertsRow(t *testing.T) {
-	const posted = "PullCue reports problems in the Slack channel <code>#alerts</code>."
+	const (
+		posted = "PullCue reports problems in the Slack channel <code>#alerts</code>."
+		dana   = "PullCue reports problems to the Slack user <code>@dana</code> (<code>U1</code>), in a direct message."
+		user   = "PullCue reports problems to the Slack user <code>U1</code>, in a direct message."
+	)
 	tests := []struct {
 		name     string
 		to       AlertsTo
@@ -517,7 +521,14 @@ func TestAlertsRow(t *testing.T) {
 		problems []string
 	}{
 		{"off", AlertsTo{}, "Alerts are off. To have problems reported in Slack, set <code>PULLCUE_ALERTS_TO</code> to a channel or a user.", nil},
-		{"a user", AlertsTo{UserID: "U1"}, "PullCue reports problems to the Slack user <code>U1</code>, in a direct message.", nil},
+		{"a user", AlertsTo{UserID: "U1", UserHandle: "@dana", UserKnown: true}, dana, nil},
+		{"a user with no name", AlertsTo{UserID: "U1", UserHandle: "U1", UserKnown: true}, user, nil},
+		{"a deactivated user", AlertsTo{UserID: "U1", UserHandle: "@dana", UserKnown: true, UserDeactivated: true}, dana,
+			[]string{"That user&#39;s Slack account has been deactivated, so the alerts reach nobody. Set <code>PULLCUE_ALERTS_TO</code> to a channel or to another user, and restart PullCue."}},
+		{"a user Slack does not know", AlertsTo{UserID: "U1"}, user,
+			[]string{"Slack does not show PullCue a user with that ID, so the alerts may reach nobody. Check <code>PULLCUE_ALERTS_TO</code>."}},
+		{"a user Slack does not say it of", AlertsTo{UserID: "U1", Err: errors.New("ratelimited")}, user,
+			[]string{"PullCue could not check that user: ratelimited"}},
 		{"a channel", AlertsTo{ChannelID: "C1", ChannelName: "alerts", InChannel: true}, posted, nil},
 		{"a channel the bot is not in", AlertsTo{ChannelID: "C1", ChannelName: "alerts"}, posted,
 			[]string{"PullCue is not in that channel, so it cannot post there. It joins a public channel by itself. In a private one, type <code>/invite @PullCue</code>."}},

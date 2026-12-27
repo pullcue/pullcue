@@ -92,12 +92,18 @@ func (a *App) alertFailure() (status.AlertFailure, bool) {
 	return status.AlertFailure{At: f.At, Reason: f.Reason}, failed
 }
 
-// alertsTo says where alerts go and, for a channel, asks Slack for its name
-// and whether the bot is in it.
+// alertsTo says where alerts go and asks Slack about it: for a channel, its
+// name and whether the bot is in it, and for a user, their name and whether
+// their account has been deactivated.
 func (a *App) alertsTo(ctx context.Context) status.AlertsTo {
 	to := status.AlertsTo{ChannelID: a.Config.AlertsTo.ChannelID, UserID: a.Config.AlertsTo.UserID}
-	if to.ChannelID != "" {
+	switch {
+	case to.ChannelID != "":
 		to.ChannelName, to.InChannel, to.Err = a.Slack.Membership(ctx, chat.Channel{ID: to.ChannelID})
+	case to.UserID != "":
+		var account chat.Account
+		account, to.UserKnown, to.Err = a.Slack.Account(ctx, chat.User{ID: to.UserID})
+		to.UserHandle, to.UserDeactivated = account.Handle, account.Deactivated
 	}
 	return to
 }

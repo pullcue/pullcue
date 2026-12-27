@@ -108,6 +108,8 @@ type alertSlack struct {
 	// member is whether the bot is in the channel, and private whether only
 	// a member can bring it in.
 	member, private bool
+	// user is the answer to users.info, if there is one of its own.
+	user string
 	// calls are the calls about channels and messages, in order, each with
 	// the channel it names and the text it sends.
 	calls []string
@@ -121,6 +123,10 @@ func (s *alertSlack) answer(w http.ResponseWriter, r *http.Request) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	method := strings.TrimPrefix(r.URL.Path, "/api/")
+	if method == "users.info" && s.user != "" {
+		_, _ = io.WriteString(w, s.user)
+		return true
+	}
 	if !strings.HasPrefix(method, "conversations.") && !strings.HasPrefix(method, "chat.") {
 		return false
 	}
@@ -396,9 +402,22 @@ func TestStatusPageAlerts(t *testing.T) {
 
 	// A user needs no channel, and is sent direct messages.
 	slack = newAlertSlack()
+	const (
+		dana        = "PullCue reports problems to the Slack user <code>@dana</code> (<code>U1</code>), in a direct message."
+		deactivated = "That user&#39;s Slack account has been deactivated"
+		unchecked   = "PullCue could not check that user: "
+		unknown     = "Slack does not show PullCue a user with that ID"
+	)
+	slack.user = `{"ok":true,"user":{"id":"U1","name":"dana"}}`
 	a = alertApp(t, config.AlertsTo{UserID: "U1"}, slack, quietLog())
-	check("a user", []string{"PullCue reports problems to the Slack user <code>U1</code>, in a direct message."}, failures)
+	check("a user", []string{dana}, append([]string{deactivated, unchecked, unknown}, failures...))
 	wantCalls(t, "a user", slack.taken(), "chat.postMessage U1 "+helloPost)
+	slack.user = `{"ok":true,"user":{"id":"U1","name":"dana","deleted":true}}`
+	check("a deactivated user", []string{dana, deactivated}, []string{unchecked, unknown})
+	slack.user = `{"ok":false,"error":"user_not_found"}`
+	check("an unknown user", []string{"the Slack user <code>U1</code>, in", unknown}, []string{deactivated, unchecked})
+	slack.user = `{"ok":false,"error":"internal_error"}`
+	check("no answer", []string{"the Slack user <code>U1</code>, in", unchecked}, []string{deactivated, unknown})
 }
 
 // The check for alerts is on a timer only while alerts are on. The first run

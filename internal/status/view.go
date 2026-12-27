@@ -516,7 +516,19 @@ func alertsRow(a AlertsTo, c Copy) row {
 	r := row{Name: "Alerts", ID: "alerts"}
 	switch {
 	case a.UserID != "":
-		r.line("PullCue reports problems to the Slack user " + code(a.UserID) + ", in a direct message.")
+		user := code(a.UserID)
+		if a.UserHandle != "" && a.UserHandle != a.UserID {
+			user = code(a.UserHandle) + " (" + user + ")"
+		}
+		r.line("PullCue reports problems to the Slack user " + user + ", in a direct message.")
+		switch {
+		case a.Err != nil:
+			r.problem("PullCue could not check that user: " + a.Err.Error())
+		case !a.UserKnown:
+			r.problem("Slack does not show PullCue a user with that ID, so the alerts may reach nobody. Check `PULLCUE_ALERTS_TO`.")
+		case a.UserDeactivated:
+			r.problem("That user's Slack account has been deactivated, so the alerts reach nobody. Set `PULLCUE_ALERTS_TO` to a channel or to another user, and restart PullCue.")
+		}
 	case a.ChannelID == "":
 		r.Off = true
 		r.line("Alerts are off. To have problems reported in Slack, set `PULLCUE_ALERTS_TO` to a channel or a user.")

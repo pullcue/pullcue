@@ -174,11 +174,7 @@ func (r *Runner) TimedCheck(ctx context.Context) error { return r.check(ctx, fal
 func (r *Runner) check(ctx context.Context, first bool) error {
 	r.join(ctx)
 	if first {
-		attrs := []any{"to", r.To.id()}
-		if r.To.Channel.ID != "" {
-			attrs = append(attrs, "joined", r.member)
-		}
-		r.Log.Info("alerts on", attrs...)
+		r.logOn(ctx)
 	}
 	errs := []error{r.hello(ctx)}
 
@@ -415,6 +411,22 @@ func (r *Runner) join(ctx context.Context) {
 	}
 	r.Log.Warn("could not join the alerts channel", "channel", c.ID, "err", err)
 	r.joinFailed = &Failure{At: r.Now(), Reason: fmt.Sprintf("PullCue could not join the alerts channel %s: %v", c.ID, err)}
+}
+
+// logOn logs where alerts go: whether the bot is in the channel, or the name of
+// the user. If the platform cannot give the name, the ID stands alone.
+func (r *Runner) logOn(ctx context.Context) {
+	if r.To.Channel.ID != "" {
+		r.Log.Info("alerts on", "to", r.To.Channel.ID, "joined", r.member)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, sendLimit)
+	defer cancel()
+	attrs := []any{"to", r.To.User.ID}
+	if name, err := r.Directory.Handle(ctx, r.To.User); err == nil && name != r.To.User.ID {
+		attrs = append(attrs, "name", name)
+	}
+	r.Log.Info("alerts on", attrs...)
 }
 
 // hello sends the destination its first message, unless it has had it. It is
