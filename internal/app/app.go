@@ -48,7 +48,7 @@ type App struct {
 	GitHub   *githubapp.App
 	Webhooks *githubapp.Webhooks
 	Slack    *slackapp.Client
-	// Linker links GitHub accounts to chat users, and serves the callback.
+	// Linker links GitHub accounts to chat users, and serves the pages for it.
 	Linker *linking.Linker
 	// Passes handles GitHub's webhooks about pull requests, and puts what people
 	// are to be told in the queue. Worker tells them.

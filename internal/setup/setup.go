@@ -315,7 +315,7 @@ func (w *Wizard) Webhook(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write([]byte("PullCue is being set up\n"))
 }
 
-// Callback serves the account-linking callback in setup mode, which cannot
+// Callback serves the path for linking an account in setup mode, which cannot
 // link anyone.
 func (w *Wizard) Callback(rw http.ResponseWriter, _ *http.Request) {
 	w.d.Log.Info("linking callback", "outcome", "setup mode", "status", http.StatusServiceUnavailable)

@@ -41,7 +41,7 @@ var fromSlack = diagram{
 			head: []string{"What arrives", "Its answer", "What PullCue does"},
 			rows: [][]string{
 				{"/pullcue", "within 3 seconds", "Opens a popup with the person's GitHub account, the channel's notifications, and buttons for the commands below"},
-				{"/pullcue connect, disconnect", "within 3 seconds", "Replies with a link to GitHub, or removes the person's links"},
+				{"/pullcue connect, disconnect", "within 3 seconds", "Replies with a link that starts linking a GitHub account, or removes the person's links"},
 				{"/pullcue list, add", "within 3 seconds", "Opens the list of the channel's notifications, or the form for a new one"},
 				{"A form is submitted", "within 3 seconds", "Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result"},
 				{"The menu of user groups is opened or typed in", "within 3 seconds", "Lists the workspace's user groups that match, for a channel notification to mention"},

@@ -261,9 +261,9 @@ func (l *Linker) result(w http.ResponseWriter, step, outcome string, status int,
 	l.render(w, status, "page.html", p)
 }
 
-// render writes a page from the template called name, with headers that keep it out of caches and
-// referrers, and allow nothing but its own style and a form posting to the
-// same origin.
+// render writes a page from the template called name, with headers that keep it
+// out of caches and referrers, and allow nothing but its own style and a form
+// posting to the same origin.
 func (l *Linker) render(w http.ResponseWriter, status int, name string, p any) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")

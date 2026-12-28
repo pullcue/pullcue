@@ -23,6 +23,7 @@ import (
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/signin"
 	"github.com/pullcue/pullcue/internal/status"
@@ -330,6 +331,58 @@ func TestSignInSecureCookies(t *testing.T) {
 		if c := w.Result().Cookies(); len(c) != 1 || c[0].Secure != want {
 			t.Errorf("%s: cookies %v", base, c)
 		}
+	}
+}
+
+// A running PullCue says on the page before GitHub's that it can only read when
+// the GitHub App's registration bears that out, and not otherwise.
+func TestStartConnectPage(t *testing.T) {
+	site := newGitHubSite(t, acmeOwner, onAcme)
+	cfg := site.config(t, config.StatusTeam{})
+	const readOnly, otherwise = "PullCue only has read access", "PullCue does not use this."
+	for _, tt := range []struct {
+		name          string
+		gh            *githubapp.App
+		says, without string
+	}{
+		{"read-only", NewGitHubApp(cfg), readOnly, otherwise},
+		{"with a permission to write", excessApp(t), otherwise, readOnly},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, slack, _ := standIns(t, http.StatusOK)
+			logs := newWaitLog(`msg=listening`)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- start(ctx, slog.New(slog.NewTextHandler(logs, nil)), "dev", cfg, tt.gh, slack) }()
+			select {
+			case <-logs.seen:
+			case err := <-done:
+				t.Fatalf("stopped before listening: %v\n%s", err, logs)
+			case <-time.After(30 * time.Second):
+				t.Fatalf("not listening after 30 seconds:\n%s", logs)
+			}
+			signer, err := linking.NewSigner("client-secret-value")
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := signer.Sign(linking.KindState, map[string]string{"id": "one"}, time.Now().Add(time.Minute))
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := logged(t, logs.String(), `msg=listening addr=(\S+)`)
+			body := visit(t, browser(t, addr), "http://pullcue.test/github/connect?state="+state, "/github/connect", 200, tt.says)
+			if strings.Contains(body, tt.without) {
+				t.Errorf("the page also says %q:\n%s", tt.without, body)
+			}
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("stopped with %v", err)
+			}
+			if strings.Contains(logs.String(), state) {
+				t.Errorf("the log holds the state:\n%s", logs)
+			}
+		})
 	}
 }
 
