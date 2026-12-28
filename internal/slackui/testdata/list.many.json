@@ -57,91 +57,47 @@
       }
     },
     {
-      "type": "table",
-      "rows": [
-        [
-          {
-            "type": "raw_text",
-            "text": "Pull request"
-          },
-          {
-            "type": "raw_text",
-            "text": "What PullCue does"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "👀 Needs a review"
-          },
-          {
-            "type": "rich_text",
-            "elements": [
-              {
-                "type": "rich_text_section",
-                "elements": [
-                  {
-                    "type": "text",
-                    "text": "Small card, pings "
-                  },
-                  {
-                    "type": "user",
-                    "user_id": "U7"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "✅ Approved"
-          },
-          {
-            "type": "raw_text",
-            "text": "Reply in thread"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🔄 Another review required"
-          },
-          {
-            "type": "raw_text",
-            "text": "Post a new message"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🎉 Merged"
-          },
-          {
-            "type": "raw_text",
-            "text": "Reply in thread, also in channel"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "❌ Closed"
-          },
-          {
-            "type": "raw_text",
-            "text": "Add a reaction"
-          }
-        ]
-      ],
-      "column_settings": [
+      "type": "section",
+      "fields": [
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "*👀 Needs a review*"
         },
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "Small card, pings \u003c@U7\u003e"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*✅ Approved*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Reply in thread"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🔄 Another review required*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Post a new message"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🎉 Merged*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Reply in thread, also in channel"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*❌ Closed*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Add a reaction"
         }
       ]
     },
@@ -179,91 +135,47 @@
       }
     },
     {
-      "type": "table",
-      "rows": [
-        [
-          {
-            "type": "raw_text",
-            "text": "Pull request"
-          },
-          {
-            "type": "raw_text",
-            "text": "What PullCue does"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "👀 Needs a review"
-          },
-          {
-            "type": "rich_text",
-            "elements": [
-              {
-                "type": "rich_text_section",
-                "elements": [
-                  {
-                    "type": "text",
-                    "text": "Medium card, pings "
-                  },
-                  {
-                    "type": "usergroup",
-                    "usergroup_id": "S7"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "✅ Approved"
-          },
-          {
-            "type": "raw_text",
-            "text": "Post a new message"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🔄 Another review required"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🎉 Merged"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "❌ Closed"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ]
-      ],
-      "column_settings": [
+      "type": "section",
+      "fields": [
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "*👀 Needs a review*"
         },
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "Medium card, pings \u003c!subteam^S7\u003e"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*✅ Approved*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Post a new message"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🔄 Another review required*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🎉 Merged*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*❌ Closed*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
         }
       ]
     },
@@ -301,77 +213,47 @@
       }
     },
     {
-      "type": "table",
-      "rows": [
-        [
-          {
-            "type": "raw_text",
-            "text": "Pull request"
-          },
-          {
-            "type": "raw_text",
-            "text": "What PullCue does"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "👀 Needs a review"
-          },
-          {
-            "type": "raw_text",
-            "text": "Medium card"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "✅ Approved"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🔄 Another review required"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "🎉 Merged"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ],
-        [
-          {
-            "type": "raw_text",
-            "text": "❌ Closed"
-          },
-          {
-            "type": "raw_text",
-            "text": "Do nothing"
-          }
-        ]
-      ],
-      "column_settings": [
+      "type": "section",
+      "fields": [
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "*👀 Needs a review*"
         },
         {
-          "align": "left",
-          "is_wrapped": true
+          "type": "mrkdwn",
+          "text": "Medium card"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*✅ Approved*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🔄 Another review required*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*🎉 Merged*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*❌ Closed*"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "Do nothing"
         }
       ]
     },

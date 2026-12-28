@@ -46,7 +46,7 @@ const (
 )
 
 // maxListed is how many rules the list shows. Each takes three blocks, a
-// divider, a section and a table, and a view may hold 100.
+// divider and two sections, and a view may hold 100.
 const maxListed = 30
 
 // maxRepositories and maxLabels are the most characters that a rule's repositories,
@@ -76,8 +76,8 @@ var cardNames = map[records.CardStyle]string{
 	records.CardSmall:  "Small card",
 }
 
-// happenings are the things that can happen to a pull request, as the list's tables
-// and the form name them, by the field that says what PullCue does then.
+// happenings are the things that can happen to a pull request, as the list and
+// the form name them, by the field that says what PullCue does then.
 var happenings = map[rules.Field]string{
 	rules.FieldCard:       "👀 Needs a review",
 	rules.FieldOnApproval: "✅ Approved",
@@ -203,8 +203,8 @@ func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 }
 
 // ruleBlocks shows a rule by the names it was saved with: a section for what it
-// matches, with the accessory if there is one, and a table of what PullCue does
-// when a pull request gets there. The repositories and team link to their pages on
+// matches, with the accessory if there is one, and a section for what PullCue
+// does when something happens to one. The repositories and team link to their pages on
 // web, the GitHub site, unless it is empty. The rule's number is not shown: it is
 // only how the rule is stored.
 func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
@@ -234,39 +234,45 @@ func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElemen
 	matches := slack.NewTextBlockObject(slack.MarkdownType, strings.Join(lines, "\n"), false, false)
 	return []slack.Block{
 		slack.NewSectionBlock(matches, nil, acc, slack.SectionBlockOptionBlockID(blockID)),
-		ruleTable(r),
+		ruleActions(r),
 	}
 }
 
-// ruleTable has a row for each thing that can happen to a pull request, with what
-// PullCue does then beside it.
-func ruleTable(r records.Rule) *slack.TableBlock {
-	// Slack refuses a column that has no alignment.
-	column := slack.ColumnSetting{Align: slack.ColumnAlignmentLeft, IsWrapped: true}
-	t := slack.NewTableBlock("").WithColumnSettings(column, column)
-	text := slack.NewTableRawTextCell
-	return t.AddRow(text("Pull request"), text("What PullCue does")).
-		AddRow(text(happenings[rules.FieldCard]), postCell(r)).
-		AddRow(text(happenings[rules.FieldOnApproval]), text(modeName(r.OnApproval))).
-		AddRow(text(happenings[rules.FieldOnReReview]), text(modeName(r.OnReReview))).
-		AddRow(text(happenings[rules.FieldOnMerge]), text(modeName(r.OnMerge))).
-		AddRow(text(happenings[rules.FieldOnClose]), text(modeName(r.OnClose)))
+// ruleActions has a row for each thing that can happen to a pull request, with what
+// PullCue does then beside it. Slack lays fields out in two columns.
+func ruleActions(r records.Rule) *slack.SectionBlock {
+	posts := cardName(r.Card)
+	if who := pingMarkup(r.Ping); who != "" {
+		posts += ", pings " + who
+	}
+	var fields []*slack.TextBlockObject
+	for _, row := range []struct {
+		happens rules.Field
+		does    string
+	}{
+		{rules.FieldCard, posts},
+		{rules.FieldOnApproval, modeName(r.OnApproval)},
+		{rules.FieldOnReReview, modeName(r.OnReReview)},
+		{rules.FieldOnMerge, modeName(r.OnMerge)},
+		{rules.FieldOnClose, modeName(r.OnClose)},
+	} {
+		for _, text := range []string{bold(happenings[row.happens]), row.does} {
+			fields = append(fields, slack.NewTextBlockObject(slack.MarkdownType, text, false, false))
+		}
+	}
+	return slack.NewSectionBlock(nil, fields, nil)
 }
 
-// postCell says which card a rule posts and who the post pings. A mention in a view
-// notifies nobody.
-func postCell(r records.Rule) slack.TableCell {
-	card := cardName(r.Card)
-	var who slack.RichTextSectionElement
-	switch p := r.Ping; {
+// pingMarkup mentions p in Slack's markup, as a view shows it, which notifies
+// nobody. It is empty if p is nobody.
+func pingMarkup(p records.Ping) string {
+	switch {
 	case p.Group != chat.Group{}:
-		who = slack.NewRichTextSectionUserGroupElement(p.Group.ID)
+		return "<!subteam^" + mrkdwnEscaper.Replace(p.Group.ID) + ">"
 	case p.User != chat.User{}:
-		who = slack.NewRichTextSectionUserElement(p.User.ID, nil)
-	default:
-		return slack.NewTableRawTextCell(card)
+		return "<@" + mrkdwnEscaper.Replace(p.User.ID) + ">"
 	}
-	return slack.NewTableRichTextCell(slack.NewRichTextSection(slack.NewRichTextSectionTextElement(card+", pings ", nil), who))
+	return ""
 }
 
 // names lists values that are in Slack's markup, with word before the last. Those

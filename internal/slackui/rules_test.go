@@ -429,69 +429,31 @@ func TestListViewEscapes(t *testing.T) {
 	}
 }
 
-// cellText is what a table's cell says, a mention by its ID.
-func cellText(t *testing.T, c slack.TableCell) string {
-	t.Helper()
-	switch c := c.(type) {
-	case *slack.TableRawTextCell:
-		return c.Text
-	case *slack.TableRichTextCell:
-		var out string
-		for _, e := range c.Elements[0].(*slack.RichTextSection).Elements {
-			switch e := e.(type) {
-			case *slack.RichTextSectionTextElement:
-				out += e.Text
-			case *slack.RichTextSectionUserElement:
-				out += "@" + e.UserID
-			case *slack.RichTextSectionUserGroupElement:
-				out += "@" + e.UsergroupID
-			default:
-				t.Fatalf("unexpected element %T", e)
-			}
-		}
-		return out
-	}
-	t.Fatalf("unexpected cell %T", c)
-	return ""
-}
-
-// tables gives the rows of each table of a view, as "left: right".
-func tables(t *testing.T, v slack.ModalViewRequest) [][]string {
-	t.Helper()
+// actions gives the rows of each section of fields in a view, as "left: right".
+func actions(v slack.ModalViewRequest) [][]string {
 	var out [][]string
 	for _, b := range v.Blocks.BlockSet {
-		tb, ok := b.(*slack.TableBlock)
-		if !ok {
-			continue
-		}
-		// Slack refuses a view with a column that has no alignment.
-		for _, c := range tb.ColumnSettings {
-			if c.Align == "" {
-				t.Error("a table's column has no alignment")
+		if sec, ok := b.(*slack.SectionBlock); ok && len(sec.Fields) > 0 {
+			var rows []string
+			for pair := range slices.Chunk(sec.Fields, 2) {
+				rows = append(rows, pair[0].Text+": "+pair[1].Text)
 			}
+			out = append(out, rows)
 		}
-		var rows []string
-		for _, r := range tb.Rows {
-			if len(r) != 2 || len(tb.ColumnSettings) != 2 {
-				t.Fatalf("a row of %d cells and %d columns, want 2", len(r), len(tb.ColumnSettings))
-			}
-			rows = append(rows, cellText(t, r[0])+": "+cellText(t, r[1]))
-		}
-		out = append(out, rows)
 	}
 	return out
 }
 
-func TestRuleTable(t *testing.T) {
+func TestRuleActions(t *testing.T) {
 	want := [][]string{
-		{"Pull request: What PullCue does", "👀 Needs a review: Small card, pings @U7", "✅ Approved: Reply in thread",
-			"🔄 Another review required: Post a new message", "🎉 Merged: Reply in thread, also in channel", "❌ Closed: Add a reaction"},
-		{"Pull request: What PullCue does", "👀 Needs a review: Medium card, pings @S7", "✅ Approved: Post a new message",
-			"🔄 Another review required: Do nothing", "🎉 Merged: Do nothing", "❌ Closed: Do nothing"},
-		{"Pull request: What PullCue does", "👀 Needs a review: Medium card", "✅ Approved: Do nothing",
-			"🔄 Another review required: Do nothing", "🎉 Merged: Do nothing", "❌ Closed: Do nothing"},
+		{"*👀 Needs a review*: Small card, pings <@U7>", "*✅ Approved*: Reply in thread",
+			"*🔄 Another review required*: Post a new message", "*🎉 Merged*: Reply in thread, also in channel", "*❌ Closed*: Add a reaction"},
+		{"*👀 Needs a review*: Medium card, pings <!subteam^S7>", "*✅ Approved*: Post a new message",
+			"*🔄 Another review required*: Do nothing", "*🎉 Merged*: Do nothing", "*❌ Closed*: Do nothing"},
+		{"*👀 Needs a review*: Medium card", "*✅ Approved*: Do nothing",
+			"*🔄 Another review required*: Do nothing", "*🎉 Merged*: Do nothing", "*❌ Closed*: Do nothing"},
 	}
-	got := tables(t, ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()}))
+	got := actions(ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()}))
 	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
@@ -571,6 +533,9 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 				if b.Text != nil {
 					texts = append(texts, b.Text.Text)
 				}
+				for _, f := range b.Fields {
+					texts = append(texts, f.Text)
+				}
 				if b.Accessory != nil && b.Accessory.OverflowElement != nil {
 					for _, o := range b.Accessory.OverflowElement.Options {
 						texts = append(texts, o.Text.Text)
@@ -580,12 +545,6 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 				for _, e := range b.Elements.ElementSet {
 					if btn := e.(*slack.ButtonBlockElement); btn.Confirm != nil {
 						texts = append(texts, btn.Text.Text, btn.Confirm.Title.Text, btn.Confirm.Text.Text)
-					}
-				}
-			case *slack.TableBlock:
-				for _, row := range b.Rows {
-					for _, c := range row {
-						texts = append(texts, cellText(t, c))
 					}
 				}
 			}
@@ -723,7 +682,6 @@ func TestRuleViewLimits(t *testing.T) {
 				t.Errorf("%d blocks, Slack allows 100", n)
 			}
 			ids := map[string]bool{}
-			inTables := 0
 			for _, b := range v.Blocks.BlockSet {
 				if id := b.ID(); id != "" {
 					if ids[id] {
@@ -734,7 +692,15 @@ func TestRuleViewLimits(t *testing.T) {
 				}
 				switch b := b.(type) {
 				case *slack.SectionBlock:
-					check("section", b.Text.Text, 3000)
+					if b.Text != nil {
+						check("section", b.Text.Text, 3000)
+					}
+					if len(b.Fields) > 10 {
+						t.Errorf("%d fields in a section, Slack allows 10", len(b.Fields))
+					}
+					for _, f := range b.Fields {
+						check("field", f.Text, 2000)
+					}
 					switch a := b.Accessory; {
 					case a == nil:
 					case a.SelectElement != nil:
@@ -751,13 +717,6 @@ func TestRuleViewLimits(t *testing.T) {
 						}
 					default:
 						t.Fatalf("unexpected accessory %+v", a)
-					}
-				case *slack.TableBlock:
-					// Slack counts the characters of all the tables together.
-					for _, row := range b.Rows {
-						for _, c := range row {
-							inTables += len([]rune(cellText(t, c)))
-						}
 					}
 				case *slack.ContextBlock:
 					for _, e := range b.ContextElements.Elements {
@@ -803,9 +762,6 @@ func TestRuleViewLimits(t *testing.T) {
 				default:
 					t.Errorf("unexpected block %T", b)
 				}
-			}
-			if inTables > 10_000 {
-				t.Errorf("%d characters in tables, Slack allows 10,000", inTables)
 			}
 		})
 	}
