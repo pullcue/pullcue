@@ -208,16 +208,6 @@ func (f fixture) connectLink(t *testing.T, msg chat.Message, user chat.User) str
 	return msg.PlainText()
 }
 
-func TestHelp(t *testing.T) {
-	f := newFixture(t, store.NewMemory())
-	for _, text := range []string{"", "   ", "help", "conect", "list-rules", "rules", "connectx", "?"} {
-		got := f.command(command(alice, text)).PlainText()
-		if got != helpMessage {
-			t.Errorf("%q gave %q", text, got)
-		}
-	}
-}
-
 func TestConnect(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	want := "To link your GitHub account to PullCue, open this link and authorise on GitHub: Connect GitHub\n" +

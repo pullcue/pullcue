@@ -1,0 +1,130 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "PullCue",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "alert",
+      "text": {
+        "type": "plain_text",
+        "text": "Something went wrong.",
+        "emoji": false
+      },
+      "level": "error",
+      "block_id": "notice"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Get notified in Slack when a pull request needs your attention.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*This channel*\n2 rules post pull requests here, from acme/api, acme/web and acme/docs.",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "List rules",
+            "emoji": false
+          },
+          "action_id": "help_list"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Add a rule",
+            "emoji": false
+          },
+          "action_id": "help_add",
+          "style": "primary"
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Your GitHub account*\nLinked to @octocat.",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Disconnect",
+            "emoji": false
+          },
+          "action_id": "help_disconnect",
+          "confirm": {
+            "title": {
+              "type": "plain_text",
+              "text": "Disconnect GitHub?",
+              "emoji": false
+            },
+            "text": {
+              "type": "plain_text",
+              "text": "PullCue will remove your links to GitHub and stop sending you direct messages. You can link again with /pullcue connect.",
+              "emoji": false
+            },
+            "confirm": {
+              "type": "plain_text",
+              "text": "Disconnect",
+              "emoji": false
+            },
+            "deny": {
+              "type": "plain_text",
+              "text": "Cancel",
+              "emoji": false
+            },
+            "style": "danger"
+          }
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "mrkdwn",
+          "text": "You can also type /pullcue connect, /pullcue disconnect, /pullcue list or /pullcue add. \u003chttps://pullcue.dev/docs/usage/slack/|Read the guide\u003e"
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "private_metadata": "{\"channel\":\"C1\"}",
+  "callback_id": "help"
+}

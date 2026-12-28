@@ -36,8 +36,8 @@ PullCue has to know which Slack user a GitHub user is. Each user makes that link
 
 ### How a user links
 
-1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab.
-2. PullCue replies, visible only to them, with a link to GitHub. The button on the App Home tab is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
+1. The user runs `/pullcue connect` in Slack, or clicks "Connect GitHub" on the App Home tab or in the window that `/pullcue` opens.
+2. PullCue replies, visible only to them, with a link to GitHub. The button is such a link. The link works once and expires after 10 minutes. If they have linked before, the reply first names the GitHub accounts already linked, so they can tell whether they need to.
 3. The user approves on GitHub.
 4. PullCue shows a confirmation page naming both identities, for example "Link your Slack account (@jane) to the GitHub account github.com/octocat?". It says to close the page unless the user asked for the link themselves.
 5. When the user confirms, PullCue stores the link and confirms with a Slack DM.
@@ -46,7 +46,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Cases PullCue handles
 
-- **People outside the organisation.** They cannot link, because GitHub lets only members of the organisation that owns the GitHub App authorise it. Anyone else gets GitHub's "page not found" page, which does not mention PullCue. An outside collaborator has to become a member first. A line beside the link, in the reply and on the App Home tab, says so: "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation." The rule for each kind of owner is in [design.md](design.md#who-can-link).
+- **People outside the organisation.** They cannot link, because GitHub lets only members of the organisation that owns the GitHub App authorise it. Anyone else gets GitHub's "page not found" page, which does not mention PullCue. An outside collaborator has to become a member first. A line beside the link, in the reply, in the popup of `/pullcue` and on the App Home tab, says so: "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation." The rule for each kind of owner is in [design.md](design.md#who-can-link).
 - **Wrong GitHub account.** People are often signed into a personal account in their browser. GitHub usually refuses it, as above. If GitHub allows it, PullCue warns the user after linking if the account they linked does not belong to any organisation PullCue is installed on. That can happen when an enterprise owns the GitHub App. Unless the account joins one, PullCue removes the link at its next daily check, as [Unlinking](#unlinking) says.
 - **Forwarded link.** If a user sends their link to someone else, and that person authorises and confirms, their GitHub account is tied to the sender's Slack account. The sender then gets the notifications about that person's pull requests, and can add channel rules for any repository that PullCue covers and that person can read. The confirmation page in step 4 is the only guard:
   - **What the page does.** It names the Slack user by their Slack user name. It never shows the display name, which the sender could set to the other person's name. A user whose user name cannot be shown is named by their Slack user ID. Above the button, a warning says to close the page unless the reader asked for the link themselves in Slack.
@@ -57,7 +57,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 
 ### Unlinking
 
-- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab asks to confirm, then removes them too. It does not name them: the tab is drawn again as for a user who has not linked.
+- `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab asks to confirm, then removes them too. It does not name them: the tab is drawn again as for a user who has not linked. The one in the window that `/pullcue` opens does the same.
 - PullCue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organisation PullCue is installed on. It acts as soon as it hears of it from Slack or GitHub, and checks everyone once a day in case it did not hear, for example because it was stopped.
 - If the GitHub App is uninstalled from an organisation, or suspended there, while PullCue is still installed on another, the daily check removes nobody for 7 days, so that nothing is lost if the app is put back. The 7 days are counted for each organisation. After that, the people who were only in that organisation lose their links and what they chose.
 - What the user chose to be notified about belongs to their GitHub account, so it stays when a link is removed, and applies again once that account is linked. It is deleted only when the GitHub user is no longer a member of any organisation PullCue is installed on.
@@ -335,6 +335,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 
 | Command | What it does |
 |---|---|
+| `/pullcue` | Opens a window that says how many rules post to this channel and from which repositories, with buttons to list them and to add one. It also shows the user's GitHub account, with a button to connect or disconnect it |
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organisation, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
@@ -347,8 +348,8 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 - **The channel is told.** Each rule that is added, changed or deleted is announced in its channel, in small print, naming who did it, so that nobody can quietly change or delete what a channel is told. The note mentions the user and sums up the rule as it was saved: its repositories, its team and its labels. For example, "@alice added rule 3: acme/api, acme/web, team acme/payments, must have frontend.", "@alice changed rule 3. It is now acme/api, team acme/payments." and "@alice deleted rule 3 (acme/api).". A refusal is not announced, and nor is deleting a rule that was already gone. If the note cannot be posted, the change stands, and the failure is logged.
 - **Long lists.** The list shows rules in the order they were added. A channel with more than 30 rules shows the first 30 and says how many there are.
 - **The channel.** A rule posts to the channel its command was run in. The form has no field for it, so a user never names a channel or a workspace. To move a rule to another channel, delete it and add it there.
-- **A channel PullCue is not in.** PullCue does not join a channel for a rule, so a rule can only post in a channel PullCue has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "PullCue is not in this channel, so it cannot post here. Run /invite @PullCue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." Rules left behind after PullCue was removed from a channel have no effect, since nothing can post there. Once PullCue is invited back, they work again and can be managed. A list or form that was already open when PullCue was removed still deletes rules, but refuses to save one. If PullCue cannot find out whether it is in the channel, it goes on as if it were.
-- **Direct messages.** In a direct message, both commands tell the user to run them in a channel.
+- **A channel PullCue is not in.** PullCue does not join a channel for a rule, so a rule can only post in a channel PullCue has been invited to. In a channel it is not in, `/pullcue list` and `/pullcue add` open nothing and answer, for the user only: "PullCue is not in this channel, so it cannot post here. Run /invite @PullCue to invite it, then run /pullcue list again." `/pullcue add` gives the same answer, ending "run /pullcue add again." The window that `/pullcue` opens says the same in place of the channel's rules. Rules left behind after PullCue was removed from a channel have no effect, since nothing can post there. Once PullCue is invited back, they work again and can be managed. A list or form that was already open when PullCue was removed still deletes rules, but refuses to save one. If PullCue cannot find out whether it is in the channel, it goes on as if it were.
+- **Direct messages.** In a direct message, `/pullcue list` and `/pullcue add` tell the user to run them in a channel, and so does the window that `/pullcue` opens.
 
 Typing repositories and labels is the first version. Choosing them from lists is in [Ideas for later](#ideas-for-later).
 

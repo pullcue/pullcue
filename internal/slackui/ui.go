@@ -1,5 +1,5 @@
-// Package slackui is Slack's own screens: the /pullcue command, the rule
-// list and form, the App Home tab, the subscription form and the offer's
+// Package slackui is Slack's own screens: the /pullcue command, its help, the
+// rule list and form, the App Home tab, the subscription form and the offer's
 // buttons. It turns what arrives on the socket into calls to the services,
 // and their answers into what Slack shows.
 package slackui
@@ -65,7 +65,8 @@ func New(d Deps) *UI {
 var _ slackapp.Handler = (*UI)(nil)
 
 // Command routes a slash command by the first word of its text, ignoring
-// case and anything after it. The text itself is never logged.
+// case and anything after it. Any other word, or none, opens the help. The text
+// itself is never logged.
 func (u *UI) Command(ctx context.Context, c slackapp.Command, answer func(chat.Message)) {
 	word := ""
 	if f := strings.Fields(c.Text); len(f) > 0 {
@@ -81,11 +82,12 @@ func (u *UI) Command(ctx context.Context, c slackapp.Command, answer func(chat.M
 	case "add":
 		u.addRule(ctx, c, answer)
 	default:
-		answer(u.help())
+		u.openHelp(ctx, c, answer)
 	}
 }
 
-// help lists the command's four words.
+// help lists the command's four words, for when the help cannot be opened as a
+// popup.
 func (u *UI) help() chat.Message {
 	return chat.NewMessage(
 		chat.Line{chat.Text("PullCue tells you in Slack when a pull request needs your attention. Commands:")},
@@ -139,12 +141,8 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 
 // disconnect removes the user's links and names them.
 func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
-	logins, err := u.linker.Disconnect(ctx, user)
-	if len(logins) > 0 {
-		u.log.Info("links removed by the chat user", "chat_user", user.ID, "github_logins", logins)
-	}
+	logins, err := u.removeLinks(ctx, user)
 	if err != nil {
-		u.log.Error("could not remove a chat user's links", "chat_user", user.ID, "err", err)
 		return failed()
 	}
 	if len(logins) == 0 {
@@ -152,6 +150,19 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 	}
 	return text("Your Slack account is no longer linked to GitHub " + named(logins) +
 		". Run " + u.command + " connect to link again.")
+}
+
+// removeLinks removes the user's links and returns their logins. It logs what it
+// did.
+func (u *UI) removeLinks(ctx context.Context, user chat.User) ([]string, error) {
+	logins, err := u.linker.Disconnect(ctx, user)
+	if len(logins) > 0 {
+		u.log.Info("links removed by the chat user", "chat_user", user.ID, "github_logins", logins)
+	}
+	if err != nil {
+		u.log.Error("could not remove a chat user's links", "chat_user", user.ID, "err", err)
+	}
+	return logins, err
 }
 
 // Submission handles a submitted rule form, a confirmed delete, or a submitted
@@ -194,8 +205,14 @@ func named(logins []string) string {
 	for i, l := range logins {
 		at[i] = "@" + l
 	}
-	if len(at) == 1 {
-		return at[0]
+	return joined(at)
+}
+
+// joined lists one item or more: a, a and b, or a, b and c.
+func joined(items []string) string {
+	last := len(items) - 1
+	if last == 0 {
+		return items[0]
 	}
-	return strings.Join(at[:len(at)-1], ", ") + " and " + at[len(at)-1]
+	return strings.Join(items[:last], ", ") + " and " + items[last]
 }

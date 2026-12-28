@@ -162,3 +162,27 @@ func TestLiveOfferCards(t *testing.T) {
 		t.Logf("edited to %s", step.what)
 	}
 }
+
+// TestLiveHelpViews publishes the blocks of the popup that /pullcue opens, each
+// once as the tab: as it loads, for a user with no link and for one with a link.
+func TestLiveHelpViews(t *testing.T) {
+	c, user := liveHome(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	linked := Help{Links: []records.Link{{GitHubUserID: 583231, GitHubLogin: "octocat"}},
+		Channel: devChannel, Rules: []records.Rule{ruleFor("acme/api", "acme/web"), ruleFor("acme/docs")}}
+	for _, v := range []struct {
+		name string
+		view slack.ModalViewRequest
+	}{
+		{"loading", loadingHelp("/pullcue")},
+		{"no link", HelpView(Help{ConnectURL: "https://github.com/login/oauth/authorize", Channel: devChannel}, "/pullcue")},
+		{"linked", HelpView(linked, "/pullcue")},
+	} {
+		t.Run(v.name, func(t *testing.T) {
+			if err := c.PublishHome(ctx, user, slack.HomeTabViewRequest{Blocks: v.view.Blocks}); err != nil {
+				t.Fatalf("views.publish: %v", err)
+			}
+		})
+	}
+}

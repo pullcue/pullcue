@@ -26,7 +26,7 @@ Purpose: the first picture a new user sees. Show the whole message, with PullCue
 
 ## Where to find PullCue in Slack
 
-- **The command.** Type `/pullcue` in any channel or conversation. On its own, it lists what it can do. Only you see the answer.
+- **The command.** Type `/pullcue` in any channel or conversation. On its own, it opens a window with buttons for what it can do. Only you see it.
 - **The App Home tab.** In Slack's sidebar, under **Apps**, choose **PullCue**, then the **Home** tab. Your linked account and your repositories are there. If PullCue is not in your sidebar, choose **Add apps** and search for it.
 - **Your messages from PullCue.** The **Messages** tab, beside Home, is where your notifications arrive.
 

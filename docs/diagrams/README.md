@@ -101,6 +101,7 @@ Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. T
 
 | What arrives | Its answer | What PullCue does |
 |---|---|---|
+| /pullcue | within 3 seconds | Opens a popup with the person's GitHub account, the channel's rules, and buttons for the commands below |
 | /pullcue connect, disconnect | within 3 seconds | Replies with a link to GitHub, or removes the person's links |
 | /pullcue list, add | within 3 seconds | Opens the channel's list of rules, or the form for a new one |
 | A form is submitted | within 3 seconds | Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result |

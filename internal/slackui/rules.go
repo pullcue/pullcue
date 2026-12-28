@@ -80,11 +80,14 @@ var (
 	}
 )
 
-// metadata is what a list or a form carries in its private metadata, so
+// metadata is what the help, a list or a form carries in its private metadata, so
 // that nothing about it is kept in memory between requests.
 type metadata struct {
-	// Channel is the channel the rules post to.
+	// Channel is the channel the rules post to, or for the help the one where the
+	// command was run.
 	Channel string `json:"channel"`
+	// Direct is true for help that was opened in a direct message.
+	Direct bool `json:"direct,omitempty"`
 	// List is the view ID of the list a form was pushed onto, if it was.
 	List string `json:"list,omitempty"`
 	// Rule and Version are the rule a form changes and the version of it that
@@ -101,8 +104,8 @@ func (m metadata) encode() string {
 	return string(b)
 }
 
-// readMetadata reads a view's private metadata. Every list and form has a
-// channel.
+// readMetadata reads a view's private metadata. The help, every list and every
+// form has a channel.
 func readMetadata(s string) (metadata, error) {
 	var m metadata
 	if err := json.Unmarshal([]byte(s), &m); err != nil {
@@ -576,8 +579,9 @@ func pingMarkup(p records.Ping) string {
 	return ""
 }
 
-// ConnectView is pushed in place of the form for a user with no link.
-func ConnectView(command string) slack.ModalViewRequest {
+// ConnectView is pushed in place of the form for a user with no link. next says
+// how to link and what to do then.
+func ConnectView(next string) slack.ModalViewRequest {
 	return slack.ModalViewRequest{
 		Type:       slack.VTModal,
 		Title:      plain("Link GitHub first"),
@@ -586,7 +590,7 @@ func ConnectView(command string) slack.ModalViewRequest {
 		Blocks: slack.Blocks{BlockSet: []slack.Block{
 			section("", "To add, change or delete a rule, link your GitHub account first. "+
 				"PullCue needs it to check that you can read the rule's repositories."),
-			section("", "Run "+command+" connect, then open the list again."),
+			section("", next),
 		}},
 	}
 }
@@ -611,8 +615,8 @@ func ReadForm(values map[string]string) rules.Edit {
 	}
 }
 
-// mrkdwnSection is a section block of Slack's markup. Only text PullCue
-// writes goes in one, since nothing in it is escaped.
+// mrkdwnSection is a section block of Slack's markup. It escapes nothing, so text
+// that is not PullCue's own must be escaped first.
 func mrkdwnSection(text string) *slack.SectionBlock {
 	return slack.NewSectionBlock(slack.NewTextBlockObject(slack.MarkdownType, text, false, false), nil, nil)
 }
@@ -740,7 +744,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 	var form *RuleForm
 	switch {
 	case len(links) == 0:
-		view = ConnectView(u.command)
+		view = ConnectView("Run " + u.command + " connect, then open the list again.")
 	case a.ActionID == actionAdd:
 		list, err := u.rules.List(toOpen, channel)
 		if err != nil {

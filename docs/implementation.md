@@ -258,7 +258,7 @@ There is one slash command, `/pullcue`. The first word of its text chooses the a
 | `disconnect` | Removes the user's links |
 | `list` | Opens the rule list for the channel |
 | `add` | Opens the form for a new rule in the channel |
-| Anything else | A short help message |
+| Nothing, `help` or any other word | Opens [the help](#the-help), a popup with buttons for what the four do |
 
 - The command's payload names the user and the channel it was run in. It also carries a trigger, which is what lets PullCue open a form.
 - No action takes arguments, so nothing a user types in a command has to be parsed.
@@ -266,14 +266,29 @@ There is one slash command, `/pullcue`. The first word of its text chooses the a
 - Replies are ephemeral: only the user who ran the command sees them.
 - A group direct message counts as a direct message, as a one-to-one one does. Slack names one `mpdm-` followed by its members.
 
+### The help
+
+`/pullcue` on its own opens a modal, the popup. It has one line on what PullCue does, and then two parts, one above the other, with a divider above each. The user's account comes first if they have no link, and the channel comes first otherwise:
+
+| Part | Shows | Buttons |
+|---|---|---|
+| This channel | How many rules post there, and the first three repositories they name | List rules, and Add a rule unless the channel has as many rules as it can |
+| Your GitHub account | The linked accounts | Connect GitHub for a user with no link, or Disconnect, which asks to confirm |
+
+- **It opens as a loading view,** before anything is read, and the command is answered then. PullCue reads the user's links and the channel's rules from the store, asks Slack whether it is in the channel, and replaces the view with the popup. GitHub is not asked.
+- **List rules and Add a rule replace the popup** with the rule list or the rule form, which are then as the command opens them. Add a rule from a user with no link puts a view on top that says to link first, so that closing it leads back to Connect GitHub. The popup beneath is drawn again, with a fresh link.
+- **In a direct message, and in a channel PullCue is not in,** the channel's part says how to get to the rules and has no buttons.
+- **Connect GitHub is a link,** the same as the one on the App Home tab. The popup is not drawn again when the user has linked, but its other buttons then work.
+- **If the popup cannot be opened,** as when Slack's trigger has run out, the command is answered with the four commands as text.
+
 ### Rule forms
 
 The rule list and the rule form are Slack modals built from Block Kit. What they look like to a user is in [features.md](features.md#editing-rules).
 
 | View | Opened by | Holds |
 |---|---|---|
-| The list | `/pullcue list` | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. The organisation, repositories and team link to their pages on GitHub, or on the GitHub Enterprise Server that `PULLCUE_GITHUB_HOST` names. An Add button |
-| The form | `/pullcue add`, or Add or Edit in the list | A select of the organisations PullCue is installed on. A text input for the repositories, the team and each label field. A select for the card, and one for each follow-up. A select of people for the ping, and one of user groups if the workspace has any. A section of text above the follow-ups, which says when a PR is posted. For Edit, the rule's current values |
+| The list | `/pullcue list`, or List rules in [the help](#the-help) | One entry per rule that posts to the channel: a section of fields for what it matches, with an overflow menu holding Edit and Delete, and a section of fields for the follow-ups. The organisation, repositories and team link to their pages on GitHub, or on the GitHub Enterprise Server that `PULLCUE_GITHUB_HOST` names. An Add button |
+| The form | `/pullcue add`, Add a rule in the help, or Add or Edit in the list | A select of the organisations PullCue is installed on. A text input for the repositories, the team and each label field. A select for the card, and one for each follow-up. A select of people for the ping, and one of user groups if the workspace has any. A section of text above the follow-ups, which says when a PR is posted. For Edit, the rule's current values |
 | The delete view | Delete in the list | The rule, as the list shows it, and a Delete button that confirms |
 
 - **A trigger opens a view.** Slack sends one with a command or a button press. It lasts 3 seconds and works once. PullCue therefore opens the view at once, and gives up 2.5 seconds after the request arrived, so that a command can still be answered with an error. Before it, it reads the store and, for `/pullcue list` and `/pullcue add`, asks Slack whether the bot is in the channel, which is one call given at most a second.
@@ -284,7 +299,7 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 - **The result is drawn by an external ID, never by the view's own ID.** Each waiting view is given a new external ID. The view's own ID is also the form's, and Slack takes an update sent straight after the answer before the answer itself, so the waiting view would then cover the result and stay. Slack does not know the external ID until it has taken the answer, which was seen to be within half a second. Until then it says `not_found`, and PullCue tries again, after 0.1 seconds at first and at most 0.4 seconds later, for 2 seconds in all. A view that the user has closed gives `not_found` as well.
 - **An edit is saved with the version that was read.** If the rule has been changed or deleted since the form was opened, the Put reports a conflict, and the user is told so.
 - **A refused form comes back,** drawn from the values that were submitted, with the message of each field under it, and the labels of those fields at the top. Errors are alert blocks of the level `error`, which is the only red that `views.update` can draw: Slack marks a field itself as wrong only in the answer to the submission, which PullCue has used up by then. An alert block holds 200 characters, so a longer message takes several, up to 5. The organisations are those the submitted select held, so GitHub is not asked for them again. A refusal about the rule as a whole, such as a channel the bot cannot post in, is at the top. So is running out of time, or any other failure. If saving the same form again cannot succeed, because the user is not linked, the rule was changed, or the channel is at its limit, a view with the reason takes the form's place.
-- **After a save, the user sees the rule or the list.** For a form that was pushed, PullCue redraws the list beneath it, and the waiting view becomes one that shows the saved rule and closes onto the list. A form opened by `/pullcue add` has no list beneath it, so the waiting view becomes the list. The user closes the result, because Slack lets an app close a view only in the answer to a submission.
+- **After a save, the user sees the rule or the list.** For a form that was pushed, PullCue redraws the list beneath it, and the waiting view becomes one that shows the saved rule and closes onto the list. A form opened by `/pullcue add` or from the help has no list beneath it, so the waiting view becomes the list. The user closes the result, because Slack lets an app close a view only in the answer to a submission.
 - **Drawing a result has 6 seconds of its own,** apart from the time of the checks: 2 for reading and redrawing the list, or for the name of the user group in a form that comes back, 2 for the view and 2 for a direct message. With the 22 seconds of the checks, a handler ends within the 30 it has.
 - **If the result cannot be drawn,** most often because the user closed the view, PullCue gives up: after those 2 seconds for `not_found`, and at once for any other error. What was saved stays saved. Someone whose rule was not saved or deleted gets a direct message that says so, why, and how to open the form again. It is sent once and not through the [queue](#the-queue), because it is of no use an hour later.
 - **A lost acknowledgement.** If Slack does not get the answer, it shows an error on the form, which stays open, while the first save goes on. A second press of Save can then add the rule twice.
@@ -294,12 +309,13 @@ The rule list and the rule form are Slack modals built from Block Kit. What they
 - **Access is checked on Add, Edit and Delete, not on listing.**
 - **A user with no link** can open the list. `/pullcue add` answers that they must run `/pullcue connect` first, and Add, Edit and Delete in the list push a view that says the same. A form or delete view submitted after the link was removed is replaced by a view that says it.
 - **Direct messages.** In a direct message or a group direct message, `list` and `add` open nothing and answer that the command must be run in a channel.
-- **A channel the bot is not in.** PullCue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, in three places:
+- **A channel the bot is not in.** PullCue asks with `conversations.info`, as [Sending messages](#sending-messages) describes, in four places:
   - `/pullcue list`, before reading the rules. In a channel the bot is not in, the answer is an ephemeral reply that says so and how to invite it, and no list opens.
   - `/pullcue add`, after reading the user's links. The same reply, and no form opens.
   - Saving a rule. The service asks at the same time as it checks the repositories on GitHub, and a channel the bot is not in refuses the rule as a whole. This covers a list or form opened before the bot was removed, and any other caller of the service.
+  - The help, `/pullcue` on its own. Its part for the channel then says so and how to invite the bot.
 
-  Nothing else asks: Add, Edit and Delete in an open list push their views, the list is redrawn, and a delete goes ahead, all without asking.
+  Nothing else asks: Add, Edit and Delete in an open list push their views, the help's buttons open the list and the form, the list is redrawn, and a delete goes ahead, all without asking.
 - **The organisation select.** Its options are the accounts of the app's installations, organisations and personal accounts, sorted by name. It is a static select, so it holds at most 100: past that, it lists the first 100 and its hint says so. The organisation of the rule being edited is always listed, first if it would otherwise be left out, as when PullCue has been removed from it. With one installation, the select starts on it. With none, or if GitHub cannot list the installations, the loading view becomes one that says so in place of the form, and a failure is logged.
 - **Names in the organisation.** The form's repositories and team are names in the chosen organisation, which the service puts in front of them. A name written `org/name` is accepted when `org` is the chosen one, and refused otherwise. Edit fills the form from the stored full names, writing them without the rule's organisation, which is its first repository's owner.
 - **The ping is a `users_select` and an `external_select`.** Slack fills the first with the workspace's people. Block Kit has no select that lists user groups, so PullCue fills the second. Each submits the ID of the one chosen, or null, and Edit fills them with what is stored. A rule holds a person or a group, and the service refuses both.
@@ -365,12 +381,12 @@ The offer's buttons:
 | `auth.teams.list` | Listing the workspaces of an org-level install, for the status page, the check for alerts and, if a rule pings a user group, the [daily check](#the-daily-check-for-people-who-have-left) |
 | `chat.postMessage` | DMs, channel posts, thread replies, alerts and the note of a changed rule. `reply_broadcast` gives the `thread_channel` mode |
 | `chat.update` | Editing a checks-failed DM when more checks fail, a subscription offer once it is answered, a channel post when its PR's state changes, and an alert once its problem is over |
-| `conversations.info` | Whether the bot is a member of a channel: for `/pullcue list`, `/pullcue add` and saving a rule, and, for the channel that alerts are posted to, before the first alert and on the status page |
+| `conversations.info` | Whether the bot is a member of a channel: for `/pullcue` on its own, `/pullcue list`, `/pullcue add` and saving a rule, and, for the channel that alerts are posted to, before the first alert and on the status page |
 | `conversations.join` | Joining the public channel that [alerts](#alerts) are posted to, if the bot is not in it |
 | `reactions.add` | The `emoji` mode |
 | `usergroups.list` | The workspace's user groups, the disabled ones too, for the rule form and the [daily check](#the-daily-check-for-people-who-have-left) |
 | `views.publish` | The App Home tab |
-| `views.open`, `views.push`, `views.update` | The rule list and the rule form. See [Rule forms](#rule-forms) |
+| `views.open`, `views.push`, `views.update` | [The help](#the-help), the rule list and the rule form. See [Rule forms](#rule-forms) |
 | `views.open` | Also the subscription form and the form of an account's defaults, from the App Home tab. See [App Home tab](#app-home-tab) |
 | `users.info` | A user's user name, for the linking confirmation page, and their display name, for a channel post that names its author. Whether a user has been deactivated, for the [daily check for people who have left](#the-daily-check-for-people-who-have-left). Both the user name and that, for the user that [alerts](#alerts) go to, on the status page. The user name alone, for the log line at startup that says where alerts go |
 
@@ -496,7 +512,7 @@ link
 
 | Trigger | How PullCue learns of it |
 |---|---|
-| `/pullcue disconnect`, or Disconnect on the App Home tab | The slash command, or the button's `block_actions` event |
+| `/pullcue disconnect`, or Disconnect on the App Home tab or in the help | The slash command, or the button's `block_actions` event |
 | The Slack user is deactivated | The `user_change` event, or the [daily check for people who have left](#the-daily-check-for-people-who-have-left). On Grid this means deactivated in the organisation. Removal from one workspace does not count |
 | The GitHub user leaves every organisation with an installation | The `organization` event, or the [daily check for people who have left](#the-daily-check-for-people-who-have-left), followed by a membership check against every installation's organisation. The check is about the account's ID, so someone who has renamed their account keeps their link while they are a member, and whoever has their old login does not count. An account that GitHub answers 404 for by its ID counts as a member of none, and PullCue cannot tell a deleted account from one it may not read. If PullCue serves an installation on a personal account, the link is kept, because membership cannot be checked there |
 

@@ -439,7 +439,7 @@ func TestFormView(t *testing.T) {
 			rules.FieldRepositories: "PullCue cannot find acme/checkuot, or you cannot read it on GitHub.",
 			rules.FieldOnClose:      "Choose one of the options.",
 		}}))
-	golden(t, "connect.json", ConnectView("/pullcue"))
+	golden(t, "connect.json", ConnectView("Run /pullcue connect, then open the list again."))
 	// In a workspace with user groups, the form has a menu of them.
 	golden(t, "form.groups.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST", Organizations: []string{"acme", "solo"},
 		Groups:   GroupMenu{Shown: true, Chosen: "@payments-duty · Payments on call"},
@@ -606,7 +606,7 @@ func TestRuleViewLimits(t *testing.T) {
 		"refused form":             FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong}),
 		"refused form with groups": FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong, Groups: GroupMenu{Shown: true}}),
 		"delete":                   DeleteView(many[0], long("V", 30), web),
-		"connect":                  ConnectView("/pullcue"),
+		"connect":                  ConnectView("Run /pullcue connect, then open the list again."),
 	}
 	for name, v := range views {
 		t.Run(name, func(t *testing.T) {
@@ -1078,11 +1078,11 @@ func TestOpenIsGivenUp(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			m := &memViews{start: time.Now(), stuck: true}
 			f.ui.views = m
-			for _, word := range []string{"add", "list"} {
+			for word, want := range map[string]string{"add": failed().PlainText(), "list": failed().PlainText(), "": helpMessage} {
 				start := time.Now()
 				got := f.command(inChannel(alice, word, false)).PlainText()
-				if took := time.Since(start); took != openLimit || got != failed().PlainText() {
-					t.Errorf("%s with a store that takes %v: after %v replied %q", word, wait, took, got)
+				if took := time.Since(start); took != openLimit || got != want {
+					t.Errorf("%q with a store that takes %v: after %v replied %q", word, wait, took, got)
 				}
 			}
 			start := time.Now()

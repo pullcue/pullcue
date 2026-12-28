@@ -108,16 +108,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 		return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
 	}
 
-	command := slackapp.CurrentSpec().Command
-	disconnect := slack.NewButtonBlockElement(actionDisconnect, "", plain("Disconnect")).
-		WithStyle(slack.StyleDanger).
-		WithConfirm(slack.NewConfirmationBlockObject(
-			plain("Disconnect GitHub?"),
-			plain("PullCue will remove your links to GitHub and stop sending you direct messages. "+
-				"You can link again with "+command+" connect."),
-			plain("Disconnect"),
-			plain("Cancel"),
-		).WithStyle(slack.StyleDanger))
+	disconnect := disconnectButton(actionDisconnect, slackapp.CurrentSpec().Command).WithStyle(slack.StyleDanger)
 	logins := make([]string, len(h.Accounts))
 	for i, a := range h.Accounts {
 		logins[i] = a.Login
@@ -133,6 +124,19 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 		blocks = append(blocks, accountBlocks(a, drawn, len(h.Accounts) > 1, h.Delivery, h.GitHubWeb)...)
 	}
 	return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
+}
+
+// disconnectButton is a button that removes the user's links, after they confirm
+// it in Slack's own dialog.
+func disconnectButton(actionID, command string) *slack.ButtonBlockElement {
+	return slack.NewButtonBlockElement(actionID, "", plain("Disconnect")).
+		WithConfirm(slack.NewConfirmationBlockObject(
+			plain("Disconnect GitHub?"),
+			plain("PullCue will remove your links to GitHub and stop sending you direct messages. "+
+				"You can link again with "+command+" connect."),
+			plain("Disconnect"),
+			plain("Cancel"),
+		).WithStyle(slack.StyleDanger))
 }
 
 // accountFrame is how many blocks accountBlocks takes beside its repositories,
@@ -375,7 +379,7 @@ func (u *UI) HomeOpened(ctx context.Context, h slackapp.HomeOpened) {
 }
 
 // Action handles the rule list's button and menus, the App Home tab's
-// buttons, a subscription offer's buttons and the subscription form's
+// buttons, those of the help, a subscription offer's buttons and the subscription form's
 // boxes. Disconnect removes the user's links and draws the tab again.
 // Pressing Connect GitHub opens its link in the browser and needs nothing
 // here.
@@ -385,17 +389,14 @@ func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 		u.ruleAction(ctx, a)
 	case actionSubscribe, actionDefaults, actionEdit, actionFollow, actionUnsubscribe:
 		u.homeSubscriptionAction(ctx, a)
+	case actionHelpDisconnect, actionHelpList, actionHelpAdd:
+		u.helpAction(ctx, a)
 	case settings.ButtonSubscribe, settings.ButtonDecline:
 		u.offerAction(ctx, a)
 	case inputEvents:
 		u.subscriptionEventsChanged(ctx, a)
 	case actionDisconnect:
-		logins, err := u.linker.Disconnect(ctx, a.User)
-		if len(logins) > 0 {
-			u.log.Info("links removed by the chat user", "chat_user", a.User.ID, "github_logins", logins)
-		}
-		if err != nil {
-			u.log.Error("could not remove a chat user's links", "chat_user", a.User.ID, "err", err)
+		if _, err := u.removeLinks(ctx, a.User); err != nil {
 			return
 		}
 		u.publishHome(ctx, a.User)

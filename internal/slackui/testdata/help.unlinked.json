@@ -1,0 +1,108 @@
+{
+  "type": "modal",
+  "title": {
+    "type": "plain_text",
+    "text": "PullCue",
+    "emoji": false
+  },
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "plain_text",
+        "text": "Get notified in Slack when a pull request needs your attention.",
+        "emoji": false
+      }
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add rules.",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Connect GitHub",
+            "emoji": false
+          },
+          "action_id": "help_connect",
+          "url": "https://github.example/authorize",
+          "style": "primary"
+        }
+      ]
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "plain_text",
+          "text": "The button works once and expires in 10 minutes. Run /pullcue again for a new one. If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation.",
+          "emoji": false
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*This channel*\nNo rules yet. Add a rule to have PullCue post pull requests here.",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "List rules",
+            "emoji": false
+          },
+          "action_id": "help_list"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Add a rule",
+            "emoji": false
+          },
+          "action_id": "help_add"
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "mrkdwn",
+          "text": "You can also type /pullcue connect, /pullcue disconnect, /pullcue list or /pullcue add. \u003chttps://pullcue.dev/docs/usage/slack/|Read the guide\u003e"
+        }
+      ]
+    }
+  ],
+  "close": {
+    "type": "plain_text",
+    "text": "Close",
+    "emoji": false
+  },
+  "private_metadata": "{\"channel\":\"C1\"}",
+  "callback_id": "help"
+}
