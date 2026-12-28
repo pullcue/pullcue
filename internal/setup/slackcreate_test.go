@@ -452,7 +452,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		`<h2 class="step">2. Paste it here</h2>`,
 		`<form method="post" action="/setup/slack/create" novalidate>`,
 		`<label for="config">Configuration access token</label>`,
-		`<input id="config" name="config" type="password" autocomplete="off" spellcheck="false" placeholder="xoxe.xoxp-..." pattern="\s*xoxe\.xoxp-.*" data-clear>`,
+		`<input id="config" name="config" type="password" autocomplete="one-time-code" spellcheck="false" placeholder="xoxe.xoxp-..." pattern="\s*xoxe\.xoxp-.*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span>`,
 		"<p>Where will people use PullCue?</p>\n",

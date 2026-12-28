@@ -642,7 +642,8 @@ var (
 // nothing, such as Show; what is typed in a form's hidden box cleared when
 // the page is left; the page of a block that is being saved marked to be loaded
 // again; and every button the script powers naming an
-// element of the page.
+// element of the page. It checks too that no hidden box is one whose content
+// Chrome offers to save as a password.
 func checkScriptUse(t *testing.T, name, body string, assets bool) {
 	t.Helper()
 	tags := scriptTagRE.FindAllString(body, -1)
@@ -680,6 +681,13 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 	for _, box := range regexp.MustCompile(`<input [^>]*type="password"[^>]*>`).FindAllString(sent, -1) {
 		if !strings.Contains(box, " data-clear") {
 			t.Errorf("%s: a token is posted from a box that is not emptied: %s", name, box)
+		}
+	}
+	// Chrome offers to save what is typed in a password box, whatever
+	// autocomplete="off" says, but not a one-time code.
+	for _, box := range regexp.MustCompile(`<input [^>]*type="password"[^>]*>`).FindAllString(body, -1) {
+		if !strings.Contains(box, ` autocomplete="one-time-code"`) {
+			t.Errorf("%s: a browser may offer to save what is typed in %s", name, box)
 		}
 	}
 	// The page that shows a block until it is saved is loaded again when the

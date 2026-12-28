@@ -704,7 +704,7 @@ func checkTokensScreen(t *testing.T, body string) {
 			"<li>Name it pullcue, add the scope connections:write, and click <strong>Generate</strong>.</li>\n" +
 			"<li>Copy the token and paste it here.</li>\n</ol>",
 		`<label for="app">App-level token</label>`,
-		`<input id="app" name="app" type="password" autocomplete="off" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*" data-clear>`,
+		`<input id="app" name="app" type="password" autocomplete="one-time-code" spellcheck="false" placeholder="xapp-..." pattern="\s*xapp-.*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="app" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">An app-level token starts with xapp-. This one does not.</span>`,
 		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-app-token.png" width="1200" height="761" loading="lazy" alt="`,
@@ -714,7 +714,7 @@ func checkTokensScreen(t *testing.T, body string) {
 		"<ol>\n<li>In the left sidebar, click <strong>Install App</strong> and install it to your workspace. For an organisation, an Org Admin clicks <strong>Install to organization</strong> instead.</li>\n" +
 			"<li>Click <strong>Copy</strong> next to <strong>Bot User OAuth Token</strong> and paste it here.</li>\n</ol>",
 		`<label for="bot">Bot User OAuth Token</label>`,
-		`<input id="bot" name="bot" type="password" autocomplete="off" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*" data-clear>`,
+		`<input id="bot" name="bot" type="password" autocomplete="one-time-code" spellcheck="false" placeholder="xoxb-..." pattern="\s*(xoxb-|xoxe\.).*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="bot" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A bot token starts with xoxb-. This one does not.</span>`,
 		`<details class="how">` + "\n<summary><span>Show me where</span></summary>\n" + `<img class="shot" src="/setup/assets/slack-bot-token.png" width="1200" height="332" loading="lazy" alt="`,
