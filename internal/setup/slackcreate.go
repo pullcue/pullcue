@@ -427,7 +427,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	}
 	app := run.app.AppToken()
 	c := slackapp.CheckTokens(ctx, w.d.SlackAPI, bot, app, w.d.SlackSpec)
-	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true, noIcon: run.noIcon,
+	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true,
 		tokens: func() (string, string) { return bot, app }}
 	if c.Working() {
 		conn := connectedTo(c)
@@ -480,6 +480,8 @@ func (w *Wizard) keepInstalled(ctx context.Context, done *slackRun) bool {
 		return false
 	}
 	if !w.slackRun.installed {
+		// It may have been set since the install began.
+		done.noIcon = w.slackRun.noIcon
 		w.slackRun = done
 		w.checked = nil
 		w.changeSlackApp(done.app.ID, func(a *records.SetupSlackApp) {

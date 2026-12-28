@@ -67,7 +67,7 @@ func (a CreatedApp) AppToken() string { return a.install().appToken }
 // is certain to be of another kind is refused without a call. CreateReason
 // turns an error into a sentence, and no error holds a token or a secret. With
 // ErrIncomplete the Slack App exists: it is returned with the error, with its
-// ID and workspace alone.
+// ID, its workspace and OrgLevel alone.
 func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, orgLevel bool, redirect string) (CreatedApp, error) {
 	switch {
 	case configToken == "":
@@ -137,10 +137,6 @@ func (a CreatedApp) InstallURL(state string) string {
 	q := u.Query()
 	q.Set("redirect_uri", in.redirect)
 	q.Set("state", state)
-	if a.OrgLevel {
-		// It would pick a workspace for the person.
-		q.Del("team")
-	}
 	u.RawQuery = q.Encode()
 	return u.String()
 }

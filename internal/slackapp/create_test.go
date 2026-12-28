@@ -171,14 +171,14 @@ func TestSetIcon(t *testing.T) {
 	noSecretIn(t, "the error", err.Error())
 }
 
-// For a whole organisation, the manifest allows its install, the address of
-// the install page names no workspace, and Slack's answer has no team.
+// For a whole organisation, the manifest allows its install, and Slack's
+// answer to the exchange has no team.
 func TestCreateForOrg(t *testing.T) {
 	var manifest string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/apps.manifest.create" {
 			manifest = r.PostFormValue("manifest")
-			_, _ = io.WriteString(w, strings.Replace(createAnswer, "chat:write", "chat:write&team=T1", 1))
+			_, _ = io.WriteString(w, createAnswer)
 			return
 		}
 		_, _ = io.WriteString(w, `{"ok":true,"access_token":"`+botToken+`","token_type":"bot","team":null,"enterprise":{"id":"E1","name":"Acme"},"is_enterprise_install":true}`)
@@ -191,12 +191,8 @@ func TestCreateForOrg(t *testing.T) {
 	if want := CurrentSpec().redirectManifest(true, testRedirect); manifest != want || !strings.Contains(manifest, `"org_deploy_enabled":true`) {
 		t.Errorf("the manifest is %s, want %s", manifest, want)
 	}
-	u, err := url.Parse(app.InstallURL("s"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q := u.Query(); !app.OrgLevel || q.Has("team") || q.Get("state") != "s" {
-		t.Errorf("for the organisation: %v, and its install address is %s", app.OrgLevel, u)
+	if !app.OrgLevel {
+		t.Error("the Slack App is not for the organisation")
 	}
 	if bot, orgLevel, err := app.Exchange(context.Background(), srv.URL+"/api/", oauthCode); err != nil || bot != botToken || !orgLevel {
 		t.Errorf("the bot token is right: %v, for the organisation: %v, error %v", bot == botToken, orgLevel, err)

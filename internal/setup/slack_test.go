@@ -48,7 +48,7 @@ type fakeSlack struct {
 	status   int
 	// down holds the methods Slack drops the connection of, unanswered.
 	down map[string]bool
-	// wait, if it is set, is called before either is answered.
+	// wait, if it is set, is called before any of these three is answered.
 	wait func(method string)
 
 	mu    sync.Mutex

@@ -342,7 +342,7 @@ func TestSlackCreateForOrg(t *testing.T) {
 		"<li>Slack asks where you want to use the Slack App. Keep <strong>An organization</strong> selected, with the right organisation below it. Do not choose <strong>A workspace</strong>.</li>\n" +
 			"<li>Under <strong>Add to specific workspaces now</strong>, choose the workspaces that should have PullCue, up to 5. Nobody can use PullCue in a workspace until the Slack App is added to it. An Org Admin can add more later.</li>\n" +
 			"<li>Click <strong>Allow</strong>.</li>\n<li>Slack sends you back here, to save the Slack App's secrets.</li>\n</ol>",
-		`<p class="note">Only an Org Admin or Org Owner can install it for the organisation. If you are not one, ask one to sign in to this setup page and click the button. PullCue holds what it needs for an hour`,
+		`<p class="note">Only an Org Admin or Org Owner can install it for the organisation. If you are not one, give one the address of this setup page and the setup token. They sign in, click <strong>Continue</strong> beside the Slack App, install it and save its secrets. Then delete the configuration token yourself, on <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. PullCue holds what it needs for an hour`,
 	})
 	if strings.Contains(rec.Body.String(), "requires approval") {
 		t.Errorf("the install screen is the one for a workspace:\n%s", rec.Body)
@@ -454,7 +454,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		"<p>Where will people use PullCue?</p>\n",
 		chooseWorkspace + " checked> In one workspace</label>",
 		chooseOrg + "> In several workspaces of an Enterprise Grid organisation</label>",
-		`<p class="note">For an organisation, an Org Admin or Org Owner has to do the next step, which installs the Slack App.</p>`,
+		`<p class="note">For an organisation, an Org Admin or Org Owner has to do the next step, which installs the Slack App, within an hour.</p>`,
 		`<button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span>`,
 		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>. That page also checks the tokens of a Slack App you already have.</p>`,
 	})
@@ -719,9 +719,61 @@ func TestSlackIcon(t *testing.T) {
 	}
 }
 
-// Slack is not waited for longer than the icon's own limit, which does not
-// come out of the time to create the Slack App, and no icon is sent for a
-// Slack App that has to be deleted.
+// The icon has its own time, not what creating the Slack App left over.
+func TestSlackIconHasItsOwnTime(t *testing.T) {
+	limit := recheckTimeout
+	defer func() { recheckTimeout = limit }()
+	recheckTimeout = 500 * time.Millisecond
+	f := newFakeSlack(t)
+	f.wait = func(method string) {
+		if method == "apps.icon.set" {
+			time.Sleep(recheckTimeout + 100*time.Millisecond)
+		}
+	}
+	w, logs := slackWizard(t, f)
+	if rec := postConfig(w, signIn(t, w), testOrigin, goodConfig); rec.Code != http.StatusSeeOther || w.slackRun.noIcon {
+		t.Errorf("create: %d, and the icon is missing: %v\n%s", rec.Code, w.slackRun.noIcon, logs)
+	}
+}
+
+// An icon that fails while the Slack App is being installed in another tab is
+// still told on the last screen.
+func TestSlackIconFailsDuringInstall(t *testing.T) {
+	f := newFakeSlack(t)
+	f.icon = `{"ok":false,"error":"internal_error"}`
+	w, _ := slackWizard(t, f)
+	c := signIn(t, w)
+	created := make(chan struct{})
+	installing, iconFailed := make(chan struct{}), make(chan struct{})
+	f.wait = func(method string) {
+		switch method {
+		case "apps.icon.set":
+			close(created)
+			<-installing
+		case "oauth.v2.access":
+			close(installing)
+			<-iconFailed
+		}
+	}
+	go func() {
+		defer close(iconFailed)
+		postConfig(w, c, testOrigin, goodConfig)
+	}()
+	select {
+	case <-created:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no icon is sent")
+	}
+	if rec := slackBack(w, c, url.Values{"code": {slackCode}, "state": {slackState(t, w, c)}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("install: %d\n%s", rec.Code, rec.Body)
+	}
+	if body := slackSecretsGet(w, c).Body.String(); !strings.Contains(body, iconByHand) {
+		t.Errorf("the last screen does not say the icon is missing:\n%s", body)
+	}
+}
+
+// Slack is not waited for longer than the icon's limit, and no icon is sent
+// for a Slack App that has to be deleted.
 func TestSlackIconIsBounded(t *testing.T) {
 	limit := iconTimeout
 	defer func() { iconTimeout = limit }()

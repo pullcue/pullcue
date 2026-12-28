@@ -179,7 +179,7 @@ func TestRememberedCards(t *testing.T) {
 		{"never installed", records.SetupProgress{SlackApp: slackApp()}, []string{
 			"[progress]", "Slack App", "In progress", pill,
 			"Created here on 18 December 2026. PullCue restarted before it was installed, and no longer has what it needs to install it.",
-			"What is left: install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand. Open that page [/setup/slack/manual]", againSlack}},
+			"What is left: install it from its settings on Slack, under Install App (for an Enterprise Grid organisation, with Install to organization), then paste its two tokens into the page for a Slack App made by hand. Open that page [/setup/slack/manual]", againSlack}},
 		{"checked by hand and saved", records.SetupProgress{SlackApp: slackApp(), SlackCheck: slackByHand(twentieth)}, []string{
 			"[unchecked]", "Slack App", "Checked on 18 December 2026", "Connected to the Acme Grid organisation as PullCue.", slackSaved, slackRestarted,
 			"What is left: get the block from whoever saved it, add it to PullCue, then restart it. " + howToAdd, againSlack}},

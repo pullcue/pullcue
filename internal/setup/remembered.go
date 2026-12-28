@@ -113,7 +113,7 @@ func rememberedSlackCard(app *records.SetupSlackApp, pill *link) card {
 		k.Look, k.Label = "progress", "In progress"
 		k.Kept = []string{"Created here on " + day(app.CreatedAt) +
 			". PullCue restarted before it was installed, and no longer has what it needs to install it."}
-		k.Left, k.LeftLink = "install it from its settings on Slack, under Install App, then paste its two tokens into the page for a Slack App made by hand.", &pageByHand
+		k.Left, k.LeftLink = "install it from its settings on Slack, under Install App (for an Enterprise Grid organisation, with Install to organization), then paste its two tokens into the page for a Slack App made by hand.", &pageByHand
 		return k
 	}
 	if app.Connection != nil {

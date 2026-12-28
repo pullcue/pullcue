@@ -135,7 +135,7 @@ It is quickest if an Org Admin or Org Owner does all of this. The steps are thos
    - Click **Allow**.
 4. **More workspaces.** Nobody can use PullCue in a workspace until the Slack App is added to it. An Org Admin can add it to more at any time, as step 5 of [the way by hand](#for-an-organisation-by-hand) says.
 
-If you are not an Org Admin or Org Owner, ask one to do step 3. They sign in to the setup page with the setup token, open **Slack App** there and click **Continue**, within an hour of the Slack App being created.
+If you are not an Org Admin or Org Owner, ask one to do step 3 within an hour of the Slack App being created. Give them the address of the setup page and the setup token. They sign in, click **Continue** beside **Slack App**, and install it. Slack then sends them, and not you, to the page with the secrets, so they also do steps 5 and 7 of [From the setup page](#from-the-setup-page). Step 6 stays with you: delete the configuration token that you generated.
 
 ### For an organisation, by hand
 
