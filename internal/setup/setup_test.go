@@ -75,7 +75,9 @@ func newWizard(t *testing.T, d Deps) (*Wizard, *clock, *syncBuffer) {
 	}
 	d.Now = c.now
 	d.Log = slog.New(slog.NewTextHandler(logs, nil))
-	return New(context.Background(), d), c, logs
+	w := New(context.Background(), d)
+	w.noSuchForm = func(context.Context, string) (bool, error) { return false, nil }
+	return w, c, logs
 }
 
 func signInRequest(token, origin string) *http.Request {

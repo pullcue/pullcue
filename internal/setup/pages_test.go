@@ -197,6 +197,7 @@ func TestScreensDraw(t *testing.T) {
 	for _, p := range []manualScreen{
 		{Kind: githubapp.Organization, Name: "acme", AppName: "PullCue acme", FormURL: testWeb + "/organizations/acme/settings/apps/new?name=PullCue+acme", File: githubBlockFile, Store: howToStore},
 		{Kind: githubapp.Enterprise, Name: "acme-ent", AppName: "PullCue acme-ent", FormURL: testWeb + "/enterprises/acme-ent/settings/apps/new", File: githubBlockFile, Store: howToStore},
+		{Kind: githubapp.Enterprise, Name: "acme-ent", AppName: "PullCue acme-ent", FormURL: testWeb + "/enterprises/acme-ent/settings/apps/new", Enterprises: testWeb + "/enterprises/", NoEnterprise: testWeb + "/enterprises/acme-ent", File: githubBlockFile, Store: howToStore},
 		{Kind: githubapp.Enterprise, NoName: true, Enterprises: testWeb + "/enterprises/", NoForm: "There is no link to GitHub's form.", File: githubBlockFile, Store: howToStore},
 		{Kind: "user", Name: "", NoForm: "There is no link to GitHub's form.", File: githubBlockFile, Store: howToStore},
 	} {
@@ -570,7 +571,7 @@ func checkLinks(t *testing.T, name, body string) {
 	for asset := range assetFiles {
 		opened[AssetsPath+asset] = true
 	}
-	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true, SlackCreatePath: true, SlackSavedPath: true, ManualSavedPath: true}
+	forms := map[string]bool{Path + "/signin": true, SavedPath: true, CheckPath: true, ManualPath: true, SlackCreatePath: true, SlackSavedPath: true, ManualSavedPath: true, ByHandPath: true}
 	for _, m := range ownPathRE.FindAllStringSubmatch(body, -1) {
 		switch attr, path := m[1], m[2]; {
 		case attr == "action" && !forms[path]:
@@ -691,9 +692,10 @@ func checkScriptUse(t *testing.T, name, body string, assets bool) {
 		}
 	}
 	// The page that shows a block until it is saved is loaded again when the
-	// browser brings it back.
+	// browser brings it back. The screen for registering the GitHub App by hand
+	// is not, since what was typed into it would be lost.
 	for _, m := range formRE.FindAllStringSubmatch(body, -1) {
-		if saves := strings.HasSuffix(m[2], "/saved"); strings.Contains(m[0], " data-reload") != saves {
+		if saves := strings.HasSuffix(m[2], "/saved") && m[2] != ByHandPath; strings.Contains(m[0], " data-reload") != saves {
 			t.Errorf("%s: saves a block: %v, and the form is %s", name, saves, m[0])
 		}
 	}
@@ -807,6 +809,7 @@ func TestPagesWithoutScript(t *testing.T) {
 	mux.HandleFunc("POST "+SavedPath, w.Saved)
 	mux.HandleFunc("GET "+InstallPath, w.InstallPage)
 	mux.HandleFunc("GET "+ManualPath, w.Manual)
+	mux.HandleFunc("POST "+ByHandPath, w.ByHand)
 	mux.HandleFunc("GET "+HelpPath, w.Help)
 	mux.HandleFunc("POST "+CheckPath, w.CheckSlack)
 	mux.HandleFunc("POST "+ManualSavedPath, w.ManualSaved)

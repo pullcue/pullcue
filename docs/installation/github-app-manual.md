@@ -17,7 +17,7 @@ Register a new GitHub App for PullCue, and do not reuse one that serves another 
 
 On PullCue's setup page, click **Set up the GitHub App**. Then:
 
-- **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
+- **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. If GitHub has no enterprise of that name, the page says so. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
 - **For one organisation,** click **register the GitHub App by hand instead**. The page starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another one, enter its name and click **Update**.
 
 The page that opens leads through the steps on this page. Click **Generate a webhook secret**, then **Copy**. GitHub signs each webhook with this secret, and PullCue checks the signature. The secret is made in your browser and is not sent to PullCue.
@@ -32,7 +32,11 @@ openssl rand -hex 32
 
 ## 2. Register the GitHub App
 
-Click **Open GitHub's registration form**. Every field is filled in except the webhook secret. Scroll to **Webhook**, paste the secret from step 1 into the **Secret** box, check the values against the table below, then click **Create GitHub App** at the bottom.
+Click **Open GitHub's registration form**. Every field is filled in except the webhook secret, which GitHub does not allow.
+
+**You must set the webhook secret.** Scroll to **Webhook** and paste the secret from step 1 into the **Secret** box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.
+
+Check the values against the table below, then click **Create GitHub App** at the bottom.
 
 If you would sooner not use the setup page, open the form yourself and fill it in from the table:
 
@@ -75,7 +79,9 @@ In the left sidebar click **Install App**, and install it on each organisation t
 
 An owner of each organisation has to do this. Being an enterprise owner is not enough to install on an organisation.
 
-GitHub then sends you to a PullCue page. Come back to the tab with the setup page. The setup home's GitHub App card now says "Installed, not checked": PullCue cannot check the GitHub App until it has its secrets and has restarted.
+GitHub then sends whoever installed it to a PullCue page. While PullCue is in setup mode, that page asks for the setup token. The installation is saved by then, so an owner who is not setting PullCue up can close it. If you are, come back to the tab with the setup page.
+
+You can install the GitHub App on more of the enterprise's organisations at any time. PullCue follows them without a restart, and does not have to be in setup mode.
 
 ## 5. Make the block
 
@@ -99,6 +105,8 @@ base64 -i key.pem         # macOS
 ```
 
 On a server where PullCue reads its secrets from files, you can keep the `.pem` file as it is. Leave `PULLCUE_GITHUB_PRIVATE_KEY` out and set `PULLCUE_GITHUB_PRIVATE_KEY_FILE` to the file's path. See [An env file](secrets-env-file.md#keeping-the-private-key-as-a-file).
+
+When you have the file or the five lines in a safe place, tick the box at the end of the setup page and click **I have saved it**. The setup home then shows the GitHub App with a tick and the words "Created, not checked": PullCue cannot check it until it has its secrets and has restarted.
 
 ## Next
 

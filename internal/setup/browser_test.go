@@ -48,6 +48,7 @@ var browserTests = []struct {
 	{"A token of the wrong kind gets a warning", testPrefixWarnings},
 	{"The webhook secret is made in the browser, once", testMakeSecret},
 	{"The block made in the browser is the one the server writes", testGenerator},
+	{"I have saved it ends registering by hand with a tick on the home", testByHand},
 	{"A value that looks wrong gets a warning", testGeneratorWarnings},
 	{"A disclosure opens and only then loads its picture", testDisclosure},
 	{"A link to a question of the help screen opens it", testHelpLink},
@@ -558,6 +559,20 @@ func testMakeSecret(t *testing.T, _ *site, p *page) {
 			t.Error("the button is still there, or the secret, its Copy button or its tick is not")
 		}
 	}
+}
+
+func testByHand(t *testing.T, s *site, p *page) {
+	browserSignIn(p)
+	p.open(ManualPath, onManual)
+	app := typedApp
+	app.PEM = s.github.pem
+	fillGenerator(p, "1234567", app.ClientID, app.ClientSecret, app.PEM, app.WebhookSecret)
+	p.click(savedBox)
+	p.click(submitButton)
+	p.sees("Created, not checked")
+	// What was typed is still there for someone who goes back for the file.
+	p.back(1)
+	checkDownload(t, p, generatorDownload, "blob:", githubBlockFile, githubBlock(app))
 }
 
 func testGeneratorWarnings(t *testing.T, _ *site, p *page) {

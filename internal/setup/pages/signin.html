@@ -1,6 +1,7 @@
 {{define "title"}}Set up PullCue{{end}}
 
-{{define "body"}}<p>Enter the setup token. Whoever deployed PullCue has it.</p>
+{{define "body"}}{{if .Page.Installed}}<p>If you have just installed the GitHub App, GitHub has saved the installation. You can close this page, unless you are setting up PullCue.</p>
+{{end}}<p>Enter the setup token. Whoever deployed PullCue has it.</p>
 {{if .Page.Refused}}<p class="wrong">That is not the setup token.</p>
 {{end}}<form method="post" action="/setup/signin">
 <p><label for="token">Setup token</label><br>

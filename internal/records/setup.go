@@ -24,8 +24,10 @@ type SetupProgress struct {
 	// the current one, newest first, so that PullCue can say they still
 	// exist. At most EarlierAppsKept are kept.
 	EarlierGitHubApps []SetupEarlierApp `json:"earlier_github_apps,omitempty"`
-	// UncheckedInstallAt is when GitHub last sent a signed-in browser back
-	// after an installation that PullCue held no key to check.
+	// UncheckedInstallAt is when there was last a sign of a GitHub App that
+	// PullCue held no key to check: GitHub sent a signed-in browser back after
+	// an installation, or someone marked the block of one registered by hand
+	// as saved.
 	UncheckedInstallAt time.Time `json:"unchecked_install_at,omitzero"`
 	// SlackApp is the Slack App created on the setup page, or nil.
 	SlackApp *SetupSlackApp `json:"slack_app,omitempty"`

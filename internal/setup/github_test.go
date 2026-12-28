@@ -1381,7 +1381,11 @@ func TestManual(t *testing.T) {
 			`<pre id="webhook-secret"></pre>`,
 			`<pre id="webhook-secret-command">openssl rand -hex 32</pre>`,
 			"<p>Keep the output. You need it in steps 2 and 5.</p>",
-			"<p>Every field is filled in for <strong>PullCue " + tt.name + "</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>",
+			// What is easy to miss comes before the button that leads away.
+			`<div class="notice warning">` + "\n<h2>Important: You must set a webhook secret!</h2>\n" +
+				"<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.</p>\n</div>\n" +
+				`<p><a class="button" href="` + m[1] + `"`,
+			"<p>Every other field is filled in for <strong>PullCue " + tt.name + "</strong>. Once you have pasted the secret, click <strong>Create GitHub App</strong> at the bottom.</p>",
 			"<p>GitHub now shows the new GitHub App's settings page. On it:</p>",
 			// In the order GitHub's pages are gone through: the first settings
 			// page, then Credentials.
@@ -1397,12 +1401,17 @@ func TestManual(t *testing.T) {
 			`<pre id="encode-linux">base64 -w0 &lt; key.pem</pre>`,
 			`<pre id="encode-macos">base64 -i key.pem</pre>`,
 			`<p>Then add the secrets to PullCue and restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>`,
-			`<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>` + "\n" +
+			`<form method="post" action="/setup/github/manual/saved">` + "\n" +
+				"<p><label><input type=\"checkbox\" required> I have downloaded the file or saved the five lines somewhere safe.</label></p>\n" +
+				`<p><button type="submit">I have saved it</button> <span class="note">Back to setup home</span></p>` + "\n</form>\n" +
 				`<p><a href="/setup/github/help">Help, something went wrong</a></p>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%q: the screen lacks %q:\n%s", tt.query, want, body)
 			}
+		}
+		if later := "You can install it on more of the enterprise's organisations at any time."; strings.Contains(body, later) != tt.enterprise {
+			t.Errorf("%q: that it can be installed on more organisations is said: %v", tt.query, !tt.enterprise)
 		}
 		// Where the app can be installed is said for an organisation's app,
 		// straight after the form's other fields, and not for an
@@ -1441,7 +1450,7 @@ func TestManual(t *testing.T) {
 	} {
 		rec := manualGet(tt.w, tt.query, signIn(t, tt.w))
 		body := rec.Body.String()
-		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every field is filled in") || strings.Contains(body, "Where can this") ||
+		if rec.Code != http.StatusOK || linkRE.MatchString(body) || strings.Contains(body, "Every other field is filled in") || strings.Contains(body, "Where can this") ||
 			!strings.Contains(body, `<p class="wrong">There is no link to GitHub&#39;s form: `+tt.why+". Choose Organisation or Enterprise above, enter its name, and click Update. Steps 1 and 2 are then here.</p>") ||
 			strings.Contains(body, "data-make-secret") ||
 			!strings.Contains(body, "3. Collect the credentials") || !strings.Contains(body, "Generate env file") {
@@ -1464,14 +1473,97 @@ func TestManual(t *testing.T) {
 	}
 }
 
+// PullCue asks GitHub about an enterprise's name once there is one, and warns if
+// GitHub has none. The steps are there all the same, and a failure to ask says
+// nothing.
+func TestManualUnknownEnterprise(t *testing.T) {
+	w, _, logs := flowWizard(t, newFakeGitHub(t))
+	c := signIn(t, w)
+	var asked []string
+	var missing bool
+	var failed error
+	w.noSuchForm = func(_ context.Context, form string) (bool, error) {
+		asked = append(asked, form)
+		return missing, failed
+	}
+	const warning = "GitHub seems to have no enterprise at"
+
+	for _, q := range []string{"", "kind=organization&name=acme", "kind=enterprise", "kind=enterprise&name="} {
+		manualGet(w, q, c)
+	}
+	manualGet(w, "kind=enterprise&name=acme", nil)
+	if len(asked) != 0 {
+		t.Errorf("GitHub was asked about %q", asked)
+	}
+	body := manualGet(w, "kind=enterprise&name=acme", c).Body.String()
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], testWeb+"/enterprises/acme/settings/apps/new?") || strings.Contains(body, warning) {
+		t.Errorf("a name GitHub knows: asked %q\n%s", asked, body)
+	}
+
+	missing = true
+	body = manualGet(w, "kind=enterprise&name=ac+me", c).Body.String()
+	if !strings.Contains(body, `<p class="wrong">`+warning+" "+testWeb+`/enterprises/ac%20me. Check the name. If it is wrong, GitHub's form in step 2 shows "404".</p>`) ||
+		!linkRE.MatchString(body) || !strings.Contains(body, "data-make-secret") {
+		t.Errorf("a name GitHub does not know:\n%s", body)
+	}
+
+	missing, failed = false, errors.New("connection refused")
+	body = manualGet(w, "kind=enterprise&name=acme", c).Body.String()
+	if strings.Contains(body, warning) || !linkRE.MatchString(body) || !strings.Contains(logs.String(), "GitHub could not be asked whether the enterprise exists") {
+		t.Errorf("GitHub not reached:\n%s\n%s", body, logs)
+	}
+}
+
+// byHand posts "I have saved it" on the screen for registering by hand.
+func byHand(w *Wizard, c *http.Cookie, origin string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, ByHandPath, nil)
+	r.Header.Set("Origin", origin)
+	if c != nil {
+		r.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	w.ByHand(rec, r)
+	return rec
+}
+
+// "I have saved it" at the end of registering by hand gives the home's card a
+// tick, though PullCue has seen nothing of the app, and it is kept over a
+// restart.
+func TestByHand(t *testing.T) {
+	w, _, _ := flowWizard(t, newFakeGitHub(t))
+	c := signIn(t, w)
+	if rec := byHand(w, c, "https://elsewhere.example"); rec.Code != http.StatusForbidden {
+		t.Errorf("from another origin: %d", rec.Code)
+	}
+	if rec := byHand(w, nil, testOrigin); rec.Code != http.StatusUnauthorized || !isSignInForm(rec) {
+		t.Errorf("not signed in: %d\n%s", rec.Code, rec.Body)
+	}
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, "Not set up") {
+		t.Errorf("before it, the card:\n%s", body)
+	}
+	if rec := byHand(w, c, testOrigin); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != Path {
+		t.Errorf("%d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, uncheckedCard) {
+		t.Errorf("after it, the card is not\n%s\n%s", uncheckedCard, body)
+	}
+	if w.progress.UncheckedInstallAt.IsZero() || !w.changed.unchecked {
+		t.Error("it is not kept")
+	}
+	if gh, _ := w.States(); gh.State != NotSetUp {
+		t.Errorf("the half's state is %q", gh.State)
+	}
+}
+
 var (
 	elementNameRE = regexp.MustCompile(`<(?:input|select|textarea|button)\b[^>]*\sname="([^"]*)"`)
 	ownAddressRE  = regexp.MustCompile(`\s(?:href|src|action)="(/[^"]*)"`)
 )
 
 // Nothing the screen that registers the app by hand sends to PullCue carries
-// more than the owner's kind and name. Its one form asks PullCue for the
-// screen again with those two. The generator's boxes are in no form and have
+// more than the owner's kind and name. One form asks PullCue for the screen
+// again with those two, and the other, "I have saved it", has nothing in it to
+// send. The generator's boxes are in no form and have
 // no name, so a browser sends none of them, and the screen's addresses on
 // PullCue carry no query.
 func TestManualSendsOnlyTheOwner(t *testing.T) {
@@ -1479,7 +1571,8 @@ func TestManualSendsOnlyTheOwner(t *testing.T) {
 	w, _, _ := flowWizard(t, f)
 	body := manualGet(w, "kind=enterprise&name=acme-ent", signIn(t, w)).Body.String()
 	forms := formBlockRE.FindAllString(body, -1)
-	if len(forms) != 1 || !strings.HasPrefix(forms[0], `<form method="get" action="/setup/github/manual">`) {
+	if len(forms) != 2 || !strings.HasPrefix(forms[0], `<form method="get" action="/setup/github/manual">`) ||
+		!strings.HasPrefix(forms[1], `<form method="post" action="/setup/github/manual/saved">`) {
 		t.Fatalf("forms %q", forms)
 	}
 	var sent []string
@@ -1492,12 +1585,12 @@ func TestManualSendsOnlyTheOwner(t *testing.T) {
 	outside := strings.Replace(body, forms[0], "", 1)
 	for _, m := range elementNameRE.FindAllStringSubmatch(outside, -1) {
 		if m[1] != "block-tab" {
-			t.Errorf("a box outside the form is named %q", m[1])
+			t.Errorf("a box outside the owner's form is named %q", m[1])
 		}
 	}
 	for _, name := range githubNames {
 		box := regexp.MustCompile(`<input id="` + name + `"[^>]*>`).FindString(outside)
-		if box == "" || strings.Contains(box, "name=") || strings.Contains(forms[0], name) {
+		if box == "" || strings.Contains(box, "name=") || strings.Contains(forms[0]+forms[1], name) {
 			t.Errorf("the box for %s is %q", name, box)
 		}
 		if !strings.Contains(body, `<label for="`+name+`">`) || !strings.Contains(body, `id="`+name+`-ok"`) {
@@ -2139,9 +2232,9 @@ func TestChecksShareOneLimit(t *testing.T) {
 const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</div>
 <div>
 <h2>GitHub App</h2>
-<p class="state unchecked">Installed, not checked</p>
-<p>GitHub saved an installation, but PullCue cannot check it until it has the GitHub App&#39;s secrets.</p>
-<p><strong>What is left:</strong> collect the GitHub App&#39;s secrets if you have not, add them to PullCue, then restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>
+<p class="state unchecked">Created, not checked</p>
+<p>PullCue cannot check the GitHub App until it has its secrets and has restarted.</p>
+<p><strong>What is left:</strong> install the GitHub App on GitHub and save its secrets, if you have not. Then add the secrets to PullCue and restart it. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></p>
 <p class="small"><a href="/setup/github">Start again</a></p>
 </div>`
 
@@ -2167,8 +2260,13 @@ func TestInstalledUnchecked(t *testing.T) {
 	slack := slackSection(t, get(w, c).Body.String())
 
 	w.Installed(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1", nil))
-	if rec := installedGet(w, nil); !isSignInForm(rec) {
+	// Whoever installed it may not be the one setting PullCue up.
+	const closeIt = "<p>If you have just installed the GitHub App, GitHub has saved the installation. You can close this page, unless you are setting up PullCue.</p>"
+	if rec := installedGet(w, nil); !isSignInForm(rec) || !strings.Contains(rec.Body.String(), closeIt) {
 		t.Fatalf("not signed in:\n%s", rec.Body)
+	}
+	if rec := get(w, nil); !isSignInForm(rec) || strings.Contains(rec.Body.String(), closeIt) {
+		t.Errorf("the home, not signed in:\n%s", rec.Body)
 	}
 	if body := card(); !strings.Contains(body, "Not set up") || strings.Contains(body, "not checked") {
 		t.Errorf("with no signed-in visit, the card:\n%s", body)

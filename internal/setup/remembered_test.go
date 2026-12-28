@@ -105,7 +105,7 @@ func TestRememberedCards(t *testing.T) {
 		slackRestarted  = "PullCue has restarted since, and cannot check the Slack App until it has its secrets."
 		byHandLink      = "Check them on the page for a Slack App made by hand [/setup/slack/manual]"
 		slackLeft       = "What is left: delete the configuration token on Slack if you have not, then get the block from whoever saved it, add it to PullCue and restart it. " + howToAdd
-		sinceRestart    = "GitHub saved an installation after PullCue restarted, which PullCue cannot check until it has the GitHub App's secrets."
+		sinceRestart    = "Since the restart, a GitHub App was installed or registered by hand. PullCue cannot check it until it has its secrets."
 	)
 	gitHub := []struct {
 		name string
@@ -140,9 +140,9 @@ func TestRememberedCards(t *testing.T) {
 			"[empty]", "GitHub App", "Not set up", "PullCue example-org was deleted on GitHub. Create a new GitHub App here.",
 			"If you have since registered another GitHub App by hand, add its secrets to PullCue, then restart it.", "Set up the GitHub App [/setup/github]"}},
 		{"only an installation", records.SetupProgress{UncheckedInstallAt: twentieth}, []string{
-			"[unchecked]", "GitHub App", "Installed, not checked",
-			"GitHub saved an installation, but PullCue cannot check it until it has the GitHub App's secrets.",
-			"What is left: collect the GitHub App's secrets if you have not, add them to PullCue, then restart it. " + howToAdd, againGitHub}},
+			"[unchecked]", "GitHub App", "Created, not checked",
+			"PullCue cannot check the GitHub App until it has its secrets and has restarted.",
+			"What is left: install the GitHub App on GitHub and save its secrets, if you have not. Then add the secrets to PullCue and restart it. " + howToAdd, againGitHub}},
 	}
 	for _, tt := range gitHub {
 		t.Run("GitHub, "+tt.name, func(t *testing.T) {

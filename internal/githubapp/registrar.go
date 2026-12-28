@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/pullcue/pullcue/internal/httpclient"
 )
@@ -18,11 +19,40 @@ import (
 type Registrar struct {
 	// app makes the calls, without credentials.
 	app *App
+	// web reads pages of GitHub's site, and follows no redirect.
+	web *http.Client
 }
+
+// formTimeout bounds one read of a page of GitHub's site, which someone waits
+// for.
+const formTimeout = 5 * time.Second
 
 // NewRegistrar returns a Registrar for the REST API rooted at apiURL.
 func NewRegistrar(apiURL string) *Registrar {
-	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: httpclient.New(callTimeout)}}
+	web := httpclient.New(formTimeout)
+	web.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Registrar{app: &App{api: strings.TrimRight(apiURL, "/"), http: httpclient.New(callTimeout)}, web: web}
+}
+
+// NoSuchForm reports whether GitHub says there is no page at the address of an
+// enterprise's registration form, which RegistrationURL gives. That means that
+// no enterprise has the name. To someone who is not signed in, GitHub answers
+// 404 then, and leads to a sign-in if there is one, as was found by trying it on
+// github.com on 2026-12-28. It is not documented, so any other answer says
+// nothing, and a true one is a reason to warn and not to stop anyone.
+func (r *Registrar) NoSuchForm(ctx context.Context, form string) (bool, error) {
+	page, _, _ := strings.Cut(form, "?")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
+	if err != nil {
+		return false, fmt.Errorf("the address of GitHub's form could not be read: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := r.web.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode == http.StatusNotFound, nil
 }
 
 // Account reads a GitHub account by its login, to tell an organisation from

@@ -210,3 +210,37 @@ func TestRegistrarAccount(t *testing.T) {
 		t.Errorf("broken: %v", err)
 	}
 }
+
+// GitHub answers 404 at an enterprise's registration form only if there is no
+// such enterprise. The page is asked for as anyone would open it, without the
+// form's query, and no redirect is followed.
+func TestNoSuchForm(t *testing.T) {
+	var asked []string
+	status := http.StatusNotFound
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.String())
+		if r.Header.Get("Authorization") != "" || r.Header.Get("User-Agent") == "" {
+			t.Errorf("headers %v", r.Header)
+		}
+		if status == http.StatusFound {
+			w.Header().Set("Location", "/login")
+		}
+		w.WriteHeader(status)
+	}))
+	form := srv.URL + "/enterprises/acme/settings/apps/new?name=PullCue+acme"
+	r := NewRegistrar(srv.URL)
+	for _, tt := range []struct {
+		status int
+		want   bool
+	}{{404, true}, {302, false}, {200, false}, {429, false}, {500, false}} {
+		asked, status = nil, tt.status
+		got, err := r.NoSuchForm(t.Context(), form)
+		if got != tt.want || err != nil || len(asked) != 1 || asked[0] != "GET /enterprises/acme/settings/apps/new" {
+			t.Errorf("%d: %v, %v, asked %q", tt.status, got, err, asked)
+		}
+	}
+	srv.Close()
+	if got, err := r.NoSuchForm(t.Context(), form); got || err == nil {
+		t.Errorf("not reached: %v, %v", got, err)
+	}
+}

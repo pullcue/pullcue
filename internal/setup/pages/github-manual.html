@@ -1,7 +1,8 @@
 {{/* Registering the GitHub App by hand, which is the only way for an
 enterprise, and has a title of its own then: who will own it, then five steps
 that go back and forth between this page and GitHub. Only the owner's box
-sends anything to PullCue. The block of secrets is made in the browser: the
+sends PullCue anything typed here, and "I have saved it" sends nothing with it.
+The block of secrets is made in the browser: the
 "Generate env file" tab needs the script, and without it only "I'll write it
 myself" shows, with no tabs. The script makes the webhook secret too, once, when
 its button is clicked, and only below an owner whose form is there to open:
@@ -19,6 +20,7 @@ command to run stands there. */}}
 <p class="row"><input id="name" name="name" value="{{.Name}}" aria-label="Its name on GitHub" required>
 <button type="submit" class="secondary">Update</button></p>
 {{with .Enterprises}}<p class="note">Enter the enterprise's name as it is in its address on GitHub, after {{.}}</p>
+{{end}}{{with .NoEnterprise}}<p class="wrong">GitHub seems to have no enterprise at {{.}}. Check the name. If it is wrong, GitHub's form in step 2 shows "404".</p>
 {{end}}</form>
 </section>
 {{if .NoName}}<p>Enter the enterprise's name and click <strong>Update</strong>. The steps then appear here.</p>
@@ -42,8 +44,12 @@ command to run stands there. */}}
 </div>
 
 <h2 class="step">2. Register the GitHub App</h2>
+<div class="notice warning">
+<h2>Important: You must set a webhook secret!</h2>
+<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.</p>
+</div>
 <p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
-<p>Every field is filled in for <strong>{{.AppName}}</strong> except one. Scroll to <strong>Webhook</strong>, paste the secret from step 1 into the <strong>Secret</strong> box, then click <strong>Create GitHub App</strong> at the bottom.</p>
+<p>Every other field is filled in for <strong>{{.AppName}}</strong>. Once you have pasted the secret, click <strong>Create GitHub App</strong> at the bottom.</p>
 {{if eq .Kind "organization"}}<p>The answer to <strong>Where can this GitHub App be installed?</strong> should be <strong>Only on this account</strong>.</p>
 {{end}}{{else}}<p class="wrong">{{.NoForm}}</p>
 {{end}}
@@ -58,7 +64,8 @@ command to run stands there. */}}
 
 <h2 class="step">4. Install the GitHub App</h2>
 <p>In the left sidebar click <strong>Install App</strong>, and install it on each organisation that will use PullCue. An owner of each organisation has to do this. GitHub sends you to a PullCue page afterwards. Come back to this tab.</p>
-
+{{if eq .Kind "enterprise"}}<p>You can install it on more of the enterprise's organisations at any time. PullCue follows them without a restart, and does not have to be in setup mode.</p>
+{{end}}
 <h2 class="step" id="make-the-block">5. Make the block of secrets</h2>
 <div class="tabbed">
 <input type="radio" name="block-tab" id="tab-generate" checked data-needs-script hidden>
@@ -107,4 +114,8 @@ PULLCUE_GITHUB_WEBHOOK_SECRET=&lt;the webhook secret from step 1&gt;
 </div>
 <hr>
 <p>Then add the secrets to PullCue and restart it. {{template "link" .Store}}</p>
-{{template "finish"}}{{end}}{{template "help" "/setup/github/help"}}{{end}}{{end}}
+<form method="post" action="/setup/github/manual/saved">
+<p><label><input type="checkbox" required> I have downloaded the file or saved the five lines somewhere safe.</label></p>
+<p><button type="submit">I have saved it</button> <span class="note">Back to setup home</span></p>
+</form>
+{{end}}{{template "help" "/setup/github/help"}}{{end}}{{end}}

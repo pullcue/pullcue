@@ -38,6 +38,8 @@ const (
 	// ManualPath is the screen that leads through registering the app by
 	// hand.
 	ManualPath = Path + "/github/manual"
+	// ByHandPath is where that screen's "I have saved it" posts.
+	ByHandPath = ManualPath + "/saved"
 	// HelpPath is the screen that answers what can go wrong with the GitHub
 	// App.
 	HelpPath = Path + "/github/help"
@@ -600,7 +602,7 @@ type installation struct {
 // parameter, since anyone can forge them.
 func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
-		w.render(rw, http.StatusOK, signInPage(false))
+		w.render(rw, http.StatusOK, installedSignInPage())
 		return
 	}
 	p := installedScreen{Store: howToStore, Trouble: troubleshooting, Back: InstallPath, Reload: InstallationsPath}
@@ -618,8 +620,9 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, http.StatusOK, screen{file: "github-installed", data: p, trail: githubTrail, step: "Step 4 of 4", face: face})
 }
 
-// keepUnchecked keeps that an installation was made that PullCue cannot
-// check, unless an app has been created in this run.
+// keepUnchecked keeps that there is an app that PullCue cannot check, because
+// it was installed or its block was marked as saved, unless an app has been
+// created in this run.
 func (w *Wizard) keepUnchecked(ctx context.Context) {
 	w.mu.Lock()
 	if w.created == nil {
@@ -629,8 +632,8 @@ func (w *Wizard) keepUnchecked(ctx context.Context) {
 	w.keepProgress(ctx)
 }
 
-// installedUnchecked reports whether an installation was made that PullCue
-// cannot check.
+// installedUnchecked reports whether there is an app that PullCue cannot
+// check.
 func (w *Wizard) installedUnchecked() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -891,6 +894,9 @@ type manualScreen struct {
 	// has given the enterprise's name yet, which is no mistake.
 	Enterprises string
 	NoName      bool
+	// NoEnterprise is the enterprise's address on GitHub, if GitHub seems to
+	// have none there, and "" otherwise.
+	NoEnterprise string
 	// File is the name the block made in the browser is downloaded as, and
 	// Store links to the install guide's page on storing secrets.
 	File  string
@@ -909,9 +915,10 @@ var enterpriseTrail = []link{{URL: Path, Text: "Setup home"}, {URL: GitHubPath, 
 // filled in for the organisation or enterprise in its kind and name
 // parameters. Without them it is filled in for the organisation named by
 // PULLCUE_GITHUB_OWNER. With an enterprise and no name, it asks for the name,
-// which PullCue has no setting for. They are all that reaches PullCue from the
-// screen: the block of secrets is made in the browser, by the script. The screen
-// holds no secret.
+// which PullCue has no setting for. It warns if GitHub seems to have no such
+// enterprise. The two are all that reaches PullCue from the screen, apart from
+// "I have saved it", which carries nothing: the block of secrets is made in the
+// browser, by the script. The screen holds no secret.
 func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 	if !w.signedIn(r) {
 		w.render(rw, http.StatusOK, signInPage(false))
@@ -938,8 +945,41 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update. Steps 1 and 2 are then here."
 	} else {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
+		if p.Kind == githubapp.Enterprise && w.noEnterprise(r.Context(), form) {
+			p.NoEnterprise = p.Enterprises + url.PathEscape(p.Name)
+		}
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: trail})
+}
+
+// noEnterprise reports whether GitHub seems to have no enterprise that the
+// registration form is for. If GitHub cannot be asked, it does not say so.
+func (w *Wizard) noEnterprise(ctx context.Context, form string) bool {
+	missing, err := w.noSuchForm(ctx, form)
+	if err != nil {
+		w.d.Log.Warn("GitHub could not be asked whether the enterprise exists", "err", err)
+	}
+	return missing
+}
+
+// ByHand serves "I have saved it", at the end of the screen for registering
+// the app by hand. PullCue has seen nothing of that app, so it keeps only that
+// there is one it cannot check, for the setup home, and leads there.
+func (w *Wizard) ByHand(rw http.ResponseWriter, r *http.Request) {
+	if !w.sameOrigin(r) {
+		w.refuseOrigin(rw, r)
+		return
+	}
+	if !w.signedIn(r) {
+		w.render(rw, http.StatusUnauthorized, signInPage(false))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
+	defer cancel()
+	w.keepUnchecked(ctx)
+	w.d.Log.Info("GitHub App registered by hand")
+	rw.Header().Set("Cache-Control", "no-store")
+	http.Redirect(rw, r, Path, http.StatusSeeOther)
 }
 
 // helpLink is the link to the GitHub half's help screen.

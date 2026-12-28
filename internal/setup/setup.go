@@ -107,6 +107,9 @@ type Wizard struct {
 	origin    string
 	secure    bool
 	registrar *githubapp.Registrar
+	// noSuchForm asks GitHub whether an enterprise's registration form is
+	// missing, so that nobody has the enterprise's name. Tests replace it.
+	noSuchForm func(ctx context.Context, form string) (bool, error)
 	// after calls a function once a duration has passed. Tests replace it.
 	after func(time.Duration, func())
 
@@ -157,6 +160,7 @@ type Wizard struct {
 func New(ctx context.Context, d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck, storeErr: d.Store.Err,
 		registrar: githubapp.NewRegistrar(d.GitHubAPI), after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
+	w.noSuchForm = w.registrar.NoSuchForm
 	if d.GitHubCheck != nil {
 		w.public = publicWarning(d.GitHubWeb, *d.GitHubCheck, nil)
 	}

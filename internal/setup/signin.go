@@ -24,12 +24,22 @@ const maxFormBody = 16 << 10
 type signInForm struct {
 	// Refused adds the line saying the last token was refused.
 	Refused bool
+	// Installed adds a line for someone GitHub sent here after they
+	// installed the app, who may not be the one setting PullCue up.
+	Installed bool
 }
 
 // signInPage is the sign-in form, with a line saying the last token was
 // refused if refused is set.
 func signInPage(refused bool) screen {
 	return screen{file: "signin", data: signInForm{Refused: refused}}
+}
+
+// installedSignInPage is the sign-in form at the address GitHub sends people to
+// once they have installed the app. An enterprise's app is installed by an
+// owner of each organisation, who may have no setup token and needs none.
+func installedSignInPage() screen {
+	return screen{file: "signin", data: signInForm{Installed: true}}
 }
 
 // SignIn serves POST /setup/signin. The right token gets a cookie that

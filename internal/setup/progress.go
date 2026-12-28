@@ -145,8 +145,8 @@ func (w *Wizard) setEarlier(apps []records.SetupEarlierApp) {
 	w.unsaved = true
 }
 
-// setUnchecked replaces when an installation was made that PullCue cannot
-// check, which is zero for never. The caller holds w.mu.
+// setUnchecked replaces when an app was installed or registered by hand that
+// PullCue cannot check, which is zero for never. The caller holds w.mu.
 func (w *Wizard) setUnchecked(at time.Time) {
 	w.progress.UncheckedInstallAt = at
 	w.changed.unchecked, w.unsaved = true, true

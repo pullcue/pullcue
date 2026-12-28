@@ -438,7 +438,7 @@ func TestRouteTable(t *testing.T) {
 			t.Errorf("normal mode: %s answers %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/setup/github/saved", "/setup/slack/create", "/setup/slack/saved", "/setup/slack/manual/saved", "/setup/slack/check"} {
+	for _, path := range []string{"/setup/github/saved", "/setup/github/manual/saved", "/setup/slack/create", "/setup/slack/saved", "/setup/slack/manual/saved", "/setup/slack/check"} {
 		w := httptest.NewRecorder()
 		a.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
 		if w.Code != http.StatusNotFound {
