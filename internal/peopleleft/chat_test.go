@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,41 @@ type chatHarness struct {
 	// asked are the user IDs asked about, and paused the waits.
 	asked  []string
 	paused []time.Duration
+
+	// groups are the user groups of each workspace, and groupsErr the failures to
+	// list them. workspacesErr is the failure to list the workspaces, which are
+	// those of groups and groupsErr, in order of name.
+	groups    map[string][]chat.UserGroup
+	groupsErr map[string]error
+	// limitedLists is how many times the platform answers first that it was asked
+	// for groups too often.
+	limitedLists  int
+	workspacesErr error
+	// listed are the workspaces asked about.
+	listed []string
+}
+
+// platform is the chat platform of a harness.
+type platform struct {
+	*chattest.Fake
+	h *chatHarness
+}
+
+func (p platform) Workspaces(context.Context) ([]string, error) {
+	all := slices.Concat(slices.Collect(maps.Keys(p.h.groups)), slices.Collect(maps.Keys(p.h.groupsErr)))
+	slices.Sort(all)
+	return all, p.h.workspacesErr
+}
+
+func (p platform) UserGroups(ctx context.Context, workspace string) ([]chat.UserGroup, error) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	p.h.listed = append(p.h.listed, workspace)
+	if p.h.limitedLists > 0 {
+		p.h.limitedLists--
+		return nil, limited(30 * time.Second).err
+	}
+	return p.h.groups[workspace], cmp.Or(ctx.Err(), p.h.groupsErr[workspace])
 }
 
 // faulty is a store that fails the writes and deletes of one key while it is set.
@@ -104,7 +140,7 @@ func newChatHarness(t *testing.T, alertsTo string) *chatHarness {
 func (h *chatHarness) copy(alertsTo string) *Runner {
 	db, log := records.New(h.store), h.log
 	now := func() time.Time { return h.clock }
-	return NewRunner(Deps{Records: db, Now: now, Log: log, Chat: h.fake, Platform: "Slack", AlertsTo: chat.User{Tenant: "T1", ID: alertsTo},
+	return NewRunner(Deps{Records: db, Now: now, Log: log, Chat: platform{h.fake, h}, Platform: "Slack", AlertsTo: chat.User{Tenant: "T1", ID: alertsTo},
 		Linker: linking.NewLinker(linking.Deps{Records: db, Now: now, Log: log}),
 		Rules:  rules.NewService(rules.Deps{Records: db, Directory: h.fake, Sender: h.fake, Now: now, Log: log, Platform: "Slack"}),
 		Pause: func(ctx context.Context, d time.Duration) error {
@@ -130,8 +166,13 @@ func (h *chatHarness) link(id records.GitHubUserID, tenant, user string) {
 // rule adds a rule that pings a user.
 func (h *chatHarness) rule(tenant, user string) {
 	h.t.Helper()
+	h.pinging(records.Ping{User: chat.User{Tenant: tenant, ID: user}})
+}
+
+func (h *chatHarness) pinging(p records.Ping) {
+	h.t.Helper()
 	_, err := h.db.AddRule(h.t.Context(), records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}},
-		Channel: chat.Channel{ID: "C1"}, Ping: records.Ping{User: chat.User{Tenant: tenant, ID: user}}, SavedAt: start})
+		Channel: chat.Channel{ID: "C1"}, Ping: p, SavedAt: start})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -171,7 +212,7 @@ func (h *chatHarness) finished(at time.Duration) {
 	}
 }
 
-// has checks which users are linked or pinged, as "link U1" and "ping U1".
+// has checks which users are linked, and who is pinged, as "link U1" and "ping U1".
 func (h *chatHarness) has(want ...string) {
 	h.t.Helper()
 	links, err := h.db.Links(h.t.Context())
@@ -187,8 +228,8 @@ func (h *chatHarness) has(want ...string) {
 		got = append(got, "link "+l.Chat.ID)
 	}
 	for _, r := range all {
-		if r.Ping.User.ID != "" {
-			got = append(got, "ping "+r.Ping.User.ID)
+		if id := r.Ping.User.ID + r.Ping.Group.ID; id != "" {
+			got = append(got, "ping "+id)
 		}
 	}
 	if !slices.Equal(got, want) {
@@ -382,7 +423,7 @@ func TestCheckChatIsDueOnceADay(t *testing.T) {
 func TestHalvesHaveTheirOwnTimes(t *testing.T) {
 	h := newHarness(t)
 	fake := &chattest.Fake{AccountOf: func(chat.User) (chat.Account, bool, error) { return chat.Account{}, false, errors.New("no answer") }}
-	h.chat, h.platform = fake, "Slack"
+	h.chat, h.platform = platform{Fake: fake}, "Slack"
 	h.pause = func(context.Context, time.Duration) error { return nil }
 	if err := h.CheckChat(t.Context()); err == nil {
 		t.Error("the chat platform's half did not fail")
@@ -543,6 +584,158 @@ func TestCheckChatStopsAtShutdown(t *testing.T) {
 				}
 				h.has("link U1", "link U2")
 			})
+		})
+	}
+}
+
+func group(id string, disabled bool) chat.UserGroup {
+	return chat.UserGroup{Group: chat.Group{ID: id}, Handle: "@" + strings.ToLower(id), Disabled: disabled}
+}
+
+// Only a group that the platform lists as disabled is taken off the rules that ping
+// it. The groups of every workspace are asked for, a few seconds apart.
+func TestCheckGroups(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newChatHarness(t, "")
+		h.link(1, "T1", "U1")
+		h.answers = map[string][]answer{"U1": {gone}}
+		for _, id := range []string{"S1", "S2", "S3", "S4", "S1"} {
+			h.pinging(records.Ping{Group: chat.Group{ID: id}})
+		}
+		h.rule("T1", "U1")
+		h.rule("T1", "U2")
+		// S3 is in no list. S5 is disabled, and no rule pings it.
+		h.groups = map[string][]chat.UserGroup{
+			"W1": {group("S1", true), group("S2", false), group("S5", true)},
+			"W2": {group("S1", true), group("S4", true)},
+			"W3": nil,
+		}
+		h.check(0)
+		synctest.Wait()
+		h.has("ping S2", "ping S3", "ping U2")
+		if want := []string{"W1", "W2", "W3"}; !slices.Equal(h.listed, want) {
+			t.Errorf("listed the groups of %v, want %v", h.listed, want)
+		}
+		if want := []time.Duration{askEvery, askEvery, groupsEvery, askEvery, askEvery, groupsEvery}; !slices.Equal(h.paused, want) {
+			t.Errorf("paused %v, want %v", h.paused, want)
+		}
+		h.logged("checked=2 left=1 links_removed=1 pings_removed=4 not_answered_for=0", 1)
+		h.logged("level=WARN", 0)
+		time.Sleep(time.Minute)
+		if posts := h.fake.CallsOf(chattest.OpPost); len(posts) != 4 {
+			t.Errorf("%d notes, want 4", len(posts))
+		}
+
+		// A day later S4 is not pinged, and S2 has been disabled as well.
+		h.groups["W1"][1].Disabled = true
+		h.check(day)
+		h.has("ping S3", "ping U2")
+		synctest.Wait()
+	})
+}
+
+// No rule pings a group, so the platform is not asked about any.
+func TestCheckWithNoGroupPinged(t *testing.T) {
+	h := newChatHarness(t, "")
+	h.rule("T1", "U1")
+	h.groups = map[string][]chat.UserGroup{"W1": {group("S1", true)}}
+	h.workspacesErr = errors.New("not to be asked")
+	h.check(0)
+	h.has("ping U1")
+	h.logged("level=WARN", 0)
+	if len(h.listed) != 0 {
+		t.Errorf("listed the groups of %v", h.listed)
+	}
+}
+
+// Groups that cannot be listed are left, and the half finishes without them. A
+// rule that cannot be written is tried again an hour later.
+func TestCheckGroupsFailures(t *testing.T) {
+	begin := func(t *testing.T) *chatHarness {
+		h := newChatHarness(t, "")
+		h.pinging(records.Ping{Group: chat.Group{ID: "S1"}})
+		h.groups = map[string][]chat.UserGroup{"W2": {group("S1", true)}}
+		return h
+	}
+	t.Run("one workspace", func(t *testing.T) {
+		h := begin(t)
+		h.groupsErr = map[string]error{"W1": errors.New("slack: usergroups.list: internal_error")}
+		h.check(0)
+		h.has()
+		h.logged(`level=WARN msg="could not check the user groups that rules ping" workspace=W1 err="slack: usergroups.list: internal_error"`, 1)
+	})
+	t.Run("the permission is missing", func(t *testing.T) {
+		h := begin(t)
+		noAccess := chat.NoAccess(errors.New("missing_scope"))
+		h.groups, h.groupsErr = nil, map[string]error{"W1": noAccess, "W2": noAccess}
+		h.check(0)
+		h.has("ping S1")
+		h.logged("level=WARN", 1)
+		if len(h.listed) != 1 {
+			t.Errorf("listed the groups of %v, want one workspace", h.listed)
+		}
+	})
+	t.Run("asked too often", func(t *testing.T) {
+		h := begin(t)
+		h.limitedLists = 2
+		h.check(0)
+		h.has()
+		if want := []time.Duration{30 * time.Second, 30 * time.Second, askEvery}; !slices.Equal(h.paused, want) {
+			t.Errorf("paused %v, want %v", h.paused, want)
+		}
+	})
+	t.Run("the workspaces", func(t *testing.T) {
+		h := begin(t)
+		h.workspacesErr = errors.New("slack: auth.teams.list: internal_error")
+		h.check(0)
+		h.has("ping S1")
+		h.logged("level=WARN", 1)
+	})
+	t.Run("the store", func(t *testing.T) {
+		h := begin(t)
+		h.store.key = "rules/1"
+		_ = h.fails(0)
+		h.has("ping S1")
+		h.logged(`msg="could not remove every ping of a disabled user group" user_group=S1`, 1)
+		h.store.key = ""
+		h.check(time.Hour)
+		h.has()
+	})
+}
+
+// The notes about several disabled groups are a second apart. A shutdown lets the
+// removal that has begun finish, with its note, and begins no other.
+func TestCheckGroupsInTurn(t *testing.T) {
+	for _, stops := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newChatHarness(t, "")
+			for _, id := range []string{"S1", "S2", "S3"} {
+				h.pinging(records.Ping{Group: chat.Group{ID: id}})
+			}
+			h.groups = map[string][]chat.UserGroup{"W1": {group("S1", true), group("S2", true), group("S3", true)}}
+			h.pause = pause
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			want, notes := []string(nil), 3
+			if stops {
+				h.store.Store = stopping{h.store.Store, cancel}
+				want, notes = []string{"ping S2", "ping S3"}, 1
+			}
+			began := time.Now()
+			if err := h.CheckChat(ctx); errors.Is(err, context.Canceled) != stops {
+				t.Errorf("err = %v", err)
+			}
+			if took := time.Since(began); took != time.Duration(notes)*askEvery {
+				t.Errorf("took %v for %d removals", took, notes)
+			}
+			synctest.Wait()
+			h.has(want...)
+			if posts := h.fake.CallsOf(chattest.OpPost); len(posts) != notes {
+				t.Errorf("%d notes, want %d", len(posts), notes)
+			}
+			if c, _ := h.db.PeopleCheck(t.Context()); c.ChatFinishedAt.IsZero() != stops {
+				t.Errorf("recorded %v", c.ChatFinishedAt)
+			}
 		})
 	}
 }

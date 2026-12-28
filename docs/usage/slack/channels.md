@@ -114,7 +114,7 @@ If your workspace has no user groups, the form has the one field **Ping**, for a
 - **A pull request that is already approved,** or already approved by the rule's team, when it is posted does not ping.
 - **Invite them to the channel,** and the members of a group too. Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
 - **If the person on duty changes,** edit the rule and choose the next one. With a user group, change its members in Slack and leave the rule alone.
-- **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the rule stays as it is.
+- **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the rule stays as it is. The same happens within a day if a user group is disabled in Slack.
 - **Changing a rule's ping** affects new messages only.
 - Several people or groups, `@here`, `@channel` and `@everyone` cannot be chosen.
 

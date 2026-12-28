@@ -433,8 +433,48 @@ func (s *Service) asSeen(ctx context.Context, number int, version records.Versio
 // person they chose.
 func (s *Service) RemovePings(ctx context.Context, userID string) (removed int, err error) {
 	if userID == "" {
-		return 0, errors.New("a rule that pings nobody has no ping to remove")
+		return 0, errNoPing
 	}
+	return s.removePings(ctx, lostPing{
+		is: func(p records.Ping) bool { return p.User.ID == userID },
+		because: func(p records.Ping) chat.Line {
+			return chat.Line{chat.MentionUser(p.User), chat.Text("'s " + s.platform + " account has been deactivated.")}
+		},
+		event: "ping removed from a rule, because the chat user was deactivated",
+		who:   slog.String("chat_user", userID),
+	})
+}
+
+// RemoveGroupPings does the same for a user group that was disabled.
+func (s *Service) RemoveGroupPings(ctx context.Context, g chat.UserGroup) (removed int, err error) {
+	if g.Group.ID == "" {
+		return 0, errNoPing
+	}
+	return s.removePings(ctx, lostPing{
+		is: func(p records.Ping) bool { return p.Group == g.Group },
+		because: func(records.Ping) chat.Line {
+			return chat.Line{chat.Text("the user group " + g.Handle + " has been disabled in " + s.platform + ".")}
+		},
+		event: "ping removed from a rule, because the user group was disabled",
+		who:   slog.String("user_group", g.Group.ID),
+	})
+}
+
+var errNoPing = errors.New("a rule that pings nobody has no ping to remove")
+
+// lostPing is a ping that reaches nobody any more.
+type lostPing struct {
+	// is reports whether a rule's ping is this one.
+	is func(records.Ping) bool
+	// because says why it is removed, as the end of the note in the channel.
+	because func(records.Ping) chat.Line
+	// event is the log's line for one that was removed, and who its field with the ID.
+	event string
+	who   slog.Attr
+}
+
+// removePings takes a ping off every rule that has it.
+func (s *Service) removePings(ctx context.Context, lost lostPing) (removed int, err error) {
 	all, err := s.db.Rules(ctx)
 	if err != nil {
 		return 0, err
@@ -442,7 +482,7 @@ func (s *Service) RemovePings(ctx context.Context, userID string) (removed int, 
 	var notes []note
 	var errs []error
 	for _, r := range all {
-		n, ok, err := s.removePing(ctx, r, userID)
+		n, ok, err := s.removePing(ctx, r, lost)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("removing the ping from rule %d: %w", r.Number, err))
 		}
@@ -454,20 +494,19 @@ func (s *Service) RemovePings(ctx context.Context, userID string) (removed int, 
 	return len(notes), errors.Join(errs...)
 }
 
-// removePing takes the ping off one rule, as it was read, if it pings the user. If
-// the rule has changed since, it is read again. So of several that remove the same
-// ping, one does, and gets the note to post. Who saved the rule last, and when, stay
+// removePing takes the ping off one rule, as it was read, if the rule has it. If the
+// rule has changed since, it is read again. So of several that remove the same ping,
+// one does, and gets the note to post. Who saved the rule last, and when, stay
 // as they are, because no person saved it.
-func (s *Service) removePing(ctx context.Context, r records.Rule, userID string) (n note, removed bool, err error) {
-	for r.Ping.User.ID == userID {
-		user := r.Ping.User
+func (s *Service) removePing(ctx context.Context, r records.Rule, lost lostPing) (n note, removed bool, err error) {
+	for lost.is(r.Ping) {
+		ping := r.Ping
 		r.Ping = records.Ping{}
 		_, err := s.db.PutRule(ctx, r)
 		if err == nil {
-			s.log.Info("ping removed from a rule, because the chat user was deactivated", "rule", r.Number, "channel", r.Channel.ID, "chat_user", userID)
-			return note{r, chat.Line{
-				chat.Text(fmt.Sprintf("PullCue removed the ping from rule %d (%s), because ", r.Number, repoNames(r))),
-				chat.MentionUser(user), chat.Text("'s " + s.platform + " account has been deactivated.")}}, true, nil
+			s.log.Info(lost.event, "rule", r.Number, "channel", r.Channel.ID, lost.who)
+			why := chat.Text(fmt.Sprintf("PullCue removed the ping from rule %d (%s), because ", r.Number, repoNames(r)))
+			return note{r, append(chat.Line{why}, lost.because(ping)...)}, true, nil
 		}
 		if !errors.Is(err, records.ErrConflict) {
 			return note{}, false, err

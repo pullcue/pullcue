@@ -42,18 +42,25 @@ type GitHub interface {
 	UserByID(ctx context.Context, installation, id int64) (account githubapp.Account, ok bool, err error)
 }
 
-// Chat is what the check asks the chat platform. A chat.Directory is one.
+// Chat is what the check asks the chat platform.
 type Chat interface {
 	// Account gives what the platform says of a user's account. known is false if
 	// the platform answers that it has no such user to show.
 	Account(ctx context.Context, u chat.User) (a chat.Account, known bool, err error)
+	// Workspaces gives the platform's name for each workspace that PullCue is in,
+	// for UserGroups.
+	Workspaces(ctx context.Context) ([]string, error)
+	// UserGroups lists the user groups of a workspace, the disabled ones too.
+	UserGroups(ctx context.Context, workspace string) ([]chat.UserGroup, error)
 }
 
-// Rules removes a chat user from the channel rules. rules.Service is one.
+// Rules removes pings from the channel rules. rules.Service is one.
 type Rules interface {
 	// RemovePings takes the ping off every rule that pings the user, and tells the
 	// rule's channel. removed is how many there were.
 	RemovePings(ctx context.Context, userID string) (removed int, err error)
+	// RemoveGroupPings does the same for a user group.
+	RemoveGroupPings(ctx context.Context, g chat.UserGroup) (removed int, err error)
 }
 
 // Linker removes what is stored about one person. linking.Linker is one.

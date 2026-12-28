@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -432,6 +433,72 @@ func TestSlackUserLeavesTheApp(t *testing.T) {
 			const line = `msg="people who have left Slack checked" component=peopleleft checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
 			if strings.Contains(logs.String(), line) != (name == "the check") {
 				t.Errorf("log:\n%s", logs.String())
+			}
+		})
+	}
+}
+
+// A disabled user group is taken off the rules, in whichever workspace of an
+// org-level install it is. Any other install has one workspace, which is not named.
+func TestPeopleLeftUserGroups(t *testing.T) {
+	const duty = `{"id":"S1","handle":"payments-duty","name":"Payments on call","date_delete":1}`
+	for name, tt := range map[string]struct {
+		auth string
+		// groups are by team_id, and list the workspaces that must be asked about.
+		groups map[string]string
+	}{
+		"one workspace": {workspaceAuth, map[string]string{"": duty}},
+		"org-level": {`{"ok":true,"user":"pull_cue","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`,
+			map[string]string{"T1": "", "T2": duty}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			posts := make(chan string, 10)
+			var asked atomic.Int32
+			slack := slackStandIn(t, func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/api/auth.test":
+					_, _ = io.WriteString(w, tt.auth)
+				case "/api/auth.teams.list":
+					_, _ = io.WriteString(w, `{"ok":true,"teams":[{"id":"T1","name":"Alpha"},{"id":"T2","name":"Beta"}]}`)
+				case "/api/usergroups.list":
+					groups, ok := tt.groups[r.FormValue("team_id")]
+					if !ok {
+						t.Errorf("asked about the workspace %q", r.FormValue("team_id"))
+					}
+					asked.Add(1)
+					_, _ = io.WriteString(w, `{"ok":true,"usergroups":[`+groups+`]}`)
+				case "/api/chat.postMessage":
+					posts <- r.FormValue("text")
+					_, _ = io.WriteString(w, `{"ok":true,"channel":"C1","ts":"9.9"}`)
+				default:
+					return false
+				}
+				return true
+			})
+			ctx := t.Context()
+			if _, err := slack.CheckInstall(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a, err := buildOver(t, fullConfig(t), quietLog(), "dev", ownedApp(t, orgOwner, nil), slack)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = a.Close() })
+			if _, err := a.Records.AddRule(ctx, records.Rule{Repositories: []records.RuleRepository{{ID: 100, Name: "acme/api"}},
+				Channel: chat.Channel{ID: "C1"}, Ping: records.Ping{Group: chat.Group{ID: "S1"}}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.PeopleLeft.CheckChat(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := <-posts, "PullCue removed the ping from rule 1 (acme/api), because the user group @payments-duty has been disabled in Slack."; got != want {
+				t.Errorf("posted %q, want %q", got, want)
+			}
+			if n := int(asked.Load()); n != len(tt.groups) {
+				t.Errorf("asked %d times, want %d", n, len(tt.groups))
+			}
+			if r, _, err := a.Records.Rule(ctx, 1); err != nil || r.Ping != (records.Ping{}) {
+				t.Errorf("rule %+v, %v", r, err)
 			}
 		})
 	}

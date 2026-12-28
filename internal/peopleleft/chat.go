@@ -16,12 +16,16 @@ const (
 	// askEvery is the time between two questions to the chat platform. Slack
 	// takes about 100 of them a minute.
 	askEvery = time.Second
+	// groupsEvery is the time between two questions about user groups. Slack takes
+	// about 20 of them a minute.
+	groupsEvery = 3 * time.Second
 	// limitedTries is how often the platform is asked about one user while it
 	// answers that it was asked too often.
 	limitedTries = 3
 	// limitedWait is the wait after such an answer that does not say how long.
 	limitedWait = time.Minute
-	// removeLimit is how long removing what is stored about one user may take.
+	// removeLimit is how long removing what is stored about one user or group may
+	// take.
 	removeLimit = 30 * time.Second
 )
 
@@ -35,7 +39,8 @@ func (r *Runner) CheckChat(ctx context.Context) error {
 // checkChat asks the chat platform about each user that is stored, and removes what
 // is stored about those whose account it says was deactivated. No other answer
 // removes anyone. If the platform cannot be asked, the half stops, and those
-// already removed stay so.
+// already removed stay so. Then it does the same for the user groups that rules
+// ping.
 func (r *Runner) checkChat(ctx context.Context) error {
 	users, err := r.chatUsers(ctx)
 	if err != nil {
@@ -70,6 +75,11 @@ func (r *Runner) checkChat(ctx context.Context) error {
 		failed++
 		r.log.Warn("could not remove everything stored about a deactivated chat user", "chat_user", u.ID, "err", err)
 	}
+	groupPings, err := r.checkGroups(ctx)
+	pings += groupPings
+	if err != nil {
+		return err
+	}
 	if failed > 0 {
 		return fmt.Errorf("not everything stored about %d of the %d users who have left could be removed", failed, left)
 	}
@@ -79,6 +89,95 @@ func (r *Runner) checkChat(ctx context.Context) error {
 	r.log.Info("people who have left "+r.platform+" checked", "checked", len(users), "left", left,
 		"links_removed", links, "pings_removed", pings, "not_answered_for", unanswered)
 	return nil
+}
+
+// checkGroups removes the ping of each user group that the platform lists as
+// disabled, and returns how many there were. No other answer removes one, nor does
+// a group that is in no list.
+//
+// Workspaces or groups that cannot be listed are logged, and are asked about again
+// the next day. The half does not fail because of them: the platform has just
+// answered about the users, if there are any, so such a failure is likely to last,
+// as one for want of a permission does, and the half would ask about everyone again
+// each hour.
+func (r *Runner) checkGroups(ctx context.Context) (pings int, err error) {
+	pinged, err := r.pingedGroups(ctx)
+	if err != nil || len(pinged) == 0 {
+		return 0, err
+	}
+	workspaces, err := r.chat.Workspaces(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0, err
+		}
+		r.log.Warn("could not list the workspaces to check the user groups that rules ping", "err", err)
+		return 0, nil
+	}
+	failed := 0
+	for i, w := range workspaces {
+		if i > 0 {
+			if err := r.pause(ctx, groupsEvery); err != nil {
+				return pings, err
+			}
+		}
+		var groups []chat.UserGroup
+		err := r.patiently(ctx, func() (err error) {
+			groups, err = r.chat.UserGroups(ctx, w)
+			return err
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return pings, err
+			}
+			r.log.Warn("could not check the user groups that rules ping", "workspace", w, "err", err)
+			if chat.LacksAccess(err) {
+				// No other workspace would answer either.
+				break
+			}
+			continue
+		}
+		for _, g := range groups {
+			if !g.Disabled || !pinged[g.Group] {
+				continue
+			}
+			// A channel takes one note a second.
+			if err := r.pause(ctx, askEvery); err != nil {
+				return pings, err
+			}
+			n, err := r.removeGroup(ctx, g)
+			pings += n
+			if err != nil {
+				failed++
+				r.log.Warn("could not remove every ping of a disabled user group", "user_group", g.Group.ID, "err", err)
+			}
+		}
+	}
+	if failed > 0 {
+		return pings, fmt.Errorf("not every ping of %d disabled user groups could be removed", failed)
+	}
+	return pings, nil
+}
+
+// removeGroup removes the pings of a group. Like remove, it is not cut short.
+func (r *Runner) removeGroup(ctx context.Context, g chat.UserGroup) (pings int, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeLimit)
+	defer cancel()
+	return r.rules.RemoveGroupPings(ctx, g)
+}
+
+// pingedGroups returns the user groups that a rule pings.
+func (r *Runner) pingedGroups(ctx context.Context) (map[chat.Group]bool, error) {
+	rules, err := r.db.Rules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing the rules: %w", err)
+	}
+	pinged := make(map[chat.Group]bool)
+	for _, rule := range rules {
+		if rule.Ping.Group.ID != "" {
+			pinged[rule.Ping.Group] = true
+		}
+	}
+	return pinged, nil
 }
 
 // remove is ChatUserLeft for the check. Once begun it is not cut short when PullCue
@@ -134,18 +233,27 @@ func (r *Runner) chatUsers(ctx context.Context) ([]chat.User, error) {
 	return slices.CompactFunc(users, func(a, b chat.User) bool { return a.ID == b.ID }), nil
 }
 
-// account asks the chat platform about a user. If it answers that it was asked too
+// account asks the chat platform about a user.
+func (r *Runner) account(ctx context.Context, u chat.User) (a chat.Account, known bool, err error) {
+	err = r.patiently(ctx, func() (err error) {
+		a, known, err = r.chat.Account(ctx, u)
+		return err
+	})
+	return a, known, err
+}
+
+// patiently asks the chat platform one thing. If it answers that it was asked too
 // often, it is asked again after the wait it wants, and the third such answer in a
 // row is an error.
-func (r *Runner) account(ctx context.Context, u chat.User) (a chat.Account, known bool, err error) {
+func (r *Runner) patiently(ctx context.Context, ask func() error) error {
 	for try := 1; ; try++ {
-		a, known, err = r.chat.Account(ctx, u)
+		err := ask()
 		wait, limited := chat.IsRateLimited(err)
 		if !limited || try == limitedTries {
-			return a, known, err
+			return err
 		}
 		if err := r.pause(ctx, cmp.Or(wait, limitedWait)); err != nil {
-			return chat.Account{}, false, err
+			return err
 		}
 	}
 }

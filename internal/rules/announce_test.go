@@ -312,6 +312,38 @@ func testRemovePings(t *testing.T) {
 	}
 }
 
+// The handle of a group that was disabled is plain text in the note, not a mention.
+func TestRemoveGroupPings(t *testing.T) {
+	fx := newFixture(t)
+	fx.svc.platform = "Slack"
+	duty := chat.Group{ID: "S1"}
+	r := fx.pinging(t, records.Ping{Group: duty}, "acme/api")
+	kept := []records.Rule{fx.pinging(t, records.Ping{Group: chat.Group{ID: "S2"}}, "acme/api"),
+		fx.pinging(t, records.Ping{User: chat.User{ID: duty.ID}}, "acme/api"), fx.pinging(t, records.Ping{}, "acme/api")}
+	g := chat.UserGroup{Group: duty, Handle: "@payments-duty", Name: "Payments on call", Disabled: true}
+	if n, err := fx.svc.RemoveGroupPings(ctx, g); n != 1 || err != nil {
+		t.Errorf("RemoveGroupPings = %d, %v; want 1", n, err)
+	}
+	notes := fx.notes(t)
+	want := chat.Message{Small: true, Lines: []chat.Line{{chat.Text("PullCue removed the ping from rule 1 (acme/api), because "),
+		chat.Text("the user group @payments-duty has been disabled in Slack.")}}}
+	if len(notes) != 1 || notes[0].Channel != channel || !reflect.DeepEqual(notes[0].Message, want) {
+		t.Errorf("notes %+v\nwant %+v", notes, want)
+	}
+	stored, _, err := fx.db.Rule(ctx, r.Number)
+	if r.Ping, r.Version = (records.Ping{}), stored.Version; err != nil || !reflect.DeepEqual(stored, r) {
+		t.Errorf("stored\n%+v, %v\nwant\n%+v", stored, err, r)
+	}
+	for _, r := range kept {
+		if stored, _, _ := fx.db.Rule(ctx, r.Number); stored.Version != r.Version {
+			t.Errorf("rule %d was written: %+v", r.Number, stored)
+		}
+	}
+	if n, err := fx.svc.RemoveGroupPings(ctx, chat.UserGroup{}); n != 0 || err == nil {
+		t.Errorf("RemoveGroupPings of no group = %d, %v", n, err)
+	}
+}
+
 // noteTimes records when each note is posted and how long it may take, and never
 // posts the first.
 type noteTimes struct {

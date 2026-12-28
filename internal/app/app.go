@@ -212,7 +212,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Rules:    ruleService,
 		Settings: settingsService,
 		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp}),
-		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slack, Rules: ruleService,
+		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
 		uninstall: uninstall,
 		now:       time.Now,
@@ -483,6 +483,23 @@ func handleEvent(log *slog.Logger, linker *linking.Linker, passes *pass.Runner) 
 		}
 		return passes.Handle(ctx, d, happened)
 	}
+}
+
+// slackPeople is what the check for people who have left asks Slack.
+type slackPeople struct{ *slackapp.Client }
+
+// Workspaces gives the IDs of the workspaces that an org-level install covers. The
+// one workspace of any other install needs no ID to be asked about.
+func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
+	if !s.Install().OrgLevel {
+		return []string{""}, nil
+	}
+	all, err := s.Client.Workspaces(ctx)
+	ids := make([]string, len(all))
+	for i, w := range all {
+		ids[i] = w.ID
+	}
+	return ids, err
 }
 
 // installations makes the GitHub calls of the linker, the passes, the rule
