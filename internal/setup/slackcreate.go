@@ -41,7 +41,7 @@ const (
 // passed since it was created, or since it was installed.
 type slackRun struct {
 	// app is the Slack App. What it needs to be installed goes with the
-	// install, or with the hour, and its ID and workspace remain. Its
+	// install, or with the hour, and the rest remains. Its
 	// methods are called only while installable says so.
 	app slackapp.CreatedApp
 	// at is when it was created, or when it was installed once it is.
@@ -78,7 +78,7 @@ func (r *slackRun) installable() bool { return r != nil && !r.installed && !r.ex
 
 // withoutSecrets is the Slack App without its secrets.
 func withoutSecrets(a slackapp.CreatedApp) slackapp.CreatedApp {
-	return slackapp.CreatedApp{ID: a.ID, Workspace: a.Workspace}
+	return slackapp.CreatedApp{ID: a.ID, Workspace: a.Workspace, OrgLevel: a.OrgLevel}
 }
 
 // slackMade returns a copy of the Slack App created in this run, if there is
@@ -126,6 +126,8 @@ type slackCreateScreen struct {
 	// and that has to be deleted.
 	Reason   string
 	Settings string
+	// OrgLevel says the person chose a whole organisation before that.
+	OrgLevel bool
 	// Exists is the notice that a Slack App already exists, if one does.
 	Exists *existingSlackApp
 }
@@ -165,9 +167,9 @@ func (w *Wizard) existingSlack(told bool) *existingSlackApp {
 }
 
 // slackCreatePage is the Slack half's first screen, after the creation c
-// failed if it is not nil.
-func (w *Wizard) slackCreatePage(c *slackCreation) screen {
-	p := slackCreateScreen{Exists: w.existingSlack(c != nil && c.settings != "")}
+// failed if it is not nil. orgLevel is what the person chose.
+func (w *Wizard) slackCreatePage(c *slackCreation, orgLevel bool) screen {
+	p := slackCreateScreen{OrgLevel: orgLevel, Exists: w.existingSlack(c != nil && c.settings != "")}
 	if !w.secure {
 		p.NotHTTPS = w.d.BaseURL
 	} else if c != nil {
@@ -185,7 +187,7 @@ func (w *Wizard) SlackPage(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusOK, signInPage(false))
 		return
 	}
-	w.render(rw, http.StatusOK, w.slackCreatePage(nil))
+	w.render(rw, http.StatusOK, w.slackCreatePage(nil, false))
 }
 
 // slackCreation is one creation of a Slack App. done is closed once it has
@@ -222,12 +224,13 @@ func (w *Wizard) CreateSlack(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !w.secure {
-		w.render(rw, http.StatusOK, w.slackCreatePage(nil))
+		w.render(rw, http.StatusOK, w.slackCreatePage(nil, false))
 		return
 	}
-	c := w.createSlack(r.Context(), strings.TrimSpace(r.PostForm.Get("config")))
+	orgLevel := r.PostForm.Get("for") == "organization"
+	c := w.createSlack(r.Context(), strings.TrimSpace(r.PostForm.Get("config")), orgLevel)
 	if c.reason != "" {
-		w.render(rw, http.StatusOK, w.slackCreatePage(c))
+		w.render(rw, http.StatusOK, w.slackCreatePage(c, orgLevel))
 		return
 	}
 	rw.Header().Set("Cache-Control", "no-store")
@@ -235,11 +238,12 @@ func (w *Wizard) CreateSlack(rw http.ResponseWriter, r *http.Request) {
 }
 
 // createSlack creates a Slack App with a configuration token and holds it in
-// place of any other. Only one is created at a time: a second click on the
+// place of any other. orgLevel says it is for a whole Enterprise Grid
+// organisation. Only one is created at a time: a second click on the
 // button while Slack is creating one waits for it and has the same outcome.
 // The call goes on if the browser stops waiting for it, as it does on that
 // second click, since Slack may already have the request.
-func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCreation {
+func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel bool) *slackCreation {
 	w.mu.Lock()
 	if c := w.slackCreating; c != nil {
 		w.mu.Unlock()
@@ -259,7 +263,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recheckTimeout)
 	defer cancel()
-	app, err := slackapp.CreateApp(ctx, w.d.SlackAPI, configToken, w.d.SlackSpec, w.d.BaseURL+SlackInstalledPath)
+	app, err := slackapp.CreateApp(ctx, w.d.SlackAPI, configToken, w.d.SlackSpec, orgLevel, w.d.BaseURL+SlackInstalledPath)
 	if err != nil {
 		attrs := []any{"outcome", "not created", "err", err}
 		c.reason = slackapp.CreateReason(err)
@@ -276,7 +280,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 		w.d.Log.Warn("Slack App creation", attrs...)
 		return c
 	}
-	w.d.Log.Info("Slack App creation", "outcome", "created", slog.Any("", app))
+	w.d.Log.Info("Slack App creation", "outcome", "created", slog.Any("", app), "org_level", orgLevel)
 	run := &slackRun{app: app, at: w.d.Now()}
 	w.mu.Lock()
 	w.slackRun, w.slackUnfinished = run, nil
@@ -296,6 +300,8 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 type slackInstallScreen struct {
 	App       *link
 	Workspace string
+	// OrgLevel says it was created for a whole organisation.
+	OrgLevel bool
 	// InstallURL is Slack's page for installing it, with a state of its own,
 	// or "" when it is installed or the hour to install it has passed.
 	InstallURL string
@@ -314,7 +320,8 @@ func (w *Wizard) SlackInstallPage(rw http.ResponseWriter, r *http.Request) {
 	var p slackInstallScreen
 	now := w.d.Now()
 	if run := w.slackMade(now); run != nil {
-		p.App, p.Workspace, p.Installed, p.Saved = w.slackPill(run.app.ID), run.app.Workspace, run.installed, run.saved
+		p.App, p.Workspace, p.OrgLevel = w.slackPill(run.app.ID), run.app.Workspace, run.app.OrgLevel
+		p.Installed, p.Saved = run.installed, run.saved
 		if run.installable() {
 			state := rand.Text()
 			w.keepState(w.slackStates, state, now)
@@ -378,10 +385,17 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	// As in createSlack, the calls go on if the browser stops waiting.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recheckTimeout)
 	defer cancel()
-	bot, err := run.app.Exchange(ctx, w.d.SlackAPI, q.Get("code"))
+	bot, orgLevel, err := run.app.Exchange(ctx, w.d.SlackAPI, q.Get("code"))
 	if err != nil {
 		w.d.Log.Warn("Slack App install", "outcome", "exchange failed", slog.Any("", run.app), "err", err, "status", http.StatusBadGateway)
 		w.render(rw, http.StatusBadGateway, slackNotInstalled(slackapp.ExchangeReason(err)))
+		return
+	}
+	if run.app.OrgLevel && !orgLevel {
+		// The bot token works, but in that workspace alone. It is dropped, and
+		// what the install needs is kept for another.
+		w.d.Log.Warn("Slack App install", "outcome", "installed on one workspace, not the organisation", slog.Any("", run.app))
+		w.render(rw, http.StatusOK, slackOnOneWorkspace)
 		return
 	}
 	app := run.app.AppToken()
@@ -474,6 +488,18 @@ func slackNotInstalled(what string) screen {
 	}}
 }
 
+// slackOnOneWorkspace is the page for a return from Slack that installed a
+// Slack App made for a whole organisation on one workspace.
+var slackOnOneWorkspace = screen{file: "message", data: message{
+	Title: "The Slack App was installed on one workspace",
+	Lines: []string{
+		"You chose a whole organisation, but on Slack's page the Slack App was allowed for one workspace. PullCue would work in that workspace alone.",
+		"Install it again, and on Slack's page keep \"An organization\" selected. Only an Org Admin or Org Owner can install it for the organisation.",
+		"If one workspace is all you need, create another Slack App, for one workspace. That page says how to delete this one first.",
+	},
+	Links: []link{{URL: SlackInstallPath, Text: "Install the Slack App again"}, {URL: SlackPath, Text: "Create one for one workspace"}},
+}}
+
 // slackSaveScreen is what the screen that saves the Slack App's secrets
 // shows: where the bot connects, or why the check of the tokens did not
 // pass, and the block while it may be shown, and otherwise why it is not.
@@ -482,6 +508,7 @@ type slackSaveScreen struct {
 	App *link
 	// ID is the Slack App's ID, which "I have saved it" posts.
 	ID        string
+	OrgLevel  bool
 	Installed bool
 	Connected *connection
 	Trouble   *tokenTrouble
@@ -504,7 +531,8 @@ func (w *Wizard) SlackSecretsPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	p := slackSaveScreen{Store: howToStore}
 	if run := w.slackMade(w.d.Now()); run != nil {
-		p.App, p.ID, p.Installed, p.Saved = w.slackPill(run.app.ID), run.app.ID, run.installed, run.saved
+		p.App, p.ID, p.OrgLevel = w.slackPill(run.app.ID), run.app.ID, run.app.OrgLevel
+		p.Installed, p.Saved = run.installed, run.saved
 		p.Connected, p.Trouble = run.connected, run.trouble
 		if run.tokens != nil {
 			p.Block = newBlock(slackBlock(run.tokens()), slackBlockFile)

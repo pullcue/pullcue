@@ -41,6 +41,10 @@
 {{define "help"}}<p><a href="{{.}}">Help, something went wrong</a></p>
 {{end}}
 
+{{/* add-to-workspaces: what is left to do on Slack after an install for an Enterprise Grid organisation. */}}
+{{define "add-to-workspaces"}}<li>If it is not done yet, an Org Admin adds the Slack App to each workspace that should have it, in the organisation's admin dashboard. Nobody can use PullCue until then.</li>
+{{end}}
+
 {{/* finish: the button that ends a half and leads to the setup home. */}}
 {{define "finish"}}<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>
 {{end}}

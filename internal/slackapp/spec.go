@@ -117,10 +117,10 @@ func (s Spec) CreateURL(orgLevel bool) string {
 	return "https://api.slack.com/apps?new_app=1&manifest_json=" + strings.ReplaceAll(url.QueryEscape(string(m)), "+", "%20")
 }
 
-// redirectManifest is the workspace manifest with one redirect address, for
-// a Slack App that is installed through OAuth.
-func (s Spec) redirectManifest(redirect string) string {
-	m := s.manifest(false)
+// redirectManifest is the manifest with one redirect address, for a Slack App
+// that is installed through OAuth. orgLevel is as for Manifest.
+func (s Spec) redirectManifest(orgLevel bool, redirect string) string {
+	m := s.manifest(orgLevel)
 	m.OAuthConfig.RedirectURLs = []string{redirect}
 	// It always encodes, as in CreateURL.
 	data, _ := json.Marshal(m)

@@ -1,5 +1,6 @@
 {{/* The Slack half's second screen: the link to Slack's page for installing
-the Slack App created in this run. The link opens in the same tab, since Slack
+the Slack App created in this run, and what to choose there, which differs for
+an Enterprise Grid organisation. The link opens in the same tab, since Slack
 sends the browser back. */}}
 
 {{define "title"}}Install the Slack App{{end}}
@@ -7,15 +8,18 @@ sends the browser back. */}}
 {{define "body"}}{{with .Page}}{{if not .App}}{{template "no-slack-app"}}{{else if .Saved}}<p>The Slack App is installed and its secrets have been saved.</p>
 {{template "finish"}}{{else if .Installed}}<p>The Slack App is installed.</p>
 <p><a class="button" href="/setup/slack/secrets">Save its secrets</a></p>
-{{else if .InstallURL}}<p>Slack created {{template "pill" .App}}{{with .Workspace}} in the <strong>{{.}}</strong> workspace{{end}}. PullCue has used the configuration token and forgotten it.</p>
+{{else if .InstallURL}}<p>Slack created {{template "pill" .App}}{{with .Workspace}} in the <strong>{{.}}</strong> workspace{{end}}{{if .OrgLevel}}, for your whole organisation{{end}}. PullCue has used the configuration token and forgotten it.</p>
 <p><strong>What happens when you click</strong></p>
 <ol>
-<li>Slack lists what the Slack App may do and asks you to allow it. Click <strong>Allow</strong>.</li>
-<li>Slack sends you back here, to save the Slack App's secrets.</li>
+{{if .OrgLevel}}<li>Slack asks where you want to use the Slack App. Keep <strong>An organization</strong> selected, with the right organisation below it. Do not choose <strong>A workspace</strong>.</li>
+<li>Under <strong>Add to specific workspaces now</strong>, choose the workspaces that should have PullCue, up to 5. Nobody can use PullCue in a workspace until the Slack App is added to it. An Org Admin can add more later.</li>
+<li>Click <strong>Allow</strong>.</li>
+{{else}}<li>Slack lists what the Slack App may do and asks you to allow it. Click <strong>Allow</strong>.</li>
+{{end}}<li>Slack sends you back here, to save the Slack App's secrets.</li>
 </ol>
 <p><a class="button" href="{{.InstallURL}}">Install the Slack App on Slack</a></p>
-<p class="note">If your workspace requires approval, Slack asks you to request it instead. Once an admin has approved the request, come back and click the button again. PullCue holds what it needs for an hour after creating the Slack App. After that, <a href="/setup/slack/manual">finish by hand</a>.</p>
+<p class="note">{{if .OrgLevel}}Only an Org Admin or Org Owner can install it for the organisation. If you are not one, ask one to sign in to this setup page and click the button.{{else}}If your workspace requires approval, Slack asks you to request it instead. Once an admin has approved the request, come back and click the button again.{{end}} PullCue holds what it needs for an hour after creating the Slack App. After that, <a href="/setup/slack/manual">finish by hand</a>.</p>
 {{else}}<p>Slack created {{template "pill" .App}} more than an hour ago, and PullCue no longer holds what it needs to install it.</p>
-<p>Finish by hand: open <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a>, install it under <strong>Install App</strong>, and paste its two tokens into <a href="/setup/slack/manual">the page for a Slack App made by hand</a>. The app-level token is already listed under <strong>App-Level Tokens</strong>: click its name, then <strong>Copy</strong>.</p>
+<p>Finish by hand: open <a href="{{.App.URL}}" target="_blank" rel="noopener">the Slack App's settings</a>, install it under <strong>Install App</strong>{{if .OrgLevel}} with <strong>Install to organization</strong>, which takes an Org Admin{{end}}, and paste its two tokens into <a href="/setup/slack/manual">the page for a Slack App made by hand</a>. The app-level token is already listed under <strong>App-Level Tokens</strong>: click its name, then <strong>Copy</strong>.</p>
 <p>Or delete the Slack App and <a href="/setup/slack">start again</a>.</p>
 {{end}}{{end}}{{end}}

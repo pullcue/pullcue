@@ -36,7 +36,16 @@ func postConfig(w *Wizard, c *http.Cookie, origin, token string) *httptest.Respo
 }
 
 func postConfigCtx(ctx context.Context, w *Wizard, c *http.Cookie, origin, token string) *httptest.ResponseRecorder {
-	r := httptest.NewRequestWithContext(ctx, http.MethodPost, SlackCreatePath, strings.NewReader(url.Values{"config": {token}}.Encode()))
+	return postConfigForm(ctx, w, c, origin, url.Values{"config": {token}, "for": {"workspace"}})
+}
+
+// postConfigOrg posts a configuration token for a whole organisation.
+func postConfigOrg(w *Wizard, c *http.Cookie, token string) *httptest.ResponseRecorder {
+	return postConfigForm(context.Background(), w, c, testOrigin, url.Values{"config": {token}, "for": {"organization"}})
+}
+
+func postConfigForm(ctx context.Context, w *Wizard, c *http.Cookie, origin string, form url.Values) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, SlackCreatePath, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if origin != "" {
 		r.Header.Set("Origin", origin)
@@ -277,7 +286,7 @@ func TestSlackCreateInstall(t *testing.T) {
 	}
 
 	log := logs.String()
-	for _, want := range []string{`msg="Slack App creation" outcome=created slack_app=A1 workspace=example`,
+	for _, want := range []string{`msg="Slack App creation" outcome=created slack_app=A1 workspace=example org_level=false`,
 		`msg="Slack App install" outcome=installed slack_app=A1 workspace=example bot_token=accepted app_token=accepted problems=0`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)
@@ -285,6 +294,135 @@ func TestSlackCreateInstall(t *testing.T) {
 	}
 	if s := holdsPart(log, append(held, q.Get("state"))); s != "" {
 		t.Errorf("the log holds %q:\n%s", s, log)
+	}
+}
+
+// The two choices of the first screen, up to where "checked" stands.
+const (
+	chooseWorkspace = `<label><input type="radio" name="for" value="workspace"`
+	chooseOrg       = `<label><input type="radio" name="for" value="organization"`
+)
+
+var configBoxRE = regexp.MustCompile(`<input id="config"[^>]*>`)
+
+// configFilledIn reports whether the page has no box for the configuration
+// token, or one with something in it.
+func configFilledIn(body string) bool {
+	box := configBoxRE.FindString(body)
+	return box == "" || strings.Contains(box, "value=")
+}
+
+// orgWizard is a wizard, signed in, that has just created a Slack App for a
+// whole organisation. Slack answers as after an install for the organisation.
+func orgWizard(t *testing.T, f *fakeSlack) (*Wizard, *syncBuffer, *http.Cookie) {
+	t.Helper()
+	f.exchange = `{"ok":true,"access_token":"` + goodBot + `","token_type":"bot","team":null,"enterprise":{"id":"E1","name":"Acme Grid"},"is_enterprise_install":true}`
+	f.auth[goodBot] = `{"ok":true,"team":"Acme Grid","user":"pull_cue","team_id":"E1","user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`
+	w, logs := slackWizard(t, f)
+	c := signIn(t, w)
+	if rec := postConfigOrg(w, c, goodConfig); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != SlackInstallPath {
+		t.Fatalf("create: %d\n%s", rec.Code, rec.Body)
+	}
+	return w, logs, c
+}
+
+// The whole way for an Enterprise Grid organisation: the manifest allows its
+// install, the install screen says what to choose on Slack, and the last one
+// says what an Org Admin still has to do.
+func TestSlackCreateForOrg(t *testing.T) {
+	f := newFakeSlack(t)
+	w, logs, c := orgWizard(t, f)
+	if m := f.sent("apps.manifest.create").Get("manifest"); !strings.Contains(m, `"org_deploy_enabled":true`) {
+		t.Errorf("the manifest does not allow an install for the organisation: %s", m)
+	}
+	rec := slackInstallGet(w, c)
+	inOrder(t, "the install screen", rec.Body.String(), []string{
+		"in the <strong>example</strong> workspace, for your whole organisation. PullCue has used the configuration token and forgotten it.</p>",
+		"<li>Slack asks where you want to use the Slack App. Keep <strong>An organization</strong> selected, with the right organisation below it. Do not choose <strong>A workspace</strong>.</li>\n" +
+			"<li>Under <strong>Add to specific workspaces now</strong>, choose the workspaces that should have PullCue, up to 5. Nobody can use PullCue in a workspace until the Slack App is added to it. An Org Admin can add more later.</li>\n" +
+			"<li>Click <strong>Allow</strong>.</li>\n<li>Slack sends you back here, to save the Slack App's secrets.</li>\n</ol>",
+		`<p class="note">Only an Org Admin or Org Owner can install it for the organisation. If you are not one, ask one to sign in to this setup page and click the button. PullCue holds what it needs for an hour`,
+	})
+	if strings.Contains(rec.Body.String(), "requires approval") {
+		t.Errorf("the install screen is the one for a workspace:\n%s", rec.Body)
+	}
+
+	rec = slackBack(w, c, url.Values{"code": {slackCode}, "state": {installLink(t, rec).Query().Get("state")}})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != SlackSecretsPath {
+		t.Fatalf("the return: %d\n%s", rec.Code, rec.Body)
+	}
+	left := `<li>Restart PullCue.</li>
+<li>If it is not done yet, an Org Admin adds the Slack App to each workspace that should have it, in the organisation's admin dashboard. Nobody can use PullCue until then.</li>
+</ol>`
+	inOrder(t, "the secrets screen", slackSecretsGet(w, c).Body.String(), []string{
+		`Connected to the <strong>Acme Grid</strong> organisation as <span class="pill">PullCue</span>.`, "PULLCUE_SLACK_BOT_TOKEN=" + goodBot, left})
+	if rec := slackSaved(w, c, testOrigin); rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d", rec.Code)
+	}
+	inOrder(t, "the secrets screen, saved", slackSecretsGet(w, c).Body.String(), []string{"Its secrets have been saved", left})
+	for _, want := range []string{`outcome=created slack_app=A1 workspace=example org_level=true`, `msg="Slack App install" outcome=installed`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log lacks %s:\n%s", want, logs)
+		}
+	}
+}
+
+// A Slack App made for an organisation, but installed on one workspace, is
+// not taken. It can be installed again at once, or finished by hand after the
+// hour.
+func TestSlackOrgOnOneWorkspace(t *testing.T) {
+	f := newFakeSlack(t)
+	w, clk, logs := newWizard(t, Deps{SlackAPI: f.srv.URL + "/api/", SlackSpec: slackapp.CurrentSpec()})
+	c := signIn(t, w)
+	if rec := postConfigOrg(w, c, goodConfig); rec.Code != http.StatusSeeOther {
+		t.Fatalf("create: %d", rec.Code)
+	}
+	for _, answer := range []string{f.exchange, `{"ok":true,"access_token":"` + goodBot + `","team":{"id":"T1","name":"Example"},"enterprise":{"id":"E1","name":"Acme Grid"},"is_enterprise_install":false}`} {
+		f.exchange = answer
+		rec := slackBack(w, c, url.Values{"code": {slackCode}, "state": {slackState(t, w, c)}})
+		checkHeaders(t, rec)
+		if rec.Code != http.StatusOK {
+			t.Errorf("the return: %d", rec.Code)
+		}
+		inOrder(t, "the return", rec.Body.String(), []string{
+			"<title>The Slack App was installed on one workspace - PullCue</title>",
+			"<p>You chose a whole organisation, but on Slack&#39;s page the Slack App was allowed for one workspace. PullCue would work in that workspace alone.</p>",
+			"<p>Install it again, and on Slack&#39;s page keep &#34;An organization&#34; selected. Only an Org Admin or Org Owner can install it for the organisation.</p>",
+			"<p>If one workspace is all you need, create another Slack App, for one workspace. That page says how to delete this one first.</p>",
+			`<a href="/setup/slack/install">Install the Slack App again</a>`,
+			`<a href="/setup/slack">Create one for one workspace</a>`,
+		})
+		if s := holdsPart(allOf(rec)+logs.String()+printed(t, w), append([]string{goodBot, goodApp}, neverShown...)); s != "" {
+			t.Errorf("the answer, the log or the wizard holds %q", s)
+		}
+		if n := f.called("auth.test"); n != 0 || !w.slackRun.installable() {
+			t.Errorf("%d checks of the bot token, and it can be installed again: %v", n, w.slackRun.installable())
+		}
+	}
+	if want := `msg="Slack App install" outcome="installed on one workspace, not the organisation" slack_app=A1`; !strings.Contains(logs.String(), want) {
+		t.Errorf("the log lacks %s:\n%s", want, logs)
+	}
+	clk.t = clk.t.Add(time.Hour)
+	if body := slackInstallGet(w, c).Body.String(); !strings.Contains(body, "install it under <strong>Install App</strong> with <strong>Install to organization</strong>, which takes an Org Admin, and paste") {
+		t.Errorf("after the hour:\n%s", body)
+	}
+}
+
+// A creation that failed leaves the choice as it was, and anything but the
+// organisation's own value is one workspace.
+func TestSlackCreateKeepsChoice(t *testing.T) {
+	f := newFakeSlack(t)
+	f.create = `{"ok":false,"error":"token_expired"}`
+	w, _ := slackWizard(t, f)
+	c := signIn(t, w)
+	for value, org := range map[string]bool{"organization": true, "workspace": false, "": false, "both": false} {
+		body := postConfigForm(context.Background(), w, c, testOrigin, url.Values{"config": {goodConfig}, "for": {value}}).Body.String()
+		if strings.Contains(body, chooseOrg+" checked>") != org || strings.Contains(body, chooseWorkspace+" checked>") == org {
+			t.Errorf("%q: the choice is not kept:\n%s", value, body)
+		}
+		if sent := f.sent("apps.manifest.create").Get("manifest"); strings.Contains(sent, `"org_deploy_enabled":true`) != org {
+			t.Errorf("%q: Slack was sent %s", value, sent)
+		}
 	}
 }
 
@@ -302,10 +440,9 @@ func TestSlackCreateScreen(t *testing.T) {
 		"<title>Create the Slack App - PullCue</title>",
 		`<p class="trail"><a href="/setup">Setup home</a> / Slack App · Step 1 of 3</p>`,
 		"<main>\n<p>PullCue talks to Slack through a Slack App in your workspace. PullCue can create it for you: you paste one token from Slack, click <strong>Allow</strong> once, and come back here for the Slack App's secrets.</p>",
-		`<p class="note">For several workspaces of a Slack Enterprise Grid organisation, <a href="/setup/slack/manual">create the Slack App by hand</a>. That page has a link for an organisation.</p>`,
 		`<h2 class="step">1. Generate a configuration token</h2>`,
 		`<a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>`,
-		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. Copy the <strong>access token</strong>, not the refresh token.</p>",
+		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do. Copy the <strong>access token</strong>, not the refresh token.</p>",
 		`<p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it once, to create the Slack App, and keeps no copy. The last screen says how to delete it.</p>`,
 		`<h2 class="step">2. Paste it here</h2>`,
 		`<form method="post" action="/setup/slack/create" novalidate>`,
@@ -313,10 +450,14 @@ func TestSlackCreateScreen(t *testing.T) {
 		`<input id="config" name="config" type="password" autocomplete="off" spellcheck="false" placeholder="xoxe.xoxp-..." pattern="\s*xoxe\.xoxp-.*" data-clear>`,
 		`<button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>`,
 		`<span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span>`,
+		"<p>Where will people use PullCue?</p>\n",
+		chooseWorkspace + " checked> In one workspace</label>",
+		chooseOrg + "> In several workspaces of an Enterprise Grid organisation</label>",
+		`<p class="note">For an organisation, an Org Admin or Org Owner has to do the next step, which installs the Slack App.</p>`,
 		`<button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span>`,
 		"<hr>\n" + `<p><a href="/setup/slack/manual">Create the Slack App by hand instead</a>. That page also checks the tokens of a Slack App you already have.</p>`,
 	})
-	if strings.Contains(body, "was not created") || strings.Contains(body, " value=") {
+	if strings.Contains(body, "was not created") || configFilledIn(body) {
 		t.Errorf("the first screen says a creation failed, or fills in the box:\n%s", body)
 	}
 	pattern := regexp.MustCompile(`^(?:\s*xoxe\.xoxp-.*)$`)
@@ -405,7 +546,7 @@ func TestSlackCreateFails(t *testing.T) {
 				`<input id="config" name="config" type="password"`,
 			})
 			settings := `<p><a href="https://api.slack.com/apps/A7" target="_blank" rel="noopener">Open the Slack App's settings</a></p>`
-			if got := strings.Contains(body, settings); got != incomplete || strings.Contains(body, " value=") {
+			if got := strings.Contains(body, settings); got != incomplete || configFilledIn(body) {
 				t.Errorf("the settings are linked: %v, want %v, or the box is filled in:\n%s", got, incomplete, body)
 			}
 			secrets := append([]string{goodApp}, neverShown...)
@@ -520,7 +661,7 @@ func TestSlackCreatePanics(t *testing.T) {
 				t.Error("no panic")
 			}
 		}()
-		w.createSlack(context.Background(), goodConfig)
+		w.createSlack(context.Background(), goodConfig, false)
 	}()
 	w.d.Now = now
 	if w.slackCreating != nil {

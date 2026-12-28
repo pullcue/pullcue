@@ -1,8 +1,8 @@
 {{/* The Slack half's first screen: the form that takes a configuration token
-and creates the Slack App with it, under a notice to delete the one that
-already exists, if one does, and a line that sends an Enterprise Grid
-organisation to the way by hand, which is also below the rule. After a
-creation that failed, the reason heads it, and the box is empty: the token is
+and creates the Slack App with it, for one workspace or for an Enterprise Grid
+organisation, under a notice to delete the one that already exists, if one
+does. The way by hand is below the rule. After a creation that failed, the
+reason heads it, the choice is as it was, and the box is empty: the token is
 never written into it, and the script empties it when the page is left. A box
 that holds something else shows a warning, as on the screen for the way by
 hand. */}}
@@ -26,10 +26,9 @@ hand. */}}
 </ol>
 </div>
 {{end}}{{if .NotHTTPS}}<p class="wrong">PullCue's address, {{.NotHTTPS}}, is not HTTPS, and Slack sends people back only to an HTTPS address. Create the Slack App by hand instead.</p>
-{{else}}<p class="note">For several workspaces of a Slack Enterprise Grid organisation, <a href="/setup/slack/manual">create the Slack App by hand</a>. That page has a link for an organisation.</p>
-
+{{else}}
 <h2 class="step">1. Generate a configuration token</h2>
-<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. Copy the <strong>access token</strong>, not the refresh token.</p>
+<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do. Copy the <strong>access token</strong>, not the refresh token.</p>
 <p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it once, to create the Slack App, and keeps no copy. The last screen says how to delete it.</p>
 
 <h2 class="step">2. Paste it here</h2>
@@ -38,6 +37,10 @@ hand. */}}
 <input id="config" name="config" type="password" autocomplete="off" spellcheck="false" placeholder="xoxe.xoxp-..." pattern="\s*xoxe\.xoxp-.*" data-clear>
 <button type="button" class="secondary small" data-show="config" data-needs-script hidden>Show</button>
 <span class="prefix">A configuration access token starts with xoxe.xoxp-. This one does not.</span></p>
+<p>Where will people use PullCue?</p>
+<p><label><input type="radio" name="for" value="workspace"{{if not .OrgLevel}} checked{{end}}> In one workspace</label><br>
+<label><input type="radio" name="for" value="organization"{{if .OrgLevel}} checked{{end}}> In several workspaces of an Enterprise Grid organisation</label></p>
+<p class="note">For an organisation, an Org Admin or Org Owner has to do the next step, which installs the Slack App.</p>
 <p><button type="submit">Create the Slack App</button> <span class="note">Next: install it on Slack</span></p>
 </form>
 {{end}}<hr>

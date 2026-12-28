@@ -25,6 +25,9 @@ type CreatedApp struct {
 	// Workspace is the domain of the workspace it belongs to, such as
 	// "example" for example.slack.com.
 	Workspace string
+	// OrgLevel is true if it was created to be installed for the whole
+	// Enterprise Grid organisation that workspace is in.
+	OrgLevel bool
 
 	// install gives what is secret. It is a function because fmt and slog
 	// read the unexported fields of whatever holds a CreatedApp, and show
@@ -52,16 +55,17 @@ func (a CreatedApp) LogValue() slog.Value {
 func (a CreatedApp) AppToken() string { return a.install().appToken }
 
 // CreateApp creates a Slack App from spec, with an app-level token, in the
-// workspace of the app configuration token configToken. redirect is the
-// address Slack sends the browser to after an install. apiURL is as for
-// CheckTokens, and ctx bounds the time the call takes.
+// workspace of the app configuration token configToken. orgLevel is as for
+// Spec.Manifest: the token is then of any workspace of the organisation.
+// redirect is the address Slack sends the browser to after an install. apiURL
+// is as for CheckTokens, and ctx bounds the time the call takes.
 //
 // The configuration token is sent once, in a header, and not kept. One that
 // is certain to be of another kind is refused without a call. CreateReason
 // turns an error into a sentence, and no error holds a token or a secret. With
 // ErrIncomplete the Slack App exists: it is returned with the error, with its
 // ID and workspace alone.
-func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, redirect string) (CreatedApp, error) {
+func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, orgLevel bool, redirect string) (CreatedApp, error) {
 	switch {
 	case configToken == "":
 		return CreatedApp{}, errNoConfigToken
@@ -83,11 +87,11 @@ func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, redir
 		} `json:"credentials"`
 		AuthorizeURL string `json:"oauth_authorize_url"`
 	}
-	form := url.Values{"manifest": {spec.redirectManifest(redirect)}, "generate_app_token": {"true"}}
+	form := url.Values{"manifest": {spec.redirectManifest(orgLevel, redirect)}, "generate_app_token": {"true"}}
 	if err := post(ctx, apiURL, "apps.manifest.create", configToken, form, &answer); err != nil {
 		return CreatedApp{}, err
 	}
-	app := CreatedApp{ID: answer.AppID, Workspace: answer.TeamDomain}
+	app := CreatedApp{ID: answer.AppID, Workspace: answer.TeamDomain, OrgLevel: orgLevel}
 	authorize, err := url.Parse(answer.AuthorizeURL)
 	if err != nil || authorize.Scheme != "https" || authorize.Host != "slack.com" || authorize.User != nil ||
 		answer.AppID == "" || answer.AppToken == "" || answer.Credentials.ClientID == "" || answer.Credentials.ClientSecret == "" {
@@ -102,7 +106,8 @@ func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, redir
 	return app, nil
 }
 
-// InstallURL is Slack's page for installing the Slack App in its workspace.
+// InstallURL is Slack's page for installing the Slack App, in its workspace
+// or, if it is org-level, for the organisation that the person picks there.
 // Slack sends the browser from there to the redirect address, with state
 // unchanged and a code for Exchange.
 func (a CreatedApp) InstallURL(state string) string {
@@ -111,27 +116,33 @@ func (a CreatedApp) InstallURL(state string) string {
 	q := u.Query()
 	q.Set("redirect_uri", in.redirect)
 	q.Set("state", state)
+	if a.OrgLevel {
+		// It would pick a workspace for the person.
+		q.Del("team")
+	}
 	u.RawQuery = q.Encode()
 	return u.String()
 }
 
 // Exchange trades the code Slack sent back after the install for the bot
-// token. apiURL and ctx are as for CreateApp. ExchangeReason turns an error
-// into a sentence, and no error holds the code, the client secret or a
-// token.
-func (a CreatedApp) Exchange(ctx context.Context, apiURL, code string) (botToken string, err error) {
+// token. orgLevel says that the install was for a whole organisation, which
+// the person picks on Slack's page, and not for one workspace. apiURL and ctx
+// are as for CreateApp. ExchangeReason turns an error into a sentence, and no
+// error holds the code, the client secret or a token.
+func (a CreatedApp) Exchange(ctx context.Context, apiURL, code string) (botToken string, orgLevel bool, err error) {
 	var answer struct {
 		AccessToken string `json:"access_token"`
+		OrgLevel    bool   `json:"is_enterprise_install"`
 	}
 	in := a.install()
 	form := url.Values{"client_id": {in.clientID}, "client_secret": {in.clientSecret}, "code": {code}, "redirect_uri": {in.redirect}}
 	if err := post(ctx, apiURL, "oauth.v2.access", "", form, &answer); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if answer.AccessToken == "" {
-		return "", errNoBotToken
+		return "", false, errNoBotToken
 	}
-	return answer.AccessToken, nil
+	return answer.AccessToken, answer.OrgLevel, nil
 }
 
 // maxAnswer is as much of an answer from Slack as post reads.
@@ -309,7 +320,7 @@ const (
 	expiredConfigToken = "This configuration token has expired. One lasts 12 hours. Generate a new one and paste its access token."
 	revokedConfigToken = "This configuration token no longer works: it was deleted. Generate a new one and paste its access token."
 	notConfigToken     = "Slack does not accept this kind of token for creating a Slack App. Copy the access token under Your App Configuration Tokens, which starts with xoxe.xoxp-."
-	gridConfigToken    = "This token is for an Enterprise Grid organisation. Create the Slack App by hand instead."
+	gridConfigToken    = "This token is for a whole Enterprise Grid organisation, and Slack does not accept one here. Generate a token for one of its workspaces instead."
 	createdTooSoon     = "Slack lets a configuration token create a Slack App about once a minute. Wait a minute, then paste the token again. If api.slack.com/apps already lists a new Slack App named PullCue, an earlier click created it: delete it first."
 	manifestRefused    = "Slack refused PullCue's settings for the Slack App: %s. Nothing was created. Create the Slack App by hand instead."
 	slackFault         = "Slack reported a fault of its own: %s. A Slack App may have been created all the same. If api.slack.com/apps lists a new one named PullCue, delete it, then try again."

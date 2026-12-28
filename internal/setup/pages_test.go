@@ -159,12 +159,15 @@ func TestScreensDraw(t *testing.T) {
 		{file: "slack-secrets", data: slackSecretsScreen{Block: slackBlockShown, Store: howToStore}, face: true},
 		{file: "slack-create", data: slackCreateScreen{}, trail: slackTrail, step: "Step 1 of 3"},
 		{file: "slack-create", data: slackCreateScreen{NotHTTPS: "http://localhost:8080"}},
-		{file: "slack-create", data: slackCreateScreen{Reason: "A reason."}},
+		{file: "slack-create", data: slackCreateScreen{Reason: "A reason.", OrgLevel: true}},
 		{file: "slack-create", data: slackCreateScreen{Reason: "A reason.", Settings: slackSettingsURL("A1")}},
 		{file: "slack-install", data: slackInstallScreen{}, trail: slackTrail, step: "Step 2 of 3"},
 		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", InstallURL: "https://slack.com/oauth/v2/authorize?state=s"}},
 		{file: "slack-install", data: slackInstallScreen{App: slackPill, InstallURL: "https://slack.com/oauth/v2/authorize?state=s"}},
 		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example"}},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", OrgLevel: true, InstallURL: "https://slack.com/oauth/v2/authorize?state=s"}},
+		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", OrgLevel: true}},
+		slackOnOneWorkspace,
 		{file: "slack-install", data: slackInstallScreen{App: slackPill, Workspace: "example", Installed: true}},
 		{file: "slack-create", data: slackCreateScreen{Exists: &existingSlackApp{}}},
 		{file: "slack-create", data: slackCreateScreen{NotHTTPS: "http://localhost:8080", Exists: &existingSlackApp{}}},
@@ -179,6 +182,7 @@ func TestScreensDraw(t *testing.T) {
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Saved: true, Trouble: &tokenTrouble{Reasons: []string{"A reason."}, Unchecked: true}, Store: howToStore}},
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Saved: true, Store: howToStore}, face: true},
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Store: howToStore}},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill, OrgLevel: true, Installed: true, Connected: &connection{Workspace: "Acme Grid", Kind: kindOrganization}, Block: slackBlockShown, Store: howToStore}, face: true},
 	}
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})

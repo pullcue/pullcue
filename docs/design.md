@@ -172,7 +172,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 
 - **Nothing at runtime is configured by size.** The binary and the variables are the same in every column. PullCue reads what it has been installed on from GitHub and Slack and adapts.
 - **Lists from the start.** GitHub installations and Slack workspaces are both lists. The smallest deployment has one entry in each.
-- **Enterprise steps are opt-in.** The setup page's first button registers a GitHub App owned by one account or organisation, and the Slack App's install page leads with a workspace install. The enterprise paths, registering by hand and the org-level install, are pages of their own that a small customer never opens.
+- **Enterprise steps are opt-in.** The setup page's first button registers a GitHub App owned by one account or organisation, and the Slack App's install page leads with a workspace install. Registering by hand for an enterprise is a page of its own that a small customer never opens, and the org-level install is one choice on the page that creates the Slack App, with one workspace chosen already.
 - **No paid plan is required.** The first version must not depend on a paid Slack or GitHub plan. Features that do are optional additions.
 
 ## Connectivity
@@ -332,13 +332,13 @@ The customer chooses how the Slack App is installed. We support two models.
 | Org-level | Enterprise Grid only | An Org Admin or Org Owner | Every workspace the Org Admin adds the app to |
 
 - The install page leads with a workspace install. A Grid customer whose engineers all sit in one workspace can use it too.
-- The registrations differ by one manifest setting, `settings.org_deploy_enabled: true`, which the install page's second link sets.
+- The registrations differ by one manifest setting, `settings.org_deploy_enabled: true`, which the install page's second link sets, and so does the setup page when the customer chooses an organisation.
 - Both models produce one bot token and one app-level token, and Socket Mode works with both, so the environment variables are identical.
 - There is no configuration setting for the install model. PullCue asks Slack which one it is running under.
 
 ### Org-level installs
 
-- Installing at org level does not add the app to any workspace. The Org Admin adds it to workspaces afterwards from the admin dashboard, and can change the selection at any time. PullCue follows the change without a restart.
+- Installing at org level does not by itself add the app to any workspace. The Org Admin adds it to up to 5 on Slack's install page, or to any afterwards from the admin dashboard, and can change the selection at any time. PullCue follows the change without a restart.
 - People in workspaces the app has not been added to cannot use PullCue.
 - On Grid a person has one Slack identity across the whole organisation, so they link their GitHub account once, whichever workspace they do it from.
 
@@ -444,7 +444,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 
 - **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability. For managed users there is one more thing to check: whether the GitHub App can read their accounts by ID, which GitHub refuses for a managed user the caller may not see. PullCue does that only when someone's stored login has stopped matching. If the app cannot, a managed user who is renamed is refused in Slack until they link again, and loses their link and settings if they leave one of several organisations.
 - **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
-- **Slack Enterprise Grid.** The org-level design follows Slack's documentation and has not been tested on a Grid organisation. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
+- **Slack Enterprise Grid.** The org-level design follows Slack's documentation. Only creating and installing a Slack App has been tried on a Grid organisation, with a test program. The details to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
 - **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organisation permission registers and installs cleanly on a personal account.
 

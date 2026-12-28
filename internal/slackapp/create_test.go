@@ -58,7 +58,7 @@ func answering(t *testing.T, status int, body string) (apiURL string, calls *int
 }
 
 func create(apiURL, token string) (CreatedApp, error) {
-	return CreateApp(context.Background(), apiURL, token, CurrentSpec(), testRedirect)
+	return CreateApp(context.Background(), apiURL, token, CurrentSpec(), false, testRedirect)
 }
 
 // A Slack App is created, its install link is made, and the code is
@@ -88,7 +88,7 @@ func TestCreateInstallExchange(t *testing.T) {
 			if auth != "Bearer "+configToken {
 				t.Errorf("Authorization %q", auth)
 			}
-			want = url.Values{"manifest": {CurrentSpec().redirectManifest(testRedirect)}, "generate_app_token": {"true"}}
+			want = url.Values{"manifest": {CurrentSpec().redirectManifest(false, testRedirect)}, "generate_app_token": {"true"}}
 			_, _ = io.WriteString(w, createAnswer)
 		case "/api/oauth.v2.access":
 			if auth != "" {
@@ -126,12 +126,44 @@ func TestCreateInstallExchange(t *testing.T) {
 		t.Errorf("a second install address keeps the first state: %s", q)
 	}
 
-	bot, err := app.Exchange(context.Background(), srv.URL+"/api/", oauthCode)
-	if err != nil || bot != botToken {
+	bot, orgLevel, err := app.Exchange(context.Background(), srv.URL+"/api/", oauthCode)
+	if err != nil || bot != botToken || orgLevel {
 		t.Errorf("the bot token is right: %v, error %v", bot == botToken, err)
 	}
 	if want := []string{"/api/apps.manifest.create", "/api/oauth.v2.access"}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// For a whole organisation, the manifest allows its install, the address of
+// the install page names no workspace, and Slack's answer has no team.
+func TestCreateForOrg(t *testing.T) {
+	var manifest string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/apps.manifest.create" {
+			manifest = r.PostFormValue("manifest")
+			_, _ = io.WriteString(w, strings.Replace(createAnswer, "chat:write", "chat:write&team=T1", 1))
+			return
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"access_token":"`+botToken+`","token_type":"bot","team":null,"enterprise":{"id":"E1","name":"Acme"},"is_enterprise_install":true}`)
+	}))
+	defer srv.Close()
+	app, err := CreateApp(context.Background(), srv.URL+"/api/", configToken, CurrentSpec(), true, testRedirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := CurrentSpec().redirectManifest(true, testRedirect); manifest != want || !strings.Contains(manifest, `"org_deploy_enabled":true`) {
+		t.Errorf("the manifest is %s, want %s", manifest, want)
+	}
+	u, err := url.Parse(app.InstallURL("s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := u.Query(); !app.OrgLevel || q.Has("team") || q.Get("state") != "s" {
+		t.Errorf("for the organisation: %v, and its install address is %s", app.OrgLevel, u)
+	}
+	if bot, orgLevel, err := app.Exchange(context.Background(), srv.URL+"/api/", oauthCode); err != nil || bot != botToken || !orgLevel {
+		t.Errorf("the bot token is right: %v, for the organisation: %v, error %v", bot == botToken, orgLevel, err)
 	}
 }
 
@@ -248,7 +280,7 @@ func TestCreateAppFailures(t *testing.T) {
 		{"account_inactive", 200, refused("account_inactive"), revoked},
 		{"not_allowed_token_type", 200, refused("not_allowed_token_type"), kind},
 		{"missing_scope", 200, refused("missing_scope"), kind},
-		{"enterprise_is_restricted", 200, refused("enterprise_is_restricted"), "This token is for an Enterprise Grid organisation. Create the Slack App by hand instead."},
+		{"enterprise_is_restricted", 200, refused("enterprise_is_restricted"), "This token is for a whole Enterprise Grid organisation, and Slack does not accept one here. Generate a token for one of its workspaces instead."},
 		{"ratelimited", 200, refused("ratelimited"), tooSoon},
 		{"HTTP 429", 429, "", tooSoon},
 		{"HTTP 429 with a code", 429, refused("ratelimited"), tooSoon},
@@ -345,7 +377,7 @@ func TestExchangeFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			api, _ := answering(t, tt.status, tt.body)
-			bot, err := app.Exchange(context.Background(), api, oauthCode)
+			bot, _, err := app.Exchange(context.Background(), api, oauthCode)
 			if err == nil || bot != "" {
 				t.Fatalf("error %v, and a bot token: %v", err, bot != "")
 			}
@@ -372,7 +404,7 @@ func checkUnreached(t *testing.T, timeout time.Duration, apiURL, cause, advice s
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	_, err := CreateApp(ctx, apiURL, configToken, CurrentSpec(), testRedirect)
+	_, err := CreateApp(ctx, apiURL, configToken, CurrentSpec(), false, testRedirect)
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -384,7 +416,7 @@ func checkUnreached(t *testing.T, timeout time.Duration, apiURL, cause, advice s
 
 	ctx, cancel = context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	_, err = createdApp().Exchange(ctx, apiURL, oauthCode)
+	_, _, err = createdApp().Exchange(ctx, apiURL, oauthCode)
 	if err == nil {
 		t.Fatal("no error from the exchange")
 	}
@@ -508,7 +540,7 @@ func TestErrorsRepeatNoSecret(t *testing.T) {
 		}
 		noSecretIn(t, "the error", err.Error()+CreateReason(err))
 	}
-	_, err := createdApp().Exchange(context.Background(), srv.URL+"/api/", oauthCode)
+	_, _, err := createdApp().Exchange(context.Background(), srv.URL+"/api/", oauthCode)
 	if err == nil || strings.Count(err.Error(), "[secret]") != 4 {
 		t.Fatalf("error %v", err)
 	}
@@ -522,7 +554,7 @@ func TestCreateFollowsNoRedirect(t *testing.T) {
 	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		srv := httptest.NewServer(http.RedirectHandler(other, status))
 		_, err := create(srv.URL+"/api/", configToken)
-		_, err2 := createdApp().Exchange(context.Background(), srv.URL+"/api/", oauthCode)
+		_, _, err2 := createdApp().Exchange(context.Background(), srv.URL+"/api/", oauthCode)
 		srv.Close()
 		if err == nil || err2 == nil {
 			t.Fatalf("HTTP %d: errors %v and %v", status, err, err2)
