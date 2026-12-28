@@ -69,20 +69,12 @@ var modeNames = map[records.Mode]string{
 	records.ModeEmoji:         "Add a reaction",
 }
 
-// cardNames are the card styles as a user sees them, and cardShows is what each
-// shows, for the form.
-var (
-	cardNames = map[records.CardStyle]string{
-		records.CardLarge:  "Large card",
-		records.CardMedium: "Medium card",
-		records.CardSmall:  "Small card",
-	}
-	cardShows = map[records.CardStyle]string{
-		records.CardLarge:  "The whole description",
-		records.CardMedium: "The first two lines of the description",
-		records.CardSmall:  "Only the title, until it is opened",
-	}
-)
+// cardNames are the card styles as the form and the list name them.
+var cardNames = map[records.CardStyle]string{
+	records.CardLarge:  "Large card",
+	records.CardMedium: "Medium card",
+	records.CardSmall:  "Small card",
+}
 
 // happenings are the things that can happen to a pull request, as the list's tables
 // and the form name them, by the field that says what PullCue does then.
@@ -386,7 +378,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
 	}, pingInputs(e.Ping, f.Groups), []slack.Block{
 		slack.NewDividerBlock(),
-		cardRow("PullCue posts it when it is ready for review.", e.Card),
+		cardRow("PullCue posts it when it is ready for review. A larger card shows more of its description.", e.Card),
 		modeRow(rules.FieldOnApproval, "The team approved it. With no team, it has every review it needs.", e.OnApproval),
 		modeRow(rules.FieldOnReReview, "The team's approval was dismissed, for example by a new push.", e.OnReReview),
 		modeRow(rules.FieldOnMerge, "", e.OnMerge),
@@ -573,7 +565,7 @@ func (u *UI) loadForm(ctx context.Context, user chat.User, workspace, loading st
 func cardRow(explain string, chosen records.CardStyle) *slack.SectionBlock {
 	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(rules.FieldCard))
 	for _, c := range records.CardStyles {
-		opt := slack.NewOptionBlockObject(string(c), plain(cardNames[c]), plain(cardShows[c]))
+		opt := slack.NewOptionBlockObject(string(c), plain(cardNames[c]), nil)
 		if c == chosen || (chosen == "" && c == records.DefaultCardStyle) {
 			el.InitialOption = opt
 		}

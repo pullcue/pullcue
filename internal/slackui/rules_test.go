@@ -651,9 +651,6 @@ func checkSelect(t *testing.T, check func(what, s string, max int), e *slack.Sel
 	for _, o := range e.Options {
 		check("option", o.Text.Text, 75)
 		check("option value", o.Value, 150)
-		if o.Description != nil {
-			check("option description", o.Description.Text, 75)
-		}
 	}
 }
 

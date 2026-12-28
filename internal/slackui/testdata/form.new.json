@@ -180,7 +180,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*👀 Needs a review*\nPullCue posts it when it is ready for review."
+        "text": "*👀 Needs a review*\nPullCue posts it when it is ready for review. A larger card shows more of its description."
       },
       "block_id": "card_style",
       "accessory": {
@@ -198,12 +198,7 @@
               "text": "Large card",
               "emoji": false
             },
-            "value": "large",
-            "description": {
-              "type": "plain_text",
-              "text": "The whole description",
-              "emoji": false
-            }
+            "value": "large"
           },
           {
             "text": {
@@ -211,12 +206,7 @@
               "text": "Medium card",
               "emoji": false
             },
-            "value": "medium",
-            "description": {
-              "type": "plain_text",
-              "text": "The first two lines of the description",
-              "emoji": false
-            }
+            "value": "medium"
           },
           {
             "text": {
@@ -224,12 +214,7 @@
               "text": "Small card",
               "emoji": false
             },
-            "value": "small",
-            "description": {
-              "type": "plain_text",
-              "text": "Only the title, until it is opened",
-              "emoji": false
-            }
+            "value": "small"
           }
         ],
         "initial_option": {
@@ -238,12 +223,7 @@
             "text": "Medium card",
             "emoji": false
           },
-          "value": "medium",
-          "description": {
-            "type": "plain_text",
-            "text": "The first two lines of the description",
-            "emoji": false
-          }
+          "value": "medium"
         }
       }
     },
