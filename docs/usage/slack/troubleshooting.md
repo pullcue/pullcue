@@ -55,7 +55,7 @@ That account was linked to another Slack user. There are three ways this happens
 4. **Is it a draft?** Drafts are posted when they are marked ready for review.
 5. **Does the rule have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
 6. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
-7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After more than 30 minutes of that, a channel gets [a post for one of the pull requests it missed](channels.md#following-up), and not one for each. The post links to the others.
+7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After more than 30 minutes of that, a channel that missed several things gets [one list](channels.md#following-up) with a line for each pull request, and not a post for each. Look for a message that starts "PullCue missed a few updates due to an outage". A pull request that was opened and merged meanwhile is not in it.
 
 ## I cannot save or delete a rule
 
