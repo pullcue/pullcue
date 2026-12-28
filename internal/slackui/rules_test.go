@@ -517,18 +517,23 @@ func TestFormViewFromRule(t *testing.T) {
 	v := FormView(RuleForm{Edit: rules.EditOf(sampleRules()[0]), ListView: "VLIST"})
 	got := map[string]string{}
 	for _, b := range v.Blocks.BlockSet {
-		in, ok := b.(*slack.InputBlock)
-		if !ok {
-			continue
+		var el slack.BlockElement
+		switch b := b.(type) {
+		case *slack.InputBlock:
+			el = b.Element
+		case *slack.SectionBlock:
+			if b.Accessory != nil {
+				el = b.Accessory.SelectElement
+			}
 		}
-		switch e := in.Element.(type) {
+		switch e := el.(type) {
 		case *slack.PlainTextInputBlockElement:
-			got[in.BlockID] = e.InitialValue
+			got[b.ID()] = e.InitialValue
 		case *slack.SelectBlockElement:
 			if e.Type == slack.OptTypeUser {
-				got[in.BlockID] = e.InitialUser
+				got[b.ID()] = e.InitialUser
 			} else {
-				got[in.BlockID] = e.InitialOption.Value
+				got[b.ID()] = e.InitialOption.Value
 			}
 		}
 	}
@@ -635,6 +640,23 @@ func mustJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
+// checkSelect checks a select against Slack's limits, with a check that takes what
+// it is, its text and the most characters allowed.
+func checkSelect(t *testing.T, check func(what, s string, max int), e *slack.SelectBlockElement) {
+	t.Helper()
+	check("placeholder", e.Placeholder.Text, 150)
+	if len(e.Options) > 100 {
+		t.Errorf("%d options, Slack allows 100", len(e.Options))
+	}
+	for _, o := range e.Options {
+		check("option", o.Text.Text, 75)
+		check("option value", o.Value, 150)
+		if o.Description != nil {
+			check("option description", o.Description.Text, 75)
+		}
+	}
+}
+
 // TestRuleViewLimits checks the views against Slack's documented limits for
 // a modal and its blocks, with far more and longer values than a real rule
 // has.
@@ -716,11 +738,12 @@ func TestRuleViewLimits(t *testing.T) {
 				switch b := b.(type) {
 				case *slack.SectionBlock:
 					check("section", b.Text.Text, 3000)
-					if b.Accessory != nil {
-						o := b.Accessory.OverflowElement
-						if o == nil {
-							t.Fatalf("unexpected accessory %+v", b.Accessory)
-						}
+					switch a := b.Accessory; {
+					case a == nil:
+					case a.SelectElement != nil:
+						checkSelect(t, check, a.SelectElement)
+					case a.OverflowElement != nil:
+						o := a.OverflowElement
 						check("action ID", o.ActionID, 255)
 						if len(o.Options) < 2 || len(o.Options) > 5 {
 							t.Errorf("%d options in an overflow menu, Slack allows 2 to 5", len(o.Options))
@@ -729,6 +752,8 @@ func TestRuleViewLimits(t *testing.T) {
 							check("option", opt.Text.Text, 75)
 							check("option value", opt.Value, 150)
 						}
+					default:
+						t.Fatalf("unexpected accessory %+v", a)
 					}
 				case *slack.TableBlock:
 					// Slack counts the characters of all the tables together.
@@ -771,14 +796,7 @@ func TestRuleViewLimits(t *testing.T) {
 							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
 						}
 					case *slack.SelectBlockElement:
-						check("placeholder", e.Placeholder.Text, 150)
-						if len(e.Options) > 100 {
-							t.Errorf("%d options, Slack allows 100", len(e.Options))
-						}
-						for _, o := range e.Options {
-							check("option", o.Text.Text, 75)
-							check("option value", o.Value, 150)
-						}
+						checkSelect(t, check, e)
 					default:
 						t.Errorf("unexpected input %T", e)
 					}
@@ -1596,7 +1614,8 @@ func sections(v slack.ModalViewRequest) []string {
 			}
 			out = append(out, b.Text.Text)
 		}
-		_, afterInput = b.(*slack.InputBlock)
+		field, _ := fieldIn(b)
+		afterInput = field != rules.FieldNone
 	}
 	return out
 }
@@ -1622,7 +1641,7 @@ func titled(v slack.ModalViewRequest) []string {
 	return out
 }
 
-// under gives the errors of a form, by the block ID of the input that each is
+// under gives the errors of a form, by the block ID of the input or row that each is
 // straight after, and a waiting view's small text, under "".
 func under(v slack.ModalViewRequest) map[string]string {
 	out, last := map[string]string{}, ""
@@ -1630,6 +1649,10 @@ func under(v slack.ModalViewRequest) map[string]string {
 		switch b := b.(type) {
 		case *slack.InputBlock:
 			last = b.BlockID
+		case *slack.SectionBlock:
+			if b.Accessory != nil {
+				last = b.BlockID
+			}
 		case *slack.ContextBlock:
 			out[last] = b.ContextElements.Elements[0].(*slack.TextBlockObject).Text
 		case *slack.AlertBlock:
@@ -1777,7 +1800,7 @@ func TestSubmitRefused(t *testing.T) {
 	if got, _ := readMetadata(v.PrivateMetadata); c.ViewID != "VFORM" || v.CallbackID != callbackForm || v.Submit == nil || got != m {
 		t.Errorf("updated %q to %s", c.ViewID, c.View)
 	}
-	if got := sections(v)[0]; got != `This notification was not saved. See the messages under "Repositories", "Skip if labelled" and "When approved".` {
+	if got := sections(v)[0]; got != `This notification was not saved. See the messages under "Repositories", "Skip if labelled" and "✅ Approved".` {
 		t.Errorf("the form starts with %q", got)
 	}
 	msgs := under(v)

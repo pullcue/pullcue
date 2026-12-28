@@ -69,20 +69,30 @@ var modeNames = map[records.Mode]string{
 	records.ModeEmoji:         "Add a reaction",
 }
 
-// cardNames are the card styles as the list names them, and cardOptions as
-// the form does, with what each shows.
+// cardNames are the card styles as a user sees them, and cardShows is what each
+// shows, for the form.
 var (
 	cardNames = map[records.CardStyle]string{
-		records.CardLarge:  "Large",
-		records.CardMedium: "Medium",
-		records.CardSmall:  "Small",
+		records.CardLarge:  "Large card",
+		records.CardMedium: "Medium card",
+		records.CardSmall:  "Small card",
 	}
-	cardOptions = map[records.CardStyle]string{
-		records.CardLarge:  "Large: the whole description",
-		records.CardMedium: "Medium: the first two lines of the description",
-		records.CardSmall:  "Small: only the title, until it is opened",
+	cardShows = map[records.CardStyle]string{
+		records.CardLarge:  "The whole description",
+		records.CardMedium: "The first two lines of the description",
+		records.CardSmall:  "Only the title, until it is opened",
 	}
 )
+
+// happenings are the things that can happen to a pull request, as the list's tables
+// and the form name them, by the field that says what PullCue does then.
+var happenings = map[rules.Field]string{
+	rules.FieldCard:       "👀 Needs a review",
+	rules.FieldOnApproval: "✅ Approved",
+	rules.FieldOnReReview: "🔄 Another review required",
+	rules.FieldOnMerge:    "🎉 Merged",
+	rules.FieldOnClose:    "❌ Closed",
+}
 
 // metadata is what the help, a list or a form carries in its private metadata, so
 // that nothing about it is kept in memory between requests.
@@ -242,21 +252,19 @@ func ruleTable(r records.Rule) *slack.TableBlock {
 	// Slack refuses a column that has no alignment.
 	column := slack.ColumnSetting{Align: slack.ColumnAlignmentLeft, IsWrapped: true}
 	t := slack.NewTableBlock("").WithColumnSettings(column, column)
-	row := func(when string, does slack.TableCell) { t.AddRow(slack.NewTableRawTextCell(when), does) }
-	mode := func(m records.Mode) slack.TableCell { return slack.NewTableRawTextCell(modeName(m)) }
-	row("Pull request", slack.NewTableRawTextCell("What PullCue does"))
-	row("👀 Needs a review", postCell(r))
-	row("✅ Approved", mode(r.OnApproval))
-	row("🔄 Another review required", mode(r.OnReReview))
-	row("🎉 Merged", mode(r.OnMerge))
-	row("❌ Closed", mode(r.OnClose))
-	return t
+	text := slack.NewTableRawTextCell
+	return t.AddRow(text("Pull request"), text("What PullCue does")).
+		AddRow(text(happenings[rules.FieldCard]), postCell(r)).
+		AddRow(text(happenings[rules.FieldOnApproval]), text(modeName(r.OnApproval))).
+		AddRow(text(happenings[rules.FieldOnReReview]), text(modeName(r.OnReReview))).
+		AddRow(text(happenings[rules.FieldOnMerge]), text(modeName(r.OnMerge))).
+		AddRow(text(happenings[rules.FieldOnClose]), text(modeName(r.OnClose)))
 }
 
 // postCell says which card a rule posts and who the post pings. A mention in a view
 // notifies nobody.
 func postCell(r records.Rule) slack.TableCell {
-	card := cardName(r.Card) + " card"
+	card := cardName(r.Card)
 	var who slack.RichTextSectionElement
 	switch p := r.Ping; {
 	case p.Group != chat.Group{}:
@@ -355,10 +363,9 @@ type RuleForm struct {
 }
 
 // FormView builds the rule form: a text input for the repositories, the team
-// and each label field, and a select for the card, the ping and each follow-up. A
-// line above the follow-ups says when a pull request is posted, which is not a
-// choice. Each input's block ID is the rules.Field it holds, so a refusal's fields
-// name the inputs.
+// and each label field, a select for the ping, and a row for each thing that can
+// happen to a pull request, with a select of what PullCue does then. The block ID of
+// each input and row is the rules.Field it holds, so a refusal's fields name them.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	blocks := slices.Concat([]slack.Block{
@@ -377,15 +384,13 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
 			"A pull request with any of these labels is not posted. "+
 				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
-		cardSelect(e.Card),
 	}, pingInputs(e.Ping, f.Groups), []slack.Block{
-		mrkdwnSection(bold("When ready for review") + "\nPullCue posts each PR when it is ready for review. Choose what happens after that."),
-		modeSelect(rules.FieldOnApproval, "When approved",
-			"With a team, when someone approves for the team. Without one, when the pull request has every review it needs.", e.OnApproval),
-		modeSelect(rules.FieldOnReReview, "When another review is required",
-			"The team approved the pull request, then its approval was dismissed, for example by a new push.", e.OnReReview),
-		modeSelect(rules.FieldOnMerge, "When merged", "", e.OnMerge),
-		modeSelect(rules.FieldOnClose, "When closed", "", e.OnClose),
+		slack.NewDividerBlock(),
+		cardRow("PullCue posts it when it is ready for review.", e.Card),
+		modeRow(rules.FieldOnApproval, "By the team. With no team, by every reviewer it needs.", e.OnApproval),
+		modeRow(rules.FieldOnReReview, "The team's approval was dismissed, for example by a new push.", e.OnReReview),
+		modeRow(rules.FieldOnMerge, "", e.OnMerge),
+		modeRow(rules.FieldOnClose, "", e.OnClose),
 	})
 	return slack.ModalViewRequest{
 		Type:   slack.VTModal,
@@ -424,13 +429,25 @@ func (f RuleForm) withMessages(blocks []slack.Block) []slack.Block {
 	}
 	for _, b := range blocks {
 		out = append(out, b)
-		if in, ok := b.(*slack.InputBlock); ok {
-			if msg := f.Messages[rules.Field(in.BlockID)]; msg != "" {
-				out = append(out, errorAlert("", msg)...)
-			}
+		if field, _ := fieldIn(b); field != rules.FieldNone && f.Messages[field] != "" {
+			out = append(out, errorAlert("", f.Messages[field])...)
 		}
 	}
 	return out
+}
+
+// fieldIn is the field that a block of the form holds, with its label, or FieldNone
+// if it holds none.
+func fieldIn(b slack.Block) (rules.Field, string) {
+	switch b := b.(type) {
+	case *slack.InputBlock:
+		return rules.Field(b.BlockID), b.Label.Text
+	case *slack.SectionBlock:
+		if label, ok := happenings[rules.Field(b.BlockID)]; ok {
+			return rules.Field(b.BlockID), label
+		}
+	}
+	return rules.FieldNone, ""
 }
 
 // whereMessagesAre ends the notice with the labels of the fields that have a
@@ -438,8 +455,8 @@ func (f RuleForm) withMessages(blocks []slack.Block) []slack.Block {
 func (f RuleForm) whereMessagesAre(blocks []slack.Block) string {
 	var labels []string
 	for _, b := range blocks {
-		if in, ok := b.(*slack.InputBlock); ok && f.Messages[rules.Field(in.BlockID)] != "" {
-			labels = append(labels, `"`+in.Label.Text+`"`)
+		if field, label := fieldIn(b); field != rules.FieldNone && f.Messages[field] != "" {
+			labels = append(labels, `"`+label+`"`)
 		}
 	}
 	switch n := len(labels); n {
@@ -551,37 +568,45 @@ func (u *UI) loadForm(ctx context.Context, user chat.User, workspace, loading st
 	}
 }
 
-// modeSelect is a select of the follow-up modes, with the given one chosen,
-// and with the hint under it unless that is empty.
-func modeSelect(f rules.Field, label, hint string, chosen records.Mode) *slack.InputBlock {
-	opts := make([]*slack.OptionBlockObject, len(records.Modes))
-	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(f))
-	for i, m := range records.Modes {
-		opts[i] = slack.NewOptionBlockObject(string(m), plain(modeNames[m]), nil)
-		if m == chosen || (chosen == "" && m == records.ModeNone) {
-			el.InitialOption = opts[i]
-		}
-	}
-	el.Options = opts
-	in := slack.NewInputBlock(string(f), plain(label), nil, el)
-	if hint != "" {
-		in.Hint = plain(hint)
-	}
-	return in
-}
-
-// cardSelect is a select of the card styles, with the given one chosen.
-func cardSelect(chosen records.CardStyle) *slack.InputBlock {
+// cardRow is the form's row for a pull request that needs a review, with a select of
+// the card styles and the given one chosen.
+func cardRow(explain string, chosen records.CardStyle) *slack.SectionBlock {
 	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(rules.FieldCard))
 	for _, c := range records.CardStyles {
-		opt := slack.NewOptionBlockObject(string(c), plain(cardOptions[c]), nil)
+		opt := slack.NewOptionBlockObject(string(c), plain(cardNames[c]), plain(cardShows[c]))
 		if c == chosen || (chosen == "" && c == records.DefaultCardStyle) {
 			el.InitialOption = opt
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return slack.NewInputBlock(string(rules.FieldCard), plain("Card"),
-		plain("How much of a pull request's description each post shows."), el)
+	return selectRow(rules.FieldCard, explain, el)
+}
+
+// modeRow is the form's row for a follow-up, with a select of the modes and the given
+// one chosen.
+func modeRow(f rules.Field, explain string, chosen records.Mode) *slack.SectionBlock {
+	el := slack.NewOptionsSelectBlockElement(slack.OptTypeStatic, plain("Choose"), string(f))
+	for _, m := range records.Modes {
+		opt := slack.NewOptionBlockObject(string(m), plain(modeNames[m]), nil)
+		if m == chosen || (chosen == "" && m == records.ModeNone) {
+			el.InitialOption = opt
+		}
+		el.Options = append(el.Options, opt)
+	}
+	return selectRow(f, explain, el)
+}
+
+// selectRow names what can happen to a pull request, explains it unless explain is
+// empty, and has the select at its right. A row is for a select that always has a choice:
+// an optional input block is what lets a user clear one.
+func selectRow(f rules.Field, explain string, el *slack.SelectBlockElement) *slack.SectionBlock {
+	text := bold(happenings[f])
+	if explain != "" {
+		text += "\n" + explain
+	}
+	row := mrkdwnSection(text)
+	row.BlockID, row.Accessory = string(f), slack.NewAccessory(el)
+	return row
 }
 
 // ConnectView is pushed in place of the form for a user with no link. next says

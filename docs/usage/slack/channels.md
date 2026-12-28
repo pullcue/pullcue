@@ -18,9 +18,9 @@ A channel notification belongs to one channel, and says which pull requests are 
 | **Team** | A GitHub team, by its slug, such as `payments`. Only pull requests that ask for this team's review are posted. Leave it empty to post every pull request in the repositories |
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | A pull request with any of these labels is not posted. A notification with any of these [waits a minute](#what-gets-posted-and-when) before it posts |
-| **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
 | **Ping** | One person, or one Slack user group, to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
-| **When approved**, **When another review is required**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
+| **Needs a review** | The size of the card that PullCue posts, which is how much of the pull request's description it shows. See [The card](#the-card) |
+| **Approved**, **Another review required**, **Merged**, **Closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
 
@@ -32,7 +32,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see. It may say "Loading form…" for a moment.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories, Team, Must have labels, Skip if labelled, Card, Ping, the text "When ready for review" and the four "When" menus, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories, Team, Must have labels, Skip if labelled and Ping, and the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** It says "Saving notification…" while PullCue checks the repositories with GitHub. If something is wrong, the form comes back as you filled it in. The top of it names the fields to look at, and the reason is under each, in red.
@@ -76,13 +76,13 @@ This is because a post shows a pull request's title, description, author and lab
 
 ## The card
 
-Each post is a card with the pull request's title, its repository, the team, its author and its labels. The notification's **Card** setting decides how much of the description it shows.
+Each post is a card with the pull request's title, its repository, the team, its author and its labels. The size chosen beside **Needs a review** decides how much of the description it shows.
 
 | Choice | What you see |
 |---|---|
-| **Large** | The whole description. Slack folds a long one behind **Show more** |
-| **Medium** | The first two lines, or less if they are long, with a **Read more** link to GitHub if there is more. This is what a notification has unless you choose another |
-| **Small** | Only the title, repository and team, until you open the card |
+| **Large card** | The whole description. Slack folds a long one behind **Show more** |
+| **Medium card** | The first two lines, or less if they are long, with a **Read more** link to GitHub if there is more. This is what a notification has unless you choose another |
+| **Small card** | Only the title, repository and team, until you open the card |
 
 [Card sizes](cards.md) has a picture of each.
 
@@ -161,10 +161,10 @@ The payments team wants frontend pull requests in one channel and everything els
 | Team | `payments` | `payments` |
 | Must have labels | `frontend` | |
 | Skip if labelled | | `frontend` |
-| When approved | Reply in thread | Add a reaction |
-| When another review is required | Reply in thread, also in channel | Post a new message |
-| When merged | Reply in thread, also in channel | Add a reaction |
-| When closed | Do nothing | Reply in thread |
+| Approved | Reply in thread | Add a reaction |
+| Another review required | Reply in thread, also in channel | Post a new message |
+| Merged | Reply in thread, also in channel | Add a reaction |
+| Closed | Do nothing | Reply in thread |
 
 ## Next
 

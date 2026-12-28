@@ -2,7 +2,7 @@
 
 PullCue posts each pull request in a channel as a card, which comes in three sizes. This page shows the same pull request in each. The card's [icon](channels.md#the-card) says where the pull request is, whatever the size.
 
-The **Card** setting of a [channel notification](channels.md) decides the size, and different notifications can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts, and to an earlier one the next time its icon changes.
+The menu beside **Needs a review** in the form of a [channel notification](channels.md) decides the size, and different notifications can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts, and to an earlier one the next time its icon changes.
 
 ## Large
 

@@ -136,9 +136,9 @@ const (
 	FieldTeam          Field = "team"
 	FieldRequireLabels Field = "require_labels"
 	FieldExcludeLabels Field = "exclude_labels"
-	FieldCard          Field = "card_style"
 	FieldPing          Field = "ping"
 	FieldPingGroup     Field = "ping_group"
+	FieldCard          Field = "card_style"
 	FieldOnApproval    Field = "notify_on_approval"
 	FieldOnReReview    Field = "notify_on_re_review"
 	FieldOnMerge       Field = "notify_on_merge"
@@ -148,7 +148,7 @@ const (
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
 var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
-	FieldCard, FieldPing, FieldPingGroup, FieldOnApproval, FieldOnReReview, FieldOnMerge, FieldOnClose}
+	FieldPing, FieldPingGroup, FieldCard, FieldOnApproval, FieldOnReReview, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
 type Reason string

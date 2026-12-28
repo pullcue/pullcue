@@ -303,12 +303,12 @@ A channel notification is set up once and posts many PRs. The code, the data sto
 | `team` | Team | A GitHub team in the organisation, by its slug. The channel notification matches PRs where this team is requested as a reviewer. Optional. |
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the channel notification does not match. A notification with any waits a minute before it posts a new PR: see [Matching](#matching). Optional. |
-| `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
 | `ping` | Ping | One person, or one Slack user group, to mention when a review is needed. Optional. See [The ping](#the-ping). |
-| `notify_on_approval` | When approved | What to do when the notification's team approves the PR, or, for a notification with no team, when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
-| `notify_on_re_review` | When another review is required | What to do when the team's approval is dismissed and the team has to review again. |
-| `notify_on_merge` | When merged | What to do when the PR is merged. |
-| `notify_on_close` | When closed | What to do when the PR is closed without merging. |
+| `card_style` | Needs a review | The card that is posted for a PR that needs a review: large, medium or small, which is how much of its description it shows. Medium unless chosen. See [The original message](#the-original-message). |
+| `notify_on_approval` | Approved | What to do when the notification's team approves the PR, or, for a notification with no team, when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
+| `notify_on_re_review` | Another review required | What to do when the team's approval is dismissed and the team has to review again. |
+| `notify_on_merge` | Merged | What to do when the PR is merged. |
+| `notify_on_close` | Closed | What to do when the PR is closed without merging. |
 | `channel` | Not in the form | The Slack channel to post in. It is the channel the notification was added from. |
 
 A channel notification with no `team` and no labels matches every PR in its repositories. The four `notify_on_*` fields default to `none`.
@@ -324,10 +324,10 @@ Example: a payments team sends frontend PRs to one channel and everything else t
 | Team | `payments` | `payments` |
 | Must have labels | `frontend` | |
 | Skip if labelled | | `frontend` |
-| When approved | Reply in thread | Add a reaction |
-| When another review is required | Reply in thread, also in channel | Post a new message |
-| When merged | Reply in thread, also in channel | Add a reaction |
-| When closed | Do nothing | Reply in thread |
+| Approved | Reply in thread | Add a reaction |
+| Another review required | Reply in thread, also in channel | Post a new message |
+| Merged | Reply in thread, also in channel | Add a reaction |
+| Closed | Do nothing | Reply in thread |
 
 ### Editing channel notifications
 
@@ -339,7 +339,7 @@ Users edit a channel's notifications from that channel. They run a command there
 | `/pullcue list` | Opens the list of this channel's notifications. Each one shows what it matches, with its repositories and team linked to GitHub, a table of what PullCue does when a PR needs a review, is approved, needs another review, is merged and is closed, and a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new notification in this channel |
 
-- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen from a list of the people in the workspace, or from one of its user groups. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the channel notification's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The ping is chosen from a list of the people in the workspace, or from one of its user groups. Below them is a row for each thing that can happen to a PR, with the names that the list uses: it needs a review, is approved, needs another review, is merged or is closed. Each row has a menu at its right, for the card that is posted or for what PullCue does then. Edit opens the same form with the channel notification's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
 - **Saving takes a moment.** The view says "Saving notification…" while PullCue asks GitHub about the repositories, usually for a second or so. PullCue waits up to 22 seconds for GitHub, then says that GitHub did not answer in time and brings the form back. A user who closes the view meanwhile gets a DM if the channel notification was not saved.
 - **Errors.** If a channel notification cannot be saved, the form comes back as the user filled it in, names the fields at fault at the top, and says why under each, in red. If GitHub did not answer in time, or something else failed, the form says so at the top. If saving it again could not succeed, because the user is not linked, someone else changed the notification or the channel has 5 notifications, PullCue shows the reason in place of the form.
 - **After saving.** PullCue shows the channel notification that was saved, on top of the channel's list, or for `/pullcue add` the list itself.

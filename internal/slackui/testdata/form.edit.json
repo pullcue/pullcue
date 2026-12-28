@@ -162,63 +162,6 @@
     },
     {
       "type": "input",
-      "block_id": "card_style",
-      "label": {
-        "type": "plain_text",
-        "text": "Card",
-        "emoji": false
-      },
-      "element": {
-        "type": "static_select",
-        "placeholder": {
-          "type": "plain_text",
-          "text": "Choose",
-          "emoji": false
-        },
-        "action_id": "card_style",
-        "options": [
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "Large: the whole description",
-              "emoji": false
-            },
-            "value": "large"
-          },
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "Medium: the first two lines of the description",
-              "emoji": false
-            },
-            "value": "medium"
-          },
-          {
-            "text": {
-              "type": "plain_text",
-              "text": "Small: only the title, until it is opened",
-              "emoji": false
-            },
-            "value": "small"
-          }
-        ],
-        "initial_option": {
-          "text": {
-            "type": "plain_text",
-            "text": "Medium: the first two lines of the description",
-            "emoji": false
-          },
-          "value": "medium"
-        }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "How much of a pull request's description each post shows.",
-        "emoji": false
-      }
-    },
-    {
-      "type": "input",
       "block_id": "ping",
       "label": {
         "type": "plain_text",
@@ -242,21 +185,87 @@
       "optional": true
     },
     {
+      "type": "divider"
+    },
+    {
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*When ready for review*\nPullCue posts each PR when it is ready for review. Choose what happens after that."
+        "text": "*👀 Needs a review*\nPullCue posts it when it is ready for review."
+      },
+      "block_id": "card_style",
+      "accessory": {
+        "type": "static_select",
+        "placeholder": {
+          "type": "plain_text",
+          "text": "Choose",
+          "emoji": false
+        },
+        "action_id": "card_style",
+        "options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Large card",
+              "emoji": false
+            },
+            "value": "large",
+            "description": {
+              "type": "plain_text",
+              "text": "The whole description",
+              "emoji": false
+            }
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Medium card",
+              "emoji": false
+            },
+            "value": "medium",
+            "description": {
+              "type": "plain_text",
+              "text": "The first two lines of the description",
+              "emoji": false
+            }
+          },
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "Small card",
+              "emoji": false
+            },
+            "value": "small",
+            "description": {
+              "type": "plain_text",
+              "text": "Only the title, until it is opened",
+              "emoji": false
+            }
+          }
+        ],
+        "initial_option": {
+          "text": {
+            "type": "plain_text",
+            "text": "Medium card",
+            "emoji": false
+          },
+          "value": "medium",
+          "description": {
+            "type": "plain_text",
+            "text": "The first two lines of the description",
+            "emoji": false
+          }
+        }
       }
     },
     {
-      "type": "input",
-      "block_id": "notify_on_approval",
-      "label": {
-        "type": "plain_text",
-        "text": "When approved",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*✅ Approved*\nBy the team. With no team, by every reviewer it needs."
       },
-      "element": {
+      "block_id": "notify_on_approval",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -314,22 +323,16 @@
           },
           "value": "message"
         }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "With a team, when someone approves for the team. Without one, when the pull request has every review it needs.",
-        "emoji": false
       }
     },
     {
-      "type": "input",
-      "block_id": "notify_on_re_review",
-      "label": {
-        "type": "plain_text",
-        "text": "When another review is required",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*🔄 Another review required*\nThe team's approval was dismissed, for example by a new push."
       },
-      "element": {
+      "block_id": "notify_on_re_review",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -387,22 +390,16 @@
           },
           "value": "none"
         }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "The team approved the pull request, then its approval was dismissed, for example by a new push.",
-        "emoji": false
       }
     },
     {
-      "type": "input",
-      "block_id": "notify_on_merge",
-      "label": {
-        "type": "plain_text",
-        "text": "When merged",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*🎉 Merged*"
       },
-      "element": {
+      "block_id": "notify_on_merge",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -463,14 +460,13 @@
       }
     },
     {
-      "type": "input",
-      "block_id": "notify_on_close",
-      "label": {
-        "type": "plain_text",
-        "text": "When closed",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*❌ Closed*"
       },
-      "element": {
+      "block_id": "notify_on_close",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
