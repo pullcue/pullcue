@@ -7,6 +7,7 @@ on:
     paths:
       - 'docs/installation/**'
       - 'docs/usage/**'
+      - 'docs/about/**'
       - 'docs/nav.json'
       - 'assets/**'
 

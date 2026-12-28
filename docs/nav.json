@@ -19,5 +19,11 @@
       { "title": "Channels", "pages": ["channels", "cards"] },
       { "title": "Reference", "pages": ["commands", "troubleshooting"] }
     ]
+  },
+  "about": {
+    "title": "About PullCue",
+    "groups": [
+      { "title": "About PullCue", "pages": ["security", "faq"] }
+    ]
   }
 }

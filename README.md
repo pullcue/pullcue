@@ -48,6 +48,8 @@ Once it is running, people link their accounts with `/pullcue connect` in Slack.
 
 - [Installation guide](https://pullcue.dev/docs/installation/): installing, configuring and running PullCue
 - [Slack user guide](https://pullcue.dev/docs/usage/slack/): using PullCue from Slack
+- [Security and privacy](https://pullcue.dev/docs/about/security/): what PullCue can read, what it stores and what it connects to
+- [Frequently asked questions](https://pullcue.dev/docs/about/faq/): short answers, each with a link to the detail
 
 ## Licence
 
