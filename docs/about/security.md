@@ -73,7 +73,7 @@ To remove everything, delete the data store. This is one of the steps in [Uninst
 
 A person who has left can still be named in pull request records until those records expire, and in any channel notification that pings them or that they were the last to save.
 
-GitHub and Slack notify PullCue when someone leaves. While it is running, PullCue also checks once a day for anyone it missed. If an organisation uninstalls or suspends the GitHub App while PullCue still serves other organisations, the check for people who have left GitHub waits 7 days, in case the app is installed or unsuspended again. After that, people who belong only to a suspended organisation lose their links and settings as well. Suspending the app does not delete pull request records.
+GitHub and Slack notify PullCue when someone leaves. While it is running, PullCue also checks once a day for anyone it missed. One case that only the daily check finds is a person who loses their place in an organisation because they were taken out of a GitHub enterprise team, since GitHub does not notify PullCue of that. If an organisation uninstalls or suspends the GitHub App while PullCue still serves other organisations, the check for people who have left GitHub waits 7 days, in case the app is installed or unsuspended again. After that, people who belong only to a suspended organisation lose their links and settings as well. Suspending the app does not delete pull request records.
 
 If PullCue is not running when you remove a repository or uninstall the GitHub App, start it again within 3 days. Otherwise the records of those pull requests may not be deleted. If the GitHub App is installed on a personal account, PullCue cannot check who has left GitHub, so links and settings are kept.
 

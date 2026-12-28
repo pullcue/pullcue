@@ -15,7 +15,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 |---|---|
 | **Organisation** | The GitHub organisation, or personal account, that owns the repositories |
 | **Repositories** | One or more repositories, separated by commas. Only their pull requests are posted |
-| **Team** | A GitHub team, by its slug, such as `payments`. Only pull requests that ask for this team's review are posted. Leave it empty to post every pull request in the repositories |
+| **Team** | A GitHub team, by its slug, such as `payments`. The slug of a team that your GitHub enterprise owns begins with `ent:`, such as `ent:payments`. Only pull requests that ask for this team's review are posted. Leave it empty to post every pull request in the repositories |
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | A pull request with any of these labels is not posted. A notification with any of these [waits a minute](#what-gets-posted-and-when) before it posts |
 | **Ping** | One person, or one Slack user group, to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |

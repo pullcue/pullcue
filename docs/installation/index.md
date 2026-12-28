@@ -8,7 +8,7 @@ An install has five steps. Three people are usually involved, and each has one s
 |---|---|---|
 | 1. Deploy PullCue | Whoever runs your infrastructure | PullCue running in setup mode |
 | 2. [Create the GitHub App](github-app.md) | An owner of your GitHub organisation. For [several organisations in an enterprise](github-app-manual.md), an enterprise owner, then an owner of each organisation | Five lines of secrets to add to PullCue |
-| 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace | Two lines of secrets to add to PullCue |
+| 3. [Create the Slack App](slack-app.md) | Someone who can install apps in your Slack workspace. For [several workspaces on Enterprise Grid](slack-app.md#enterprise-grid), an Org Admin or Org Owner | Two lines of secrets to add to PullCue |
 | 4. [Add the secrets to PullCue](secrets.md) | Whoever runs your infrastructure | PullCue has both sets of secrets |
 | 5. [Start and verify](verify.md) | Whoever runs your infrastructure | PullCue working in Slack |
 
@@ -22,7 +22,7 @@ If you use an AI agent such as Claude Code, it can guide you through these steps
 - **An address.** For example `https://pullcue.example.com`. GitHub sends webhooks there, so GitHub must be able to reach it. Choose it before you start, because the GitHub App is registered with it.
 - **A GitHub organisation owner.** For a personal account, the account's owner.
 - **Everyone who will use PullCue in the GitHub organisation.** GitHub lets only its members link their accounts. Outside collaborators cannot.
-- **Someone who can install a Slack App.** In many workspaces any member can create one and an admin approves it.
+- **Someone who can install a Slack App.** In many workspaces any member can create one and an admin approves it. On Enterprise Grid, an Org Admin or Org Owner has to install it for several workspaces.
 - **Somewhere to keep secrets.** Kubernetes Secrets, a secret manager such as Doppler, or a file on the server.
 
 No paid GitHub or Slack plan is needed.

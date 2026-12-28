@@ -2,7 +2,7 @@
 
 PullCue talks to Slack through a Slack App that belongs to your workspace. This page creates it and collects its two tokens.
 
-**Who does this:** anyone who can create and install a Slack App in your workspace. If your workspace requires approval, an admin approves the request along the way.
+**Who does this:** anyone who can create and install a Slack App in your workspace. If your workspace requires approval, an admin approves the request along the way. For several workspaces of an Enterprise Grid organisation, an Org Admin or Org Owner has to do the install.
 
 **It ends with:** a block of two lines to [add to PullCue](secrets.md).
 
@@ -11,7 +11,7 @@ There are two ways to do it:
 - **[From the setup page](#from-the-setup-page).** This is the shorter way. PullCue creates the Slack App for you. PullCue must be deployed and in setup mode, and its address must be HTTPS.
 - **[By hand](#by-hand).** This way needs nothing from PullCue, so it can be done before PullCue is deployed, and it works without HTTPS.
 
-Both ways can also create it for a Slack Enterprise Grid organisation, where it works across several workspaces. Read [Enterprise Grid](#enterprise-grid) first.
+To use PullCue in several workspaces of a Slack Enterprise Grid organisation, follow the steps under [Enterprise Grid](#enterprise-grid) instead. Both ways work there too.
 
 Either way, PullCue connects out to Slack, and Slack never connects in to you.
 
@@ -120,34 +120,58 @@ The Slack App reads no messages. Its bot has eight permissions:
 
 ## Enterprise Grid
 
-On Enterprise Grid you can install the Slack App once for the whole organisation, then choose which workspaces have it. This takes an Org Admin or Org Owner.
+On Enterprise Grid, one Slack App can serve several workspaces. An Org Admin or Org Owner installs it once for the whole organisation and chooses the workspaces that have it.
 
-A Grid organisation whose engineers are all in one workspace can ignore this section and follow the steps for one workspace.
+If everyone who will use PullCue is in one workspace, you do not need this section. Follow the steps for one workspace.
 
 ### For an organisation, from the setup page
 
-It is quickest if an Org Admin or Org Owner does all of this. The steps are those of [From the setup page](#from-the-setup-page), with these differences:
+It is quickest if an Org Admin or Org Owner does all of this. If you are not one, see [If you are not an Org Admin](#if-you-are-not-an-org-admin).
 
-1. **The token.** Slack makes configuration tokens for one workspace. Pick any workspace of the organisation. That workspace will hold the Slack App and its settings.
-2. **The choice.** Under the box for the token, choose **In several workspaces of an Enterprise Grid organisation**, then click **Create the Slack App**.
-3. **The install.** Click **Install the Slack App on Slack**. Slack asks where you want to use the Slack App:
+1. Open the setup page, enter the setup token, and click **Set up the Slack App**.
+2. Open [api.slack.com/apps](https://api.slack.com/apps) in another tab. Below the list of your Slack Apps, under **Your App Configuration Tokens**, click **Generate Token** and pick any workspace of the organisation. Slack has no token for a whole organisation, and one workspace's token is enough. That workspace holds the Slack App's settings, and PullCue does not have to be used there.
+3. Copy the **access token**, which starts with `xoxe.xoxp-`, not the refresh token.
+4. Paste the token into the setup page, choose **In several workspaces of an Enterprise Grid organisation**, and click **Create the Slack App**.
+5. Click **Install the Slack App on Slack**. Slack asks where you want to use the Slack App:
    - Keep **An organization** selected, with the right organisation below it.
-   - Under **Add to specific workspaces now**, choose the workspaces that should have PullCue. Slack takes up to 5 here.
-   - Click **Allow**.
-4. **More workspaces.** Nobody can use PullCue in a workspace until the Slack App is added to it. An Org Admin can add it to more at any time, as step 5 of [the way by hand](#for-an-organisation-by-hand) says.
+   - Under **Add to specific workspaces now**, choose the workspaces that should have PullCue, up to 5. You can [add more later](#adding-the-slack-app-to-more-workspaces).
+   - Click **Allow**, and Slack sends you back to PullCue.
+6. Check that the page names your organisation, for example "Connected to the Example organisation as PullCue". Then save the block of two lines, delete the configuration token and add the secrets to PullCue, as in steps 5 to 7 of [From the setup page](#from-the-setup-page).
 
-If you are not an Org Admin or Org Owner, ask one to do step 3 within an hour of the Slack App being created. Give them the address of the setup page and the setup token. They sign in, click **Continue** beside **Slack App**, and install it. Slack then sends them, and not you, to the page with the secrets, so they also do steps 5 and 7 of [From the setup page](#from-the-setup-page). Step 6 stays with you: delete the configuration token that you generated.
+What that section says under "Good to know" applies here too.
+
+#### If you are not an Org Admin
+
+You can do steps 1 to 4, and an Org Admin or Org Owner then has an hour to do step 5. Give them the address of the setup page and the setup token, by a secure channel. They sign in, click **Continue** beside **Slack App**, and install it.
+
+Slack sends them, and not you, to the page with the secrets. So they save the block and pass it to the person who adds the secrets to PullCue. You delete the configuration token, because it is listed under your own account on Slack.
 
 ### For an organisation, by hand
 
-1. **Create the Slack App** with **[Create the Slack App for an organisation][create-org]**, and pick any workspace in the organisation to hold it. This link differs from the first by one setting, `org_deploy_enabled`, which allows the organisation-wide install. The setup page has it too, as **Create the Slack App for an organisation**, behind **Create the Slack App by hand instead**. If you have created the Slack App for one workspace already, open **Org Level Apps** in its settings and click **Opt-In**, which turns the same setting on.
+1. **Create the Slack App** with **[Create the Slack App for an organisation][create-org]**, and pick any workspace of the organisation to hold it. This link differs from the one for a single workspace by one setting, `org_deploy_enabled`, which allows the install for the organisation. The setup page has the same link, as **Create the Slack App for an organisation**, behind **Create the Slack App by hand instead**.
 2. **Create the app-level token,** as in step 2 of [By hand](#by-hand).
-3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on it, or request the install and wait for an Org Admin to approve it.
-4. **Install to the organisation.** Under **Install App**, click **Install to organization**. This gives one bot token, starting `xoxb-`, for the whole organisation.
-5. **Add the Slack App to workspaces.** The install starts in no workspaces. In the organisation's admin dashboard, under Integrations and then Installed apps, the Org Admin adds the Slack App to the workspaces that should have it, with **Add to more workspaces** in its menu. Nobody can use PullCue until this is done. More workspaces can be added at any time, and PullCue follows the change without a restart.
+3. **Involve an Org Admin.** If you are not one, add an Org Admin as a collaborator on the Slack App, or request the install and wait for an Org Admin to approve it.
+4. **Install it for the organisation.** Under **Install App** there are two buttons, one for the workspace that holds the Slack App and **Install to organization**. Click **Install to organization**. This gives one bot token, starting `xoxb-`, for the whole organisation.
+5. **Add it to workspaces.** Installing it for the organisation does not put it in any workspace. An Org Admin [adds it to each one](#adding-the-slack-app-to-more-workspaces) that should have it.
 6. **Check the tokens and save the block,** as in steps 5 and 6 of [By hand](#by-hand).
 
-The two lines of the block are the same for both kinds of install. PullCue asks Slack which kind it has.
+If you have already created the Slack App for one workspace, open **Org Level Apps** in its settings and click **Opt-In**, which turns on the same setting. Then go on from step 3.
+
+### Adding the Slack App to more workspaces
+
+An Org Admin does this at any time, in the organisation's admin dashboard. To open it, click the workspace's name in Slack and choose **Organization Settings**.
+
+1. Click **Integrations** in the left sidebar, then **Installed apps**.
+2. Find PullCue, open the menu with three dots beside it, and choose **Add to more workspaces**.
+3. Select the workspaces and follow Slack's steps to the end.
+
+PullCue follows the change without a restart. [Slack's page about this](https://docs.slack.dev/enterprise/organization-ready-apps#how-to-add-the-app-to-a-workspace-from-the-admin-dashboard) has the details.
+
+### What is different on Enterprise Grid
+
+- **`/pullcue` works only in the workspaces that have the Slack App.** In any other, Slack does not know the command.
+- **The configuration is the same.** The block has the same two lines for both kinds of install, and PullCue asks Slack which kind it has. The [status page](status-page.md) says that the Slack App is installed for a whole organisation, and lists its workspaces.
+- **The log has a warning at each start,** `could not read the Slack App's ID`, with `team_access_not_granted`. PullCue works all the same. See [Troubleshooting](troubleshooting.md#slack).
 
 ## The manifest
 

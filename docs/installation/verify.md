@@ -52,6 +52,8 @@ The log may also hold earlier starts, from before you removed the token. The las
 | `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
+If the Slack App is installed for an Enterprise Grid organisation, the log also has the warning `could not read the Slack App's ID`. That is expected.
+
 If the log ends with an error, PullCue exited. The error says why, and [Troubleshooting](troubleshooting.md#starting) says what to do. Otherwise, if the last start has the line `in setup mode`, PullCue still has the setup token. Go back to step 1.
 
 ## 3. Open the status page
@@ -63,7 +65,7 @@ If you set `PULLCUE_STATUS_GITHUB_TEAM`, and `/status` on your address is routed
 When nothing is wrong, the page starts with "Everything is working." Check these rows:
 
 - **GitHub App:** no permission or event is reported missing, and no red line says that the GitHub App has more permissions than PullCue needs or is public.
-- **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right.
+- **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right. Right after setup, it can say in red that the latest attempt failed with the answer `503`. That webhook was sent while PullCue was in setup mode. The row is right again after the next webhook, such as the one for the pull request in step 4.
 - **Installed on:** each organisation you expect is there, with its repositories.
 - **Connection to Slack:** PullCue is connected.
 
@@ -71,7 +73,7 @@ Nothing should be in red. In a container, the row "This page" says that anyone w
 
 ## 4. Try it in Slack
 
-1. **Run the command.** In any channel, type `/pullcue`. PullCue opens a window, which only you can see, with buttons for what it can do.
+1. **Run the command.** In any channel, type `/pullcue`. On Enterprise Grid, do this in a workspace that the Slack App was added to. PullCue opens a window, which only you can see, with buttons for what it can do.
 2. **Link your accounts.** Type `/pullcue connect`, follow the link and choose **Continue to GitHub**. GitHub asks you to authorise, PullCue asks you to confirm the two accounts, and then confirms in a direct message.
 3. **Add PullCue to a channel.** In a test channel, type `/invite @PullCue`.
 4. **Add a channel notification.** In that channel, type `/pullcue add`. A form opens. Name a repository the GitHub App can see, and save.
@@ -86,7 +88,7 @@ Nothing should be in red. In a container, the row "This page" says that anyone w
 
 Nobody else installs anything. Each person needs to know three things:
 
-- **`/pullcue connect`** links their GitHub account, once. They have to be members of the GitHub organisation. Outside collaborators get a "page not found" page from GitHub. See [Troubleshooting](troubleshooting.md#github).
+- **`/pullcue connect`** links their GitHub account, once. They have to be members of the GitHub organisation, or of one of them if PullCue serves several. Outside collaborators get a "page not found" page from GitHub. See [Troubleshooting](troubleshooting.md#github).
 - **PullCue's Home tab** in Slack is where they choose their own notifications.
 - **`/pullcue add`** and **`/pullcue list`**, typed in a channel, manage what is posted there. PullCue has to be invited to the channel first.
 
