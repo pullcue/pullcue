@@ -14,13 +14,14 @@
       }
     },
     {
-      "type": "section",
-      "text": {
-        "type": "mrkdwn",
-        "text": "*Organisation*\nThe GitHub organisation, or personal account, that owns the repositories and the team."
-      },
+      "type": "input",
       "block_id": "org",
-      "accessory": {
+      "label": {
+        "type": "plain_text",
+        "text": "Organisation",
+        "emoji": false
+      },
+      "element": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -46,6 +47,11 @@
             "value": "solo"
           }
         ]
+      },
+      "hint": {
+        "type": "plain_text",
+        "text": "The GitHub organisation, or personal account, that owns the repositories and the team.",
+        "emoji": false
       }
     },
     {

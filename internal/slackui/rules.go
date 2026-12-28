@@ -361,18 +361,18 @@ type RuleForm struct {
 	Messages map[rules.Field]string
 }
 
-// FormView builds the rule form. What is chosen from a menu is a row, with the menu
-// at its right: the organisation, who is pinged, and what PullCue does when something
-// happens to a pull request. What is typed, which is the repositories, the team and
-// the labels, is an input the width of the form, because Slack has no other place
-// for one. The block ID of each input and row is the rules.Field it holds, so a
+// FormView builds the rule form. Who is pinged, and what PullCue does when something
+// happens to a pull request, are rows with a menu at the right. What is typed, which
+// is the repositories, the team and the labels, is an input the width of the form,
+// because Slack has no other place for one, and so is the organisation, to go with
+// them. The block ID of each input and row is the rules.Field it holds, so a
 // refusal's fields name them.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	blocks := slices.Concat([]slack.Block{
 		mrkdwnSection("Choose which pull requests PullCue posts in <#" + e.Channel.ID +
 			">. It posts each one once, and then follows it up as you choose below."),
-		orgRow(e.Org, f.Organizations),
+		orgSelect(e.Org, f.Organizations),
 		textInput(rules.FieldRepositories, "Repositories", "api, web",
 			"One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
 			e.Repositories, false),
@@ -488,12 +488,12 @@ func textInput(f rules.Field, label, placeholder, hint, value string, optional b
 	return slack.NewInputBlock(string(f), plain(label), plain(hint), el).WithOptional(optional)
 }
 
-// orgRow is the form's row for the organisation, with the given one chosen, or
+// orgSelect is a select of the organisations, with the given one chosen, or
 // the only one if there is one. A chosen one that would not be listed, such
 // as an organisation PullCue was removed from or one past maxOrgs, is listed
-// first, so that the form shows the rule as it is. Past maxOrgs, the row
+// first, so that the form shows the rule as it is. Past maxOrgs, the hint
 // says that some are left out.
-func orgRow(chosen string, orgs []string) *slack.SectionBlock {
+func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 	listed := orgs
 	if chosen != "" {
 		i := slices.IndexFunc(orgs, func(o string) bool { return strings.EqualFold(o, chosen) })
@@ -504,9 +504,9 @@ func orgRow(chosen string, orgs []string) *slack.SectionBlock {
 			listed = append([]string{orgs[i]}, slices.Delete(slices.Clone(orgs), i, i+1)...)
 		}
 	}
-	explain := "The GitHub organisation, or personal account, that owns the repositories and the team."
+	hint := "The GitHub organisation, or personal account, that owns the repositories and the team."
 	if len(listed) > maxOrgs {
-		explain = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
+		hint = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
 			len(listed), maxOrgs)
 		listed = listed[:maxOrgs]
 	}
@@ -518,7 +518,7 @@ func orgRow(chosen string, orgs []string) *slack.SectionBlock {
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return formRow(rules.FieldOrg, "Organisation", explain, el)
+	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organisation"), plain(hint), el)
 }
 
 // NoOrgsView is shown in place of the form when PullCue is installed on no
@@ -870,8 +870,7 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	u.draw(ctx, r)
 }
 
-// backToList closes a result that is on top of the rule list, when what the user
-// wanted was not done.
+// backToList closes a result that is on top of the rule list, and not the list.
 const backToList = "Back to the list"
 
 // lookAtList is what a user can do when a rule's waiting view stays.
@@ -973,8 +972,10 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 	if err == nil {
 		u.log.Info("rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
-		r.view = DoneView("Notification saved", ruleBlocks(saved, u.githubWeb, "", nil)...)
+		blocks := ruleBlocks(saved, u.githubWeb, "", nil)
+		r.view = ResultView("Notification saved", "Close", blocks...)
 		if m.List != "" {
+			r.view = DoneView("Notification saved", blocks...)
 			u.redrawList(ctx, s.User, m.List, saved.Channel, "")
 		} else if list, err := u.listOf(ctx, saved.Channel, ""); err == nil {
 			r.view = list

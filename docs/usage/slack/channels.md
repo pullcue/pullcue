@@ -32,7 +32,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see. It may say "Loading form…" for a moment.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation with a menu at its right, Repositories and Team, the header Labels with Must have labels and Skip if labelled, the header Ping (optional) with Person and User group, and the header Actions with the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories and Team, the header Labels with Must have labels and Skip if labelled, the header Ping (optional) with Person and User group, and the header Actions with the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** It says "Saving notification…" while PullCue checks the repositories with GitHub. If something is wrong, the form comes back as you filled it in. The top of it names the fields to look at, and the reason is under each, in red.
@@ -52,7 +52,7 @@ Shows: the "Channel notifications" window for a channel with two notifications. 
 
 - Each notification shows which pull requests it posts. Its repositories and team link to GitHub. Under that is what PullCue does when a pull request needs a review, is approved, needs another review, is merged or is closed.
 - The menu beside a notification has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
-- After you save or delete, press **Close**. To make another change, run `/pullcue list` again.
+- After you save or delete, press **Close**, or **Back to the list** to make another change.
 - **Add a new notification** is at the bottom. A channel can have 5 notifications set up. If it has that many, delete one to add another.
 - To move a notification to another channel, delete it and add it there.
 - **The channel is told.** When someone adds, changes or deletes a notification, PullCue says so in the channel, in small print, naming them and the notification's repositories, team and labels. For example: "@alice changed the channel notification for acme/api (team acme/payments). It is now for acme/api, acme/web (team acme/payments)."

@@ -59,6 +59,11 @@
       ]
     }
   ],
+  "close": {
+    "type": "plain_text",
+    "text": "Back to the list",
+    "emoji": false
+  },
   "submit": {
     "type": "plain_text",
     "text": "Close",

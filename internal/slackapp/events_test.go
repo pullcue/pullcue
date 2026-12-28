@@ -102,10 +102,8 @@ func submissionPayload(team, enterprise string) string {
  "view":{"id":"V2","team_id":"T1","type":"modal","callback_id":"rule_form","private_metadata":"METADATAMARKER",
    "blocks":[
      {"type":"section","block_id":"intro","text":{"type":"mrkdwn","text":"About"}},
-     {"type":"section","block_id":"org","text":{"type":"mrkdwn","text":"*Organisation*"},"accessory":{"type":"static_select","action_id":"org",
+     {"type":"input","block_id":"org","label":{"type":"plain_text","text":"Organisation"},"element":{"type":"static_select","action_id":"org",
        "options":[{"text":{"type":"plain_text","text":"acme"},"value":"acme"},{"text":{"type":"plain_text","text":"globex"},"value":"globex"}]}},
-     {"type":"input","block_id":"style","label":{"type":"plain_text","text":"Style"},"element":{"type":"static_select","action_id":"style",
-       "options":[{"text":{"type":"plain_text","text":"Small"},"value":"small"}]}},
      {"type":"input","block_id":"repositories","label":{"type":"plain_text","text":"Repositories"},"element":{"type":"plain_text_input","action_id":"repositories"}},
      {"type":"section","block_id":"ping","text":{"type":"mrkdwn","text":"*Person*"},"accessory":{"type":"multi_users_select","action_id":"ping"}}],
    "state":{"values":{
@@ -165,7 +163,7 @@ var (
 	submissionValues = map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread",
 		"events": "", "none": ""}
 	submissionSelected = map[string][]string{"events": {"reviews_complete", "checks_failed"}, "none": {}}
-	submissionOptions  = map[string][]string{"org": {"acme", "globex"}, "style": {"small"}}
+	submissionOptions  = map[string][]string{"org": {"acme", "globex"}}
 )
 
 func TestDecode(t *testing.T) {

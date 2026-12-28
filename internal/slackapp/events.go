@@ -391,27 +391,23 @@ func selectedValues(state *slack.ViewState) map[string][]string {
 }
 
 // options gives, by block ID, the values of the options in each static select
-// of a view, in an input block or at the side of a section.
+// of a view's input blocks.
 func options(blocks slack.Blocks) map[string][]string {
 	out := map[string][]string{}
 	for _, b := range blocks.BlockSet {
-		var sel *slack.SelectBlockElement
-		switch b := b.(type) {
-		case *slack.InputBlock:
-			sel, _ = b.Element.(*slack.SelectBlockElement)
-		case *slack.SectionBlock:
-			if b.Accessory != nil {
-				sel = b.Accessory.SelectElement
-			}
+		in, ok := b.(*slack.InputBlock)
+		if !ok {
+			continue
 		}
-		if sel == nil || sel.Type != slack.OptTypeStatic {
+		sel, ok := in.Element.(*slack.SelectBlockElement)
+		if !ok || sel.Type != slack.OptTypeStatic {
 			continue
 		}
 		vals := make([]string, len(sel.Options))
 		for i, o := range sel.Options {
 			vals[i] = o.Value
 		}
-		out[b.ID()] = vals
+		out[in.BlockID] = vals
 	}
 	return out
 }

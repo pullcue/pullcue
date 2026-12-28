@@ -481,7 +481,12 @@ func TestFormViewFromRule(t *testing.T) {
 	for _, b := range v.Blocks.BlockSet {
 		switch b := b.(type) {
 		case *slack.InputBlock:
-			got[b.BlockID] = b.Element.(*slack.PlainTextInputBlockElement).InitialValue
+			switch e := b.Element.(type) {
+			case *slack.PlainTextInputBlockElement:
+				got[b.BlockID] = e.InitialValue
+			case *slack.SelectBlockElement:
+				got[b.BlockID] = e.InitialOption.Value
+			}
 		case *slack.SectionBlock:
 			switch a := b.Accessory; {
 			case a == nil:
@@ -758,6 +763,8 @@ func TestRuleViewLimits(t *testing.T) {
 						if len([]rune(e.InitialValue)) > 3000 {
 							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
 						}
+					case *slack.SelectBlockElement:
+						checkSelect(t, check, e)
 					default:
 						t.Errorf("unexpected input %T", e)
 					}
@@ -1167,8 +1174,8 @@ func TestChoicesInFormAreIgnored(t *testing.T) {
 }
 
 func TestOrgSelect(t *testing.T) {
-	options := func(row *slack.SectionBlock) (values []string, initial string) {
-		e := row.Accessory.SelectElement
+	options := func(in *slack.InputBlock) (values []string, initial string) {
+		e := in.Element.(*slack.SelectBlockElement)
 		for _, o := range e.Options {
 			values = append(values, o.Value)
 		}
@@ -1190,7 +1197,7 @@ func TestOrgSelect(t *testing.T) {
 		{"chosen and no longer installed", "gone", []string{"acme"}, []string{"gone", "acme"}, "gone"},
 	}
 	for _, tt := range tests {
-		values, initial := options(orgRow(tt.chosen, tt.orgs))
+		values, initial := options(orgSelect(tt.chosen, tt.orgs))
 		if !slices.Equal(values, tt.values) || initial != tt.initial {
 			t.Errorf("%s: options %v with %q, want %v with %q", tt.name, values, initial, tt.values, tt.initial)
 		}
@@ -1200,22 +1207,22 @@ func TestOrgSelect(t *testing.T) {
 	for i := range 150 {
 		many = append(many, fmt.Sprintf("org%03d", i))
 	}
-	row := orgRow("", many)
-	values, initial := options(row)
+	in := orgSelect("", many)
+	values, initial := options(in)
 	if len(values) != maxOrgs || values[0] != "org000" || values[maxOrgs-1] != "org099" || initial != "" {
 		t.Errorf("%d options from %s, initial %q", len(values), values[0], initial)
 	}
 	// A rule's organisation past the first 100 is still shown, first.
-	values, initial = options(orgRow("ORG140", many))
+	values, initial = options(orgSelect("ORG140", many))
 	if len(values) != maxOrgs || values[0] != "org140" || values[1] != "org000" || initial != "org140" {
 		t.Errorf("chosen past 100: %d options from %s, initial %q", len(values), values[0], initial)
 	}
-	values, _ = options(orgRow("org050", many))
+	values, _ = options(orgSelect("org050", many))
 	if values[0] != "org000" || values[50] != "org050" {
 		t.Error("a chosen one within the first 100 was moved")
 	}
-	if want := "PullCue is installed on 150 organisations and accounts, and only the first 100 can be listed here."; row.Text.Text != "*Organisation*\n"+want {
-		t.Errorf("the row says %q", row.Text.Text)
+	if want := "PullCue is installed on 150 organisations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
+		t.Errorf("hint %q", in.Hint.Text)
 	}
 }
 
@@ -1519,9 +1526,9 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	}
 }
 
-// closesAll says that the view's only button is a green one that closes everything.
+// closesAll says that the view has a green button that closes everything.
 func closesAll(v slack.ModalViewRequest) bool {
-	return v.Close == nil && v.Submit != nil && v.Submit.Text == "Close"
+	return v.Submit != nil && v.Submit.Text == "Close"
 }
 
 // backs says that the view's only button goes back to the list.
@@ -1721,7 +1728,7 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("updated %q to list %v", c[0].ViewID, got)
 	}
 	if v := c[1].view(t); c[1].ViewID != "VFORM" || v.CallbackID != callbackResult ||
-		!closesAll(v) || !slices.Equal(titled(v), []string{"Notification saved",
+		!closesAll(v) || v.Close.Text != "Back to the list" || !slices.Equal(titled(v), []string{"Notification saved",
 		"*<https://github.com/acme/api|acme/api>*\nTeam requested: <https://github.com/orgs/acme/teams/payments|payments>\nMust have the label: frontend"}) {
 		t.Errorf("updated %q to %s", c[1].ViewID, c[1].View)
 	}

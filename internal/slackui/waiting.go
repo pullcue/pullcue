@@ -98,12 +98,14 @@ func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewReq
 	}
 }
 
-// DoneView is a ResultView for something that was done, after which there is
-// nothing left to do here. Its one button is green and closes the views beneath it
-// too. Slack draws only a submit button in green, so the button is that.
+// DoneView is a ResultView, on top of the rule list, for something that was done.
+// Its green button closes the list too, because there is usually nothing left to do.
+// Slack draws only a submit button in green, so the button is that. With one, Slack
+// draws a white Close even in a view that has none, so the white one says where it
+// goes.
 func DoneView(title string, blocks ...slack.Block) slack.ModalViewRequest {
-	v := ResultView(title, "", blocks...)
-	v.Submit, v.Close = plain("Close"), nil
+	v := ResultView(title, backToList, blocks...)
+	v.Submit = plain("Close")
 	return v
 }
 
