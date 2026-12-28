@@ -22,6 +22,8 @@ The post shows as much of the description as the medium card, but has no frame, 
 
 The post starts with an emoji: 👀 while the pull request waits for review, 🔄 if it needs another review, ✅ once it is approved, 🎉 once it is merged and ❌ if it is closed without merging.
 
+![The same pull request in a Medium Flat post, with no frame. An emoji of two eyes comes before "PR 519" and the title in bold. The first two lines of the description are below as a quotation, with a Read more link, then in small print the author, the repository and "Ready 1 minute ago", and "Ping @Alex Morgan"](images/card-medium-flat@3x.png)
+
 ## Small
 
 The card shows only the title, the repository and the team. Click it to see the whole description, the author and the labels.

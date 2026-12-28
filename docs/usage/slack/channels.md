@@ -85,7 +85,7 @@ Each post is a card with the pull request's title, its repository, the team, its
 | **Medium Flat** | As much as the medium card, as plain text with no frame, which takes less room. It shows how long ago the pull request was ready for review, and leaves out the team and the labels |
 | **Small card** | Only the title, repository and team, until you open the card |
 
-[Card sizes](cards.md) has more about each, with pictures of the cards.
+[Card sizes](cards.md) has more about each, with a picture.
 
 The description is shown as plain text. Web addresses in it are not links, and the bullets of a list are left out. A very long one is cut, with a **Read more** link.
 

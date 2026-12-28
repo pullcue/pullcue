@@ -29,6 +29,7 @@ A name that ends in `@3x` is for a picture taken with three pixels for each one 
 | `rule-list.png` | channels.md | The Channel notifications window with two notifications and the menu of one open |
 | `card-large@3x.png` | cards.md | A post with the large card |
 | `card-medium@3x.png` | cards.md | A post about the same pull request with the medium card |
+| `card-medium-flat@3x.png` | cards.md | A Medium Flat post about the same pull request, which pings someone |
 | `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |
 | `channel-followups.png` | channels.md | Three posts, one for each follow-up style |
 | `help.png` | commands.md | The window that `/pullcue` opens on its own |
