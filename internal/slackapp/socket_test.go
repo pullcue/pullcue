@@ -34,6 +34,7 @@ type fakeHandler struct {
 	got     []any
 	command chat.Message
 	reply   SubmissionReply
+	options []*slack.OptionBlockObject
 	panics  bool
 	// early answers before the event is recorded, and again after it. silent
 	// never answers.
@@ -73,6 +74,11 @@ func (h *fakeHandler) around(ev any, answer func()) {
 func (h *fakeHandler) Action(_ context.Context, a Action)          { h.record(a) }
 func (h *fakeHandler) HomeOpened(_ context.Context, o HomeOpened)  { h.record(o) }
 func (h *fakeHandler) UserChanged(_ context.Context, u UserChange) { h.record(u) }
+
+func (h *fakeHandler) Suggest(_ context.Context, s Suggestion) []*slack.OptionBlockObject {
+	h.record(s)
+	return h.options
+}
 
 // ackRecord is one acknowledgement, with its payload as JSON.
 type ackRecord struct {
@@ -199,6 +205,25 @@ func TestDispatchAcknowledgements(t *testing.T) {
 			wantOrder: "ack handle",
 		},
 		{
+			name:      "a menu",
+			req:       request("interactive", suggestionPayload("", "null")),
+			handler:   &fakeHandler{options: []*slack.OptionBlockObject{slack.NewOptionBlockObject("S7", slack.NewTextBlockObject(slack.PlainTextType, "@dev", false, false), nil)}},
+			wantAck:   `{"options":[{"text":{"type":"plain_text","text":"@dev","emoji":false},"value":"S7"}]}`,
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a menu with no options",
+			req:       request("interactive", suggestionPayload("", "null")),
+			wantAck:   `{"options":[]}`,
+			wantOrder: "handle ack",
+		},
+		{
+			name:      "a menu whose handler panics",
+			req:       request("interactive", suggestionPayload("", "null")),
+			handler:   &fakeHandler{panics: true},
+			wantOrder: "handle ack",
+		},
+		{
 			name:      "an action",
 			req:       request("interactive", blockActionInView),
 			wantOrder: "ack handle",
@@ -295,14 +320,19 @@ func TestDispatchLog(t *testing.T) {
 		request("interactive", blockActionInView),
 		request("interactive", checkboxesInModal),
 		request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+		request("interactive", suggestionPayload("VALUEMARKER", "null")),
 		request("events_api", eventPayload("", homeOpened)),
 		request("events_api", eventPayload("", userChange(true))),
 	} {
 		s.dispatch(context.Background(), context.Background(), req)
 	}
 	out := logs.String()
-	if n := strings.Count(out, `msg="Slack request"`); n != 6 {
-		t.Errorf("%d request lines, want 6:\n%s", n, out)
+	if n := strings.Count(out, `msg="Slack request"`); n != 7 {
+		t.Errorf("%d request lines, want 7:\n%s", n, out)
+	}
+	// A menu asks at each character, so its line is a debug one.
+	if n := strings.Count(out, "level=DEBUG"); n != 1 || !strings.Contains(out, `level=DEBUG msg="Slack request" kind=suggestion action_id=ping_group`) {
+		t.Errorf("%d debug lines, want the menu's:\n%s", n, out)
 	}
 	for _, marker := range []string{"TRIGGERMARKER", "RESPONSEMARKER", "METADATAMARKER", "VALUEMARKER", "REPLYMARKER", "ERRORMARKER", "connect now", "verification"} {
 		if strings.Contains(out, marker) {

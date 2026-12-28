@@ -304,7 +304,7 @@ Channel notifications come from one list of rules for the whole deployment. Rule
 | `require_labels` | Must have labels | Labels that must all be on the PR, separated by commas. Optional. |
 | `exclude_labels` | Skip if labelled | If any of these labels is on the PR, the rule does not match. A rule with any waits a minute before it posts a new PR: see [Matching](#matching). Optional. |
 | `card_style` | Card | How much of a PR's description each post shows: large, medium or small. Medium unless chosen. See [The original message](#the-original-message). |
-| `ping` | Ping | One person to mention when a review is needed. Optional. See [The ping](#the-ping). |
+| `ping` | Ping | One person, or one Slack user group, to mention when a review is needed. Optional. See [The ping](#the-ping). |
 | `notify_on_approval` | When approved | What to do when the rule's team approves the PR, or, for a rule with no team, when the PR has all the reviews it needs. See [Follow-up notifications](#follow-up-notifications). |
 | `notify_on_re_review` | When another review is required | What to do when the team's approval is dismissed and the team has to review again. |
 | `notify_on_merge` | When merged | What to do when the PR is merged. |
@@ -338,7 +338,7 @@ Users edit a channel's rules from that channel. They run a command there, and Pu
 | `/pullcue list` | Opens the list of rules that post to this channel. Each rule shows what it matches, with its organisation, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new rule that posts to this channel |
 
-- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen from a list of the people in the workspace. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
+- **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen from a list of the people in the workspace, or from one of its user groups. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the rule's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.
 - **Saving takes a moment.** The view says "Saving rule…" while PullCue asks GitHub about the rule, usually for a second or so. PullCue waits up to 22 seconds for GitHub, then says that GitHub did not answer in time and brings the form back. A user who closes the view meanwhile gets a DM if the rule was not saved.
 - **Errors.** If a rule cannot be saved, the form comes back as the user filled it in, names the fields at fault at the top, and says why under each, in red. If GitHub did not answer in time, or something else failed, the form says so at the top. If saving it again could not succeed, because the user is not linked, someone else changed the rule or the channel has 5 rules, PullCue shows the reason in place of the form.
 - **After saving.** PullCue shows the rule that was saved, on top of the channel's list, or for `/pullcue add` the list itself.
@@ -437,16 +437,17 @@ A follow-up reply says what happened in one line, such as "Approved by @alice fo
 
 #### The ping
 
-A rule can name one person to mention when a review is needed, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
+A rule can name one person or one Slack user group, such as `@payments-duty`, to mention when a review is needed, to catch the eye of whoever is on review duty. Nobody is mentioned unless the rule says so.
 
 - **Where it is.** The post has a line of its own between the PR's number and title and the card: "For review: @alice".
-- **When a review is needed.** The original message mentions them, and so does a follow-up that says [another review is required](#another-review-is-required). Other follow-ups and changes of the card do not, and nor does a review requested again later.
+- **When a review is needed.** The original message mentions the person or the group, and so does a follow-up that says [another review is required](#another-review-is-required). Other follow-ups and changes of the card do not, and nor does a review requested again later.
 - **Only a PR that needs a review pings.** A PR that already has every review it needs, or the approval of the rule's team, when it is first posted is posted without the line.
 - **A post keeps the ping it was posted with.** Changing a rule's ping affects the messages after it, so that a change to an old post never mentions anyone new.
 - **Someone who leaves Slack is no longer pinged.** When the Slack account of the person a rule pings is deactivated, PullCue removes the ping and leaves the rest of the rule as it is. The channel is told: "PullCue removed the ping from rule 3 (acme/api), because @Dana's Slack account has been deactivated." PullCue does not choose someone else.
-- **One person, chosen from a list.** The form has a select of the people in the workspace. It cannot name several people, a Slack user group, or `@here`, `@channel` and `@everyone`.
-- **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person should be in the channel, and PullCue does not check that they are.
-- **It does not follow from the rule's team.** The team says which PRs match, and the ping who is told. The person pinged need not be in the team or have linked an account.
+- **One person or one user group, each chosen from a list.** The form has a select of the people in the workspace, "Ping a person", and one of its user groups, "Or ping a user group". The second lists each group's handle and name, and narrows as the user types a part of either. Choosing both is refused: "Choose a person or a user group, not both." A rule cannot name several people or groups, or `@here`, `@channel` and `@everyone`.
+- **A workspace without user groups** has one field, "Ping", for a person. Slack has user groups on its paid plans only. The form is the same if the Slack App lacks the permission to list the groups. A rule that already pings a group still shows both fields.
+- **Whom Slack notifies is up to Slack.** It follows each person's own notification settings. The person, or the group's members, should be in the channel, and PullCue does not check that they are.
+- **It does not follow from the rule's team.** The team says which PRs match, and the ping who is told. The person pinged, or a member of the group, need not be in the team or have linked an account. A GitHub team is not a Slack user group, and PullCue does not match one to the other.
 
 PullCue remembers the original message, so later notifications can reply in its thread or react to it.
 

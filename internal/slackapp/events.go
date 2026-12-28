@@ -23,8 +23,11 @@ import (
 
 // Command is a slash command.
 type Command struct {
-	User    chat.User
-	Channel chat.Channel
+	User chat.User
+	// Workspace is the ID of the workspace the user is in, as Slack names it. So
+	// it is in the types below.
+	Workspace string
+	Channel   chat.Channel
 	// Direct is true when the command was run in a direct message, with the
 	// bot or between people, and not in a channel.
 	Direct bool
@@ -39,7 +42,8 @@ type Command struct {
 // Action is a press of a button, or another block action, in a view or a
 // message.
 type Action struct {
-	User chat.User
+	User      chat.User
+	Workspace string
 	// Channel is the channel of the message the action is in. It is empty
 	// for an action in a view.
 	Channel chat.Channel
@@ -71,7 +75,8 @@ type Action struct {
 
 // Submission is a submitted form.
 type Submission struct {
-	User chat.User
+	User      chat.User
+	Workspace string
 	// ViewID and CallbackID name the view that was submitted.
 	ViewID     string
 	CallbackID string
@@ -93,6 +98,20 @@ type Submission struct {
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
 	Trigger string
+}
+
+// Suggestion is a menu asking for its options, which it does when it is opened and
+// at each character that is typed in it.
+type Suggestion struct {
+	User      chat.User
+	Workspace string
+	// ViewID is the view the menu is in.
+	ViewID string
+	// ActionID names the menu.
+	ActionID string
+	// Query is what has been typed in the menu. It is empty when the menu is
+	// opened.
+	Query string
 }
 
 // HomeOpened is a user opening the app's App Home.
@@ -155,6 +174,17 @@ func (s Submission) LogValue() slog.Value {
 	)
 }
 
+// LogValue names the menu and the user, and not what was typed.
+func (s Suggestion) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("kind", "suggestion"),
+		slog.String("action_id", s.ActionID),
+		slog.String("tenant", s.User.Tenant),
+		slog.String("chat_user", s.User.ID),
+		slog.String("view", s.ViewID),
+	)
+}
+
 // LogValue names the user and the tab.
 func (h HomeOpened) LogValue() slog.Value {
 	return slog.GroupValue(
@@ -195,8 +225,8 @@ func user(enterpriseID, teamID, userID string) (chat.User, error) {
 }
 
 // decode turns a request from the socket into a Command, Action, Submission,
-// HomeOpened or UserChange. It returns nil and no error for a request PullCue
-// does not use.
+// Suggestion, HomeOpened or UserChange. It returns nil and no error for a request
+// PullCue does not use.
 func decode(req socketmode.Request) (any, error) {
 	switch req.Type {
 	case socketmode.RequestTypeSlashCommands:
@@ -219,12 +249,13 @@ func decodeCommand(payload []byte) (any, error) {
 		return nil, fmt.Errorf("decoding a slash command: %w", err)
 	}
 	return Command{
-		User:    u,
-		Channel: chat.Channel{ID: c.ChannelID},
-		Direct:  isDirect(c.ChannelID, c.ChannelName),
-		Name:    c.Command,
-		Text:    c.Text,
-		Trigger: c.TriggerID,
+		User:      u,
+		Workspace: c.TeamID,
+		Channel:   chat.Channel{ID: c.ChannelID},
+		Direct:    isDirect(c.ChannelID, c.ChannelName),
+		Name:      c.Command,
+		Text:      c.Text,
+		Trigger:   c.TriggerID,
 	}, nil
 }
 
@@ -241,7 +272,7 @@ func decodeInteraction(payload []byte) (any, error) {
 		return nil, fmt.Errorf("decoding an interaction: %w", err)
 	}
 	switch ic.Type {
-	case slack.InteractionTypeBlockActions, slack.InteractionTypeViewSubmission:
+	case slack.InteractionTypeBlockActions, slack.InteractionTypeViewSubmission, slack.InteractionTypeBlockSuggestion:
 	default:
 		return nil, nil
 	}
@@ -258,9 +289,13 @@ func decodeInteraction(payload []byte) (any, error) {
 		return nil, fmt.Errorf("decoding %s: %w", ic.Type, err)
 	}
 
-	if ic.Type == slack.InteractionTypeViewSubmission {
+	switch ic.Type {
+	case slack.InteractionTypeBlockSuggestion:
+		return Suggestion{User: u, Workspace: team, ViewID: ic.View.ID, ActionID: ic.ActionID, Query: ic.Value}, nil
+	case slack.InteractionTypeViewSubmission:
 		return Submission{
 			User:            u,
+			Workspace:       team,
 			ViewID:          ic.View.ID,
 			CallbackID:      ic.View.CallbackID,
 			PrivateMetadata: ic.View.PrivateMetadata,
@@ -295,6 +330,7 @@ func decodeInteraction(payload []byte) (any, error) {
 	}
 	return Action{
 		User:            u,
+		Workspace:       team,
 		Channel:         chat.Channel{ID: channel},
 		Message:         message,
 		ViewID:          viewID,

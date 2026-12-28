@@ -30,6 +30,8 @@ type fakeViews struct {
 	err       error
 	// modals receives the modal calls.
 	modals *slackapp.Client
+	// groups lists a workspace's user groups. Nil is a workspace with none.
+	groups func(ctx context.Context, workspace string) ([]chat.UserGroup, error)
 }
 
 type publishedView struct {
@@ -63,6 +65,13 @@ func (f *fakeViews) UpdateView(ctx context.Context, viewID string, view slack.Mo
 
 func (f *fakeViews) UpdateExternalView(ctx context.Context, externalID string, view slack.ModalViewRequest) error {
 	return f.modals.UpdateExternalView(ctx, externalID, view)
+}
+
+func (f *fakeViews) UserGroups(ctx context.Context, workspace string) ([]chat.UserGroup, error) {
+	if f.groups == nil {
+		return nil, nil
+	}
+	return f.groups(ctx, workspace)
 }
 
 // take returns the views published since the last take.

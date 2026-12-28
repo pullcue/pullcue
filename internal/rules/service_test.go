@@ -384,6 +384,10 @@ func TestAddRefusals(t *testing.T) {
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
 		{"an unknown card style", func(e *Edit) { e.Card = "Huge" }, nil,
 			FieldCard, "Choose one of large, medium or small."},
+		{"a ping of a person and a group", func(e *Edit) { e.Ping = records.Ping{User: dev, Group: chat.Group{ID: "S7"}} }, nil,
+			FieldPingGroup, "Choose a person or a user group, not both."},
+		{"a ping of a group that has no ID", func(e *Edit) { e.Ping.Group.ID = "S7> <!channel" }, nil,
+			FieldPingGroup, "Choose a user group from the list."},
 		{"an unknown re-review mode", func(e *Edit) { e.OnReReview = "shout" }, nil,
 			FieldOnReReview, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"an unknown approval mode", func(e *Edit) { e.OnApproval = "shout" }, nil,
@@ -602,6 +606,7 @@ func TestEditOf(t *testing.T) {
 	e.RequireLabels = "frontend,urgent"
 	e.ExcludeLabels = "wip"
 	e.Card = records.CardLarge
+	e.Ping.Group.ID = "S0Group7"
 	added, err := fx.svc.Add(ctx, dev, e)
 	if err != nil {
 		t.Fatal(err)
@@ -610,7 +615,8 @@ func TestEditOf(t *testing.T) {
 	want := Edit{
 		Channel: channel, Number: 1, Version: added.Version,
 		Org: "acme", Repositories: "api, web", Team: "payments", RequireLabels: "frontend, urgent", ExcludeLabels: "wip",
-		Card: records.CardLarge, OnApproval: records.ModeThread, OnReReview: records.ModeMessage, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
+		Card: records.CardLarge, Ping: records.Ping{Group: chat.Group{ID: "S0Group7"}},
+		OnApproval: records.ModeThread, OnReReview: records.ModeMessage, OnMerge: records.ModeThreadChannel, OnClose: records.ModeEmoji,
 	}
 	if got != want {
 		t.Errorf("EditOf\n%+v\nwant\n%+v", got, want)

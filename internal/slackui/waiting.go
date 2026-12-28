@@ -28,8 +28,8 @@ const (
 const drawLimit = 6 * time.Second
 
 // drawCallLimit is how long each step of drawing a result may take. No result
-// needs more than three: what is beneath the view or in it is read and drawn, the
-// view is updated, and a direct message is sent.
+// needs more than three: what is beneath the view or in it is read, and drawn if it
+// is beneath, the view is updated, and a direct message is sent.
 const drawCallLimit = 2 * time.Second
 
 // firstRetry and maxRetry are the first and the longest wait between tries to

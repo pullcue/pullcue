@@ -35,6 +35,9 @@ type Handler interface {
 	// Action handles a button press or other block action. It is called
 	// after the action has been acknowledged.
 	Action(ctx context.Context, a Action)
+	// Suggest gives the options for a menu, at most 100. They are sent as the
+	// acknowledgement. Slack waits 3 seconds for it.
+	Suggest(ctx context.Context, s Suggestion) []*slack.OptionBlockObject
 	// HomeOpened handles a user opening the App Home. It is called after
 	// the event has been acknowledged.
 	HomeOpened(ctx context.Context, h HomeOpened)
@@ -228,12 +231,19 @@ type commandAck struct {
 	Text         string `json:"text"`
 }
 
+// optionsAck is the acknowledgement of a menu that asked for its options. An empty
+// list is sent as one.
+type optionsAck struct {
+	Options []*slack.OptionBlockObject `json:"options"`
+}
+
 // dispatch decodes one request, calls the handler and acknowledges the
-// request: a command or a submitted form when the handler answers it, and
+// request: a command, a submitted form or a menu when the handler answers it, and
 // anything else at once and before the handler is called. A change to a user's
 // account that did not deactivate it goes no further than the acknowledgement.
 // For a request it passes to the handler, it writes one log line, which says
-// how long the answer took and how long the whole call did.
+// how long the answer took and how long the whole call did. For a menu, which
+// asks at each character that is typed, the line is a debug one.
 func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Request) {
 	start := time.Now()
 	ev, err := decode(req)
@@ -275,7 +285,11 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 			s.log.Error("Slack request handler panicked", slog.Any("", ev), "panic", fmt.Sprint(p), "answered", answered, "duration", time.Since(start))
 			return
 		}
-		s.log.Info("Slack request", slog.Any("", ev), "reply", reply, "answered", answered, "duration", time.Since(start))
+		level := slog.LevelInfo
+		if _, menu := ev.(Suggestion); menu {
+			level = slog.LevelDebug
+		}
+		s.log.Log(ctx, level, "Slack request", slog.Any("", ev), "reply", reply, "answered", answered, "duration", time.Since(start))
 	}()
 
 	switch ev := ev.(type) {
@@ -298,6 +312,9 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 				ack("none", nil)
 			}
 		})
+	case Suggestion:
+		// An empty list is not null.
+		ack("options", optionsAck{append([]*slack.OptionBlockObject{}, s.handler.Suggest(ctx, ev)...)})
 	case Action:
 		ack("none", nil)
 		s.handler.Action(ctx, ev)

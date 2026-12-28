@@ -440,6 +440,10 @@ func TestFormView(t *testing.T) {
 			rules.FieldOnClose:      "Choose one of the options.",
 		}}))
 	golden(t, "connect.json", ConnectView("/pullcue"))
+	// In a workspace with user groups, the form has a menu of them.
+	golden(t, "form.groups.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST", Organizations: []string{"acme", "solo"},
+		Groups:   GroupMenu{Shown: true, Chosen: "@payments-duty · Payments on call"},
+		Messages: map[rules.Field]string{rules.FieldPingGroup: "Choose a person or a user group, not both."}}))
 }
 
 func TestFormViewFromRule(t *testing.T) {
@@ -595,13 +599,14 @@ func TestRuleViewLimits(t *testing.T) {
 		wrong[f] = long("w", 5000)
 	}
 	views := map[string]slack.ModalViewRequest{
-		"list":         ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
-		"empty list":   ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
-		"new form":     FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
-		"edit form":    FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
-		"refused form": FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong}),
-		"delete":       DeleteView(many[0], long("V", 30), web),
-		"connect":      ConnectView("/pullcue"),
+		"list":                     ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
+		"empty list":               ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
+		"new form":                 FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
+		"edit form":                FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
+		"refused form":             FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong}),
+		"refused form with groups": FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong, Groups: GroupMenu{Shown: true}}),
+		"delete":                   DeleteView(many[0], long("V", 30), web),
+		"connect":                  ConnectView("/pullcue"),
 	}
 	for name, v := range views {
 		t.Run(name, func(t *testing.T) {
@@ -757,20 +762,21 @@ func TestSubmitPing(t *testing.T) {
 	m := metadata{Channel: "C1"}
 	v := goodValues()
 	for _, step := range []struct {
-		value string
-		want  records.Ping
+		person, group string
+		want          records.Ping
 	}{
-		{"U7", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U7"}}},
-		{"U8", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U8"}}},
-		{"", records.Ping{}},
+		{"U7", "", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U7"}}},
+		{"U8", "", records.Ping{User: chat.User{Tenant: alice.Tenant, ID: "U8"}}},
+		{"", "S7", records.Ping{Group: chat.Group{ID: "S7"}}},
+		{"", "", records.Ping{}},
 	} {
-		v["ping"] = step.value
+		v["ping"], v["ping_group"] = step.person, step.group
 		if r := f.submit(formSubmission(alice, m, v)); r.Errors != nil {
-			t.Fatalf("%q was refused: %v", step.value, r.Errors)
+			t.Fatalf("%+v was refused: %v", step, r.Errors)
 		}
 		saved, found, err := f.db.Rule(ctx, 1)
 		if err != nil || !found || saved.Ping != step.want {
-			t.Errorf("%q saved as %+v (found %v, err %v), want %+v", step.value, saved.Ping, found, err, step.want)
+			t.Errorf("%+v saved as %+v (found %v, err %v)", step, saved.Ping, found, err)
 		}
 		m.Rule, m.Version = 1, saved.Version
 	}

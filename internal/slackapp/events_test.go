@@ -117,6 +117,20 @@ func submissionPayload(team, enterprise string) string {
  "response_urls":[],"is_enterprise_install":false,"enterprise":` + enterprise + `}`
 }
 
+// suggestionPayload is a menu asking for its options, with query typed in it.
+func suggestionPayload(query, enterprise string) string {
+	return `{"type":"block_suggestion",
+ "user":{"id":"U1","username":"ann","name":"ann","team_id":"T1"},
+ "container":{"type":"view","view_id":"V2"},
+ "api_app_id":"A1","token":"verification",
+ "action_id":"ping_group","block_id":"ping_group","value":"` + query + `",
+ "team":{"id":"T1","domain":"acme"},"enterprise":` + enterprise + `,"is_enterprise_install":false,
+ "view":{"id":"V2","team_id":"T1","type":"modal","callback_id":"rule_form","private_metadata":"METADATAMARKER",
+   "blocks":[{"type":"input","block_id":"ping_group","optional":true,"label":{"type":"plain_text","text":"Or ping a user group"},
+     "element":{"type":"external_select","action_id":"ping_group","min_query_length":0}}],
+   "state":{"values":{"ping_group":{"ping_group":{"type":"external_select","selected_option":null}}}},"hash":"h"}}`
+}
+
 func eventPayload(enterprise, inner string) string {
 	return `{"token":"verification","team_id":"T1",` + enterprise + `"api_app_id":"A1",
  "event":` + inner + `,"type":"event_callback","event_id":"Ev1","event_time":1}`
@@ -158,72 +172,78 @@ func TestDecode(t *testing.T) {
 		want any
 	}{
 		{"command", request("slash_commands", commandPayload("")), Command{
-			User: workspaceUser, Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"command on grid", request("slash_commands", commandPayload(`"enterprise_id":"E1","enterprise_name":"Acme",`)), Command{
-			User: gridUser, Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
+			User: gridUser, Workspace: "T1", Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"command in a direct message", request("slash_commands",
 			strings.Replace(strings.Replace(commandPayload(""), `"C1"`, `"D1"`, 1), `"general"`, `"directmessage"`, 1)), Command{
-			User: workspaceUser, Channel: chat.Channel{ID: "D1"}, Direct: true, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", Channel: chat.Channel{ID: "D1"}, Direct: true, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"command in a group direct message", request("slash_commands",
 			strings.Replace(strings.Replace(commandPayload(""), `"C1"`, `"G1"`, 1), `"general"`, `"mpdm-ann--bob-1"`, 1)), Command{
-			User: workspaceUser, Channel: chat.Channel{ID: "G1"}, Direct: true, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", Channel: chat.Channel{ID: "G1"}, Direct: true, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"command in a private channel", request("slash_commands",
 			strings.Replace(strings.Replace(commandPayload(""), `"C1"`, `"G2"`, 1), `"general"`, `"privategroup"`, 1)), Command{
-			User: workspaceUser, Channel: chat.Channel{ID: "G2"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", Channel: chat.Channel{ID: "G2"}, Name: "/pullcue", Text: "connect now", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"button in a view", request("interactive", blockActionInView), Action{
-			User: workspaceUser, ViewID: "V1", PrivateMetadata: "METADATAMARKER", ActionID: "edit", Value: "VALUEMARKER", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", ViewID: "V1", PrivateMetadata: "METADATAMARKER", ActionID: "edit", Value: "VALUEMARKER", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"select in a message on grid", request("interactive", blockActionInMessage), Action{
-			User: gridUser, Channel: chat.Channel{ID: "C1"}, Message: "C1/1.1", ActionID: "mode", Value: "thread", Trigger: "1.2.TRIGGERMARKER",
+			User: gridUser, Workspace: "T1", Channel: chat.Channel{ID: "C1"}, Message: "C1/1.1", ActionID: "mode", Value: "thread", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"button in a direct message", request("interactive", blockActionInDM), Action{
-			User: workspaceUser, Channel: chat.Channel{ID: "D1"}, Message: "D1/1700000000.000100", ActionID: "offer_subscribe",
+			User: workspaceUser, Workspace: "T1", Channel: chat.Channel{ID: "D1"}, Message: "D1/1700000000.000100", ActionID: "offer_subscribe",
 			Value: "VALUEMARKER", Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"checkboxes on the home tab", request("interactive", checkboxesOnHome(
 			`{"text":{"type":"plain_text","text":"Reviews complete"},"value":"reviews_complete"},`+
 				`{"text":{"type":"plain_text","text":"Checks failed"},"value":"checks_failed"}`)), Action{
-			User: workspaceUser, ViewID: "V3", ActionID: "home_events", Selected: []string{"reviews_complete", "checks_failed"},
+			User: workspaceUser, Workspace: "T1", ViewID: "V3", ActionID: "home_events", Selected: []string{"reviews_complete", "checks_failed"},
 			Values: map[string]string{"events": ""}, Chosen: map[string][]string{"events": {"reviews_complete", "checks_failed"}},
 			Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"checkboxes on the home tab, none chosen", request("interactive", checkboxesOnHome("")), Action{
-			User: workspaceUser, ViewID: "V3", ActionID: "home_events",
+			User: workspaceUser, Workspace: "T1", ViewID: "V3", ActionID: "home_events",
 			Values: map[string]string{"events": ""}, Chosen: map[string][]string{"events": {}}, Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"checkboxes in a modal's input", request("interactive", checkboxesInModal), Action{
-			User: workspaceUser, ViewID: "V4", PrivateMetadata: "METADATAMARKER", ActionID: "events", Selected: []string{"checks_failed"},
+			User: workspaceUser, Workspace: "T1", ViewID: "V4", PrivateMetadata: "METADATAMARKER", ActionID: "events", Selected: []string{"checks_failed"},
 			Values: map[string]string{"events": "", "require_labels": "VALUEMARKER", "exclude_labels": "", "checks": "all"},
 			Chosen: map[string][]string{"events": {"checks_failed"}}, Trigger: "1.2.TRIGGERMARKER",
 		}},
 		{"submission", request("interactive", submissionPayload(`{"id":"T1","domain":"acme"}`, "null")), Submission{
-			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
 			Options:  submissionOptions,
 		}},
 		{"submission on grid", request("interactive", submissionPayload(`{"id":"T1","domain":"acme","enterprise_id":"E1"}`, `{"id":"E1","name":"Acme"}`)), Submission{
-			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
+			User: gridUser, Workspace: "T1", ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
 			Options:  submissionOptions,
 		}},
 		{"submission with no team, from an org-level install", request("interactive", submissionPayload("null", `{"id":"E1","name":"Acme"}`)), Submission{
-			User: gridUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
+			User: gridUser, Workspace: "T1", ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
 			Options:  submissionOptions,
 		}},
 		{"submission with no team and no enterprise", request("interactive", submissionPayload("null", "null")), Submission{
-			User: workspaceUser, ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
+			User: workspaceUser, Workspace: "T1", ViewID: "V2", CallbackID: "rule_form", PrivateMetadata: "METADATAMARKER", Trigger: "1.2.TRIGGERMARKER",
 			Values:   submissionValues,
 			Selected: submissionSelected,
 			Options:  submissionOptions,
+		}},
+		{"a menu opened", request("interactive", suggestionPayload("", "null")), Suggestion{
+			User: workspaceUser, Workspace: "T1", ViewID: "V2", ActionID: "ping_group",
+		}},
+		{"a menu typed in, on grid", request("interactive", suggestionPayload("VALUEMARKER", `{"id":"E1","name":"Acme"}`)), Suggestion{
+			User: gridUser, Workspace: "T1", ViewID: "V2", ActionID: "ping_group", Query: "VALUEMARKER",
 		}},
 		{"home opened", request("events_api", eventPayload("", homeOpened)), HomeOpened{User: workspaceUser, Tab: TabHome}},
 		{"home opened on grid", request("events_api", eventPayload(`"enterprise_id":"E1",`, homeOpened)), HomeOpened{User: gridUser, Tab: TabHome}},
@@ -287,14 +307,16 @@ func TestTenant(t *testing.T) {
 	}
 }
 
-func TestUserSelectValue(t *testing.T) {
+func TestPingValue(t *testing.T) {
 	for _, tt := range []struct{ name, state, want string }{
-		{"a user", `"selected_user":"U7"`, "U7"},
-		{"nobody", `"selected_user":null`, ""},
+		{"a user", `"type":"users_select","selected_user":"U7"`, "U7"},
+		{"nobody", `"type":"users_select","selected_user":null`, ""},
+		{"a user group", `"type":"external_select","selected_option":{"text":{"type":"plain_text","text":"@dev"},"value":"S7"}`, "S7"},
+		{"no user group", `"type":"external_select","selected_option":null`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			payload := strings.Replace(submissionPayload(`{"id":"T1"}`, "null"), `"team":{"team":`,
-				`"ping":{"ping":{"type":"users_select",`+tt.state+`}},"team":{"team":`, 1)
+				`"ping":{"ping":{`+tt.state+`}},"team":{"team":`, 1)
 			got, err := decode(request("interactive", payload))
 			if err != nil {
 				t.Fatal(err)

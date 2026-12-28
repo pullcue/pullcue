@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -324,6 +325,8 @@ type RuleForm struct {
 	ListView string
 	// Organizations are those a rule can name, as rules.Service lists them.
 	Organizations []string
+	// Groups is the menu of user groups.
+	Groups GroupMenu
 	// Notice is shown at the top of a form that was not saved, and Messages say
 	// under each field what is wrong with it. One for rules.FieldNone goes under
 	// the notice.
@@ -332,13 +335,13 @@ type RuleForm struct {
 }
 
 // FormView builds the rule form: a text input for the repositories, the team
-// and each label field, a select for the card and each follow-up, and a rich
-// text input for the ping. A line above the follow-ups says when a pull request
-// is posted, which is not a choice. Each input's block ID is the rules.Field it
-// holds, so a refusal's fields name the inputs.
+// and each label field, and a select for the card, the ping and each follow-up. A
+// line above the follow-ups says when a pull request is posted, which is not a
+// choice. Each input's block ID is the rules.Field it holds, so a refusal's fields
+// name the inputs.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
-	blocks := []slack.Block{
+	blocks := slices.Concat([]slack.Block{
 		mrkdwnSection("PullCue posts each pull request that matches this rule in <#" + e.Channel.ID +
 			"> once, and then follows it up as you choose below."),
 		orgSelect(e.Org, f.Organizations),
@@ -355,7 +358,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"If any of these labels is on the pull request, the rule does not match it. "+
 				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
 		cardSelect(e.Card),
-		pingInput(e.Ping),
+	}, pingInputs(e.Ping, f.Groups), []slack.Block{
 		mrkdwnSection(bold("When ready for review") + "\nPullCue posts each PR when it is ready for review. Choose what happens after that."),
 		modeSelect(rules.FieldOnApproval, "When approved",
 			"With a team, when someone approves for the team. Without one, when the pull request has every review it needs.", e.OnApproval),
@@ -363,7 +366,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"The team approved the pull request, then its approval was dismissed, for example by a new push.", e.OnReReview),
 		modeSelect(rules.FieldOnMerge, "When merged", "", e.OnMerge),
 		modeSelect(rules.FieldOnClose, "When closed", "", e.OnClose),
-	}
+	})
 	return slack.ModalViewRequest{
 		Type:   slack.VTModal,
 		Title:  plain(formTitle(e.Number)),
@@ -498,11 +501,14 @@ func loadingView() slack.ModalViewRequest {
 	return WaitingView("Loading rule form…", "PullCue is asking GitHub which organisations it is installed on.", "try again.")
 }
 
-// loadForm lists the organisations a rule can name, and draws the form with them
-// in place of the loading view. A user who has closed that view has lost nothing,
-// so they are told nothing.
-func (u *UI) loadForm(ctx context.Context, user chat.User, loading string, f RuleForm) {
+// loadForm lists the organisations a rule can name, and the user groups of the
+// workspace meanwhile, and draws the form with them in place of the loading view. A
+// user who has closed that view has lost nothing, so they are told nothing.
+func (u *UI) loadForm(ctx context.Context, user chat.User, workspace, loading string, f RuleForm) {
+	var asking sync.WaitGroup
+	asking.Go(func() { f.Groups = u.groupMenu(ctx, workspace, f.Edit.Ping.Group) })
 	orgs, err := u.rules.Organizations(ctx)
+	asking.Wait()
 	var view slack.ModalViewRequest
 	switch {
 	case err != nil:
@@ -558,16 +564,6 @@ func cardSelect(chosen records.CardStyle) *slack.InputBlock {
 		plain("How much of a pull request's description each post shows."), el)
 }
 
-// pingInput is a select of people for who the posts mention, with the given
-// one chosen. Slack fills it with the workspace's people. It cannot show a
-// user group, so it is empty for a rule that has one.
-func pingInput(p records.Ping) *slack.InputBlock {
-	el := slack.NewOptionsSelectBlockElement(slack.OptTypeUser, plain("Choose a person"), string(rules.FieldPing))
-	el.InitialUser = p.User.ID
-	return slack.NewInputBlock(string(rules.FieldPing), plain("Ping"),
-		plain("One person to mention when a review is needed. Leave it empty to ping nobody."), el).WithOptional(true)
-}
-
 // pingMarkup mentions p in Slack's markup, as a view shows it, which notifies
 // nobody. It is empty if p is nobody.
 func pingMarkup(p records.Ping) string {
@@ -578,16 +574,6 @@ func pingMarkup(p records.Ping) string {
 		return "<@" + mrkdwnEscaper.Replace(p.User.ID) + ">"
 	}
 	return ""
-}
-
-// readPing reads who the form's ping select has chosen. tenant is the one the
-// form's user is in.
-func readPing(values map[string]string, tenant string) records.Ping {
-	id := values[string(rules.FieldPing)]
-	if id == "" {
-		return records.Ping{}
-	}
-	return records.Ping{User: chat.User{Tenant: tenant, ID: id}}
 }
 
 // ConnectView is pushed in place of the form for a user with no link.
@@ -688,7 +674,7 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command, answer func(chat.M
 		return
 	}
 	answer(chat.Message{})
-	u.loadForm(ctx, c.User, loading, RuleForm{Edit: rules.Edit{Channel: c.Channel}})
+	u.loadForm(ctx, c.User, c.Workspace, loading, RuleForm{Edit: rules.Edit{Channel: c.Channel}})
 }
 
 // cannotAdd is the reply to a command that asks to add a rule where the user
@@ -794,7 +780,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		return
 	}
 	if form != nil {
-		u.loadForm(ctx, a.User, pushed, *form)
+		u.loadForm(ctx, a.User, a.Workspace, pushed, *form)
 	}
 }
 
@@ -946,6 +932,14 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 
 	f := RuleForm{Edit: e, ListView: m.List, Organizations: s.Options[string(rules.FieldOrg)]}
+	_, f.Groups.Shown = s.Values[string(rules.FieldPingGroup)]
+	// Slack is asked for the group's name only if the form is drawn again.
+	formAgain := func() slack.ModalViewRequest {
+		if e.Ping.Group.ID != "" {
+			f.Groups = u.groupMenu(ctx, s.Workspace, e.Ping.Group)
+		}
+		return FormView(f)
+	}
 	toList := "Run " + u.command + " list in the channel to see its rules."
 	again := "Run " + u.command + " list in the channel and choose Edit to open the form again."
 	if e.Number == 0 {
@@ -955,7 +949,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	if !refused {
 		u.log.Error("could not save a rule", "rule", e.Number, "channel", m.Channel, "chat_user", s.User.ID, "err", err)
 		f.Notice = "Something went wrong, and the rule was not saved. Save again in a minute."
-		r.view = FormView(f)
+		r.view = formAgain()
 		r.missed = notDone(about, []string{"Something went wrong."}, again)
 		u.draw(ctx, r)
 		return
@@ -974,11 +968,11 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		}
 	case rules.ReasonTooSlow:
 		f.Notice = u.refusalText(refusal)
-		r.view = FormView(f)
+		r.view = formAgain()
 		r.missed = notDone(about, []string{"GitHub did not answer in time."}, again)
 	default:
 		f.Notice, f.Messages = "This rule was not saved.", refusal.Fields
-		r.view = FormView(f)
+		r.view = formAgain()
 		r.missed = notDone(about, refusalTexts(refusal), again)
 	}
 	u.draw(ctx, r)

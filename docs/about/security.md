@@ -33,7 +33,7 @@ You choose which repositories the GitHub App is installed on. The setup page cre
 | `users:read` | Showing people's Slack names, and detecting when an account is deactivated |
 | `channels:read`, `groups:read` | Checking whether PullCue is a member of a public or private channel |
 | `channels:join` | Joining the public channel you choose for [alerts](../installation/alerts.md). PullCue does not join any other channel |
-| `usergroups:read` | Listing the workspace's user groups, such as `@payments-duty`, so that a channel rule can ping one. PullCue does not offer that yet, and it never looks up who is in a group |
+| `usergroups:read` | Listing the workspace's user groups, such as `@payments-duty`, so that a channel rule can ping one. It never looks up who is in a group |
 
 PullCue has no scope for reading messages, files or email addresses. `users:read` allows an app to list everyone in the workspace, but PullCue only looks up the people it needs. Slack also notifies PullCue whenever someone's profile changes. PullCue ignores these events unless the account was deactivated.
 

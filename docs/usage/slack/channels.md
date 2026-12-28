@@ -19,7 +19,7 @@ A rule belongs to one channel, and says which pull requests are posted there.
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | If any of these labels is on the pull request, the rule does not match. A rule with any of these [waits a minute](#what-gets-posted-and-when) before it posts |
 | **Card** | How much of the pull request's description each post shows. See [The card](#the-card) |
-| **Ping** | One person to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
+| **Ping** | One person, or one Slack user group, to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
 | **When approved**, **When another review is required**, **When merged**, **When closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
@@ -101,15 +101,22 @@ The title, description and labels on the card are brought up to date at the same
 
 ## Ping someone
 
-To catch the eye of whoever is on review duty, give the rule a **Ping**. Choose one person from the list in the form. Each post then has a line above the card, such as "For review: @alice".
+To catch the eye of whoever is on review duty, give the rule a **Ping**. Each post then has a line above the card, such as "For review: @alice".
+
+If your workspace has Slack user groups, such as `@payments-duty`, the form has two fields. Use one of them:
+
+- **Ping a person:** choose one person from the list.
+- **Or ping a user group:** choose one group. Type part of its handle or its name to shorten the list.
+
+If your workspace has no user groups, the form has the one field **Ping**, for a person. Slack has user groups on its paid plans only.
 
 - **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
 - **A pull request that is already approved,** or already approved by the rule's team, when it is posted does not ping.
-- **Invite them to the channel.** Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
-- **If the person on duty changes,** edit the rule and choose the next one.
+- **Invite them to the channel,** and the members of a group too. Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
+- **If the person on duty changes,** edit the rule and choose the next one. With a user group, change its members in Slack and leave the rule alone.
 - **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the rule stays as it is.
 - **Changing a rule's ping** affects new messages only.
-- A user group, `@here`, `@channel` and `@everyone` cannot be chosen.
+- Several people or groups, `@here`, `@channel` and `@everyone` cannot be chosen.
 
 ## Following up
 

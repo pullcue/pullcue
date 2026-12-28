@@ -32,6 +32,9 @@ type Views interface {
 	UpdateView(ctx context.Context, viewID string, view slack.ModalViewRequest) error
 	// UpdateExternalView replaces an open modal, named by its external ID.
 	UpdateExternalView(ctx context.Context, externalID string, view slack.ModalViewRequest) error
+	// UserGroups lists the user groups of a workspace, the disabled ones too. An
+	// error that chat.LacksAccess reports means that the Slack App lacks the scope.
+	UserGroups(ctx context.Context, workspace string) ([]chat.UserGroup, error)
 }
 
 // The action IDs of the App Home tab's elements: Connect GitHub,

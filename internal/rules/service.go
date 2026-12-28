@@ -74,7 +74,7 @@ type Edit struct {
 	ExcludeLabels string
 	// Card is the style of the rule's posts. Empty means the default.
 	Card records.CardStyle
-	// Ping is who the rule's posts mention. Zero means nobody.
+	// Ping is who the rule's posts mention: a user or a group. Zero means nobody.
 	Ping records.Ping
 	// The follow-up modes. Empty means none.
 	OnApproval records.Mode
@@ -138,6 +138,7 @@ const (
 	FieldExcludeLabels Field = "exclude_labels"
 	FieldCard          Field = "card_style"
 	FieldPing          Field = "ping"
+	FieldPingGroup     Field = "ping_group"
 	FieldOnApproval    Field = "notify_on_approval"
 	FieldOnReReview    Field = "notify_on_re_review"
 	FieldOnMerge       Field = "notify_on_merge"
@@ -147,7 +148,7 @@ const (
 // Fields are the fields in the order a form shows them, the rule as a whole
 // first.
 var Fields = []Field{FieldNone, FieldOrg, FieldRepositories, FieldTeam, FieldRequireLabels, FieldExcludeLabels,
-	FieldCard, FieldPing, FieldOnApproval, FieldOnReReview, FieldOnMerge, FieldOnClose}
+	FieldCard, FieldPing, FieldPingGroup, FieldOnApproval, FieldOnReReview, FieldOnMerge, FieldOnClose}
 
 // Reason is why a rule was refused.
 type Reason string
@@ -651,6 +652,11 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 	if !slices.Contains(records.CardStyles, r.Card) {
 		bad[FieldCard] = "Choose one of " + nameList(records.CardStyles) + "."
 	}
+	if e.Ping.User != (chat.User{}) && e.Ping.Group != (chat.Group{}) {
+		bad[FieldPingGroup] = "Choose a person or a user group, not both."
+	} else if strings.ContainsFunc(e.Ping.Group.ID, notInID) {
+		bad[FieldPingGroup] = "Choose a user group from the list."
+	}
 	for _, m := range []struct {
 		field Field
 		in    records.Mode
@@ -905,6 +911,12 @@ func parseLabels(s string) []string {
 		}
 	}
 	return out
+}
+
+// notInID reports whether a chat platform's ID cannot have the character. An ID that
+// comes with a form is whatever was sent.
+func notInID(r rune) bool {
+	return (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
 }
 
 // nameList lists the values a field may have.
