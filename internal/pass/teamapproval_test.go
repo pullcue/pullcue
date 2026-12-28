@@ -82,6 +82,44 @@ func TestATeamIsToldOfItsOwnApproval(t *testing.T) {
 	}
 }
 
+// GitHub never names an enterprise's team on a review, so its channel is told of
+// the whole pull request's approval, at once and each time, and not that the team
+// has to review again.
+func TestAnEnterprisesTeamIsToldOfTheWholeApproval(t *testing.T) {
+	e := newEnv(t)
+	r := paymentsRule(chan1, records.ModeThread)
+	r.Team.Name, r.OnReReview = "acme/ent:payments", records.ModeThread
+	e.addRule(t, r)
+	asked := func(reviews ...githubapp.Review) githubapp.PullRequest {
+		pr := waiting(reviews...)
+		pr.RequestedTeams, pr.ReviewRequests = []githubapp.Team{payments}, 1
+		return pr
+	}
+	e.deliver(t, asked())
+	e.shows(t, chan1, records.PostOpen, chat.IconReviewRequested)
+
+	alice, bob := approval("alice", "R1"), approval("bob", "R2")
+	e.deliver(t, asked(alice))
+	if got := e.repliesIn(t, chan1); len(got) != 0 {
+		t.Errorf("replies = %q, want none before every review is in", got)
+	}
+	e.deliver(t, complete(alice, bob))
+	want := []string{"Approved by @alice, @bob"}
+	if got := e.repliesIn(t, chan1); !slices.Equal(got, want) {
+		t.Errorf("replies = %q, want %q", got, want)
+	}
+	e.shows(t, chan1, records.PostApproved, chat.IconApproved)
+	if len(e.waits) != 0 {
+		t.Errorf("waited %v for a team that is never named", e.waits)
+	}
+
+	e.deliver(t, pushed("bbb", waiting()))
+	if got := e.repliesIn(t, chan1); !slices.Equal(got, want) {
+		t.Errorf("replies after the approvals were dismissed = %q, want %q", got, want)
+	}
+	e.shows(t, chan1, records.PostOpen, chat.IconReviewRequested)
+}
+
 // A team's approval follow-up goes in the rule's mode, and the reaction once.
 func TestATeamsApprovalInEachMode(t *testing.T) {
 	for _, mode := range records.Modes {

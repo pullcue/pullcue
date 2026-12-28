@@ -141,6 +141,7 @@ Shows: three posts in a channel, one for each style: one with a reaction only, o
   - If the notification names no team, it means every approval it needs, the same as the [Reviews complete](personal-notifications.md#reviews-complete) message, and the message names every approver.
   - A second approver from the same team adds nothing. If the approval is dismissed and given again, the channel is told again.
   - GitHub says which team a review is for a moment after the review. PullCue waits a few seconds for it, and if GitHub is slower, the message comes with the next change to the pull request.
+  - For a team that your enterprise owns, whose slug begins with `ent:`, GitHub does not say so at all. The channel is told when the pull request has every approval it needs, and is not told that another review is required.
 - **"Another review is required" means the team approved, and its approval was dismissed.** A repository can be set to do that when someone pushes a commit. GitHub does not ask the team again, so this is how the team finds out. If the notification names no team, it means the pull request had every approval it needs and no longer does.
   - Only a team that had approved is told. A team that has not reviewed yet still has the first post.
   - The channel is told once. More pushes add nothing until the team has approved again.

@@ -80,12 +80,13 @@ func StateFor(pr records.PullRequest, team records.TeamID) records.PostState {
 // WaitsForTeams says whether a pass has to wait for GitHub to name the teams of
 // a new approval: the pull request lacks one that a rule names which decides for
 // a channel the pull request has matched. It is false whenever LackingTeams gives
-// none, so the rules and the shown records need reading only if it gives some.
+// none, so the rules and the shown records need reading only if it gives some. A
+// team that an enterprise owns is not waited for, since GitHub never names it.
 func WaitsForTeams(old records.PullRequest, current githubapp.PullRequest, rs []records.Rule, shown []records.Shown) bool {
 	lacking := LackingTeams(old, current)
 	return slices.ContainsFunc(old.Channels, func(c records.PRChannel) bool {
 		r, found := ruleNumbered(rs, decidingRule(c, shown, old.Life))
-		return found && slices.Contains(lacking, r.TeamID())
+		return found && slices.Contains(lacking, r.TeamID()) && !r.Team.OfEnterprise()
 	})
 }
 

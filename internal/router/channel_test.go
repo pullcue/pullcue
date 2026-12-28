@@ -524,6 +524,8 @@ func TestWaitsForTeams(t *testing.T) {
 		{"the team is named", old, waiting(approveFor("alice", testers)), rule(2, 9), false, nil},
 		{"no approval", old, waiting(), rule(2, 9), false, nil},
 		{"the rule names another team", old, waiting(approve("alice")), rule(2, 4), false, nil},
+		{"an enterprise owns the team", old, waiting(approve("alice")), records.Rule{Number: 2,
+			Team: &records.RuleTeam{ID: 9, Name: "acme/ent:payments"}, Channel: chat.Channel{ID: "C1"}}, false, nil},
 		{"the rule names no team", old, waiting(approve("alice")), records.Rule{Number: 2}, false, nil},
 		{"another rule names the team", old, waiting(approve("alice")), rule(3, 9), false, nil},
 		{"no channel", unposted, waiting(approve("alice")), rule(2, 9), false, nil},

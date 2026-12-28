@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -68,6 +69,14 @@ type RuleRepository struct {
 type RuleTeam struct {
 	ID   TeamID `json:"id"`
 	Name string `json:"name"`
+}
+
+// OfEnterprise reports whether an enterprise owns the team, and not the
+// organisation. GitHub begins the slug of such a team, and of no other, with
+// "ent:".
+func (t RuleTeam) OfEnterprise() bool {
+	_, slug, _ := strings.Cut(t.Name, "/")
+	return strings.HasPrefix(slug, "ent:")
 }
 
 // Ping is who a rule's posts mention: a person or a group, or neither if it
