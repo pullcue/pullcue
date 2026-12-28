@@ -59,9 +59,9 @@
       ]
     }
   ],
-  "close": {
+  "submit": {
     "type": "plain_text",
-    "text": "Back to the list",
+    "text": "Close",
     "emoji": false
   },
   "callback_id": "result"

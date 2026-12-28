@@ -390,7 +390,7 @@ func TestListView(t *testing.T) {
 		Notice: "You cannot delete this notification, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."}))
 	golden(t, "delete.json", DeleteView(sampleRules()[1], "VLIST", web))
 	golden(t, "waiting.json", WaitingView("Saving notification…", "PullCue is checking the repositories with GitHub.", "try again."))
-	golden(t, "result.json", ResultView("Notification saved", backToList, ruleBlocks(sampleRules()[1], web, "", nil)...))
+	golden(t, "result.json", DoneView("Notification saved", ruleBlocks(sampleRules()[1], web, "", nil)...))
 }
 
 // TestListViewEscapes checks that names PullCue did not write cannot add
@@ -471,43 +471,36 @@ func TestFormView(t *testing.T) {
 	golden(t, "connect.json", ConnectView("Run /pullcue connect, then open the list again."))
 	// In a workspace with user groups, the form has a menu of them.
 	golden(t, "form.groups.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST", Organizations: []string{"acme", "solo"},
-		Groups:   GroupMenu{Shown: true, Chosen: "@payments-duty · Payments on call"},
+		Groups:   GroupMenu{Shown: true, Chosen: "@payments-duty"},
 		Messages: map[rules.Field]string{rules.FieldPingGroup: "Choose a person or a user group, not both."}}))
 }
 
 func TestFormViewFromRule(t *testing.T) {
 	v := FormView(RuleForm{Edit: rules.EditOf(sampleRules()[0]), ListView: "VLIST"})
-	got := map[string]string{}
+	got, selected := map[string]string{}, map[string][]string{}
 	for _, b := range v.Blocks.BlockSet {
-		var el slack.BlockElement
 		switch b := b.(type) {
 		case *slack.InputBlock:
-			el = b.Element
+			got[b.BlockID] = b.Element.(*slack.PlainTextInputBlockElement).InitialValue
 		case *slack.SectionBlock:
-			if b.Accessory != nil {
-				el = b.Accessory.SelectElement
-			}
-		}
-		switch e := el.(type) {
-		case *slack.PlainTextInputBlockElement:
-			got[b.ID()] = e.InitialValue
-		case *slack.SelectBlockElement:
-			if e.Type == slack.OptTypeUser {
-				got[b.ID()] = e.InitialUser
-			} else {
-				got[b.ID()] = e.InitialOption.Value
+			switch a := b.Accessory; {
+			case a == nil:
+			case a.SelectElement != nil:
+				got[b.BlockID] = a.SelectElement.InitialOption.Value
+			case a.MultiSelectElement != nil:
+				selected[b.BlockID] = a.MultiSelectElement.InitialUsers
 			}
 		}
 	}
 	want := map[string]string{
-		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small", "ping": "U7",
+		"org": "acme", "repositories": "api, web", "team": "payments", "require_labels": "", "exclude_labels": "", "card_style": "small",
 		"notify_on_approval": "thread", "notify_on_re_review": "message", "notify_on_merge": "thread_channel", "notify_on_close": "emoji",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("inputs = %v, want %v", got, want)
 	}
 	// What the form shows, submitted unchanged, is the rule again.
-	if p := readPing(got, "T1"); p != sampleRules()[0].Ping {
+	if p := readPing(selected, "T1"); p != sampleRules()[0].Ping {
 		t.Errorf("the ping is read back as %+v", p)
 	}
 	e := ReadForm(got)
@@ -671,7 +664,12 @@ func TestRuleViewLimits(t *testing.T) {
 				}
 			}
 			check("title", v.Title.Text, 24)
-			check("close", v.Close.Text, 24)
+			if v.Close == nil && v.Submit == nil {
+				t.Error("no button closes it")
+			}
+			if v.Close != nil {
+				check("close", v.Close.Text, 24)
+			}
 			if v.Submit != nil {
 				check("submit", v.Submit.Text, 24)
 			}
@@ -707,6 +705,11 @@ func TestRuleViewLimits(t *testing.T) {
 					case a == nil:
 					case a.SelectElement != nil:
 						checkSelect(t, check, a.SelectElement)
+					case a.MultiSelectElement != nil:
+						check("placeholder", a.MultiSelectElement.Placeholder.Text, 150)
+						for _, o := range a.MultiSelectElement.InitialOptions {
+							check("option", o.Text.Text, 75)
+						}
 					case a.OverflowElement != nil:
 						o := a.OverflowElement
 						check("action ID", o.ActionID, 255)
@@ -720,6 +723,8 @@ func TestRuleViewLimits(t *testing.T) {
 					default:
 						t.Fatalf("unexpected accessory %+v", a)
 					}
+				case *slack.HeaderBlock:
+					check("header", b.Text.Text, 150)
 				case *slack.ContextBlock:
 					for _, e := range b.ContextElements.Elements {
 						check("context", e.(*slack.TextBlockObject).Text, 3000)
@@ -753,8 +758,6 @@ func TestRuleViewLimits(t *testing.T) {
 						if len([]rune(e.InitialValue)) > 3000 {
 							t.Errorf("initial value is %d characters, Slack allows 3000", len([]rune(e.InitialValue)))
 						}
-					case *slack.SelectBlockElement:
-						checkSelect(t, check, e)
 					default:
 						t.Errorf("unexpected input %T", e)
 					}
@@ -1152,7 +1155,7 @@ func TestOpenIsGivenUp(t *testing.T) {
 func TestChoicesInFormAreIgnored(t *testing.T) {
 	f := newFixture(t, store.NewMemory())
 	f.link(t, alice, 101, "octocat")
-	for field := range happenings {
+	for _, field := range rules.Fields[1:] {
 		a := listAction(alice, string(field), "thread")
 		a.ViewID = "VFORM"
 		f.ui.Action(ctx, a)
@@ -1164,8 +1167,8 @@ func TestChoicesInFormAreIgnored(t *testing.T) {
 }
 
 func TestOrgSelect(t *testing.T) {
-	options := func(in *slack.InputBlock) (values []string, initial string) {
-		e := in.Element.(*slack.SelectBlockElement)
+	options := func(row *slack.SectionBlock) (values []string, initial string) {
+		e := row.Accessory.SelectElement
 		for _, o := range e.Options {
 			values = append(values, o.Value)
 		}
@@ -1187,7 +1190,7 @@ func TestOrgSelect(t *testing.T) {
 		{"chosen and no longer installed", "gone", []string{"acme"}, []string{"gone", "acme"}, "gone"},
 	}
 	for _, tt := range tests {
-		values, initial := options(orgSelect(tt.chosen, tt.orgs))
+		values, initial := options(orgRow(tt.chosen, tt.orgs))
 		if !slices.Equal(values, tt.values) || initial != tt.initial {
 			t.Errorf("%s: options %v with %q, want %v with %q", tt.name, values, initial, tt.values, tt.initial)
 		}
@@ -1197,22 +1200,22 @@ func TestOrgSelect(t *testing.T) {
 	for i := range 150 {
 		many = append(many, fmt.Sprintf("org%03d", i))
 	}
-	in := orgSelect("", many)
-	values, initial := options(in)
+	row := orgRow("", many)
+	values, initial := options(row)
 	if len(values) != maxOrgs || values[0] != "org000" || values[maxOrgs-1] != "org099" || initial != "" {
 		t.Errorf("%d options from %s, initial %q", len(values), values[0], initial)
 	}
 	// A rule's organisation past the first 100 is still shown, first.
-	values, initial = options(orgSelect("ORG140", many))
+	values, initial = options(orgRow("ORG140", many))
 	if len(values) != maxOrgs || values[0] != "org140" || values[1] != "org000" || initial != "org140" {
 		t.Errorf("chosen past 100: %d options from %s, initial %q", len(values), values[0], initial)
 	}
-	values, _ = options(orgSelect("org050", many))
+	values, _ = options(orgRow("org050", many))
 	if values[0] != "org000" || values[50] != "org050" {
 		t.Error("a chosen one within the first 100 was moved")
 	}
-	if want := "PullCue is installed on 150 organisations and accounts, and only the first 100 can be listed here."; in.Hint.Text != want {
-		t.Errorf("hint %q", in.Hint.Text)
+	if want := "PullCue is installed on 150 organisations and accounts, and only the first 100 can be listed here."; row.Text.Text != "*Organisation*\n"+want {
+		t.Errorf("the row says %q", row.Text.Text)
 	}
 }
 
@@ -1322,8 +1325,8 @@ func TestDeleteMenu(t *testing.T) {
 		if why != "" {
 			want = []string{"Notification not deleted", red + why}
 		}
-		if v := calls[1].view(t); calls[1].ViewID != "VDEL" || v.CallbackID != callbackResult || v.Submit != nil ||
-			v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
+		if v := calls[1].view(t); calls[1].ViewID != "VDEL" || v.CallbackID != callbackResult ||
+			(why == "") != closesAll(v) || (why != "") != backs(v) || !slices.Equal(titled(v), want) {
 			t.Errorf("%s: updated %q to %s, want %q", name, calls[1].ViewID, calls[1].View, want)
 		}
 		if dms := f.sender.Calls(); len(dms) != 0 {
@@ -1516,10 +1519,47 @@ func TestRulesWhenTheChannelCannotBeChecked(t *testing.T) {
 	}
 }
 
+// closesAll says that the view's only button is a green one that closes everything.
+func closesAll(v slack.ModalViewRequest) bool {
+	return v.Close == nil && v.Submit != nil && v.Submit.Text == "Close"
+}
+
+// backs says that the view's only button goes back to the list.
+func backs(v slack.ModalViewRequest) bool {
+	return v.Submit == nil && v.Close != nil && v.Close.Text == "Back to the list"
+}
+
+// The green Close button of the list, and of what follows a save or a delete, closes
+// every view.
+func TestCloseButtons(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	for _, v := range []slack.ModalViewRequest{
+		ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()}),
+		DoneView("Notification saved"),
+	} {
+		if !closesAll(v) {
+			t.Errorf("%s has the buttons %+v and %+v", v.Title.Text, v.Submit, v.Close)
+		}
+		r := f.submit(slackapp.Submission{User: alice, ViewID: "V", CallbackID: v.CallbackID, PrivateMetadata: v.PrivateMetadata})
+		if !r.CloseAll || r.View != nil || r.Errors != nil {
+			t.Errorf("%s is answered %+v", v.Title.Text, r)
+		}
+	}
+	f.slack.expect(t)
+}
+
 // formSubmission is a submitted form with the given metadata.
 func formSubmission(user chat.User, m metadata, values map[string]string) slackapp.Submission {
+	// The ping is read from what the multi-selects have selected.
+	values, selected := maps.Clone(values), map[string][]string{}
+	for _, f := range []string{"ping", "ping_group"} {
+		if id, shown := values[f]; shown {
+			selected[f] = strings.Fields(id)
+			delete(values, f)
+		}
+	}
 	return slackapp.Submission{User: user, ViewID: "VFORM", CallbackID: callbackForm,
-		PrivateMetadata: m.encode(), Values: values, Trigger: "T-SUB",
+		PrivateMetadata: m.encode(), Values: values, Selected: selected, Trigger: "T-SUB",
 		Options: map[string][]string{"org": {"acme", "solo"}, "card_style": {"small"}}}
 }
 
@@ -1681,7 +1721,7 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("updated %q to list %v", c[0].ViewID, got)
 	}
 	if v := c[1].view(t); c[1].ViewID != "VFORM" || v.CallbackID != callbackResult ||
-		v.Close.Text != "Back to the list" || v.Submit != nil || !slices.Equal(titled(v), []string{"Notification saved",
+		!closesAll(v) || !slices.Equal(titled(v), []string{"Notification saved",
 		"*<https://github.com/acme/api|acme/api>*\nTeam requested: <https://github.com/orgs/acme/teams/payments|payments>\nMust have the label: frontend"}) {
 		t.Errorf("updated %q to %s", c[1].ViewID, c[1].View)
 	}
@@ -1709,7 +1749,7 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("stale: updated %q to list %v", c[0].ViewID, got)
 	}
 	want := []string{"Notification not saved", red + "The notification was changed or deleted after you opened it."}
-	if v := c[1].view(t); v.CallbackID != callbackResult || v.Close.Text != "Back to the list" || !slices.Equal(titled(v), want) {
+	if v := c[1].view(t); v.CallbackID != callbackResult || !backs(v) || !slices.Equal(titled(v), want) {
 		t.Errorf("stale: %s", c[1].View)
 	}
 

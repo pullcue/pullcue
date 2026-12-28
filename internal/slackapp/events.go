@@ -82,14 +82,14 @@ type Submission struct {
 	CallbackID string
 	// PrivateMetadata is the view's private metadata.
 	PrivateMetadata string
-	// Values holds each input's value by its block ID: a text input's text,
-	// the value of the option chosen in a select or a set of radio buttons,
-	// or the ID of the user chosen in a select of users. An empty input gives
-	// an empty string.
+	// Values holds each input's value by its block ID: a text input's text, or
+	// the value of the option chosen in a select or a set of radio buttons. An
+	// empty input gives an empty string.
 	Values map[string]string
 	// Selected holds, by block ID, the values of every option chosen in a
-	// set of checkboxes or a multi-select. It is empty for a block with none
-	// chosen, and has no entry for any other input.
+	// set of checkboxes or a multi-select, or the IDs of the users chosen in a
+	// multi-select of users. It is empty for a block with none chosen, and has
+	// no entry for any other input.
 	Selected map[string][]string
 	// Options holds, by block ID, the value of every option that each static
 	// select of the view offers, chosen or not, so that the form can be drawn
@@ -370,7 +370,8 @@ func values(state *slack.ViewState) map[string]string {
 }
 
 // selectedValues gives, by block ID, the values of the options chosen in
-// each set of checkboxes or multi-select of options in a view's state.
+// each set of checkboxes or multi-select of options in a view's state, and the
+// IDs of the users chosen in each multi-select of users.
 func selectedValues(state *slack.ViewState) map[string][]string {
 	out := map[string][]string{}
 	if state == nil {
@@ -379,8 +380,10 @@ func selectedValues(state *slack.ViewState) map[string][]string {
 	for blockID, elements := range state.Values {
 		for _, a := range elements {
 			switch string(a.Type) {
-			case string(slack.METCheckboxGroups), slack.MultiOptTypeStatic:
+			case string(slack.METCheckboxGroups), slack.MultiOptTypeStatic, slack.MultiOptTypeExternal:
 				out[blockID] = append([]string{}, selected(a)...)
+			case slack.MultiOptTypeUser:
+				out[blockID] = append([]string{}, a.SelectedUsers...)
 			}
 		}
 	}
@@ -388,33 +391,33 @@ func selectedValues(state *slack.ViewState) map[string][]string {
 }
 
 // options gives, by block ID, the values of the options in each static select
-// of a view's input blocks.
+// of a view, in an input block or at the side of a section.
 func options(blocks slack.Blocks) map[string][]string {
 	out := map[string][]string{}
 	for _, b := range blocks.BlockSet {
-		in, ok := b.(*slack.InputBlock)
-		if !ok {
-			continue
+		var sel *slack.SelectBlockElement
+		switch b := b.(type) {
+		case *slack.InputBlock:
+			sel, _ = b.Element.(*slack.SelectBlockElement)
+		case *slack.SectionBlock:
+			if b.Accessory != nil {
+				sel = b.Accessory.SelectElement
+			}
 		}
-		sel, ok := in.Element.(*slack.SelectBlockElement)
-		if !ok || sel.Type != slack.OptTypeStatic {
+		if sel == nil || sel.Type != slack.OptTypeStatic {
 			continue
 		}
 		vals := make([]string, len(sel.Options))
 		for i, o := range sel.Options {
 			vals[i] = o.Value
 		}
-		out[in.BlockID] = vals
+		out[b.ID()] = vals
 	}
 	return out
 }
 
-// actionValue is an element's value: its own, the option chosen, or the ID of
-// the user chosen.
+// actionValue is an element's value: its own, or the option chosen.
 func actionValue(a slack.BlockAction) string {
-	if string(a.Type) == slack.OptTypeUser {
-		return a.SelectedUser
-	}
 	if a.Value != "" {
 		return a.Value
 	}

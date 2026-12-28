@@ -24,16 +24,15 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "Add a notification",
+            "text": "Add a new notification",
             "emoji": false
           },
-          "action_id": "rules_add",
-          "style": "primary"
+          "action_id": "rules_add"
         }
       ]
     }
   ],
-  "close": {
+  "submit": {
     "type": "plain_text",
     "text": "Close",
     "emoji": false

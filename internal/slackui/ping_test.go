@@ -42,11 +42,15 @@ func lists(groups []chat.UserGroup, err error) func(context.Context, string) ([]
 	return func(context.Context, string) ([]chat.UserGroup, error) { return groups, err }
 }
 
-// texts are the options' texts.
+// texts are the options' texts, each with its description if it has one.
 func texts(options []*slack.OptionBlockObject) []string {
 	var out []string
 	for _, o := range options {
-		out = append(out, o.Text.Text)
+		text := o.Text.Text
+		if o.Description != nil {
+			text += " · " + o.Description.Text
+		}
+		out = append(out, text)
 	}
 	return out
 }
@@ -101,23 +105,26 @@ func TestSuggestLimits(t *testing.T) {
 	for i := range 150 {
 		many = append(many, userGroup(fmt.Sprintf("S%d", i), fmt.Sprintf("@group-%03d", i), strings.Repeat("ü", 100)))
 	}
-	got := texts(groupOptions(many, "group"))
-	if len(got) != 100 || !strings.HasPrefix(got[99], "@group-099 · ü") || len([]rune(got[0])) != 75 {
-		t.Errorf("%d options, the last %q", len(got), got[len(got)-1])
+	got := groupOptions(many, "group")
+	if len(got) != 100 || got[99].Text.Text != "@group-099" || len([]rune(got[0].Description.Text)) != 75 {
+		t.Errorf("%d options, the last %q", len(got), texts(got[len(got)-1:]))
 	}
 	long := disabledGroup("S1", "@"+strings.Repeat("x", 100), "")
-	if got := groupText(long); len([]rune(got)) != 75 || !strings.HasSuffix(got, "x… (disabled in Slack)") {
+	if got := groupText(long); len([]rune(got)) != 75 || !strings.HasSuffix(got, "x… (disabled)") {
 		t.Errorf("a long disabled group is %q", got)
 	}
 }
 
-// pingFields are the labels of a form's fields for the ping, and the option that the
+// pingFields are the labels of a form's rows for the ping, and the option that the
 // menu of groups starts with.
 func pingFields(v slack.ModalViewRequest) (labels []string, chosen *slack.OptionBlockObject) {
 	for _, b := range v.Blocks.BlockSet {
-		if in, ok := b.(*slack.InputBlock); ok && strings.HasPrefix(in.BlockID, "ping") {
-			labels = append(labels, in.Label.Text)
-			chosen = in.Element.(*slack.SelectBlockElement).InitialOption
+		if row, ok := b.(*slack.SectionBlock); ok && strings.HasPrefix(row.BlockID, "ping") {
+			_, label := fieldIn(row)
+			labels, chosen = append(labels, label), nil
+			if first := row.Accessory.MultiSelectElement.InitialOptions; len(first) > 0 {
+				chosen = first[0]
+			}
 		}
 	}
 	return labels, chosen
@@ -126,7 +133,7 @@ func pingFields(v slack.ModalViewRequest) (labels []string, chosen *slack.Option
 // The menu is in the form when the workspace has a group to choose, when the rule
 // has one, and when Slack does not say.
 func TestFormHasGroupMenu(t *testing.T) {
-	alone, both := []string{"Ping"}, []string{"Ping a person", "Or ping a user group"}
+	alone, both := []string{"Person"}, []string{"Person", "User group"}
 	failed := errors.New("slack usergroups.list: internal_error")
 	noScope := chat.NoAccess(errors.New("slack usergroups.list: missing_scope"))
 	old := theGroups[2:3]
@@ -143,11 +150,11 @@ func TestFormHasGroupMenu(t *testing.T) {
 		{"no scope", nil, noScope, "", alone, ""},
 		{"some", theGroups, nil, "", both, ""},
 		{"a failure", nil, failed, "", both, ""},
-		{"a rule with a group", theGroups, nil, "S1", both, "@payments-duty · Payments on call"},
-		{"a rule with a disabled group", old, nil, "S3", both, "@pay-old (disabled in Slack)"},
-		{"a rule with a group Slack does not list", theGroups, nil, "S9", both, "The user group chosen before"},
-		{"a rule with a group, and a failure", nil, failed, "S1", both, "The user group chosen before"},
-		{"a rule with a group, and no scope", nil, noScope, "S1", both, "The user group chosen before"},
+		{"a rule with a group", theGroups, nil, "S1", both, "@payments-duty"},
+		{"a rule with a disabled group", old, nil, "S3", both, "@pay-old (disabled)"},
+		{"a rule with a group Slack does not list", theGroups, nil, "S9", both, "The current user group"},
+		{"a rule with a group, and a failure", nil, failed, "S1", both, "The current user group"},
+		{"a rule with a group, and no scope", nil, noScope, "S1", both, "The current user group"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t, store.NewMemory())
@@ -232,13 +239,13 @@ func TestRefusedFormWithGroups(t *testing.T) {
 	if got := under(v)["ping_group"]; got != "Choose a person or a user group, not both." {
 		t.Errorf("under the menu: %q", got)
 	}
-	if got := sections(v)[0]; got != `This notification was not saved. See the messages under "Or ping a user group" and "🎉 Merged".` {
+	if got := sections(v)[0]; got != `This notification was not saved. See the messages under "User group" and "🎉 Merged".` {
 		t.Errorf("the form starts with %q", got)
 	}
-	if labels, chosen := pingFields(v); len(labels) != 2 || chosen == nil || chosen.Value != "S1" || chosen.Text.Text != "@payments-duty · Payments on call" {
+	if labels, chosen := pingFields(v); len(labels) != 2 || chosen == nil || chosen.Value != "S1" || chosen.Text.Text != "@payments-duty" {
 		t.Errorf("fields %q, chosen %+v", labels, chosen)
 	}
-	if !strings.Contains(mustJSON(t, v), `"initial_user":"U7"`) {
+	if !strings.Contains(mustJSON(t, v), `"initial_users":["U7"]`) {
 		t.Errorf("the person is gone: %s", mustJSON(t, v))
 	}
 
@@ -264,7 +271,7 @@ func TestRefusedFormWithSlowGroups(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				v["ping"] = "U7"
+				s.Selected["ping"] = []string{"U7"}
 			}
 			m.stuck = true
 			f.ui.sender = inTime{f.sender}

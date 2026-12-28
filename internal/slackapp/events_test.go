@@ -3,6 +3,7 @@ package slackapp
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,10 +102,12 @@ func submissionPayload(team, enterprise string) string {
  "view":{"id":"V2","team_id":"T1","type":"modal","callback_id":"rule_form","private_metadata":"METADATAMARKER",
    "blocks":[
      {"type":"section","block_id":"intro","text":{"type":"mrkdwn","text":"About"}},
-     {"type":"input","block_id":"org","label":{"type":"plain_text","text":"Organisation"},"element":{"type":"static_select","action_id":"org",
+     {"type":"section","block_id":"org","text":{"type":"mrkdwn","text":"*Organisation*"},"accessory":{"type":"static_select","action_id":"org",
        "options":[{"text":{"type":"plain_text","text":"acme"},"value":"acme"},{"text":{"type":"plain_text","text":"globex"},"value":"globex"}]}},
+     {"type":"input","block_id":"style","label":{"type":"plain_text","text":"Style"},"element":{"type":"static_select","action_id":"style",
+       "options":[{"text":{"type":"plain_text","text":"Small"},"value":"small"}]}},
      {"type":"input","block_id":"repositories","label":{"type":"plain_text","text":"Repositories"},"element":{"type":"plain_text_input","action_id":"repositories"}},
-     {"type":"input","block_id":"ping","label":{"type":"plain_text","text":"Ping"},"element":{"type":"users_select","action_id":"ping"}}],
+     {"type":"section","block_id":"ping","text":{"type":"mrkdwn","text":"*Person*"},"accessory":{"type":"multi_users_select","action_id":"ping"}}],
    "state":{"values":{
      "repositories":{"repositories":{"type":"plain_text_input","value":"pullcue/VALUEMARKER"}},
      "team":{"team":{"type":"plain_text_input","value":null}},
@@ -126,9 +129,9 @@ func suggestionPayload(query, enterprise string) string {
  "action_id":"ping_group","block_id":"ping_group","value":"` + query + `",
  "team":{"id":"T1","domain":"acme"},"enterprise":` + enterprise + `,"is_enterprise_install":false,
  "view":{"id":"V2","team_id":"T1","type":"modal","callback_id":"rule_form","private_metadata":"METADATAMARKER",
-   "blocks":[{"type":"input","block_id":"ping_group","optional":true,"label":{"type":"plain_text","text":"Or ping a user group"},
-     "element":{"type":"external_select","action_id":"ping_group","min_query_length":0}}],
-   "state":{"values":{"ping_group":{"ping_group":{"type":"external_select","selected_option":null}}}},"hash":"h"}}`
+   "blocks":[{"type":"section","block_id":"ping_group","text":{"type":"mrkdwn","text":"*User group*"},
+     "accessory":{"type":"multi_external_select","action_id":"ping_group","min_query_length":0}}],
+   "state":{"values":{"ping_group":{"ping_group":{"type":"multi_external_select","selected_options":[]}}}},"hash":"h"}}`
 }
 
 func eventPayload(enterprise, inner string) string {
@@ -162,7 +165,7 @@ var (
 	submissionValues = map[string]string{"repositories": "pullcue/VALUEMARKER", "team": "", "approved": "thread",
 		"events": "", "none": ""}
 	submissionSelected = map[string][]string{"events": {"reviews_complete", "checks_failed"}, "none": {}}
-	submissionOptions  = map[string][]string{"org": {"acme", "globex"}}
+	submissionOptions  = map[string][]string{"org": {"acme", "globex"}, "style": {"small"}}
 )
 
 func TestDecode(t *testing.T) {
@@ -307,12 +310,15 @@ func TestTenant(t *testing.T) {
 	}
 }
 
-func TestPingValue(t *testing.T) {
-	for _, tt := range []struct{ name, state, want string }{
-		{"a user", `"type":"users_select","selected_user":"U7"`, "U7"},
-		{"nobody", `"type":"users_select","selected_user":null`, ""},
-		{"a user group", `"type":"external_select","selected_option":{"text":{"type":"plain_text","text":"@dev"},"value":"S7"}`, "S7"},
-		{"no user group", `"type":"external_select","selected_option":null`, ""},
+func TestPingSelected(t *testing.T) {
+	for _, tt := range []struct {
+		name, state string
+		want        []string
+	}{
+		{"a user", `"type":"multi_users_select","selected_users":["U7"]`, []string{"U7"}},
+		{"nobody", `"type":"multi_users_select","selected_users":[]`, nil},
+		{"a user group", `"type":"multi_external_select","selected_options":[{"text":{"type":"plain_text","text":"@dev"},"value":"S7"}]`, []string{"S7"}},
+		{"no user group", `"type":"multi_external_select","selected_options":[]`, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			payload := strings.Replace(submissionPayload(`{"id":"T1"}`, "null"), `"team":{"team":`,
@@ -321,9 +327,9 @@ func TestPingValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			v, ok := got.(Submission).Values["ping"]
-			if !ok || v != tt.want {
-				t.Errorf("value %q, %v; want %q", v, ok, tt.want)
+			v, ok := got.(Submission).Selected["ping"]
+			if !ok || !slices.Equal(v, tt.want) {
+				t.Errorf("selected %q, %v; want %q", v, ok, tt.want)
 			}
 		})
 	}

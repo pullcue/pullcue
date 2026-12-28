@@ -14,14 +14,13 @@
       }
     },
     {
-      "type": "input",
-      "block_id": "org",
-      "label": {
-        "type": "plain_text",
-        "text": "Organisation",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Organisation*\nThe GitHub organisation, or personal account, that owns the repositories and the team."
       },
-      "element": {
+      "block_id": "org",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -47,11 +46,6 @@
             "value": "solo"
           }
         ]
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "The GitHub organisation, or personal account, that owns the repositories and the team.",
-        "emoji": false
       }
     },
     {
@@ -102,6 +96,18 @@
       "optional": true
     },
     {
+      "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Labels",
+        "emoji": false
+      },
+      "level": 2
+    },
+    {
       "type": "input",
       "block_id": "require_labels",
       "label": {
@@ -150,31 +156,46 @@
       "optional": true
     },
     {
-      "type": "input",
-      "block_id": "ping",
-      "label": {
+      "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
         "type": "plain_text",
-        "text": "Ping",
+        "text": "Ping (optional)",
         "emoji": false
       },
-      "element": {
-        "type": "users_select",
+      "level": 2
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Person*\nPullCue mentions this person when a review is needed."
+      },
+      "block_id": "ping",
+      "accessory": {
+        "type": "multi_users_select",
         "placeholder": {
           "type": "plain_text",
           "text": "Choose a person",
           "emoji": false
         },
-        "action_id": "ping"
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "One person to mention when a review is needed. Leave it empty to ping nobody.",
-        "emoji": false
-      },
-      "optional": true
+        "action_id": "ping",
+        "max_selected_items": 1
+      }
     },
     {
       "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Actions",
+        "emoji": false
+      },
+      "level": 2
     },
     {
       "type": "section",

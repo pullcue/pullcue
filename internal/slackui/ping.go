@@ -24,7 +24,7 @@ import (
 const groupsLimit = 2 * time.Second
 
 // maxGroupOptions is how many options Slack takes for a menu, and maxOption how
-// many characters the text of one may have.
+// many characters the text or the description of one may have.
 const (
 	maxGroupOptions = 100
 	maxOption       = 75
@@ -32,48 +32,50 @@ const (
 
 // groupBefore is what the menu shows for the group a rule pings when Slack does not
 // say what it is called.
-const groupBefore = "The user group chosen before"
+const groupBefore = "The current user group"
 
 // GroupMenu is how the rule form shows the menu of user groups.
 type GroupMenu struct {
 	// Shown is false in a workspace that has no user groups. The form then has one
-	// field for the ping, the select of people.
+	// row for the ping, the select of people.
 	Shown bool
 	// Chosen is the text of the group chosen, if there is one.
 	Chosen string
 }
 
-// pingInputs are the form's selects for who the posts mention, with whoever p names
-// chosen.
-func pingInputs(p records.Ping, g GroupMenu) []slack.Block {
-	person := slack.NewOptionsSelectBlockElement(slack.OptTypeUser, plain("Choose a person"), string(rules.FieldPing))
-	person.InitialUser = p.User.ID
-	if !g.Shown {
-		return []slack.Block{slack.NewInputBlock(string(rules.FieldPing), plain("Ping"),
-			plain("One person to mention when a review is needed. Leave it empty to ping nobody."), person).WithOptional(true)}
+// pingRows are the form's selects for who the posts mention, with whoever p names
+// chosen. Each takes one choice, but is a multi-select, because Slack lets a user
+// clear one of those in a row, and not a plain select.
+func pingRows(p records.Ping, g GroupMenu) []slack.Block {
+	person := slack.NewOptionsMultiSelectBlockElement(slack.MultiOptTypeUser, plain("Choose a person"), string(rules.FieldPing))
+	person.MaxSelectedItems = new(1)
+	if p.User.ID != "" {
+		person.InitialUsers = []string{p.User.ID}
 	}
-	group := slack.NewOptionsSelectBlockElement(slack.OptTypeExternal, plain("Choose a user group"), string(rules.FieldPingGroup))
+	rows := []slack.Block{formRow(rules.FieldPing, "Person", "PullCue mentions this person when a review is needed.", person)}
+	if !g.Shown {
+		return rows
+	}
+	group := slack.NewOptionsMultiSelectBlockElement(slack.MultiOptTypeExternal, plain("Choose a user group"), string(rules.FieldPingGroup))
+	group.MaxSelectedItems = new(1)
 	// Slack asks for the options as soon as the menu is opened.
 	group.MinQueryLength = new(0)
 	if id := p.Group.ID; id != "" {
-		group.InitialOption = slack.NewOptionBlockObject(id, plain(cmp.Or(g.Chosen, groupBefore)), nil)
+		group.InitialOptions = []*slack.OptionBlockObject{slack.NewOptionBlockObject(id, plain(cmp.Or(g.Chosen, groupBefore)), nil)}
 	}
-	return []slack.Block{
-		slack.NewInputBlock(string(rules.FieldPing), plain("Ping a person"), nil, person).WithOptional(true),
-		slack.NewInputBlock(string(rules.FieldPingGroup), plain("Or ping a user group"),
-			plain("PullCue mentions the person or the user group when a review is needed. Leave both empty to ping nobody."),
-			group).WithOptional(true),
-	}
+	return append(rows, formRow(rules.FieldPingGroup, "User group", "Or choose a user group, and PullCue mentions everyone in it.", group))
 }
 
-// readPing reads who the form's selects have chosen, which can be both a person and
-// a group. tenant is the one the form's user is in.
-func readPing(values map[string]string, tenant string) records.Ping {
+// readPing reads who the form's selects have chosen, by block ID, which can be both
+// a person and a group. tenant is the one the form's user is in.
+func readPing(selected map[string][]string, tenant string) records.Ping {
 	var p records.Ping
-	if id := values[string(rules.FieldPing)]; id != "" {
-		p.User = chat.User{Tenant: tenant, ID: id}
+	if ids := selected[string(rules.FieldPing)]; len(ids) > 0 {
+		p.User = chat.User{Tenant: tenant, ID: ids[0]}
 	}
-	p.Group.ID = values[string(rules.FieldPingGroup)]
+	if ids := selected[string(rules.FieldPingGroup)]; len(ids) > 0 {
+		p.Group.ID = ids[0]
+	}
 	return p
 }
 
@@ -148,21 +150,23 @@ func groupOptions(groups []chat.UserGroup, query string) []*slack.OptionBlockObj
 	})
 	var out []*slack.OptionBlockObject
 	for _, m := range found[:min(len(found), maxGroupOptions)] {
-		out = append(out, slack.NewOptionBlockObject(m.group.Group.ID, plain(groupText(m.group)), nil))
+		opt := slack.NewOptionBlockObject(m.group.Group.ID, plain(groupText(m.group)), nil)
+		if m.group.Name != "" {
+			opt.Description = plain(limit(m.group.Name, maxOption))
+		}
+		out = append(out, opt)
 	}
 	return out
 }
 
-// groupText is how the menu shows a group: its handle and its name.
+// groupText is how the menu shows a group that is chosen: its handle alone, because
+// the menu is narrow. The options have the name as their description.
 func groupText(g chat.UserGroup) string {
-	switch {
-	case g.Disabled:
+	if g.Disabled {
 		return limit(g.Handle, maxOption-len(disabled)) + disabled
-	case g.Name == "":
-		return limit(g.Handle, maxOption)
 	}
-	return limit(g.Handle+" · "+g.Name, maxOption)
+	return limit(g.Handle, maxOption)
 }
 
 // disabled ends the text of a group that a rule pings and that Slack has disabled.
-const disabled = " (disabled in Slack)"
+const disabled = " (disabled)"

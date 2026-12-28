@@ -14,14 +14,13 @@
       }
     },
     {
-      "type": "input",
-      "block_id": "org",
-      "label": {
-        "type": "plain_text",
-        "text": "Organisation",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Organisation*\nThe GitHub organisation, or personal account, that owns the repositories and the team."
       },
-      "element": {
+      "block_id": "org",
+      "accessory": {
         "type": "static_select",
         "placeholder": {
           "type": "plain_text",
@@ -55,11 +54,6 @@
           },
           "value": "acme"
         }
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "The GitHub organisation, or personal account, that owns the repositories and the team.",
-        "emoji": false
       }
     },
     {
@@ -109,6 +103,18 @@
         "emoji": false
       },
       "optional": true
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Labels",
+        "emoji": false
+      },
+      "level": 2
     },
     {
       "type": "input",
@@ -161,56 +167,63 @@
       "optional": true
     },
     {
-      "type": "input",
-      "block_id": "ping",
-      "label": {
+      "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
         "type": "plain_text",
-        "text": "Ping a person",
+        "text": "Ping (optional)",
         "emoji": false
       },
-      "element": {
-        "type": "users_select",
+      "level": 2
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Person*\nPullCue mentions this person when a review is needed."
+      },
+      "block_id": "ping",
+      "accessory": {
+        "type": "multi_users_select",
         "placeholder": {
           "type": "plain_text",
           "text": "Choose a person",
           "emoji": false
         },
-        "action_id": "ping"
-      },
-      "optional": true
+        "action_id": "ping",
+        "max_selected_items": 1
+      }
     },
     {
-      "type": "input",
-      "block_id": "ping_group",
-      "label": {
-        "type": "plain_text",
-        "text": "Or ping a user group",
-        "emoji": false
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*User group*\nOr choose a user group, and PullCue mentions everyone in it."
       },
-      "element": {
-        "type": "external_select",
+      "block_id": "ping_group",
+      "accessory": {
+        "type": "multi_external_select",
         "placeholder": {
           "type": "plain_text",
           "text": "Choose a user group",
           "emoji": false
         },
         "action_id": "ping_group",
-        "initial_option": {
-          "text": {
-            "type": "plain_text",
-            "text": "@payments-duty · Payments on call",
-            "emoji": false
-          },
-          "value": "S7"
-        },
-        "min_query_length": 0
-      },
-      "hint": {
-        "type": "plain_text",
-        "text": "PullCue mentions the person or the user group when a review is needed. Leave both empty to ping nobody.",
-        "emoji": false
-      },
-      "optional": true
+        "initial_options": [
+          {
+            "text": {
+              "type": "plain_text",
+              "text": "@payments-duty",
+              "emoji": false
+            },
+            "value": "S7"
+          }
+        ],
+        "min_query_length": 0,
+        "max_selected_items": 1
+      }
     },
     {
       "type": "alert",
@@ -223,6 +236,15 @@
     },
     {
       "type": "divider"
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Actions",
+        "emoji": false
+      },
+      "level": 2
     },
     {
       "type": "section",

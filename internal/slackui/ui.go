@@ -177,6 +177,9 @@ func (u *UI) Submission(ctx context.Context, s slackapp.Submission, answer func(
 		u.submitSubscription(ctx, s, answer)
 	case callbackDefaults:
 		u.submitDefaults(ctx, s, answer)
+	case callbackList, callbackResult:
+		// Their green Close button.
+		answer(slackapp.SubmissionReply{CloseAll: true})
 	default:
 		answer(slackapp.SubmissionReply{})
 	}

@@ -98,6 +98,15 @@ func ResultView(title, closing string, blocks ...slack.Block) slack.ModalViewReq
 	}
 }
 
+// DoneView is a ResultView for something that was done, after which there is
+// nothing left to do here. Its one button is green and closes the views beneath it
+// too. Slack draws only a submit button in green, so the button is that.
+func DoneView(title string, blocks ...slack.Block) slack.ModalViewRequest {
+	v := ResultView(title, "", blocks...)
+	v.Submit, v.Close = plain("Close"), nil
+	return v
+}
+
 // result is how something ended, for draw.
 type result struct {
 	user chat.User

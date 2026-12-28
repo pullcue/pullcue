@@ -32,7 +32,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see. It may say "Loading form…" for a moment.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories, Team, Must have labels, Skip if labelled and Ping, and the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation with a menu at its right, Repositories and Team, the header Labels with Must have labels and Skip if labelled, the header Ping (optional) with Person and User group, and the header Actions with the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** It says "Saving notification…" while PullCue checks the repositories with GitHub. If something is wrong, the form comes back as you filled it in. The top of it names the fields to look at, and the reason is under each, in red.
@@ -47,13 +47,13 @@ The notification belongs to the channel you ran the command in. The form has no 
 Run `/pullcue list` in the channel.
 
 <!-- SCREENSHOT images/rule-list.png
-Shows: the "Channel notifications" window for a channel with two notifications. Each one shows its repositories, the team requested and its labels, then the rows Needs a review, Approved, Another review required, Merged and Closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a notification" button is at the bottom.
+Shows: the "Channel notifications" window for a channel with two notifications. Each one shows its repositories, the team requested and its labels, then the rows Needs a review, Approved, Another review required, Merged and Closed, with the menu at its right open on one of them to show Edit and Delete. The white "Add a new notification" button is at the bottom, above a green "Close" button.
 -->
 
 - Each notification shows which pull requests it posts. Its repositories and team link to GitHub. Under that is what PullCue does when a pull request needs a review, is approved, needs another review, is merged or is closed.
 - The menu beside a notification has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
-- After you save or delete, press **Back to the list**.
-- **Add a notification** is at the bottom. A channel can have 5 notifications set up. If it has that many, delete one to add another.
+- After you save or delete, press **Close**. To make another change, run `/pullcue list` again.
+- **Add a new notification** is at the bottom. A channel can have 5 notifications set up. If it has that many, delete one to add another.
 - To move a notification to another channel, delete it and add it there.
 - **The channel is told.** When someone adds, changes or deletes a notification, PullCue says so in the channel, in small print, naming them and the notification's repositories, team and labels. For example: "@alice changed the channel notification for acme/api (team acme/payments). It is now for acme/api, acme/web (team acme/payments)."
 
@@ -103,12 +103,14 @@ The title, description and labels on the card are brought up to date at the same
 
 To catch the eye of whoever is on review duty, give the notification a **Ping**. Each post then has a line above the card, such as "For review: @alice".
 
-If your workspace has Slack user groups, such as `@payments-duty`, the form has two fields. Use one of them:
+If your workspace has Slack user groups, such as `@payments-duty`, the form has two lists under **Ping**. Use one of them:
 
-- **Ping a person:** choose one person from the list.
-- **Or ping a user group:** choose one group. Type part of its handle or its name to shorten the list.
+- **Person:** choose one person.
+- **User group:** choose one group. Type part of its handle or its name to shorten the list.
 
-If your workspace has no user groups, the form has the one field **Ping**, for a person. Slack has user groups on its paid plans only.
+To choose someone else, or nobody, first remove the one that is there with the **×** beside the name.
+
+If your workspace has no user groups, the form has only **Person**. Slack has user groups on its paid plans only.
 
 - **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
 - **A pull request that is already approved,** or already approved by the notification's team, when it is posted does not ping.

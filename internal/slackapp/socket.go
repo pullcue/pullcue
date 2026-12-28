@@ -55,6 +55,9 @@ type SubmissionReply struct {
 	Errors map[string]string
 	// View replaces the form.
 	View *slack.ModalViewRequest
+	// CloseAll closes the form and every view beneath it. Errors and View take
+	// precedence over it.
+	CloseAll bool
 }
 
 // handlerTimeout bounds each call to the handler, the work it does after its
@@ -308,6 +311,8 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 				ack("errors", slack.NewErrorsViewSubmissionResponse(r.Errors))
 			case r.View != nil:
 				ack("view", slack.NewUpdateViewSubmissionResponse(r.View))
+			case r.CloseAll:
+				ack("clear", slack.NewClearViewSubmissionResponse())
 			default:
 				ack("none", nil)
 			}

@@ -173,12 +173,13 @@ func ListView(l RuleList) slack.ModalViewRequest {
 		blocks = append(blocks, section("full", rules.LimitMessage(n)))
 	} else {
 		blocks = append(blocks,
-			slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a notification")).WithStyle(slack.StylePrimary)))
+			slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a new notification"))))
 	}
 	return slack.ModalViewRequest{
-		Type:            slack.VTModal,
-		Title:           plain("Channel notifications"),
-		Close:           plain("Close"),
+		Type:  slack.VTModal,
+		Title: plain("Channel notifications"),
+		// Slack draws only a submit button in green, so the close button is that.
+		Submit:          plain("Close"),
 		CallbackID:      callbackList,
 		PrivateMetadata: metadata{Channel: l.Channel.ID}.encode(),
 		Blocks:          slack.Blocks{BlockSet: blocks},
@@ -360,16 +361,18 @@ type RuleForm struct {
 	Messages map[rules.Field]string
 }
 
-// FormView builds the rule form: a text input for the repositories, the team
-// and each label field, a select for the ping, and a row for each thing that can
-// happen to a pull request, with a select of what PullCue does then. The block ID of
-// each input and row is the rules.Field it holds, so a refusal's fields name them.
+// FormView builds the rule form. What is chosen from a menu is a row, with the menu
+// at its right: the organisation, who is pinged, and what PullCue does when something
+// happens to a pull request. What is typed, which is the repositories, the team and
+// the labels, is an input the width of the form, because Slack has no other place
+// for one. The block ID of each input and row is the rules.Field it holds, so a
+// refusal's fields name them.
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	blocks := slices.Concat([]slack.Block{
 		mrkdwnSection("Choose which pull requests PullCue posts in <#" + e.Channel.ID +
 			">. It posts each one once, and then follows it up as you choose below."),
-		orgSelect(e.Org, f.Organizations),
+		orgRow(e.Org, f.Organizations),
 		textInput(rules.FieldRepositories, "Repositories", "api, web",
 			"One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
 			e.Repositories, false),
@@ -377,13 +380,20 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 			"A team in the organisation, by its slug. Only pull requests that request its review are posted. "+
 				"Leave it empty to post every pull request.",
 			e.Team, true),
+		// Slack itself adds "(optional)" to the label of each optional input, but
+		// not to a row.
+		slack.NewDividerBlock(),
+		header("Labels"),
 		textInput(rules.FieldRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, true),
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
 			"A pull request with any of these labels is not posted. "+
 				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
-	}, pingInputs(e.Ping, f.Groups), []slack.Block{
 		slack.NewDividerBlock(),
+		header("Ping (optional)"),
+	}, pingRows(e.Ping, f.Groups), []slack.Block{
+		slack.NewDividerBlock(),
+		header("Actions"),
 		cardRow("PullCue posts it when it is ready for review. A larger card shows more of its description.", e.Card),
 		modeRow(rules.FieldOnApproval, "The team approved it. With no team, it has every review it needs.", e.OnApproval),
 		modeRow(rules.FieldOnReReview, "The team's approval was dismissed, for example by a new push.", e.OnReReview),
@@ -441,8 +451,9 @@ func fieldIn(b slack.Block) (rules.Field, string) {
 	case *slack.InputBlock:
 		return rules.Field(b.BlockID), b.Label.Text
 	case *slack.SectionBlock:
-		if label, ok := happenings[rules.Field(b.BlockID)]; ok {
-			return rules.Field(b.BlockID), label
+		if b.Accessory != nil {
+			label, _, _ := strings.Cut(b.Text.Text, "\n")
+			return rules.Field(b.BlockID), strings.Trim(label, "*")
 		}
 	}
 	return rules.FieldNone, ""
@@ -477,12 +488,12 @@ func textInput(f rules.Field, label, placeholder, hint, value string, optional b
 	return slack.NewInputBlock(string(f), plain(label), plain(hint), el).WithOptional(optional)
 }
 
-// orgSelect is a select of the organisations, with the given one chosen, or
+// orgRow is the form's row for the organisation, with the given one chosen, or
 // the only one if there is one. A chosen one that would not be listed, such
 // as an organisation PullCue was removed from or one past maxOrgs, is listed
-// first, so that the form shows the rule as it is. Past maxOrgs, the hint
+// first, so that the form shows the rule as it is. Past maxOrgs, the row
 // says that some are left out.
-func orgSelect(chosen string, orgs []string) *slack.InputBlock {
+func orgRow(chosen string, orgs []string) *slack.SectionBlock {
 	listed := orgs
 	if chosen != "" {
 		i := slices.IndexFunc(orgs, func(o string) bool { return strings.EqualFold(o, chosen) })
@@ -493,9 +504,9 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 			listed = append([]string{orgs[i]}, slices.Delete(slices.Clone(orgs), i, i+1)...)
 		}
 	}
-	hint := "The GitHub organisation, or personal account, that owns the repositories and the team."
+	explain := "The GitHub organisation, or personal account, that owns the repositories and the team."
 	if len(listed) > maxOrgs {
-		hint = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
+		explain = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
 			len(listed), maxOrgs)
 		listed = listed[:maxOrgs]
 	}
@@ -507,7 +518,7 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return slack.NewInputBlock(string(rules.FieldOrg), plain("Organisation"), plain(hint), el)
+	return formRow(rules.FieldOrg, "Organisation", explain, el)
 }
 
 // NoOrgsView is shown in place of the form when PullCue is installed on no
@@ -577,7 +588,7 @@ func cardRow(explain string, chosen records.CardStyle) *slack.SectionBlock {
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return selectRow(rules.FieldCard, explain, el)
+	return formRow(rules.FieldCard, happenings[rules.FieldCard], explain, el)
 }
 
 // modeRow is the form's row for a follow-up, with a select of the modes and the given
@@ -591,14 +602,14 @@ func modeRow(f rules.Field, explain string, chosen records.Mode) *slack.SectionB
 		}
 		el.Options = append(el.Options, opt)
 	}
-	return selectRow(f, explain, el)
+	return formRow(f, happenings[f], explain, el)
 }
 
-// selectRow names what can happen to a pull request, explains it unless explain is
-// empty, and has the select at its right. A row is for a select that always has a choice:
-// an optional input block is what lets a user clear one.
-func selectRow(f rules.Field, explain string, el *slack.SelectBlockElement) *slack.SectionBlock {
-	text := bold(happenings[f])
+// formRow names a field, explains it unless explain is empty, and has its menu at
+// the right. A plain select there cannot be cleared, so it is only for a field that
+// always has a choice.
+func formRow(f rules.Field, label, explain string, el slack.BlockElement) *slack.SectionBlock {
+	text := bold(label)
 	if explain != "" {
 		text += "\n" + explain
 	}
@@ -606,6 +617,14 @@ func selectRow(f rules.Field, explain string, el *slack.SelectBlockElement) *sla
 	row.BlockID, row.Accessory = string(f), slack.NewAccessory(el)
 	return row
 }
+
+// header starts a part of the form.
+func header(text string) *slack.HeaderBlock {
+	return slack.NewHeaderBlock(plain(text), slack.HeaderBlockOptionLevel(headerLevel))
+}
+
+// headerLevel is the size of a header in the form, from 1, the largest, to 4.
+const headerLevel = 2
 
 // ConnectView is pushed in place of the form for a user with no link. next says
 // how to link and what to do then.
@@ -843,7 +862,7 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	defer cancel()
 	u.redrawList(ctx, s.User, m.List, channel, "")
 	r := result{user: s.User, waiting: waiting, work: work,
-		view: ResultView("Notification deleted", backToList, section("", "PullCue does not use it for new pull requests any more."))}
+		view: DoneView("Notification deleted", section("", "PullCue does not use it for new pull requests any more."))}
 	if why != "" {
 		r.view = ResultView(notDeleted, backToList, errorAlert("", why)...)
 		r.missed = notDone(aboutRule(channel, "deleted"), []string{why}, "Run "+u.command+" list in the channel to see its notifications.")
@@ -851,7 +870,8 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	u.draw(ctx, r)
 }
 
-// backToList closes a result that is on top of the rule list.
+// backToList closes a result that is on top of the rule list, when what the user
+// wanted was not done.
 const backToList = "Back to the list"
 
 // lookAtList is what a user can do when a rule's waiting view stays.
@@ -934,7 +954,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	e := ReadForm(s.Values)
 	e.Channel = channel
 	e.Number, e.Version = m.Rule, m.Version
-	e.Ping = readPing(s.Values, s.User.Tenant)
+	e.Ping = readPing(s.Selected, s.User.Tenant)
 	var saved records.Rule
 	if e.Number == 0 {
 		saved, err = u.rules.Add(ctx, s.User, e)
@@ -953,7 +973,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 	if err == nil {
 		u.log.Info("rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
-		r.view = ResultView("Notification saved", closing, ruleBlocks(saved, u.githubWeb, "", nil)...)
+		r.view = DoneView("Notification saved", ruleBlocks(saved, u.githubWeb, "", nil)...)
 		if m.List != "" {
 			u.redrawList(ctx, s.User, m.List, saved.Channel, "")
 		} else if list, err := u.listOf(ctx, saved.Channel, ""); err == nil {
@@ -964,7 +984,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 
 	f := RuleForm{Edit: e, ListView: m.List, Organizations: s.Options[string(rules.FieldOrg)]}
-	_, f.Groups.Shown = s.Values[string(rules.FieldPingGroup)]
+	_, f.Groups.Shown = s.Selected[string(rules.FieldPingGroup)]
 	// Slack is asked for the group's name only if the form is drawn again.
 	formAgain := func() slack.ModalViewRequest {
 		if e.Ping.Group.ID != "" {

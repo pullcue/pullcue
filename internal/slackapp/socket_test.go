@@ -172,6 +172,13 @@ func TestDispatchAcknowledgements(t *testing.T) {
 			wantOrder: "handle ack",
 		},
 		{
+			name:      "a submission that closes every view",
+			req:       request("interactive", submissionPayload(`{"id":"T1"}`, "null")),
+			handler:   &fakeHandler{reply: SubmissionReply{CloseAll: true}},
+			wantAck:   `{"response_action":"clear"}`,
+			wantOrder: "handle ack",
+		},
+		{
 			name:      "a command answered before the work",
 			req:       request("slash_commands", commandPayload("")),
 			handler:   &fakeHandler{early: true, command: chat.NewMessage(chat.Line{chat.Text("once")})},
