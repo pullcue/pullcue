@@ -21,7 +21,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add rules.",
+        "text": "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add channel notifications.",
         "verbatim": true
       }
     },
@@ -58,7 +58,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*This channel*\nNo rules yet. Add a rule to have PullCue post pull requests here.",
+        "text": "*This channel*\nNo notifications yet. Add one to have PullCue post pull requests here.",
         "verbatim": true
       }
     },
@@ -69,7 +69,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "List rules",
+            "text": "List notifications",
             "emoji": false
           },
           "action_id": "help_list"
@@ -78,7 +78,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "Add a rule",
+            "text": "Add a notification",
             "emoji": false
           },
           "action_id": "help_add"

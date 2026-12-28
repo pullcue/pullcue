@@ -58,7 +58,7 @@ type Help struct {
 }
 
 // HelpView builds the popup. One button at most is green: Connect GitHub for a
-// user with no link, whose account comes first, and otherwise Add a rule.
+// user with no link, whose account comes first, and otherwise Add a notification.
 func HelpView(h Help, command string) slack.ModalViewRequest {
 	var blocks []slack.Block
 	if h.Notice != "" {
@@ -84,7 +84,7 @@ func HelpView(h Help, command string) slack.ModalViewRequest {
 
 // loadingHelp is what the popup opens as, until what it shows has been read.
 func loadingHelp(command string) slack.ModalViewRequest {
-	return WaitingView("Loading PullCue…", "PullCue is looking up your GitHub account and the rules here.", "run "+command+" again.")
+	return WaitingView("Loading PullCue…", "PullCue is looking up your GitHub account and this channel's notifications.", "run "+command+" again.")
 }
 
 // helpCommands names the command's words, for those who would rather type.
@@ -101,7 +101,7 @@ func helpAccount(h Help, command string) []slack.Block {
 		connect := slack.NewButtonBlockElement(actionHelpConnect, "", plain("Connect GitHub")).
 			WithURL(h.ConnectURL).WithStyle(slack.StylePrimary)
 		return []slack.Block{
-			headed(title, "Not linked yet. Link it to get direct messages about your pull requests and to add rules."),
+			headed(title, "Not linked yet. Link it to get direct messages about your pull requests and to add channel notifications."),
 			slack.NewActionBlock("", connect),
 			slack.NewContextBlock("", plain(fmt.Sprintf("The button works once and expires in %d minutes. Run %s again for a new one. %s",
 				int(linking.Expiry.Minutes()), command, notFoundHint))),
@@ -118,26 +118,26 @@ func helpAccount(h Help, command string) []slack.Block {
 }
 
 // helpChannel is the channel's rules, with buttons to list them and to add one.
-// Where rules cannot post, it says so and has no buttons. Add a rule is there for
+// Where rules cannot post, it says so and has no buttons. Add a notification is there for
 // a user with no link too, who may have linked since the popup was drawn.
 func helpChannel(h Help, command string) []slack.Block {
 	const title = "This channel"
 	switch {
 	case h.Direct:
-		return []slack.Block{headed("Channels", "Run "+command+" in a channel to see its rules or to add one.")}
+		return []slack.Block{headed("Channels", "Run "+command+" in a channel to see its notifications or to add one.")}
 	case h.Absent:
 		return []slack.Block{headed(title, "PullCue is not in this channel. Run /invite @"+slackapp.CurrentSpec().BotName+
 			" so that it can post here, then run "+command+" again.")}
 	}
-	text := "No rules yet. Add a rule to have PullCue post pull requests here."
+	text := "No notifications yet. Add one to have PullCue post pull requests here."
 	if n := len(h.Rules); n > 0 {
-		text = counted(n, "rule posts", "rules post")[0] + " pull requests here, from " + repositoriesPosted(h.Rules) + "."
+		text = counted(n, "notification is", "notifications are")[0] + " set up here, for pull requests in " + repositoriesPosted(h.Rules) + "."
 	}
-	list := slack.NewButtonBlockElement(actionHelpList, "", plain("List rules"))
+	list := slack.NewButtonBlockElement(actionHelpList, "", plain("List notifications"))
 	if n := len(h.Rules); n >= rules.Limit {
 		return []slack.Block{headed(title, text), slack.NewActionBlock("", list), slack.NewContextBlock("", plain(rules.LimitMessage(n)))}
 	}
-	add := slack.NewButtonBlockElement(actionHelpAdd, "", plain("Add a rule"))
+	add := slack.NewButtonBlockElement(actionHelpAdd, "", plain("Add a notification"))
 	if len(h.Links) > 0 {
 		add.WithStyle(slack.StylePrimary)
 	}
@@ -259,7 +259,7 @@ func (u *UI) helpAction(ctx context.Context, a slackapp.Action) {
 	case actionHelpList:
 		view, err := u.listOf(ctx, channel, "")
 		if err != nil {
-			view = ResultView("Channel rules", "Close", errorAlert("", msgHelpFailed)...)
+			view = ResultView("Channel notifications", "Close", errorAlert("", msgHelpFailed)...)
 		}
 		u.replaceHelp(ctx, a.User, a.ViewID, view)
 	case actionHelpAdd:
@@ -279,12 +279,12 @@ func (u *UI) helpAddRule(ctx context.Context, a slackapp.Action, m metadata) {
 	list, listErr := u.rules.List(toOpen, channel)
 	if err := errors.Join(linksErr, listErr); err != nil {
 		u.log.Error("could not read whether a rule can be added", "chat_user", a.User.ID, "channel", channel.ID, "err", err)
-		u.replaceHelp(ctx, a.User, a.ViewID, ResultView("Add a rule", "Close", errorAlert("", msgHelpFailed)...))
+		u.replaceHelp(ctx, a.User, a.ViewID, ResultView("Add a notification", "Close", errorAlert("", msgHelpFailed)...))
 		return
 	}
 	switch {
 	case len(links) == 0:
-		if _, err := u.views.PushView(toOpen, a.Trigger, ConnectView("Close this and press Connect GitHub, then add the rule.")); err != nil {
+		if _, err := u.views.PushView(toOpen, a.Trigger, ConnectView("Close this and press Connect GitHub, then add the notification.")); err != nil {
 			u.log.Error("could not push the view that says to link first", "chat_user", a.User.ID, "err", err)
 		}
 		u.drawHelp(ctx, a.User, a.ViewID, m, "")

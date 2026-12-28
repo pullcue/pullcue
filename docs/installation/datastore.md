@@ -1,6 +1,6 @@
 # Choose a data store
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](#what-the-setup-page-keeps). It keeps no credentials there.
+PullCue keeps a small amount of data: account links, each person's notification settings, the notifications set up in channels, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](#what-the-setup-page-keeps). It keeps no credentials there.
 
 The record of a pull request holds its title, the first 2,000 characters of its description, the first 1,000 of what each reviewer who requests changes wrote in their review, its labels, and the names of its author and reviewers. PullCue writes its messages from it, and deletes it 30 days after the pull request closes.
 
@@ -53,4 +53,4 @@ One variable, `PULLCUE_STORE_URL`, names the store. PullCue reads it when it sta
 
 ## If the data is lost
 
-PullCue still starts. People link their accounts again, subscribe to their repositories again, and channel rules are added again. See [Backing up](maintenance.md#backing-up).
+PullCue still starts. People link their accounts again, subscribe to their repositories again, and set up their channel notifications again. See [Backing up](maintenance.md#backing-up).

@@ -424,7 +424,7 @@ func TestSlackUserLeavesTheApp(t *testing.T) {
 			if err := leave(a); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := <-posts, "C1 PullCue removed the ping from rule 1 (acme/api), because <@U7>'s Slack account has been deactivated."; got != want {
+			if got, want := <-posts, "C1 PullCue removed the ping from the channel notification for acme/api, because <@U7>'s Slack account has been deactivated."; got != want {
 				t.Errorf("posted %q, want %q", got, want)
 			}
 			if n := strings.Count(logs.String(), `msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" component=peopleleft name=@dana chat_user=U7`); n != 1 {
@@ -491,7 +491,7 @@ func TestPeopleLeftUserGroups(t *testing.T) {
 			if err := a.PeopleLeft.CheckChat(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := <-posts, "PullCue removed the ping from rule 1 (acme/api), because the user group @payments-duty has been disabled in Slack."; got != want {
+			if got, want := <-posts, "PullCue removed the ping from the channel notification for acme/api, because the user group @payments-duty has been disabled in Slack."; got != want {
 				t.Errorf("posted %q, want %q", got, want)
 			}
 			if n := int(asked.Load()); n != len(tt.groups) {

@@ -2,7 +2,7 @@
 
 PullCue needs to know which Slack user you are on GitHub. You tell it once, by signing in to GitHub from Slack. Nobody can link your GitHub account unless you sign in and confirm, and PullCue never guesses from your name or email address.
 
-Until you connect, PullCue sends you no direct messages, and you cannot add or change a channel's rules.
+Until you connect, PullCue sends you no direct messages, and you cannot add or change a channel's notifications.
 
 ## Connect
 
@@ -54,9 +54,9 @@ If you have opened the link, close the page without choosing **Link accounts**. 
 
 If you have already confirmed, run `/pullcue connect` yourself and approve on GitHub again. The link then moves to your own Slack account.
 
-Channel rules the other person added stay, and keep posting. `/pullcue list` shows the rules of one channel, and the other person may have used a private channel that you cannot see. Ask whoever runs PullCue to look in its log. A `linking callback` line with the outcome `linked` has your GitHub login and the other person's Slack user ID. Each `rule saved` line has the rule's number, the channel's ID and the Slack user ID of whoever saved it.
+Channel notifications the other person added stay, and keep posting. `/pullcue list` shows the notifications of one channel, and the other person may have used a private channel that you cannot see. Ask whoever runs PullCue to look in its log. A `linking callback` line with the outcome `linked` has your GitHub login and the other person's Slack user ID. Each `rule saved` line is about a channel notification, which the log calls a rule. It has the notification's number, the channel's ID and the Slack user ID of whoever saved it.
 
-To delete a rule, run `/pullcue list` in its channel. You have to be in the channel, and your GitHub account has to be able to read the repositories the rule names. If you are not in the channel, ask someone who is to add you, or to remove PullCue from it, which stops the posts.
+To delete a channel notification, run `/pullcue list` in its channel. You have to be in the channel, and your GitHub account has to be able to read the repositories it names. If you are not in the channel, ask someone who is to add you, or to remove PullCue from it, which stops the posts.
 
 ## More than one GitHub account
 

@@ -2,7 +2,7 @@
 
 PullCue posts each pull request in a channel as a card, which comes in three sizes. This page shows the same pull request in each. The card's [icon](channels.md#the-card) says where the pull request is, whatever the size.
 
-The **Card** setting of a [channel's rule](channels.md) decides the size, and different rules can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the rule. The new size applies to later posts, and to an earlier one the next time its icon changes.
+The **Card** setting of a [channel notification](channels.md) decides the size, and different notifications can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts, and to an earlier one the next time its icon changes.
 
 ## Large
 
@@ -12,7 +12,7 @@ The card shows the whole description. Slack folds a long one behind **Show more*
 
 ## Medium
 
-The card shows the first two lines of the description, or less if they are long. If there is more, **Read more** opens the pull request on GitHub. A rule has this size unless you choose another.
+The card shows the first two lines of the description, or less if they are long. If there is more, **Read more** opens the pull request on GitHub. A notification has this size unless you choose another.
 
 ![The same post with a medium card. It has the title, the repository, the team, the first two lines of the description with a Read more link, the author and the label](images/card-medium@3x.png)
 

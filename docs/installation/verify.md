@@ -74,7 +74,7 @@ Nothing should be in red. In a container, the row "This page" says that anyone w
 1. **Run the command.** In any channel, type `/pullcue`. PullCue opens a window, which only you can see, with buttons for what it can do.
 2. **Link your accounts.** Type `/pullcue connect` and follow the link. GitHub asks you to authorise, PullCue asks you to confirm the two accounts, and then confirms in a direct message.
 3. **Add PullCue to a channel.** In a test channel, type `/invite @PullCue`.
-4. **Add a rule.** In that channel, type `/pullcue add`. A form opens. Name a repository the GitHub App can see, and save.
+4. **Add a channel notification.** In that channel, type `/pullcue add`. A form opens. Name a repository the GitHub App can see, and save.
 5. **Open a pull request** in that repository. PullCue posts it in the channel.
 
 ## 5. Tidy up

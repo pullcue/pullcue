@@ -52,7 +52,7 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 		t.Fatalf("%d notes after an add, want 1", len(notes))
 	}
 	checkNote(t, notes[0], dev,
-		" added rule 1: acme/api, acme/web, team acme/payments, must have frontend and urgent, skip if labelled wip or draft.")
+		" added a channel notification: acme/api, acme/web (team acme/payments, must have frontend and urgent, skip if labelled wip or draft).")
 
 	e = EditOf(added)
 	e.Team = ""
@@ -66,7 +66,8 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 	if len(notes) != 2 {
 		t.Fatalf("%d notes after a change, want 2", len(notes))
 	}
-	checkNote(t, notes[1], other, " changed rule 1. It is now acme/api.")
+	checkNote(t, notes[1], other, " changed the channel notification for acme/api, acme/web "+
+		"(team acme/payments, must have frontend and urgent, skip if labelled wip or draft). It is now for acme/api.")
 
 	if err := fx.svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
 		t.Fatal(err)
@@ -75,7 +76,7 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 	if len(notes) != 3 {
 		t.Fatalf("%d notes after a delete, want 3", len(notes))
 	}
-	checkNote(t, notes[2], dev, " deleted rule 1 (acme/api).")
+	checkNote(t, notes[2], dev, " deleted the channel notification for acme/api.")
 
 	// Deleting a rule that is not there changes nothing, and says nothing.
 	if err := fx.svc.Delete(ctx, dev, changed.Number, changed.Version); err != nil {
@@ -83,6 +84,52 @@ func TestAddChangeAndDeleteAreAnnounced(t *testing.T) {
 	}
 	if n := len(fx.notes(t)); n != 3 {
 		t.Errorf("%d notes after deleting a deleted rule, want 3", n)
+	}
+}
+
+// TestNotesSumUpANotification checks that the team and the labels stay apart
+// from the sentence around them, and that a change that the summary does not
+// show is not told as one that it does.
+func TestNotesSumUpANotification(t *testing.T) {
+	const all = "acme/api, acme/web (team acme/payments, must have frontend)"
+	fx := newFixture(t)
+	fx.svc.platform = "Slack"
+	e := goodEdit()
+	e.RequireLabels, e.ExcludeLabels = "frontend", ""
+	added, err := fx.svc.Add(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the person it pings changes.
+	e = EditOf(added)
+	e.Ping = pingsDana
+	changed, err := fx.svc.Change(ctx, dev, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removePings(t, fx.svc, 1)
+	now, found, err := fx.db.Rule(ctx, changed.Number)
+	if err != nil || !found {
+		t.Fatalf("the rule: found %v, %v", found, err)
+	}
+	if err := fx.svc.Delete(ctx, dev, now.Number, now.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []chat.Line{
+		{chat.MentionUser(dev), chat.Text(" added a channel notification: " + all + ".")},
+		{chat.MentionUser(dev), chat.Text(" changed the channel notification for " + all + ".")},
+		{chat.Text("PullCue removed the ping from the channel notification for " + all + ", because "), chat.MentionUser(dana), chat.Text("'s Slack account has been deactivated.")},
+		{chat.MentionUser(dev), chat.Text(" deleted the channel notification for " + all + ".")},
+	}
+	notes := fx.notes(t)
+	if len(notes) != len(want) {
+		t.Fatalf("%d notes, want %d", len(notes), len(want))
+	}
+	for i, n := range notes {
+		if got, want := n.Message.PlainText(), (chat.Message{Lines: want[i : i+1]}).PlainText(); got != want {
+			t.Errorf("note %d is %q\nwant %q", i, got, want)
+		}
 	}
 }
 
@@ -275,8 +322,8 @@ func testRemovePings(t *testing.T) {
 
 	notes := fx.notes(t)
 	want := []chat.Line{
-		{chat.Text("PullCue removed the ping from rule 1 (acme/api), because "), chat.MentionUser(dana), chat.Text("'s Slack account has been deactivated.")},
-		{chat.Text("PullCue removed the ping from rule 2 (acme/api, acme/web), because "), chat.MentionUser(elsewhere), chat.Text("'s Slack account has been deactivated.")},
+		{chat.Text("PullCue removed the ping from the channel notification for acme/api, because "), chat.MentionUser(dana), chat.Text("'s Slack account has been deactivated.")},
+		{chat.Text("PullCue removed the ping from the channel notification for acme/api, acme/web, because "), chat.MentionUser(elsewhere), chat.Text("'s Slack account has been deactivated.")},
 	}
 	if len(notes) != len(want) {
 		t.Fatalf("%d notes, want %d", len(notes), len(want))
@@ -325,7 +372,7 @@ func TestRemoveGroupPings(t *testing.T) {
 		t.Errorf("RemoveGroupPings = %d, %v; want 1", n, err)
 	}
 	notes := fx.notes(t)
-	want := chat.Message{Small: true, Lines: []chat.Line{{chat.Text("PullCue removed the ping from rule 1 (acme/api), because "),
+	want := chat.Message{Small: true, Lines: []chat.Line{{chat.Text("PullCue removed the ping from the channel notification for acme/api, because "),
 		chat.Text("the user group @payments-duty has been disabled in Slack.")}}}
 	if len(notes) != 1 || notes[0].Channel != channel || !reflect.DeepEqual(notes[0].Message, want) {
 		t.Errorf("notes %+v\nwant %+v", notes, want)

@@ -62,7 +62,7 @@ func (e *NewerError) Error() string {
 var ErrEarlier = errors.New("the data store is from a build of PullCue before the first release. " +
 	"Its records about pull requests have to be removed before this version can use it. Stop PullCue, and run " +
 	"\"go run ./dev/tool remove-prs\" in a checkout of PullCue's source, from the directory with this configuration. " +
-	"It keeps the links, people's settings and the channel rules. Or start with an empty data store")
+	"It keeps the links, people's settings and the notifications set up in channels. Or start with an empty data store")
 
 // CheckFormat returns a *NewerError if a later version of PullCue has
 // converted the store, or has begun to, and ErrEarlier if the store is of an

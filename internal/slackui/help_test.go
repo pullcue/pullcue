@@ -100,24 +100,24 @@ func TestHelpView(t *testing.T) {
 	}{
 		"no link": {
 			h:       Help{ConnectURL: "https://github.example/authorize"},
-			account: "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add rules.", accountButtons: "Connect GitHub*",
-			channel: "*This channel*\nNo rules yet. Add a rule to have PullCue post pull requests here.", buttons: "List rules, Add a rule",
+			account: "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add channel notifications.", accountButtons: "Connect GitHub*",
+			channel: "*This channel*\nNo notifications yet. Add one to have PullCue post pull requests here.", buttons: "List notifications, Add a notification",
 		},
 		"one rule": {
 			h:       Help{Links: linked, Rules: []records.Rule{ruleFor("acme/api")}},
 			account: octocat, accountButtons: "Disconnect",
-			channel: "*This channel*\n1 rule posts pull requests here, from acme/api.", buttons: "List rules, Add a rule*",
+			channel: "*This channel*\n1 notification is set up here, for pull requests in acme/api.", buttons: "List notifications, Add a notification*",
 		},
 		"full": {
 			h:       Help{Links: append(slices.Clone(linked), records.Link{GitHubUserID: 2, GitHubLogin: "octocat-work"}), Rules: many},
 			account: "*Your GitHub account*\nLinked to @octocat and @octocat-work.", accountButtons: "Disconnect",
-			channel: "*This channel*\n5 rules post pull requests here, from acme/r0, acme/api, acme/r1 and 3 more repositories.", buttons: "List rules",
+			channel: "*This channel*\n5 notifications are set up here, for pull requests in acme/r0, acme/api, acme/r1 and 3 more repositories.", buttons: "List notifications",
 			small: rules.LimitMessage(5),
 		},
 		"direct message": {
 			h:       Help{Links: linked, Direct: true},
 			account: octocat, accountButtons: "Disconnect",
-			channel: "*Channels*\nRun /pullcue in a channel to see its rules or to add one.",
+			channel: "*Channels*\nRun /pullcue in a channel to see its notifications or to add one.",
 		},
 		"not in the channel": {
 			h:       Help{Links: linked, Absent: true, Rules: many},
@@ -149,7 +149,7 @@ func (f fixture) helpOpened(t *testing.T) slack.ModalViewRequest {
 	t.Helper()
 	c := f.slack.expect(t, "views.open", "views.update")
 	if v := c[0].view(t); v.Title.Text != "Loading PullCue…" || v.CallbackID != callbackWaiting ||
-		!slices.Equal(sections(v), []string{"PullCue is looking up your GitHub account and the rules here."}) ||
+		!slices.Equal(sections(v), []string{"PullCue is looking up your GitHub account and this channel's notifications."}) ||
 		under(v)[""] != "This usually takes a few seconds. If nothing changes after a minute, close this and run /pullcue again." {
 		t.Errorf("opened as %s", c[0].View)
 	}
@@ -166,7 +166,7 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%q gave %q", text, got)
 		}
 		account, channel := helpParts(t, f.helpOpened(t))
-		if a, c := account.names(), channel.names(); a != "Connect GitHub*" || c != "List rules, Add a rule" {
+		if a, c := account.names(), channel.names(); a != "Connect GitHub*" || c != "List notifications, Add a notification" {
 			t.Errorf("%q gave the buttons %q and %q", text, a, c)
 		}
 		if b := account.buttons[0]; !strings.HasPrefix(b.URL, authorize) {
@@ -178,7 +178,7 @@ func TestHelp(t *testing.T) {
 	f.seed(t, ruleFor("acme/api"))
 	f.command(command(alice, ""))
 	account, channel := helpParts(t, f.helpOpened(t))
-	if !strings.HasSuffix(account.text, "Linked to @octocat.") || !strings.Contains(channel.text, "1 rule posts") {
+	if !strings.HasSuffix(account.text, "Linked to @octocat.") || !strings.Contains(channel.text, "1 notification is set up") {
 		t.Errorf("drew %q and %q", account.text, channel.text)
 	}
 
@@ -276,7 +276,7 @@ func TestHelpButtons(t *testing.T) {
 		f.press(actionHelpAdd, here)
 		c := f.slack.expect(t, "views.push", "views.update")
 		if v := c[0].view(t); c[0].Trigger != "T-BTN" || v.CallbackID != callbackConnect ||
-			sections(v)[1] != "Close this and press Connect GitHub, then add the rule." {
+			sections(v)[1] != "Close this and press Connect GitHub, then add the notification." {
 			t.Errorf("pushed %s", c[0].View)
 		}
 		// The popup beneath gets a fresh link.

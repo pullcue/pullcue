@@ -47,7 +47,7 @@ func CurrentSpec() Spec {
 		Scopes:              slices.Concat([]string{"commands", "chat:write", reactScope, "users:read"}, membershipScopes, []string{joinScope, groupsScope}),
 		BotEvents:           []string{"app_home_opened", "user_change"},
 		Command:             "/pullcue",
-		CommandDescription:  "Link your GitHub account, or edit this channel's rules",
+		CommandDescription:  "Link your GitHub account, or manage this channel's notifications",
 		CommandUsageHint:    "connect | disconnect | list | add",
 		Interactivity:       true,
 		SocketMode:          true,

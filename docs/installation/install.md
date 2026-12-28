@@ -110,7 +110,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 | Who owns the repositories | How the GitHub App is made |
 |---|---|
 | One organisation, also if it is part of a GitHub enterprise | [With one button on the setup page](github-app.md), by an owner of the organisation |
-| A personal account | The same, by that person. There are no teams, so channel rules use repositories and labels. Only that person can link their GitHub account |
+| A personal account | The same, by that person. There are no teams, so channel notifications use repositories and labels. Only that person can link their GitHub account |
 | Several organisations in one GitHub enterprise | [By hand](github-app-manual.md), owned by the enterprise, by an enterprise owner. On the setup page this is **Create the GitHub App for an enterprise**, which opens GitHub's form with every field filled in except the webhook secret. An owner of each organisation then installs it |
 | Several organisations with no enterprise | One PullCue serves one of them. The GitHub App is private to its owner, and making it public is not a way round that. PullCue uninstalls itself from every account that does not own the GitHub App. A second PullCue needs a Slack App of its own, and two in one workspace would both have the `/pullcue` command |
 
@@ -132,9 +132,9 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 
 ### Data
 
-PullCue keeps account links, what each person has chosen to be notified about, channel rules, a record of open pull requests with the start of their descriptions and of the reviews that request changes, what is waiting to be sent, what it has sent, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
+PullCue keeps account links, what each person has chosen to be notified about, the notifications set up in channels, a record of open pull requests with the start of their descriptions and of the reviews that request changes, what is waiting to be sent, what it has sent, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. There are two stores, and no others: not Postgres, MySQL, Redis or DynamoDB.
 
-- **[The built-in file](datastore-file.md)** is the default, and right for nearly everyone. It needs a disk that outlives PullCue, and allows one copy. On Kubernetes that means one replica and a PersistentVolumeClaim (PVC) mounted at `/data`. The Helm chart creates the PVC. If the user writes their own manifests, check that they have one: without it, every account link, setting and channel rule is lost when the pod is replaced.
+- **[The built-in file](datastore-file.md)** is the default, and right for nearly everyone. It needs a disk that outlives PullCue, and allows one copy. On Kubernetes that means one replica and a PersistentVolumeClaim (PVC) mounted at `/data`. The Helm chart creates the PVC. If the user writes their own manifests, check that they have one: without it, every account link, setting and channel notification is lost when the pod is replaced.
 - **[Cloud Firestore](datastore-firestore.md)** is for running several copies, or with no disk. It needs a Google Cloud project, though PullCue can run anywhere.
 
 One copy is not a risk to argue about: a restart loses nothing. The data can be moved to the other store later.

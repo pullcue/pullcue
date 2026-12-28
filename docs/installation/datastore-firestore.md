@@ -13,7 +13,7 @@ Most installs do not need Firestore, and [Choose a data store](datastore.md) say
 5. Copy the data from the file to the database.
 6. Remove the setup token, which takes PullCue out of setup mode. It then works from Firestore.
 
-**If PullCue is already working,** follow all six. Step 5 copies its data, so that nobody has to link their account or add a channel rule again, and step 6 starts PullCue on the copy.
+**If PullCue is already working,** follow all six. Step 5 copies its data, so that nobody has to link their account or add a channel notification again, and step 6 starts PullCue on the copy.
 
 PullCue is out of action for part of that time. It keeps working through steps 1 to 3, except on a Compute Engine VM, which step 3 stops for a minute or two. From step 4 until step 6 is done, PullCue sends no notifications and `/pullcue` does not answer. When it starts work again, it asks GitHub for what it missed and sends the notifications that are still due. Anything that happened more than 30 minutes earlier [comes in one list](maintenance.md#stopping-and-restarting), so do steps 4 to 6 in one sitting, to keep the stop short. Notifications that were still waiting to be sent are copied with the rest of the data, and are dropped once they have waited 24 hours.
 
@@ -273,7 +273,7 @@ Otherwise, the page's section "Data store" says one of three things:
 
 **On a new install, you have finished with this page.** Carry on with the install, by creating the [GitHub App](github-app.md) and the [Slack App](slack-app.md).
 
-**If PullCue has data to copy, leave it in setup mode until step 6.** Without the setup token, PullCue would start work on the empty database, where nobody's account is linked and no channel has rules. Do not create a GitHub App or a Slack App on the setup page either. Creating one saves a record in the database, which can stop the copy in step 5.
+**If PullCue has data to copy, leave it in setup mode until step 6.** Without the setup token, PullCue would start work on the empty database, where nobody's account is linked and no channel has notifications set up. Do not create a GitHub App or a Slack App on the setup page either. Creating one saves a record in the database, which can stop the copy in step 5.
 
 ## 5. Copy the data
 
@@ -363,7 +363,7 @@ Remove the token from where you set it in step 4. If that was a secret manager, 
 
 <!-- /tabs -->
 
-To check that PullCue works, [read its log](verify.md#2-read-the-log), which has the same lines as after the install. If PullCue cannot use the database, it exits, and the log says why. When the log has those lines, type `/pullcue list` in a channel that has rules, and check that they are all there.
+To check that PullCue works, [read its log](verify.md#2-read-the-log), which has the same lines as after the install. If PullCue cannot use the database, it exits, and the log says why. When the log has those lines, type `/pullcue list` in a channel that has notifications set up, and check that they are all there.
 
 ## Moving back to the built-in file
 

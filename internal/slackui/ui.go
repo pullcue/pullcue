@@ -93,8 +93,8 @@ func (u *UI) help() chat.Message {
 		chat.Line{chat.Text("PullCue tells you in Slack when a pull request needs your attention. Commands:")},
 		chat.Line{chat.Text(u.command + " connect: link your GitHub account")},
 		chat.Line{chat.Text(u.command + " disconnect: remove your links to GitHub")},
-		chat.Line{chat.Text(u.command + " list: show the rules that post to this channel")},
-		chat.Line{chat.Text(u.command + " add: add a rule that posts to this channel")},
+		chat.Line{chat.Text(u.command + " list: show this channel's notifications")},
+		chat.Line{chat.Text(u.command + " add: add a notification to this channel")},
 	)
 }
 

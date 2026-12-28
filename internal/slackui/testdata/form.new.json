@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Add a rule",
+    "text": "Add a notification",
     "emoji": false
   },
   "blocks": [
@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "PullCue posts each pull request that matches this rule in \u003c#C1\u003e once, and then follows it up as you choose below."
+        "text": "Choose which pull requests PullCue posts in \u003c#C1\u003e. It posts each one once, and then follows it up as you choose below."
       }
     },
     {
@@ -50,7 +50,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "The GitHub organisation, or personal account, that owns the rule's repositories and team.",
+        "text": "The GitHub organisation, or personal account, that owns the repositories and the team.",
         "emoji": false
       }
     },
@@ -96,7 +96,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "A team in the organisation, by its slug. The rule matches pull requests that request its review. Leave it empty to match every pull request.",
+        "text": "A team in the organisation, by its slug. Only pull requests that request its review are posted. Leave it empty to post every pull request.",
         "emoji": false
       },
       "optional": true
@@ -144,7 +144,7 @@
       },
       "hint": {
         "type": "plain_text",
-        "text": "If any of these labels is on the pull request, the rule does not match it. PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.",
+        "text": "A pull request with any of these labels is not posted. PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.",
         "emoji": false
       },
       "optional": true

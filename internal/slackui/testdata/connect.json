@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "plain_text",
-        "text": "To add, change or delete a rule, link your GitHub account first. PullCue needs it to check that you can read the rule's repositories.",
+        "text": "To add, change or delete a channel notification, link your GitHub account first. PullCue needs it to check that you can read the notification's repositories.",
         "emoji": false
       }
     },

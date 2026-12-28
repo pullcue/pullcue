@@ -3,7 +3,7 @@ package main
 var fromSlack = diagram{
 	name:  "from-slack",
 	title: "What comes back from Slack",
-	intro: "Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.",
+	intro: "Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel notification, which the code calls a rule.",
 	covers: []string{
 		"internal/slackapp", "internal/slackui", "internal/rules", "internal/access", "internal/settings", "internal/alerts", "internal/peopleleft", "docs/implementation.md#questions-about-a-person", "docs/implementation.md#when-links-are-removed", "docs/implementation.md#slack", "docs/implementation.md#startup-validation",
 	},
@@ -40,14 +40,14 @@ var fromSlack = diagram{
 		table{
 			head: []string{"What arrives", "Its answer", "What PullCue does"},
 			rows: [][]string{
-				{"/pullcue", "within 3 seconds", "Opens a popup with the person's GitHub account, the channel's rules, and buttons for the commands below"},
+				{"/pullcue", "within 3 seconds", "Opens a popup with the person's GitHub account, the channel's notifications, and buttons for the commands below"},
 				{"/pullcue connect, disconnect", "within 3 seconds", "Replies with a link to GitHub, or removes the person's links"},
-				{"/pullcue list, add", "within 3 seconds", "Opens the channel's list of rules, or the form for a new one"},
+				{"/pullcue list, add", "within 3 seconds", "Opens the list of the channel's notifications, or the form for a new one"},
 				{"A form is submitted", "within 3 seconds", "Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result"},
 				{"The menu of user groups is opened or typed in", "within 3 seconds", "Lists the workspace's user groups that match, for a rule to mention"},
 				{"A button is pressed", "acknowledged at once", "Opens a form, redraws a screen, or answers a subscription offer"},
 				{"The App Home tab is opened", "acknowledged at once", "Reads the person's accounts and settings, and draws the tab"},
-				{"A user is deactivated", "acknowledged at once", "Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed"},
+				{"A user is deactivated", "acknowledged at once", "Removes their account links, and their ping from channel notifications. A check once a day finds anyone who was missed"},
 			},
 		},
 		heading("How PullCue checks that Slack is working"),

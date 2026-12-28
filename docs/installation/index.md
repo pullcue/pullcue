@@ -41,7 +41,7 @@ Three choices shape an install: where PullCue runs, where it keeps its data, and
 
 ### Where to keep the data
 
-PullCue keeps a small amount of data, such as account links and channel rules.
+PullCue keeps a small amount of data, such as account links and the notifications set up in channels.
 
 | Option | Suits | Page |
 |---|---|---|

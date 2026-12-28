@@ -37,8 +37,8 @@ const (
 	helpMessage = "PullCue tells you in Slack when a pull request needs your attention. Commands:\n" +
 		"/pullcue connect: link your GitHub account\n" +
 		"/pullcue disconnect: remove your links to GitHub\n" +
-		"/pullcue list: show the rules that post to this channel\n" +
-		"/pullcue add: add a rule that posts to this channel"
+		"/pullcue list: show this channel's notifications\n" +
+		"/pullcue add: add a notification to this channel"
 )
 
 // failingStore fails every List, so reading a user's links fails.
@@ -344,7 +344,7 @@ func TestUserDeactivatedWhoIsPinged(t *testing.T) {
 
 	event.Deactivated = true
 	f.ui.UserChanged(ctx, event)
-	const note = "PullCue removed the ping from rule 1 (acme/api), because @U1's Slack account has been deactivated."
+	const note = "PullCue removed the ping from the channel notification for acme/api, because @U1's Slack account has been deactivated."
 	if m := <-f.notes.posted; m.PlainText() != note || !m.Small {
 		t.Errorf("note %q, small %v", m.PlainText(), m.Small)
 	}

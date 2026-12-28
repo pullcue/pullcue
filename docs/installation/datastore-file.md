@@ -29,7 +29,7 @@ To run more than one copy, [keep the data in Firestore](datastore-firestore.md).
 
 ## On Kubernetes
 
-**The built-in file needs a PersistentVolumeClaim (PVC) mounted at `/data`, and one replica only.** Without the PVC, `pullcue.db` is lost each time the pod is replaced, such as in an upgrade or when its node is drained. People then have to link their accounts again, and channel rules have to be added again.
+**The built-in file needs a PersistentVolumeClaim (PVC) mounted at `/data`, and one replica only.** Without the PVC, `pullcue.db` is lost each time the pod is replaced, such as in an upgrade or when its node is drained. People then have to link their accounts again, and channel notifications have to be added again.
 
 The Helm chart creates the PVC and runs one pod. If you write your own manifests, add the PVC yourself, set `replicas: 1`, and use the `Recreate` strategy, so that the old pod stops before the new one starts.
 
@@ -45,7 +45,7 @@ With the chart:
 
 Stop PullCue, copy `pullcue.db`, and start PullCue again. On Kubernetes, snapshot the volume.
 
-If the file is lost, PullCue still starts with an empty one. People link their accounts again, subscribe to their repositories again, and channel rules are added again. See [Backing up](maintenance.md#backing-up).
+If the file is lost, PullCue still starts with an empty one. People link their accounts again, subscribe to their repositories again, and set up their channel notifications again. See [Backing up](maintenance.md#backing-up).
 
 ## Moving to Firestore
 

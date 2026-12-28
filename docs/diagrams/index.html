@@ -423,7 +423,7 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 </svg>
 </div>
 <h3>What is kept, who writes it and who reads it back</h3>
-<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 620" role="img" aria-label="The main writers and readers of each kind of record: account links, people&#39;s settings, channel rules, pull requests, the queue, and what was told." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 620" role="img" aria-label="The main writers and readers of each kind of record: account links, people&#39;s settings, channel notifications, pull requests, the queue, and what was told." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
 <rect width="1400" height="620" fill="#f8f3eb"/>
 <polyline points="360,84 491,84" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="500,84 491,79 491,89" fill="#6f6878"/>
@@ -472,9 +472,9 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <text x="1210" y="196" text-anchor="middle" font-size="15" fill="#625d68">does this author want to hear?</text>
 <rect x="20" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <text x="190" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Slack screens</text>
-<text x="190" y="292" text-anchor="middle" font-size="15" fill="#625d68">the rule form</text>
+<text x="190" y="292" text-anchor="middle" font-size="15" fill="#625d68">the channel notification form</text>
 <rect x="500" y="238" width="400" height="76" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
-<text x="700" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Channel rules</text>
+<text x="700" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Channel notifications</text>
 <text x="700" y="292" text-anchor="middle" font-size="15" fill="#625d68">which PRs go to which channel</text>
 <rect x="1040" y="238" width="340" height="76" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <text x="1210" y="271" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">The pass and the worker</text>
@@ -518,7 +518,7 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 </section>
 <section id="from-slack">
 <h2>5. What comes back from Slack</h2>
-<p class="intro">Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.</p>
+<p class="intro">Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel notification, which the code calls a rule.</p>
 <div class="figure"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 480" role="img" aria-label="A submitted form goes from Slack to the socket, the Slack screens and the rules, which ask GitHub whether the person may do this and save the rule in the data store. The answer goes back the same way." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
 <rect width="1400" height="480" fill="#f8f3eb"/>
 <rect x="304" y="170" width="852" height="206" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
@@ -586,14 +586,14 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 <div class="table"><table>
 <thead><tr><th>What arrives</th><th>Its answer</th><th>What PullCue does</th></tr></thead>
 <tbody>
-<tr><th>/pullcue</th><td>within 3 seconds</td><td>Opens a popup with the person&#39;s GitHub account, the channel&#39;s rules, and buttons for the commands below</td></tr>
+<tr><th>/pullcue</th><td>within 3 seconds</td><td>Opens a popup with the person&#39;s GitHub account, the channel&#39;s notifications, and buttons for the commands below</td></tr>
 <tr><th>/pullcue connect, disconnect</th><td>within 3 seconds</td><td>Replies with a link to GitHub, or removes the person&#39;s links</td></tr>
-<tr><th>/pullcue list, add</th><td>within 3 seconds</td><td>Opens the channel&#39;s list of rules, or the form for a new one</td></tr>
+<tr><th>/pullcue list, add</th><td>within 3 seconds</td><td>Opens the list of the channel&#39;s notifications, or the form for a new one</td></tr>
 <tr><th>A form is submitted</th><td>within 3 seconds</td><td>Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result</td></tr>
 <tr><th>The menu of user groups is opened or typed in</th><td>within 3 seconds</td><td>Lists the workspace&#39;s user groups that match, for a rule to mention</td></tr>
 <tr><th>A button is pressed</th><td>acknowledged at once</td><td>Opens a form, redraws a screen, or answers a subscription offer</td></tr>
 <tr><th>The App Home tab is opened</th><td>acknowledged at once</td><td>Reads the person&#39;s accounts and settings, and draws the tab</td></tr>
-<tr><th>A user is deactivated</th><td>acknowledged at once</td><td>Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed</td></tr>
+<tr><th>A user is deactivated</th><td>acknowledged at once</td><td>Removes their account links, and their ping from channel notifications. A check once a day finds anyone who was missed</td></tr>
 </tbody>
 </table></div>
 <h3>How PullCue checks that Slack is working</h3>

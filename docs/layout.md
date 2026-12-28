@@ -2,7 +2,7 @@
 
 Status: built, 2026-12-19.
 
-This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md).
+This document describes how the Go code is organised: the packages, what each one is for, and the main objects in each. It gives the shape of the code and stops short of fields and signatures. What the code has to do is in [implementation.md](implementation.md). What PullCue looks like from the outside is in [design.md](design.md), and what it does for users is in [features.md](features.md). A rule in the code is what users see as a channel notification.
 
 Package, type and method names here are not final.
 
@@ -218,7 +218,7 @@ A GitHub webhook about a pull request:
 Adding a rule from a channel's list:
 
 1. `slackapp.Socket` decodes the press of the Add button and calls `slackui.UI`, which pushes a loading view through `slackapp.Client`, lists the organisations through `rules.Service` and the workspace's user groups through `slackapp.Client`, and replaces the view with the form.
-2. The user submits the form. `slackapp.Socket` decodes the submission and calls `slackui.UI` again. The UI answers with a view that says "Saving rule…", which `slackapp.Socket` sends as the acknowledgement.
+2. The user submits the form. `slackapp.Socket` decodes the submission and calls `slackui.UI` again. The UI answers with a view that says "Saving notification…", which `slackapp.Socket` sends as the acknowledgement.
 3. `slackui.ReadForm` builds a `rules.Edit`, and the UI calls `rules.Service`.
 4. The service checks the user's link, the repositories, the team and the channel, then writes the rule through `records.DB`.
 5. The UI redraws the list through `slackapp.Client`, and replaces the waiting view with the saved rule, or with the form and what is wrong with it.

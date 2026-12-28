@@ -40,7 +40,7 @@ Non-goals:
 - Direct integration with Okta or any other identity provider.
 - Issuing or renewing TLS certificates. PullCue reads certificate files that something else maintains.
 - A chat platform other than Slack, in the first version. See [Other chat platforms](#other-chat-platforms).
-- An admin role for day-to-day use. Once PullCue is running, users manage channel rules and their own settings themselves. The one administrative task is optional: whoever runs the deployment can supply a list of account links. See [Identity](#identity).
+- An admin role for day-to-day use. Once PullCue is running, users manage channel notifications and their own settings themselves. The one administrative task is optional: whoever runs the deployment can supply a list of account links. See [Identity](#identity).
 
 ## Deployment model
 
@@ -103,7 +103,7 @@ The tarball holds `pullcue`, `LICENSE`, `COPYRIGHT` and `THIRD_PARTY_LICENSES` i
 
 ### Storage
 
-PullCue keeps a small amount of data: account links, users' settings, channel rules, a record of open pull requests, the notifications waiting to be sent, what each person and channel has been told, a record of alerts, for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App, and what was done on the setup page. It holds no app credentials. The record of a PR holds its title, the first 2,000 characters of its description, the first 1,000 of what each reviewer who requests changes wrote in their review, its labels and the names of its author and reviewers, since a message is written from it when it is sent. PullCue deletes it 30 days after the PR closes.
+PullCue keeps a small amount of data: account links, users' settings, the notifications set up in channels, a record of open pull requests, the notifications waiting to be sent, what each person and channel has been told, a record of alerts, for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App, and what was done on the setup page. It holds no app credentials. The record of a PR holds its title, the first 2,000 characters of its description, the first 1,000 of what each reviewer who requests changes wrote in their review, its labels and the names of its author and reviewers, since a message is written from it when it is sent. PullCue deletes it 30 days after the PR closes.
 
 The store is a key-value store. The data has no relations, so PullCue needs nothing more, and a backend can be a document database, an embedded file or a SQL database without the rest of PullCue knowing the difference.
 
@@ -253,7 +253,7 @@ GitHub's advice to anyone this affects is to make the app public. PullCue's app 
 A personal account has repositories and collaborators, but no organisation, no members and no teams. PullCue works there with a few differences:
 
 - **Organisation permissions do not apply.** GitHub only applies them when an app is installed on an organisation. The Members permission is therefore unused, and the account's owner installs the app.
-- **No teams.** Channel rules cannot name a team. They use repositories and labels.
+- **No teams.** Channel notifications cannot name a team. They use repositories and labels.
 - **Only the owner can link.** See [Who can link](#who-can-link). Collaborators can once the repositories are in an organisation, which can be a free one, and they are members of it.
 - **No membership.** Where PullCue would check that a user belongs to an organisation, it checks that they can read a repository instead.
 
@@ -274,12 +274,12 @@ The registration declares the permissions and the owner accepts or declines the 
 
 | Permission | Level | Why |
 |---|---|---|
-| Metadata | Read | Mandatory for all apps. Also used to check that a user can read a repository before they make a channel rule for it |
+| Metadata | Read | Mandatory for all apps. Also used to check that a user can read a repository before they add a channel notification for it |
 | Pull requests | Read | PR state, reviewers, reviews, labels |
 | Checks | Read | Check runs on a PR's head commit |
 | Commit statuses | Read | Statuses on a PR's head commit |
 | Actions | Read | Workflow runs after a PR merges |
-| Members (organisation) | Read | Org membership check when linking, the daily check for people who have left, teams in channel rules, and who may sign in to see the status page |
+| Members (organisation) | Read | Org membership check when linking, the daily check for people who have left, teams in channel notifications, and who may sign in to see the status page |
 
 Contents is deliberately absent; [implementation.md](implementation.md#api-calls) says how PRs on private repositories are read without it. The webhook events PullCue subscribes to are listed in [implementation.md](implementation.md#webhook-events).
 
@@ -294,9 +294,9 @@ PullCue can see every pull request in the repositories it is installed on, whoev
 
 - **DMs are safe.** They go to a PR's author, who already has access.
 - **Channel posts need care.** A post shows a PR's title, description, author and labels to everyone in the channel, including people who cannot see the repository on GitHub.
-- **The guard.** A channel rule names the repositories it applies to, and a user can only create or change a rule if their linked GitHub account can read those repositories. The person who chooses a channel for a repository's PRs is therefore always someone entitled to see them.
+- **The guard.** A channel notification names the repositories it applies to, and a user can only create or change one if their linked GitHub account can read those repositories. The person who chooses a channel for a repository's PRs is therefore always someone entitled to see them.
 
-See [features.md](features.md#who-can-manage-rules).
+See [features.md](features.md#who-can-manage-channel-notifications).
 
 ## Slack App
 
@@ -310,14 +310,14 @@ See [features.md](features.md#who-can-manage-rules).
   | `chat:write` | DMs, channel posts, thread replies, and editing a checks-failed DM or a channel post |
   | `reactions:write` | Follow-ups that add a reaction |
   | `users:read` | A user's Slack user name on the linking confirmation page, their display name in a channel post about their PR, the event that says a user was deactivated and the daily check for it, the name of the user that alerts go to, and the app's own ID at startup, which links to its App Home tab need |
-  | `channels:read` | Whether the bot is a member of a public channel, so that rules are not listed, added or saved in a channel where it cannot post, and whether it has to join the one that alerts are posted to |
+  | `channels:read` | Whether the bot is a member of a public channel, so that channel notifications are not listed, added or saved in a channel where it cannot post, and whether it has to join the one that alerts are posted to |
   | `groups:read` | The same for a private channel |
   | `channels:join` | Joining the public channel that alerts are posted to. PullCue joins no other |
   | `usergroups:read` | Listing the workspace's user groups, so that a channel rule can ping one |
 
-  `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. PullCue asks only about the channel a rule is listed, added or changed in, and the one that alerts are posted to.
+  `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. PullCue asks only about the channel where a notification is listed, added or changed, and the one that alerts are posted to.
 - A scope added in a later release takes effect only when a Slack admin adds it to the app and reinstalls the app. Until then the app keeps running with the old set. An app without `channels:read` and `groups:read` works as if PullCue were in every channel, and the log names the two scopes to add.
-- User-facing surfaces are a slash command (`/pullcue`), the forms it opens for channel rules, and the App Home tab for a user's own settings.
+- User-facing surfaces are a slash command (`/pullcue`), the forms it opens for channel notifications, and the App Home tab for a user's own settings.
 - The App Home has its Home tab and its Messages tab, which is where PullCue's DMs appear. The Messages tab is read-only, because PullCue reads no message sent to it. Slack tells a user there that sending messages to the app is turned off, and `/pullcue` is typed in a channel or another conversation instead.
 - The app's name in Slack is PullCue, and its command is `/pullcue`.
 - None of this needs a paid Slack plan. On the free plan PullCue counts as one of the 10 apps a workspace may install.
@@ -351,11 +351,11 @@ Slack does three things for PullCue:
 | Role | What it covers | On Slack |
 |---|---|---|
 | Delivery | Sending DMs and channel posts, and the follow-ups to them | The bot's messages, thread replies and reactions |
-| Configuration | Where users link their accounts, choose their notifications and edit channel rules | The `/pullcue` command, the rule forms and the App Home tab |
+| Configuration | Where users link their accounts, choose their notifications and edit channel notifications | The `/pullcue` command, the channel notification forms and the App Home tab |
 | Identity | Saying who a user is, so that a link can be proven | Slack tells PullCue who ran a command or submitted a form |
 
 - **Delivery sits behind an interface.** The code that decides and sends notifications does not know that Slack delivers them. See [layout.md](layout.md#the-chat-platform).
-- **Configuration is built for each platform.** The command, the forms and the App Home tab are written for Slack. They sit on top of operations that are not: link an account, change a subscription, add or change a rule. Another platform would get its own screens over the same operations.
+- **Configuration is built for each platform.** The command, the forms and the App Home tab are written for Slack. They sit on top of operations that are not: link an account, change a subscription, add or change a channel notification. Another platform would get its own screens over the same operations.
 - **One platform per deployment.** An alternative would take Slack's place in a deployment. It would not run beside it.
 - **Each platform brings its own setup.** That means its own app registration, install steps, credentials and connectivity needs. The [Slack App](#slack-app) section above is Slack's.
 - **Features may differ between platforms.** Some of what PullCue does in Slack, such as a reaction on a message or a thread reply that is also sent to the channel, may have no equivalent elsewhere.
@@ -433,7 +433,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_GITHUB_WEBHOOK_SECRET` | Yes | Verifies webhook signatures |
 | `PULLCUE_SLACK_BOT_TOKEN` | Yes | Slack bot token (`xoxb-`) |
 | `PULLCUE_SLACK_APP_TOKEN` | Yes | Slack app-level token for Socket Mode (`xapp-`) |
-| `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel rule's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
+| `PULLCUE_REACTIONS_APPROVED` | No | Emoji names, without colons and separated by commas, that a channel notification's reaction mode adds when a PR is approved. Defaults to `white_check_mark` |
 | `PULLCUE_REACTIONS_RE_REVIEW` | No | The same, when a PR needs another review. Defaults to `arrows_counterclockwise` |
 | `PULLCUE_REACTIONS_MERGED` | No | The same, when a PR is merged. Defaults to `tada` |
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |

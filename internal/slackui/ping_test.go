@@ -232,7 +232,7 @@ func TestRefusedFormWithGroups(t *testing.T) {
 	if got := under(v)["ping_group"]; got != "Choose a person or a user group, not both." {
 		t.Errorf("under the menu: %q", got)
 	}
-	if got := sections(v)[0]; got != `This rule was not saved. See the messages under "Or ping a user group" and "When merged".` {
+	if got := sections(v)[0]; got != `This notification was not saved. See the messages under "Or ping a user group" and "When merged".` {
 		t.Errorf("the form starts with %q", got)
 	}
 	if labels, chosen := pingFields(v); len(labels) != 2 || chosen == nil || chosen.Value != "S1" || chosen.Text.Text != "@payments-duty · Payments on call" {

@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Channel rules",
+    "text": "Channel notifications",
     "emoji": false
   },
   "blocks": [
@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "No rules post to \u003c#C1\u003e yet. Add one to have PullCue post pull requests here."
+        "text": "\u003c#C1\u003e has no notifications yet. Add one to have PullCue post pull requests here."
       }
     },
     {
@@ -24,7 +24,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "Add a rule",
+            "text": "Add a notification",
             "emoji": false
           },
           "action_id": "rules_add",

@@ -75,7 +75,7 @@ The GitHub App asks for read access only, and never for your code.
 | Checks | Check runs on a pull request |
 | Commit statuses | Statuses on a pull request |
 | Actions | Workflow runs after a pull request merges |
-| Members (organisation) | Whether a person belongs to your organisation, with a check once a day for those who have left, and your teams, for rules that name a team. Also who may see the status page, if you have people [sign in to it](status-page.md#with-a-sign-in-with-github) |
+| Members (organisation) | Whether a person belongs to your organisation, with a check once a day for those who have left, and your teams, for channel notifications that name a team. Also who may see the status page, if you have people [sign in to it](status-page.md#with-a-sign-in-with-github) |
 
 The GitHub App is private to your organisation. Nobody outside your organisation can install it.
 
@@ -94,7 +94,7 @@ More in [Troubleshooting](troubleshooting.md).
 
 ## Notes
 
-- **A personal account** works the same way. The setup page then says **A personal account** in place of **One organisation**. Be signed in to GitHub as the account that `PULLCUE_GITHUB_OWNER` names before you click, because GitHub creates the GitHub App under whichever account is signed in. If it was another one, PullCue says so and does not show the block. There are no teams there, so channel rules use repositories and labels. Only the account's owner can link their GitHub account to Slack. If other people need personal notifications, use an organisation, which can be a free one, and make them members.
+- **A personal account** works the same way. The setup page then says **A personal account** in place of **One organisation**. Be signed in to GitHub as the account that `PULLCUE_GITHUB_OWNER` names before you click, because GitHub creates the GitHub App under whichever account is signed in. If it was another one, PullCue says so and does not show the block. There are no teams there, so channel notifications use repositories and labels. Only the account's owner can link their GitHub account to Slack. If other people need personal notifications, use an organisation, which can be a free one, and make them members.
 - **GitHub Enterprise Server** needs `PULLCUE_GITHUB_HOST` set to your server's hostname before PullCue starts. See [Configuration](configuration.md).
 - **The private key passes through PullCue once,** on its way from GitHub to your screen. If your policy needs a key that no service has seen, generate a new one in the GitHub App's settings after setup and delete the first, or [register the GitHub App by hand](github-app-manual.md).
 

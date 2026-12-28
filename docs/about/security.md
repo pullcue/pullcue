@@ -12,7 +12,7 @@ Every permission is read-only, so PullCue cannot comment on, approve or merge a 
 
 | Permission | What PullCue uses it for |
 |---|---|
-| Metadata | Required by GitHub for every GitHub App. PullCue also uses it to check that a person can read a repository before they add it to a channel rule |
+| Metadata | Required by GitHub for every GitHub App. PullCue also uses it to check that a person can read a repository before they add it to a channel notification |
 | Pull requests | The title, description, author, state, labels, reviewers and reviews of a pull request |
 | Checks | Which checks failed on a pull request |
 | Commit statuses | The same, for services that report a commit status instead of a check |
@@ -47,7 +47,7 @@ PullCue stores its data in a [data store](../installation/datastore.md) that you
 |---|---|---|
 | Account links | A person's GitHub login and ID, and their Slack user and workspace IDs | Until they disconnect or leave |
 | Notification settings | A person's GitHub login and ID, the repositories they were offered or chose, and the notifications they get for each | Until they leave the GitHub organisation |
-| Channel rules | The repositories, team, labels and channel, who is pinged, and the Slack ID of the person who last saved the rule | Until someone deletes the rule |
+| Channel notifications | The repositories, team, labels and channel, who is pinged, and the Slack ID of the person who last saved the notification | Until someone deletes the notification |
 | Pull requests | The title, the first 2,000 characters of the description, labels, branch, commit IDs, failed checks and workflows, the logins of the author, reviewers and approvers, and the first 1,000 characters of each review that requests changes | Until 30 days after the pull request closes |
 | Queued notifications | The event, the pull request, and the person or channel the notification is for | Until Slack accepts the message, or for 24 hours |
 
@@ -63,13 +63,13 @@ PullCue does not encrypt the local file. It creates the file with permissions th
 
 - **Disconnecting** removes the links between a person's Slack account and their GitHub accounts. Their notification settings are kept, and apply again if they reconnect.
 - **Leaving the GitHub organisation** removes the person's link and their settings. If PullCue serves several organisations, this happens when they leave the last one.
-- **Deactivating a Slack account** removes its links, and rules stop pinging it. The notification settings are kept, because they belong to the GitHub account.
-- **Removing a repository from the GitHub App** deletes the records of its pull requests. Rules and settings that name the repository are kept.
-- **Uninstalling the GitHub App** from an organisation deletes the records of that organisation's pull requests. Rules are kept. If PullCue serves other organisations as well, people who belong to none of them lose their links and settings after 7 days. If it serves no other organisation, links and settings are kept.
+- **Deactivating a Slack account** removes its links, and channel notifications stop pinging it. The notification settings are kept, because they belong to the GitHub account.
+- **Removing a repository from the GitHub App** deletes the records of its pull requests. Channel notifications and settings that name the repository are kept.
+- **Uninstalling the GitHub App** from an organisation deletes the records of that organisation's pull requests. Channel notifications are kept. If PullCue serves other organisations as well, people who belong to none of them lose their links and settings after 7 days. If it serves no other organisation, links and settings are kept.
 
 To remove everything, delete the data store. This is one of the steps in [Uninstalling](../installation/maintenance.md#uninstalling).
 
-A person who has left can still be named in pull request records until those records expire, and in any rule that pings them or that they were the last to save.
+A person who has left can still be named in pull request records until those records expire, and in any channel notification that pings them or that they were the last to save.
 
 GitHub and Slack notify PullCue when someone leaves. While it is running, PullCue also checks once a day for anyone it missed. If an organisation uninstalls or suspends the GitHub App while PullCue still serves other organisations, the check for people who have left GitHub waits 7 days, in case the app is installed or unsuspended again. After that, people who belong only to a suspended organisation lose their links and settings as well. Suspending the app does not delete pull request records.
 
@@ -81,9 +81,9 @@ Messages that PullCue has already sent remain in Slack, subject to your workspac
 
 A direct message about a pull request is sent only to its author, and only after they have connected their account.
 
-To add or change a channel rule, a person needs a connected GitHub account that can read every repository named in the rule. PullCue checks this with GitHub each time a rule is saved. There is no administrator role that bypasses the check.
+To add or change a channel notification, a person needs a connected GitHub account that can read every repository named in it. PullCue checks this with GitHub each time a channel notification is saved. There is no administrator role that bypasses the check.
 
-A channel post shows the pull request's title, description, repository, author and labels to everyone in the channel, including people who cannot access the repository on GitHub. They can also list the channel's rules, which name repositories, teams and labels. A rule continues to post if the person who saved it later loses access to a repository. See [Post pull requests in a channel](../usage/slack/channels.md#who-can-change-a-rule) for details.
+A channel post shows the pull request's title, description, repository, author and labels to everyone in the channel, including people who cannot access the repository on GitHub. They can also list the channel's notifications, which name repositories, teams and labels. A channel notification continues to post if the person who saved it later loses access to a repository. See [Post pull requests in a channel](../usage/slack/channels.md#who-can-change-a-channel-notification) for details.
 
 ## Where secrets are kept
 

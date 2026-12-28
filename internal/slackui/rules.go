@@ -139,10 +139,10 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	}
 	channel := "<#" + l.Channel.ID + ">"
 	if len(l.Rules) == 0 {
-		blocks = append(blocks, mrkdwnSection("No rules post to "+channel+" yet. Add one to have PullCue post pull requests here."))
+		blocks = append(blocks, mrkdwnSection(channel+" has no notifications yet. Add one to have PullCue post pull requests here."))
 	} else {
-		blocks = append(blocks, mrkdwnSection("These rules post pull requests to "+channel+
-			". When several match a pull request, it is posted once, and the first of them decides what follows."))
+		blocks = append(blocks, mrkdwnSection("These notifications are set up in "+channel+
+			". If a pull request fits more than one, it is posted once, and the first one in this list decides what follows."))
 	}
 	shown := l.Rules
 	if len(shown) > maxListed {
@@ -159,7 +159,7 @@ func ListView(l RuleList) slack.ModalViewRequest {
 	}
 	if len(shown) < len(l.Rules) {
 		blocks = append(blocks, slack.NewContextBlock("more", plain(fmt.Sprintf(
-			"This channel has %d rules, and the list shows the first %d. Delete a rule to see more.",
+			"This channel has %d notifications set up, and the list shows the first %d. Delete one to see more.",
 			len(l.Rules), len(shown)))))
 	}
 	blocks = append(blocks, slack.NewDividerBlock())
@@ -167,11 +167,11 @@ func ListView(l RuleList) slack.ModalViewRequest {
 		blocks = append(blocks, section("full", rules.LimitMessage(n)))
 	} else {
 		blocks = append(blocks,
-			slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a rule")).WithStyle(slack.StylePrimary)))
+			slack.NewActionBlock("add", slack.NewButtonBlockElement(actionAdd, "", plain("Add a notification")).WithStyle(slack.StylePrimary)))
 	}
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
-		Title:           plain("Channel rules"),
+		Title:           plain("Channel notifications"),
 		Close:           plain("Close"),
 		CallbackID:      callbackList,
 		PrivateMetadata: metadata{Channel: l.Channel.ID}.encode(),
@@ -183,11 +183,11 @@ func ListView(l RuleList) slack.ModalViewRequest {
 // the rule, its names linked to githubWeb as in the list. list is the view
 // ID of the list it is pushed onto.
 func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
-	blocks := []slack.Block{mrkdwnSection("PullCue will stop posting the pull requests this rule matches in <#" + r.Channel.ID + ">.")}
+	blocks := []slack.Block{mrkdwnSection("PullCue will stop posting the pull requests that this notification covers in <#" + r.Channel.ID + ">.")}
 	blocks = append(blocks, ruleBlocks(r, githubWeb, "", nil)...)
 	return slack.ModalViewRequest{
 		Type:            slack.VTModal,
-		Title:           plain("Delete rule"),
+		Title:           plain("Delete notification"),
 		Submit:          plain("Delete"),
 		Close:           plain("Cancel"),
 		CallbackID:      callbackDelete,
@@ -345,20 +345,20 @@ type RuleForm struct {
 func FormView(f RuleForm) slack.ModalViewRequest {
 	e := f.Edit
 	blocks := slices.Concat([]slack.Block{
-		mrkdwnSection("PullCue posts each pull request that matches this rule in <#" + e.Channel.ID +
-			"> once, and then follows it up as you choose below."),
+		mrkdwnSection("Choose which pull requests PullCue posts in <#" + e.Channel.ID +
+			">. It posts each one once, and then follows it up as you choose below."),
 		orgSelect(e.Org, f.Organizations),
 		textInput(rules.FieldRepositories, "Repositories", "api, web",
 			"One or more repositories in the organisation, separated by commas. You must be able to read each on GitHub.",
 			e.Repositories, false),
 		textInput(rules.FieldTeam, "Team", "payments",
-			"A team in the organisation, by its slug. The rule matches pull requests that request its review. "+
-				"Leave it empty to match every pull request.",
+			"A team in the organisation, by its slug. Only pull requests that request its review are posted. "+
+				"Leave it empty to post every pull request.",
 			e.Team, true),
 		textInput(rules.FieldRequireLabels, "Must have labels", "frontend",
 			"Labels that must all be on the pull request, separated by commas.", e.RequireLabels, true),
 		textInput(rules.FieldExcludeLabels, "Skip if labelled", "wip",
-			"If any of these labels is on the pull request, the rule does not match it. "+
+			"A pull request with any of these labels is not posted. "+
 				"PullCue posts a new pull request after a minute, so that a workflow has time to add its labels.", e.ExcludeLabels, true),
 		cardSelect(e.Card),
 	}, pingInputs(e.Ping, f.Groups), []slack.Block{
@@ -389,9 +389,9 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 // formTitle is the title of the form for a rule, or for a new one with number 0.
 func formTitle(number int) string {
 	if number == 0 {
-		return "Add a rule"
+		return "Add a notification"
 	}
-	return "Edit rule"
+	return "Edit notification"
 }
 
 // withMessages adds the form's notice and messages to its blocks. The notice names
@@ -461,7 +461,7 @@ func orgSelect(chosen string, orgs []string) *slack.InputBlock {
 			listed = append([]string{orgs[i]}, slices.Delete(slices.Clone(orgs), i, i+1)...)
 		}
 	}
-	hint := "The GitHub organisation, or personal account, that owns the rule's repositories and team."
+	hint := "The GitHub organisation, or personal account, that owns the repositories and the team."
 	if len(listed) > maxOrgs {
 		hint = fmt.Sprintf("PullCue is installed on %d organisations and accounts, and only the first %d can be listed here.",
 			len(listed), maxOrgs)
@@ -491,7 +491,7 @@ func NoOrgsView() slack.ModalViewRequest {
 }
 
 // msgNoOrgs says that PullCue is installed nowhere yet.
-const msgNoOrgs = "PullCue is not installed on any GitHub organisation or account yet, so a rule cannot name any repositories. " +
+const msgNoOrgs = "PullCue is not installed on any GitHub organisation or account yet, so there are no repositories to choose. " +
 	"Install the GitHub App, then try again."
 
 // msgOrgsFailed says that the form cannot be shown, because GitHub did not list
@@ -501,7 +501,7 @@ const msgOrgsFailed = "PullCue could not reach GitHub to list your organisations
 // loadingView is what the rule form is opened as, until the organisations have
 // been listed.
 func loadingView() slack.ModalViewRequest {
-	return WaitingView("Loading rule form…", "PullCue is asking GitHub which organisations it is installed on.", "try again.")
+	return WaitingView("Loading form…", "PullCue is asking GitHub which organisations it is installed on.", "try again.")
 }
 
 // loadForm lists the organisations a rule can name, and the user groups of the
@@ -588,8 +588,8 @@ func ConnectView(next string) slack.ModalViewRequest {
 		Close:      plain("Close"),
 		CallbackID: callbackConnect,
 		Blocks: slack.Blocks{BlockSet: []slack.Block{
-			section("", "To add, change or delete a rule, link your GitHub account first. "+
-				"PullCue needs it to check that you can read the rule's repositories."),
+			section("", "To add, change or delete a channel notification, link your GitHub account first. "+
+				"PullCue needs it to check that you can read the notification's repositories."),
 			section("", next),
 		}},
 	}
@@ -643,7 +643,7 @@ func (u *UI) listRules(ctx context.Context, c slackapp.Command) chat.Message {
 	ctx, cancel := opening(ctx)
 	defer cancel()
 	if c.Direct {
-		return text("Run " + u.command + " list in a channel to see the rules that post there.")
+		return text("Run " + u.command + " list in a channel to see its notifications.")
 	}
 	if !u.rules.CanPost(ctx, c.Channel) {
 		return u.notInChannel("list")
@@ -685,7 +685,7 @@ func (u *UI) addRule(ctx context.Context, c slackapp.Command, answer func(chat.M
 // cannot, or no message. It asks GitHub nothing.
 func (u *UI) cannotAdd(ctx context.Context, c slackapp.Command) chat.Message {
 	if c.Direct {
-		return text("Run " + u.command + " add in the channel the rule should post to.")
+		return text("Run " + u.command + " add in the channel where you want the notifications.")
 	}
 	links, err := u.db.LinksFor(ctx, c.User)
 	if err != nil {
@@ -693,8 +693,8 @@ func (u *UI) cannotAdd(ctx context.Context, c slackapp.Command) chat.Message {
 		return failed()
 	}
 	if len(links) == 0 {
-		return text("To add a rule, link your GitHub account first: run " + u.command + " connect. " +
-			"PullCue needs it to check that you can read the rule's repositories.")
+		return text("To add a channel notification, link your GitHub account first: run " + u.command + " connect. " +
+			"PullCue needs it to check that you can read the notification's repositories.")
 	}
 	if !u.rules.CanPost(ctx, c.Channel) {
 		return u.notInChannel("add")
@@ -766,7 +766,7 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 		}
 		switch {
 		case !found:
-			u.redrawList(ctx, a.User, a.ViewID, channel, "That rule has been deleted since you opened the list.")
+			u.redrawList(ctx, a.User, a.ViewID, channel, "That notification has been deleted since you opened the list.")
 			return
 		case op == menuEdit:
 			view, form = loadingView(), &RuleForm{Edit: rules.EditOf(r), ListView: a.ViewID}
@@ -790,23 +790,23 @@ func (u *UI) ruleAction(ctx context.Context, a slackapp.Action) {
 
 // msgChangedSinceList says that a rule was not deleted because it changed
 // after the list was drawn.
-const msgChangedSinceList = "That rule was changed since you opened the list, so it was not deleted. " +
+const msgChangedSinceList = "That notification was changed since you opened the list, so it was not deleted. " +
 	"The list now shows it as it is."
 
 // submitDelete deletes the rule a confirmed delete view names, if it is still
-// the version the view showed. The view says "Deleting rule…" at once, and then how
+// the version the view showed. The view says "Deleting notification…" at once, and then how
 // it ended, on top of the list, which is drawn again first.
 func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer func(slackapp.SubmissionReply)) {
-	const notDeleted = "Rule not deleted"
+	const notDeleted = "Notification not deleted"
 	m, err := readMetadata(s.PrivateMetadata)
 	if err != nil || m.Rule <= 0 {
 		u.log.Warn("could not read a delete view's state", "chat_user", s.User.ID, "err", err)
-		view := ResultView(notDeleted, "Close", errorAlert("", "Something went wrong, and the rule was not deleted. Close this and try again.")...)
+		view := ResultView(notDeleted, "Close", errorAlert("", "Something went wrong, and the notification was not deleted. Close this and try again.")...)
 		answer(slackapp.SubmissionReply{View: &view})
 		return
 	}
 	started := time.Now()
-	waiting := answerWaiting(s, answer, "Deleting rule…", "PullCue is checking with GitHub that you can delete this rule.", u.lookAtList())
+	waiting := answerWaiting(s, answer, "Deleting notification…", "PullCue is checking with GitHub that you can delete this notification.", u.lookAtList())
 
 	channel := chat.Channel{ID: m.Channel}
 	why := u.deleteRule(ctx, s.User, channel, m.Rule, m.Version)
@@ -815,10 +815,10 @@ func (u *UI) submitDelete(ctx context.Context, s slackapp.Submission, answer fun
 	defer cancel()
 	u.redrawList(ctx, s.User, m.List, channel, "")
 	r := result{user: s.User, waiting: waiting, work: work,
-		view: ResultView("Rule deleted", backToList, section("", "PullCue does not use it for new pull requests any more."))}
+		view: ResultView("Notification deleted", backToList, section("", "PullCue does not use it for new pull requests any more."))}
 	if why != "" {
 		r.view = ResultView(notDeleted, backToList, errorAlert("", why)...)
-		r.missed = notDone(aboutRule(channel, "deleted"), []string{why}, "Run "+u.command+" list in the channel to see its rules.")
+		r.missed = notDone(aboutRule(channel, "deleted"), []string{why}, "Run "+u.command+" list in the channel to see its notifications.")
 	}
 	u.draw(ctx, r)
 }
@@ -834,7 +834,7 @@ func (u *UI) lookAtList() string {
 // aboutRule starts the direct message about a rule that was not done, which is
 // "saved" or "deleted".
 func aboutRule(c chat.Channel, done string) chat.Line {
-	return chat.Line{chat.Text("Your rule for "), chat.MentionChannel(c), chat.Text(" was not " + done + ".")}
+	return chat.Line{chat.Text("Your channel notification for "), chat.MentionChannel(c), chat.Text(" was not " + done + ".")}
 }
 
 // deleteRule deletes a rule if it is still the given version, and returns why it
@@ -886,7 +886,7 @@ func (u *UI) listOf(ctx context.Context, channel chat.Channel, notice string) (s
 	return ListView(RuleList{GitHubWeb: u.githubWeb, Channel: channel, Rules: list, Notice: notice}), nil
 }
 
-// submitRule saves a submitted rule form. The view says "Saving rule…" at once. After
+// submitRule saves a submitted rule form. The view says "Saving notification…" at once. After
 // a save, one that was pushed onto the list shows the rule, on top of the list
 // drawn again, and one that the command opened is replaced by the list. A form
 // that was refused, or could not be checked, comes back with what the user typed
@@ -900,7 +900,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		return
 	}
 	started := time.Now()
-	waiting := answerWaiting(s, answer, "Saving rule…", "PullCue is checking the rule with GitHub.", u.lookAtList())
+	waiting := answerWaiting(s, answer, "Saving notification…", "PullCue is checking the repositories with GitHub.", u.lookAtList())
 
 	channel := chat.Channel{ID: m.Channel}
 	e := ReadForm(s.Values)
@@ -925,7 +925,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	}
 	if err == nil {
 		u.log.Info("rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
-		r.view = ResultView("Rule saved", closing, ruleBlocks(saved, u.githubWeb, "", nil)...)
+		r.view = ResultView("Notification saved", closing, ruleBlocks(saved, u.githubWeb, "", nil)...)
 		if m.List != "" {
 			u.redrawList(ctx, s.User, m.List, saved.Channel, "")
 		} else if list, err := u.listOf(ctx, saved.Channel, ""); err == nil {
@@ -944,7 +944,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		}
 		return FormView(f)
 	}
-	toList := "Run " + u.command + " list in the channel to see its rules."
+	toList := "Run " + u.command + " list in the channel to see its notifications."
 	again := "Run " + u.command + " list in the channel and choose Edit to open the form again."
 	if e.Number == 0 {
 		again = "Run " + u.command + " add in the channel to open the form again."
@@ -952,7 +952,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 	refusal, refused := errors.AsType[*rules.Refusal](err)
 	if !refused {
 		u.log.Error("could not save a rule", "rule", e.Number, "channel", m.Channel, "chat_user", s.User.ID, "err", err)
-		f.Notice = "Something went wrong, and the rule was not saved. Save again in a minute."
+		f.Notice = "Something went wrong, and the notification was not saved. Save again in a minute."
 		r.view = formAgain()
 		r.missed = notDone(about, []string{"Something went wrong."}, again)
 		u.draw(ctx, r)
@@ -966,7 +966,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 			again = toList
 		}
 		r.missed = notDone(about, []string{why}, again)
-		r.view = ResultView("Rule not saved", closing, errorAlert("", why)...)
+		r.view = ResultView("Notification not saved", closing, errorAlert("", why)...)
 		if m.List != "" {
 			u.redrawList(ctx, s.User, m.List, channel, "")
 		}
@@ -975,7 +975,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		r.view = formAgain()
 		r.missed = notDone(about, []string{"GitHub did not answer in time."}, again)
 	default:
-		f.Notice, f.Messages = "This rule was not saved.", refusal.Fields
+		f.Notice, f.Messages = "This notification was not saved.", refusal.Fields
 		r.view = formAgain()
 		r.missed = notDone(about, refusalTexts(refusal), again)
 	}
@@ -1003,7 +1003,7 @@ func fieldError(msg string) slackapp.SubmissionReply {
 func (u *UI) refusalText(r *rules.Refusal) string {
 	if r.Reason == rules.ReasonNotLinked {
 		return "Link your GitHub account first: run " + u.command + " connect, then try again. " +
-			"PullCue needs it to check that you can read the rule's repositories."
+			"PullCue needs it to check that you can read the notification's repositories."
 	}
 	if msg, ok := r.Fields[rules.FieldNone]; ok {
 		return msg
@@ -1015,5 +1015,5 @@ func (u *UI) refusalText(r *rules.Refusal) string {
 			return msg
 		}
 	}
-	return "The rule was refused."
+	return "PullCue refused the change."
 }

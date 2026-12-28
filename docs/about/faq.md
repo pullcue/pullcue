@@ -62,7 +62,7 @@ No. PullCue connects to GitHub, to Slack and to your data store, and to nothing 
 
 ### What does PullCue store?
 
-Account links, each person's notification settings, channel rules, and a record of each pull request: its title, the start of its description, its labels, the names of its author and reviewers, and the start of what a reviewer wrote when they requested changes. It also stores records for its own running, such as which messages it has sent. It stores no credentials, and it deletes a pull request's record 30 days after the pull request closes. All the information is kept on your servers, or in Cloud Firestore in your own Google Cloud project if you choose that. See [What PullCue stores](security.md#what-pullcue-stores).
+Account links, each person's notification settings, the notifications set up in channels, and a record of each pull request: its title, the start of its description, its labels, the names of its author and reviewers, and the start of what a reviewer wrote when they requested changes. It also stores records for its own running, such as which messages it has sent. It stores no credentials, and it deletes a pull request's record 30 days after the pull request closes. All the information is kept on your servers, or in Cloud Firestore in your own Google Cloud project if you choose that. See [What PullCue stores](security.md#what-pullcue-stores).
 
 ### What does PullCue learn when I connect my GitHub account?
 
@@ -70,13 +70,13 @@ Which GitHub account is yours. GitHub gives PullCue a token, PullCue reads the a
 
 ### Can people in a channel see pull requests from a repository they cannot open on GitHub?
 
-Yes, if someone who can read the repository added a rule for it in that channel. A post shows the pull request's title, description, author and labels to everyone in the channel. See [Who can change a rule](../usage/slack/channels.md#who-can-change-a-rule).
+Yes, if someone who can read the repository added a channel notification for it there. A post shows the pull request's title, description, author and labels to everyone in the channel. See [Who can change a channel notification](../usage/slack/channels.md#who-can-change-a-channel-notification).
 
 ## Notifications
 
 ### Does PullCue tell me when my review is requested?
 
-Not in a direct message. Direct messages go to the author of a pull request. A channel rule that names your team posts the pull requests that ask for the team's review. See [Post pull requests in a channel](../usage/slack/channels.md).
+Not in a direct message. Direct messages go to the author of a pull request. A channel notification that names your team posts the pull requests that ask for the team's review. See [Post pull requests in a channel](../usage/slack/channels.md).
 
 ### Can outside collaborators use PullCue?
 
@@ -84,7 +84,7 @@ No. GitHub lets only members of the organisation link their accounts. Their pull
 
 ### What about pull requests from Dependabot and other bots?
 
-A channel rule posts them like any other pull request. Nobody gets a direct message about them, because a bot cannot link a Slack account.
+A channel notification posts them like any other pull request. Nobody gets a direct message about them, because a bot cannot link a Slack account.
 
 ### What happens to notifications while PullCue is stopped?
 
@@ -96,11 +96,11 @@ No. A restart loses nothing. Two or more replicas remove the gap while one resta
 
 ### Who administers PullCue in Slack?
 
-Nobody. Each person chooses their own notifications. Anyone whose GitHub account can read the repositories a rule names can change that rule. See [Who can change a rule](../usage/slack/channels.md#who-can-change-a-rule).
+Nobody. Each person chooses their own notifications. Anyone whose GitHub account can read the repositories a channel notification names can change it. See [Who can change a channel notification](../usage/slack/channels.md#who-can-change-a-channel-notification).
 
 ### What are the limits?
 
-Each GitHub account can subscribe to 50 repositories, and a channel can have 5 rules.
+Each GitHub account can subscribe to 50 repositories, and a channel can have 5 notifications set up.
 
 ### What happens when someone leaves the organisation?
 

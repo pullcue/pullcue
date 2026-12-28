@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Delete rule",
+    "text": "Delete notification",
     "emoji": false
   },
   "blocks": [
@@ -10,7 +10,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "PullCue will stop posting the pull requests this rule matches in \u003c#C1\u003e."
+        "text": "PullCue will stop posting the pull requests that this notification covers in \u003c#C1\u003e."
       }
     },
     {

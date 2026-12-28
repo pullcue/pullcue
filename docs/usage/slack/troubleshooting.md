@@ -50,23 +50,23 @@ That account was linked to another Slack user. There are three ways this happens
 ## The channel is not getting posts
 
 1. **Is PullCue in the channel?** Run `/pullcue list` there. If it is not, it says so. Run `/invite @PullCue`.
-2. **Does a rule match?** In the list, check the repositories, the team and the labels. A rule with a team matches only once that team's review has been requested.
-3. **Was the pull request already open when the rule was added?** It is posted at its next change, such as a label being added.
+2. **Does a notification cover it?** In the list, check the repositories, the team and the labels. A notification with a team posts a pull request only once that team's review has been requested.
+3. **Was the pull request already open when the notification was added?** It is posted at its next change, such as a label being added.
 4. **Is it a draft?** Drafts are posted when they are marked ready for review.
-5. **Does the rule have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
+5. **Does the notification have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
 6. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
 7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After more than 30 minutes of that, a channel that missed several things gets [one list](channels.md#following-up) with a line for each pull request, and not a post for each. Look for a message that starts "PullCue missed a few updates due to an outage". A pull request that was opened and merged meanwhile is not in it.
 
-## I cannot save or delete a rule
+## I cannot save or delete a channel notification
 
 - **"Link your GitHub account first …"** Run `/pullcue connect`.
-- **"PullCue cannot find …"** under Repositories: the same three causes as above. You must be able to read every repository the rule names.
+- **"PullCue cannot find …"** under Repositories: the same three causes as above. You must be able to read every repository the notification names.
 - **"PullCue cannot find the team …"**: use the team's slug, the last part of its address on GitHub, such as `payments`. For a secret team, you must also be in it.
-- **"The rule was changed or deleted after you opened it."**, **"The rule was changed after you opened the list."** or **"That rule was changed since you opened the list …"** Someone else edited it. Look at the list to see it as it is now, and make your change again.
+- **"The notification was changed or deleted after you opened it."**, **"The notification was changed after you opened the list."** or **"That notification was changed since you opened the list …"** Someone else edited it. Look at the list to see it as it is now, and make your change again.
 - **"GitHub did not answer in time …"** GitHub is slow at the moment. Try again in a minute.
 - **"PullCue could not reach GitHub to list your organisations."** The form needs that list. Close it and try again in a minute.
-- **"This channel has 5 rules, the most PullCue allows."** Delete a rule that the channel no longer needs, or name more repositories in one rule.
-- **The view still says "Saving rule…", "Saving subscription…" or "Deleting rule…" after a minute.** PullCue was probably restarted. Close it and run `/pullcue list` to see whether your change was made. For a subscription, look at the App Home tab.
+- **"This channel has 5 notifications set up, the most PullCue allows."** Delete one that the channel no longer needs, or name more repositories in one of them.
+- **The view still says "Saving notification…", "Saving subscription…" or "Deleting notification…" after a minute.** PullCue was probably restarted. Close it and run `/pullcue list` to see whether your change was made. For a subscription, look at the App Home tab.
 
 ## "You have 50 subscriptions, the most PullCue allows"
 

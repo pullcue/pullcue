@@ -25,8 +25,8 @@ A name that ends in `@3x` is for a picture taken with three pixels for each one 
 | `subscription-form-set.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
 | `subscription-form.png` | subscriptions.md | The Edit subscription form with every field showing |
 | `channel-post.png` | channels.md | A channel post with a thread reply and a reaction |
-| `rule-form.png` | channels.md | The Add a rule form, filled in |
-| `rule-list.png` | channels.md | The Channel rules window with two rules and a rule's menu open |
+| `rule-form.png` | channels.md | The Add a notification form, filled in |
+| `rule-list.png` | channels.md | The Channel notifications window with two notifications and the menu of one open |
 | `card-large@3x.png` | cards.md | A post with the large card |
 | `card-medium@3x.png` | cards.md | A post about the same pull request with the medium card |
 | `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |

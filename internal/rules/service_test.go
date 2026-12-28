@@ -371,9 +371,9 @@ func TestAddRefusals(t *testing.T) {
 		{"two repositories", func(e *Edit) { e.Repositories = "secret, api, lib" }, nil,
 			FieldRepositories, "PullCue cannot find acme/secret or acme/lib. Check the name, that PullCue is installed on it, and that you can read it on GitHub."},
 		{"a repository in another organisation", func(e *Edit) { e.Repositories = "api, solo/tool"; e.Team = "" }, nil,
-			FieldRepositories, "solo/tool is not in acme. A rule names one organisation's repositories and team; add another rule for solo."},
+			FieldRepositories, "solo/tool is not in acme. A notification can only name one organisation's repositories and team. Add another notification for solo."},
 		{"a team in another organisation", func(e *Edit) { e.Team = "other/payments" }, nil,
-			FieldTeam, "other/payments is not in acme. A rule names one organisation's repositories and team; add another rule for other."},
+			FieldTeam, "other/payments is not in acme. A notification can only name one organisation's repositories and team. Add another notification for other."},
 		{"a team with two slashes", func(e *Edit) { e.Team = "acme/pay/ments" }, nil,
 			FieldTeam, `"acme/pay/ments" is not a team name.`},
 		{"a team for a personal account", func(e *Edit) { e.Org = "solo"; e.Repositories = "tool"; e.Team = "x" }, nil,
@@ -397,7 +397,7 @@ func TestAddRefusals(t *testing.T) {
 		{"an unknown close mode", func(e *Edit) { e.OnClose = "x" }, nil,
 			FieldOnClose, "Choose one of none, message, thread, thread_channel or emoji."},
 		{"a channel the bot cannot post in", nil, func(fx fixture) { fx.dir.NoPost = map[chat.Channel]bool{channel: true} },
-			FieldNone, "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."},
+			FieldNone, "PullCue is not in this channel, so it cannot post here. Invite PullCue to the channel, then save again."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -635,7 +635,7 @@ func TestChangeThatDropsARepositoryTheUserCannotRead(t *testing.T) {
 	e.Repositories = "acme/api"
 	_, err = fx.svc.Change(ctx, dev, e)
 	ref := refusal(t, err)
-	want := "You cannot change this rule, because PullCue cannot find acme/secret, which it names now, or you cannot read it on GitHub."
+	want := "You cannot change this notification, because PullCue cannot find acme/secret, which it names now, or you cannot read it on GitHub."
 	if ref.Reason != ReasonCheck || ref.Fields[FieldRepositories] != want || len(ref.Fields) != 1 {
 		t.Errorf("refusal %+v", ref)
 	}
@@ -797,7 +797,7 @@ func TestDelete(t *testing.T) {
 
 	// octocat cannot read acme/secret.
 	ref := refusal(t, fx.svc.Delete(ctx, dev, secret.Number, secret.Version))
-	want := "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."
+	want := "You cannot delete this notification, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub."
 	if ref.Reason != ReasonCheck || ref.Fields[FieldNone] != want {
 		t.Errorf("refusal %+v", ref)
 	}
@@ -1216,7 +1216,7 @@ func TestLimit(t *testing.T) {
 			t.Error("GitHub was asked")
 		}
 	}
-	refused("This channel has 5 rules, the most PullCue allows. Delete one to add another.")
+	refused("This channel has 5 notifications set up, the most PullCue allows. Delete one to add another.")
 	elsewhere := goodEdit()
 	elsewhere.Channel = chat.Channel{ID: "C2"}
 	if _, err := fx.svc.Add(ctx, dev, elsewhere); err != nil {
@@ -1232,7 +1232,7 @@ func TestLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refused("This channel has 7 rules, and PullCue allows 5. Delete 3 to add another.")
+	refused("This channel has 7 notifications set up, and PullCue allows 5. Delete 3 to add another.")
 	changed, err := fx.svc.Change(ctx, dev, EditOf(rs[0]))
 	if err != nil {
 		t.Fatalf("change: %v", err)
@@ -1294,7 +1294,7 @@ func rename(gh *fakeGitHub, from, to string) {
 // deleted by any linked user who can read its other repositories.
 func TestDeleteOfARuleNamingARepositoryNoLongerCovered(t *testing.T) {
 	cannotDelete := func(name string) string {
-		return "You cannot delete this rule, because PullCue cannot find " + name + ", which it names, or you cannot read it on GitHub."
+		return "You cannot delete this notification, because PullCue cannot find " + name + ", which it names, or you cannot read it on GitHub."
 	}
 	tests := []struct {
 		name  string
@@ -1426,9 +1426,9 @@ func TestChangeThatKeepsARepositoryNoLongerCovered(t *testing.T) {
 		want  string
 	}{
 		{"kept", "acme/api, ACME/old",
-			"acme/old is no longer available to PullCue. Remove it from the rule."},
+			"acme/old is no longer available to PullCue. Remove it from the notification."},
 		{"kept beside one that cannot be found", "acme/old, acme/nope, acme/older",
-			"acme/old and acme/older are no longer available to PullCue. Remove them from the rule. " +
+			"acme/old and acme/older are no longer available to PullCue. Remove them from the notification. " +
 				"PullCue cannot find acme/nope. Check the name, that PullCue is installed on it, and that you can read it on GitHub."},
 	}
 	for _, tt := range tests {

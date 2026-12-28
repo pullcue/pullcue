@@ -54,7 +54,7 @@ The setup token alone decides the mode. While it is set, PullCue serves the setu
 | `PULLCUE_METRICS_LISTEN_ADDR` | None | The port that serves metrics for Prometheus, such as `:9090`, or an address and port. It asks for no sign-in. Unset, there are none. On Kubernetes, use `metrics.enabled` instead. See [Metrics for Prometheus](metrics.md) |
 | `PULLCUE_TLS_CERT_FILE` | None | The path of a certificate. Set it with the key file to serve HTTPS. See [Network access](network.md#https) |
 | `PULLCUE_TLS_KEY_FILE` | None | The path of the certificate's key |
-| `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel rule's reaction mode adds when a pull request is approved. Names without colons, separated by commas |
+| `PULLCUE_REACTIONS_APPROVED` | `white_check_mark` | Emoji that a channel notification's reaction mode adds when a pull request is approved. Names without colons, separated by commas |
 | `PULLCUE_REACTIONS_RE_REVIEW` | `arrows_counterclockwise` | The same, when a team's approval was dismissed and it has to review again |
 | `PULLCUE_REACTIONS_MERGED` | `tada` | The same, when a pull request is merged |
 | `PULLCUE_REACTIONS_CLOSED` | `x` | The same, when a pull request is closed without merging |
@@ -102,7 +102,7 @@ On Kubernetes there are usually no files, and everything comes from the environm
 
 ## Data
 
-PullCue keeps a small amount of data: account links, each person's notification settings, channel rules, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
+PullCue keeps a small amount of data: account links, each person's notification settings, the notifications set up in channels, and a record of open pull requests, the notifications waiting and sent for them, the [alerts](alerts.md) posted, and for 30 days the name of any account that PullCue uninstalled itself from because it does not own the GitHub App. During setup it also keeps [what was done on the setup page](datastore.md#what-the-setup-page-keeps). It keeps no credentials there. [Choose a data store](datastore.md) compares the two stores.
 
 | Store | `PULLCUE_STORE_URL` | Notes |
 |---|---|---|

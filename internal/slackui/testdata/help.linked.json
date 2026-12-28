@@ -31,7 +31,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*This channel*\n2 rules post pull requests here, from acme/api, acme/web and acme/docs.",
+        "text": "*This channel*\n2 notifications are set up here, for pull requests in acme/api, acme/web and acme/docs.",
         "verbatim": true
       }
     },
@@ -42,7 +42,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "List rules",
+            "text": "List notifications",
             "emoji": false
           },
           "action_id": "help_list"
@@ -51,7 +51,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "Add a rule",
+            "text": "Add a notification",
             "emoji": false
           },
           "action_id": "help_add",

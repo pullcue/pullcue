@@ -198,21 +198,21 @@ func refuse(reason Reason, f Field, msg string) *Refusal {
 
 // The messages of refusals that do not depend on what was typed.
 const (
-	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the rule's repositories."
-	msgChanged   = "The rule was changed or deleted after you opened it."
-	msgTooSlow   = "GitHub did not answer in time, so the rule could not be checked and was not saved. Save again in a minute."
-	msgNoPost    = "PullCue is not in this channel, so the rules here cannot post. Invite PullCue to the channel, then save again."
+	msgNotLinked = "Link your GitHub account first. PullCue needs it to check that you can read the notification's repositories."
+	msgChanged   = "The notification was changed or deleted after you opened it."
+	msgTooSlow   = "GitHub did not answer in time, so the notification could not be checked and was not saved. Save again in a minute."
+	msgNoPost    = "PullCue is not in this channel, so it cannot post here. Invite PullCue to the channel, then save again."
 
-	msgChangedDelete = "The rule was changed after you opened the list."
-	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete the rule. Try again in a minute."
+	msgChangedDelete = "The notification was changed after you opened the list."
+	msgTooSlowDelete = "GitHub did not answer in time, so PullCue could not check that you can delete the notification. Try again in a minute."
 )
 
 // LimitMessage says that a channel with n rules, Limit or more, takes no more.
 func LimitMessage(n int) string {
 	if n > Limit {
-		return fmt.Sprintf("This channel has %d rules, and PullCue allows %d. Delete %d to add another.", n, Limit, n-Limit+1)
+		return fmt.Sprintf("This channel has %d notifications set up, and PullCue allows %d. Delete %d to add another.", n, Limit, n-Limit+1)
 	}
-	return fmt.Sprintf("This channel has %d rules, the most PullCue allows. Delete one to add another.", n)
+	return fmt.Sprintf("This channel has %d notifications set up, the most PullCue allows. Delete one to add another.", n)
 }
 
 // Service lists, adds, changes and deletes channel rules, checking each one
@@ -333,7 +333,7 @@ func (s *Service) Add(ctx context.Context, user chat.User, e Edit) (_ records.Ru
 		return records.Rule{}, err
 	}
 	s.announce(ctx, note{saved, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added rule %d: %s.", saved.Number, describe(saved)))}})
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" added a channel notification: %s.", describe(saved)))}})
 	return saved, nil
 }
 
@@ -368,8 +368,11 @@ func (s *Service) Change(ctx context.Context, user chat.User, e Edit) (_ records
 	if err != nil {
 		return records.Rule{}, err
 	}
-	s.announce(ctx, note{saved, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" changed rule %d. It is now %s.", saved.Number, describe(saved)))}})
+	text := fmt.Sprintf(" changed the channel notification for %s.", describe(old))
+	if now := describe(saved); now != describe(old) {
+		text += fmt.Sprintf(" It is now for %s.", now)
+	}
+	s.announce(ctx, note{saved, chat.Line{chat.MentionUser(user), chat.Text(text)}})
 	return saved, nil
 }
 
@@ -397,7 +400,7 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int, versio
 	}
 	if bad := access.Unreadable(access.Covered(checks)); len(bad) > 0 {
 		return refuse(ReasonCheck, FieldNone, fmt.Sprintf(
-			"You cannot delete this rule, because PullCue cannot find %s, which it names, or you cannot read it on GitHub.",
+			"You cannot delete this notification, because PullCue cannot find %s, which it names, or you cannot read it on GitHub.",
 			joinOr(bad)))
 	}
 	// The checks can take a while, and someone may have changed the rule
@@ -410,7 +413,7 @@ func (s *Service) Delete(ctx context.Context, user chat.User, number int, versio
 		return err
 	}
 	s.announce(ctx, note{r, chat.Line{
-		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted rule %d (%s).", r.Number, repoNames(r)))}})
+		chat.MentionUser(user), chat.Text(fmt.Sprintf(" deleted the channel notification for %s.", describe(r)))}})
 	return nil
 }
 
@@ -505,7 +508,7 @@ func (s *Service) removePing(ctx context.Context, r records.Rule, lost lostPing)
 		_, err := s.db.PutRule(ctx, r)
 		if err == nil {
 			s.log.Info(lost.event, "rule", r.Number, "channel", r.Channel.ID, lost.who)
-			why := chat.Text(fmt.Sprintf("PullCue removed the ping from rule %d (%s), because ", r.Number, repoNames(r)))
+			why := chat.Text(fmt.Sprintf("PullCue removed the ping from the channel notification for %s, because ", describe(r)))
 			return note{r, append(chat.Line{why}, lost.because(ping)...)}, true, nil
 		}
 		if !errors.Is(err, records.ErrConflict) {
@@ -563,7 +566,7 @@ func (s *Service) waitForNotes() { s.announcing.Wait() }
 // describe sums up what a stored rule matches, in one line, for the note of a
 // change: its repositories, its team and its labels, as they were saved.
 func describe(r records.Rule) string {
-	parts := []string{repoNames(r)}
+	var parts []string
 	if r.Team != nil {
 		parts = append(parts, "team "+r.Team.Name)
 	}
@@ -573,7 +576,10 @@ func describe(r records.Rule) string {
 	if len(r.ExcludeLabels) > 0 {
 		parts = append(parts, "skip if labelled "+joinOr(r.ExcludeLabels))
 	}
-	return strings.Join(parts, ", ")
+	if len(parts) == 0 {
+		return repoNames(r)
+	}
+	return repoNames(r) + " (" + strings.Join(parts, ", ") + ")"
 }
 
 // repoNames lists a stored rule's repositories by the names they were saved
@@ -746,7 +752,7 @@ func (s *Service) check(ctx context.Context, user chat.User, e Edit, old *record
 			// One the rule named before that no installation covers any
 			// more is not checked, so that the rule can still be changed.
 			bad[FieldRepositories] = fmt.Sprintf(
-				"You cannot change this rule, because PullCue cannot find %s, which it names now, or you cannot read it on GitHub.",
+				"You cannot change this notification, because PullCue cannot find %s, which it names now, or you cannot read it on GitHub.",
 				joinOr(missing))
 		} else {
 			for _, c := range now {
@@ -850,9 +856,9 @@ func missingNow(now []access.Result, old *records.Rule) string {
 	switch len(gone) {
 	case 0:
 	case 1:
-		msgs = append(msgs, gone[0]+" is no longer available to PullCue. Remove it from the rule.")
+		msgs = append(msgs, gone[0]+" is no longer available to PullCue. Remove it from the notification.")
 	default:
-		msgs = append(msgs, joinAnd(gone)+" are no longer available to PullCue. Remove them from the rule.")
+		msgs = append(msgs, joinAnd(gone)+" are no longer available to PullCue. Remove them from the notification.")
 	}
 	if len(missing) > 0 {
 		msgs = append(msgs, fmt.Sprintf(
@@ -928,7 +934,7 @@ func parseName(org, s, what string) (n access.Repo, msg string) {
 	name := s
 	if owner, rest, ok := strings.Cut(s, "/"); ok {
 		if !strings.EqualFold(owner, org) {
-			return access.Repo{}, fmt.Sprintf("%s is not in %s. A rule names one organisation's repositories and team; add another rule for %s.",
+			return access.Repo{}, fmt.Sprintf("%s is not in %s. A notification can only name one organisation's repositories and team. Add another notification for %s.",
 				s, org, owner)
 		}
 		name = rest

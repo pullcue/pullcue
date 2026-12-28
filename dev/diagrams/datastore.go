@@ -31,7 +31,7 @@ var dataStore = diagram{
 		heading("What is kept, who writes it and who reads it back"),
 		figure{
 			height: 620,
-			alt:    "The main writers and readers of each kind of record: account links, people's settings, channel rules, pull requests, the queue, and what was told.",
+			alt:    "The main writers and readers of each kind of record: account links, people's settings, channel notifications, pull requests, the queue, and what was told.",
 			draw: func(d *drawing) {
 				const side, middle, high, apart = 340, 400, 76, 96
 				kept := rect{(figureWidth - middle) / 2, 0, middle, high}
@@ -41,7 +41,7 @@ var dataStore = diagram{
 				for i, r := range [][6]string{
 					{"Account linking", "in the browser, once per account", "Account links", "which GitHub account is which Slack user", "The pass and the worker", "where do this author's DMs go?"},
 					{"Slack screens", "the App Home tab, a subscription offer", "People's settings", "repositories, events and filters", "The pass and the worker", "does this author want to hear?"},
-					{"Slack screens", "the rule form", "Channel rules", "which PRs go to which channel", "The pass and the worker", "which channels get this PR?"},
+					{"Slack screens", "the channel notification form", "Channel notifications", "which PRs go to which channel", "The pass and the worker", "which channels get this PR?"},
 					{"The pass", "each time a PR changes", "Pull requests", "each PR as last read from GitHub", "The next pass, the worker", "what changed? what should it say?"},
 					{"The pass", "one entry per person or channel", "The queue", "what is still to be told", "The worker", "what is waiting? deletes it when done"},
 					{"The worker", "after Slack takes a message", "What was told", "per PR, for each person and channel", "The worker and the pass", "told already? which post to edit?"},

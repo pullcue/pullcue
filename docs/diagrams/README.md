@@ -82,7 +82,7 @@ Every read and write takes the same path. The store holds small JSON records und
 
 ### What is kept, who writes it and who reads it back
 
-![The main writers and readers of each kind of record: account links, people's settings, channel rules, pull requests, the queue, and what was told.](data-store-2.svg)
+![The main writers and readers of each kind of record: account links, people's settings, channel notifications, pull requests, the queue, and what was told.](data-store-2.svg)
 
 - **Saving without losing a change.** Every record is read with a version. A save can say “only if it is still that version”. If someone else saved first, PullCue reads it again and starts over.
 - **Why several copies are safe.** That check is how two copies of PullCue avoid sending the same message. Several copies need Firestore, because only one process can open the file.
@@ -93,7 +93,7 @@ Every read and write takes the same path. The store holds small JSON records und
 
 ## 5. What comes back from Slack
 
-Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel rule.
+Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. The example is someone saving a channel notification, which the code calls a rule.
 
 ![A submitted form goes from Slack to the socket, the Slack screens and the rules, which ask GitHub whether the person may do this and save the rule in the data store. The answer goes back the same way.](from-slack.svg)
 
@@ -101,14 +101,14 @@ Commands, buttons and forms arrive on a websocket that PullCue opens to Slack. T
 
 | What arrives | Its answer | What PullCue does |
 |---|---|---|
-| /pullcue | within 3 seconds | Opens a popup with the person's GitHub account, the channel's rules, and buttons for the commands below |
+| /pullcue | within 3 seconds | Opens a popup with the person's GitHub account, the channel's notifications, and buttons for the commands below |
 | /pullcue connect, disconnect | within 3 seconds | Replies with a link to GitHub, or removes the person's links |
-| /pullcue list, add | within 3 seconds | Opens the channel's list of rules, or the form for a new one |
+| /pullcue list, add | within 3 seconds | Opens the list of the channel's notifications, or the form for a new one |
 | A form is submitted | within 3 seconds | Says at once that it is saving, asks GitHub about any repository it names, saves, then shows the result |
 | The menu of user groups is opened or typed in | within 3 seconds | Lists the workspace's user groups that match, for a rule to mention |
 | A button is pressed | acknowledged at once | Opens a form, redraws a screen, or answers a subscription offer |
 | The App Home tab is opened | acknowledged at once | Reads the person's accounts and settings, and draws the tab |
-| A user is deactivated | acknowledged at once | Removes their account links, and their ping from channel rules. A check once a day finds anyone who was missed |
+| A user is deactivated | acknowledged at once | Removes their account links, and their ping from channel notifications. A check once a day finds anyone who was missed |
 
 ### How PullCue checks that Slack is working
 

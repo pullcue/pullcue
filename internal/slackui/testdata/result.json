@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Rule saved",
+    "text": "Notification saved",
     "emoji": false
   },
   "blocks": [

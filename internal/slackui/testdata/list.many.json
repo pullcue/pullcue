@@ -2,7 +2,7 @@
   "type": "modal",
   "title": {
     "type": "plain_text",
-    "text": "Channel rules",
+    "text": "Channel notifications",
     "emoji": false
   },
   "blocks": [
@@ -10,7 +10,7 @@
       "type": "alert",
       "text": {
         "type": "plain_text",
-        "text": "You cannot delete this rule, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
+        "text": "You cannot delete this notification, because PullCue cannot find acme/secret, which it names, or you cannot read it on GitHub.",
         "emoji": false
       },
       "level": "error",
@@ -20,7 +20,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "These rules post pull requests to \u003c#C1\u003e. When several match a pull request, it is posted once, and the first of them decides what follows."
+        "text": "These notifications are set up in \u003c#C1\u003e. If a pull request fits more than one, it is posted once, and the first one in this list decides what follows."
       }
     },
     {
@@ -246,7 +246,7 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "Add a rule",
+            "text": "Add a notification",
             "emoji": false
           },
           "action_id": "rules_add",
