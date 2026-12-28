@@ -38,8 +38,9 @@ type Handler interface {
 	// HomeOpened handles a user opening the App Home. It is called after
 	// the event has been acknowledged.
 	HomeOpened(ctx context.Context, h HomeOpened)
-	// UserChanged handles a change to a user's account. It is called after
-	// the event has been acknowledged.
+	// UserChanged handles a user's account having been deactivated. It is
+	// called after the event has been acknowledged, and for no other change
+	// to an account.
 	UserChanged(ctx context.Context, u UserChange)
 }
 
@@ -229,8 +230,9 @@ type commandAck struct {
 
 // dispatch decodes one request, calls the handler and acknowledges the
 // request: a command or a submitted form when the handler answers it, and
-// anything else at once and before the handler is called. It writes one log
-// line, which says how long the answer took and how long the whole call did.
+// anything else at once and before the handler is called. A change to a user's
+// account that did not deactivate it goes no further than the acknowledgement.
+// For anything else it writes one log line, which says how long the answer took and how long the whole call did.
 func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Request) {
 	start := time.Now()
 	ev, err := decode(req)
@@ -240,6 +242,13 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 		return
 	}
 	if ev == nil {
+		s.acknowledge(ackCtx, req.EnvelopeID, nil)
+		s.log.Debug("Slack request not used", "type", req.Type)
+		return
+	}
+	if u, ok := ev.(UserChange); ok && !u.Deactivated {
+		// Slack sends this for everyone in the workspace whose profile changes.
+		// Most of them have nothing to do with PullCue, so the log leaves them out.
 		s.acknowledge(ackCtx, req.EnvelopeID, nil)
 		s.log.Debug("Slack request not used", "type", req.Type)
 		return

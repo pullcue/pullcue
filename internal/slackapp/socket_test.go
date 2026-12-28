@@ -214,6 +214,11 @@ func TestDispatchAcknowledgements(t *testing.T) {
 			wantOrder: "ack handle",
 		},
 		{
+			name:      "a user change that deactivates nobody",
+			req:       request("events_api", eventPayload("", userChange(false))),
+			wantOrder: "ack",
+		},
+		{
 			name:      "an interaction that is not used",
 			req:       request("interactive", `{"type":"view_closed","user":{"id":"U1","team_id":"T1"},"team":{"id":"T1"}}`),
 			wantOrder: "ack",
@@ -254,6 +259,18 @@ func TestDispatchAcknowledgements(t *testing.T) {
 				t.Errorf("acknowledged %s with %s\nwant %s", got.EnvelopeID, got.Payload, tt.wantAck)
 			}
 		})
+	}
+}
+
+// Slack sends a change to anyone's profile. Those who were not deactivated are
+// left out of the log, at every level.
+func TestDispatchLogsNoOrdinaryUserChange(t *testing.T) {
+	var buf bytes.Buffer
+	s, _, _, _ := testSocket(t, &fakeHandler{})
+	s.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s.dispatch(t.Context(), t.Context(), request("events_api", eventPayload("", userChange(false))))
+	if out := buf.String(); strings.Contains(out, "U1") || strings.Contains(out, "ann") || strings.Contains(out, `msg="Slack request"`) {
+		t.Errorf("the log names the user: %s", out)
 	}
 }
 
