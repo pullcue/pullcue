@@ -138,6 +138,9 @@ func installedWizard(t *testing.T, f *fakeSlack) (*Wizard, *clock, *syncBuffer, 
 	return w, clk, logs, c
 }
 
+// noAnswerYet is what both last screens say below that list.
+const noAnswerYet = "<p>PullCue does not answer <code>/pullcue</code> in Slack while it is in setup mode. It answers once the GitHub App is set up too, the setup token is removed and PullCue is restarted.</p>\n"
+
 // leftOnSlack is what is left once the Slack App is installed.
 const leftOnSlack = `<p><strong>What is left</strong></p>
 <ol>
@@ -145,7 +148,7 @@ const leftOnSlack = `<p><strong>What is left</strong></p>
 <li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>
 <li>Restart PullCue.</li>
 </ol>
-`
+` + noAnswerYet
 
 // inOrder checks that body holds each of wants, in their order.
 func inOrder(t *testing.T, name, body string, wants []string) {
@@ -443,7 +446,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		"<main>\n<p>PullCue talks to Slack through a Slack App in your workspace. PullCue can create it for you: you paste one token from Slack, click <strong>Allow</strong> once, and come back here for the Slack App's secrets.</p>",
 		`<h2 class="step">1. Generate a configuration token</h2>`,
 		`<a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>`,
-		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do. Copy the <strong>access token</strong>, not the refresh token.</p>",
+		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do.</p>\n<p>Copy the <strong>access token</strong>, not the refresh token.</p>",
 		`<p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The last screen says how to delete it.</p>`,
 		`<h2 class="step">2. Paste it here</h2>`,
 		`<form method="post" action="/setup/slack/create" novalidate>`,

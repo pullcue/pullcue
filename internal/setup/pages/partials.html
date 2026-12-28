@@ -49,6 +49,10 @@
 {{define "slack-icon"}}<li>Optional: give the Slack App its icon, if it does not have PullCue's yet. <a href="/setup/assets/slack-icon.png" download="slack-icon.png">Download slack-icon.png</a>, then add it in <a href="{{.}}" target="_blank" rel="noopener">the Slack App's settings</a>, under <strong>Display information</strong> on the <strong>Basic information</strong> page.</li>
 {{end}}
 
+{{/* no-answer-yet: why the command does not work on Slack yet, below what is left to do. */}}
+{{define "no-answer-yet"}}<p>PullCue does not answer <code>/pullcue</code> in Slack while it is in setup mode. It answers once the GitHub App is set up too, the setup token is removed and PullCue is restarted.</p>
+{{end}}
+
 {{/* finish: the button that ends a half and leads to the setup home. */}}
 {{define "finish"}}<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>
 {{end}}

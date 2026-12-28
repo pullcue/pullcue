@@ -227,7 +227,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 		`download="pullcue-slack-secrets.env" class="button secondary">Download</a> Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.</p>`,
 		"<hr>\n<p><strong>What is left</strong></p>\n<ol>\n" +
 			`<li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>` +
-			"\n<li>Restart PullCue.</li>\n" + iconByHand + "\n</ol>",
+			"\n<li>Restart PullCue.</li>\n" + iconByHand + "\n</ol>\n" + noAnswerYet,
 		`<form method="post" action="/setup/slack/manual/saved" data-reload>` + "\n" + `<input type="hidden" name="app" value="A1">` + "\n" +
 			`<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
 			`<p><button type="submit">I have saved it</button> <span class="note">Back to setup home</span></p>` + "\n</form>",

@@ -29,6 +29,7 @@ You need the address of PullCue's setup page, such as `https://pullcue.example.c
 
 Good to know:
 
+- **`/pullcue` does not answer yet.** Slack says that it failed because the app did not respond. PullCue answers once both halves of setup are done, the [setup token is removed](verify.md#1-remove-the-setup-token) and PullCue is restarted.
 - **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
 - **There is a time limit.** You have an hour to install the Slack App after creating it, and an hour to save the block after installing it. PullCue keeps no copy of the block after that.
 - **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again, within an hour of creating the Slack App. It is quicker if an admin follows this page in the first place.

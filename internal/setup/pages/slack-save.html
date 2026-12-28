@@ -11,7 +11,7 @@ instead. */}}
 <li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. {{template "link" .Store}}</li>
 <li>Restart PullCue.</li>
 {{if .OrgLevel}}{{template "add-to-workspaces"}}{{end}}{{if .NoIcon}}{{template "slack-icon" .App.URL}}{{end}}</ol>
-{{end}}
+{{template "no-answer-yet"}}{{end}}
 
 {{/* trouble: why the check of the two tokens did not pass. */}}
 {{define "trouble"}}{{with .Trouble}}<div class="notice danger">

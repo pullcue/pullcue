@@ -28,7 +28,8 @@ hand. */}}
 {{end}}{{if .NotHTTPS}}<p class="wrong">PullCue's address, {{.NotHTTPS}}, is not HTTPS, and Slack sends people back only to an HTTPS address. Create the Slack App by hand instead.</p>
 {{else}}
 <h2 class="step">1. Generate a configuration token</h2>
-<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do. Copy the <strong>access token</strong>, not the refresh token.</p>
+<p>Open <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>. Below the list of your Slack Apps, under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do.</p>
+<p>Copy the <strong>access token</strong>, not the refresh token.</p>
 <p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The last screen says how to delete it.</p>
 
 <h2 class="step">2. Paste it here</h2>
