@@ -101,7 +101,7 @@ The title, description and labels on the card are brought up to date at the same
 
 ## Ping someone
 
-To catch the eye of whoever is on review duty, give the rule a **Ping**. Each post then has a line above the card, such as "For review: @alice".
+To catch the eye of whoever is on review duty, give the notification a **Ping**. Each post then has a line above the card, such as "For review: @alice".
 
 If your workspace has Slack user groups, such as `@payments-duty`, the form has two fields. Use one of them:
 
@@ -113,8 +113,8 @@ If your workspace has no user groups, the form has the one field **Ping**, for a
 - **The post pings,** and so does the message that says another review is required. Other follow-ups and changes of the card's icon do not.
 - **A pull request that is already approved,** or already approved by the notification's team, when it is posted does not ping.
 - **Invite them to the channel,** and the members of a group too. Slack may not notify someone who is not in it. Their own Slack notification settings apply too.
-- **If the person on duty changes,** edit the rule and choose the next one. With a user group, change its members in Slack and leave the rule alone.
-- **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the rule stays as it is. The same happens within a day if a user group is disabled in Slack.
+- **If the person on duty changes,** edit the notification and choose the next one. With a user group, change its members in Slack and leave the notification alone.
+- **If the person leaves Slack,** PullCue removes the ping and says so in the channel. The rest of the notification stays as it is. The same happens within a day if a user group is disabled in Slack.
 - **Changing the ping** affects new messages only.
 - Several people or groups, `@here`, `@channel` and `@everyone` cannot be chosen.
 

@@ -313,7 +313,7 @@ See [features.md](features.md#who-can-manage-channel-notifications).
   | `channels:read` | Whether the bot is a member of a public channel, so that channel notifications are not listed, added or saved in a channel where it cannot post, and whether it has to join the one that alerts are posted to |
   | `groups:read` | The same for a private channel |
   | `channels:join` | Joining the public channel that alerts are posted to. PullCue joins no other |
-  | `usergroups:read` | Listing the workspace's user groups, so that a channel rule can ping one |
+  | `usergroups:read` | Listing the workspace's user groups, so that a channel notification can ping one |
 
   `channels:read` and `groups:read` read a channel's information and who is in it, never its messages. PullCue asks only about the channel where a notification is listed, added or changed, and the one that alerts are posted to.
 - A scope added in a later release takes effect only when a Slack admin adds it to the app and reinstalls the app. Until then the app keeps running with the old set. An app without `channels:read` and `groups:read` works as if PullCue were in every channel, and the log names the two scopes to add.

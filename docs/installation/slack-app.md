@@ -108,7 +108,7 @@ The Slack App reads no messages. Its bot has eight permissions:
 | `channels:read` | Knowing whether the bot is in a public channel, so that it offers channel notifications only where it can post, and whether it has to join the one that alerts are posted to |
 | `groups:read` | The same for a private channel |
 | `channels:join` | Joining the public channel that [alerts](alerts.md) are posted to. PullCue joins no other |
-| `usergroups:read` | Listing the workspace's user groups, such as `@payments-duty`, so that a channel rule can ping one. PullCue never asks who is in a group |
+| `usergroups:read` | Listing the workspace's user groups, such as `@payments-duty`, so that a channel notification can ping one. PullCue never asks who is in a group |
 
 ## Things to know
 
