@@ -1230,7 +1230,7 @@ func TestSlackRunCard(t *testing.T) {
 	check("not passed", amber+pill+"\n<p>The check of its tokens did not pass.</p>\n"+left("save its secrets.")+"<p>"+save+"</p>\n")
 	slackSaved(w, c, testOrigin)
 	check("not passed, saved", grey("Installed, check not passed")+
-		`<p class="wrong">The bot token lacks the scopes reactions:write, users:read, channels:read, groups:read, channels:join. Add them under OAuth &amp; permissions, reinstall the Slack App and copy the bot token again.</p>`+"\n"+next)
+		`<p class="wrong">The bot token lacks the scopes reactions:write, users:read, channels:read, groups:read, channels:join, usergroups:read. Add them under OAuth &amp; permissions, reinstall the Slack App and copy the bot token again.</p>`+"\n"+next)
 
 	// Over stored variables that are wrong, their reasons follow.
 	w, c = stored, signIn(t, stored)

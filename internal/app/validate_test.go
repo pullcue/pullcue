@@ -82,7 +82,7 @@ func TestValidateSlack(t *testing.T) {
 	const (
 		workspace = `{"ok":true,"team":"Example","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`
 		appAuth   = `{"ok":true,"app_id":"A1","app_name":"PullCue"}`
-		scopes    = "commands,chat:write,reactions:write,users:read,channels:read,groups:read,channels:join"
+		scopes    = "commands,chat:write,reactions:write,users:read,channels:read,groups:read,channels:join,usergroups:read"
 	)
 	type answer struct {
 		status int

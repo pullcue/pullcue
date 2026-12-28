@@ -18,7 +18,7 @@ const (
 
 	checkWorkspace = `{"ok":true,"url":"https://example.slack.com/","team":"Example","user":"pull_cue","team_id":"T1","user_id":"U0BOT","bot_id":"B1","is_enterprise_install":false}`
 	checkAppAuth   = `{"ok":true,"app_id":"A1","app_name":"PullCue"}`
-	checkScopes    = "commands,chat:write,reactions:write,users:read,channels:read,groups:read,channels:join"
+	checkScopes    = "commands,chat:write,reactions:write,users:read,channels:read,groups:read,channels:join,usergroups:read"
 )
 
 // checkSlack stands in for Slack for the token checks. Each answer is
@@ -336,11 +336,11 @@ func TestCheckScopes(t *testing.T) {
 		short := "commands,chat:write"
 		s.scopes = &short
 		c := s.check(checkBot, checkApp)
-		want := []string{"reactions:write", "users:read", "channels:read", "groups:read", "channels:join"}
+		want := []string{"reactions:write", "users:read", "channels:read", "groups:read", "channels:join", "usergroups:read"}
 		if !reflect.DeepEqual(c.MissingScopes, want) || c.Working() {
 			t.Errorf("missing %q, want %q", c.MissingScopes, want)
 		}
-		if p := c.Problems(); len(p) != 1 || !strings.Contains(p[0], "reactions:write, users:read, channels:read, groups:read, channels:join") {
+		if p := c.Problems(); len(p) != 1 || !strings.Contains(p[0], "reactions:write, users:read, channels:read, groups:read, channels:join, usergroups:read") {
 			t.Errorf("problems %q", p)
 		}
 	})
