@@ -78,4 +78,6 @@ PullCue could not reach GitHub or finish what you asked. Try again. If it keeps 
 
 ## A command did nothing
 
+If Slack does not know the command, PullCue has not been added to this Slack workspace. Ask whoever looks after PullCue.
+
 If `/pullcue` gives no answer at all, or Slack says the app did not respond, PullCue may be stopped or restarting. Wait a minute and try again. Notifications that fall due meanwhile are sent when it is back. After a stop of more than 30 minutes, you usually get [one message](personal-notifications.md#if-messages-were-held-up) that lists the older ones.

@@ -126,7 +126,7 @@ The address is `PULLCUE_BASE_URL`, or `baseURL` in the chart, such as `https://p
 
 - **One workspace:** [from the setup page](slack-app.md#from-the-setup-page). The user pastes a configuration token from Slack into the setup page, then clicks **Allow**. The token can change any of their Slack Apps in that workspace for 12 hours, so they delete it afterwards.
 - **Enterprise Grid, for several workspaces:** [from the setup page](slack-app.md#for-an-organisation-from-the-setup-page) too, or [by hand](slack-app.md#for-an-organisation-by-hand). If everyone who needs PullCue is in one workspace, treat it as one workspace.
-  - An Org Admin or Org Owner has to do the install, within an hour of the Slack App being created. Ask early who that is. If it is not the user, they need the setup page's address and the setup token, and they are the one who gets the block of secrets.
+  - An Org Admin or Org Owner has to do the install. On the setup page, that is within an hour of the Slack App being created. Ask early who it is. If it is not the user, they need the setup page's address and the setup token, and they are the one who gets the block of secrets.
   - Slack has no configuration token for a whole organisation. A token of any of its workspaces works.
   - The user chooses **In several workspaces of an Enterprise Grid organisation** on the setup page, and keeps **An organization** selected on Slack's page.
   - They choose up to 5 workspaces on Slack's page, and an Org Admin can [add more later](slack-app.md#adding-the-slack-app-to-more-workspaces). `/pullcue` does not exist in a workspace that the Slack App was not added to.

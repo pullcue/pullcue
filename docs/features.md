@@ -59,7 +59,7 @@ A person with two GitHub accounts can link both to their one Slack account. A Gi
 ### Unlinking
 
 - `/pullcue disconnect` removes a user's links, and the reply names the GitHub accounts it removed. The Disconnect button on the App Home tab asks to confirm, then removes them too. It does not name them: the tab is drawn again as for a user who has not linked. The one in the window that `/pullcue` opens does the same.
-- PullCue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organisation PullCue is installed on. It acts as soon as it hears of it from Slack or GitHub, and checks everyone once a day in case it did not hear, for example because it was stopped. GitHub says nothing when someone leaves an organisation because they were taken out of an enterprise team, so only the daily check finds that.
+- PullCue removes a link itself when the Slack user is deactivated, or when the GitHub user is no longer a member of any organisation PullCue is installed on. It acts as soon as it hears of it from Slack or GitHub, and checks everyone once a day in case it did not hear, for example because it was stopped. When someone left an organisation by being taken out of an enterprise team, GitHub sent no webhook, so only the daily check finds that.
 - If the GitHub App is uninstalled from an organisation, or suspended there, while PullCue is still installed on another, the daily check removes nobody for 7 days, so that nothing is lost if the app is put back. The 7 days are counted for each organisation. After that, the people who were only in that organisation lose their links and what they chose.
 - What the user chose to be notified about belongs to their GitHub account, so it stays when a link is removed, and applies again once that account is linked. It is deleted only when the GitHub user is no longer a member of any organisation PullCue is installed on.
 
@@ -159,7 +159,7 @@ You recently created a PR in acme/api. Would you like to receive notifications w
 - **Drafts.** A draft never sends an offer. A PR opened as a draft sends one when it is marked ready for review, if nothing has been decided for its repository by then.
 - **Subscribe** subscribes with the user's defaults, and no labels, checks or workflows set. All of it can be changed afterwards on the App Home tab.
 - **Ignore repository** turns the repository down. PullCue does not offer it again. The user can still subscribe from the App Home tab.
-- **After an answer**, PullCue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens PullCue's App Home tab:
+- **After an answer**, PullCue edits the offer into a box with no icon and no buttons that says what happened. "App Home" in it is a link that opens PullCue's App Home tab, or plain text if the Slack App is installed for a whole Enterprise Grid organisation:
 
   ```
   Subscribed to acme/api
