@@ -39,8 +39,9 @@ type GroupMenu struct {
 	// Shown is false in a workspace that has no user groups. The form then has one
 	// row for the ping, the select of people.
 	Shown bool
-	// Chosen is the text of the group chosen, if there is one.
-	Chosen string
+	// Chosen is the option of the group chosen, or nil if there is none or Slack does
+	// not say what it is called.
+	Chosen *slack.OptionBlockObject
 }
 
 // pingRows are the form's selects for who the posts mention, with whoever p names
@@ -61,7 +62,7 @@ func pingRows(p records.Ping, g GroupMenu) []slack.Block {
 	// Slack asks for the options as soon as the menu is opened.
 	group.MinQueryLength = new(0)
 	if id := p.Group.ID; id != "" {
-		group.InitialOptions = []*slack.OptionBlockObject{slack.NewOptionBlockObject(id, plain(cmp.Or(g.Chosen, groupBefore)), nil)}
+		group.InitialOptions = []*slack.OptionBlockObject{cmp.Or(g.Chosen, slack.NewOptionBlockObject(id, plain(groupBefore), nil))}
 	}
 	return append(rows, formRow(rules.FieldPingGroup, "User group", "Or choose a user group, and PullCue mentions everyone in it.", group))
 }
@@ -88,7 +89,7 @@ func (u *UI) groupMenu(ctx context.Context, workspace string, chosen chat.Group)
 	usable := slices.ContainsFunc(groups, func(g chat.UserGroup) bool { return !g.Disabled })
 	m := GroupMenu{Shown: usable || chosen.ID != "" || err != nil && !chat.LacksAccess(err)}
 	if i := slices.IndexFunc(groups, func(g chat.UserGroup) bool { return g.Group == chosen }); i >= 0 {
-		m.Chosen = groupText(groups[i])
+		m.Chosen = groupOption(groups[i])
 	}
 	return m
 }
@@ -150,22 +151,24 @@ func groupOptions(groups []chat.UserGroup, query string) []*slack.OptionBlockObj
 	})
 	var out []*slack.OptionBlockObject
 	for _, m := range found[:min(len(found), maxGroupOptions)] {
-		opt := slack.NewOptionBlockObject(m.group.Group.ID, plain(groupText(m.group)), nil)
-		if m.group.Name != "" {
-			opt.Description = plain(limit(m.group.Name, maxOption))
-		}
-		out = append(out, opt)
+		out = append(out, groupOption(m.group))
 	}
 	return out
 }
 
-// groupText is how the menu shows a group that is chosen: its handle alone, because
-// the menu is narrow. The options have the name as their description.
-func groupText(g chat.UserGroup) string {
+// groupOption is a group in the menu: its handle, with its name as the description,
+// because the menu is narrow and shows the text alone once the group is chosen. The
+// option that a menu starts on has to be the same as the one it lists.
+func groupOption(g chat.UserGroup) *slack.OptionBlockObject {
+	text := limit(g.Handle, maxOption)
 	if g.Disabled {
-		return limit(g.Handle, maxOption-len(disabled)) + disabled
+		text = limit(g.Handle, maxOption-len(disabled)) + disabled
 	}
-	return limit(g.Handle, maxOption)
+	var name *slack.TextBlockObject
+	if g.Name != "" {
+		name = plain(limit(g.Name, maxOption))
+	}
+	return slack.NewOptionBlockObject(g.Group.ID, plain(text), name)
 }
 
 // disabled ends the text of a group that a rule pings and that Slack has disabled.

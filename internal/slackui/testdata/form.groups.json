@@ -218,7 +218,12 @@
               "text": "@payments-duty",
               "emoji": false
             },
-            "value": "S7"
+            "value": "S7",
+            "description": {
+              "type": "plain_text",
+              "text": "Payments on call",
+              "emoji": false
+            }
           }
         ],
         "min_query_length": 0,

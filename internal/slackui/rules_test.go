@@ -471,7 +471,7 @@ func TestFormView(t *testing.T) {
 	golden(t, "connect.json", ConnectView("Run /pullcue connect, then open the list again."))
 	// In a workspace with user groups, the form has a menu of them.
 	golden(t, "form.groups.json", FormView(RuleForm{Edit: rules.EditOf(sampleRules()[1]), ListView: "VLIST", Organizations: []string{"acme", "solo"},
-		Groups:   GroupMenu{Shown: true, Chosen: "@payments-duty"},
+		Groups:   GroupMenu{Shown: true, Chosen: groupOption(userGroup("S7", "@payments-duty", "Payments on call"))},
 		Messages: map[rules.Field]string{rules.FieldPingGroup: "Choose a person or a user group, not both."}}))
 }
 

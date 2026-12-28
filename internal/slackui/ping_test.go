@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -110,7 +111,7 @@ func TestSuggestLimits(t *testing.T) {
 		t.Errorf("%d options, the last %q", len(got), texts(got[len(got)-1:]))
 	}
 	long := disabledGroup("S1", "@"+strings.Repeat("x", 100), "")
-	if got := groupText(long); len([]rune(got)) != 75 || !strings.HasSuffix(got, "x… (disabled)") {
+	if got := groupOption(long).Text.Text; len([]rune(got)) != 75 || !strings.HasSuffix(got, "x… (disabled)") {
 		t.Errorf("a long disabled group is %q", got)
 	}
 }
@@ -247,6 +248,11 @@ func TestRefusedFormWithGroups(t *testing.T) {
 	}
 	if !strings.Contains(mustJSON(t, v), `"initial_users":["U7"]`) {
 		t.Errorf("the person is gone: %s", mustJSON(t, v))
+	}
+
+	// The menu starts on one of the options it lists.
+	if _, chosen := pingFields(v); !reflect.DeepEqual(chosen, groupOptions(theGroups, "duty")[0]) {
+		t.Errorf("starts on %+v", chosen)
 	}
 
 	// With no group chosen, Slack need not be asked again.
