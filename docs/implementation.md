@@ -403,7 +403,7 @@ The offer's buttons:
 | Interaction | Used for |
 |---|---|
 | Slash command | See [Slash commands](#slash-commands) |
-| `block_actions` | A button or menu in the rule list, the help, the App Home tab or a subscription offer, or a box in the subscription form. A choice in a section of the rule form sends one too, which is ignored |
+| `block_actions` | A button or menu in the rule list, the rule form, the help, the App Home tab or a subscription offer, or a box in the subscription form. A choice in a section of the rule form sends one too, which is ignored |
 | `view_submission` | A submitted rule form, subscription form or form of an account's defaults, a confirmed delete, or the green Close button of the rule list and of what follows a save or a delete |
 
 ### Sending messages
