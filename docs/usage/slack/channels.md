@@ -82,6 +82,7 @@ Each post is a card with the pull request's title, its repository, the team, its
 |---|---|
 | **Large card** | The whole description. Slack folds a long one behind **Show more** |
 | **Medium card** | The first two lines, or less if they are long, with a **Read more** link to GitHub if there is more. This is what a notification has unless you choose another |
+| **Medium Flat** | As much as the medium card, as plain text with no frame, which takes less room. It shows how long ago the pull request was ready for review, and leaves out the team and the labels |
 | **Small card** | Only the title, repository and team, until you open the card |
 
 [Card sizes](cards.md) has a picture of each.

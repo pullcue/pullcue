@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/pullcue/pullcue/internal/chat"
@@ -316,6 +317,60 @@ func TestPostMessage(t *testing.T) {
 	bare.Labels = []string{"bug"}
 	if got := lineText(PostMessage(bare, PostDetails{}).Lines[0]); got != "🏷️ bug" {
 		t.Errorf("footer = %q", got)
+	}
+}
+
+func TestFlatPost(t *testing.T) {
+	pr := examplePR
+	pr.AuthorLogin, pr.Labels = "carol", []string{"backend"}
+	pr.ReadyAt = time.Date(2026, 12, 28, 17, 33, 50, 0, time.UTC)
+	carol := chat.User{Tenant: "T1", ID: "U7"}
+	d := PostDetails{
+		Card: records.CardMediumFlat, Team: "acme/payments", TeamID: 9, Description: "Limits each client.\n\nWhy\nOne client took it down.",
+		AuthorURL: "https://github.com/carol", AuthorAvatar: "https://example.com/carol.png", Author: &carol, AuthorName: "Carol C",
+		Ping: records.Ping{Group: chat.Group{ID: "S1"}},
+	}
+	const want = "PR 1423  Add rate limiting to /search\nLimits each client.\nWhy…  Read more\n" +
+		"carol (@Carol C)  ·  acme/api  ·  Ready 28 Dec 2026 17:33 UTC\nPing @S1"
+	m := PostMessage(pr, d)
+	if got := m.PlainText(); got != want {
+		t.Errorf("post =\n%s\nwant\n%s", got, want)
+	}
+	if !m.Card.Flat || len(m.Callout) != 0 {
+		t.Errorf("flat %v, callout %+v", m.Card.Flat, m.Callout)
+	}
+	f := m.Lines[0]
+	if f[0] != chat.Image(d.AuthorAvatar, "carol") || f[3] != chat.Profile(carol, "@Carol C") || f[len(f)-1] != chat.Ago(pr.ReadyAt) {
+		t.Errorf("footer = %+v, want the author's picture and profile, and how long ago", f)
+	}
+
+	// What is not known is left out.
+	bare := examplePR
+	if got := PostMessage(bare, PostDetails{Card: records.CardMediumFlat}).PlainText(); got != "PR 1423  Add rate limiting to /search\nacme/api" {
+		t.Errorf("post =\n%s", got)
+	}
+
+	approval := func(s records.ApprovalState) func(*records.PullRequest) {
+		return func(pr *records.PullRequest) { pr.Approvals = []records.Approval{{Team: 9, State: s, Seq: 1}} }
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*records.PullRequest)
+		want   chat.Icon
+	}{
+		{"open", func(*records.PullRequest) {}, chat.IconReviewRequested},
+		{"approved by the team", approval(records.ApprovalGiven), chat.IconApproved},
+		{"to be reviewed again", approval(records.ApprovalNeededAgain), chat.IconReviewDismissed},
+		{"approved before", approval(records.ApprovalGone), chat.IconReviewRequested},
+		{"merged", func(pr *records.PullRequest) { approval(records.ApprovalNeededAgain)(pr); pr.State = records.PRMerged }, chat.IconMerged},
+		{"closed", func(pr *records.PullRequest) { pr.State = records.PRClosed }, chat.IconClosed},
+	} {
+		pr := examplePR
+		pr.State, pr.Approved = records.PROpen, false
+		tc.change(&pr)
+		if got := PostMessage(pr, d).Card.Icon; got != tc.want {
+			t.Errorf("%s: icon %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

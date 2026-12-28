@@ -383,7 +383,7 @@ func TestAddRefusals(t *testing.T) {
 		{"a label in both lists", func(e *Edit) { e.RequireLabels = "frontend, wip"; e.ExcludeLabels = "WIP, Frontend" }, nil,
 			FieldExcludeLabels, "A label cannot be both required and skipped: WIP and Frontend."},
 		{"an unknown card style", func(e *Edit) { e.Card = "Huge" }, nil,
-			FieldCard, "Choose one of large, medium or small."},
+			FieldCard, "Choose one of large, medium, medium_flat or small."},
 		{"a ping of a person and a group", func(e *Edit) { e.Ping = records.Ping{User: dev, Group: chat.Group{ID: "S7"}} }, nil,
 			FieldPingGroup, "Choose a person or a user group, not both."},
 		{"a ping of a group that has no ID", func(e *Edit) { e.Ping.Group.ID = "S7> <!channel" }, nil,

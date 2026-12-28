@@ -212,6 +212,7 @@ func (p *pass) read() {
 	p.next.Requests = requests(current.Reviews)
 	p.next.Description, p.next.DescriptionCut = cutText(current.Description, maxDescription)
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
+	p.next.ReadyAt = current.ReadyAt
 	switch {
 	case current.Checks != nil && p.next.State == records.PROpen:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)

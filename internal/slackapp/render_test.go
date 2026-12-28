@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/slack-go/slack"
@@ -405,6 +406,47 @@ func TestEveryIconHasAPicture(t *testing.T) {
 	}
 	if len(iconURLs) != len(iconAlt) {
 		t.Errorf("%d pictures and %d alternative texts", len(iconURLs), len(iconAlt))
+	}
+}
+
+func TestBlocksOfAFlatCard(t *testing.T) {
+	at := time.Date(2026, 12, 28, 17, 33, 50, 0, time.UTC)
+	m := chat.Message{
+		Summary: chat.Line{chat.Link("https://github.com/acme/api/pull/7", "PR 7"), chat.Text("  "), chat.Strong("Use <b>")},
+		Card: &chat.Card{
+			Title: chat.Line{chat.Strong("Use <b>")},
+			Body:  []chat.Line{{chat.Text("<!channel> look")}, {chat.Text("> why…  "), chat.Link("https://github.com/acme/api/pull/7", "Read more")}},
+			Icon:  chat.IconReviewRequested,
+			Flat:  true,
+		},
+		Lines: []chat.Line{
+			{chat.Image("https://example.com/carol.png", "carol"), chat.Text("carol  ·  Ready "), chat.Ago(at)},
+			{chat.Text("Ping "), chat.MentionGroup(chat.Group{ID: "S1"})},
+		},
+		SmallPrint: []chat.Line{{chat.Text("Late")}},
+	}
+	got := blocks(m)
+	if len(got) != 3 {
+		t.Fatalf("%d blocks: %s", len(got), mustMarshal(t, got))
+	}
+	s := got[0].(*slack.SectionBlock)
+	if want := "👀 <https://github.com/acme/api/pull/7|PR 7>  *Use &lt;b&gt;*\n>&lt;!channel&gt; look\n>&gt; why…  <https://github.com/acme/api/pull/7|Read more>"; s.Text.Text != want || !s.Text.Verbatim || !s.Expand {
+		t.Errorf("section %s, want the text\n%s", mustMarshal(t, s), want)
+	}
+	c := got[1].(*slack.ContextBlock).ContextElements.Elements
+	if want := "carol  ·  Ready <!date^1798479230^{ago}|28 Dec 2026 17:33 UTC>\nPing <!subteam^S1>"; len(c) != 2 || c[1].(*slack.TextBlockObject).Text != want {
+		t.Errorf("context %s, want a picture and\n%s", mustMarshal(t, got[1]), want)
+	}
+
+	// A card with nothing but its summary is the one line, and the longest
+	// texts stay within what a section holds.
+	if got := mustMarshal(t, blocks(chat.Message{Summary: chat.Line{chat.Text("PR 7")}, Card: &chat.Card{Icon: chat.IconMerged, Flat: true}})); got !=
+		`[{"type":"section","text":{"type":"mrkdwn","text":"🎉 PR 7","verbatim":true},"expand":true}]` {
+		t.Errorf("a bare card is %s", got)
+	}
+	m.Summary, m.Card.Body = chat.Line{chat.Text(strings.Repeat("&", 5000))}, slices.Repeat([]chat.Line{{chat.Text("a")}}, 5000)
+	if n := utf8.RuneCountInString(blocks(m)[0].(*slack.SectionBlock).Text.Text); n > maxCardBody {
+		t.Errorf("a section of %d characters", n)
 	}
 }
 

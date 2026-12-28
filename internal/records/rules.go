@@ -41,13 +41,16 @@ const (
 	CardLarge CardStyle = "large"
 	// CardMedium shows the start of the description.
 	CardMedium CardStyle = "medium"
+	// CardMediumFlat shows the start of the description as CardMedium does, in
+	// a post of plain text with no frame around it.
+	CardMediumFlat CardStyle = "medium_flat"
 	// CardSmall is closed to its title, and shows the whole description when
 	// it is opened.
 	CardSmall CardStyle = "small"
 )
 
 // CardStyles are the card styles, in the order a form lists them.
-var CardStyles = []CardStyle{CardLarge, CardMedium, CardSmall}
+var CardStyles = []CardStyle{CardLarge, CardMedium, CardMediumFlat, CardSmall}
 
 // DefaultCardStyle is the style of a rule that names none, as one saved
 // before there were styles does.

@@ -101,7 +101,11 @@ type PullRequest struct {
 	AuthorLogin string
 	State       PRState
 	Draft       bool
-	HeadSHA     string
+	// ReadyAt is when the pull request was opened, or when it was last marked
+	// ready for review if it was a draft. It is zero in a record saved before
+	// PullCue kept it.
+	ReadyAt time.Time
+	HeadSHA string
 	// MergeSHA and MergedAt are set once the pull request has merged, and
 	// ClosedAt once it has closed or merged.
 	MergeSHA string
@@ -261,6 +265,7 @@ type prDoc struct {
 	AuthorLogin    string          `json:"author_login"`
 	State          PRState         `json:"state"`
 	Draft          bool            `json:"draft"`
+	ReadyAt        *time.Time      `json:"ready_at,omitempty"`
 	HeadSHA        string          `json:"head_sha"`
 	MergeSHA       string          `json:"merge_sha,omitempty"`
 	MergedAt       *time.Time      `json:"merged_at,omitempty"`
@@ -368,6 +373,7 @@ func (p PullRequest) doc() prDoc {
 		AuthorLogin:    p.AuthorLogin,
 		State:          p.State,
 		Draft:          p.Draft,
+		ReadyAt:        timePtr(p.ReadyAt),
 		HeadSHA:        p.HeadSHA,
 		MergeSHA:       p.MergeSHA,
 		MergedAt:       timePtr(p.MergedAt),
@@ -414,6 +420,7 @@ func (d prDoc) pullRequest() PullRequest {
 		AuthorLogin:    d.AuthorLogin,
 		State:          d.State,
 		Draft:          d.Draft,
+		ReadyAt:        timeVal(d.ReadyAt),
 		HeadSHA:        d.HeadSHA,
 		MergeSHA:       d.MergeSHA,
 		MergedAt:       timeVal(d.MergedAt),

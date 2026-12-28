@@ -140,6 +140,7 @@ func routedPR() PullRequest {
 	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
 	pr.Description, pr.DescriptionCut = "Limits each client.", true
 	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
+	pr.ReadyAt = closed
 	pr.Life, pr.Saved = "9f3k2c", queuedAt
 	pr.Look = []string{"abc123", "mmm"}
 	pr.Owed = []Entry{{QueuePlace: QueuePlace{Delivery: "slack", Destination: "C1", Saved: queuedAt, PR: pr5, N: 1},
@@ -173,6 +174,7 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		"checks":          `{"head":"abc123","failed":[{"name":"lint","result":"FAILURE","required":true,"url":"https://ci/lint"}],"queued":"2026-12-17T12:00:00Z"}`,
 		"runs":            `[{"run":77,"workflow":"Deploy","branch":"main","commit":"mmm","url":"https://ci/77"}]`,
 		"description":     `"Limits each client."`,
+		"ready_at":        `"2026-12-17T12:00:00Z"`,
 		"description_cut": `true`,
 		"author_url":      `"https://github.com/octocat"`,
 		"author_avatar":   `"https://avatars/42"`,

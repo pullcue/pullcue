@@ -1,6 +1,7 @@
 package slackapp
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -54,6 +55,8 @@ func renderLine(line chat.Line) string {
 			if strings.TrimSpace(s.Text) != "" {
 				b.WriteString("`" + codeEscaper.Replace(s.Text) + "`")
 			}
+		case chat.SpanAgo:
+			b.WriteString("<!date^" + strconv.FormatInt(s.Time.Unix(), 10) + "^{ago}|" + escaper.Replace(s.Text) + ">")
 		case chat.SpanImage, chat.SpanIcon:
 		default:
 			if s.Strong && strings.TrimSpace(s.Text) != "" {
@@ -95,6 +98,16 @@ var iconURLs = map[chat.Icon]string{
 	chat.IconSubscribe:        "https://pullcue.dev/assets/subscribe-solid-teal.png",
 }
 
+// iconEmoji are the emoji for the icons of a flat card, whose text cannot hold a
+// picture. They are the ones that the form of a rule has beside what they stand for.
+var iconEmoji = map[chat.Icon]string{
+	chat.IconReviewRequested: "👀",
+	chat.IconReviewDismissed: "🔄",
+	chat.IconApproved:        "✅",
+	chat.IconMerged:          "🎉",
+	chat.IconClosed:          "❌",
+}
+
 // iconAlt is the alternative text for each icon's picture.
 var iconAlt = map[chat.Icon]string{
 	chat.IconReviewRequested:  "Open for review",
@@ -113,7 +126,9 @@ var iconAlt = map[chat.Icon]string{
 // text block above it: Slack names a thread by the text of its first message
 // outside a container. The callout, if there is one, is a section between
 // them, not rich text: Slack refuses a message whose rich text mentions a user
-// group it does not know, and a section's text it takes as it is. Small print
+// group it does not know, and a section's text it takes as it is. A flat card is
+// one section, as flatCard lays it out, and the message's lines are a context
+// block after it: Slack leaves a gap between blocks, so there are few. Small print
 // is a context block after those, and buttons are an actions block after the
 // rest. Blocks take the place of the text, so a message with no card has its
 // lines in a context block if it is small, and otherwise in sections if it has
@@ -122,6 +137,11 @@ var iconAlt = map[chat.Icon]string{
 func blocks(m chat.Message) []slack.Block {
 	var out []slack.Block
 	switch {
+	case m.Card != nil && m.Card.Flat:
+		out = append(out, flatCard(m))
+		if items := contextItems(m.Lines); len(items) > 0 {
+			out = append(out, slack.NewContextBlock("", items...))
+		}
 	case m.Card != nil:
 		if len(m.Summary) > 0 {
 			out = append(out, richText(m.Summary))
@@ -212,6 +232,23 @@ func cardBlock(m chat.Message) *slack.ContainerBlock {
 		c.Icon = slack.NewImageBlockElement(u, iconAlt[m.Card.Icon])
 	}
 	return c
+}
+
+// flatCard lays out a message's flat card as one section: the message's
+// summary, after the emoji for the card's icon, and the card's body below it as a
+// quotation. The section is not in a container, so Slack names a thread by it.
+func flatCard(m chat.Message) *slack.SectionBlock {
+	// A quotation has at most twice the characters of its text, so the two stay
+	// within what a section holds.
+	text := fit(m.Summary, maxCardBody/2-10)
+	if e := iconEmoji[m.Card.Icon]; e != "" {
+		text = e + " " + text
+	}
+	if body := fitLines(m.Card.Body, maxCardBody/4); body != "" {
+		text += "\n>" + strings.ReplaceAll(body, "\n", "\n>")
+	}
+	// Expanded, so that Slack does not fold the end of it.
+	return slack.NewSectionBlock(markup(text), nil, nil, slack.SectionBlockOptionExpand(true))
 }
 
 // quoteBlock shows text as a quotation. It is rich text, in which Slack shows

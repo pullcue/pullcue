@@ -162,6 +162,10 @@ type Card struct {
 	// Collapsed shows the card closed, with only its title, subtitle and icon
 	// to see until the reader opens it, where the platform can.
 	Collapsed bool
+	// Flat shows the card as text with no frame around it, to take less room:
+	// the message's summary with the icon before it, and the body as a
+	// quotation. The title, the subtitle and Quote are not shown.
+	Flat bool
 }
 
 // Icon names a picture a card can show.
@@ -268,11 +272,14 @@ const (
 	SpanImage
 	// SpanIcon is one of the icons, shown as SpanImage is.
 	SpanIcon
+	// SpanAgo is how long ago a time was, such as "3 minutes ago", which the
+	// platform keeps up to date. One that cannot shows the time itself.
+	SpanAgo
 )
 
 // Span is one piece of a line. Build one with Text, Strong, Link,
-// MentionUser, MentionGroup, MentionChannel, SettingsLink, Profile, Code, Image or
-// IconImage.
+// MentionUser, MentionGroup, MentionChannel, SettingsLink, Profile, Code, Image,
+// IconImage or Ago.
 type Span struct {
 	Kind SpanKind
 	// Text is the text, a link's text, or the words that stand in for an
@@ -280,6 +287,8 @@ type Span struct {
 	Text string
 	// Strong text is shown in bold, where the platform can.
 	Strong bool
+	// Time is the time a SpanAgo counts from.
+	Time time.Time
 	// URL is a link's target, or where an image is.
 	URL string
 	// Icon is the icon a SpanIcon shows.
@@ -326,6 +335,11 @@ func Image(url, alt string) Span { return Span{Kind: SpanImage, URL: url, Text: 
 
 // IconImage is an icon shown in a line.
 func IconImage(i Icon) Span { return Span{Kind: SpanIcon, Icon: i} }
+
+// Ago is how long ago t was. Its text is the time itself, to the minute in UTC.
+func Ago(t time.Time) Span {
+	return Span{Kind: SpanAgo, Time: t, Text: t.UTC().Format("2 Jan 2006 15:04 UTC")}
+}
 
 // NewMessage returns a message with the given lines.
 func NewMessage(lines ...Line) Message { return Message{Lines: lines} }

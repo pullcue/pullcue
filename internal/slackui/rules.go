@@ -71,9 +71,10 @@ var modeNames = map[records.Mode]string{
 
 // cardNames are the card styles as the form and the list name them.
 var cardNames = map[records.CardStyle]string{
-	records.CardLarge:  "Large card",
-	records.CardMedium: "Medium card",
-	records.CardSmall:  "Small card",
+	records.CardLarge:      "Large card",
+	records.CardMedium:     "Medium card",
+	records.CardMediumFlat: "Medium Flat",
+	records.CardSmall:      "Small card",
 }
 
 // happenings are the things that can happen to a pull request, as the list and

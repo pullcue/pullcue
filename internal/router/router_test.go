@@ -225,6 +225,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	b.in.Now = start.Add(1500 * time.Microsecond)
 	gh := requested(waiting(), testers)
 	gh.Description, gh.AuthorURL, gh.AuthorAvatar = "Limits each client.", "https://github.com/octocat", "https://avatars/42"
+	gh.ReadyAt = start.Add(-time.Minute)
 	b.pass(&gh, nil)
 
 	saved := start.Add(time.Millisecond)
@@ -239,6 +240,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	want.ReviewRequests, want.Teams, want.ApprovingReviews = 1, []records.TeamID{9}, []string{}
 	want.Life, want.Saved, want.Look = "life1", saved, []string{"aaa"}
 	want.Description, want.AuthorURL, want.AuthorAvatar = gh.Description, gh.AuthorURL, gh.AuthorAvatar
+	want.ReadyAt = gh.ReadyAt
 	want.Channels = []records.PRChannel{
 		{Delivery: slack, Channel: "C1", Rule: 1, Matched: true, Queued: saved},
 		{Delivery: slack, Channel: "C2", Rule: 2, Matched: true, Queued: saved},

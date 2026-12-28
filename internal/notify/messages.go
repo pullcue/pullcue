@@ -211,8 +211,12 @@ func (d PostDetails) under(r records.Rule) PostDetails {
 // the rule's card style shows, and its author and labels. The card's icon says
 // whether the pull request is open, approved, merged or closed. The author's
 // chat user is named without a mention, so that a post does not notify them.
-// An author GitHub no longer names, a deleted account, is left out.
+// An author GitHub no longer names, a deleted account, is left out. The flat
+// style is laid out as flatPost says.
 func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
+	if d.Card == records.CardMediumFlat {
+		return flatPost(pr, d)
+	}
 	number := chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number))
 	number.Strong = true
 	subtitle := pr.Repository
@@ -243,6 +247,42 @@ func PostMessage(pr records.PullRequest, d PostDetails) chat.Message {
 	return m
 }
 
+// flatPost is PostMessage in the flat style, which takes less room: a line with the
+// pull request's number and title, after the icon for its state, the start of its
+// description, and below them in small print a line with its author, its
+// repository and how long it has been ready for review, and one that mentions
+// whoever the rule pings. The icon also tells a pull request that needs another
+// review from one that has had none.
+func flatPost(pr records.PullRequest, d PostDetails) chat.Message {
+	state := router.PostState(pr, d.TeamID)
+	icon := postIcons[state]
+	if state == records.PostOpen && pr.Approval(d.TeamID).State == records.ApprovalNeededAgain {
+		icon = chat.IconReviewDismissed
+	}
+	m := chat.Message{
+		Summary: chat.Line{chat.Link(pr.URL, "PR "+strconv.Itoa(pr.Ref.Number)), chat.Text("  "), chat.Strong(pr.Title)},
+		Card: &chat.Card{
+			Title: chat.Line{chat.Strong(pr.Title)},
+			Body:  descriptionStart(d.Description, d.DescriptionCut, pr.URL),
+			Icon:  icon,
+			Flat:  true,
+		},
+	}
+	footer := postAuthor(pr, d)
+	if len(footer) > 0 {
+		footer = append(footer, chat.Text("  ·  "))
+	}
+	footer = append(footer, chat.Text(pr.Repository))
+	if !pr.ReadyAt.IsZero() {
+		footer = append(footer, chat.Text("  ·  Ready "), chat.Ago(pr.ReadyAt))
+	}
+	m.Lines = append(m.Lines, footer)
+	if who := mention(d.Ping); len(who) > 0 {
+		m.Lines = append(m.Lines, append(chat.Line{chat.Text("Ping ")}, who...))
+	}
+	return m
+}
+
 // mention mentions whoever is pinged. It is empty if that is nobody.
 func mention(p records.Ping) chat.Line {
 	switch {
@@ -254,9 +294,10 @@ func mention(p records.Ping) chat.Line {
 	return nil
 }
 
-// postFooter is the last line of a post's card: the author, then the labels.
-// It is empty if there are neither.
-func postFooter(pr records.PullRequest, d PostDetails) chat.Line {
+// postAuthor names a post's author: their picture and name on GitHub, and
+// their name in the chat app if it is known. It is empty if GitHub no longer
+// names them.
+func postAuthor(pr records.PullRequest, d PostDetails) chat.Line {
 	var line chat.Line
 	if pr.AuthorLogin != "" {
 		if d.AuthorAvatar != "" {
@@ -271,6 +312,13 @@ func postFooter(pr records.PullRequest, d PostDetails) chat.Line {
 			line = append(line, chat.Text(" ("), chat.Profile(*d.Author, "@"+d.AuthorName), chat.Text(")"))
 		}
 	}
+	return line
+}
+
+// postFooter is the last line of a post's card: the author, then the labels.
+// It is empty if there are neither.
+func postFooter(pr records.PullRequest, d PostDetails) chat.Line {
+	line := postAuthor(pr, d)
 	for i, l := range pr.Labels {
 		switch {
 		case i > 0:

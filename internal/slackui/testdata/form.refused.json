@@ -278,6 +278,14 @@
           {
             "text": {
               "type": "plain_text",
+              "text": "Medium Flat",
+              "emoji": false
+            },
+            "value": "medium_flat"
+          },
+          {
+            "text": {
+              "type": "plain_text",
               "text": "Small card",
               "emoji": false
             },
