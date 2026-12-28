@@ -114,7 +114,7 @@ Start a discussion in the [PullCue repository](https://github.com/pullcue/pullcu
 
 ### How do I report a security problem?
 
-Privately, with GitHub's vulnerability reporting on the repository or by email to [security@pullcue.dev](mailto:security@pullcue.dev). See the [security policy](https://github.com/pullcue/pullcue/blob/main/docs/SECURITY.md).
+Privately, with GitHub's vulnerability reporting on the repository or by email to [security@pullcue.dev](mailto:security@pullcue.dev). See the [security policy](../SECURITY.md).
 
 ### Which versions are supported?
 

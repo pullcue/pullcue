@@ -9,6 +9,8 @@ on:
       - 'docs/usage/**'
       - 'docs/about/**'
       - 'docs/nav.json'
+      - 'docs/SECURITY.md'
+      - 'docs/SUPPORT.md'
       - 'assets/**'
 
 # The job uses only the WEBSITE_DISPATCH_TOKEN secret, so the workflow's
