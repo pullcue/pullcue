@@ -1,6 +1,6 @@
 # Card sizes
 
-PullCue posts each pull request in a channel as a card, which comes in three sizes. This page shows the same pull request in each. The card's [icon](channels.md#the-card) says where the pull request is, whatever the size.
+PullCue posts each pull request in a channel as a card, which comes in three sizes, or as plain text with no frame, which is called Medium Flat. The [icon](channels.md#the-card), or the emoji in Medium Flat, says where the pull request is.
 
 The menu beside **Needs a review** in the form of a [channel notification](channels.md) decides the size, and different notifications can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts, and to an earlier one the next time its icon changes.
 
@@ -15,6 +15,12 @@ The card shows the whole description. Slack folds a long one behind **Show more*
 The card shows the first two lines of the description, or less if they are long. If there is more, **Read more** opens the pull request on GitHub. A notification has this size unless you choose another.
 
 ![The same post with a medium card. It has the title, the repository, the team, the first two lines of the description with a Read more link, the author and the label](images/card-medium@3x.png)
+
+## Medium Flat
+
+The post shows as much of the description as the medium card, but has no frame, so it takes less room in the channel. Below the description, in small print, are the author, the repository and how long ago the pull request was ready for review, then whoever the notification pings. The team and the labels are left out.
+
+The post starts with an emoji: 👀 while the pull request waits for review, 🔄 if it needs another review, ✅ once it is approved, 🎉 once it is merged and ❌ if it is closed without merging.
 
 ## Small
 
