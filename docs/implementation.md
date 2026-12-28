@@ -445,7 +445,7 @@ At startup PullCue calls `auth.test`:
 - If `is_enterprise_install` is true, the install is org-level.
 - If Slack refuses the bot token, PullCue exits with an error. If Slack cannot be reached, it logs a warning and starts anyway. In [setup mode](#which-mode) neither stops it, and the setup page shows which it was.
 
-Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and PullCue has no setting for it. An org-level token must name the organisation, so for an org-level install PullCue passes the enterprise ID as `team_id`. If the call fails, PullCue logs a warning, starts anyway, and sends "App Home" as text instead of a link.
+Then it calls `bots.info` with the `bot_id` that `auth.test` gave, and keeps the `app_id` of the answer. `auth.test` does not give the app's ID, and PullCue has no setting for it. An org-level token must name the organisation, so for an org-level install PullCue passes the enterprise ID as `team_id`. In the one Grid sandbox it was tried in, Slack refused that call with `team_access_not_granted`. If the call fails, PullCue logs a warning and starts anyway. It then sends "App Home" as text instead of a link, as an org-level install always does, and cannot tell whether the two tokens are from the same Slack App.
 
 ### Org-level installs
 
@@ -1523,7 +1523,7 @@ PullCue polls GitHub's delivery log, its own registration and installations, who
   - That a user's DM conversation with an org-level app is a single conversation across the organisation, as DMs between people are.
   - Whether an org-level app can DM a user who is in none of the workspaces it has been added to.
   - What Slack sends when a user is removed from one workspace but stays active in the organisation.
-  - Whether `bots.info` answers an org-level token with the enterprise ID as `team_id`, and which workspace a link to the App Home tab could name. Today an org-level install sends "App Home" as text.
+  - How to read the app's ID with an org-level token, since `bots.info` refuses the enterprise ID as `team_id`, and which workspace a link to the App Home tab could name. Today an org-level install sends "App Home" as text.
 - **Workspace that joins a Grid organisation.** Users who existed before the migration get new organisation-wide IDs, so stored Slack users would need rekeying. Slack offers `migration.exchange` and the `grid_migration_finished` event for this. Not designed yet.
 - **SAML lookup permission.** For suggested links, we believe Members: read is enough to read SAML identities. Not confirmed.
 - **The delivery log.** Catching up follows GitHub's documentation, and the log's fields and failure statuses have been read from a live app. Things to confirm: how many pages a busy app's log runs to in 15 minutes, and the rate limit on the calls. A pass makes one call per page of 100 attempts and one per delivery it asks for. A call refused for the rate limit fails like any other: the pass goes on to the next delivery, and the record stays where it was.

@@ -378,7 +378,13 @@ func reportSlack(log *slog.Logger, res slackapp.Check) error {
 		return nil
 	}
 	if res.AppIDErr != nil {
-		log.Warn("could not read the Slack App's ID, so messages will not link to its Home tab", "err", res.AppIDErr)
+		// Messages of an org-level install never link to the Home tab, so
+		// only the check of the two tokens is lost there.
+		msg := "could not read the Slack App's ID, so messages will not link to its Home tab, and PullCue cannot tell whether both Slack tokens are from the same Slack App"
+		if res.Install.OrgLevel {
+			msg = "could not read the Slack App's ID, so PullCue cannot tell whether both Slack tokens are from the same Slack App"
+		}
+		log.Warn(msg, "err", res.AppIDErr)
 	}
 	for _, p := range res.Problems() {
 		log.Warn("the Slack App's tokens are not as this release needs", "problem", p)
