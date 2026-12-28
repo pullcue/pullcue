@@ -1,0 +1,73 @@
+{
+  "data": {
+    "repository": {
+      "databaseId": 1515668050,
+      "nameWithOwner": "acme/api",
+      "pullRequest": {
+        "number": 3,
+        "title": "Test a review by the enterprise's team",
+        "bodyText": "A test pull request.",
+        "url": "https://github.com/acme/api/pull/3",
+        "state": "OPEN",
+        "isDraft": false,
+        "createdAt": "2026-12-28T21:37:43Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "author": {
+          "login": "vibesquirrel",
+          "url": "https://github.com/vibesquirrel",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/365590094?s=64&v=4",
+          "__typename": "User",
+          "databaseId": 365590094
+        },
+        "baseRefName": "main",
+        "headRefOid": "d8a3f26f68ec2981d0bdcec4ab590153ea7c667a",
+        "reviewDecision": null,
+        "labels": {
+          "nodes": []
+        },
+        "reviewRequests": {
+          "totalCount": 1,
+          "nodes": [
+            {
+              "requestedReviewer": null
+            }
+          ]
+        },
+        "latestOpinionatedReviews": {
+          "nodes": []
+        },
+        "timelineItems": {
+          "nodes": []
+        },
+        "reviews": {
+          "nodes": []
+        }
+      }
+    }
+  },
+  "errors": [
+    {
+      "type": "FORBIDDEN",
+      "path": [
+        "repository",
+        "pullRequest",
+        "reviewRequests",
+        "nodes",
+        0,
+        "requestedReviewer"
+      ],
+      "extensions": {
+        "saml_failure": false,
+        "ip_allow_list_failure": false
+      },
+      "locations": [
+        {
+          "line": 38,
+          "column": 11
+        }
+      ],
+      "message": "Resource not accessible by integration"
+    }
+  ]
+}

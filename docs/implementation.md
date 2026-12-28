@@ -151,6 +151,7 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 | The app's webhook deliveries, and requests to redeliver one | At startup and on a timer. See [Catching up](#catching-up). The status page and the check for alerts read the first page of deliveries | None beyond being the app |
 | A PR's current state, by GraphQL: open, draft or merged, description, author, head commit, labels, requested reviewers, reviews and the review decision | After a `pull_request` or `pull_request_review` event, and at the end of a wait for labels | Pull requests |
 | A merged PR's merge commit, by REST | With the PR's state, once it has merged | Pull requests |
+| The reviewers a PR requests, by REST, `GET /repos/{owner}/{repo}/pulls/{number}/requested_reviewers` | With the PR's state, when GraphQL does not say who a review request is for. See [Enterprise teams](#enterprise-teams) | Pull requests |
 | The checks on a PR's head commit, in the same GraphQL query when asked for: each one's current result and whether it is required | After a check fails, and after a check passes that the PR's record has as failed | Checks, Commit statuses |
 | A repository: its ID, current name, visibility and owner | When a rule is saved or deleted, or a subscription is saved | Metadata |
 | A team by its slug, with its `privacy`, which is `secret` for a secret team | When a rule is saved with a team it did not name before, and for the status page when `PULLCUE_STATUS_GITHUB_TEAM` names a team | Members |
@@ -170,6 +171,14 @@ PullCue calls the GitHub API in response to an event or a user's action. There a
 The installation that covers a repository is `GET /repos/{owner}/{repo}/installation`, or `GET /repositories/{id}/installation` for one named by its ID. A 404 means no installation covers it: the repository does not exist, or every installation that could cover it is on selected repositories and does not select it. The second was confirmed on 2026-12-17 with a public repository of an organisation whose installation does not select it.
 
 The repository permission check uses `GET /repos/{owner}/{repo}/collaborators/{username}/permission` with the installation token. A result of `read` or higher passes. It needs only Metadata. A user who is not a collaborator gets `read` on a public repository and `none` on a private one, so the same test serves both.
+
+#### Enterprise teams
+
+GitHub does not show an app a team that an enterprise owns, whose slug begins with `ent:`, when a PR requests its review. For that request the GraphQL answer has `null` in place of the reviewer and an error of type `FORBIDDEN`, and the rest of the PR is there. Seen on 2026-12-28 with an app that an enterprise owns.
+
+- **PullCue accepts that one error,** by its type and by its path, `repository.pullRequest.reviewRequests.nodes.<n>.requestedReviewer`. An answer with any other error is a failed read.
+- **The teams are then read by REST,** which names an enterprise team by the same ID as the `requested_team` of the webhook and as `GET /orgs/{org}/teams/{slug}`, with which the rule form finds it. If that read fails, so does the read of the PR.
+- **GitHub names no enterprise team on a review.** A review's `onBehalfOf` is empty for one, so its approval is never recorded as the team's. See [features.md](features.md#approval).
 
 #### Questions about a person
 

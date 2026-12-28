@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -143,6 +144,22 @@ type GraphQLMessage struct {
 	// Type is GitHub's classification, such as "NOT_FOUND". It may be empty.
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	// Path leads to the field that the error is about, by names and by places in
+	// lists. It is empty for an error about the whole query.
+	Path []any `json:"path"`
+}
+
+// hidesReviewer reports whether the error says only that the app may not see
+// who one review request is for. GitHub answers so for a team that an
+// enterprise owns, gives null for that reviewer, and gives the rest of the pull
+// request as usual.
+func (m GraphQLMessage) hidesReviewer() bool {
+	if m.Type != "FORBIDDEN" || len(m.Path) != 6 {
+		return false
+	}
+	_, place := m.Path[4].(float64)
+	return place && m.Path[0] == "repository" && m.Path[1] == "pullRequest" && m.Path[2] == "reviewRequests" &&
+		m.Path[3] == "nodes" && m.Path[5] == "requestedReviewer"
 }
 
 func (e *GraphQLError) Error() string {
@@ -188,6 +205,11 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 	pr = p.pullRequest()
 	pr.RepositoryID = data.Repository.DatabaseID
 	pr.Repository = data.Repository.NameWithOwner
+	if p.hasHiddenReviewer() {
+		if pr.RequestedTeams, err = c.requestedTeams(ctx, owner, name, number, pr.RequestedTeams); err != nil {
+			return PullRequest{}, false, err
+		}
+	}
 	if pr.State == PRMerged {
 		if pr.MergeSHA, err = c.mergeSHA(ctx, owner, name, number); err != nil {
 			return PullRequest{}, false, err
@@ -208,6 +230,28 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 			return PullRequest{}, false, err
 		}
 	}
+}
+
+// requestedTeams adds to known, the teams that GraphQL named, the others whose
+// review of the pull request is requested. It asks by REST, which names an
+// enterprise's team too, with the Pull requests permission.
+func (c *Client) requestedTeams(ctx context.Context, owner, name string, number int, known []Team) ([]Team, error) {
+	var requested struct {
+		Teams []struct {
+			ID   int64  `json:"id"`
+			Slug string `json:"slug"`
+		} `json:"teams"`
+	}
+	path := repoPath(owner, name) + "/pulls/" + strconv.Itoa(number) + "/requested_reviewers"
+	if _, err := c.call(ctx, "get_requested_reviewers", http.MethodGet, path, nil, &requested); err != nil {
+		return nil, err
+	}
+	for _, t := range requested.Teams {
+		if !slices.ContainsFunc(known, func(k Team) bool { return k.ID == t.ID }) {
+			known = append(known, Team{ID: t.ID, Slug: t.Slug, Org: owner})
+		}
+	}
+	return known, nil
 }
 
 // mergeSHA reads a merged pull request's merge commit by REST, which needs
@@ -246,8 +290,8 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 }
 
 // query runs one operation from queries as the installation and decodes its
-// data into out. An answer with errors is a *GraphQLError. The call is reported
-// to Observe as observed.
+// data into out. An answer with errors is a *GraphQLError, unless they only hide
+// a requested reviewer. The call is reported to Observe as observed.
 func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
 	creds, err := c.credentials(ctx)
 	if err != nil {
@@ -273,7 +317,7 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 	if _, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp); err != nil {
 		return err
 	}
-	if len(resp.Errors) > 0 {
+	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() }) {
 		return &GraphQLError{Errors: resp.Errors}
 	}
 	if err := json.Unmarshal(resp.Data, out); err != nil {
@@ -331,6 +375,16 @@ type gqlPullData struct {
 			CreatedAt time.Time `json:"createdAt"`
 		} `json:"nodes"`
 	} `json:"timelineItems"`
+}
+
+// hasHiddenReviewer reports whether GitHub left out who a review request is for.
+func (p *gqlPullData) hasHiddenReviewer() bool {
+	for _, n := range p.ReviewRequests.Nodes {
+		if n.RequestedReviewer == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *gqlPullData) pullRequest() PullRequest {

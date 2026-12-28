@@ -1,0 +1,22 @@
+{
+  "users": [],
+  "teams": [
+    {
+      "name": "ent-reviewers",
+      "id": 21347739,
+      "node_id": "ET_kwDOAA5bMs4BRb2b",
+      "slug": "ent:ent-reviewers",
+      "description": "",
+      "privacy": "closed",
+      "notification_setting": "notifications_enabled",
+      "url": "https://api.github.com/enterprises/acme/teams/21347739",
+      "html_url": "https://github.com/enterprises/acme/teams/ent:ent-reviewers",
+      "members_url": "https://api.github.com/enterprises/acme/teams/21347739/memberships{/member}",
+      "repositories_url": "https://api.github.com/enterprises/acme/teams/21347739/repos",
+      "type": "enterprise",
+      "enterprise_id": 940850,
+      "permission": "pull",
+      "parent": null
+    }
+  ]
+}

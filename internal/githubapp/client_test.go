@@ -211,6 +211,96 @@ func TestPullRequestGraphQLErrors(t *testing.T) {
 	}
 }
 
+// GitHub does not show an app a team that an enterprise owns: it answers null for
+// that reviewer, with an error, beside the rest of the pull request. The fixtures
+// are GitHub's answers about such a pull request, with the names changed.
+func TestPullRequestWithAnEnterpriseTeam(t *testing.T) {
+	const requested = "GET /repos/acme/api/pulls/3/requested_reviewers"
+	enterprise := Team{ID: 21347739, Slug: "ent:ent-reviewers", Org: "acme"}
+	answer := apiFixture(t, "pull_request.enterprise_team.json")
+	for _, tt := range []struct {
+		name  string
+		nodes string // in place of the one review request
+		place string // in the list, of the request that is hidden
+		teams []Team
+	}{
+		{"alone", `{"requestedReviewer":null}`, "0", []Team{enterprise}},
+		{"after an organisation's team", `{"requestedReviewer":{"__typename":"Team","databaseId":5,"slug":"payments","organization":{"login":"acme"}}},
+			{"requestedReviewer":null}`, "1", []Team{{ID: 5, Slug: "payments", Org: "acme"}, enterprise}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.handleGraphQL(func(gqlRequest) string {
+				var body map[string]any
+				if err := json.Unmarshal([]byte(answer), &body); err != nil {
+					t.Fatal(err)
+				}
+				pull := body["data"].(map[string]any)["repository"].(map[string]any)["pullRequest"].(map[string]any)
+				pull["reviewRequests"].(map[string]any)["nodes"] = json.RawMessage("[" + tt.nodes + "]")
+				body["errors"].([]any)[0].(map[string]any)["path"].([]any)[4] = json.RawMessage(tt.place)
+				out, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(out)
+			})
+			f.handle(requested, func(w http.ResponseWriter, _ *http.Request) {
+				// GitHub lists every requested team, the organisation's too.
+				list := apiFixture(t, "requested_reviewers.enterprise_team.json")
+				if len(tt.teams) > 1 {
+					list = strings.Replace(list, `"teams": [`, `"teams": [{"id":5,"slug":"payments"},`, 1)
+				}
+				_, _ = io.WriteString(w, list)
+			})
+			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false)
+			if err != nil || !ok {
+				t.Fatalf("ok %v, err %v", ok, err)
+			}
+			if !reflect.DeepEqual(pr.RequestedTeams, tt.teams) {
+				t.Errorf("teams = %+v, want %+v", pr.RequestedTeams, tt.teams)
+			}
+			if pr.Title != "Test a review by the enterprise's team" || pr.Author.ID != 365590094 || pr.ReviewRequests != 1 {
+				t.Errorf("the rest of the pull request = %+v", pr)
+			}
+		})
+	}
+
+	t.Run("the teams cannot be read", func(t *testing.T) {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string { return answer })
+		f.handle(requested, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+		if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false); ok || err == nil {
+			t.Errorf("ok %v, err %v", ok, err)
+		}
+	})
+}
+
+// Only a hidden reviewer is no failure. Every other error still is, whatever
+// comes with it.
+func TestPullRequestRefusals(t *testing.T) {
+	answer := apiFixture(t, "pull_request.enterprise_team.json")
+	const path = `"requestedReviewer"
+      ]`
+	for name, changed := range map[string]string{
+		"another field":          strings.Replace(answer, path, `"id"]`, 1),
+		"a field further down":   strings.Replace(answer, path, `"requestedReviewer","slug"]`, 1),
+		"another list":           strings.Replace(answer, `"reviewRequests",`, `"labels",`, 1),
+		"another type":           strings.Replace(answer, `"FORBIDDEN"`, `"INTERNAL"`, 1),
+		"no path":                strings.Replace(answer, `"path"`, `"was"`, 1),
+		"beside another failure": strings.Replace(answer, `"errors": [`, `"errors": [{"type":"FORBIDDEN","path":["repository","pullRequest","author"],"message":"no"},`, 1),
+	} {
+		if changed == answer {
+			t.Fatalf("%s: the fixture has changed", name)
+		}
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string { return changed })
+		_, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false)
+		if _, isQE := errors.AsType[*GraphQLError](err); ok || !isQE {
+			t.Errorf("%s: ok %v, err %v", name, ok, err)
+		}
+	}
+}
+
 func TestPullRequestHTTPError(t *testing.T) {
 	f := newFake(t)
 	f.handle("POST /graphql", func(w http.ResponseWriter, _ *http.Request) {

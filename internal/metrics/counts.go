@@ -31,8 +31,8 @@ var (
 		"create_installation_token", "create_user_token", "delete_installation", "get_app",
 		"get_authenticated_user", "get_installation", "get_merged_pull_request",
 		"get_organization_membership", "get_public_app", "get_pull_request", "get_repository",
-		"get_repository_installation", "get_repository_permission", "get_team",
-		"get_team_membership", "get_user", "list_checks", "list_installations",
+		"get_repository_installation", "get_repository_permission",
+		"get_requested_reviewers", "get_team", "get_team_membership", "get_user", "list_checks", "list_installations",
 		"list_organization_members", "list_repositories", "list_webhook_deliveries",
 		"redeliver_webhook",
 	}
