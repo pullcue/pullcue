@@ -656,12 +656,17 @@ func TestRuleViewLimits(t *testing.T) {
 	var many []records.Rule
 	for i := 1; i <= 500; i++ {
 		many = append(many, records.Rule{
-			Number: 1_000_000 + i, Repositories: repos, Team: &records.RuleTeam{ID: 1, Name: long("org/", 140)},
-			RequireLabels: labels, ExcludeLabels: labels, OnApproval: records.ModeThreadChannel,
+			Number: 1_000_000 + i, Repositories: repos, Team: &records.RuleTeam{ID: 1, Name: long("org/", 259)},
+			RequireLabels: labels, ExcludeLabels: labels, Ping: records.Ping{User: chat.User{ID: long("U", 20)}},
+			OnApproval: records.ModeThreadChannel, OnReReview: records.ModeThreadChannel,
 			OnMerge: records.ModeThreadChannel, OnClose: records.ModeThreadChannel, Channel: devChannel,
 			Version: records.Version(strings.Repeat("9", 20)),
 		})
 	}
+	// Nothing limits the length of one label but the text input it was typed in.
+	longLabel := many[0]
+	longLabel.RequireLabels = []string{long("l", 2990)}
+	longLabel.ExcludeLabels = longLabel.RequireLabels
 	edit := rules.EditOf(many[0])
 	edit.Repositories = strings.Join(names, ", ")
 	wrong := map[rules.Field]string{}
@@ -670,6 +675,7 @@ func TestRuleViewLimits(t *testing.T) {
 	}
 	views := map[string]slack.ModalViewRequest{
 		"list":                     ListView(RuleList{GitHubWeb: web, Channel: chat.Channel{ID: long("C", 20)}, Rules: many, Notice: long("n", 5000)}),
+		"list with a long label":   ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: []records.Rule{longLabel}}),
 		"empty list":               ListView(RuleList{GitHubWeb: web, Channel: devChannel}),
 		"new form":                 FormView(RuleForm{Edit: rules.Edit{Channel: chat.Channel{ID: long("C", 20)}}}),
 		"edit form":                FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),

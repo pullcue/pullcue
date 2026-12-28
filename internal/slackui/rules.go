@@ -52,7 +52,7 @@ const maxListed = 30
 // maxRepositories and maxLabels are the most characters that a rule's repositories,
 // and its labels of each kind, may take in its section, which may hold 3,000.
 const (
-	maxRepositories = 1500
+	maxRepositories = 1200
 	maxLabels       = 500
 )
 
@@ -272,14 +272,15 @@ func postCell(r records.Rule) slack.TableCell {
 // names lists values that are in Slack's markup, with word before the last. Those
 // that do not fit in max characters are left out, whole, and an ellipsis says so.
 func names(values []string, word string, max int) string {
-	if len(values) == 1 {
-		return values[0]
-	}
 	last := len(values) - 1
-	if text := strings.Join(values[:last], ", ") + " " + word + " " + values[last]; len([]rune(text)) <= max {
+	text := values[last]
+	if last > 0 {
+		text = strings.Join(values[:last], ", ") + " " + word + " " + text
+	}
+	if len([]rune(text)) <= max {
 		return text
 	}
-	text := ""
+	text = ""
 	for _, v := range values {
 		if len([]rune(text+v+", …")) > max {
 			break

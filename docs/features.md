@@ -576,7 +576,7 @@ PullCue can be installed on repositories owned by a personal account, with no Gi
 
 ### Several GitHub organisations
 
-- **Names carry the organisation.** A channel notification's form and its entry in the list name the organisation once, and its repositories and team within it. Messages always write `org/repo` and `org/team-slug`. Two organisations can each have a `payments` team and they are different teams.
+- **Names carry the organisation.** A channel notification's form names the organisation once, and its repositories and team within it. The list writes each repository as `org/repo`, and the team without its organisation, which is the same one. Messages always write `org/repo` and `org/team-slug`. Two organisations can each have a `payments` team and they are different teams.
 - **One link covers every organisation.** A GitHub account is the same account in each organisation, so a user links once.
 - **Personal notifications are per repository.** A user subscribes to each repository they want to hear about, in any organisation PullCue is installed on, and is offered each one the first time PullCue sees one of their PRs there.
 - **A channel notification names one organisation.** A team can only be requested on its own organisation's repositories, and the form names the organisation first, so every notification names repositories from one organisation. A channel that follows several organisations has a notification for each.
