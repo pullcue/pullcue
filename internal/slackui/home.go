@@ -387,6 +387,8 @@ func (u *UI) Action(ctx context.Context, a slackapp.Action) {
 	switch a.ActionID {
 	case actionAdd, actionRule:
 		u.ruleAction(ctx, a)
+	case actionSizes:
+		u.showCardSizes(ctx, a)
 	case actionSubscribe, actionDefaults, actionEdit, actionFollow, actionUnsubscribe:
 		u.homeSubscriptionAction(ctx, a)
 	case actionHelpDisconnect, actionHelpList, actionHelpAdd:

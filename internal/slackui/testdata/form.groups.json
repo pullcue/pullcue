@@ -309,6 +309,20 @@
       }
     },
     {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "See the card sizes",
+            "emoji": false
+          },
+          "action_id": "card_sizes"
+        }
+      ]
+    },
+    {
       "type": "section",
       "text": {
         "type": "mrkdwn",

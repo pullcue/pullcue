@@ -19,7 +19,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 | **Must have labels** | Labels that must all be on the pull request |
 | **Skip if labelled** | A pull request with any of these labels is not posted. A notification with any of these [waits a minute](#what-gets-posted-and-when) before it posts |
 | **Ping** | One person, or one Slack user group, to mention when a review is needed. Leave it empty to ping nobody. See [Ping someone](#ping-someone) |
-| **Needs a review** | The size of the card that PullCue posts, which is how much of the pull request's description it shows. See [The card](#the-card) |
+| **Needs a review** | The size of the card that PullCue posts, which is how much of the pull request's description it shows. **See the card sizes** shows a picture of each. See [The card](#the-card) |
 | **Approved**, **Another review required**, **Merged**, **Closed** | What PullCue does to the post when that happens. See [Following up](#following-up) |
 
 ## Before you start
@@ -32,7 +32,7 @@ A channel notification belongs to one channel, and says which pull requests are 
 1. **In the channel, run `/pullcue add`.** A form opens that only you can see. It may say "Loading form…" for a moment.
 
    <!-- SCREENSHOT images/rule-form.png
-   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories and Team, the header Labels with Must have labels and Skip if labelled, the header Ping (optional) with Person and User group, and the header Actions with the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, filled in with example values (api, web / payments / frontend).
+   Shows: the "Add a notification" form: the line that begins "Choose which pull requests PullCue posts in #<channel>", then Organisation, Repositories and Team, the header Labels with Must have labels and Skip if labelled, the header Ping (optional) with Person and User group, and the header Actions with the rows Needs a review, Approved, Another review required, Merged and Closed, each with a menu at its right, and the button See the card sizes under the first, filled in with example values (api, web / payments / frontend).
    -->
 
 2. **Fill it in and press Save.** It says "Saving notification…" while PullCue checks the repositories with GitHub. If something is wrong, the form comes back as you filled it in. The top of it names the fields to look at, and the reason is under each, in red.

@@ -395,6 +395,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 		slack.NewDividerBlock(),
 		header("Actions"),
 		cardRow("PullCue posts it when it is ready for review. A larger card shows more of its description.", e.Card),
+		slack.NewActionBlock("", slack.NewButtonBlockElement(actionSizes, "", plain("See the card sizes"))),
 		modeRow(rules.FieldOnApproval, "The team approved it. With no team, it has every review it needs.", e.OnApproval),
 		modeRow(rules.FieldOnReReview, "The team's approval was dismissed, for example by a new push.", e.OnReReview),
 		modeRow(rules.FieldOnMerge, "", e.OnMerge),

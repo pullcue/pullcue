@@ -58,7 +58,7 @@ No. Its Slack App has no permission to read messages. It can post, add reactions
 
 ### Does PullCue Core send anything to the people who make it?
 
-No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. The icons in its Slack messages are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
+No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. The icons in its Slack messages, and the pictures of the card sizes in its forms, are images at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
 
 ### What does PullCue store?
 

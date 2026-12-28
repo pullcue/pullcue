@@ -6,6 +6,8 @@ Use made-up names in every picture: an organisation such as `acme`, repositories
 
 A name that ends in `@3x` is for a picture taken with three pixels for each one of the page. The website shows it at a third of its width, which is the size it has in Slack.
 
+PullCue shows the three `card-` pictures in Slack too, from their addresses on pullcue.dev, so a name must stay for as long as a release that uses it.
+
 | File | Page | Shows |
 |---|---|---|
 | `overview.png` | index.md | A "fully approved" direct message from PullCue, whole, with the app's name and icon |
