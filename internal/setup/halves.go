@@ -333,7 +333,7 @@ func (w *Wizard) publicWarnings(run *createdApp) []githubapp.PublicWarning {
 // there is one that has not been deleted on GitHub, or else what the stored
 // variables' check found, or else what is remembered: app, the one created
 // before PullCue last started, and unchecked, that there is one that PullCue
-// cannot check.
+// cannot check. That one is a line on the card of an app PullCue knows of.
 func githubCard(web, owner string, v halfView, c *githubapp.AppCheck, run *createdApp, app *records.SetupGitHubApp, unchecked bool) card {
 	k := card{Title: "GitHub App"}
 	if run != nil && !run.deleted {
@@ -342,6 +342,9 @@ func githubCard(web, owner string, v halfView, c *githubapp.AppCheck, run *creat
 		k.Elsewhere = elsewhereFor(web, run.app.Owner, run.app.Slug, run.ignored)
 		if v.State == Wrong {
 			k.Stored = v.Reasons
+		}
+		if unchecked {
+			k.Kept = []string{"A GitHub App was registered by hand after this one was created. PullCue cannot check that one until it has its secrets."}
 		}
 		switch {
 		case run.saved && run.installed:
@@ -376,7 +379,7 @@ func githubCard(web, owner string, v halfView, c *githubapp.AppCheck, run *creat
 		if app != nil && !app.Deleted {
 			return rememberedGitHubCard(web, app, unchecked)
 		}
-		if run == nil && app == nil && unchecked {
+		if unchecked {
 			k.Look, k.Label = "unchecked", "Created, not checked"
 			k.Line = "PullCue cannot check the GitHub App until it has its secrets and has restarted."
 			k.Left, k.LeftLink = "install the GitHub App on GitHub and save its secrets, if you have not. Then add the secrets to PullCue and restart it.", &howToStore

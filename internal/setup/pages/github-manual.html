@@ -46,7 +46,7 @@ command to run stands there. */}}
 <h2 class="step">2. Register the GitHub App</h2>
 <div class="notice warning">
 <h2>Important: You must set a webhook secret!</h2>
-<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.</p>
+<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and sends no notifications.</p>
 </div>
 <p><a class="button" href="{{.FormURL}}" target="_blank" rel="noopener">Open GitHub's registration form</a></p>
 <p>Every other field is filled in for <strong>{{.AppName}}</strong>. Once you have pasted the secret, click <strong>Create GitHub App</strong> at the bottom.</p>

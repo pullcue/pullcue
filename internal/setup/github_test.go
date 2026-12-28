@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -1247,7 +1248,7 @@ func TestGitHubRunCard(t *testing.T) {
 // When an app already exists, the GitHub screen says to delete it first,
 // and links to its settings when it knows where they are.
 func TestStartAgainNotice(t *testing.T) {
-	byHand := "By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name."
+	byHand := "By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name. For an enterprise: the enterprise's Settings, GitHub Apps, then its name."
 	owned := func(owner githubapp.Account) *githubapp.AppCheck {
 		c := accepted()
 		c.Registration.Owner = owner
@@ -1383,7 +1384,7 @@ func TestManual(t *testing.T) {
 			"<p>Keep the output. You need it in steps 2 and 5.</p>",
 			// What is easy to miss comes before the button that leads away.
 			`<div class="notice warning">` + "\n<h2>Important: You must set a webhook secret!</h2>\n" +
-				"<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.</p>\n</div>\n" +
+				"<p>It is the one field of GitHub's form that is not filled in, because GitHub does not allow it. Scroll to <strong>Webhook</strong> and paste the secret from step 1 into the <strong>Secret</strong> box. Without it, PullCue refuses everything GitHub sends, and sends no notifications.</p>\n</div>\n" +
 				`<p><a class="button" href="` + m[1] + `"`,
 			"<p>Every other field is filled in for <strong>PullCue " + tt.name + "</strong>. Once you have pasted the secret, click <strong>Create GitHub App</strong> at the bottom.</p>",
 			"<p>GitHub now shows the new GitHub App's settings page. On it:</p>",
@@ -1477,7 +1478,9 @@ func TestManual(t *testing.T) {
 // GitHub has none. The steps are there all the same, and a failure to ask says
 // nothing.
 func TestManualUnknownEnterprise(t *testing.T) {
-	w, _, logs := flowWizard(t, newFakeGitHub(t))
+	d := flowDeps(newFakeGitHub(t))
+	d.GitHubWeb = "https://github.com"
+	w, _, logs := newWizard(t, d)
 	c := signIn(t, w)
 	var asked []string
 	var missing bool
@@ -1496,13 +1499,13 @@ func TestManualUnknownEnterprise(t *testing.T) {
 		t.Errorf("GitHub was asked about %q", asked)
 	}
 	body := manualGet(w, "kind=enterprise&name=acme", c).Body.String()
-	if len(asked) != 1 || !strings.HasPrefix(asked[0], testWeb+"/enterprises/acme/settings/apps/new?") || strings.Contains(body, warning) {
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "https://github.com/enterprises/acme/settings/apps/new?") || strings.Contains(body, warning) {
 		t.Errorf("a name GitHub knows: asked %q\n%s", asked, body)
 	}
 
 	missing = true
 	body = manualGet(w, "kind=enterprise&name=ac+me", c).Body.String()
-	if !strings.Contains(body, `<p class="wrong">`+warning+" "+testWeb+`/enterprises/ac%20me. Check the name. If it is wrong, GitHub's form in step 2 shows "404".</p>`) ||
+	if !strings.Contains(body, `<p class="wrong">`+warning+` https://github.com/enterprises/ac%20me. Check the name. If it is wrong, GitHub's form in step 2 shows "404".</p>`) ||
 		!linkRE.MatchString(body) || !strings.Contains(body, "data-make-secret") {
 		t.Errorf("a name GitHub does not know:\n%s", body)
 	}
@@ -1511,6 +1514,28 @@ func TestManualUnknownEnterprise(t *testing.T) {
 	body = manualGet(w, "kind=enterprise&name=acme", c).Body.String()
 	if strings.Contains(body, warning) || !linkRE.MatchString(body) || !strings.Contains(logs.String(), "GitHub could not be asked whether the enterprise exists") {
 		t.Errorf("GitHub not reached:\n%s\n%s", body, logs)
+	}
+
+	// How another host answers is not known, so it is not asked.
+	w, _, _ = flowWizard(t, newFakeGitHub(t))
+	w.noSuchForm = func(context.Context, string) (bool, error) {
+		t.Error("GitHub Enterprise Server was asked")
+		return true, nil
+	}
+	if body := manualGet(w, "kind=enterprise&name=acme", signIn(t, w)).Body.String(); strings.Contains(body, warning) || !linkRE.MatchString(body) {
+		t.Errorf("GitHub Enterprise Server:\n%s", body)
+	}
+}
+
+// New has the enterprise's name checked by asking GitHub, which newWizard
+// replaces for the other tests.
+func TestNewAsksAboutTheForm(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	d := flowDeps(newFakeGitHub(t))
+	d.BaseURL, d.Token, d.GitHub, d.Slack, d.Now, d.Log = testBase, testToken, noGitHub, noSlack, time.Now, slog.New(slog.DiscardHandler)
+	if missing, err := New(context.Background(), d).noSuchForm(context.Background(), srv.URL+"/enterprises/acme/settings/apps/new"); !missing || err != nil {
+		t.Errorf("missing %v, %v", missing, err)
 	}
 }
 
@@ -1530,8 +1555,8 @@ func byHand(w *Wizard, c *http.Cookie, origin string) *httptest.ResponseRecorder
 // tick, though PullCue has seen nothing of the app, and it is kept over a
 // restart.
 func TestByHand(t *testing.T) {
-	w, _, _ := flowWizard(t, newFakeGitHub(t))
-	c := signIn(t, w)
+	st := holding(t, records.SetupProgress{})
+	w, _, _, c := keptWizard(t, newFakeGitHub(t), newFakeSlack(t), st.store())
 	if rec := byHand(w, c, "https://elsewhere.example"); rec.Code != http.StatusForbidden {
 		t.Errorf("from another origin: %d", rec.Code)
 	}
@@ -1547,11 +1572,47 @@ func TestByHand(t *testing.T) {
 	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, uncheckedCard) {
 		t.Errorf("after it, the card is not\n%s\n%s", uncheckedCard, body)
 	}
-	if w.progress.UncheckedInstallAt.IsZero() || !w.changed.unchecked {
-		t.Error("it is not kept")
-	}
 	if gh, _ := w.States(); gh.State != NotSetUp {
 		t.Errorf("the half's state is %q", gh.State)
+	}
+
+	// PullCue restarts.
+	w, _, _, c = keptWizard(t, newFakeGitHub(t), newFakeSlack(t), st.store())
+	if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, uncheckedCard) {
+		t.Errorf("after a restart, the card is not\n%s\n%s", uncheckedCard, body)
+	}
+}
+
+// An app created here before the one registered by hand does not hide it. One
+// that was deleted gives its card up, and one that still exists has a line
+// about the other, whatever its own state.
+func TestByHandAfterAnAppCreatedHere(t *testing.T) {
+	const line = "A GitHub App was registered by hand after this one was created. PullCue cannot check that one until it has its secrets."
+	for _, finished := range []bool{false, true} {
+		f, w, clk, c, _ := madeHere(t)
+		label := "In progress"
+		if finished {
+			saved(w, c, testOrigin)
+			clk.t = clk.t.Add(heldFor)
+			label = "Created</p>"
+		}
+		if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, label) || strings.Contains(body, line) {
+			t.Errorf("before it, the card:\n%s", body)
+		}
+		byHand(w, c, testOrigin)
+		if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, label) || !strings.Contains(body, line) {
+			t.Errorf("after it, the card lacks %q or %q:\n%s", label, line, body)
+		}
+		if finished {
+			continue
+		}
+		f.set(func() { f.appStatus = http.StatusNotFound })
+		if body := gitHubSection(t, get(w, c).Body.String()); !strings.Contains(body, uncheckedCard) {
+			t.Errorf("the first one deleted, the card is not\n%s\n%s", uncheckedCard, body)
+		}
+		if body := githubGet(w, c).Body.String(); !strings.Contains(body, unnamedNotice) {
+			t.Errorf("the first one deleted, the first screen lacks\n%s\n%s", unnamedNotice, body)
+		}
 	}
 }
 
@@ -1825,7 +1886,8 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 			t.Errorf("the screen lacks %q:\n%s", want, body)
 		}
 	})
-	unchecked := "<p>GitHub has saved the installation. The setup home will show what the GitHub App sees once PullCue has its secrets and has restarted.</p>\n" + finishButton
+	unchecked := "<p>GitHub has saved the installation. The setup home will show what the GitHub App sees once PullCue has its secrets and has restarted.</p>\n"
+	byHandLine := "<p>If you are registering the GitHub App by hand and have not saved its secrets yet, go back to the tab with the steps.</p>\n"
 	t.Run("no app held", func(t *testing.T) {
 		for _, d := range []Deps{{}, {GitHub: allGitHub, GitHubCheck: accepted(inst("acme", 2))}} {
 			d.GitHubWeb = testWeb
@@ -1833,7 +1895,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 			rec := installedGet(w, signIn(t, w))
 			checkHeaders(t, rec)
 			body := rec.Body.String()
-			if !strings.Contains(body, "<main>\n"+unchecked+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
+			if !strings.Contains(body, "<main>\n"+unchecked+byHandLine+finishButton+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
 				strings.Contains(body, happyFace) || !strings.Contains(body, `<img src="/setup/assets/icon.svg"`) {
 				t.Errorf("the screen:\n%s", body)
 			}
@@ -1844,7 +1906,7 @@ func TestInstalledScreenOtherCases(t *testing.T) {
 		f.set(func() { f.installations["acme"] = 3 })
 		clk.t = clk.t.Add(heldFor)
 		body := installedGet(w, c).Body.String()
-		if !strings.Contains(body, "<main>\n<p>"+acmePill+"</p>\n"+unchecked+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
+		if !strings.Contains(body, "<main>\n<p>"+acmePill+"</p>\n"+unchecked+finishButton+"\n</main>") || !strings.Contains(body, "<h1>Check the installation</h1>") ||
 			strings.Contains(body, happyFace) || f.count(&f.installationsCalls) != 0 {
 			t.Errorf("the screen:\n%s", body)
 		}
@@ -2227,8 +2289,8 @@ func TestChecksShareOneLimit(t *testing.T) {
 	}
 }
 
-// uncheckedCard is what the home's GitHub card says once an installation was
-// made that PullCue cannot check.
+// uncheckedCard is what the home's GitHub card says once there is a sign of
+// an app that PullCue cannot check.
 const uncheckedCard = `<div class="mark unchecked" aria-hidden="true">&#10003;</div>
 <div>
 <h2>GitHub App</h2>
@@ -2244,7 +2306,7 @@ const unnamedNotice = `<div class="notice warning">
 <h2>A GitHub App already exists</h2>
 <p>Delete it first, or you will have two.</p>
 <ol>
-<li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>
+<li>Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name. For an enterprise: the enterprise's Settings, GitHub Apps, then its name.</span></li>
 <li>Come back and create a new one here.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
 </ol>
@@ -2325,7 +2387,7 @@ func TestInstalledUncheckedNotForARun(t *testing.T) {
 }
 
 // Stored variables decide the card, whatever the mark says, and so does an
-// app made here, deleted on GitHub or not.
+// app made here, unless it was deleted on GitHub.
 func TestInstalledUncheckedGivesWay(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -2348,12 +2410,7 @@ func TestInstalledUncheckedGivesWay(t *testing.T) {
 	}
 	app := githubapp.CreatedApp{ID: 101, Slug: "pullcue-acme", Name: "PullCue acme"}
 	notSetUp := halfView{HalfState: HalfState{State: NotSetUp}}
-	w, _, _ := flowWizard(t, newFakeGitHub(t))
-	w.progress.UncheckedInstallAt, w.created = earlier, &createdApp{app: app, deleted: true}
-	if body := githubGet(w, signIn(t, w)).Body.String(); strings.Contains(body, "already exists") {
-		t.Errorf("an app made here and deleted, a notice:\n%s", body)
-	}
-	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Not set up": {app: app, deleted: true}} {
+	for label, run := range map[string]*createdApp{"In progress": {app: app}, "Created, not checked": {app: app, deleted: true}} {
 		if k := githubCard(testWeb, "", notSetUp, nil, run, nil, true); k.Label != label {
 			t.Errorf("an app made here, the card is %q, want %q", k.Label, label)
 		}

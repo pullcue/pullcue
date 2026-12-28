@@ -17,7 +17,7 @@ Register a new GitHub App for PullCue, and do not reuse one that serves another 
 
 On PullCue's setup page, click **Set up the GitHub App**. Then:
 
-- **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. If GitHub has no enterprise of that name, the page says so. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
+- **For an enterprise,** click **Create the GitHub App for an enterprise**. Under "Who will own the GitHub App?", enter the enterprise's name and click **Update**. Its name is the last part of its address on GitHub, `https://github.com/enterprises/<enterprise>`. On github.com, the page says so if there is no enterprise of that name. `PULLCUE_GITHUB_OWNER` is not used for an enterprise.
 - **For one organisation,** click **register the GitHub App by hand instead**. The page starts with the organisation named by `PULLCUE_GITHUB_OWNER`. For another one, enter its name and click **Update**.
 
 The page that opens leads through the steps on this page. Click **Generate a webhook secret**, then **Copy**. GitHub signs each webhook with this secret, and PullCue checks the signature. The secret is made in your browser and is not sent to PullCue.
@@ -34,7 +34,7 @@ openssl rand -hex 32
 
 Click **Open GitHub's registration form**. Every field is filled in except the webhook secret, which GitHub does not allow.
 
-**You must set the webhook secret.** Scroll to **Webhook** and paste the secret from step 1 into the **Secret** box. Without it, PullCue refuses everything GitHub sends, and nobody is told anything.
+**You must set the webhook secret.** Scroll to **Webhook** and paste the secret from step 1 into the **Secret** box. Without it, PullCue refuses everything GitHub sends, and sends no notifications.
 
 Check the values against the table below, then click **Create GitHub App** at the bottom.
 
@@ -79,7 +79,7 @@ In the left sidebar click **Install App**, and install it on each organisation t
 
 An owner of each organisation has to do this. Being an enterprise owner is not enough to install on an organisation.
 
-GitHub then sends whoever installed it to a PullCue page. While PullCue is in setup mode, that page asks for the setup token. The installation is saved by then, so an owner who is not setting PullCue up can close it. If you are, come back to the tab with the setup page.
+GitHub then sends whoever installed it to a PullCue page. While PullCue is in setup mode, that page asks for the setup token, unless the browser is signed in to the setup page. The installation is saved by then, so an owner who is not setting PullCue up can close it. If you are, come back to the tab with the setup page.
 
 You can install the GitHub App on more of the enterprise's organisations at any time. PullCue follows them without a restart, and does not have to be in setup mode.
 

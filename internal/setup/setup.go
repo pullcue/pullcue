@@ -94,7 +94,7 @@ type Deps struct {
 // half, the manifest flow's states, the owner's account once GitHub has
 // named it, an app created from the pages: its credentials for up to an
 // hour, and its names and what its install check found until PullCue
-// restarts, or else that an installation it cannot check was made, and
+// restarts, a sign of an app it cannot check, and
 // where the Slack bot connects once a check of the two tokens has passed,
 // until PullCue restarts. Of a Slack App created from the pages it keeps the
 // states of its install, its secrets for up to an hour, and which one it is,

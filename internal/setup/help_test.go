@@ -71,7 +71,7 @@ func TestHelp(t *testing.T) {
 		`<tr><th scope="row">Events</th><td>Check run, Organization, Pull request, Pull request review, Status, Workflow run</td></tr>`,
 		"<p><strong>A secret you lost or mistyped</strong> can be replaced in the GitHub App's settings: generate a new client secret or private key under <strong>Credentials</strong>, or type a new webhook secret. Put the new value in the secrets you saved, and in PullCue if it has them. The App ID and Client ID are near the top of the first settings page.</p>",
 		`<p class="note">After a restart, PullCue compares the GitHub App with this list and names any difference on the setup home page.</p>`,
-		"<li>Open the GitHub App's settings.<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
+		"<li>Open the GitHub App's settings.<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name. For an enterprise: the enterprise's Settings, GitHub Apps, then its name.</span></li>",
 		"<li>In the left sidebar, click <strong>Advanced</strong>.</li>",
 		"<li>Click <strong>Delete GitHub App</strong>, type its name, and confirm. This also uninstalls it everywhere.</li>",
 		`<li>Come back and <a href="/setup/github">create the GitHub App</a> again.</li>`,
@@ -129,7 +129,7 @@ func TestHelpSettings(t *testing.T) {
 		link := `<a href="` + testWeb + path + `" target="_blank" rel="noopener">Open the GitHub App's settings</a>`
 		return []string{
 			"<p><strong>You do not need to delete it.</strong> " + link + " and make sure these are set:</p>",
-			"<li>" + link + ".<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span></li>",
+			"<li>" + link + ".<br><span class=\"note\">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name. For an enterprise: the enterprise's Settings, GitHub Apps, then its name.</span></li>",
 		}
 	}
 	for _, tt := range []struct {

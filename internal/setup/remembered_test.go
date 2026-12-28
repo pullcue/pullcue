@@ -105,7 +105,7 @@ func TestRememberedCards(t *testing.T) {
 		slackRestarted  = "PullCue has restarted since, and cannot check the Slack App until it has its secrets."
 		byHandLink      = "Check them on the page for a Slack App made by hand [/setup/slack/manual]"
 		slackLeft       = "What is left: delete the configuration token on Slack if you have not, then get the block from whoever saved it, add it to PullCue and restart it. " + howToAdd
-		sinceRestart    = "Since the restart, a GitHub App was installed or registered by hand. PullCue cannot check it until it has its secrets."
+		sinceRestart    = "Later, a GitHub App was installed, or one was registered by hand. PullCue cannot check that one until it has its secrets."
 	)
 	gitHub := []struct {
 		name string
@@ -136,7 +136,11 @@ func TestRememberedCards(t *testing.T) {
 			"[progress]", "GitHub App", "Created, secrets not saved", "PullCue example-org [" + onGitHub + "]",
 			"PullCue example-org was created here on 18 December 2026. PullCue restarted before its secrets were marked as saved, and no longer has them.",
 			"What is left: if you have the block, add it to PullCue and restart it. If you do not, see what to do [/setup/github/help#not-saved]", againGitHub}},
-		{"deleted", records.SetupProgress{GitHubApp: gitHubApp(appSaved, func(a *records.SetupGitHubApp) { a.Deleted = true }), UncheckedInstallAt: twentieth}, []string{
+		{"deleted, then one registered by hand", records.SetupProgress{GitHubApp: gitHubApp(appSaved, func(a *records.SetupGitHubApp) { a.Deleted = true }), UncheckedInstallAt: twentieth}, []string{
+			"[unchecked]", "GitHub App", "Created, not checked",
+			"PullCue cannot check the GitHub App until it has its secrets and has restarted.",
+			"What is left: install the GitHub App on GitHub and save its secrets, if you have not. Then add the secrets to PullCue and restart it. " + howToAdd, againGitHub}},
+		{"deleted", records.SetupProgress{GitHubApp: gitHubApp(appSaved, func(a *records.SetupGitHubApp) { a.Deleted = true })}, []string{
 			"[empty]", "GitHub App", "Not set up", "PullCue example-org was deleted on GitHub. Create a new GitHub App here.",
 			"If you have since registered another GitHub App by hand, add its secrets to PullCue, then restart it.", "Set up the GitHub App [/setup/github]"}},
 		{"only an installation", records.SetupProgress{UncheckedInstallAt: twentieth}, []string{

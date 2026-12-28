@@ -11,7 +11,7 @@ instead, which PullCue has for an organisation only. */}}
 <h2>A GitHub App already exists{{with .Name}}: {{.}}{{end}}</h2>
 <p>Delete it first, or you will have two.</p>
 <ol>
-<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name.</span>{{end}}</li>
+<li>{{if .Settings}}<a href="{{.Settings}}" target="_blank" rel="noopener">Open the GitHub App's settings</a>, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.{{else}}Open the GitHub App's settings, choose <strong>Advanced</strong>, then <strong>Delete GitHub App</strong>.<br><span class="note">By hand: the organisation's Settings, Developer settings, GitHub Apps, then its name. For an enterprise: the enterprise's Settings, GitHub Apps, then its name.</span>{{end}}</li>
 <li>Come back and create a new one here.</li>
 <li>If you had added the old secrets to PullCue, replace them with the new ones, then restart PullCue.</li>
 </ol>

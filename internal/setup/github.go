@@ -259,7 +259,7 @@ func continuePath(run *createdApp) string {
 // variables name, or else the one remembered from before PullCue last
 // started. An app GitHub does not know is passed over, for the one
 // remembered if that is another. With none of them, it
-// is an app PullCue cannot name, if an installation was made that it cannot
+// is an app PullCue cannot name, if there is a sign of one that it cannot
 // check. askOwner says to ask GitHub about the owner's account if the app
 // remembered needs it and no answer is known, which a page that has just
 // asked does not do a second time. The caller bounds ctx.
@@ -277,10 +277,10 @@ func (w *Wizard) existing(ctx context.Context, askOwner bool) *existingApp {
 		return &existingApp{Name: appName(before.Name, before.Slug), Settings: w.rememberedSettings(ctx, before, askOwner)}
 	}
 	if w.d.GitHub.notSetUp() {
-		if before != nil {
+		if before != nil && !before.Deleted {
 			return known()
 		}
-		if run == nil && w.installedUnchecked() {
+		if w.installedUnchecked() {
 			return &existingApp{}
 		}
 		return nil
@@ -621,8 +621,8 @@ func (w *Wizard) InstallationsPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 // keepUnchecked keeps that there is an app that PullCue cannot check, because
-// it was installed or its block was marked as saved, unless an app has been
-// created in this run.
+// one was installed, unless an app has been created in this run: it may be that
+// one.
 func (w *Wizard) keepUnchecked(ctx context.Context) {
 	w.mu.Lock()
 	if w.created == nil {
@@ -633,11 +633,12 @@ func (w *Wizard) keepUnchecked(ctx context.Context) {
 }
 
 // installedUnchecked reports whether there is an app that PullCue cannot
-// check.
+// check. The mark goes when an app is created on the setup page, so it was
+// always made later than the app PullCue knows of.
 func (w *Wizard) installedUnchecked() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.created == nil && !w.progress.UncheckedInstallAt.IsZero()
+	return !w.progress.UncheckedInstallAt.IsZero()
 }
 
 // listInstallations asks GitHub, as the app created in this run, where it
@@ -945,12 +946,16 @@ func (w *Wizard) Manual(rw http.ResponseWriter, r *http.Request) {
 		p.NoForm = "There is no link to GitHub's form: " + err.Error() + ". Choose Organisation or Enterprise above, enter its name, and click Update. Steps 1 and 2 are then here."
 	} else {
 		p.AppName, p.FormURL = githubapp.AppName(p.Name), form
-		if p.Kind == githubapp.Enterprise && w.noEnterprise(r.Context(), form) {
+		// How GitHub Enterprise Server answers has not been tried.
+		if p.Kind == githubapp.Enterprise && w.d.GitHubWeb == gitHubDotCom && w.noEnterprise(r.Context(), form) {
 			p.NoEnterprise = p.Enterprises + url.PathEscape(p.Name)
 		}
 	}
 	w.render(rw, http.StatusOK, screen{file: "github-manual", data: p, trail: trail})
 }
+
+// gitHubDotCom is GitHub's own site.
+const gitHubDotCom = "https://github.com"
 
 // noEnterprise reports whether GitHub seems to have no enterprise that the
 // registration form is for. If GitHub cannot be asked, it does not say so.
@@ -964,7 +969,8 @@ func (w *Wizard) noEnterprise(ctx context.Context, form string) bool {
 
 // ByHand serves "I have saved it", at the end of the screen for registering
 // the app by hand. PullCue has seen nothing of that app, so it keeps only that
-// there is one it cannot check, for the setup home, and leads there.
+// there is one it cannot check, for the setup home, and leads there. An app
+// created in this run is another one, deleted or not.
 func (w *Wizard) ByHand(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -976,8 +982,11 @@ func (w *Wizard) ByHand(rw http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), recheckTimeout)
 	defer cancel()
-	w.keepUnchecked(ctx)
+	w.mu.Lock()
+	w.setUnchecked(w.nowUTC())
+	w.mu.Unlock()
 	w.d.Log.Info("GitHub App registered by hand")
+	w.keepProgress(ctx)
 	rw.Header().Set("Cache-Control", "no-store")
 	http.Redirect(rw, r, Path, http.StatusSeeOther)
 }

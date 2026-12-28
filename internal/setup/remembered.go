@@ -50,8 +50,8 @@ const (
 )
 
 // rememberedGitHubCard is the GitHub half's card for an app created before
-// PullCue last started. unchecked says that since then an app was installed
-// or registered by hand that PullCue cannot check.
+// PullCue last started. unchecked says that later an app was installed, or
+// one was registered by hand, that PullCue cannot check.
 func rememberedGitHubCard(web string, app *records.SetupGitHubApp, unchecked bool) card {
 	page := appPage(web, app.Slug)
 	name := appName(app.Name, app.Slug)
@@ -74,7 +74,7 @@ func rememberedGitHubCard(web string, app *records.SetupGitHubApp, unchecked boo
 		k.Left = "install it on GitHub if you have not, then get the block from whoever saved it, add it to PullCue and restart PullCue."
 	}
 	if unchecked {
-		k.Kept = append(k.Kept, "Since the restart, a GitHub App was installed or registered by hand. PullCue cannot check it until it has its secrets.")
+		k.Kept = append(k.Kept, "Later, a GitHub App was installed, or one was registered by hand. PullCue cannot check that one until it has its secrets.")
 	}
 	return k
 }

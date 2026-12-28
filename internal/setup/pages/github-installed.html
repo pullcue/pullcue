@@ -9,7 +9,8 @@ repositories each installation lets it see, or why that cannot be said. */}}
 {{else if .Problem}}<p class="wrong">{{.Problem}}</p>
 {{template "reload" .}}{{else if .Unchecked}}{{with .App}}<p>{{template "pill" .}}</p>
 {{end}}<p>GitHub has saved the installation. The setup home will show what the GitHub App sees once PullCue has its secrets and has restarted.</p>
-{{template "finish"}}{{else}}<p>{{template "pill" .App}}</p>
+{{if not .App}}<p>If you are registering the GitHub App by hand and have not saved its secrets yet, go back to the tab with the steps.</p>
+{{end}}{{template "finish"}}{{else}}<p>{{template "pill" .App}}</p>
 {{range .Installs}}{{template "installed" .Line}}{{if or .Shown .Beyond}}<div class="repos">
 {{range .Shown}}<div>{{.}}</div>
 {{end}}{{if .More}}<details>
