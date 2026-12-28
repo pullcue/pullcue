@@ -387,7 +387,7 @@ func FormView(f RuleForm) slack.ModalViewRequest {
 	}, pingInputs(e.Ping, f.Groups), []slack.Block{
 		slack.NewDividerBlock(),
 		cardRow("PullCue posts it when it is ready for review.", e.Card),
-		modeRow(rules.FieldOnApproval, "By the team. With no team, by every reviewer it needs.", e.OnApproval),
+		modeRow(rules.FieldOnApproval, "The team approved it. With no team, it has every review it needs.", e.OnApproval),
 		modeRow(rules.FieldOnReReview, "The team's approval was dismissed, for example by a new push.", e.OnReReview),
 		modeRow(rules.FieldOnMerge, "", e.OnMerge),
 		modeRow(rules.FieldOnClose, "", e.OnClose),

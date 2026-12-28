@@ -1192,6 +1192,22 @@ func TestOpenIsGivenUp(t *testing.T) {
 	}
 }
 
+// Slack tells of each choice in the form's rows, and PullCue waits for the form to
+// be submitted.
+func TestChoicesInFormAreIgnored(t *testing.T) {
+	f := newFixture(t, store.NewMemory())
+	f.link(t, alice, 101, "octocat")
+	for field := range happenings {
+		a := listAction(alice, string(field), "thread")
+		a.ViewID = "VFORM"
+		f.ui.Action(ctx, a)
+	}
+	f.slack.expect(t)
+	if calls := f.sender.Calls(); len(calls) != 0 {
+		t.Errorf("sent %+v", calls)
+	}
+}
+
 func TestOrgSelect(t *testing.T) {
 	options := func(in *slack.InputBlock) (values []string, initial string) {
 		e := in.Element.(*slack.SelectBlockElement)

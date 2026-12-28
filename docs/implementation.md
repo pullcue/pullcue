@@ -401,7 +401,7 @@ The offer's buttons:
 | Interaction | Used for |
 |---|---|
 | Slash command | See [Slash commands](#slash-commands) |
-| `block_actions` | A button in the rule list, on the App Home tab or in a subscription offer |
+| `block_actions` | A button or menu in the rule list, the help, the App Home tab or a subscription offer, or a box in the subscription form. A choice in a section of the rule form sends one too, which is ignored |
 | `view_submission` | A submitted rule form, subscription form or form of an account's defaults |
 
 ### Sending messages
@@ -1512,7 +1512,7 @@ PullCue polls GitHub's delivery log, its own registration and installations, who
 - **Pinging.** The mention in a message that asks for another review notifies the person, and a chosen person can be cleared from the form's select, as seen on 2026-12-20. To confirm: that the mention in a post's own line notifies too, and that Slack opens the form for a rule whose person has left the workspace, which matters until PullCue has [removed the ping](#when-links-are-removed), and on Grid for someone who has left that workspace alone.
 - **The menu of user groups.** On 2026-12-28 a group was chosen in the menu in Slack, and the post mentioned it. To confirm: what the menu shows when no group matches, and that Slack opens a form whose menu starts on a group that is not among the options. Slack's documentation says that the option it starts on should match one of them exactly, and a group that has been disabled, or whose name is not known, matches none.
 - **The selects in the form's sections.** To confirm: that a submission has the value of a section's select that the user did not touch, since PullCue takes a missing one as the default, and that Slack shows the description of each card size in the menu.
-- **The tables in the list.** Slack's documentation allows the `table` block in modals, and Slack has drawn these tables in Block Kit Builder and taken them on the App Home tab. To confirm: that `views.open` and `views.update` take them, and how they look in the mobile apps.
+- **The tables in the list.** Slack has opened and updated a view with them, on 2026-12-28. To confirm: how they look in the mobile apps.
 - **Links to the App Home tab.** Slack accepts a message with the `slack://app` link and keeps it as a link, but nobody has clicked one yet, in the desktop app, the mobile apps or Slack in a browser, which the documentation does not list.
 - **The subscription form drawn again.** Slack accepts the form's views, but no person has yet ticked one of its boxes in Slack. To confirm: that the press arrives as a `block_actions` payload with the view's state, and that the fields appear and disappear with what was typed in the others kept.
 - **Confirming Unsubscribe.** Slack's confirmation dialog on the tab's Unsubscribe button follows the documentation, and Slack accepts the tab, but no person has yet pressed it in Slack.

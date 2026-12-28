@@ -262,7 +262,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*✅ Approved*\nBy the team. With no team, by every reviewer it needs."
+        "text": "*✅ Approved*\nThe team approved it. With no team, it has every review it needs."
       },
       "block_id": "notify_on_approval",
       "accessory": {
