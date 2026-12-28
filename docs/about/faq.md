@@ -6,7 +6,7 @@ Short answers about PullCue, each with a link to the page that has the detail. I
 
 ### Is there a hosted PullCue?
 
-No. You run PullCue yourself, and you register a GitHub App and a Slack App that belong to you. [Install PullCue](../installation/index.md) has the steps.
+No. You run PullCue Core yourself, on your own machine or cluster, and you register a GitHub App and a Slack App that belong to you. [Install PullCue](../installation/index.md) has the steps.
 
 ### What does PullCue cost?
 
@@ -14,7 +14,7 @@ Nothing. PullCue Core is open source under [AGPL-3.0-only](https://github.com/pu
 
 ### Do I need a paid GitHub or Slack plan?
 
-No. PullCue works with a personal GitHub account or a free organisation, and with a free Slack workspace, where it counts as one of the 10 apps that Slack allows.
+No. PullCue Core works with a personal GitHub account or a free organisation, and with a free Slack workspace, where it counts as one of the 10 apps that Slack allows.
 
 ### Why do I have to create my own GitHub App and Slack App?
 
@@ -22,7 +22,7 @@ The two apps are what can read your pull requests and post in your Slack. With a
 
 ### How much does PullCue need to run?
 
-Little. It is one program, and one copy is enough for an organisation of any size. The Helm chart asks for 10m of CPU and 64Mi of memory. See [Configuration](../installation/configuration.md).
+Little. PullCue Core is one program, and one copy is enough for an organisation of any size. The Helm chart asks for 10m of CPU and 64Mi of memory. See [Configuration](../installation/configuration.md).
 
 ### Does GitHub have to reach PullCue from the internet?
 
@@ -42,7 +42,7 @@ Only if they are in one GitHub enterprise, and the enterprise owns the GitHub Ap
 
 ### Does PullCue work with Microsoft Teams, Discord, GitLab or Bitbucket?
 
-No. PullCue reads GitHub and sends to Slack.
+No. PullCue Core reads GitHub and sends to Slack.
 
 ## What PullCue can see and what it keeps
 
@@ -58,7 +58,7 @@ No. Its Slack App has no permission to read messages. It can post, add reactions
 
 ### Does PullCue send anything to the people who make it?
 
-No. PullCue connects to GitHub, to Slack and to your data store, and to nothing else. The icons in its Slack messages are pictures at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
+No. PullCue Core runs in your own environment, and connects to GitHub, to Slack and to your data store, and to nothing else. The icons in its Slack messages are pictures at pullcue.dev, which Slack loads. See [What PullCue connects to](security.md#what-pullcue-connects-to).
 
 ### What does PullCue keep?
 
