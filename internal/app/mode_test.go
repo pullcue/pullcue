@@ -357,7 +357,7 @@ func TestSetupRoutes(t *testing.T) {
 		{"status page", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
 		{"webhook", webhookRequest("ping", []byte(`{}`)), 503},
 		{"webhook by GET", httptest.NewRequest(http.MethodGet, "/github/webhook", nil), 405},
-		{"callback", httptest.NewRequest(http.MethodGet, "/github/callback?state=x&code=y", nil), 503},
+		{"callback", httptest.NewRequest(http.MethodGet, "/github/connect?state=x&code=y", nil), 503},
 		{"confirmation", confirmRequest("confirm=x"), 503},
 		{"installed", httptest.NewRequest(http.MethodGet, "/github/installed?installation_id=1", nil), 303},
 		{"setup page", httptest.NewRequest(http.MethodGet, "/setup", nil), 200},

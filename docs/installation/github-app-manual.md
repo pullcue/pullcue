@@ -44,7 +44,7 @@ If you would sooner not use the setup page, open the form yourself and fill it i
 | GitHub App name | PullCue followed by your name, such as `PullCue example-org`. It must be unique across GitHub |
 | Description | `Tells you in Slack when a pull request needs your attention.` |
 | Homepage URL | `https://pullcue.dev/` |
-| Callback URL | Your address followed by `/github/callback`, such as `https://pullcue.example.com/github/callback` |
+| Callback URL | Your address followed by `/github/connect`, such as `https://pullcue.example.com/github/connect` |
 | Request user authorization (OAuth) during installation | Not selected |
 | Enable Device Flow | Not selected |
 | Setup URL | Your address followed by `/github/installed` |

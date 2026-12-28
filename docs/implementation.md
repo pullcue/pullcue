@@ -30,8 +30,8 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 | Path | Method | Used for | Reached by |
 |---|---|---|---|
 | `/github/webhook` | POST | GitHub webhooks. In setup mode, answered 503. See [What setup mode serves](#what-setup-mode-serves) | GitHub |
-| `/github/callback` | GET | GitHub's redirect after a user authorises. For linking it shows the confirmation page: see [The flow](#the-flow). For the status page's sign-in it ends the sign-in: see [Signing in](#signing-in). In setup mode, a page saying PullCue is being set up, answered 503 | Your users' browsers |
-| `/github/callback` | POST | The confirmation page's form. In setup mode, as for GET | Your users' browsers |
+| `/github/connect` | GET | When a person [links their GitHub account](#the-flow) with `/pullcue connect`, and when someone [signs in to see the status page](#signing-in). In setup mode, a page saying PullCue is being set up, answered 503 | Your users' browsers |
+| `/github/connect` | POST | The confirmation page's form. In setup mode, as for GET | Your users' browsers |
 | `/github/installed` | GET | GitHub's redirect after the owner installs the app, the app's setup URL. In setup mode, a redirect to `/setup/github/installed`. Otherwise a page saying PullCue is installed and the tab can be closed, or, if the `installation_id` that GitHub adds is of an installation on an account that does not own the app, that PullCue uninstalls itself from there. See [Uninstalling](#uninstalling-from-other-accounts) | The browsers of the people doing the install |
 | `/setup` | GET | The setup home, or the sign-in form. Setup mode only | The browsers of the people doing the install |
 | `/setup/` | GET | A redirect to `/setup`. Setup mode only | The browsers of the people doing the install |
@@ -60,7 +60,7 @@ PullCue serves these paths on its base URL, except `/status`, which has a port o
 
 - **One table.** Every path is a row of one route table in `app`, with its methods, who reaches it, and its handler in each mode. Both modes build their server from it, so a path with no handler in the running mode answers 404, and another method on a path answers 405. `/status` has a handler on the main port only in normal mode with `PULLCUE_STATUS_BEHIND_PROXY` or `PULLCUE_STATUS_GITHUB_TEAM` set, so with neither every method on the path answers 404 there. `/status/signin` has one only with the second. A test compares the table with [network.md](installation/network.md#paths).
 - The webhook URL and the callback URL registered with GitHub are the base URL followed by these paths, and so are the manifest's redirect URL and setup URL.
-- The confirmation form posts back to the callback path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
+- The confirmation form posts back to the same path, so a deployment that exposes only some paths needs just those under `/github/`, and `/setup` while it is being set up.
 - **Headers are limited to 64 KB** on every path and every port. A request with larger ones is answered 431. PullCue holds a request's headers while it waits for the body, and anyone can send them.
 
 ## GitHub
@@ -471,23 +471,26 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 ### The flow
 
 1. `/pullcue connect` arrives from Slack, or the user opens the App Home tab. The signed payload gives the Slack user ID and the tenant ID.
-2. PullCue replies with an ephemeral link to GitHub's authorisation URL, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by PullCue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
-3. GitHub redirects the user's browser to PullCue's callback with a code and the `state`.
-4. PullCue checks the signature and the expiry, and that the state's ID has not been claimed, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
+2. PullCue replies with an ephemeral link to `/github/connect`, or draws the App Home tab with that link in its "Connect GitHub" button. The link carries a `state` value that is signed by PullCue. It names the Slack user and tenant, has an ID of its own, and expires in 10 minutes.
+3. The link opens a page that lists the three things GitHub's authorisation page says, with what each means for PullCue. PullCue first checks the state's signature and expiry, and that its ID has not been claimed. The page's **Continue to GitHub** link is GitHub's authorisation URL with the same `state`.
+4. GitHub redirects the user's browser back to `/github/connect` with a code and the `state`. PullCue checks the state again, then exchanges the code for a user token, reads the user's numeric ID, login and account type, and discards the token. A bot account is refused.
 5. PullCue shows the confirmation page. Its form carries a second signed value, which names both identities and the state's ID and has the same expiry. Nothing has been written yet.
 6. On confirmation PullCue checks that value, claims the state's ID in the store so that it cannot be used a second time, writes the link, runs the wrong-account check and sends the Slack DM. If the link was taken from another chat user, that user gets a DM too. Once the state is claimed, these run to the end even if the browser goes away. A DM that fails is logged, and the link stands.
 
 - **The DM to the previous holder** goes when the link record the write replaced named a different chat user: "GitHub @octocat is now linked to another Slack user. If that was not you, run /pullcue connect." It does not name the new holder. The previous holder is read from the link record just before it is written, never from the pointers, which a failed write can leave behind. Nothing goes on a first link, when the same chat user links the same account again, or when a supplied link is written. Each state is claimed once, so one takeover sends one such DM.
-- **Someone GitHub does not let authorise** never comes back. GitHub answers the authorisation URL with a 404, so PullCue hears nothing and logs nothing. The text beside the link is the only place PullCue can explain it. See [Who can link](design.md#who-can-link).
+- **Someone GitHub does not let authorise** never comes back. GitHub answers the authorisation URL with a 404, so PullCue hears nothing and logs nothing. The text beside the link, and on the page it opens, is the only place PullCue can explain it. See [Who can link](design.md#who-can-link).
+- **One path for both visits.** A visit with neither a code nor an error is the link from Slack. GitHub always sends one of them.
+- **Opening the first page writes nothing,** so it does not use up the link.
+- **The page says that PullCue only has read access** if the app's registration, as read at startup, holds no permission above read. Otherwise, or if it could not be read, the page says that PullCue does not use GitHub's leave to act for the person, which is true whatever the permissions.
 - **The names on the confirmation page** are the Slack user name and the GitHub account's address.
   - The user name is the `name` field of `users.info`, shown with an @. The display name and the real name are never used, since a user can set theirs to another person's. If `name` is empty, or holds a character that does not print, such as one that hides or reverses text, the page shows the user ID.
   - Slack calls `name` deprecated. [Its changelog](https://docs.slack.dev/changelog/2017-09-the-one-about-usernames) says the field has always been mutable and that Slack cannot guarantee that it is unique, especially when several workspaces work together. The name on the page helps a person recognise their account, and is not proof of it.
   - The GitHub account is named by the GitHub site's address without its scheme, then the login, such as `github.com/octocat`. On GitHub Enterprise Server it has that server's host. It is text, not a link.
   - If `users.info` fails, the page is not shown and nothing can be linked, because the person could not tell what they were agreeing to. They see the page for a failure, with status 502.
 - **The wrong-account check** passes if the GitHub user is a member of any organisation with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning, and the link stands until the next [daily check for people who have left](#the-daily-check-for-people-who-have-left), which removes it unless the user has become a member of such an organisation by then. Someone who has been invited and has not accepted is not a member. With an installation on a personal account the check removes nobody. If GitHub cannot be asked, the link stands and no warning is sent.
-- **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches the callback whatever the base URL.
+- **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches PullCue whatever the base URL.
 - **Every failure has a page that says what to do**, usually to run `/pullcue connect` again. A missing, malformed, expired or already used value, a denied authorisation and a bot account are answered 400. A failed exchange with GitHub or call to Slack is answered 502, and a failure of the store 500. A refusal writes nothing.
-- **Nothing secret is logged.** The callback logs one line per request, with its step and outcome, the chat user and the GitHub login. It never logs the code, the user token or a signed value.
+- **Nothing secret is logged.** Each request logs one line, `linking callback`, with its step and outcome, the chat user and the GitHub login. It never logs the code, the user token or a signed value.
 
 ### Signed values
 
@@ -1110,7 +1113,7 @@ A line's `component` names the part of PullCue that wrote it, in the text log an
 | `catchup` | [Catch-up](#the-catch-up-pass) |
 | `rules` | Checks and saves of a channel rule that failed, announcements in its channel that could not be sent, and pings removed. What people do to rules is under `slackui` |
 | `settings` | Checks and saves of a subscription that failed. What people choose is under `slackui` |
-| `linking` | GitHub's callback when someone links an account, and links that PullCue removes |
+| `linking` | Each step of linking an account, and links that PullCue removes |
 | `slackui` | The commands, the forms and the Home tab in Slack, with what people saved, changed and deleted there |
 | `socket` | The connection to Slack and the requests that arrive on it |
 | `peopleleft` | [The daily check for people who have left](#the-daily-check-for-people-who-have-left) |
@@ -1147,7 +1150,7 @@ In setup mode PullCue logs `in setup mode` with the setup page's address, each h
 Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else. It opens [the data store](#the-data-store-in-setup-mode), writes one record to it, [the setup progress](#the-setup-progress), starts no socket and runs none of normal mode's timers. Its one timer drops [the credentials it holds](#the-manifest-flow).
 
 - **Webhooks are answered 503,** so that GitHub records a failure. After a normal start, [catching up](#catching-up) asks for them again, within GitHub's 3 days, if they are of an event PullCue handles.
-- **The linking callback** answers a page saying PullCue is being set up, with 503.
+- **`/github/connect`** answers a page saying PullCue is being set up, with 503.
 - **`/github/installed`** redirects to `/setup/github/installed`, which says where the app created in this run is installed. The redirect carries no parameter on.
 - **`/status` is not served,** and its port is not opened. Much of what it shows comes from the records in the store, which may not be open, and from the socket, which setup mode does not start.
 - **`/healthz` answers 200,** as in normal mode. Setup mode is a state someone asked for, not a fault.
@@ -1387,7 +1390,7 @@ With `PULLCUE_STATUS_GITHUB_TEAM` set, the main port shows the page to people wh
 
 1. `GET /status` without a session is answered 401 with the sign-in page, whose one link goes to `/status/signin`. The page sets no cookie.
 2. `GET /status/signin` makes a random value, puts it in a cookie, and redirects to GitHub's authorisation page with a signed `state` that holds the same value and expires in 10 minutes.
-3. GitHub redirects the browser to `/github/callback` with a code and the `state`.
+3. GitHub redirects the browser to `/github/connect` with a code and the `state`.
 4. PullCue checks that GitHub sent no error, that the state has not expired, and that its value is the cookie's, so that nobody can be signed in by a link another person made. If there have been too many sign-ins in the last minute, it stops there. Otherwise it exchanges the code for the account, as linking does, and discards the user's token. It refuses a bot, and asks GitHub whether the account may see the page.
 5. On success it sets the session's cookie, clears the other one, and redirects to `/status`. The way back is always `/status`, so there is no address for anyone to forge.
 
@@ -1395,14 +1398,14 @@ The two cookies:
 
 | Cookie | Holds | Path | Lasts |
 |---|---|---|---|
-| `pullcue_status_state` | The random value | `/github/callback` | 10 minutes |
+| `pullcue_status_state` | The random value | `/github/connect` | 10 minutes |
 | `pullcue_status` | A [signed value](#signed-values) with the GitHub user ID and login | `/status` | 12 hours |
 
 Both are `HttpOnly` and `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 
-- **The callback is shared with linking,** because it is the app's one callback address. The sign-in takes the requests whose `state` is one of its own, expired or not. Linking takes every other request, and every request when the sign-in is off.
+- **The path is shared with linking,** because it is the app's one callback address. The sign-in takes the requests whose `state` is one of its own, expired or not. Linking takes every other request, and every request when the sign-in is off.
 - **Who may see the page** is asked as the installations PullCue serves. For a team, that is whether the account is a member of the team, asked on the installation whose account is the team's organisation, compared without case. For `*`, it is whether the account is a member of any organisation with an installation, or is itself the personal account with one, compared by ID. The first yes is enough. If there is none and a call failed, PullCue does not know, and lets nobody in.
-- **Sign-ins are limited,** because anyone can call the callback over and over, with a `state` from `/status/signin` and a made-up code, and PullCue asks GitHub about each code. No GitHub account is needed for that. A copy of PullCue exchanges at most 30 codes a minute, counted from the first. A `state` can be used again until it expires, and each use counts. While the limit is reached, nobody can sign in through that copy, so whoever can reach the page can keep others from signing in. The local port is not limited.
+- **Sign-ins are limited,** because anyone can call `/github/connect` over and over, with a `state` from `/status/signin` and a made-up code, and PullCue asks GitHub about each code. No GitHub account is needed for that. A copy of PullCue exchanges at most 30 codes a minute, counted from the first. A `state` can be used again until it expires, and each use counts. While the limit is reached, nobody can sign in through that copy, so whoever can reach the page can keep others from signing in. The local port is not limited.
 - **GitHub's answers are used for 5 minutes.** A copy keeps in memory the list of installations, and for each GitHub user ID whether that account may see the page. The answers are dropped when the list is read again, which is once it is 5 minutes old, so no answer is used for longer than that. Someone who has been refused and is then added to the team may be refused for up to 5 minutes more, someone who has signed in and is then taken out may sign in again for as long, and an installation made after a sign-in may take as long to count. A failed call is not kept.
 - **It is asked at sign-in only.** Someone who leaves the team, or whom a change of `PULLCUE_STATUS_GITHUB_TEAM` leaves out, can see the page until their session ends. There is no way to sign out sooner, other than a new client secret, which signs everyone out.
 - **No sign-in is stored,** in memory or in the store. Any replica can serve any step, and a restart signs nobody out.

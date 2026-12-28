@@ -162,6 +162,9 @@ func orgGitHub() *fakeGitHub {
 	}
 }
 
+// testAddress is where the test linker is served.
+const testAddress = "https://pullcue.example/github/connect"
+
 type harness struct {
 	linker *Linker
 	db     *records.DB
@@ -191,7 +194,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.linker = NewLinker(Deps{
 		Records:   h.db,
-		OAuth:     githubapp.NewOAuth("client-id", testClientSecret, h.oauth.srv.URL, h.oauth.srv.URL, "https://pullcue.example/github/callback"),
+		OAuth:     githubapp.NewOAuth("client-id", testClientSecret, h.oauth.srv.URL, h.oauth.srv.URL, testAddress),
 		Signer:    signer,
 		Sender:    h.chat,
 		Directory: h.chat,
@@ -200,6 +203,7 @@ func newHarness(t *testing.T) *harness {
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Platform:  "Slack",
 		GitHubWeb: "https://github.com",
+		Address:   testAddress,
 	})
 	return h
 }
@@ -218,17 +222,18 @@ func (h *harness) begin(t *testing.T, u chat.User) string {
 	return parsed.Query().Get("state")
 }
 
-// callback serves GitHub's redirect with the given query.
-func (h *harness) callback(q url.Values) *httptest.ResponseRecorder {
+// connect serves a visit with the given query: GitHub's redirect, or the start of
+// linking if it has neither a code nor an error.
+func (h *harness) connect(q url.Values) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h.linker.Callback(w, httptest.NewRequest(http.MethodGet, "/github/callback?"+q.Encode(), nil))
+	h.linker.Connect(w, httptest.NewRequest(http.MethodGet, "/github/connect?"+q.Encode(), nil))
 	return w
 }
 
 // post serves the confirmation form with the given value.
 func (h *harness) post(value string) *httptest.ResponseRecorder {
 	form := url.Values{"confirm": {value}}
-	r := httptest.NewRequest(http.MethodPost, "/github/callback", strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, "/github/connect", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	h.linker.Confirm(w, r)
@@ -251,7 +256,7 @@ func confirmFrom(t *testing.T, w *httptest.ResponseRecorder) string {
 func (h *harness) link(t *testing.T, u chat.User, code string) *httptest.ResponseRecorder {
 	t.Helper()
 	state := h.begin(t, u)
-	value := confirmFrom(t, h.callback(url.Values{"code": {code}, "state": {state}}))
+	value := confirmFrom(t, h.connect(url.Values{"code": {code}, "state": {state}}))
 	return h.post(value)
 }
 
@@ -289,7 +294,7 @@ func TestBegin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Path != "/login/oauth/authorize" || u.Query().Get("client_id") != "client-id" {
+	if !strings.HasPrefix(link, testAddress+"?") || len(u.Query()) != 1 {
 		t.Errorf("link %s", link)
 	}
 	var st stateValue
@@ -313,10 +318,73 @@ func TestBegin(t *testing.T) {
 	}
 }
 
+// The link from the chat platform opens a page that says what GitHub will ask,
+// and leads there with the same state.
+func TestStartPage(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		readOnly bool
+		behalf   string
+	}{
+		{"read-only", true, "PullCue only has read access, and so cannot perform any actions on your behalf."},
+		{"more than reading, or not known", false, "PullCue does not use this."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.linker.ReadOnly = tt.readOnly
+			state := h.begin(t, alice)
+			w := h.connect(url.Values{"state": {state}})
+			body := html.UnescapeString(w.Body.String())
+			if w.Code != http.StatusOK {
+				t.Fatalf("got %d:\n%s", w.Code, body)
+			}
+			_, main, _ := strings.Cut(body, "<body>\n")
+			want := `<h1>Connect your GitHub account to PullCue</h1>
+<p>GitHub will ask you to authorise PullCue. Its page lists three things that authorising allows. This is what each one means for PullCue.</p>
+<div class="allows">
+<h2>On GitHub: "Authorizing allows this app to"</h2>
+<ul>
+<li><b>Verify your GitHub identity</b>PullCue reads your account's name and ID, so that it knows which pull requests are yours.</li>
+<li><b>Know which resources you can access</b>PullCue looks up what repositories both you and PullCue can open.</li>
+<li><b>Act on your behalf</b>` + tt.behalf + `</li>
+</ul>
+</div>
+<p>If GitHub says the page is not found, you may be signed in to the wrong GitHub account, or not be a member of the organisation.</p>
+<p class="warning">Close this page unless you ran /pullcue connect or pressed the Connect GitHub button.</p>
+<p><a class="button" href="` + h.linker.oauth.AuthorizeURL(state) + `">Continue to GitHub</a></p>
+</body>
+</html>
+`
+			if main != want {
+				t.Errorf("the page says\n%s\nwant\n%s", main, want)
+			}
+			if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "script") {
+				t.Errorf("CSP %q", csp)
+			}
+			h.wantNothingWritten(t)
+			// Opening the page does not use up the link.
+			if again := h.connect(url.Values{"state": {state}}); again.Code != http.StatusOK {
+				t.Errorf("the second time: %d", again.Code)
+			}
+		})
+	}
+}
+
+// A link that has been used says so before GitHub is asked anything.
+func TestStartWithAUsedLink(t *testing.T) {
+	h := newHarness(t)
+	state := h.begin(t, alice)
+	h.post(confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {state}})))
+	w := h.connect(url.Values{"state": {state}})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "already used") {
+		t.Errorf("got %d:\n%s", w.Code, w.Body)
+	}
+}
+
 func TestWholeFlow(t *testing.T) {
 	h := newHarness(t)
 	state := h.begin(t, alice)
-	page := h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})
+	page := h.connect(url.Values{"code": {"code-octocat"}, "state": {state}})
 	body := page.Body.String()
 	if !strings.Contains(body, "Link your Slack account (@alice) to the GitHub account github.com/octocat?") {
 		t.Errorf("confirmation page does not name both identities:\n%s", body)
@@ -401,9 +469,14 @@ func TestCallbackRefusals(t *testing.T) {
 		{"failed exchange", func(t *testing.T, h *harness) url.Values {
 			return url.Values{"code": {"wrong"}, "state": {h.begin(t, alice)}}
 		}, http.StatusBadGateway, "could not confirm"},
-		{"no code", func(t *testing.T, h *harness) url.Values {
-			return url.Values{"state": {h.begin(t, alice)}}
-		}, http.StatusBadGateway, "could not confirm"},
+		{"start with no state", func(*testing.T, *harness) url.Values { return nil }, http.StatusBadRequest, "not valid"},
+		{"start with a garbage state", func(*testing.T, *harness) url.Values { return url.Values{"state": {"garbage"}} },
+			http.StatusBadRequest, "not valid"},
+		{"start with an expired state", func(t *testing.T, h *harness) url.Values {
+			s := h.begin(t, alice)
+			h.now = h.now.Add(Expiry)
+			return url.Values{"state": {s}}
+		}, http.StatusBadRequest, "expired"},
 		{"bot account", func(t *testing.T, h *harness) url.Values {
 			return url.Values{"code": {"code-hubot"}, "state": {h.begin(t, alice)}}
 		}, http.StatusBadRequest, "Bot accounts"},
@@ -411,7 +484,7 @@ func TestCallbackRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
-			w := h.callback(tt.query(t, h))
+			w := h.connect(tt.query(t, h))
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("got %d, want %d with %q:\n%s", w.Code, tt.status, tt.want, w.Body)
 			}
@@ -429,8 +502,8 @@ func TestCallbackRefusals(t *testing.T) {
 func TestCallbackAfterConfirm(t *testing.T) {
 	h := newHarness(t)
 	state := h.begin(t, alice)
-	h.post(confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})))
-	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {state}})
+	h.post(confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {state}})))
+	w := h.connect(url.Values{"code": {"code-octocat"}, "state": {state}})
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "already used") {
 		t.Errorf("reused state: %d\n%s", w.Code, w.Body)
 	}
@@ -439,7 +512,7 @@ func TestCallbackAfterConfirm(t *testing.T) {
 func TestConfirmTwice(t *testing.T) {
 	h := newHarness(t)
 	state := h.begin(t, alice)
-	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {state}}))
+	value := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {state}}))
 	if w := h.post(value); w.Code != http.StatusOK {
 		t.Fatalf("first confirm %d", w.Code)
 	}
@@ -463,13 +536,13 @@ func TestConfirmTwice(t *testing.T) {
 func TestConfirmRefusals(t *testing.T) {
 	h := newHarness(t)
 	stateA := h.begin(t, alice)
-	valueA := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
+	valueA := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
 	// A confirmation value for another state: re-signed with B's state ID
 	// would need the key, so tampering with the payload is the attack.
 	enc, sig, _ := strings.Cut(valueA, ".")
 	tampered := enc[:len(enc)-2] + "AA." + sig
 	expiredH := newHarness(t)
-	expiredValue := confirmFrom(t, expiredH.callback(url.Values{"code": {"code-octocat"}, "state": {expiredH.begin(t, alice)}}))
+	expiredValue := confirmFrom(t, expiredH.connect(url.Values{"code": {"code-octocat"}, "state": {expiredH.begin(t, alice)}}))
 	expiredH.now = expiredH.now.Add(Expiry)
 	tests := []struct {
 		name  string
@@ -498,7 +571,7 @@ func TestConfirmRefusals(t *testing.T) {
 // once: exactly one links and DMs, and the rest are refused.
 func TestConfirmPostedTwiceAtOnce(t *testing.T) {
 	h := newHarness(t)
-	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
+	value := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
 	const n = 20
 	codes := make([]int, n)
 	var wg sync.WaitGroup
@@ -539,11 +612,11 @@ func (g ctxGitHub) Installations(ctx context.Context) ([]githubapp.Installation,
 func TestConfirmFinishesWhenTheBrowserLeaves(t *testing.T) {
 	h := newHarness(t)
 	h.linker.github = ctxGitHub{&fakeGitHub{installations: []githubapp.Installation{orgInstall}}}
-	value := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
+	value := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}}))
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
 	form := url.Values{"confirm": {value}}
-	r := httptest.NewRequestWithContext(gone, http.MethodPost, "/github/callback", strings.NewReader(form.Encode()))
+	r := httptest.NewRequestWithContext(gone, http.MethodPost, "/github/connect", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	h.linker.Confirm(httptest.NewRecorder(), r)
 	if _, found, _ := h.db.Link(ctx, 101); !found {
@@ -564,15 +637,15 @@ func TestConfirmationForAnotherState(t *testing.T) {
 	h := newHarness(t)
 	stateA := h.begin(t, alice)
 	stateB := h.begin(t, alice)
-	valueA := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
-	valueB := confirmFrom(t, h.callback(url.Values{"code": {"code-octocat"}, "state": {stateB}}))
+	valueA := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {stateA}}))
+	valueB := confirmFrom(t, h.connect(url.Values{"code": {"code-octocat"}, "state": {stateB}}))
 	if w := h.post(valueA); w.Code != http.StatusOK {
 		t.Fatalf("A: %d", w.Code)
 	}
 	if w := h.post(valueA); w.Code != http.StatusBadRequest {
 		t.Errorf("A again: %d", w.Code)
 	}
-	if w := h.callback(url.Values{"code": {"code-octocat"}, "state": {stateA}}); w.Code != http.StatusBadRequest {
+	if w := h.connect(url.Values{"code": {"code-octocat"}, "state": {stateA}}); w.Code != http.StatusBadRequest {
 		t.Errorf("A's state after A was confirmed: %d", w.Code)
 	}
 	if w := h.post(valueB); w.Code != http.StatusOK {
@@ -1127,7 +1200,7 @@ func TestConfirmationPage(t *testing.T) {
 			h := newHarness(t)
 			h.chat.Names[alice], h.chat.Handles[alice] = tt.shown, tt.handle
 			h.linker.githubWeb = tt.web
-			w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+			w := h.connect(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
 			confirmFrom(t, w)
 			body := html.UnescapeString(w.Body.String())
 			title := "Link your Slack account " + tt.from + " to the GitHub account " + tt.to + "?"
@@ -1140,7 +1213,7 @@ func TestConfirmationPage(t *testing.T) {
 			want := "<h1>" + title + "</h1>\n" +
 				"<p>This links your Slack account " + tt.from + " to GitHub account " + tt.to +
 				" so PullCue can send you notifications about pull requests and review requests.</p>\n" +
-				`<p class="warning">Close this page unless you asked for this link yourself in Slack, with /pullcue connect or the Connect GitHub button.</p>` + "\n"
+				`<p class="warning">Close this page unless you ran /pullcue connect or pressed the Connect GitHub button.</p>` + "\n"
 			if main != want {
 				t.Errorf("the page says\n%s\nwant\n%s", main, want)
 			}
@@ -1161,7 +1234,7 @@ func TestConfirmationPage(t *testing.T) {
 func TestCallbackWhenTheChatUserCannotBeRead(t *testing.T) {
 	h := newHarness(t)
 	h.chat.HandleErr = chattest.ErrRetryable
-	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+	w := h.connect(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
 	body := w.Body.String()
 	if w.Code != http.StatusBadGateway || !strings.Contains(body, "Something went wrong") || !strings.Contains(body, "/pullcue connect") {
 		t.Errorf("got %d:\n%s", w.Code, body)
@@ -1175,7 +1248,7 @@ func TestCallbackWhenTheChatUserCannotBeRead(t *testing.T) {
 func TestPageEscapesHandle(t *testing.T) {
 	h := newHarness(t)
 	h.chat.Handles[alice] = `@<script>alert("x")</script> & Co`
-	w := h.callback(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
+	w := h.connect(url.Values{"code": {"code-octocat"}, "state": {h.begin(t, alice)}})
 	body := w.Body.String()
 	if strings.Contains(body, "<script>") {
 		t.Errorf("the handle is not escaped:\n%s", body)

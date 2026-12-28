@@ -128,7 +128,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	}
 	db := records.New(st)
 	oauth := githubapp.NewOAuth(cfg.GitHub.ClientID, cfg.GitHub.ClientSecret.Reveal(),
-		cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.CallbackURL())
+		cfg.GitHub.WebURL, cfg.GitHub.APIURL, cfg.ConnectURL())
 	oauth.Observe = m.GitHubCall
 	linker := linking.NewLinker(linking.Deps{
 		Records:   db,
@@ -141,6 +141,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Log:       log.With("component", "linking"),
 		Platform:  "Slack",
 		GitHubWeb: cfg.GitHub.WebURL,
+		Address:   cfg.ConnectURL(),
 	})
 	places := deliveries(db)
 	slackDelivery := notify.NewDelivery(notify.DeliveryDeps{
@@ -755,6 +756,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	if err != nil {
 		return err
 	}
+	a.Linker.ReadOnly = ghCheck.Registration.ReadOnly()
 
 	srv, ln, err := openListener(log, cfg, a.Handler)
 	if err != nil {

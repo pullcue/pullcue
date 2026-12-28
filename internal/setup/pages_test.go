@@ -203,7 +203,7 @@ func TestScreensDraw(t *testing.T) {
 		cases = append(cases, screen{file: "github-manual", data: p, trail: manualTrail})
 	}
 	for _, p := range []helpScreen{
-		{Homepage: githubapp.Homepage, Callback: testBase + "/github/callback", Setup: testBase + "/github/installed", Webhook: testBase + "/github/webhook",
+		{Homepage: githubapp.Homepage, Callback: testBase + "/github/connect", Setup: testBase + "/github/installed", Webhook: testBase + "/github/webhook",
 			BaseURL: testBase, Repository: []string{"Read-only: Checks"}, Organization: []string{"Read-only: Members"}, Events: "Check run", Guide: troubleshooting},
 		{Settings: testWeb + "/organizations/acme/settings/apps/pullcue-acme", BaseURL: testBase,
 			Repository: []string{"Read-only: Checks", "Read and write: Issues"}, Guide: troubleshooting},

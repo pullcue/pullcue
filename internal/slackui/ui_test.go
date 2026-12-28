@@ -33,7 +33,7 @@ var (
 
 const (
 	testSecret  = "test-client-secret"
-	authorize   = "https://github.example/login/oauth/authorize?"
+	connectPage = "https://pullcue.example/github/connect?"
 	helpMessage = "PullCue tells you in Slack when a pull request needs your attention. Commands:\n" +
 		"/pullcue connect: link your GitHub account\n" +
 		"/pullcue disconnect: remove your links to GitHub\n" +
@@ -88,13 +88,14 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	linker := linking.NewLinker(linking.Deps{
 		Records: db,
 		OAuth: githubapp.NewOAuth("client-id", testSecret, "https://github.example",
-			"https://api.github.example", "https://pullcue.example/github/callback"),
+			"https://api.github.example", "https://pullcue.example/github/connect"),
 		Signer:    signer,
 		Sender:    &chattest.Fake{},
 		Directory: &chattest.Fake{},
 		Now:       func() time.Time { return now },
 		Log:       log,
 		Platform:  "Slack",
+		Address:   "https://pullcue.example/github/connect",
 	})
 	sl := newFakeSlack(t)
 	views := &fakeViews{modals: slackapp.NewClient("xoxb-test-token", sl.srv.URL+"/api/")}
@@ -172,7 +173,7 @@ func command(user chat.User, text string) slackapp.Command {
 	return slackapp.Command{User: user, Channel: chat.Channel{ID: "C1"}, Name: "/pullcue", Text: text, Trigger: "trigger"}
 }
 
-// connectLink checks that the message's one link is GitHub's authorisation page
+// connectLink checks that the message's one link is the page that starts linking,
 // with a state that names user, and returns the message's text without it.
 func (f fixture) connectLink(t *testing.T, msg chat.Message, user chat.User) string {
 	t.Helper()
@@ -188,10 +189,10 @@ func (f fixture) connectLink(t *testing.T, msg chat.Message, user chat.User) str
 		t.Fatalf("links = %d, want 1", len(links))
 	}
 	l := links[0]
-	if l.Text != "Connect GitHub" || !strings.HasPrefix(l.URL, authorize) {
+	if l.Text != "Connect GitHub" || !strings.HasPrefix(l.URL, connectPage) {
 		t.Fatalf("link = %q to %q", l.Text, l.URL)
 	}
-	q, err := url.ParseQuery(strings.TrimPrefix(l.URL, authorize))
+	q, err := url.ParseQuery(strings.TrimPrefix(l.URL, connectPage))
 	if err != nil {
 		t.Fatal(err)
 	}

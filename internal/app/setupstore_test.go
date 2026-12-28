@@ -187,7 +187,7 @@ func TestSetupModeClosesStore(t *testing.T) {
 		}
 		// The returns from GitHub and Slack are refused without a state, and
 		// the linking callback is not served in setup mode.
-		want := map[string]int{setup.CreatedPath: 400, setup.SlackInstalledPath: 400, githubapp.CallbackPath: 503,
+		want := map[string]int{setup.CreatedPath: 400, setup.SlackInstalledPath: 400, githubapp.ConnectPath: 503,
 			setup.Path + "/": 303, githubapp.InstalledPath: 303}[path]
 		if want == 0 {
 			want = http.StatusOK

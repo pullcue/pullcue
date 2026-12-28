@@ -104,7 +104,7 @@ func helpAccount(h Help, command string) []slack.Block {
 			headed(title, "Not linked yet. Link it to get direct messages about your pull requests and to add channel notifications."),
 			slack.NewActionBlock("", connect),
 			slack.NewContextBlock("", plain(fmt.Sprintf("The button works once and expires in %d minutes. Run %s again for a new one. %s",
-				int(linking.Expiry.Minutes()), command, notFoundHint))),
+				int(linking.Expiry.Minutes()), command, linking.NotFoundHint))),
 		}
 	}
 	logins := make([]string, len(h.Links))

@@ -15,7 +15,7 @@ import (
 var testAddresses = Addresses{
 	Homepage: Homepage,
 	Webhook:  "https://pullcue.example.com/github/webhook",
-	Callback: "https://pullcue.example.com/github/callback",
+	Callback: "https://pullcue.example.com/github/connect",
 	Redirect: "https://pullcue.example.com/setup/github/created",
 	Setup:    "https://pullcue.example.com/github/installed",
 }
@@ -118,7 +118,7 @@ func TestRegistrationURL(t *testing.T) {
 				"name":                     {"PullCue example-org"},
 				"url":                      {"https://pullcue.dev/"},
 				"description":              {"Tells you in Slack when a pull request needs your attention."},
-				"callback_urls[]":          {"https://pullcue.example.com/github/callback"},
+				"callback_urls[]":          {"https://pullcue.example.com/github/connect"},
 				"setup_url":                {"https://pullcue.example.com/github/installed"},
 				"request_oauth_on_install": {"false"},
 				"webhook_active":           {"true"},

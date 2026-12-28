@@ -1,0 +1,13 @@
+{{template "head" .}}<h1>{{.Title}}</h1>
+<p>GitHub will ask you to authorise PullCue. Its page lists three things that authorising allows. This is what each one means for PullCue.</p>
+<div class="allows">
+<h2>On GitHub: "Authorizing allows this app to"</h2>
+<ul>
+{{range .Allows}}<li><b>{{.Says}}</b>{{.Means}}</li>
+{{end}}</ul>
+</div>
+<p>{{.NotFound}}</p>
+<p class="warning">{{.Warning}}</p>
+<p><a class="button" href="{{.GitHub}}">Continue to GitHub</a></p>
+</body>
+</html>

@@ -7,7 +7,7 @@
   },
   "redirect_url": "https://pullcue.example.com/setup/github/created",
   "callback_urls": [
-    "https://pullcue.example.com/github/callback"
+    "https://pullcue.example.com/github/connect"
   ],
   "setup_url": "https://pullcue.example.com/github/installed",
   "description": "Tells you in Slack when a pull request needs your attention.",

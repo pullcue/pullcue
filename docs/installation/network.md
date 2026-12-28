@@ -7,7 +7,7 @@ PullCue serves everything on one address, its base URL, except its status page, 
 | Path | Who must reach it | When |
 |---|---|---|
 | `/github/webhook` | GitHub | Always. For github.com this means the internet |
-| `/github/callback` | Your users' browsers | When a person links their GitHub account with `/pullcue connect`, and when someone [signs in to see the status page](status-page.md#with-a-sign-in-with-github) |
+| `/github/connect` | Your users' browsers | When a person links their GitHub account with `/pullcue connect`, and when someone [signs in to see the status page](status-page.md#with-a-sign-in-with-github) |
 | `/github/installed` | The browsers of the people doing the install | When GitHub sends them back after installing the GitHub App. Outside setup mode it says PullCue is installed, or, to someone who installed the GitHub App on an account that does not own it, that PullCue uninstalls itself from there |
 | `/setup` | The browsers of the people doing the install | During setup only. Outside setup mode it answers "not found" |
 | `/status` | Whoever runs PullCue | When checking on it. Served on a port of its own, and on your address only if you choose. See [The status page](#the-status-page) |
@@ -17,7 +17,7 @@ In practice:
 
 - **Route `/github/` and `/setup`** on your address to PullCue. The Helm chart's Ingress does this.
 - **Keep `/healthz` internal,** and leave `/status` out, unless you have PullCue [ask for a sign-in with GitHub](status-page.md#with-a-sign-in-with-github) or put the page [behind a sign-in of your own](status-page.md#behind-a-sign-in-of-your-own).
-- **The callback can be internal.** If your users reach PullCue's address only on your network or VPN, linking still works, because GitHub redirects the user's own browser there.
+- **`/github/connect` can be internal.** Only your users' browsers open it, so linking works on your network or VPN.
 - **The setup page is protected by the setup token** and by HTTPS. It shows the GitHub App's secrets, and the Slack App's, to the person setting each one up, and PullCue stores neither.
 
 ## The status page

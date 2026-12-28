@@ -182,7 +182,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | Slack events and commands | Outbound websocket from PullCue (Socket Mode) | None |
 | Slack and GitHub API calls, including reading GitHub's webhook log | Outbound from PullCue | None |
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
-| GitHub OAuth callback | Browser redirect to PullCue | Reachable from the user's browser only, so an internal hostname works |
+| Linking a GitHub account, and signing in to the status page | Browser to PullCue | Reachable from the user's browser only, so an internal hostname works |
 | Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
 | Status page | Browser to PullCue, on a port of its own | None. It listens on loopback, and is reached from the same machine or through a forwarded port. A customer can have it served on the main port too, behind a sign-in of their own in front of PullCue, or behind PullCue's sign-in with GitHub. It then needs to be reachable from the browsers of the people who look after PullCue |
 | Metrics, if they are turned on | Prometheus to PullCue, on a port of their own | Internal only |

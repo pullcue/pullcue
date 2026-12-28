@@ -22,7 +22,7 @@ const StartPath = pagePath + "/signin"
 // sends the browser back. Each cookie is sent to one of them alone.
 const (
 	pagePath     = "/status"
-	callbackPath = "/github/callback"
+	callbackPath = "/github/connect"
 )
 
 const (

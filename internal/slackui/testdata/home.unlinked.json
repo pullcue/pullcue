@@ -37,7 +37,7 @@
             "emoji": false
           },
           "action_id": "home_connect",
-          "url": "https://github.example/login/oauth/authorize?client_id=client-id\u0026state=STATE",
+          "url": "https://pullcue.example/github/connect?state=STATE",
           "style": "primary"
         }
       ]

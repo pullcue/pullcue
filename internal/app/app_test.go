@@ -83,7 +83,7 @@ func webhookRequest(event string, body []byte) *http.Request {
 }
 
 func confirmRequest(body string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "/github/callback", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/github/connect", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return r
 }
@@ -111,10 +111,10 @@ func TestRoutes(t *testing.T) {
 		{"root", httptest.NewRequest(http.MethodGet, "/", nil), 404},
 		{"status page", httptest.NewRequest(http.MethodGet, "/status", nil), 404},
 		{"status page by POST", httptest.NewRequest(http.MethodPost, "/status", nil), 404},
-		{"callback with no state", httptest.NewRequest(http.MethodGet, "/github/callback", nil), 400},
-		{"callback with a garbage state", httptest.NewRequest(http.MethodGet, "/github/callback?state=x.y&code=z", nil), 400},
+		{"callback with no state", httptest.NewRequest(http.MethodGet, "/github/connect", nil), 400},
+		{"callback with a garbage state", httptest.NewRequest(http.MethodGet, "/github/connect?state=x.y&code=z", nil), 400},
 		{"confirmation with a garbage value", confirmRequest("confirm=garbage"), 400},
-		{"callback by PUT", httptest.NewRequest(http.MethodPut, "/github/callback", nil), 405},
+		{"callback by PUT", httptest.NewRequest(http.MethodPut, "/github/connect", nil), 405},
 		{"under the webhook path", httptest.NewRequest(http.MethodPost, "/github/webhook/x", nil), 404},
 	}
 	for _, tt := range tests {

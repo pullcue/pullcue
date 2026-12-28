@@ -8,8 +8,10 @@ import (
 
 // The paths under the base URL that the app's registration points at.
 const (
-	WebhookPath  = "/github/webhook"
-	CallbackPath = "/github/callback"
+	WebhookPath = "/github/webhook"
+	// ConnectPath is the app's callback address, where GitHub sends a user
+	// back after authorising. Linking an account starts there too.
+	ConnectPath = "/github/connect"
 	// InstalledPath is where GitHub sends the owner after installing the app.
 	InstalledPath = "/github/installed"
 )
@@ -47,7 +49,7 @@ func CurrentSpec() Spec {
 			"workflow_run",
 		},
 		WebhookPath:  WebhookPath,
-		CallbackPath: CallbackPath,
+		CallbackPath: ConnectPath,
 	}
 }
 
@@ -179,6 +181,18 @@ func (s Spec) Excess(reg Registration) []string {
 	}
 	slices.Sort(excess)
 	return excess
+}
+
+// ReadOnly reports whether every permission the app has is for reading alone. It
+// is false for a registration that holds none, which is one that could not be
+// read.
+func (r Registration) ReadOnly() bool {
+	for _, level := range r.Permissions {
+		if level != "read" && level != "none" {
+			return false
+		}
+	}
+	return len(r.Permissions) > 0
 }
 
 // permissionName is GitHub's name for a permission, or one made from its key,

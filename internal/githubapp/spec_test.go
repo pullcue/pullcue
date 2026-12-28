@@ -128,9 +128,27 @@ func TestExcessWarning(t *testing.T) {
 	}
 }
 
+func TestRegistrationReadOnly(t *testing.T) {
+	for _, tt := range []struct {
+		perms map[string]string
+		want  bool
+	}{
+		{CurrentSpec().Permissions, true},
+		{map[string]string{"metadata": "read", "contents": "read", "issues": "none"}, true},
+		{map[string]string{"metadata": "read", "issues": "write"}, false},
+		{map[string]string{"organization_projects": "admin"}, false},
+		// The registration could not be read.
+		{nil, false},
+	} {
+		if got := (Registration{Permissions: tt.perms}).ReadOnly(); got != tt.want {
+			t.Errorf("%v: %v, want %v", tt.perms, got, tt.want)
+		}
+	}
+}
+
 func TestSpecPaths(t *testing.T) {
 	s := CurrentSpec()
-	if s.WebhookPath != "/github/webhook" || s.CallbackPath != "/github/callback" {
+	if s.WebhookPath != "/github/webhook" || s.CallbackPath != "/github/connect" {
 		t.Errorf("paths = %q, %q", s.WebhookPath, s.CallbackPath)
 	}
 	if len(s.Events) != 6 || len(s.Permissions) != 6 {

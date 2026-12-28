@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +17,13 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/signed"
 )
+
+// NotFoundHint goes beside every link that starts linking, and on the page it
+// opens. GitHub lets only the members of the organisation that owns the GitHub
+// App authorise it, and shows anyone else a 404 page that does not mention
+// PullCue.
+const NotFoundHint = "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, " +
+	"or not be a member of the organisation."
 
 // Expiry is how long a link from Begin works, and so how long the user has to
 // authorise and confirm.
@@ -61,6 +69,11 @@ type GitHub interface {
 
 // Linker links GitHub accounts to chat users and removes links.
 type Linker struct {
+	// ReadOnly says that the GitHub App has been found to have no permission
+	// beyond reading, which the page before GitHub's then says. It is set, if
+	// at all, before anything is served.
+	ReadOnly bool
+
 	db       *records.DB
 	oauth    OAuth
 	signer   *signed.Signer
@@ -72,6 +85,8 @@ type Linker struct {
 	platform string
 	// githubWeb is the GitHub site's root, with its scheme.
 	githubWeb string
+	// address is where Connect is served.
+	address string
 }
 
 // Deps is what a Linker is built from.
@@ -90,6 +105,9 @@ type Deps struct {
 	// https://github.com, without a trailing slash. The confirmation page
 	// names the GitHub account by it.
 	GitHubWeb string
+	// Address is where Connect is served, such as
+	// https://pullcue.example.com/github/connect. Begin's links go there.
+	Address string
 }
 
 // NewLinker returns a Linker.
@@ -105,6 +123,7 @@ func NewLinker(d Deps) *Linker {
 		log:       d.Log,
 		platform:  d.Platform,
 		githubWeb: d.GitHubWeb,
+		address:   d.Address,
 	}
 }
 
@@ -127,8 +146,8 @@ type confirmValue struct {
 	Expires int64                `json:"exp"`
 }
 
-// Begin returns the link that starts linking for a chat user: GitHub's
-// authorisation page, with a signed state that names the user, has an ID of its
+// Begin returns the link that starts linking for a chat user: the page that says
+// what GitHub will ask, with a signed state that names the user, has an ID of its
 // own and expires after Expiry.
 func (l *Linker) Begin(user chat.User) (string, error) {
 	if user.Tenant == "" || user.ID == "" {
@@ -140,7 +159,7 @@ func (l *Linker) Begin(user chat.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return l.oauth.AuthorizeURL(state), nil
+	return l.address + "?" + url.Values{"state": {state}}.Encode(), nil
 }
 
 // Disconnect removes every link a chat user has, and returns the GitHub

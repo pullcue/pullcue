@@ -36,7 +36,7 @@
             "emoji": false
           },
           "action_id": "help_connect",
-          "url": "https://github.example/authorize",
+          "url": "https://pullcue.example/github/connect",
           "style": "primary"
         }
       ]

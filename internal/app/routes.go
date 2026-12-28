@@ -40,10 +40,10 @@ var routes = []route{
 	{"POST " + githubapp.WebhookPath, byGitHub,
 		func(a *App) http.HandlerFunc { return a.Webhooks.ServeHTTP },
 		func(w *setup.Wizard) http.HandlerFunc { return w.Webhook }},
-	{"GET " + githubapp.CallbackPath, byUsers,
-		(*App).callback,
+	{"GET " + githubapp.ConnectPath, byUsers,
+		(*App).connect,
 		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
-	{"POST " + githubapp.CallbackPath, byUsers,
+	{"POST " + githubapp.ConnectPath, byUsers,
 		func(a *App) http.HandlerFunc { return a.Linker.Confirm },
 		func(w *setup.Wizard) http.HandlerFunc { return w.Callback }},
 	{"GET " + githubapp.InstalledPath, bySetup,
@@ -128,20 +128,20 @@ var routes = []route{
 		func(*setup.Wizard) http.HandlerFunc { return status.Healthz }},
 }
 
-// callback serves GitHub's redirect after someone authorises there. The
-// sign-in and the linker share the path, since it is the only callback address a
-// GitHub App is registered with. The state says whose it is: the sign-in takes
-// only a state of its own, and the linker everything else.
-func (a *App) callback() http.HandlerFunc {
+// connect serves the start of linking and GitHub's redirect after someone
+// authorises there. The sign-in and the linker share the path, since it is the
+// only callback address a GitHub App is registered with. The state says whose it
+// is: the sign-in takes only a state of its own, and the linker everything else.
+func (a *App) connect() http.HandlerFunc {
 	if a.SignIn == nil {
-		return a.Linker.Callback
+		return a.Linker.Connect
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if a.SignIn.Owns(r.URL.Query().Get("state")) {
 			a.SignIn.Callback(w, r)
 			return
 		}
-		a.Linker.Callback(w, r)
+		a.Linker.Connect(w, r)
 	}
 }
 

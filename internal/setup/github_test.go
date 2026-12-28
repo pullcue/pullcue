@@ -450,7 +450,7 @@ func TestGitHubFlow(t *testing.T) {
 	}
 	spec := githubapp.CurrentSpec()
 	if m.Name != "PullCue acme" || m.URL != githubapp.Homepage || m.HookAttributes.URL != testBase+"/github/webhook" ||
-		m.RedirectURL != testBase+"/setup/github/created" || !slices.Equal(m.CallbackURLs, []string{testBase + "/github/callback"}) ||
+		m.RedirectURL != testBase+"/setup/github/created" || !slices.Equal(m.CallbackURLs, []string{testBase + "/github/connect"}) ||
 		m.SetupURL != testBase+"/github/installed" || m.Public ||
 		!slices.Equal(m.DefaultEvents, spec.Events) || !maps.Equal(m.Permissions, spec.Permissions) {
 		t.Errorf("manifest %+v", m)
@@ -1351,7 +1351,7 @@ func TestManual(t *testing.T) {
 		if u.Scheme+"://"+u.Host+u.Path != testWeb+tt.path || q.Get("name") != "PullCue "+tt.name ||
 			q.Get("url") != "https://pullcue.dev/" || q.Get("description") != githubapp.Description ||
 			q.Get("setup_url") != testBase+"/github/installed" || q.Get("webhook_url") != testBase+"/github/webhook" ||
-			q.Get("callback_urls[]") != testBase+"/github/callback" || q.Get("webhook_active") != "true" ||
+			q.Get("callback_urls[]") != testBase+"/github/connect" || q.Get("webhook_active") != "true" ||
 			!slices.Equal(q["events[]"], spec.Events) || q.Has("public") == tt.enterprise || q.Has("webhook_secret") {
 			t.Errorf("%q: link %s", tt.query, u)
 		}

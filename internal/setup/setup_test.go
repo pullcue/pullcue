@@ -564,7 +564,7 @@ func TestOtherPaths(t *testing.T) {
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		rec = httptest.NewRecorder()
-		w.Callback(rec, httptest.NewRequest(method, "/github/callback?state=x&code=y", nil))
+		w.Callback(rec, httptest.NewRequest(method, "/github/connect?state=x&code=y", nil))
 		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "PullCue is being set up") {
 			t.Errorf("callback by %s: %d\n%s", method, rec.Code, rec.Body)
 		}
@@ -602,7 +602,7 @@ func TestNoSecretInAnswers(t *testing.T) {
 		},
 		func() *httptest.ResponseRecorder {
 			rec := httptest.NewRecorder()
-			w.Callback(rec, httptest.NewRequest(http.MethodGet, "/github/callback", nil))
+			w.Callback(rec, httptest.NewRequest(http.MethodGet, "/github/connect", nil))
 			return rec
 		},
 		func() *httptest.ResponseRecorder {

@@ -84,7 +84,7 @@ func ruleFor(names ...string) records.Rule {
 
 func TestHelpView(t *testing.T) {
 	linked := []records.Link{{GitHubUserID: 583231, GitHubLogin: "octocat"}}
-	golden(t, "help.unlinked.json", HelpView(Help{ConnectURL: "https://github.example/authorize", Channel: devChannel}, "/pullcue"))
+	golden(t, "help.unlinked.json", HelpView(Help{ConnectURL: "https://pullcue.example/github/connect", Channel: devChannel}, "/pullcue"))
 	golden(t, "help.linked.json", HelpView(Help{Links: linked, Channel: devChannel,
 		Rules: []records.Rule{ruleFor("acme/api", "acme/web"), ruleFor("acme/docs")}, Notice: "Something went wrong."}, "/pullcue"))
 
@@ -99,7 +99,7 @@ func TestHelpView(t *testing.T) {
 		channel, buttons, small string
 	}{
 		"no link": {
-			h:       Help{ConnectURL: "https://github.example/authorize"},
+			h:       Help{ConnectURL: "https://pullcue.example/github/connect"},
 			account: "*Your GitHub account*\nNot linked yet. Link it to get direct messages about your pull requests and to add channel notifications.", accountButtons: "Connect GitHub*",
 			channel: "*This channel*\nNo notifications yet. Add one to have PullCue post pull requests here.", buttons: "List notifications, Add a notification",
 		},
@@ -169,7 +169,7 @@ func TestHelp(t *testing.T) {
 		if a, c := account.names(), channel.names(); a != "Connect GitHub*" || c != "List notifications, Add a notification" {
 			t.Errorf("%q gave the buttons %q and %q", text, a, c)
 		}
-		if b := account.buttons[0]; !strings.HasPrefix(b.URL, authorize) {
+		if b := account.buttons[0]; !strings.HasPrefix(b.URL, connectPage) {
 			t.Errorf("Connect GitHub opens %q", b.URL)
 		}
 	}

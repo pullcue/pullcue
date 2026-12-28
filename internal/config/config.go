@@ -198,8 +198,9 @@ type AlertsTo struct {
 // WebhookURL is where GitHub sends webhooks.
 func (c Config) WebhookURL() string { return c.BaseURL + "/github/webhook" }
 
-// CallbackURL is where GitHub sends a user back after authorising.
-func (c Config) CallbackURL() string { return c.BaseURL + "/github/callback" }
+// ConnectURL is where a user starts linking an account, and where GitHub sends
+// them back after authorising.
+func (c Config) ConnectURL() string { return c.BaseURL + "/github/connect" }
 
 // MissingCredentials returns the names of the credential variables that are
 // not set. A variable in Invalid is set, so it is not among them.

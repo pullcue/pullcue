@@ -11,6 +11,7 @@ A name that ends in `@3x` is for a picture taken with three pixels for each one 
 | `overview.png` | index.md | A "fully approved" direct message from PullCue, whole, with the app's name and icon |
 | `sidebar.png` | index.md | Slack's sidebar with PullCue under Apps, and the Home and Messages tabs |
 | `connect-reply.png` | connect.md | The answer to `/pullcue connect`, with the Connect GitHub link |
+| `connect-start.png` | connect.md | PullCue's page before GitHub's, with GitHub's three lines and what each means |
 | `connect-github-authorize.png` | connect.md | GitHub's Authorize PullCue page, with the signed-in account visible |
 | `connect-confirm.png` | connect.md | PullCue's page asking to link the GitHub account to the Slack user |
 | `connect-linked-dm.png` | connect.md | The direct message that confirms the link |

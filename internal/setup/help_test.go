@@ -63,7 +63,7 @@ func TestHelp(t *testing.T) {
 		"<p>Nothing here is beyond repair. Pick what happened.</p>",
 		"<p><strong>You do not need to delete it.</strong> Open the GitHub App's settings and make sure these are set:</p>",
 		`<tr><th scope="row">Homepage URL</th><td><code>https://pullcue.dev/</code></td></tr>`,
-		`<tr><th scope="row">Callback URL</th><td><code>https://pullcue.example.com/github/callback</code></td></tr>`,
+		`<tr><th scope="row">Callback URL</th><td><code>https://pullcue.example.com/github/connect</code></td></tr>`,
 		`<tr><th scope="row">Setup URL</th><td><code>https://pullcue.example.com/github/installed</code></td></tr>`,
 		`<tr><th scope="row">Webhook</th><td>Active, URL <code>https://pullcue.example.com/github/webhook</code></td></tr>`,
 		`<tr><th scope="row">Repository permissions</th><td>Read-only: Actions, Checks, Commit statuses, Metadata, Pull requests</td></tr>`,

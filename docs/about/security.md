@@ -103,7 +103,7 @@ To keep the GitHub App's secrets away from PullCue until you add them yourself, 
 - **The setup page.** It is available only while a setup token is set, and you sign in with that token. You remove the token when setup is finished.
 - **The status page.** It is served on a separate port, over plain HTTP and without a sign-in. By default the port accepts connections only from the machine PullCue runs on, and in a container [you choose who can reach it](../installation/status-page.md#the-two-ports). You can also [serve the page at your address](../installation/status-page.md#have-the-page-at-your-address), protected by a GitHub sign-in or by your own proxy that requires one.
 
-GitHub must be able to reach `/github/webhook`. For github.com, that means the path is open to the internet. People's browsers must be able to reach `/github/callback`, which can be restricted to your own network. [Network access](../installation/network.md) lists every path.
+GitHub must be able to reach `/github/webhook`. For github.com, that means the path is open to the internet. People's browsers must be able to reach `/github/connect`, which can be restricted to your own network. [Network access](../installation/network.md) lists every path.
 
 ## What PullCue connects to
 

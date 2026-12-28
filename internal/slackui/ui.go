@@ -98,12 +98,6 @@ func (u *UI) help() chat.Message {
 	)
 }
 
-// notFoundHint goes beside every link that starts linking. GitHub lets only the
-// members of the organisation that owns the GitHub App authorise it, and shows
-// anyone else a 404 page that does not mention PullCue.
-const notFoundHint = "If GitHub says the page is not found, you may be signed in to the wrong GitHub account, " +
-	"or not be a member of the organisation."
-
 // connect replies with a link that starts linking. If the user already has
 // links, it names them first.
 func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
@@ -123,7 +117,7 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 			chat.Line{chat.Text("To link your GitHub account to PullCue, open this link and authorise on GitHub: "),
 				chat.Link(link, "Connect GitHub")},
 			chat.Line{chat.Text(expiry)},
-			chat.Line{chat.Text(notFoundHint)},
+			chat.Line{chat.Text(linking.NotFoundHint)},
 		)
 	}
 	logins := make([]string, len(links))
@@ -135,7 +129,7 @@ func (u *UI) connect(ctx context.Context, user chat.User) chat.Message {
 		chat.Line{chat.Text("To link another GitHub account, open this link and authorise on GitHub as that account: "),
 			chat.Link(link, "Connect GitHub")},
 		chat.Line{chat.Text(expiry)},
-		chat.Line{chat.Text(notFoundHint)},
+		chat.Line{chat.Text(linking.NotFoundHint)},
 	)
 }
 

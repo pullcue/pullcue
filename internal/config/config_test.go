@@ -183,7 +183,7 @@ func TestLoadFull(t *testing.T) {
 	checks := []struct{ name, got, want string }{
 		{"base URL", cfg.BaseURL, "https://pullcue.example.com"},
 		{"webhook URL", cfg.WebhookURL(), "https://pullcue.example.com/github/webhook"},
-		{"callback URL", cfg.CallbackURL(), "https://pullcue.example.com/github/callback"},
+		{"connect URL", cfg.ConnectURL(), "https://pullcue.example.com/github/connect"},
 		{"listen address", cfg.ListenAddr, ":8080"},
 		{"status page's listen address", cfg.StatusListenAddr, "127.0.0.1:8081"},
 		{"store URL", cfg.StoreURL, ""},

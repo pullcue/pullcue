@@ -122,7 +122,7 @@ func TestAppAddresses(t *testing.T) {
 	want := githubapp.Addresses{
 		Homepage: "https://pullcue.dev/",
 		Webhook:  testBase + "/github/webhook",
-		Callback: testBase + "/github/callback",
+		Callback: testBase + "/github/connect",
 		Redirect: testBase + "/setup/github/created",
 		Setup:    testBase + "/github/installed",
 	}

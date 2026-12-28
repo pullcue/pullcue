@@ -16,7 +16,7 @@ const (
 	oauthSecret   = "test-client-secret"
 	oauthCode     = "code-123"
 	oauthToken    = "ghu_TOKENMARKER"
-	oauthCallback = "https://pullcue.example/github/callback"
+	oauthCallback = "https://pullcue.example/github/connect"
 )
 
 // fakeOAuth is GitHub's token endpoint and /user. It counts how often the

@@ -67,7 +67,7 @@ How to add a value is on your store's page: [kubectl](secrets-kubectl.md#replaci
 The GitHub App is registered with PullCue's address. To move PullCue to a new one:
 
 1. Set `PULLCUE_BASE_URL`, or `baseURL` in the chart, to the new address.
-2. In the GitHub App's settings, change the webhook address to the new address followed by `/github/webhook`, and the callback address to the new address followed by `/github/callback`.
+2. In the GitHub App's settings, change the webhook address to the new address followed by `/github/webhook`, and the callback address to the new address followed by `/github/connect`.
 3. Restart PullCue.
 
 The Slack App needs no change.

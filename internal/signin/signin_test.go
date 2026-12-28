@@ -158,7 +158,7 @@ func (h *harness) get(t *testing.T, target string) answer {
 		_, _ = io.WriteString(w, protected)
 	}))
 	mux.HandleFunc("GET /status/signin", h.gate.Start)
-	mux.HandleFunc("GET /github/callback", h.gate.Callback)
+	mux.HandleFunc("GET /github/connect", h.gate.Callback)
 
 	u, err := url.Parse(base + target)
 	if err != nil {
@@ -338,8 +338,8 @@ func wantCookie(t *testing.T, resp answer, name, path string, maxAge int, secure
 // The paths the cookies and the links use are those PullCue serves the status
 // page and GitHub's redirect at.
 func TestPaths(t *testing.T) {
-	if pagePath != status.Path || callbackPath != githubapp.CallbackPath {
-		t.Errorf("the page is at %s and the callback at %s, want %s and %s", pagePath, callbackPath, status.Path, githubapp.CallbackPath)
+	if pagePath != status.Path || callbackPath != githubapp.ConnectPath {
+		t.Errorf("the page is at %s and the callback at %s, want %s and %s", pagePath, callbackPath, status.Path, githubapp.ConnectPath)
 	}
 }
 
@@ -387,7 +387,7 @@ func TestStart(t *testing.T) {
 			h := newHarness(t)
 			h.restart(t, secure)
 			resp := h.get(t, "/status/signin")
-			value := wantCookie(t, resp, "pullcue_status_state", "/github/callback", 600, secure)
+			value := wantCookie(t, resp, "pullcue_status_state", "/github/connect", 600, secure)
 			loc := wantRedirect(t, resp)
 			if loc.Host != "github.example" || loc.Path != "/login/oauth/authorize" {
 				t.Errorf("redirects to %q", loc)
@@ -406,7 +406,7 @@ func TestStart(t *testing.T) {
 			if err := h.gate.signer.Verify("status-state", state, start.Add(10*time.Minute), &v); !errors.Is(err, signed.ErrExpired) {
 				t.Errorf("after 10 minutes the state gives %v", err)
 			}
-			if second := wantCookie(t, h.get(t, "/status/signin"), "pullcue_status_state", "/github/callback", 600, secure); second == value {
+			if second := wantCookie(t, h.get(t, "/status/signin"), "pullcue_status_state", "/github/connect", 600, secure); second == value {
 				t.Error("two sign-ins share a value")
 			}
 		})
@@ -420,7 +420,7 @@ func TestSessionCookie(t *testing.T) {
 			h.restart(t, secure)
 			resp := h.callback(t, h.begin(t))
 			session := wantCookie(t, resp, "pullcue_status", "/status", 12*60*60, secure)
-			if cleared := wantCookie(t, resp, "pullcue_status_state", "/github/callback", -1, secure); cleared != "" {
+			if cleared := wantCookie(t, resp, "pullcue_status_state", "/github/connect", -1, secure); cleared != "" {
 				t.Errorf("the state cookie is cleared with the value %q", cleared)
 			}
 			for _, c := range resp.cookies {

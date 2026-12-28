@@ -248,7 +248,7 @@ func TestStartSignIn(t *testing.T) {
 
 	site.as("monalisa", 2)
 	other := browser(t, mainPort)
-	visit(t, other, start, "/github/callback", 403, "@monalisa may not see this page")
+	visit(t, other, start, "/github/connect", 403, "@monalisa may not see this page")
 	visit(t, other, page, "/status", 401, asks)
 
 	visit(t, http.DefaultClient, "http://"+local+"/status", "/status", 200, who)
@@ -302,7 +302,7 @@ func TestSignInFails(t *testing.T) {
 			cfg.GitHub.ClientSecret = config.NewSecret(tt.secret)
 			logs := newWaitLog("")
 			_, addr := site.build(t, cfg, slog.New(slog.NewTextHandler(logs, nil)))
-			visit(t, browser(t, addr), "http://pullcue.test/status/signin", "/github/callback", 502, tt.says)
+			visit(t, browser(t, addr), "http://pullcue.test/status/signin", "/github/connect", 502, tt.says)
 			if !strings.Contains(logs.String(), tt.log) {
 				t.Errorf("the log lacks %q:\n%s", tt.log, logs)
 			}
@@ -315,7 +315,7 @@ func TestSignInBot(t *testing.T) {
 	site := newGitHubSite(t, acmeOwner, onAcme)
 	site.user = `{"login":"octocat","id":1,"type":"Bot"}`
 	_, addr := site.build(t, site.config(t, platform), quietLog())
-	visit(t, browser(t, addr), "http://pullcue.test/status/signin", "/github/callback", 400, "Bot accounts cannot sign in")
+	visit(t, browser(t, addr), "http://pullcue.test/status/signin", "/github/connect", 400, "Bot accounts cannot sign in")
 }
 
 // The cookies are for HTTPS alone when PullCue's address is.
@@ -333,6 +333,8 @@ func TestSignInSecureCookies(t *testing.T) {
 	}
 }
 
+var continueLink = regexp.MustCompile(`<a class="button" href="([^"]+)">Continue to GitHub</a>`)
+
 var confirmField = regexp.MustCompile(`name="confirm" value="([^"]+)"`)
 
 // Linking goes the same way whether or not the sign-in shares its callback,
@@ -348,32 +350,39 @@ func TestLinkingBesideSignIn(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := browser(t, addr)
-			body := visit(t, c, link, "/github/callback", 200,
+			// The page before GitHub's leads to GitHub, which comes back.
+			body := visit(t, c, link, "/github/connect", 200, "Connect your GitHub account to PullCue")
+			next := continueLink.FindStringSubmatch(body)
+			if next == nil {
+				t.Fatalf("no link to GitHub:\n%s", body)
+			}
+			body = visit(t, c, next[1], "/github/connect", 200,
 				"Link your Slack account (U1) to the GitHub account "+strings.TrimPrefix(site.URL, "http://")+"/octocat?")
 			m := confirmField.FindStringSubmatch(body)
 			if m == nil {
 				t.Fatalf("no confirmation form:\n%s", body)
 			}
-			resp, err := c.PostForm("http://pullcue.test/github/callback", url.Values{"confirm": {m[1]}})
+			resp, err := c.PostForm("http://pullcue.test/github/connect", url.Values{"confirm": {m[1]}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = resp.Body.Close() }()
-			wantAnswer(t, resp, "/github/callback", 200, "GitHub @octocat is linked")
+			wantAnswer(t, resp, "/github/connect", 200, "GitHub @octocat is linked")
 			if links, err := a.Records.LinksFor(t.Context(), user); err != nil || len(links) != 1 || links[0].GitHubUserID != 1 {
 				t.Errorf("links %+v, %v", links, err)
 			}
 
 			// What is not the sign-in's own stays the linker's.
-			visit(t, c, link, "/github/callback", 400, "This link has expired or was already used")
-			const callback = "http://pullcue.test/github/callback"
+			visit(t, c, link, "/github/connect", 400, "This link has expired or was already used")
+			visit(t, c, next[1], "/github/connect", 400, "This link has expired or was already used")
+			const connect = "http://pullcue.test/github/connect"
 			for query, says := range map[string]string{
 				"":                              "This link is not valid",
 				"?state=x.y&code=z":             "This link is not valid",
 				"?error=access_denied":          "GitHub did not authorise PullCue",
 				"?error=access_denied&state=xy": "GitHub did not authorise PullCue",
 			} {
-				visit(t, c, callback+query, "/github/callback", 400, says)
+				visit(t, c, connect+query, "/github/connect", 400, says)
 			}
 
 			// A state of the sign-in's own is its alone, and only while it is on.
@@ -390,7 +399,7 @@ func TestLinkingBesideSignIn(t *testing.T) {
 				if team.IsSet() {
 					says = "This sign-in has expired, or was started in another browser"
 				}
-				visit(t, c, callback+"?code=z&state="+state, "/github/callback", 400, says)
+				visit(t, c, connect+"?code=z&state="+state, "/github/connect", 400, says)
 			}
 			visit(t, c, "http://pullcue.test/status", "/status", map[bool]int{false: 404, true: 401}[team.IsSet()], "")
 		})
@@ -640,7 +649,7 @@ func TestSignInLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	callback := func() int {
-		r := httptest.NewRequest(http.MethodGet, "/github/callback?"+url.Values{"code": {"made-up"}, "state": {to.Query().Get("state")}}.Encode(), nil)
+		r := httptest.NewRequest(http.MethodGet, "/github/connect?"+url.Values{"code": {"made-up"}, "state": {to.Query().Get("state")}}.Encode(), nil)
 		for _, c := range w.Result().Cookies() {
 			r.AddCookie(c)
 		}

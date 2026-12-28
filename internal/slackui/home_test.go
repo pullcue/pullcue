@@ -83,7 +83,7 @@ func (f *fakeViews) take() []publishedView {
 	return p
 }
 
-const testConnectURL = "https://github.example/login/oauth/authorize?client_id=client-id&state=STATE"
+const testConnectURL = "https://pullcue.example/github/connect?state=STATE"
 
 // home is the tab of a user whose accounts have the repositories given, the
 // first octocat's and the second octocat-work's.
@@ -488,10 +488,10 @@ func TestHomeOpenedUnlinked(t *testing.T) {
 	f.ui.HomeOpened(ctx, slackapp.HomeOpened{User: alice, Tab: slackapp.TabHome})
 	v := f.onePublished(t, alice)
 	link := connectURL(v)
-	if !strings.HasPrefix(link, authorize) {
+	if !strings.HasPrefix(link, connectPage) {
 		t.Fatalf("connect link = %q", link)
 	}
-	q, err := url.ParseQuery(strings.TrimPrefix(link, authorize))
+	q, err := url.ParseQuery(strings.TrimPrefix(link, connectPage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +618,7 @@ func TestHomeDisconnect(t *testing.T) {
 		t.Errorf("bob has %v, want his one link kept", got)
 	}
 	v := f.onePublished(t, alice)
-	if !strings.HasPrefix(connectURL(v), authorize) || accountText(v) != "" {
+	if !strings.HasPrefix(connectURL(v), connectPage) || accountText(v) != "" {
 		t.Error("after disconnecting, the tab does not offer to connect")
 	}
 	if !strings.Contains(f.log.String(), "octocat-work") {

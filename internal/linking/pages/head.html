@@ -1,0 +1,22 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} - PullCue</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; background: #fff; overflow-wrap: anywhere; }
+h1 { font-size: 1.4rem; }
+button, .button { display: inline-block; font: inherit; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; text-decoration: none; }
+.warning { margin: 1.5rem 0; padding: 0.75rem 1rem; border: 2px solid #9a6700; border-radius: 6px; background: #fff8c5; font-weight: 600; }
+.allows { border: 1px solid #d1d9e0; border-radius: 8px; margin: 1rem 0; padding: 1rem 1.25rem; }
+.allows h2 { font-size: 0.9rem; font-weight: 400; color: #59636e; margin: 0; }
+.allows ul { list-style: none; margin: 0; padding: 0; }
+.allows li { position: relative; margin-top: 0.9rem; padding-left: 1.75rem; color: #59636e; }
+.allows li::before { content: "\2713"; position: absolute; left: 0; color: #1a7f37; font-weight: 700; }
+.allows b { display: block; font-weight: 600; color: #1f2328; }
+</style>
+</head>
+<body>
+{{end}}

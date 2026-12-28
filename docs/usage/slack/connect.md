@@ -14,9 +14,13 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
    Shows: the answer to /pullcue connect in a channel: "To link your GitHub account to PullCue, open this link and authorise on GitHub: Connect GitHub", with "It works once and expires in 10 minutes.", the line that begins "If GitHub says the page is not found", and Slack's "Only visible to you" above it.
    -->
 
-2. **Open the link.** It works once and expires after 10 minutes. If it has expired, run the command again.
+2. **Open the link.** PullCue shows you what GitHub is about to ask, and what it means. Choose **Continue to GitHub**. The link works once and expires after 10 minutes. If it has expired, run the command again.
 
-3. **Approve on GitHub.** GitHub asks whether PullCue may know who you are. Check that you are signed in as the account you use for work, then choose **Authorize**. The page also says that PullCue can "Act on your behalf", but PullCue only has read access, so it [cannot comment, approve or merge as you](../../about/faq.md#why-does-github-say-pullcue-can-act-on-your-behalf). If GitHub shows a "page not found" page instead, see [If GitHub says the page is not found](#if-github-says-the-page-is-not-found).
+   <!-- SCREENSHOT images/connect-start.png
+   Shows: PullCue's page "Connect your GitHub account to PullCue", with GitHub's three lines and what each means, the yellow warning and the **Continue to GitHub** button.
+   -->
+
+3. **Approve on GitHub.** GitHub asks whether PullCue may know who you are. Check that you are signed in as the account you use for work, then choose **Authorize**. If GitHub shows a "page not found" page instead, see [If GitHub says the page is not found](#if-github-says-the-page-is-not-found).
 
    <!-- SCREENSHOT images/connect-github-authorize.png
    Shows: GitHub's "Authorize PullCue" page, with the signed-in account's name visible at the top and the green Authorize button.
@@ -28,7 +32,7 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
    The page shows your Slack user name, which can differ from the name Slack shows beside your messages. If Slack gives PullCue no user name for you, the page shows your Slack user ID instead, such as U012ABCDEF.
 
    <!-- SCREENSHOT images/connect-confirm.png
-   Shows: PullCue's confirmation page: the title "Link your Slack account (@<user name>) to the GitHub account github.com/<login>?", the line "This links your Slack account (@<user name>) to GitHub account github.com/<login> so PullCue can send you notifications about pull requests and review requests.", the yellow warning "Close this page unless you asked for this link yourself in Slack, with /pullcue connect or the Connect GitHub button.", and the **Link accounts** button below it.
+   Shows: PullCue's confirmation page: the title "Link your Slack account (@<user name>) to the GitHub account github.com/<login>?", the line "This links your Slack account (@<user name>) to GitHub account github.com/<login> so PullCue can send you notifications about pull requests and review requests.", the yellow warning "Close this page unless you ran /pullcue connect or pressed the Connect GitHub button.", and the **Link accounts** button below it.
    -->
 
 5. **Done.** The page says your account is linked, and PullCue sends you a message in Slack: "Your GitHub account @octocat is now linked to PullCue."
