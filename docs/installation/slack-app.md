@@ -142,7 +142,7 @@ What that section says under "Good to know" applies here too.
 
 #### If you are not an Org Admin
 
-You can do steps 1 to 4, and an Org Admin or Org Owner then has an hour to do step 5. Give them the address of the setup page and the setup token, by a secure channel. They sign in, click **Continue** beside **Slack App**, and install it. If Slack does not offer them the install, add them as a collaborator in the Slack App's settings and finish [by hand](#for-an-organisation-by-hand), from step 4.
+You can do steps 1 to 4, and an Org Admin or Org Owner then has an hour to do step 5. Give them the address of the setup page and the setup token, by a secure channel. They sign in, click **Continue** beside **Slack App**, and install it. If Slack does not offer them the install, add them as a collaborator in the Slack App's settings and finish [by hand](#for-an-organisation-by-hand), from step 4. The setup page has already created the app-level token, which is listed under **App-Level Tokens** on the Slack App's **Basic information** page.
 
 After the install, Slack sends them, and not you, to the page with the secrets. So they save the block and pass it to the person who adds the secrets to PullCue. You delete the configuration token, because it is listed under your own account on Slack.
 
