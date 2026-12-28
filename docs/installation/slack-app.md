@@ -29,7 +29,7 @@ You need the address of PullCue's setup page, such as `https://pullcue.example.c
 
 Good to know:
 
-- **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it once, to create the Slack App, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
+- **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
 - **There is a time limit.** You have an hour to install the Slack App after creating it, and an hour to save the block after installing it. PullCue keeps no copy of the block after that.
 - **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again, within an hour of creating the Slack App. It is quicker if an admin follows this page in the first place.
 
@@ -114,6 +114,7 @@ The Slack App reads no messages. Its bot has eight permissions:
 
 - **Free workspaces** can install 10 Slack Apps. PullCue counts as one.
 - **One Slack App per deployment.** Slack shares events between every PullCue connected to one Slack App. A test deployment needs a Slack App of its own.
+- **The icon.** A Slack App created from the setup page gets PullCue's icon by itself. One created by hand starts with a plain icon. The page that says "Slack accepted both tokens" offers PullCue's as **Download slack-icon.png**. Add it in the Slack App's settings, under **Display information** on the **Basic information** page.
 - **People do not install anything themselves.** Once the Slack App is in the workspace, everyone can use `/pullcue`.
 
 ## Enterprise Grid

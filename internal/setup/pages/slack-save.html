@@ -10,7 +10,7 @@ instead. */}}
 <li>Delete the configuration token. On <a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>, under <strong>Your App Configuration Tokens</strong>, click the bin beside it. PullCue kept no copy, but until the token is deleted or 12 hours pass, whoever holds it can change or delete your Slack Apps.</li>
 <li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. {{template "link" .Store}}</li>
 <li>Restart PullCue.</li>
-{{if .OrgLevel}}{{template "add-to-workspaces"}}{{end}}</ol>
+{{if .OrgLevel}}{{template "add-to-workspaces"}}{{end}}{{if .NoIcon}}{{template "slack-icon" .App.URL}}{{end}}</ol>
 {{end}}
 
 {{/* trouble: why the check of the two tokens did not pass. */}}

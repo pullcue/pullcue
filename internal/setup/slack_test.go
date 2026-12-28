@@ -42,7 +42,10 @@ type fakeSlack struct {
 	// first for any token that starts as a configuration token does. status is
 	// the HTTP status of both.
 	create, exchange string
-	status           int
+	// icon answers apps.icon.set, and iconFile is the image it was sent.
+	icon     string
+	iconFile []byte
+	status   int
 	// down holds the methods Slack drops the connection of, unanswered.
 	down map[string]bool
 	// wait, if it is set, is called before either is answered.
@@ -71,13 +74,15 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		scopes:   strings.Join(slackapp.CurrentSpec().Scopes, ","),
 		create:   createAnswer("A1", goodApp),
 		exchange: `{"ok":true,"access_token":"` + goodBot + `","token_type":"bot"}`,
+		icon:     `{"ok":true}`,
 		status:   http.StatusOK,
 		methods:  map[string]int{},
 		forms:    map[string]url.Values{},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method := strings.TrimPrefix(r.URL.Path, "/api/")
-		_ = r.ParseForm()
+		// It reads a form of either kind.
+		_ = r.ParseMultipartForm(1 << 20)
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" {
 			token = r.PostForm.Get("token")
@@ -102,6 +107,14 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			status, body = f.status, f.exchange
 			if method == "apps.manifest.create" {
 				body = create
+			}
+		case "apps.icon.set":
+			if f.wait != nil {
+				f.wait(method)
+			}
+			body = f.icon
+			if file, _, err := r.FormFile("file"); err == nil {
+				f.iconFile, _ = io.ReadAll(file)
 			}
 		case "auth.test":
 			if known {
@@ -214,7 +227,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 		`download="pullcue-slack-secrets.env" class="button secondary">Download</a> Saves it as <code>pullcue-slack-secrets.env</code>. Or copy it into your password manager.</p>`,
 		"<hr>\n<p><strong>What is left</strong></p>\n<ol>\n" +
 			`<li>Add the secrets to PullCue, or pass them to the person who will, over a secure channel and not by email or chat. <a href="https://pullcue.dev/docs/installation/secrets/" target="_blank" rel="noopener">How to add them</a></li>` +
-			"\n<li>Restart PullCue.</li>\n</ol>",
+			"\n<li>Restart PullCue.</li>\n" + iconByHand + "\n</ol>",
 		`<form method="post" action="/setup/slack/manual/saved" data-reload>` + "\n" + `<input type="hidden" name="app" value="A1">` + "\n" +
 			`<p><label><input type="checkbox" required> I have downloaded the block or copied it somewhere safe.</label></p>` + "\n" +
 			`<p><button type="submit">I have saved it</button> <span class="note">Back to setup home</span></p>` + "\n</form>",

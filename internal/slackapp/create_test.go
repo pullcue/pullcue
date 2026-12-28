@@ -135,6 +135,42 @@ func TestCreateInstallExchange(t *testing.T) {
 	}
 }
 
+// The icon goes to Slack as a file, with the configuration token in one
+// header, and no error repeats the token.
+func TestSetIcon(t *testing.T) {
+	const icon = "\x89PNG, an image"
+	answer := `{"ok":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/apps.icon.set" || r.Header.Get("Authorization") != "Bearer "+configToken {
+			t.Errorf("%s %s, and the right token: %v", r.Method, r.URL, r.Header.Get("Authorization") == "Bearer "+configToken)
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		got, _ := io.ReadAll(file)
+		if string(got) != icon || header.Filename != "icon.png" || header.Header.Get("Content-Type") != "image/png" {
+			t.Errorf("the file is %q, %v", got, header.Header)
+		}
+		if want := (url.Values{"app_id": {"A1"}}); !reflect.DeepEqual(r.PostForm, want) {
+			t.Errorf("sent %v, want %v", r.PostForm, want)
+		}
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	set := func() error { return SetIcon(context.Background(), srv.URL+"/api/", configToken, "A1", []byte(icon)) }
+	if err := set(); err != nil {
+		t.Error(err)
+	}
+	answer = `{"ok":false,"error":"invalid_icon_size","errors":[{"message":"not with ` + configToken + `"}]}`
+	err := set()
+	if err == nil || !strings.HasPrefix(err.Error(), "slack apps.icon.set: invalid_icon_size") {
+		t.Fatalf("error %v", err)
+	}
+	noSecretIn(t, "the error", err.Error())
+}
+
 // For a whole organisation, the manifest allows its install, the address of
 // the install page names no workspace, and Slack's answer has no team.
 func TestCreateForOrg(t *testing.T) {

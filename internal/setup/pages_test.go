@@ -155,7 +155,7 @@ func TestScreensDraw(t *testing.T) {
 		{file: "slack-tokens", data: tokensScreen{CreateApp: createApp, CreateForOrg: createForOrg, Grid: slackGrid, Reasons: []string{"A reason.", "Another."}}},
 		{file: "slack-tokens", data: tokensScreen{}},
 		{file: "slack-secrets", data: slackSecretsScreen{Connected: connection{Workspace: "Example", Kind: "workspace", Bot: &link{Text: "PullCue"}},
-			Block: slackBlockShown, Store: howToStore}, trail: slackManualTrail, face: true},
+			Block: slackBlockShown, Settings: slackAppsURL, Store: howToStore}, trail: slackManualTrail, face: true},
 		{file: "slack-secrets", data: slackSecretsScreen{Block: slackBlockShown, Store: howToStore}, face: true},
 		{file: "slack-create", data: slackCreateScreen{}, trail: slackTrail, step: "Step 1 of 3"},
 		{file: "slack-create", data: slackCreateScreen{NotHTTPS: "http://localhost:8080"}},
@@ -182,7 +182,7 @@ func TestScreensDraw(t *testing.T) {
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Saved: true, Trouble: &tokenTrouble{Reasons: []string{"A reason."}, Unchecked: true}, Store: howToStore}},
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Saved: true, Store: howToStore}, face: true},
 		{file: "slack-save", data: slackSaveScreen{App: slackPill, Installed: true, Store: howToStore}},
-		{file: "slack-save", data: slackSaveScreen{App: slackPill, OrgLevel: true, Installed: true, Connected: &connection{Workspace: "Acme Grid", Kind: kindOrganization}, Block: slackBlockShown, Store: howToStore}, face: true},
+		{file: "slack-save", data: slackSaveScreen{App: slackPill, OrgLevel: true, Installed: true, Connected: &connection{Workspace: "Acme Grid", Kind: kindOrganization}, NoIcon: true, Block: slackBlockShown, Store: howToStore}, face: true},
 	}
 	for _, c := range creates {
 		cases = append(cases, screen{file: "github-create", data: c})
@@ -347,6 +347,7 @@ func TestAssets(t *testing.T) {
 		"favicon-32x32.png":   {assets.FS, "favicons/favicon-32x32.png", "image/png"},
 		"icon.svg":            {assets.FS, "icon.svg", "image/svg+xml"},
 		"github-icon.png":     {assets.FS, "github-icon.png", "image/png"},
+		"slack-icon.png":      {assets.FS, "icon.png", "image/png"},
 		"slack-app-token.png": {assets.FS, "screenshots/slack-app-token.png", "image/png"},
 		"slack-bot-token.png": {assets.FS, "screenshots/slack-bot-token.png", "image/png"},
 		"setup.js":            {pageFS, "pages/setup.js", "text/javascript; charset=utf-8"},
@@ -405,6 +406,17 @@ func TestGitHubAppIcon(t *testing.T) {
 		if !strings.Contains(string(mustRead(pageFS, "pages/"+page+".html")), want) {
 			t.Errorf("%s does not name the colour %s", page, want)
 		}
+	}
+}
+
+// The Slack App's icon is a square image of a size Slack takes.
+func TestSlackAppIcon(t *testing.T) {
+	config, err := png.DecodeConfig(bytes.NewReader(assetFiles[slackIcon].body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Width != config.Height || config.Width < 512 || config.Width > 2000 {
+		t.Errorf("the image is %d by %d", config.Width, config.Height)
 	}
 }
 

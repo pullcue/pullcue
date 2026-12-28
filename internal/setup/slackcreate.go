@@ -51,6 +51,8 @@ type slackRun struct {
 	// expired is set once heldFor has passed since at, and the secrets with
 	// it.
 	expired bool
+	// noIcon is set if Slack did not take the Slack App's icon.
+	noIcon bool
 	// tokens gives the bot token and the app-level token once it is
 	// installed, until the block is saved or heldFor has passed. It is a
 	// function so that fmt and slog show only its address.
@@ -203,7 +205,8 @@ type slackCreation struct {
 // CreateSlack serves the Slack half's first form: it creates the Slack App
 // with the configuration token in the form, and leads on to installing it.
 // If that fails, it answers with the form again, empty, under the reason.
-// The configuration token is used for the one call, and is kept nowhere.
+// The configuration token is used for that and for the Slack App's icon, and
+// is kept nowhere.
 func (w *Wizard) CreateSlack(rw http.ResponseWriter, r *http.Request) {
 	if !w.sameOrigin(r) {
 		w.refuseOrigin(rw, r)
@@ -292,7 +295,31 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 	w.mu.Unlock()
 	w.forgetLater(run.at)
 	w.keepProgress(ctx)
+	w.setSlackIcon(ctx, configToken, app)
 	return c
+}
+
+// iconTimeout is how long Slack may take over the Slack App's icon.
+var iconTimeout = 10 * time.Second
+
+// setSlackIcon gives the Slack App just created its icon, which its manifest
+// cannot. The Slack App works without one, so a failure stops nothing, and
+// the last screen says how to add the icon by hand.
+func (w *Wizard) setSlackIcon(ctx context.Context, configToken string, app slackapp.CreatedApp) {
+	// Creating the Slack App may have used up most of ctx's time.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), iconTimeout)
+	defer cancel()
+	err := slackapp.SetIcon(ctx, w.d.SlackAPI, configToken, app.ID, assetFiles[slackIcon].body)
+	if err == nil {
+		w.d.Log.Info("Slack App icon", "outcome", "set", slog.Any("", app))
+		return
+	}
+	w.d.Log.Warn("Slack App icon", "outcome", "not set", slog.Any("", app), "err", err)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.slackRun != nil && w.slackRun.app.ID == app.ID {
+		w.slackRun.noIcon = true
+	}
 }
 
 // slackInstallScreen is what the screen that leads to installing the Slack
@@ -400,7 +427,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	}
 	app := run.app.AppToken()
 	c := slackapp.CheckTokens(ctx, w.d.SlackAPI, bot, app, w.d.SlackSpec)
-	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true,
+	done := &slackRun{app: withoutSecrets(run.app), at: w.d.Now(), installed: true, noIcon: run.noIcon,
 		tokens: func() (string, string) { return bot, app }}
 	if c.Working() {
 		conn := connectedTo(c)
@@ -507,8 +534,10 @@ var slackOnOneWorkspace = screen{file: "message", data: message{
 type slackSaveScreen struct {
 	App *link
 	// ID is the Slack App's ID, which "I have saved it" posts.
-	ID        string
-	OrgLevel  bool
+	ID       string
+	OrgLevel bool
+	// NoIcon says Slack did not take the Slack App's icon.
+	NoIcon    bool
 	Installed bool
 	Connected *connection
 	Trouble   *tokenTrouble
@@ -531,7 +560,7 @@ func (w *Wizard) SlackSecretsPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	p := slackSaveScreen{Store: howToStore}
 	if run := w.slackMade(w.d.Now()); run != nil {
-		p.App, p.ID, p.OrgLevel = w.slackPill(run.app.ID), run.app.ID, run.app.OrgLevel
+		p.App, p.ID, p.OrgLevel, p.NoIcon = w.slackPill(run.app.ID), run.app.ID, run.app.OrgLevel, run.noIcon
 		p.Installed, p.Saved = run.installed, run.saved
 		p.Connected, p.Trouble = run.connected, run.trouble
 		if run.tokens != nil {

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -443,7 +444,7 @@ func TestSlackCreateScreen(t *testing.T) {
 		`<h2 class="step">1. Generate a configuration token</h2>`,
 		`<a href="https://api.slack.com/apps" target="_blank" rel="noopener">api.slack.com/apps</a>`,
 		"under <strong>Your App Configuration Tokens</strong>, click <strong>Generate Token</strong> and pick your workspace. For an Enterprise Grid organisation, any of its workspaces will do. Copy the <strong>access token</strong>, not the refresh token.</p>",
-		`<p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it once, to create the Slack App, and keeps no copy. The last screen says how to delete it.</p>`,
+		`<p class="note">Whoever holds this token can create, change and delete your Slack Apps in that workspace, for 12 hours. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The last screen says how to delete it.</p>`,
 		`<h2 class="step">2. Paste it here</h2>`,
 		`<form method="post" action="/setup/slack/create" novalidate>`,
 		`<label for="config">Configuration access token</label>`,
@@ -669,6 +670,82 @@ func TestSlackCreatePanics(t *testing.T) {
 	}
 	if rec := postConfig(w, c, testOrigin, goodConfig); rec.Code != http.StatusSeeOther {
 		t.Errorf("a later click: %d\n%s", rec.Code, rec.Body)
+	}
+}
+
+// iconByHand is how a last screen says to add the icon of the Slack App A1.
+const iconByHand = `<li>Optional: give the Slack App its icon, if it does not have PullCue's yet. <a href="/setup/assets/slack-icon.png" download="slack-icon.png">Download slack-icon.png</a>, then add it in <a href="https://api.slack.com/apps/A1" target="_blank" rel="noopener">the Slack App's settings</a>, under <strong>Display information</strong> on the <strong>Basic information</strong> page.</li>`
+
+// Slack gets PullCue's icon for the new Slack App, with the same configuration
+// token. If it does not take it, setup goes on, and the last screen says how
+// to add the icon by hand.
+func TestSlackIcon(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(*fakeSlack)
+		log    string
+	}{
+		{"set", func(*fakeSlack) {}, `level=INFO msg="Slack App icon" outcome=set slack_app=A1`},
+		{"refused, repeating the token", func(f *fakeSlack) {
+			f.icon = `{"ok":false,"error":"error_bad_format","errors":[{"message":"` + goodConfig + `"}]}`
+		}, `level=WARN msg="Slack App icon" outcome="not set" slack_app=A1 workspace=example err="slack apps.icon.set: error_bad_format`},
+		{"unreachable", func(f *fakeSlack) { f.down = map[string]bool{"apps.icon.set": true} }, `level=WARN msg="Slack App icon" outcome="not set"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFakeSlack(t)
+			tt.change(f)
+			w, _, logs, c := installedWizard(t, f)
+			set := tt.name == "set"
+			if set {
+				if sent := f.sent("apps.icon.set"); sent.Get("app_id") != "A1" || !bytes.Equal(f.iconFile, assetFiles[slackIcon].body) || f.seen[1] != goodConfig {
+					t.Errorf("Slack was sent %v and %d bytes, and the right token: %v", sent, len(f.iconFile), f.seen[1] == goodConfig)
+				}
+			}
+			for range 2 {
+				rec := slackSecretsGet(w, c)
+				if strings.Contains(rec.Body.String(), iconByHand) == set {
+					t.Errorf("the icon was set: %v, and the screen is\n%s", set, rec.Body)
+				}
+				checkLinks(t, "the secrets screen", rec.Body.String())
+				slackSaved(w, c, testOrigin)
+			}
+			if !strings.Contains(logs.String(), tt.log) || holdsPart(logs.String()+printed(t, w), neverShown) != "" {
+				t.Errorf("the log lacks %s, or it or the wizard holds a secret:\n%s", tt.log, logs)
+			}
+			if n := f.called("apps.icon.set"); n != 1 {
+				t.Errorf("the icon was sent %d times", n)
+			}
+		})
+	}
+}
+
+// Slack is not waited for longer than the icon's own limit, which does not
+// come out of the time to create the Slack App, and no icon is sent for a
+// Slack App that has to be deleted.
+func TestSlackIconIsBounded(t *testing.T) {
+	limit := iconTimeout
+	defer func() { iconTimeout = limit }()
+	iconTimeout = 50 * time.Millisecond
+	f := newFakeSlack(t)
+	ended := make(chan struct{})
+	defer close(ended)
+	f.wait = func(method string) {
+		if method == "apps.icon.set" {
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
+	w, logs := slackWizard(t, f)
+	c := signIn(t, w)
+	if rec := postConfig(w, c, testOrigin, goodConfig); rec.Code != http.StatusSeeOther || !w.slackRun.noIcon {
+		t.Errorf("create: %d, and the icon is missing: %v\n%s", rec.Code, w.slackRun.noIcon, logs)
+	}
+	f.set(func() { f.create = createAnswer("A7", "") })
+	postConfig(w, c, testOrigin, goodConfig)
+	if n := f.called("apps.icon.set"); n != 1 {
+		t.Errorf("the icon was sent %d times", n)
 	}
 }
 

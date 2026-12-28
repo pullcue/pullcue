@@ -74,7 +74,7 @@ Slack has no flow like GitHub's, where a page posts a manifest and gets the cred
 
 The cost is what the token can do. For 12 hours it can create, change and delete any Slack App the person has in that workspace. So:
 
-- **It is used once and never held.** PullCue reads it from the form, sends it in the header of one call, and drops it. It is in no page, address or log line, and a failed creation asks for it again.
+- **It is used at once and never held.** PullCue reads it from the form, sends it in the header of two calls, one that creates the Slack App and one that sets its icon, and drops it. It is in no page, address or log line, and a failed creation asks for it again.
 - **The refresh token is refused.** Slack shows it beside the access token, and it could be exchanged for new configuration tokens after the 12 hours. PullCue needs the access token only.
 - **The person deletes it.** The last screen puts that first in what is left to do. Deleting it on Slack ends it at once, and the Slack App's own two tokens keep working.
 - **The way by hand stays.** It needs no configuration token, for anyone whose policy forbids handing one over.

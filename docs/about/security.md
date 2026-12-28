@@ -91,7 +91,7 @@ A channel post shows the pull request's title, description, repository, author a
 
 PullCue needs the GitHub App's private key, client secret and webhook secret, and two Slack tokens. During setup it also uses a setup token. If you use a TLS key or a Google credentials file, PullCue reads those as well. It reads its secrets at startup, from environment variables or from files that you manage, and never writes them to its data store or its log.
 
-If you create the apps from the setup page, the page shows you their secrets so that you can save them. PullCue holds these secrets only in memory, for at most an hour after you create the GitHub App, or create or install the Slack App. To create the Slack App, the setup page asks for a Slack configuration token, which can manage your Slack Apps for 12 hours. PullCue uses the token once and does not keep it.
+If you create the apps from the setup page, the page shows you their secrets so that you can save them. PullCue holds these secrets only in memory, for at most an hour after you create the GitHub App, or create or install the Slack App. To create the Slack App, the setup page asks for a Slack configuration token, which can manage your Slack Apps for 12 hours. PullCue uses the token to create the Slack App and set its icon, and does not keep it.
 
 To keep the GitHub App's secrets away from PullCue until you add them yourself, [register the GitHub App by hand](../installation/github-app-manual.md). [Rotating credentials](../installation/maintenance.md#rotating-credentials) explains how to replace each secret.
 

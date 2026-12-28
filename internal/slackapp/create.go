@@ -1,14 +1,17 @@
 package slackapp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptrace"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -60,7 +63,7 @@ func (a CreatedApp) AppToken() string { return a.install().appToken }
 // redirect is the address Slack sends the browser to after an install. apiURL
 // is as for CheckTokens, and ctx bounds the time the call takes.
 //
-// The configuration token is sent once, in a header, and not kept. One that
+// The configuration token is sent in a header, and not kept. One that
 // is certain to be of another kind is refused without a call. CreateReason
 // turns an error into a sentence, and no error holds a token or a secret. With
 // ErrIncomplete the Slack App exists: it is returned with the error, with its
@@ -106,6 +109,24 @@ func CreateApp(ctx context.Context, apiURL, configToken string, spec Spec, orgLe
 	return app, nil
 }
 
+// SetIcon gives a Slack App its icon, a square PNG image of 512 to 2000
+// pixels. configToken is the app configuration token that created the Slack
+// App, and apiURL and ctx are as for CreateApp. The Slack App works without an
+// icon. No error holds the token.
+func SetIcon(ctx context.Context, apiURL, configToken, appID string, png []byte) error {
+	// Writing to a bytes.Buffer never fails.
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	_ = w.WriteField("app_id", appID)
+	part, _ := w.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {`form-data; name="file"; filename="icon.png"`},
+		"Content-Type":        {"image/png"},
+	})
+	_, _ = part.Write(png)
+	_ = w.Close()
+	return send(ctx, apiURL, "apps.icon.set", configToken, w.FormDataContentType(), &body, []string{configToken}, &struct{}{})
+}
+
 // InstallURL is Slack's page for installing the Slack App, in its workspace
 // or, if it is org-level, for the organisation that the person picks there.
 // Slack sends the browser from there to the redirect address, with state
@@ -145,7 +166,7 @@ func (a CreatedApp) Exchange(ctx context.Context, apiURL, code string) (botToken
 	return answer.AccessToken, answer.OrgLevel, nil
 }
 
-// maxAnswer is as much of an answer from Slack as post reads.
+// maxAnswer is as much of an answer from Slack as send reads.
 const maxAnswer = 1 << 20
 
 // createClient makes the calls that carry a configuration token or a client
@@ -161,10 +182,16 @@ var createClient = func() *http.Client {
 	}
 }()
 
-// post calls a method of Slack's Web API with form, and with token in the
-// Authorization header unless it is empty, and decodes the answer into out.
-// Its error is a *callError.
+// post calls a method of Slack's Web API with form, as send does.
 func post(ctx context.Context, apiURL, method, token string, form url.Values, out any) error {
+	secrets := []string{token, form.Get("client_secret"), form.Get("code")}
+	return send(ctx, apiURL, method, token, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), secrets, out)
+}
+
+// send calls a method of Slack's Web API with body, and with token in the
+// Authorization header unless it is empty, and decodes the answer into out.
+// Its error is a *callError, which holds none of secrets.
+func send(ctx context.Context, apiURL, method, token, contentType string, body io.Reader, secrets []string, out any) error {
 	if apiURL == "" {
 		apiURL = slack.APIURL
 	}
@@ -190,11 +217,11 @@ func post(ctx context.Context, apiURL, method, token string, form url.Values, ou
 		}
 		return e
 	}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, apiURL+method, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, apiURL+method, body)
 	if err != nil {
 		return unreached(err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Content-Type", contentType)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -223,7 +250,7 @@ func post(ctx context.Context, apiURL, method, token string, form url.Values, ou
 		}
 		for i := range e.details {
 			d := &e.details[i]
-			for _, secret := range []string{token, form.Get("client_secret"), form.Get("code")} {
+			for _, secret := range secrets {
 				d.Message, d.Pointer = redact(d.Message, secret), redact(d.Pointer, secret)
 			}
 		}

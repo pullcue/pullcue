@@ -115,7 +115,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Unlock()
 	w.keepProgress(ctx)
 	w.render(rw, http.StatusOK, screen{file: "slack-secrets", data: slackSecretsScreen{
-		Connected: conn, App: c.AppID, Block: newBlock(slackBlock(bot, app), slackBlockFile), Store: howToStore,
+		Connected: conn, App: c.AppID, Block: newBlock(slackBlock(bot, app), slackBlockFile), Settings: slackSettingsURL(c.AppID), Store: howToStore,
 	}, trail: slackManualTrail, face: true})
 }
 
@@ -190,6 +190,8 @@ type slackSecretsScreen struct {
 	// saved it" posts, or "" if Slack did not say.
 	App   string
 	Block *secretBlock
+	// Settings is the Slack App's settings page, or Slack's list of them.
+	Settings string
 	// Store links to the install guide's page on storing secrets.
 	Store link
 }

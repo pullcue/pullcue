@@ -45,6 +45,10 @@
 {{define "add-to-workspaces"}}<li>If it is not done yet, an Org Admin adds the Slack App to each workspace that should have it, in the organisation's admin dashboard. Nobody can use PullCue until then.</li>
 {{end}}
 
+{{/* slack-icon: how to give the Slack App its icon by hand, for the list of what is left. The argument is the address of its settings. */}}
+{{define "slack-icon"}}<li>Optional: give the Slack App its icon, if it does not have PullCue's yet. <a href="/setup/assets/slack-icon.png" download="slack-icon.png">Download slack-icon.png</a>, then add it in <a href="{{.}}" target="_blank" rel="noopener">the Slack App's settings</a>, under <strong>Display information</strong> on the <strong>Basic information</strong> page.</li>
+{{end}}
+
 {{/* finish: the button that ends a half and leads to the setup home. */}}
 {{define "finish"}}<p><a class="button" href="/setup">Finish</a> <span class="note">Back to setup home</span></p>
 {{end}}

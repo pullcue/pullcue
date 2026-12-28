@@ -210,6 +210,9 @@ func newAsset(body []byte, contentType string) asset {
 	return asset{body, contentType, fmt.Sprintf(`"%x"`, sha256.Sum256(body))}
 }
 
+// slackIcon is the name of the Slack App's icon among the assets.
+const slackIcon = "slack-icon.png"
+
 // assetFiles are the assets by the name they are served at. No other name
 // is served.
 var assetFiles = map[string]asset{
@@ -217,6 +220,7 @@ var assetFiles = map[string]asset{
 	"favicon-32x32.png":   newAsset(mustRead(assets.FS, "favicons/favicon-32x32.png"), "image/png"),
 	"icon.svg":            newAsset(mustRead(assets.FS, "icon.svg"), "image/svg+xml"),
 	"github-icon.png":     newAsset(mustRead(assets.FS, "github-icon.png"), "image/png"),
+	slackIcon:             newAsset(mustRead(assets.FS, "icon.png"), "image/png"),
 	"slack-app-token.png": newAsset(mustRead(assets.FS, "screenshots/slack-app-token.png"), "image/png"),
 	"slack-bot-token.png": newAsset(mustRead(assets.FS, "screenshots/slack-bot-token.png"), "image/png"),
 	"setup.js":            newAsset(mustRead(pageFS, "pages/setup.js"), "text/javascript; charset=utf-8"),
