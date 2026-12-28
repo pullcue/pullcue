@@ -68,6 +68,10 @@ Account links, each person's notification settings, the notifications set up in 
 
 Which GitHub account is yours. GitHub gives PullCue a token, PullCue reads the account's name with it once, and the token is not kept. See [Connect your GitHub account](../usage/slack/connect.md).
 
+### Why does GitHub say PullCue can "Act on your behalf"?
+
+That is GitHub's wording when you authorise a GitHub App. An app acting for you [can only do what both you and the app have permission to do](https://docs.github.com/en/apps/using-github-apps/authorizing-github-apps#about-github-apps-acting-on-your-behalf). PullCue's permissions are all read-only, so it cannot comment on, approve or merge a pull request as you. It uses the authorisation once, to find out which GitHub account is yours. See [What the GitHub App can do](security.md#what-the-github-app-can-do).
+
 ### Can people in a channel see pull requests from a repository they cannot open on GitHub?
 
 Yes, if someone who can read the repository added a channel notification for it there. A post shows the pull request's title, description, author and labels to everyone in the channel. See [Who can change a channel notification](../usage/slack/channels.md#who-can-change-a-channel-notification).

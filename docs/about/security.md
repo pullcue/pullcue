@@ -21,6 +21,8 @@ Every permission is read-only, so PullCue cannot comment on, approve or merge a 
 
 These permissions allow more than PullCue uses. **Pull requests** also covers the changed lines of a pull request and the comments on them. **Actions** covers workflow logs and artifacts, and **Checks** covers the output of each check, which can quote code. PullCue does not read any of these. GitHub's webhooks also carry more than PullCue needs. PullCue reads the fields it uses and never stores the webhook itself.
 
+When someone connects their account, GitHub's page says that the app can "Act on your behalf". This is GitHub's wording for authorising a GitHub App, and it does not add to the permissions above: an app acting for a person [can only do what both the person and the app have permission to do](https://docs.github.com/en/apps/using-github-apps/authorizing-github-apps#about-github-apps-acting-on-your-behalf).
+
 You choose which repositories the GitHub App is installed on. The setup page creates it as a private app, so only the account that owns it can install it. If a GitHub enterprise owns it, only that enterprise's organisations can.
 
 ## What the Slack App can do

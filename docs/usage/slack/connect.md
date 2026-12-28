@@ -16,7 +16,7 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
 
 2. **Open the link.** It works once and expires after 10 minutes. If it has expired, run the command again.
 
-3. **Approve on GitHub.** GitHub asks whether PullCue may know who you are. Check that you are signed in as the account you use for work, then choose **Authorize**. If GitHub shows a "page not found" page instead, see [If GitHub says the page is not found](#if-github-says-the-page-is-not-found).
+3. **Approve on GitHub.** GitHub asks whether PullCue may know who you are. Check that you are signed in as the account you use for work, then choose **Authorize**. The page also says that PullCue can "Act on your behalf", but PullCue only has read access, so it [cannot comment, approve or merge as you](../../about/faq.md#why-does-github-say-pullcue-can-act-on-your-behalf). If GitHub shows a "page not found" page instead, see [If GitHub says the page is not found](#if-github-says-the-page-is-not-found).
 
    <!-- SCREENSHOT images/connect-github-authorize.png
    Shows: GitHub's "Authorize PullCue" page, with the signed-in account's name visible at the top and the green Authorize button.
