@@ -694,6 +694,8 @@ func TestRuleViewLimits(t *testing.T) {
 				case *slack.SectionBlock:
 					if b.Text != nil {
 						check("section", b.Text.Text, 3000)
+					} else if len(b.Fields) == 0 {
+						t.Error("a section has neither text nor fields")
 					}
 					if len(b.Fields) > 10 {
 						t.Errorf("%d fields in a section, Slack allows 10", len(b.Fields))

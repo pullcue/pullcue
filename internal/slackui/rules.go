@@ -204,7 +204,7 @@ func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 
 // ruleBlocks shows a rule by the names it was saved with: a section for what it
 // matches, with the accessory if there is one, and a section for what PullCue
-// does when something happens to one. The repositories and team link to their pages on
+// does when something happens to a pull request. The repositories and team link to their pages on
 // web, the GitHub site, unless it is empty. The rule's number is not shown: it is
 // only how the rule is stored.
 func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
