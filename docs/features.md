@@ -336,7 +336,7 @@ Users edit a channel's notifications from that channel. They run a command there
 | Command | What it does |
 |---|---|
 | `/pullcue` | Opens a window that says how many notifications are set up in this channel and for which repositories, with buttons to list them and to add one. It also shows the user's GitHub account, with a button to connect or disconnect it |
-| `/pullcue list` | Opens the list of this channel's notifications. Each one shows what it matches, with its organisation, repositories and team linked to GitHub, and what follows, with a menu to edit or delete it, and the list has an Add button |
+| `/pullcue list` | Opens the list of this channel's notifications. Each one shows what it matches, with its repositories and team linked to GitHub, a table of what PullCue does when a PR needs a review, is approved, needs another review, is merged and is closed, and a menu to edit or delete it, and the list has an Add button |
 | `/pullcue add` | Opens the form for a new notification in this channel |
 
 - **The form.** It has the fields from the table above. The organisation is chosen from a list, which starts on it when PullCue is installed on only one. Repositories, the team and labels are typed. The card and each follow-up are chosen from lists. The ping is chosen from a list of the people in the workspace, or from one of its user groups. Above the follow-ups, a line headed "When ready for review" says that PullCue posts each PR then, which is not a choice. Edit opens the same form with the channel notification's values filled in. If PullCue is not installed on any organisation or account yet, no form opens, and PullCue says so.

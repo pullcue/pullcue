@@ -8,51 +8,97 @@
   "blocks": [
     {
       "type": "section",
-      "fields": [
-        {
-          "type": "mrkdwn",
-          "text": "*Organisation*\n\u003chttps://github.com/acme|acme\u003e"
-        },
-        {
-          "type": "mrkdwn",
-          "text": "*Repository*\n\u003chttps://github.com/acme/api|api\u003e"
-        },
-        {
-          "type": "mrkdwn",
-          "text": "*Must have labels*\nfrontend, needs review"
-        },
-        {
-          "type": "mrkdwn",
-          "text": "*Skip if labelled*\nwip"
-        }
-      ]
+      "text": {
+        "type": "mrkdwn",
+        "text": "*\u003chttps://github.com/acme/api|acme/api\u003e*\nMust have the labels: frontend and needs review\nSkip if labelled: wip"
+      }
     },
     {
-      "type": "section",
-      "fields": [
+      "type": "table",
+      "rows": [
+        [
+          {
+            "type": "raw_text",
+            "text": "Pull request"
+          },
+          {
+            "type": "raw_text",
+            "text": "What PullCue does"
+          }
+        ],
+        [
+          {
+            "type": "raw_text",
+            "text": "👀 Needs a review"
+          },
+          {
+            "type": "rich_text",
+            "elements": [
+              {
+                "type": "rich_text_section",
+                "elements": [
+                  {
+                    "type": "text",
+                    "text": "Medium card, pings "
+                  },
+                  {
+                    "type": "usergroup",
+                    "usergroup_id": "S7"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "type": "raw_text",
+            "text": "✅ Approved"
+          },
+          {
+            "type": "raw_text",
+            "text": "Post a new message"
+          }
+        ],
+        [
+          {
+            "type": "raw_text",
+            "text": "🔄 Another review required"
+          },
+          {
+            "type": "raw_text",
+            "text": "Do nothing"
+          }
+        ],
+        [
+          {
+            "type": "raw_text",
+            "text": "🎉 Merged"
+          },
+          {
+            "type": "raw_text",
+            "text": "Do nothing"
+          }
+        ],
+        [
+          {
+            "type": "raw_text",
+            "text": "❌ Closed"
+          },
+          {
+            "type": "raw_text",
+            "text": "Do nothing"
+          }
+        ]
+      ],
+      "column_settings": [
         {
-          "type": "mrkdwn",
-          "text": "*Card*\nMedium"
+          "align": "left",
+          "is_wrapped": true
         },
         {
-          "type": "mrkdwn",
-          "text": "*Ping*\n\u003c!subteam^S7\u003e"
-        },
-        {
-          "type": "mrkdwn",
-          "text": ":white_check_mark: *When approved*\nPost a new message"
-        },
-        {
-          "type": "mrkdwn",
-          "text": ":arrows_counterclockwise: *When another review is required*\nDo nothing"
-        },
-        {
-          "type": "mrkdwn",
-          "text": ":tada: *When merged*\nDo nothing"
-        },
-        {
-          "type": "mrkdwn",
-          "text": ":x: *When closed*\nDo nothing"
+          "align": "left",
+          "is_wrapped": true
         }
       ]
     }

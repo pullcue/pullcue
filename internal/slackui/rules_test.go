@@ -404,29 +404,96 @@ func TestListViewEscapes(t *testing.T) {
 	for i := range 100 {
 		r.ExcludeLabels = append(r.ExcludeLabels, fmt.Sprintf("label-%02d-%s", i, strings.Repeat("x", 30)))
 	}
-	v := ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: []records.Rule{r}})
-	var got []string
-	for _, f := range v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields {
-		got = append(got, f.Text)
+	matches := func(web string) []string {
+		v := ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: []records.Rule{r}})
+		return strings.Split(v.Blocks.BlockSet[2].(*slack.SectionBlock).Text.Text, "\n")
 	}
+	got := matches(web)
 	want := []string{
-		"*Organisation*\n<https://github.com/acme|acme>",
-		"*Repositories*\n<https://github.com/acme/api|api>, <https://github.com/acme/web|web>, " +
-			"<https://github.com/other/a&amp;b|other/a&amp;b>",
-		"*Team requested*\n<https://github.com/orgs/acme/teams/payments|payments>",
-		"*Must have labels*\n&lt;!channel&gt;, a&amp;b",
+		"*<https://github.com/acme/api|acme/api>*, *<https://github.com/acme/web|acme/web>* and " +
+			"*<https://github.com/other/a&amp;b|other/a&amp;b>*",
+		"Team requested: <https://github.com/orgs/acme/teams/payments|payments>",
+		"Must have the labels: &lt;!channel&gt; and a&amp;b",
 	}
-	if !slices.Equal(got[:4], want) {
-		t.Errorf("fields\n%q\nwant\n%q", got[:4], want)
+	if len(got) != 4 || !slices.Equal(got[:3], want) {
+		t.Fatalf("lines\n%q\nwant\n%q", got, want)
 	}
-	if long := got[4]; len([]rune(long)) > maxField || !strings.HasSuffix(long, "x, …") {
-		t.Errorf("the skipped labels are %d characters, ending %q", len([]rune(long)), long[len(long)-10:])
+	skip := strings.TrimPrefix(got[3], "Skip if labelled: label-00-")
+	if n := len([]rune(got[3])); skip == got[3] || n > maxLabels+len("Skip if labelled: ") || n < maxLabels-50 || !strings.HasSuffix(skip, "x, …") {
+		t.Errorf("the skipped labels are %d characters: %q", n, got[3])
 	}
 
 	// With no site, the names are not links.
-	v = ListView(RuleList{Channel: devChannel, Rules: []records.Rule{r}})
-	if f := v.Blocks.BlockSet[2].(*slack.SectionBlock).Fields[1].Text; f != "*Repositories*\napi, web, other/a&amp;b" {
-		t.Errorf("without a site: %q", f)
+	if got := matches("")[0]; got != "*acme/api*, *acme/web* and *other/a&amp;b*" {
+		t.Errorf("without a site: %q", got)
+	}
+}
+
+// cellText is what a table's cell says, a mention by its ID.
+func cellText(t *testing.T, c slack.TableCell) string {
+	t.Helper()
+	switch c := c.(type) {
+	case *slack.TableRawTextCell:
+		return c.Text
+	case *slack.TableRichTextCell:
+		var out string
+		for _, e := range c.Elements[0].(*slack.RichTextSection).Elements {
+			switch e := e.(type) {
+			case *slack.RichTextSectionTextElement:
+				out += e.Text
+			case *slack.RichTextSectionUserElement:
+				out += "@" + e.UserID
+			case *slack.RichTextSectionUserGroupElement:
+				out += "@" + e.UsergroupID
+			default:
+				t.Fatalf("unexpected element %T", e)
+			}
+		}
+		return out
+	}
+	t.Fatalf("unexpected cell %T", c)
+	return ""
+}
+
+// tables gives the rows of each table of a view, as "left: right".
+func tables(t *testing.T, v slack.ModalViewRequest) [][]string {
+	t.Helper()
+	var out [][]string
+	for _, b := range v.Blocks.BlockSet {
+		tb, ok := b.(*slack.TableBlock)
+		if !ok {
+			continue
+		}
+		// Slack refuses a view with a column that has no alignment.
+		for _, c := range tb.ColumnSettings {
+			if c.Align == "" {
+				t.Error("a table's column has no alignment")
+			}
+		}
+		var rows []string
+		for _, r := range tb.Rows {
+			if len(r) != 2 || len(tb.ColumnSettings) != 2 {
+				t.Fatalf("a row of %d cells and %d columns, want 2", len(r), len(tb.ColumnSettings))
+			}
+			rows = append(rows, cellText(t, r[0])+": "+cellText(t, r[1]))
+		}
+		out = append(out, rows)
+	}
+	return out
+}
+
+func TestRuleTable(t *testing.T) {
+	want := [][]string{
+		{"Pull request: What PullCue does", "👀 Needs a review: Small card, pings @U7", "✅ Approved: Reply in thread",
+			"🔄 Another review required: Post a new message", "🎉 Merged: Reply in thread, also in channel", "❌ Closed: Add a reaction"},
+		{"Pull request: What PullCue does", "👀 Needs a review: Medium card, pings @S7", "✅ Approved: Post a new message",
+			"🔄 Another review required: Do nothing", "🎉 Merged: Do nothing", "❌ Closed: Do nothing"},
+		{"Pull request: What PullCue does", "👀 Needs a review: Medium card", "✅ Approved: Do nothing",
+			"🔄 Another review required: Do nothing", "🎉 Merged: Do nothing", "❌ Closed: Do nothing"},
+	}
+	got := tables(t, ListView(RuleList{GitHubWeb: web, Channel: devChannel, Rules: sampleRules()}))
+	if !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 }
 
@@ -499,9 +566,6 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 				if b.Text != nil {
 					texts = append(texts, b.Text.Text)
 				}
-				for _, f := range b.Fields {
-					texts = append(texts, f.Text)
-				}
 				if b.Accessory != nil && b.Accessory.OverflowElement != nil {
 					for _, o := range b.Accessory.OverflowElement.Options {
 						texts = append(texts, o.Text.Text)
@@ -511,6 +575,12 @@ func TestViewsShowNoRuleNumber(t *testing.T) {
 				for _, e := range b.Elements.ElementSet {
 					if btn := e.(*slack.ButtonBlockElement); btn.Confirm != nil {
 						texts = append(texts, btn.Text.Text, btn.Confirm.Title.Text, btn.Confirm.Text.Text)
+					}
+				}
+			case *slack.TableBlock:
+				for _, row := range b.Rows {
+					for _, c := range row {
+						texts = append(texts, cellText(t, c))
 					}
 				}
 			}
@@ -628,6 +698,7 @@ func TestRuleViewLimits(t *testing.T) {
 				t.Errorf("%d blocks, Slack allows 100", n)
 			}
 			ids := map[string]bool{}
+			inTables := 0
 			for _, b := range v.Blocks.BlockSet {
 				if id := b.ID(); id != "" {
 					if ids[id] {
@@ -638,17 +709,7 @@ func TestRuleViewLimits(t *testing.T) {
 				}
 				switch b := b.(type) {
 				case *slack.SectionBlock:
-					if b.Text != nil {
-						check("section", b.Text.Text, 3000)
-					} else if len(b.Fields) == 0 {
-						t.Error("a section has neither text nor fields")
-					}
-					if len(b.Fields) > 10 {
-						t.Errorf("%d fields in a section, Slack allows 10", len(b.Fields))
-					}
-					for _, f := range b.Fields {
-						check("field", f.Text, 2000)
-					}
+					check("section", b.Text.Text, 3000)
 					if b.Accessory != nil {
 						o := b.Accessory.OverflowElement
 						if o == nil {
@@ -661,6 +722,13 @@ func TestRuleViewLimits(t *testing.T) {
 						for _, opt := range o.Options {
 							check("option", opt.Text.Text, 75)
 							check("option value", opt.Value, 150)
+						}
+					}
+				case *slack.TableBlock:
+					// Slack counts the characters of all the tables together.
+					for _, row := range b.Rows {
+						for _, c := range row {
+							inTables += len([]rune(cellText(t, c)))
 						}
 					}
 				case *slack.ContextBlock:
@@ -714,6 +782,9 @@ func TestRuleViewLimits(t *testing.T) {
 				default:
 					t.Errorf("unexpected block %T", b)
 				}
+			}
+			if inTables > 10_000 {
+				t.Errorf("%d characters in tables, Slack allows 10,000", inTables)
 			}
 		})
 	}
@@ -1274,7 +1345,7 @@ func TestDeleteMenu(t *testing.T) {
 		if m, _ := readMetadata(v.PrivateMetadata); c.Trigger != "T-ACT" || v.CallbackID != callbackDelete || m != want {
 			t.Errorf("pushed %q with %q and metadata %+v", v.CallbackID, c.Trigger, m)
 		}
-		if !strings.Contains(mustJSON(t, v), `github.com/acme/api|api`) {
+		if !strings.Contains(mustJSON(t, v), `github.com/acme/api|acme/api`) {
 			t.Errorf("the view does not show the rule: %s", c.View)
 		}
 		if got := f.ruleNumbers(t); !slices.Equal(got, []int{1, 2}) {
@@ -1610,8 +1681,8 @@ func TestSubmitFromList(t *testing.T) {
 		t.Errorf("updated %q to list %v", c[0].ViewID, got)
 	}
 	if v := c[1].view(t); c[1].ViewID != "VFORM" || v.CallbackID != callbackResult ||
-		v.Close.Text != "Back to the list" || v.Submit != nil || !slices.Equal(titled(v), []string{"Notification saved"}) ||
-		!strings.Contains(string(c[1].View), "github.com/acme/api|api") {
+		v.Close.Text != "Back to the list" || v.Submit != nil || !slices.Equal(titled(v), []string{"Notification saved",
+		"*<https://github.com/acme/api|acme/api>*\nTeam requested: <https://github.com/orgs/acme/teams/payments|payments>\nMust have the label: frontend"}) {
 		t.Errorf("updated %q to %s", c[1].ViewID, c[1].View)
 	}
 	saved, found, _ := f.db.Rule(ctx, 1)

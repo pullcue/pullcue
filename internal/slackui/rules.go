@@ -46,11 +46,15 @@ const (
 )
 
 // maxListed is how many rules the list shows. Each takes three blocks, a
-// divider and two sections, and a view may hold 100.
+// divider, a section and a table, and a view may hold 100.
 const maxListed = 30
 
-// maxField is the most characters a section's field may hold.
-const maxField = 2000
+// maxRepositories and maxLabels are the most characters that a rule's repositories,
+// and its labels of each kind, may take in its section, which may hold 3,000.
+const (
+	maxRepositories = 1500
+	maxLabels       = 500
+)
 
 // maxOrgs is how many organisations the form's select lists, which is as
 // many options as Slack allows in one.
@@ -196,81 +200,93 @@ func DeleteView(r records.Rule, list, githubWeb string) slack.ModalViewRequest {
 	}
 }
 
-// ruleBlocks shows a rule by the names it was saved with, in two sections of
-// labelled fields: what it matches, with the accessory if there is one, and
-// how it posts and what follows. The organisation, repositories and team link to their pages
-// on web, the GitHub site, unless it is empty. The rule's number is not
-// shown: it is only how the rule is stored.
+// ruleBlocks shows a rule by the names it was saved with: a section for what it
+// matches, with the accessory if there is one, and a table of what PullCue does
+// when a pull request gets there. The repositories and team link to their pages on
+// web, the GitHub site, unless it is empty. The rule's number is not shown: it is
+// only how the rule is stored.
 func ruleBlocks(r records.Rule, web, blockID string, accessory slack.BlockElement) []slack.Block {
-	// The names as the form would show them: the organisation, and the
-	// repositories and team within it.
-	org := rules.EditOf(r).Org
 	repos := make([]string, len(r.Repositories))
 	for i, repo := range r.Repositories {
-		repos[i] = link(web, repo.Name, rules.NameIn(org, repo.Name))
+		repos[i] = bold(link(web, repo.Name, repo.Name))
 	}
-	label := "Repositories"
-	if len(repos) == 1 {
-		label = "Repository"
-	}
-	matches := []*slack.TextBlockObject{
-		field(bold("Organisation"), link(web, org, org)),
-		field(bold(label), repos...),
-	}
+	lines := []string{names(repos, "and", maxRepositories)}
 	if t := r.Team; t != nil {
-		teamOrg, slug, _ := strings.Cut(t.Name, "/")
-		matches = append(matches, field(bold("Team requested"), link(web, "orgs/"+teamOrg+"/teams/"+slug, rules.NameIn(org, t.Name))))
+		org, slug, _ := strings.Cut(t.Name, "/")
+		lines = append(lines, "Team requested: "+link(web, "orgs/"+org+"/teams/"+slug, rules.NameIn(rules.EditOf(r).Org, t.Name)))
 	}
-	if len(r.RequireLabels) > 0 {
-		matches = append(matches, field(bold("Must have labels"), escapeAll(r.RequireLabels)...))
+	if n := len(r.RequireLabels); n > 0 {
+		label := "Must have the labels: "
+		if n == 1 {
+			label = "Must have the label: "
+		}
+		lines = append(lines, label+names(escapeAll(r.RequireLabels), "and", maxLabels))
 	}
 	if len(r.ExcludeLabels) > 0 {
-		matches = append(matches, field(bold("Skip if labelled"), escapeAll(r.ExcludeLabels)...))
+		lines = append(lines, "Skip if labelled: "+names(escapeAll(r.ExcludeLabels), "or", maxLabels))
 	}
 	var acc *slack.Accessory
 	if accessory != nil {
 		acc = slack.NewAccessory(accessory)
 	}
-	follows := []*slack.TextBlockObject{
-		field(bold("Card"), cardName(r.Card)),
-	}
-	if m := pingMarkup(r.Ping); m != "" {
-		follows = append(follows, field(bold("Ping"), m))
-	}
-	follows = append(follows,
-		field(":white_check_mark: "+bold("When approved"), modeName(r.OnApproval)),
-		field(":arrows_counterclockwise: "+bold("When another review is required"), modeName(r.OnReReview)),
-		field(":tada: "+bold("When merged"), modeName(r.OnMerge)),
-		field(":x: "+bold("When closed"), modeName(r.OnClose)),
-	)
+	matches := slack.NewTextBlockObject(slack.MarkdownType, strings.Join(lines, "\n"), false, false)
 	return []slack.Block{
-		slack.NewSectionBlock(nil, matches, acc, slack.SectionBlockOptionBlockID(blockID)),
-		slack.NewSectionBlock(nil, follows, nil),
+		slack.NewSectionBlock(matches, nil, acc, slack.SectionBlockOptionBlockID(blockID)),
+		ruleTable(r),
 	}
 }
 
-// field is a section's field: a heading over values, both in Slack's
-// markup, the values separated by commas. Values that do not fit in maxField
-// are left out, whole, and an ellipsis says so.
-func field(heading string, values ...string) *slack.TextBlockObject {
-	text := heading + "\n"
-	for i, v := range values {
-		sep := ""
-		if i > 0 {
-			sep = ", "
-		}
-		// Keep room for ", …" after every value but the last.
-		room := maxField - len([]rune(text)) - len([]rune(sep+v))
-		if i < len(values)-1 {
-			room -= len([]rune(", …"))
-		}
-		if room < 0 {
-			text += sep + "…"
+// ruleTable has a row for each thing that can happen to a pull request, with what
+// PullCue does then beside it.
+func ruleTable(r records.Rule) *slack.TableBlock {
+	// Slack refuses a column that has no alignment.
+	column := slack.ColumnSetting{Align: slack.ColumnAlignmentLeft, IsWrapped: true}
+	t := slack.NewTableBlock("").WithColumnSettings(column, column)
+	row := func(when string, does slack.TableCell) { t.AddRow(slack.NewTableRawTextCell(when), does) }
+	mode := func(m records.Mode) slack.TableCell { return slack.NewTableRawTextCell(modeName(m)) }
+	row("Pull request", slack.NewTableRawTextCell("What PullCue does"))
+	row("👀 Needs a review", postCell(r))
+	row("✅ Approved", mode(r.OnApproval))
+	row("🔄 Another review required", mode(r.OnReReview))
+	row("🎉 Merged", mode(r.OnMerge))
+	row("❌ Closed", mode(r.OnClose))
+	return t
+}
+
+// postCell says which card a rule posts and who the post pings. A mention in a view
+// notifies nobody.
+func postCell(r records.Rule) slack.TableCell {
+	card := cardName(r.Card) + " card"
+	var who slack.RichTextSectionElement
+	switch p := r.Ping; {
+	case p.Group != chat.Group{}:
+		who = slack.NewRichTextSectionUserGroupElement(p.Group.ID)
+	case p.User != chat.User{}:
+		who = slack.NewRichTextSectionUserElement(p.User.ID, nil)
+	default:
+		return slack.NewTableRawTextCell(card)
+	}
+	return slack.NewTableRichTextCell(slack.NewRichTextSection(slack.NewRichTextSectionTextElement(card+", pings ", nil), who))
+}
+
+// names lists values that are in Slack's markup, with word before the last. Those
+// that do not fit in max characters are left out, whole, and an ellipsis says so.
+func names(values []string, word string, max int) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	last := len(values) - 1
+	if text := strings.Join(values[:last], ", ") + " " + word + " " + values[last]; len([]rune(text)) <= max {
+		return text
+	}
+	text := ""
+	for _, v := range values {
+		if len([]rune(text+v+", …")) > max {
 			break
 		}
-		text += sep + v
+		text += v + ", "
 	}
-	return slack.NewTextBlockObject(slack.MarkdownType, text, false, false)
+	return text + "…"
 }
 
 // bold is a label in bold, in Slack's markup.
@@ -565,18 +581,6 @@ func cardSelect(chosen records.CardStyle) *slack.InputBlock {
 	}
 	return slack.NewInputBlock(string(rules.FieldCard), plain("Card"),
 		plain("How much of a pull request's description each post shows."), el)
-}
-
-// pingMarkup mentions p in Slack's markup, as a view shows it, which notifies
-// nobody. It is empty if p is nobody.
-func pingMarkup(p records.Ping) string {
-	switch {
-	case p.Group != chat.Group{}:
-		return "<!subteam^" + mrkdwnEscaper.Replace(p.Group.ID) + ">"
-	case p.User != chat.User{}:
-		return "<@" + mrkdwnEscaper.Replace(p.User.ID) + ">"
-	}
-	return ""
 }
 
 // ConnectView is pushed in place of the form for a user with no link. next says

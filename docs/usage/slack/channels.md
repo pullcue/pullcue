@@ -47,10 +47,10 @@ The notification belongs to the channel you ran the command in. The form has no 
 Run `/pullcue list` in the channel.
 
 <!-- SCREENSHOT images/rule-list.png
-Shows: the "Channel notifications" window for a channel with two notifications. Each one shows Organisation, Repositories, Team requested and its labels, then Card, Ping, When approved, When another review is required, When merged and When closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a notification" button is at the bottom.
+Shows: the "Channel notifications" window for a channel with two notifications. Each one shows its repositories, the team requested and its labels, then a table with the rows Needs a review, Approved, Another review required, Merged and Closed, with the menu at its right open on one of them to show Edit and Delete. The "Add a notification" button is at the bottom.
 -->
 
-- Each notification shows which pull requests it posts and what happens afterwards. Its organisation, repositories and team link to GitHub.
+- Each notification shows which pull requests it posts. Its repositories and team link to GitHub. The table under it says what PullCue does when a pull request needs a review, is approved, needs another review, is merged or is closed.
 - The menu beside a notification has **Edit**, which opens the same form, and **Delete**, which asks you to confirm.
 - After you save or delete, press **Back to the list**.
 - **Add a notification** is at the bottom. A channel can have 5 notifications set up. If it has that many, delete one to add another.
