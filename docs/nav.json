@@ -16,7 +16,7 @@
     "groups": [
       { "title": "Overview", "pages": ["index"] },
       { "title": "Your pull requests", "pages": ["connect", "personal-notifications", "subscriptions"] },
-      { "title": "Channels", "pages": ["channels"] },
+      { "title": "Channels", "pages": ["channels", "cards"] },
       { "title": "Reference", "pages": ["commands", "troubleshooting"] }
     ]
   }

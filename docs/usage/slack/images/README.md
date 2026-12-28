@@ -4,6 +4,8 @@ The pages in this directory's parent mark where each picture goes with a comment
 
 Use made-up names in every picture: an organisation such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
 
+A name that ends in `@3x` is for a picture taken with three pixels for each one of the page. The website shows it at a third of its width, which is the size it has in Slack.
+
 | File | Page | Shows |
 |---|---|---|
 | `overview.png` | index.md | A "fully approved" direct message from PullCue, whole, with the app's name and icon |
@@ -25,5 +27,8 @@ Use made-up names in every picture: an organisation such as `acme`, repositories
 | `channel-post.png` | channels.md | A channel post with a thread reply and a reaction |
 | `rule-form.png` | channels.md | The Add a rule form, filled in |
 | `rule-list.png` | channels.md | The Channel rules window with two rules and a rule's menu open |
+| `card-large@3x.png` | cards.md | A post with the large card |
+| `card-medium@3x.png` | cards.md | A post about the same pull request with the medium card |
+| `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |
 | `channel-followups.png` | channels.md | Three posts, one for each follow-up style |
 | `help.png` | commands.md | The answer to `/pullcue` on its own |

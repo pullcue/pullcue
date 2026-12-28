@@ -84,7 +84,9 @@ Each post is a card with the pull request's title, its repository, the team, its
 | **Medium** | The first two lines, or less if they are long, with a **Read more** link to GitHub if there is more. This is what a rule has unless you choose another |
 | **Small** | Only the title, repository and team, until you open the card |
 
-The description is shown as plain text. Web addresses in it are not links. A very long one is cut, with a **Read more** link.
+[Card sizes](cards.md) has a picture of each.
+
+The description is shown as plain text. Web addresses in it are not links, and the bullets of a list are left out. A very long one is cut, with a **Read more** link.
 
 The card's icon shows where the pull request is, and changes by itself:
 
@@ -159,4 +161,4 @@ The payments team wants frontend pull requests in one channel and everything els
 
 ## Next
 
-[Commands](commands.md).
+[Card sizes](cards.md).
