@@ -65,11 +65,11 @@ If you set `PULLCUE_STATUS_GITHUB_TEAM`, and `/status` on your address is routed
 When nothing is wrong, the page starts with "Everything is working." Check these rows:
 
 - **GitHub App:** no permission or event is reported missing, and no red line says that the GitHub App has more permissions than PullCue needs or is public.
-- **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right. Right after setup, it can say in red that the latest attempt failed with the answer `503`. That webhook was sent while PullCue was in setup mode. The row is right again after the next webhook, such as the one for the pull request in step 4.
+- **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right. In the first minute or two after setup, the row can say that the latest webhook was sent while PullCue was being set up. PullCue asks GitHub to send it again, so wait and load the page again.
 - **Installed on:** each organisation you expect is there, with its repositories.
 - **Connection to Slack:** PullCue is connected.
 
-Apart from that `503`, nothing should be in red. In a container, the row "This page" says that anyone who can reach the local port can open the page. That is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every row.
+Nothing should be in red. In a container, the row "This page" says that anyone who can reach the local port can open the page. That is expected as long as Docker publishes the port as `127.0.0.1:8081:8081`. [What the page shows](status-page.md#what-the-page-shows) describes every row.
 
 ## 4. Try it in Slack
 

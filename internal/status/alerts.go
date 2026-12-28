@@ -208,7 +208,8 @@ func judgeIgnored(m moment) ([]string, bool) {
 // judgeWebhooks finds a problem when webhooks are failing and the failures
 // are lasting (see Webhooks.Lasting). Failures that catch-up has not yet
 // tried to put right, such as those made while PullCue was stopped, settle
-// nothing: they neither raise an alert nor end one. Nor does a log with no
+// nothing: they neither raise an alert nor end one. Nor do those from before
+// PullCue's first start, which setup mode refused. Nor does a log with no
 // failure and nothing accepted either. GitHub drops each attempt after 3 days,
 // so on a quiet deployment that is how a lasting failure comes to look.
 func judgeWebhooks(m moment) ([]string, bool) {
@@ -223,6 +224,9 @@ func judgeWebhooks(m moment) ([]string, bool) {
 		return nil, false
 	}
 	d := w.FailingNewest
+	if m.CatchUp.duringSetup(d) {
+		return nil, false
+	}
 	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s. %s", w.Failing, at(w.FailingSince), latestFailed(d))
 	if w.Failing == 1 {
 		first = fmt.Sprintf("PullCue did not accept GitHub's last webhook, %s at %s. %s", code(event(d)), at(d.At), gotAnswer(d))
@@ -240,7 +244,10 @@ func webhookAdvice(code int) string {
 		return "Something in front of PullCue does not route `/github/webhook` to it."
 	case 500:
 		return "PullCue itself failed. The log says why."
-	case 0, 502, 503, 504:
+	case 503, 504:
+		return "GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log."
+	case 0, 502:
+		// GitHub also gives 502 when it could not connect at all.
 		return "GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`."
 	}
 	return ""

@@ -298,7 +298,7 @@ func TestWebhooks(t *testing.T) {
 			Webhooks{Sent: 3, Accepted: 2, Newest: Delivery{At: drawn, Event: "pull_request", Action: "opened", Outcome: "Service Unavailable", Code: 503}},
 			[]string{"<p>PullCue accepted 2 of the last 3 webhooks that GitHub sent.</p>"},
 			[]string{"The latest attempt, <code>pull_request.opened</code> at 2026-12-17 10:00:00 UTC, failed. GitHub got the answer <code>503 Service Unavailable</code>. " +
-				"GitHub cannot reach PullCue. Check DNS, the certificate and the route to <code>/github/webhook</code>."}},
+				"GitHub reached PullCue&#39;s address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue&#39;s log."}},
 		{"no connection",
 			Webhooks{Sent: 1, Newest: Delivery{At: drawn, Event: "ping", Outcome: "failed to connect to host"}},
 			nil,
@@ -345,6 +345,47 @@ func TestWebhooks(t *testing.T) {
 			expectIn(t, "Webhooks", sec, tt.lines...)
 			if got := problems(sec); strings.Join(got, "|") != strings.Join(tt.problems, "|") {
 				t.Errorf("problems %q, want %q", got, tt.problems)
+			}
+		})
+	}
+}
+
+// A webhook that failed before PullCue's first start is no problem, and the page
+// says what happens to it. One that failed after it is judged like any other.
+func TestWebhooksDuringSetup(t *testing.T) {
+	installed := Delivery{At: drawn.Add(-time.Hour), Event: "installation", Action: "created", Outcome: "Service Unavailable", Code: 503, AskedAfterSetup: true}
+	const sent = "GitHub sent the latest webhook, <code>installation.created</code> at 2026-12-17 09:00:00 UTC, while PullCue was being set up, so PullCue did not take it. "
+	const ping = "GitHub sent the latest webhook, <code>ping</code> at 2026-12-17 09:00:00 UTC, while PullCue was being set up, so PullCue did not take it. "
+	first := installed.At.Add(time.Minute)
+	tests := []struct {
+		name    string
+		newest  Delivery
+		catchUp CatchUp
+		want    string
+	}{
+		{"not yet asked for", installed, CatchUp{FirstStart: first, SetupPending: true}, sent + "PullCue will soon ask GitHub to send it again."},
+		{"asked for", installed, CatchUp{FirstStart: first}, sent + "PullCue has asked GitHub to send it again."},
+		{"a ping", Delivery{At: installed.At, Event: "ping", Code: 503}, CatchUp{FirstStart: first, SetupPending: true}, ping + "None has arrived since."},
+		{"failed again after the first start", installed, CatchUp{FirstStart: installed.At.Add(-time.Minute)}, ""},
+		{"an early record, without the first start", installed, CatchUp{}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.Webhooks = Webhooks{Sent: 2, Failing: 1, FailingNewest: tt.newest, FailingSince: tt.newest.At, Newest: tt.newest}
+			tt.catchUp.Found, tt.catchUp.FinishedAt = true, f.CatchUp.FinishedAt
+			f.CatchUp = tt.catchUp
+			sec := sectionOf(t, draw(t, f, true).Body.String(), "Webhooks")
+			got := problems(sec)
+			if tt.want == "" {
+				if len(got) != 2 {
+					t.Errorf("problems %q, want two", got)
+				}
+				return
+			}
+			expectIn(t, "Webhooks", sec, "<p>"+tt.want+"</p>")
+			if len(got) != 0 {
+				t.Errorf("problems %q, want none", got)
 			}
 		})
 	}

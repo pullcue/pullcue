@@ -235,7 +235,7 @@ func addFailing(w *status.Webhooks, all []*webhook, more bool) {
 // delivery turns an attempt into the status page's form of it.
 func delivery(at githubapp.Attempt) status.Delivery {
 	return status.Delivery{At: at.DeliveredAt, Event: at.Event, Action: at.Action,
-		Accepted: at.OK(), Outcome: at.Status, Code: at.StatusCode}
+		Accepted: at.OK(), Outcome: at.Status, Code: at.StatusCode, AskedAfterSetup: catchup.AsksAfterSetup(at.Event)}
 }
 
 // slackFacts reads the install model with the bot token and, for an
@@ -284,7 +284,7 @@ func catchUpFacts(c records.CatchUp, found bool, err error) status.CatchUp {
 	if err != nil {
 		return status.CatchUp{Err: err}
 	}
-	return status.CatchUp{Found: found, FinishedAt: c.FinishedAt}
+	return status.CatchUp{Found: found, FinishedAt: c.FinishedAt, FirstStart: c.FirstStart, SetupPending: c.SetupPending}
 }
 
 // copyName is the name of this copy of PullCue: its hostname, which is the

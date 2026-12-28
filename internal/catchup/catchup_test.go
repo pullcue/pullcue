@@ -111,6 +111,8 @@ type fixture struct {
 	clock *clock
 	db    *records.DB
 	run   *Runner
+	// slept is each time the runner waited, which moves the clock on.
+	slept []time.Duration
 }
 
 // newFixture returns a runner whose catch-up record says the log was read
@@ -128,7 +130,11 @@ func newFixture(t *testing.T) *fixture {
 func bare(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{log: &fakeLog{}, clock: &clock{t: t0.Add(15 * time.Minute)}, db: records.New(store.NewMemory())}
-	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: slog.New(slog.DiscardHandler)})
+	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: slog.New(slog.DiscardHandler),
+		Sleep: func(_ context.Context, d time.Duration) {
+			f.slept = append(f.slept, d)
+			f.clock.t = f.clock.t.Add(d)
+		}})
 	return f
 }
 
@@ -155,24 +161,98 @@ func (f *fixture) wantAsked(t *testing.T, ids ...int64) {
 	}
 }
 
+// At its first start PullCue waits a minute, and then asks for the webhooks
+// about installations that setup mode refused, however old they are. Of the
+// others it asks only for those in the overlap.
 func TestFirstStart(t *testing.T) {
 	f := bare(t)
-	f.log.fail("old", "pull_request", t0)
+	started := f.clock.t
+	f.log.fail("too old", "installation", started.Add(-LogLife))
+	installed := f.log.add("installed", "installation", started.Add(-2*24*time.Hour), "Service Unavailable", 503)
+	f.log.fail("old", "pull_request", started.Add(-15*time.Minute))
+	added := f.log.add("added", "installation_repositories", started.Add(-10*time.Minute), "Service Unavailable", 503)
+	f.log.fail("taken later", "installation", started.Add(-9*time.Minute))
+	f.log.ok("taken later", "installation", started.Add(-8*time.Minute))
+	f.log.fail("ping", "ping", started.Add(-time.Minute))
+	recent := f.log.fail("recent", "pull_request", started.Add(-time.Minute))
 	f.pass(t)
-	if f.log.pages != 0 {
-		t.Errorf("read %d pages of the log on the first start", f.log.pages)
+	f.wantAsked(t, installed, added, recent)
+	if !slices.Equal(f.slept, []time.Duration{SetupWait}) {
+		t.Errorf("waited %v, want %v once", f.slept, SetupWait)
 	}
-	f.wantAsked(t)
-	want := records.CatchUp{ReadTo: f.clock.t, FinishedAt: f.clock.t}
-	if c := f.record(t); !c.ReadTo.Equal(want.ReadTo) || !c.FinishedAt.Equal(want.FinishedAt) {
+	read := started.Add(SetupWait)
+	if c, want := f.record(t), (records.CatchUp{ReadTo: read, FinishedAt: read, FirstStart: started}); c != want {
 		t.Errorf("record %+v, want %+v", c, want)
 	}
 
-	// The next pass starts from the record, so the old failure stays
-	// unasked.
+	// The next pass starts from the record, and does not wait.
+	f.log.redelivered = nil
+	f.log.ok("recent", "pull_request", read.Add(time.Second))
+	f.log.fail("late in the log", "installation", started.Add(-20*time.Minute))
 	f.clock.t = f.clock.t.Add(Interval)
 	f.pass(t)
 	f.wantAsked(t)
+	if len(f.slept) != 1 {
+		t.Errorf("waited %v", f.slept)
+	}
+	if c := f.record(t); !c.FirstStart.Equal(started) || c.SetupPending {
+		t.Errorf("record %+v, want the first start at %v and nothing pending", c, started)
+	}
+}
+
+// What was sent before the first start is asked for at the next pass if the
+// first could not, and that pass has no need to wait.
+func TestFirstStartTriedAgain(t *testing.T) {
+	f := bare(t)
+	started := f.clock.t
+	id := f.log.fail("installed", "installation", started.Add(-time.Hour))
+	f.log.failPage = 1
+	if err := f.run.Pass(ctx); err == nil {
+		t.Fatal("the pass succeeded without the log")
+	}
+	if c, want := f.record(t), (records.CatchUp{ReadTo: started, FinishedAt: started, FirstStart: started, SetupPending: true}); c != want {
+		t.Errorf("record %+v, want %+v", c, want)
+	}
+	f.log.failPage = 0
+	f.clock.t = f.clock.t.Add(Interval)
+	f.pass(t)
+	f.wantAsked(t, id)
+	if len(f.slept) != 1 {
+		t.Errorf("waited %v, want once", f.slept)
+	}
+}
+
+// PullCue stopped during the wait asks for nothing, and does it at the next
+// start, after what is left of the wait.
+func TestStoppedDuringTheFirstWait(t *testing.T) {
+	f := bare(t)
+	started := f.clock.t
+	id := f.log.fail("installed", "installation", started.Add(-time.Hour))
+	stopping, stop := context.WithCancel(ctx)
+	f.run.sleep = func(context.Context, time.Duration) { stop() }
+	if err := f.run.Pass(stopping); err != nil {
+		t.Fatal(err)
+	}
+	f.wantAsked(t)
+	if c := f.record(t); !c.SetupPending || !c.ReadTo.Equal(started) {
+		t.Errorf("record %+v", c)
+	}
+
+	f.clock.t = started.Add(20 * time.Second)
+	f.run.sleep = func(_ context.Context, d time.Duration) { f.slept = append(f.slept, d) }
+	f.pass(t)
+	f.wantAsked(t, id)
+	if want := []time.Duration{SetupWait - 20*time.Second}; !slices.Equal(f.slept, want) {
+		t.Errorf("waited %v, want %v", f.slept, want)
+	}
+}
+
+// The wait ends when its time is over or PullCue stops.
+func TestSleep(t *testing.T) {
+	sleep(ctx, time.Millisecond)
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	sleep(stopped, time.Hour)
 }
 
 func TestSuccessesNeedNothing(t *testing.T) {
@@ -563,7 +643,7 @@ func TestTimedPass(t *testing.T) {
 }
 
 // With no record yet, the timer's pass starts catch-up as the startup pass
-// would, asking for nothing.
+// would, asking for no old webhook about a pull request.
 func TestTimedPassFirstStart(t *testing.T) {
 	f := bare(t)
 	f.log.fail("old", "pull_request", t0)
@@ -571,7 +651,7 @@ func TestTimedPassFirstStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantAsked(t)
-	if c := f.record(t); !c.ReadTo.Equal(f.clock.t) {
+	if c := f.record(t); !c.ReadTo.Equal(f.clock.t) || c.FirstStart.IsZero() {
 		t.Errorf("record %+v, want read to %v", c, f.clock.t)
 	}
 }
@@ -591,10 +671,10 @@ func TestFinished(t *testing.T) {
 	}
 	first := f.clock.t
 	f.pass(t)
-	want("the first pass", first)
+	want("the first pass", first, first.Add(SetupWait))
 	f.clock.t = first.Add(Interval)
 	f.pass(t)
-	want("the second", first, f.clock.t)
+	want("the second", first.Add(SetupWait), f.clock.t)
 	second := f.clock.t
 	f.clock.t = second.Add(time.Minute)
 	if err := f.run.TimedPass(ctx); err != nil {

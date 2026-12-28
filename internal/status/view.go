@@ -110,7 +110,7 @@ func view(f Facts, c Copy, now time.Time) page {
 			{Name: "GitHub", Rows: []row{
 				appRow(f.App),
 				installedRow(f.Installations),
-				webhooksRow(f.Webhooks),
+				webhooksRow(f.Webhooks, f.CatchUp),
 				missedRow(f.CatchUp, c.Started, now),
 			}},
 			{Name: "Slack", Rows: []row{
@@ -250,7 +250,9 @@ func ignored(in Installations) string {
 // Anyone can add to them while the app is public.
 const ignoredShown = 10
 
-func webhooksRow(w Webhooks) row {
+// webhooksRow shows GitHub's most recent webhooks. c is the catch-up record,
+// which says when PullCue first started.
+func webhooksRow(w Webhooks, c CatchUp) row {
 	r := row{Name: "Webhooks", ID: "webhooks"}
 	var accepted string
 	switch {
@@ -259,6 +261,9 @@ func webhooksRow(w Webhooks) row {
 		return r
 	case w.Sent == 0:
 		r.problem("GitHub has sent PullCue no webhooks in the last 3 days, which is as far back as its log goes.")
+		return r
+	case c.duringSetup(w.Newest):
+		r.line(sentDuringSetup(w.Newest, c))
 		return r
 	case w.Accepted == 0 && w.Sent == 1:
 		r.problem("PullCue did not accept the last webhook that GitHub sent.")
@@ -285,6 +290,19 @@ func webhooksRow(w Webhooks) row {
 	}
 	r.problem(text)
 	return r
+}
+
+// sentDuringSetup is the sentences for a newest attempt from before PullCue
+// first started normally. It is no problem, and does not look like one.
+func sentDuringSetup(d Delivery, c CatchUp) string {
+	s := "GitHub sent the latest webhook, " + code(event(d)) + " at " + at(d.At) + ", while PullCue was being set up, so PullCue did not take it."
+	switch {
+	case !d.AskedAfterSetup:
+		return s + " None has arrived since."
+	case c.SetupPending:
+		return s + " PullCue will soon ask GitHub to send it again."
+	}
+	return s + " PullCue has asked GitHub to send it again."
 }
 
 // latestFailed is the sentences for a newest attempt to send a webhook that

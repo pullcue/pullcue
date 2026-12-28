@@ -95,11 +95,11 @@ var presentCases = []struct {
 		LevelError, "Webhooks are failing", WebhooksWait,
 		[]string{"PullCue has not accepted GitHub's last 2 webhooks, the first of them at 2026-12-17 09:30:00 UTC. " +
 			"The latest attempt, `pull_request.opened` at 2026-12-17 09:55:00 UTC, failed. GitHub got the answer `503 Service Unavailable`.",
-			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
+			"GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log.", seeGuide}},
 	{"one webhook", KeyWebhooks, func(f *Facts) { failing(f); f.Webhooks.Failing = 1 },
 		LevelError, "Webhooks are failing", WebhooksWait,
 		[]string{"PullCue did not accept GitHub's last webhook, `pull_request.opened` at 2026-12-17 09:55:00 UTC. GitHub got the answer `503 Service Unavailable`.",
-			"GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`.", seeGuide}},
+			"GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log.", seeGuide}},
 	{"Slack install", KeySlackInstall, func(f *Facts) { f.Slack.Problems = []string{"The bot token lacks the scopes users:read."} },
 		LevelWarning, "The Slack App is not set up as this release needs", UsualWait,
 		[]string{"The bot token lacks the scopes users:read.", seeGuide}},
@@ -286,6 +286,8 @@ func TestAlertsWebhooks(t *testing.T) {
 			f.Webhooks.Lasting, f.Webhooks.FailingSince = false, drawn.Add(-24*time.Hour)
 		}, "unknown"},
 		{"failing and lasting, with nothing accepted", func(f *Facts) { failing(f); f.Webhooks.Proven = false }, "present"},
+		{"last failed during setup", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn }, "unknown"},
+		{"failing since setup", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn.Add(-20 * time.Minute) }, "present"},
 		{"none failing", func(*Facts) {}, "absent"},
 		{"an empty log", func(f *Facts) { f.Webhooks = Webhooks{} }, "unknown"},
 		{"only a ping, accepted", func(f *Facts) { f.Webhooks = Webhooks{Sent: 1, Accepted: 1} }, "unknown"},
@@ -303,11 +305,12 @@ func TestAlertsWebhooks(t *testing.T) {
 
 func TestWebhookAdvice(t *testing.T) {
 	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`."
+	const refused = "GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log."
 	for code, want := range map[int]string{
 		401: "The webhook secret that PullCue has differs from the one set in the GitHub App.",
 		404: "Something in front of PullCue does not route `/github/webhook` to it.",
 		500: "PullCue itself failed. The log says why.",
-		0:   unreachable, 502: unreachable, 503: unreachable, 504: unreachable,
+		0:   unreachable, 502: unreachable, 503: refused, 504: refused,
 		403: "", 301: "",
 	} {
 		f := healthy()

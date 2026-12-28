@@ -322,6 +322,22 @@ func TestWebhookFactsProven(t *testing.T) {
 	}
 }
 
+// The page learns of the first start from the catch-up record, and which
+// webhooks PullCue asks for again after it.
+func TestFirstStartFacts(t *testing.T) {
+	first := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	c := records.CatchUp{ReadTo: first, FinishedAt: first, FirstStart: first, SetupPending: true}
+	if got, want := catchUpFacts(c, true, nil), (status.CatchUp{Found: true, FinishedAt: first, FirstStart: first, SetupPending: true}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	for event, want := range map[string]bool{"installation": true, "installation_repositories": true, "pull_request": false, "ping": false} {
+		w := webhookFacts([]githubapp.Attempt{{ID: 1, GUID: "a", Event: event, DeliveredAt: first, StatusCode: 503}}, "", nil)
+		if w.Newest.AskedAfterSetup != want {
+			t.Errorf("%s: %+v", event, w.Newest)
+		}
+	}
+}
+
 // status uses no other PullCue package, so its limit is held to catch-up's
 // interval here.
 func TestCatchUpStale(t *testing.T) {

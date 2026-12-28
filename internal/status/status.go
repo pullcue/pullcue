@@ -128,6 +128,9 @@ type Delivery struct {
 	Accepted bool
 	Outcome  string
 	Code     int
+	// AskedAfterSetup is whether PullCue asks for a webhook of this event again
+	// after its first start, however old it is.
+	AskedAfterSetup bool
 }
 
 // Slack is what the bot token says about the Slack App's install.
@@ -189,6 +192,18 @@ type CatchUp struct {
 	// Found is false if no pass has finished yet.
 	Found      bool
 	FinishedAt time.Time
+	// FirstStart is when PullCue first started normally, or zero if that is not
+	// known. SetupPending is whether it has still to ask for the webhooks about
+	// installations from before that.
+	FirstStart   time.Time
+	SetupPending bool
+}
+
+// duringSetup reports whether GitHub made the attempt before PullCue first
+// started normally. Setup mode refuses every webhook, so that it failed says
+// nothing about whether GitHub can reach PullCue.
+func (c CatchUp) duringSetup(d Delivery) bool {
+	return !d.Accepted && d.At.Before(c.FirstStart)
 }
 
 // AlertsTo is where alerts go: to a channel or to a user, by ID. With

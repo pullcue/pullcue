@@ -39,6 +39,11 @@ const (
 	// replicas whose timers fall in the same half of an interval run one pass
 	// between them.
 	Recent = Interval / 2
+	// SetupWait is how long after its first start PullCue asks again for the
+	// webhooks that setup mode refused. By then a proxy or a load balancer
+	// should send webhooks to this copy, and not to the one in setup mode or to
+	// none.
+	SetupWait = time.Minute
 )
 
 // events are the webhook events PullCue acts on, and so the only ones worth
@@ -53,6 +58,16 @@ var events = []string{
 	"status",
 	"workflow_run",
 }
+
+// installEvents are the events that PullCue asks for again after its first
+// start however old they are. Installing the GitHub App during setup sends
+// them. The others could be about pull requests from before someone changed to
+// an empty store, and would send late notifications.
+var installEvents = []string{"installation", "installation_repositories"}
+
+// AsksAfterSetup reports whether PullCue asks for a webhook of the event again
+// after its first start, however long before that GitHub sent it.
+func AsksAfterSetup(event string) bool { return slices.Contains(installEvents, event) }
 
 // GitHub is the app's delivery log.
 type GitHub interface {
@@ -71,8 +86,9 @@ type Runner struct {
 	github GitHub
 	now    func() time.Time
 	log    *slog.Logger
-	// finished is never nil.
+	// finished and sleep are never nil.
 	finished func(time.Time)
+	sleep    func(context.Context, time.Duration)
 }
 
 // Deps is what a Runner is built from.
@@ -84,6 +100,9 @@ type Deps struct {
 	// Finished, if set, is told when a pass last succeeded, by this copy or
 	// another: after each pass, and whenever the catch-up record is read.
 	Finished func(time.Time)
+	// Sleep waits for a time, or until the context is done. Only a test sets
+	// it.
+	Sleep func(context.Context, time.Duration)
 }
 
 // NewRunner returns a Runner.
@@ -92,7 +111,20 @@ func NewRunner(d Deps) *Runner {
 	if finished == nil {
 		finished = func(time.Time) {}
 	}
-	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log, finished: finished}
+	wait := d.Sleep
+	if wait == nil {
+		wait = sleep
+	}
+	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log, finished: finished, sleep: wait}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
 }
 
 // group is every attempt of one delivery, by its GUID.
@@ -113,10 +145,14 @@ type group struct {
 // Pass reads the delivery log back to the time in the catch-up record, less
 // the overlap, and asks GitHub to redeliver each delivery of an event PullCue
 // handles that has no successful attempt, oldest first. It records that it asks
-// for each before it asks for the first. With no catch-up record it writes one
-// with the current time and asks for nothing. The catch-up record moves forward
+// for each before it asks for the first. The catch-up record moves forward
 // only if every call succeeded; otherwise Pass returns the errors and the next
 // pass reads the same stretch again.
+//
+// With no catch-up record this is PullCue's first start, and Pass writes one
+// with the current time. The first pass runs SetupWait after that, and also asks
+// for the webhooks about installations that failed at any time before it, since
+// setup mode refuses them.
 func (r *Runner) Pass(ctx context.Context) error {
 	start := r.now()
 	c, found, err := r.db.CatchUp(ctx)
@@ -124,25 +160,40 @@ func (r *Runner) Pass(ctx context.Context) error {
 		return fmt.Errorf("reading the catch-up record: %w", err)
 	}
 	if !found {
-		if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: start}); err != nil {
+		c = records.CatchUp{ReadTo: start, FinishedAt: start, FirstStart: start, SetupPending: true}
+		if err := r.db.PutCatchUp(ctx, c); err != nil {
 			return fmt.Errorf("writing the first catch-up record: %w", err)
 		}
 		r.log.Info("catch-up started", "from", start)
-		r.finished(start)
-		return nil
 	}
 	r.finished(c.FinishedAt)
+	if c.SetupPending {
+		if left := c.FirstStart.Add(SetupWait).Sub(start); left > 0 {
+			r.sleep(ctx, left)
+			if ctx.Err() != nil {
+				// PullCue is stopping. The record says what is left to do.
+				return nil
+			}
+			start = r.now()
+		}
+	}
 
+	oldest := start.Add(-LogLife)
 	since := c.ReadTo.Add(-Overlap)
-	if oldest := start.Add(-LogLife); since.Before(oldest) {
+	if since.Before(oldest) {
 		since = oldest
 	}
-	attempts, pages, err := r.read(ctx, since)
+	// setup is how far back the webhooks about installations are asked for.
+	setup := since
+	if c.SetupPending {
+		setup = oldest
+	}
+	attempts, pages, err := r.read(ctx, setup)
 	if err != nil {
 		return fmt.Errorf("reading the delivery log: %w", err)
 	}
 
-	missed := pending(groups(attempts, since))
+	missed := pending(groups(attempts, since), setup)
 	var asked, givenUp int
 	var errs []error
 	// Every record is written before the first webhook is asked for. Until its
@@ -174,7 +225,7 @@ func (r *Runner) Pass(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	end := r.now()
-	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: end}); err != nil {
+	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: end, FirstStart: c.FirstStart}); err != nil {
 		return fmt.Errorf("writing the catch-up record: %w", err)
 	}
 	r.finished(end)
@@ -264,11 +315,14 @@ func AsksAgain(latest githubapp.Attempt) bool {
 
 // pending picks the deliveries to ask for again, oldest first by their
 // first attempt: those in the window, of an event PullCue handles, with no
-// successful attempt, unless AsksAgain rules them out.
-func pending(gs []*group) []*group {
+// successful attempt, unless AsksAgain rules them out. One about an
+// installation needs only an attempt after setup, which can be before the
+// window.
+func pending(gs []*group, setup time.Time) []*group {
 	var out []*group
 	for _, g := range gs {
-		if !g.inWindow || g.ok || !AsksAgain(g.latest) {
+		in := g.inWindow || AsksAfterSetup(g.latest.Event) && g.latest.DeliveredAt.After(setup)
+		if !in || g.ok || !AsksAgain(g.latest) {
 			continue
 		}
 		out = append(out, g)

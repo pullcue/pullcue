@@ -194,7 +194,8 @@ func TestAppTimers(t *testing.T) {
 	setClock := func(t time.Time) { mu.Lock(); defer mu.Unlock(); now = t }
 	log := &fakeDeliveries{}
 	a.now = clock
-	a.CatchUp = catchup.NewRunner(catchup.Deps{Records: a.Records, GitHub: log, Now: clock, Log: quietLog()})
+	a.CatchUp = catchup.NewRunner(catchup.Deps{Records: a.Records, GitHub: log, Now: clock, Log: quietLog(),
+		Sleep: func(context.Context, time.Duration) {}})
 
 	ctx := context.Background()
 	if _, err := a.Records.ClaimLinkState(ctx, "expired", t0.Add(-time.Minute)); err != nil {
@@ -230,8 +231,8 @@ func TestAppTimers(t *testing.T) {
 	if err != nil || !found || !c.ReadTo.Equal(t0) {
 		t.Fatalf("after startup the catch-up record is %+v, found %v, %v", c, found, err)
 	}
-	if log.pages != 0 {
-		t.Errorf("the first start read %d pages", log.pages)
+	if log.pages != 1 {
+		t.Errorf("the pass at startup read %d pages, want 1", log.pages)
 	}
 	if ks := keys(t, a.Store, "link_states/"); !slices.Equal(ks, []string{"link_states/current"}) {
 		t.Errorf("after the sweep %v", ks)
@@ -243,8 +244,8 @@ func TestAppTimers(t *testing.T) {
 	if err := next(t, runs, "catch-up next"); err != nil {
 		t.Fatal(err)
 	}
-	if log.pages != 1 {
-		t.Errorf("the pass on the timer read %d pages, want 1", log.pages)
+	if log.pages != 2 {
+		t.Errorf("the pass on the timer read %d pages, want 1", log.pages-1)
 	}
 
 	// Another replica finishes a pass; the next tick, a minute later, skips.
@@ -257,7 +258,7 @@ func TestAppTimers(t *testing.T) {
 	if err := next(t, runs, "catch-up next"); err != nil {
 		t.Fatal(err)
 	}
-	if log.pages != 1 {
+	if log.pages != 2 {
 		t.Errorf("a pass just after another replica's read the log")
 	}
 	if c, _, _ := a.Records.CatchUp(ctx); !c.FinishedAt.Equal(other.FinishedAt) {
