@@ -211,6 +211,7 @@ GitHub keeps a record of every webhook it sent and the answer it got. Open the G
 | Slack does not know the `/pullcue` command | The Slack App is not installed in this workspace. On Enterprise Grid, an Org Admin has not added it to this workspace |
 | The status page reports a missing scope | Someone who manages the Slack App adds it and installs the Slack App again. See [New permissions](maintenance.md#new-permissions-after-an-upgrade) |
 | The setup page says the two tokens belong to different Slack Apps, or the log at startup does, after `the Slack App's tokens are not as this release needs` | Copy both tokens again from the settings of the same Slack App, and replace them in PullCue |
+| The log at startup says `could not read the Slack App's ID` | On Enterprise Grid, when the Slack App is installed for the whole organisation, expect this with `team_access_not_granted`. PullCue works, but it cannot check that the two tokens belong to the same Slack App, so make sure that you copied both from the same one. In any other case, the log line gives the reason, after `err` |
 | Commands work only some of the time | Another PullCue is connected to the same Slack App and receives some of the events. Give each deployment a Slack App of its own |
 | `/pullcue add` says PullCue is not in the channel | Type `/invite @PullCue` in the channel first |
 | A pull request was not posted to a channel | Check the channel's notifications with `/pullcue list`. One of them has to cover the pull request: its repository, and the team or labels if the notification names any |
