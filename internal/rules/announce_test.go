@@ -100,6 +100,8 @@ func TestNotesSumUpANotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Notes are sent in the background, so each is waited for before the next.
+	fx.notes(t)
 	// Only the person it pings changes.
 	e = EditOf(added)
 	e.Ping = pingsDana
@@ -107,7 +109,9 @@ func TestNotesSumUpANotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fx.notes(t)
 	removePings(t, fx.svc, 1)
+	fx.notes(t)
 	now, found, err := fx.db.Rule(ctx, changed.Number)
 	if err != nil || !found {
 		t.Fatalf("the rule: found %v, %v", found, err)
