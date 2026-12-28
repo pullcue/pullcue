@@ -62,7 +62,7 @@ If you set `PULLCUE_STATUS_GITHUB_TEAM`, and `/status` on your address is routed
 
 When nothing is wrong, the page starts with "Everything is working." Check these rows:
 
-- **GitHub App:** no permission or event is reported missing, and no red line says that the GitHub App is public.
+- **GitHub App:** no permission or event is reported missing, and no red line says that the GitHub App has more permissions than PullCue needs or is public.
 - **Webhooks:** the latest arrived. This proves that GitHub can reach your address and that the webhook secret is right.
 - **Installed on:** each organisation you expect is there, with its repositories.
 - **Connection to Slack:** PullCue is connected.

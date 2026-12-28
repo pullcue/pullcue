@@ -209,6 +209,22 @@ func TestDifferences(t *testing.T) {
 	}
 }
 
+// More permissions than PullCue needs are a problem of the GitHub App's row,
+// which still says that it has every one it needs.
+func TestExcess(t *testing.T) {
+	f := healthy()
+	f.App.Excess = []string{"The GitHub App has more permissions than PullCue needs.", "Take them away."}
+	body := draw(t, f, true).Body.String()
+	if got := summary(t, body); got != "1 thing needs attention: GitHub App." {
+		t.Errorf("the summary is %q", got)
+	}
+	sec := sectionOf(t, body, "GitHub App")
+	if p := problems(sec); !slices.Equal(p, f.App.Excess) {
+		t.Errorf("problems %q", p)
+	}
+	expectIn(t, "GitHub App", sec, "It has every permission")
+}
+
 // That the app is public is a problem of the GitHub App's row, with what to
 // do about it.
 func TestPublic(t *testing.T) {

@@ -242,6 +242,52 @@ func publicApp(t *testing.T, checkFails bool) *githubapp.App {
 	})
 }
 
+// An app with more permissions than PullCue needs is warned about when PullCue
+// starts and on the status page, with the address of its settings.
+func TestExcessPermissions(t *testing.T) {
+	_, slack, _ := standIns(t, http.StatusOK)
+	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			reg := strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1)
+			_, _ = io.WriteString(w, strings.Replace(reg, `"permissions":{`, `"permissions":{"contents":"write",`, 1))
+		case "/app/hook/deliveries", "/app/installations":
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	const web = "https://github.com"
+	wants := []string{"Contents: Read and write, which PullCue does not need", "https://github.com/organizations/pullcue/settings/apps/pullcue"}
+
+	var buf bytes.Buffer
+	reportExcess(slog.New(slog.NewTextHandler(&buf, nil)), web, checkGitHub(t.Context(), gh, false))
+	cfg := config.Config{StoreURL: "mem:"}
+	cfg.GitHub.WebURL = web
+	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
+	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
+	a, err := buildOver(t, cfg, quietLog(), "dev", gh, slack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	page := getStatus(t, a)
+	for _, want := range wants {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("the log lacks %q: %s", want, buf.String())
+		}
+		if !strings.Contains(page, want) {
+			t.Errorf("the status page lacks %q:\n%s", want, page)
+		}
+	}
+
+	buf.Reset()
+	reportExcess(slog.New(slog.NewTextHandler(&buf, nil)), web, checkGitHub(t.Context(), publicApp(t, false), false))
+	if buf.Len() > 0 {
+		t.Errorf("a warning about an app with the right permissions: %s", buf.String())
+	}
+}
+
 // PullCue warns about a public app when it starts, in either mode.
 func TestStartPublicApp(t *testing.T) {
 	_, slack, key := standIns(t, http.StatusOK)

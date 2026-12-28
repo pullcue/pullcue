@@ -336,6 +336,14 @@ func reportPublic(log *slog.Logger, web string, c githubapp.AppCheck) {
 	}
 }
 
+// reportExcess warns if the app has more permissions than this release needs.
+// It is logged in both modes, as reportPublic is.
+func reportExcess(log *slog.Logger, web string, c githubapp.AppCheck) {
+	if w := c.Registration.ExcessWarning(web, c.Excess); w != nil {
+		log.Warn(strings.Join(w, " "), "github_app", c.Registration.Slug)
+	}
+}
+
 // validateSlack checks the two tokens. The bot token's check keeps the
 // install model and the app's ID in the client, and both are logged. It
 // fails if Slack refuses either token, so that a refused app-level token is
@@ -670,6 +678,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		r := checkGitHub(ctx, gh, inSetup)
 		ghCheck = &r
 		reportPublic(log, cfg.GitHub.WebURL, r)
+		reportExcess(log, cfg.GitHub.WebURL, r)
 	}
 	if slackHalf.Complete() {
 		r := checkSlack(ctx, slack, appToken)

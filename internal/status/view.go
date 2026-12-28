@@ -168,6 +168,9 @@ func appRow(a App) row {
 	for _, d := range a.Differences {
 		r.problem(sentence(d))
 	}
+	for _, e := range a.Excess {
+		r.problem(e)
+	}
 	for _, p := range a.Public {
 		r.problem(p)
 	}

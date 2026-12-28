@@ -24,6 +24,9 @@ type AppCheck struct {
 	// Differences are the ways the registration falls short of the spec, in
 	// a stable order.
 	Differences []string
+	// Excess are the permissions the app has beyond the spec, as Spec.Excess
+	// gives them.
+	Excess []string
 	// Public is whether anyone on GitHub can install the app, which is
 	// never right (see Registration.PublicWarning). PublicErr is why that
 	// could not be found out.
@@ -224,6 +227,7 @@ func (a *App) compareRegistration(ctx context.Context, spec Spec) AppCheck {
 		return c
 	}
 	c.Differences = spec.Diff(c.Registration)
+	c.Excess = spec.Excess(c.Registration)
 	return c
 }
 

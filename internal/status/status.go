@@ -53,6 +53,9 @@ type App struct {
 	// Differences are the ways the registration falls short of what this
 	// release needs, as sentences.
 	Differences []string
+	// Excess is the notice, as sentences, that the app has more permissions
+	// than this release needs. It is empty when it has no more.
+	Excess []string
 	// Public is the notice, as sentences, that anyone can install the app.
 	// It is empty when nobody else can. PublicErr is why that could not be
 	// found out.

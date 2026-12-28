@@ -3,6 +3,7 @@ package githubapp
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -60,6 +61,56 @@ func TestSpecDiff(t *testing.T) {
 				t.Errorf("Diff =\n%q\nwant\n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSpecExcess(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(*Registration)
+		want   []string
+	}{
+		{"matching", func(*Registration) {}, nil},
+		{"a missing permission is no excess", func(r *Registration) { delete(r.Permissions, "checks") }, nil},
+		{"no access", func(r *Registration) { r.Permissions["contents"] = "none" }, nil},
+		{"an extra event", func(r *Registration) { r.Events = append(r.Events, "push") }, nil},
+		{"extra permissions and a higher level, in order", func(r *Registration) {
+			r.Permissions["pull_requests"] = "write"
+			r.Permissions["organization_administration"] = "read"
+			r.Permissions["contents"] = "write"
+			r.Permissions["members"] = "admin"
+		}, []string{
+			"Contents: Read and write, which PullCue does not need",
+			"Members: Admin, and PullCue needs only Read-only",
+			"Organization administration: Read-only, which PullCue does not need",
+			"Pull requests: Read and write, and PullCue needs only Read-only",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reg := matching()
+			tt.change(&reg)
+			if got := CurrentSpec().Excess(reg); !slices.Equal(got, tt.want) {
+				t.Errorf("Excess =\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExcessWarning(t *testing.T) {
+	reg := Registration{Slug: "pullcue", Owner: Account{Login: "acme", Type: "Organization"}}
+	if w := reg.ExcessWarning("https://github.com", nil); w != nil {
+		t.Errorf("a warning about nothing: %q", w)
+	}
+	w := strings.Join(reg.ExcessWarning("https://github.com", []string{"Contents: Read-only, which PullCue does not need"}), " ")
+	for _, want := range []string{"Contents: Read-only, which PullCue does not need.", "https://github.com/organizations/acme/settings/apps/pullcue."} {
+		if !strings.Contains(w, want) {
+			t.Errorf("the warning lacks %q: %s", want, w)
+		}
+	}
+	// The registration may not say where its settings are.
+	if w := strings.Join((Registration{}).ExcessWarning("https://github.com", []string{"x"}), " "); strings.Contains(w, "settings are at") {
+		t.Errorf("the warning gives an address it does not know: %s", w)
 	}
 }
 

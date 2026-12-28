@@ -121,8 +121,8 @@ func (s Spec) EventNames() []string {
 
 // Diff lists, in a stable order, each way the registration falls short of
 // the spec: a permission missing or at a lower level, or an event not
-// subscribed to. A higher level, or a permission or event the spec does not
-// ask for, is not reported.
+// subscribed to. Excess reports a higher level, or a permission the spec does
+// not ask for. An event the spec does not ask for is not reported.
 func (s Spec) Diff(reg Registration) []string {
 	var diffs []string
 	names := make([]string, 0, len(s.Permissions))
@@ -146,4 +146,60 @@ func (s Spec) Diff(reg Registration) []string {
 		}
 	}
 	return diffs
+}
+
+// Excess lists, in the order of their names, each permission the registration
+// has beyond the spec: one the spec does not ask for, or one at a higher level.
+// PullCue works all the same, but whoever got hold of its credentials could do
+// more with them.
+func (s Spec) Excess(reg Registration) []string {
+	var excess []string
+	for perm, has := range reg.Permissions {
+		want, asked := s.Permissions[perm]
+		switch {
+		case has == "none":
+		case !asked:
+			excess = append(excess, fmt.Sprintf("%s: %s, which PullCue does not need", permissionName(perm), levelName(has)))
+		case levels[has] > levels[want]:
+			excess = append(excess, fmt.Sprintf("%s: %s, and PullCue needs only %s", permissionName(perm), levelName(has), levelName(want)))
+		}
+	}
+	slices.Sort(excess)
+	return excess
+}
+
+// permissionName is GitHub's name for a permission, or one made from its key,
+// such as "Contents" from contents, if it is not in permissionNames.
+func permissionName(perm string) string {
+	if n, ok := permissionNames[perm]; ok {
+		return n.name
+	}
+	name := strings.ReplaceAll(perm, "_", " ")
+	if name == "" {
+		return perm
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// levelName is GitHub's name for a permission level, or the level itself if it
+// is not in levelNames.
+func levelName(level string) string {
+	if n, ok := levelNames[level]; ok {
+		return n
+	}
+	return level
+}
+
+// ExcessWarning is what to tell whoever runs PullCue when the app has the
+// permissions in excess, which Spec.Excess gives: sentences for the log and
+// the status page. It is nil if there are none. web is GitHub's web address.
+func (r Registration) ExcessWarning(web string, excess []string) []string {
+	if len(excess) == 0 {
+		return nil
+	}
+	fix := "PullCue does not use them. To take them away, open the GitHub App's settings on GitHub, choose Permissions & events, and set each one to what PullCue needs, or to No access."
+	if u := r.Owner.AppSettingsURL(web, r.Slug); u != "" {
+		fix += " The settings are at " + u + "."
+	}
+	return []string{"The GitHub App has more permissions than PullCue needs. " + strings.Join(excess, ". ") + ".", fix}
 }

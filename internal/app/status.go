@@ -95,7 +95,8 @@ func githubFacts(c githubapp.AppCheck, web string) (status.App, status.Installat
 			status.Installations{Err: errors.New("the GitHub App itself could not be read")}
 	}
 	reg := c.Registration
-	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences, PublicErr: c.PublicErr}
+	app := status.App{Name: reg.Name, Slug: reg.Slug, Owner: reg.Owner.Login, Differences: c.Differences,
+		Excess: reg.ExcessWarning(web, c.Excess), PublicErr: c.PublicErr}
 	if c.Public {
 		app.Public = reg.PublicWarning(web).Lines()
 	}
