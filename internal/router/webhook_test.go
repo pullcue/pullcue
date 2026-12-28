@@ -203,7 +203,7 @@ func TestAKeptFailureLeavesTheLookupAlone(t *testing.T) {
 		}
 	}
 	// The pass that looked up the first head finishes, and the push is left.
-	done, save := LookedUp(*b.record(), []string{"aaa"})
+	done, save := Queued(*b.record(), []string{"aaa"})
 	if save || !slices.Equal(done.Look, []string{"bbb"}) {
 		t.Errorf("save %v with %q still to be looked up, want no save and the push", save, done.Look)
 	}
@@ -212,28 +212,23 @@ func TestAKeptFailureLeavesTheLookupAlone(t *testing.T) {
 func TestFinishingAPass(t *testing.T) {
 	owed := []records.Entry{{Event: records.EventMerged}}
 	for _, tc := range []struct {
-		name         string
-		owed         []records.Entry
-		look, given  []string
-		left         []string
-		saveQueued   bool
-		saveLookedUp bool
+		name        string
+		owed        []records.Entry
+		look, given []string
+		left        []string
+		save        bool
 	}{
 		{name: "nothing to do"},
-		{name: "owed alone", owed: owed, saveQueued: true},
-		{name: "nothing was kept", look: []string{"aaa"}, given: []string{"aaa"}, saveQueued: true, saveLookedUp: true},
-		{name: "something was kept", owed: owed, look: []string{"aaa"}, left: []string{"aaa"}, saveQueued: true},
-		{name: "for one of two", look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, saveQueued: true, saveLookedUp: true},
+		{name: "owed alone", owed: owed, save: true},
+		{name: "a commit looked up", look: []string{"aaa"}, given: []string{"aaa"}, save: true},
+		{name: "a commit still to be handled", owed: owed, look: []string{"aaa"}, left: []string{"aaa"}, save: true},
+		{name: "one of two", look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, save: true},
+		{name: "one of two, with entries owed", owed: owed, look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, save: true},
+		{name: "a commit that another pass has cleared", look: []string{"mmm"}, given: []string{"aaa"}, left: []string{"mmm"}},
 	} {
-		pr := records.PullRequest{Ref: ref, Owed: tc.owed, Look: tc.look}
-		got, save := Queued(pr, tc.given)
-		if save != tc.saveQueued || len(got.Owed) != 0 || !slices.Equal(got.Look, tc.left) {
+		got, save := Queued(records.PullRequest{Ref: ref, Owed: tc.owed, Look: tc.look}, tc.given)
+		if save != tc.save || len(got.Owed) != 0 || !slices.Equal(got.Look, tc.left) {
 			t.Errorf("%s: Queued gives %+v, save %v", tc.name, got, save)
-		}
-		// What the record owes by now is another pass's to put in the queue.
-		got, save = LookedUp(pr, tc.given)
-		if save != tc.saveLookedUp || len(got.Owed) != len(tc.owed) || !slices.Equal(got.Look, tc.left) {
-			t.Errorf("%s: LookedUp gives %+v, save %v", tc.name, got, save)
 		}
 	}
 }

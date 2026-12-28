@@ -249,26 +249,13 @@ func without(commits []string, done ...string) []string {
 }
 
 // Queued is a record as it is saved once the entries it owes are in the queue and
-// the failures kept for the commits in its Look have been listed. none are those
-// of the commits that nothing was kept for. save is false if that leaves the
-// record as it is.
-func Queued(pr records.PullRequest, none []string) (queued records.PullRequest, save bool) {
-	queued, save = LookedUp(pr, none)
-	if len(queued.Owed) > 0 {
-		queued.Owed, save = nil, true
-	}
-	return queued, save
-}
-
-// LookedUp is a record as it is saved once the failures kept for some commits
-// have been handled. Handling them can have saved the record, so pr is the record
-// as it is by then. What it owes, and a commit that has come to be named
-// meanwhile, are left to the pass that saved them or the next. save is false if
-// the record names none of the commits.
-func LookedUp(pr records.PullRequest, commits []string) (done records.PullRequest, save bool) {
+// the failures kept for some of the commits in its Look have been handled, or none
+// were kept. Another commit that has come to be named meanwhile is left to the pass
+// that named it or the next. save is false if that leaves the record as it is.
+func Queued(pr records.PullRequest, commits []string) (queued records.PullRequest, save bool) {
 	look := without(pr.Look, commits...)
-	save = len(look) != len(pr.Look)
-	pr.Look = look
+	save = len(pr.Owed) > 0 || len(look) != len(pr.Look)
+	pr.Owed, pr.Look = nil, look
 	return pr, save
 }
 

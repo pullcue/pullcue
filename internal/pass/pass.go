@@ -324,11 +324,8 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 	return nil
 }
 
-// finish handles the failures that were kept for the commits in look, and saves
-// the record with nothing left to do. What it owed is in the queue already.
-//
-// A record that has changed meanwhile is left to the pass that changed it, which
-// does whatever it finds undone.
+// finish handles the failures that were kept for the commits in look, and clears
+// those commits and what the record owed, which is in the queue already.
 //
 // happened is when the webhook of this pass took place. A failure that is older
 // counts from then: the pull request did not have the commit before, so there was
@@ -349,7 +346,7 @@ func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []stri
 		}
 		some, found = append(some, commit), append(found, kept...)
 	}
-	if err := r.save(ctx)(router.Queued(pr, none)); err != nil {
+	if err := r.clear(ctx, pr, none); err != nil {
 		return err
 	}
 	if len(found) == 0 {
@@ -368,25 +365,43 @@ func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []stri
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("handling a failure that came before its pull request: %w", err)
 	}
-	now, ok, err := r.Records.PR(ctx, pr.Ref)
+	now, ok, err := r.queued(ctx, pr.Ref)
 	if err != nil || !ok {
 		return err
 	}
-	return r.save(ctx)(router.LookedUp(now, some))
+	return r.clear(ctx, now, some)
 }
 
-// save returns a function that saves a record if there is something to save. If
-// the record has changed since it was read, that is left as it is.
-func (r *Runner) save(ctx context.Context) func(pr records.PullRequest, save bool) error {
-	return func(pr records.PullRequest, save bool) error {
+// clear saves a record without the commits, which the pass has dealt with, and
+// without the entries it owes, which are in the queue.
+//
+// If another pass has saved the record meanwhile, clear reads it and tries again. The
+// other cannot do it instead, since it does not know what this pass has dealt with.
+// If others are first at every try, the pull request's next pass clears the rest.
+func (r *Runner) clear(ctx context.Context, pr records.PullRequest, commits []string) error {
+	for range tries {
+		cleared, save := router.Queued(pr, commits)
 		if !save {
 			return nil
 		}
-		if _, err := r.Records.SavePR(ctx, pr); err != nil && !errors.Is(err, records.ErrConflict) {
+		_, err := r.Records.SavePR(ctx, cleared)
+		if !errors.Is(err, records.ErrConflict) {
 			return err
 		}
-		return nil
+		var found bool
+		if pr, found, err = r.queued(ctx, pr.Ref); err != nil || !found {
+			return err
+		}
 	}
+	return nil
+}
+
+// queued reads a record, and puts what another pass has left it owing in the queue.
+func (r *Runner) queued(ctx context.Context, ref records.PRRef) (pr records.PullRequest, found bool, err error) {
+	if pr, found, err = r.Records.PR(ctx, ref); err != nil || !found {
+		return pr, false, err
+	}
+	return pr, true, r.handOver(ctx, pr)
 }
 
 // logSkipped logs what an author is not told. The worker says what comes of each
