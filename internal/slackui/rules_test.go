@@ -657,7 +657,6 @@ func TestRuleViewLimits(t *testing.T) {
 		"edit form":                FormView(RuleForm{Edit: edit, ListView: long("V", 30)}),
 		"refused form":             FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong}),
 		"refused form with groups": FormView(RuleForm{Edit: edit, ListView: long("V", 30), Notice: "Not saved.", Messages: wrong, Groups: GroupMenu{Shown: true}}),
-		"card sizes":               CardSizesView(),
 		"delete":                   DeleteView(many[0], long("V", 30), web),
 		"connect":                  ConnectView("Run /pullcue connect, then open the list again."),
 	}
@@ -729,9 +728,6 @@ func TestRuleViewLimits(t *testing.T) {
 					default:
 						t.Fatalf("unexpected accessory %+v", a)
 					}
-				case *slack.ImageBlock:
-					check("image address", b.ImageURL, 3000)
-					check("alt text", b.AltText, 2000)
 				case *slack.HeaderBlock:
 					check("header", b.Text.Text, 150)
 				case *slack.ContextBlock:

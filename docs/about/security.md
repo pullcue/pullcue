@@ -109,7 +109,7 @@ GitHub must be able to reach `/github/webhook`. For github.com, that means the p
 - **Slack,** over HTTPS and an encrypted WebSocket.
 - **Google Cloud,** over HTTPS, if you use Firestore as the data store.
 
-The icons in PullCue's Slack messages, and the pictures of the card sizes in its forms, are images hosted on `pullcue.dev`. PullCue does not fetch them itself. It gives Slack their addresses, which are the same for every deployment and contain no information about you, your repositories or your pull requests. It also gives Slack the address of the pull request author's picture on GitHub.
+The icons in PullCue's Slack messages are images hosted on `pullcue.dev`. PullCue does not fetch them itself. It gives Slack their addresses, which are the same for every deployment and contain no information about you, your repositories or your pull requests. It also gives Slack the address of the pull request author's picture on GitHub.
 
 ## Logs and metrics
 
