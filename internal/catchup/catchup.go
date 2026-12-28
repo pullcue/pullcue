@@ -39,8 +39,8 @@ const (
 	// replicas whose timers fall in the same half of an interval run one pass
 	// between them.
 	Recent = Interval / 2
-	// SetupWait is how long after its first start PullCue asks again for the
-	// webhooks that setup mode refused. By then a proxy or a load balancer
+	// SetupWait is how long after a start PullCue asks again for the webhooks
+	// that setup mode refused, if it has yet to do so. By then a proxy or a load balancer
 	// should send webhooks to this copy, and not to the one in setup mode or to
 	// none.
 	SetupWait = time.Minute
@@ -59,15 +59,16 @@ var events = []string{
 	"workflow_run",
 }
 
-// installEvents are the events that PullCue asks for again after its first
-// start however old they are. Installing the GitHub App during setup sends
-// them. The others could be about pull requests from before someone changed to
-// an empty store, and would send late notifications.
-var installEvents = []string{"installation", "installation_repositories"}
-
-// AsksAfterSetup reports whether PullCue asks for a webhook of the event again
-// after its first start, however long before that GitHub sent it.
-func AsksAfterSetup(event string) bool { return slices.Contains(installEvents, event) }
+// AsksAfterSetup reports whether PullCue asks for the webhook of an attempt
+// again after its first start, however long before that GitHub sent it. It does
+// for those that installing the GitHub App during setup sends. The others could
+// do harm so late: one about a pull request sends a late notification if someone
+// has changed to an empty store, and one that takes a repository away deletes
+// what has been posted since the repository was given back.
+func AsksAfterSetup(at githubapp.Attempt) bool {
+	return at.Event == "installation" && at.Action == "created" ||
+		at.Event == "installation_repositories" && at.Action == "added"
+}
 
 // GitHub is the app's delivery log.
 type GitHub interface {
@@ -142,58 +143,61 @@ type group struct {
 	asked time.Time
 }
 
-// Pass reads the delivery log back to the time in the catch-up record, less
-// the overlap, and asks GitHub to redeliver each delivery of an event PullCue
-// handles that has no successful attempt, oldest first. It records that it asks
-// for each before it asks for the first. The catch-up record moves forward
-// only if every call succeeded; otherwise Pass returns the errors and the next
-// pass reads the same stretch again.
+// Pass is the pass at startup. It always reads the delivery log, as pass does.
 //
 // With no catch-up record this is PullCue's first start, and Pass writes one
-// with the current time. The first pass runs SetupWait after that, and also asks
-// for the webhooks about installations that failed at any time before it, since
-// setup mode refuses them.
+// with the current time. Until a pass has asked for the webhooks that setup mode
+// refused, Pass waits SetupWait first.
 func (r *Runner) Pass(ctx context.Context) error {
-	start := r.now()
 	c, found, err := r.db.CatchUp(ctx)
 	if err != nil {
 		return fmt.Errorf("reading the catch-up record: %w", err)
 	}
 	if !found {
-		c = records.CatchUp{ReadTo: start, FinishedAt: start, FirstStart: start, SetupPending: true}
+		now := r.now()
+		c = records.CatchUp{ReadTo: now, FinishedAt: now, FirstStart: now, SetupPending: true}
 		if err := r.db.PutCatchUp(ctx, c); err != nil {
 			return fmt.Errorf("writing the first catch-up record: %w", err)
 		}
-		r.log.Info("catch-up started", "from", start)
+		r.log.Info("catch-up started", "from", now)
 	}
 	r.finished(c.FinishedAt)
 	if c.SetupPending {
-		if left := c.FirstStart.Add(SetupWait).Sub(start); left > 0 {
-			r.sleep(ctx, left)
-			if ctx.Err() != nil {
-				// PullCue is stopping. The record says what is left to do.
-				return nil
-			}
-			start = r.now()
+		r.sleep(ctx, SetupWait)
+		if ctx.Err() != nil {
+			// PullCue is stopping. The record says what is left to do.
+			return nil
+		}
+		// Another replica may have done it meanwhile.
+		if c, _, err = r.db.CatchUp(ctx); err != nil {
+			return fmt.Errorf("reading the catch-up record: %w", err)
 		}
 	}
+	return r.pass(ctx, c)
+}
 
-	oldest := start.Add(-LogLife)
+// pass reads the delivery log back to the time in the catch-up record, less
+// the overlap, and asks GitHub to redeliver each delivery of an event PullCue
+// handles that has no successful attempt, oldest first. It records that it asks
+// for each before it asks for the first. The catch-up record moves forward
+// only if every call succeeded; otherwise pass returns the errors and the next
+// one reads the same stretch again.
+//
+// The first pass also asks for the older deliveries that AsksAfterSetup names,
+// if they are on the pages it reads. A new GitHub App's whole log is
+// usually on the first page.
+func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
+	start := r.now()
 	since := c.ReadTo.Add(-Overlap)
-	if since.Before(oldest) {
+	if oldest := start.Add(-LogLife); since.Before(oldest) {
 		since = oldest
 	}
-	// setup is how far back the webhooks about installations are asked for.
-	setup := since
-	if c.SetupPending {
-		setup = oldest
-	}
-	attempts, pages, err := r.read(ctx, setup)
+	attempts, pages, err := r.read(ctx, since)
 	if err != nil {
 		return fmt.Errorf("reading the delivery log: %w", err)
 	}
 
-	missed := pending(groups(attempts, since), setup)
+	missed := pending(groups(attempts, since), c.SetupPending)
 	var asked, givenUp int
 	var errs []error
 	// Every record is written before the first webhook is asked for. Until its
@@ -241,12 +245,16 @@ func (r *Runner) TimedPass(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading the catch-up record: %w", err)
 	}
-	if found && r.now().Sub(c.FinishedAt) < Recent {
+	if !found {
+		return r.Pass(ctx)
+	}
+	if r.now().Sub(c.FinishedAt) < Recent {
 		r.finished(c.FinishedAt)
 		r.log.Info("catch-up pass skipped: a pass finished recently", "finished_at", c.FinishedAt)
 		return nil
 	}
-	return r.Pass(ctx)
+	r.finished(c.FinishedAt)
+	return r.pass(ctx, c)
 }
 
 // read lists the delivery log, newest first, a page at a time, until a page
@@ -315,13 +323,12 @@ func AsksAgain(latest githubapp.Attempt) bool {
 
 // pending picks the deliveries to ask for again, oldest first by their
 // first attempt: those in the window, of an event PullCue handles, with no
-// successful attempt, unless AsksAgain rules them out. One about an
-// installation needs only an attempt after setup, which can be before the
-// window.
-func pending(gs []*group, setup time.Time) []*group {
+// successful attempt, unless AsksAgain rules them out. With setup, those that
+// AsksAfterSetup names can be from before the window.
+func pending(gs []*group, setup bool) []*group {
 	var out []*group
 	for _, g := range gs {
-		in := g.inWindow || AsksAfterSetup(g.latest.Event) && g.latest.DeliveredAt.After(setup)
+		in := g.inWindow || setup && AsksAfterSetup(g.latest)
 		if !in || g.ok || !AsksAgain(g.latest) {
 			continue
 		}

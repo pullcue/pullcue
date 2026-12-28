@@ -224,7 +224,7 @@ func judgeWebhooks(m moment) ([]string, bool) {
 		return nil, false
 	}
 	d := w.FailingNewest
-	if m.CatchUp.duringSetup(d) {
+	if w.refusedInSetup(d, m.CatchUp) {
 		return nil, false
 	}
 	first := fmt.Sprintf("PullCue has not accepted GitHub's last %d webhooks, the first of them at %s. %s", w.Failing, at(w.FailingSince), latestFailed(d))
@@ -244,7 +244,9 @@ func webhookAdvice(code int) string {
 		return "Something in front of PullCue does not route `/github/webhook` to it."
 	case 500:
 		return "PullCue itself failed. The log says why."
-	case 503, 504:
+	case 504:
+		return "PullCue did not answer in time. Check the firewall, proxy or load balancer in front of PullCue, and PullCue's log."
+	case 503:
 		return "GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log."
 	case 0, 502:
 		// GitHub also gives 502 when it could not connect at all.

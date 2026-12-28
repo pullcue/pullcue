@@ -128,7 +128,7 @@ type Delivery struct {
 	Accepted bool
 	Outcome  string
 	Code     int
-	// AskedAfterSetup is whether PullCue asks for a webhook of this event again
+	// AskedAfterSetup is whether PullCue asks for a webhook like this one again
 	// after its first start, however old it is.
 	AskedAfterSetup bool
 }
@@ -189,21 +189,23 @@ type Trouble struct {
 // CatchUp is the catch-up record's last finished pass.
 type CatchUp struct {
 	Err error
-	// Found is false if no pass has finished yet.
+	// Found is false if there is no record yet. FinishedAt is when the last
+	// pass finished or, with SetupPending, PullCue's first start.
 	Found      bool
 	FinishedAt time.Time
 	// FirstStart is when PullCue first started normally, or zero if that is not
-	// known. SetupPending is whether it has still to ask for the webhooks about
-	// installations from before that.
+	// known. SetupPending is whether its first pass, which also asks for the
+	// webhooks that setup mode refused, has still to finish.
 	FirstStart   time.Time
 	SetupPending bool
 }
 
-// duringSetup reports whether GitHub made the attempt before PullCue first
-// started normally. Setup mode refuses every webhook, so that it failed says
-// nothing about whether GitHub can reach PullCue.
-func (c CatchUp) duringSetup(d Delivery) bool {
-	return !d.Accepted && d.At.Before(c.FirstStart)
+// refusedInSetup reports whether setup mode refused the attempt, so that its
+// failure says nothing about whether GitHub can reach PullCue. Setup mode
+// answers 503 until PullCue's first start. If PullCue has accepted any webhook, it
+// was set up before, and only the store is new.
+func (w Webhooks) refusedInSetup(d Delivery, c CatchUp) bool {
+	return w.Accepted == 0 && d.Code == http.StatusServiceUnavailable && d.At.Before(c.FirstStart)
 }
 
 // AlertsTo is where alerts go: to a channel or to a user, by ID. With

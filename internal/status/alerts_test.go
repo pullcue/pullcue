@@ -286,8 +286,9 @@ func TestAlertsWebhooks(t *testing.T) {
 			f.Webhooks.Lasting, f.Webhooks.FailingSince = false, drawn.Add(-24*time.Hour)
 		}, "unknown"},
 		{"failing and lasting, with nothing accepted", func(f *Facts) { failing(f); f.Webhooks.Proven = false }, "present"},
-		{"last failed during setup", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn }, "unknown"},
-		{"failing since setup", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn.Add(-20 * time.Minute) }, "present"},
+		{"refused in setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.CatchUp.FirstStart = 0, drawn }, "unknown"},
+		{"failing before a new store's first start", func(f *Facts) { failing(f); f.CatchUp.FirstStart = drawn }, "present"},
+		{"failing since setup", func(f *Facts) { failing(f); f.Webhooks.Accepted, f.CatchUp.FirstStart = 0, drawn.Add(-20*time.Minute) }, "present"},
 		{"none failing", func(*Facts) {}, "absent"},
 		{"an empty log", func(f *Facts) { f.Webhooks = Webhooks{} }, "unknown"},
 		{"only a ping, accepted", func(f *Facts) { f.Webhooks = Webhooks{Sent: 1, Accepted: 1} }, "unknown"},
@@ -305,12 +306,13 @@ func TestAlertsWebhooks(t *testing.T) {
 
 func TestWebhookAdvice(t *testing.T) {
 	const unreachable = "GitHub cannot reach PullCue. Check DNS, the certificate and the route to `/github/webhook`."
+	const late = "PullCue did not answer in time. Check the firewall, proxy or load balancer in front of PullCue, and PullCue's log."
 	const refused = "GitHub reached PullCue's address, but PullCue did not take the webhook. Check the proxy or load balancer in front of PullCue, and PullCue's log."
 	for code, want := range map[int]string{
 		401: "The webhook secret that PullCue has differs from the one set in the GitHub App.",
 		404: "Something in front of PullCue does not route `/github/webhook` to it.",
 		500: "PullCue itself failed. The log says why.",
-		0:   unreachable, 502: unreachable, 503: refused, 504: refused,
+		0:   unreachable, 502: unreachable, 503: refused, 504: late,
 		403: "", 301: "",
 	} {
 		f := healthy()

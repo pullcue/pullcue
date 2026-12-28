@@ -262,7 +262,7 @@ func webhooksRow(w Webhooks, c CatchUp) row {
 	case w.Sent == 0:
 		r.problem("GitHub has sent PullCue no webhooks in the last 3 days, which is as far back as its log goes.")
 		return r
-	case c.duringSetup(w.Newest):
+	case w.refusedInSetup(w.Newest, c):
 		r.line(sentDuringSetup(w.Newest, c))
 		return r
 	case w.Accepted == 0 && w.Sent == 1:
@@ -293,14 +293,14 @@ func webhooksRow(w Webhooks, c CatchUp) row {
 }
 
 // sentDuringSetup is the sentences for a newest attempt from before PullCue
-// first started normally. It is no problem, and does not look like one.
+// first started normally, which setup mode refused. It is no problem, and does not look like one.
 func sentDuringSetup(d Delivery, c CatchUp) string {
 	s := "GitHub sent the latest webhook, " + code(event(d)) + " at " + at(d.At) + ", while PullCue was being set up, so PullCue did not take it."
 	switch {
 	case !d.AskedAfterSetup:
 		return s + " None has arrived since."
 	case c.SetupPending:
-		return s + " PullCue will soon ask GitHub to send it again."
+		return s + " PullCue will ask GitHub to send it again."
 	}
 	return s + " PullCue has asked GitHub to send it again."
 }
@@ -373,7 +373,7 @@ func missedRow(c CatchUp, started, now time.Time) row {
 	case c.Err != nil:
 		r.problem(unread(c.Err))
 		return r
-	case !c.Found:
+	case !c.Found, c.SetupPending:
 		r.line(what + " The first check has not finished yet.")
 	default:
 		r.line(what + " The last check finished at " + at(c.FinishedAt) + ".")

@@ -350,36 +350,39 @@ func TestWebhooks(t *testing.T) {
 	}
 }
 
-// A webhook that failed before PullCue's first start is no problem, and the page
-// says what happens to it. One that failed after it is judged like any other.
+// A webhook that setup mode refused is no problem, and the page
+// says what happens to it. Any other failure is judged as ever.
 func TestWebhooksDuringSetup(t *testing.T) {
 	installed := Delivery{At: drawn.Add(-time.Hour), Event: "installation", Action: "created", Outcome: "Service Unavailable", Code: 503, AskedAfterSetup: true}
 	const sent = "GitHub sent the latest webhook, <code>installation.created</code> at 2026-12-17 09:00:00 UTC, while PullCue was being set up, so PullCue did not take it. "
 	const ping = "GitHub sent the latest webhook, <code>ping</code> at 2026-12-17 09:00:00 UTC, while PullCue was being set up, so PullCue did not take it. "
 	first := installed.At.Add(time.Minute)
 	tests := []struct {
-		name    string
-		newest  Delivery
-		catchUp CatchUp
-		want    string
+		name     string
+		newest   Delivery
+		accepted int
+		catchUp  CatchUp
+		want     string
 	}{
-		{"not yet asked for", installed, CatchUp{FirstStart: first, SetupPending: true}, sent + "PullCue will soon ask GitHub to send it again."},
-		{"asked for", installed, CatchUp{FirstStart: first}, sent + "PullCue has asked GitHub to send it again."},
-		{"a ping", Delivery{At: installed.At, Event: "ping", Code: 503}, CatchUp{FirstStart: first, SetupPending: true}, ping + "None has arrived since."},
-		{"failed again after the first start", installed, CatchUp{FirstStart: installed.At.Add(-time.Minute)}, ""},
-		{"an early record, without the first start", installed, CatchUp{}, ""},
+		{"not yet asked for", installed, 0, CatchUp{FirstStart: first, SetupPending: true}, sent + "PullCue will ask GitHub to send it again."},
+		{"asked for", installed, 0, CatchUp{FirstStart: first}, sent + "PullCue has asked GitHub to send it again."},
+		{"a ping", Delivery{At: installed.At, Event: "ping", Code: 503}, 0, CatchUp{FirstStart: first, SetupPending: true}, ping + "None has arrived since."},
+		{"failed again after the first start", installed, 0, CatchUp{FirstStart: installed.At.Add(-time.Minute)}, ""},
+		{"an early record, without the first start", installed, 0, CatchUp{}, ""},
+		{"an answer that setup mode does not give", Delivery{At: installed.At, Event: "installation", Code: 401}, 0, CatchUp{FirstStart: first}, ""},
+		{"a new store for a PullCue that was set up before", installed, 1, CatchUp{FirstStart: first}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := healthy()
-			f.Webhooks = Webhooks{Sent: 2, Failing: 1, FailingNewest: tt.newest, FailingSince: tt.newest.At, Newest: tt.newest}
+			f.Webhooks = Webhooks{Sent: 2, Accepted: tt.accepted, Failing: 1, FailingNewest: tt.newest, FailingSince: tt.newest.At, Newest: tt.newest}
 			tt.catchUp.Found, tt.catchUp.FinishedAt = true, f.CatchUp.FinishedAt
 			f.CatchUp = tt.catchUp
 			sec := sectionOf(t, draw(t, f, true).Body.String(), "Webhooks")
 			got := problems(sec)
 			if tt.want == "" {
-				if len(got) != 2 {
-					t.Errorf("problems %q, want two", got)
+				if len(got) == 0 {
+					t.Errorf("no problem in %q", sec)
 				}
 				return
 			}
@@ -631,6 +634,13 @@ func TestAlertFailure(t *testing.T) {
 		}
 		failed, want = false, ""
 	}
+}
+
+func TestCatchUpFirstPassPending(t *testing.T) {
+	f := healthy()
+	f.CatchUp.SetupPending = true
+	sec := sectionOf(t, draw(t, f, true).Body.String(), "Missed webhooks")
+	expectIn(t, "Missed webhooks", sec, "The first check has not finished yet.")
 }
 
 func TestCatchUpNeverRun(t *testing.T) {

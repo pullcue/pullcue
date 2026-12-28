@@ -20,8 +20,8 @@ type CatchUp struct {
 	// FirstStart is when PullCue first started normally with this store, so
 	// when the record was made. A record that an early build made has none.
 	FirstStart time.Time `json:"first_start,omitzero"`
-	// SetupPending is whether the webhooks about installations that GitHub
-	// sent before the first start have still to be asked for.
+	// SetupPending is whether the webhooks that installing the GitHub App sent
+	// before the first start have still to be asked for.
 	SetupPending bool `json:"setup_pending,omitempty"`
 }
 

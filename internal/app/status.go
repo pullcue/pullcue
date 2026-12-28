@@ -235,7 +235,7 @@ func addFailing(w *status.Webhooks, all []*webhook, more bool) {
 // delivery turns an attempt into the status page's form of it.
 func delivery(at githubapp.Attempt) status.Delivery {
 	return status.Delivery{At: at.DeliveredAt, Event: at.Event, Action: at.Action,
-		Accepted: at.OK(), Outcome: at.Status, Code: at.StatusCode, AskedAfterSetup: catchup.AsksAfterSetup(at.Event)}
+		Accepted: at.OK(), Outcome: at.Status, Code: at.StatusCode, AskedAfterSetup: catchup.AsksAfterSetup(at)}
 }
 
 // slackFacts reads the install model with the bot token and, for an

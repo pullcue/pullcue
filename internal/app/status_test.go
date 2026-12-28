@@ -330,10 +330,17 @@ func TestFirstStartFacts(t *testing.T) {
 	if got, want := catchUpFacts(c, true, nil), (status.CatchUp{Found: true, FinishedAt: first, FirstStart: first, SetupPending: true}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
-	for event, want := range map[string]bool{"installation": true, "installation_repositories": true, "pull_request": false, "ping": false} {
-		w := webhookFacts([]githubapp.Attempt{{ID: 1, GUID: "a", Event: event, DeliveredAt: first, StatusCode: 503}}, "", nil)
-		if w.Newest.AskedAfterSetup != want {
-			t.Errorf("%s: %+v", event, w.Newest)
+	for _, tt := range []struct {
+		event, action string
+		want          bool
+	}{
+		{"installation", "created", true}, {"installation", "deleted", false},
+		{"installation_repositories", "added", true}, {"installation_repositories", "removed", false},
+		{"pull_request", "opened", false}, {"ping", "", false},
+	} {
+		w := webhookFacts([]githubapp.Attempt{{ID: 1, GUID: "a", Event: tt.event, Action: tt.action, DeliveredAt: first, StatusCode: 503}}, "", nil)
+		if w.Newest.AskedAfterSetup != tt.want {
+			t.Errorf("%s.%s: %+v", tt.event, tt.action, w.Newest)
 		}
 	}
 }
