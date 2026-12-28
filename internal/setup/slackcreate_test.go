@@ -357,7 +357,8 @@ func TestSlackCreateForOrg(t *testing.T) {
 	}
 	left := `<li>Restart PullCue.</li>
 <li>If it is not done yet, an Org Admin adds the Slack App to each workspace that should have it, in the organisation's admin dashboard. Nobody can use PullCue until then.</li>
-</ol>`
+</ol>
+` + noAnswerYet
 	inOrder(t, "the secrets screen", slackSecretsGet(w, c).Body.String(), []string{
 		`Connected to the <strong>Acme Grid</strong> organisation as <span class="pill">PullCue</span>.`, "PULLCUE_SLACK_BOT_TOKEN=" + goodBot, left})
 	if rec := slackSaved(w, c, testOrigin); rec.Code != http.StatusSeeOther {

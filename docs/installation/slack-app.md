@@ -29,7 +29,7 @@ You need the address of PullCue's setup page, such as `https://pullcue.example.c
 
 Good to know:
 
-- **`/pullcue` does not answer yet.** Slack says that it failed because the app did not respond. PullCue answers once both halves of setup are done, the [setup token is removed](verify.md#1-remove-the-setup-token) and PullCue is restarted.
+- **`/pullcue` does not answer yet.** Slack says that it failed, or that the app did not respond. PullCue answers once both halves of setup are done, the [setup token is removed](verify.md#1-remove-the-setup-token) and PullCue is restarted.
 - **The configuration token is powerful.** For 12 hours, whoever holds it can create, change and delete your Slack Apps in that workspace. PullCue uses it only to create the Slack App and give it its icon, and keeps no copy. The Slack App and its two tokens keep working after you delete the configuration token.
 - **There is a time limit.** You have an hour to install the Slack App after creating it, and an hour to save the block after installing it. PullCue keeps no copy of the block after that.
 - **If your workspace requires approval,** Slack asks you to request it instead of allowing it. Once an admin has approved the request, go back to the setup page and click the button again, within an hour of creating the Slack App. It is quicker if an admin follows this page in the first place.
@@ -81,7 +81,7 @@ If both pass, the page says "Slack accepted both tokens" and where the bot conne
 
 **This checks the tokens. It does not store them.** PullCue forgets them as soon as it has answered, so that page is the only place the block is shown. If you leave it without saving the block, paste the two tokens again to get it back. Once you have saved it, tick **I have downloaded the block or copied it somewhere safe** and click **I have saved it**. That leads back to the setup home, whose Slack App card now says "Checked", where the bot connects, that its secrets were marked as saved, and what is left: add the Slack App's secrets to PullCue, then restart it. PullCue keeps that much for 30 days, also if it restarts, and nothing of the tokens.
 
-The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing scope, or two tokens that belong to different Slack Apps. It cannot tell that you picked the wrong workspace, so check the workspace's name on the page.
+The check catches the usual mistakes: the two tokens swapped, a different kind of token pasted, a token cut short, a missing scope, or two tokens that belong to different Slack Apps. For an organisation, PullCue may not be able to tell that the tokens belong to different Slack Apps, so take both from the same Slack App's settings. It cannot tell that you picked the wrong workspace, so check the workspace's name on the page.
 
 ### 6. Save the block
 

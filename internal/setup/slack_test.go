@@ -277,6 +277,9 @@ func TestSlackCheckOrgLevel(t *testing.T) {
 	if !strings.Contains(body, orgLeft) {
 		t.Errorf("what is left does not say to add the Slack App to workspaces:\n%s", body)
 	}
+	if !strings.Contains(body, noAnswerYet) {
+		t.Errorf("the screen does not say that /pullcue does not answer yet:\n%s", body)
+	}
 	if card := slackSection(t, get(w, c).Body.String()); !strings.Contains(card, `<p>Connected to the Acme Grid organisation as <span class="pill">PullCue</span>.</p>`) {
 		t.Errorf("the card does not name the organisation:\n%s", card)
 	}
