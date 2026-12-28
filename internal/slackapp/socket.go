@@ -232,7 +232,8 @@ type commandAck struct {
 // request: a command or a submitted form when the handler answers it, and
 // anything else at once and before the handler is called. A change to a user's
 // account that did not deactivate it goes no further than the acknowledgement.
-// For anything else it writes one log line, which says how long the answer took and how long the whole call did.
+// For a request it passes to the handler, it writes one log line, which says
+// how long the answer took and how long the whole call did.
 func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Request) {
 	start := time.Now()
 	ev, err := decode(req)

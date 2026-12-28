@@ -72,6 +72,19 @@ var permissionNames = map[string]struct {
 	"members":       {"Members", true},
 }
 
+// extraNames are GitHub's names for permissions PullCue never asks for, where
+// the permission's key does not give the name. The rest are named from the key.
+var extraNames = map[string]string{
+	"actions_variables":            "Variables",
+	"emails":                       "Email addresses",
+	"organization_hooks":           "Organization webhooks",
+	"repository_advisories":        "Repository security advisories",
+	"repository_custom_properties": "Custom properties",
+	"repository_hooks":             "Webhooks",
+	"security_events":              "Code scanning alerts",
+	"vulnerability_alerts":         "Dependabot alerts",
+}
+
 // levelNames are GitHub's names for the permission levels.
 var levelNames = map[string]string{"read": "Read-only", "write": "Read and write", "admin": "Admin"}
 
@@ -161,7 +174,7 @@ func (s Spec) Excess(reg Registration) []string {
 		case !asked:
 			excess = append(excess, fmt.Sprintf("%s: %s, which PullCue does not need", permissionName(perm), levelName(has)))
 		case levels[has] > levels[want]:
-			excess = append(excess, fmt.Sprintf("%s: %s, and PullCue needs only %s", permissionName(perm), levelName(has), levelName(want)))
+			excess = append(excess, fmt.Sprintf("%s: %s, but PullCue needs %s", permissionName(perm), levelName(has), levelName(want)))
 		}
 	}
 	slices.Sort(excess)
@@ -169,10 +182,13 @@ func (s Spec) Excess(reg Registration) []string {
 }
 
 // permissionName is GitHub's name for a permission, or one made from its key,
-// such as "Contents" from contents, if it is not in permissionNames.
+// such as "Contents" from contents, if its name is not known here.
 func permissionName(perm string) string {
 	if n, ok := permissionNames[perm]; ok {
 		return n.name
+	}
+	if n, ok := extraNames[perm]; ok {
+		return n
 	}
 	name := strings.ReplaceAll(perm, "_", " ")
 	if name == "" {
@@ -192,7 +208,7 @@ func levelName(level string) string {
 
 // ExcessWarning is what to tell whoever runs PullCue when the app has the
 // permissions in excess, which Spec.Excess gives: sentences for the log and
-// the status page. It is nil if there are none. web is GitHub's web address.
+// PullCue's pages. It is nil if there are none. web is GitHub's web address.
 func (r Registration) ExcessWarning(web string, excess []string) []string {
 	if len(excess) == 0 {
 		return nil

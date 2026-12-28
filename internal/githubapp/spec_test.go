@@ -81,9 +81,9 @@ func TestSpecExcess(t *testing.T) {
 			r.Permissions["members"] = "admin"
 		}, []string{
 			"Contents: Read and write, which PullCue does not need",
-			"Members: Admin, and PullCue needs only Read-only",
+			"Members: Admin, but PullCue needs Read-only",
 			"Organization administration: Read-only, which PullCue does not need",
-			"Pull requests: Read and write, and PullCue needs only Read-only",
+			"Pull requests: Read and write, but PullCue needs Read-only",
 		}},
 	}
 	for _, tt := range tests {
@@ -94,6 +94,20 @@ func TestSpecExcess(t *testing.T) {
 				t.Errorf("Excess =\n%q\nwant\n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A permission PullCue never asks for has GitHub's own name where its key does
+// not give it.
+func TestPermissionName(t *testing.T) {
+	for perm, want := range map[string]string{
+		"contents": "Contents", "security_events": "Code scanning alerts",
+		"repository_hooks": "Webhooks", "secret_scanning_alerts": "Secret scanning alerts",
+		"statuses": "Commit statuses",
+	} {
+		if got := permissionName(perm); got != want {
+			t.Errorf("permissionName(%q) = %q, want %q", perm, got, want)
+		}
 	}
 }
 

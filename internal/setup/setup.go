@@ -73,7 +73,7 @@ type Deps struct {
 	// RecheckGitHub and RecheckSlack check a complete half again. The page
 	// calls them when the last check could not reach the service, and
 	// RecheckGitHub also when the GitHub App was public, or GitHub did not
-	// say.
+	// say, or it had more permissions than PullCue needs.
 	RecheckGitHub func(context.Context) githubapp.AppCheck
 	RecheckSlack  func(context.Context) slackapp.Check
 	// NewApp returns the client that calls GitHub as an app created from
@@ -107,6 +107,8 @@ type Wizard struct {
 	origin    string
 	secure    bool
 	registrar *githubapp.Registrar
+	// after calls a function once a duration has passed. Tests replace it.
+	after func(time.Duration, func())
 
 	mu     sync.Mutex
 	github *githubapp.AppCheck
@@ -154,7 +156,7 @@ type Wizard struct {
 // done on the setup page before.
 func New(ctx context.Context, d Deps) *Wizard {
 	w := &Wizard{d: d, github: d.GitHubCheck, slack: d.SlackCheck, storeErr: d.Store.Err,
-		registrar: githubapp.NewRegistrar(d.GitHubAPI), states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
+		registrar: githubapp.NewRegistrar(d.GitHubAPI), after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, states: map[string]time.Time{}, slackStates: map[string]time.Time{}}
 	if d.GitHubCheck != nil {
 		w.public = publicWarning(d.GitHubWeb, *d.GitHubCheck, nil)
 	}
@@ -216,8 +218,8 @@ func (w *Wizard) checks() (*githubapp.AppCheck, *slackapp.Check) {
 
 // recheck checks again each complete half asked for, the GitHub half if
 // github is set and the Slack half if slack is, whose last check could not
-// reach the service, or found the GitHub App public or could not tell. The
-// caller bounds ctx.
+// reach the service, or found the GitHub App public, could not tell, or found
+// more permissions than PullCue needs. The caller bounds ctx.
 func (w *Wizard) recheck(ctx context.Context, github, slack bool) {
 	w.mu.Lock()
 	gh := github && w.d.GitHub.Complete() && w.d.RecheckGitHub != nil && (w.github == nil || githubAgain(*w.github))

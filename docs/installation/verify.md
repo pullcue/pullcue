@@ -47,7 +47,7 @@ The log may also hold earlier starts, from before you removed the token. The las
 | Line | Meaning |
 |---|---|
 | `configuration loaded` | The settings and secrets were read |
-| `GitHub App registration checked` | GitHub accepted the GitHub App's credentials, and its permissions and events are what PullCue needs |
+| `GitHub App registration checked` | GitHub accepted the GitHub App's credentials, and it has every permission and event PullCue needs |
 | `Slack install checked` | Slack accepted the bot token |
 | `listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |

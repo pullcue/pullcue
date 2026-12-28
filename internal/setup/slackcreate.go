@@ -286,6 +286,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string) *slackCrea
 	w.setSlackApp(records.SetupSlackApp{ID: app.ID, Workspace: app.Workspace, CreatedAt: run.at.UTC()})
 	w.setSlackCheck(nil)
 	w.mu.Unlock()
+	w.forgetLater(run.at)
 	w.keepProgress(ctx)
 	return c
 }
@@ -398,7 +399,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	}
-	w.d.Log.Info("Slack App install", "outcome", "installed", slog.Any("", done.app),
+	w.d.Log.Info("Slack App install", "outcome", "installed", slog.Any("", run.app),
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	w.toSlackSecrets(rw, r)
 }
@@ -448,6 +449,7 @@ func (w *Wizard) keepInstalled(ctx context.Context, done *slackRun) bool {
 			}
 		})
 		w.setSlackCheck(nil)
+		w.forgetLater(done.at)
 	}
 	w.mu.Unlock()
 	w.keepProgress(ctx)

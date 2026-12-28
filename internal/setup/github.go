@@ -387,6 +387,18 @@ func (w *Wizard) takeState(states map[string]time.Time, state string, now time.T
 	return ok && now.Before(expires)
 }
 
+// forgetLater has the credentials of what was created or installed at the time
+// at forgotten once heldFor has passed since, also if no page is drawn by then.
+func (w *Wizard) forgetLater(at time.Time) {
+	// The time they are due is what counts, and not the clock when the timer
+	// fires, which may have been set back.
+	due := at.Add(heldFor)
+	w.after(heldFor, func() {
+		w.made(due)
+		w.slackMade(due)
+	})
+}
+
 // made returns a copy of the app created in this run, if there is one. Once
 // heldFor has passed since its creation, it first forgets the app's
 // credentials and the client that holds its ID and key, and keeps the rest.
@@ -764,6 +776,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.setGitHubApp(records.SetupGitHubApp{ID: app.ID, Name: app.Name, Slug: app.Slug, Owner: app.Owner.Login, CreatedAt: now.UTC()})
 	w.setUnchecked(time.Time{})
 	w.mu.Unlock()
+	w.forgetLater(c.at)
 	w.d.Log.Info("GitHub App creation", "outcome", "created", slog.Any("", app))
 	w.keepProgress(ctx)
 	rw.Header().Set("Cache-Control", "no-store")

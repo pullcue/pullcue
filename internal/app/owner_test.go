@@ -242,11 +242,11 @@ func publicApp(t *testing.T, checkFails bool) *githubapp.App {
 	})
 }
 
-// An app with more permissions than PullCue needs is warned about when PullCue
-// starts and on the status page, with the address of its settings.
-func TestExcessPermissions(t *testing.T) {
-	_, slack, _ := standIns(t, http.StatusOK)
-	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+// excessApp returns a client for an organisation's private app that has a
+// permission PullCue does not need.
+func excessApp(t *testing.T) *githubapp.App {
+	t.Helper()
+	return ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app":
 			reg := strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1)
@@ -257,6 +257,13 @@ func TestExcessPermissions(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
+}
+
+// An app with more permissions than PullCue needs is warned about when PullCue
+// starts and on the status page, with the address of its settings.
+func TestExcessPermissions(t *testing.T) {
+	_, slack, _ := standIns(t, http.StatusOK)
+	gh := excessApp(t)
 	const web = "https://github.com"
 	wants := []string{"Contents: Read and write, which PullCue does not need", "https://github.com/organizations/pullcue/settings/apps/pullcue"}
 
@@ -288,8 +295,9 @@ func TestExcessPermissions(t *testing.T) {
 	}
 }
 
-// PullCue warns about a public app when it starts, in either mode.
-func TestStartPublicApp(t *testing.T) {
+// PullCue warns once when it starts, in either mode, about a public app and
+// about one with more permissions than it needs.
+func TestStartWarnings(t *testing.T) {
 	_, slack, key := standIns(t, http.StatusOK)
 	normal := fullConfig(t)
 	normal.GitHub.PrivateKey = config.NewSecret(key)
@@ -304,14 +312,22 @@ func TestStartPublicApp(t *testing.T) {
 		{"normal mode", normal, "GitHub App registration checked"},
 		{"setup mode", inSetup, "in setup mode"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
-				return start(ctx, log, "dev", tt.cfg, publicApp(t, false), slack)
+		for _, app := range []struct {
+			gh   *githubapp.App
+			want string
+		}{
+			{publicApp(t, false), "The GitHub App pullcue is public"},
+			{excessApp(t), "The GitHub App has more permissions than PullCue needs"},
+		} {
+			t.Run(tt.name+": "+app.want, func(t *testing.T) {
+				log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
+					return start(ctx, log, "dev", tt.cfg, app.gh, slack)
+				})
+				if !strings.Contains(log, tt.mode) || strings.Count(log, app.want) != 1 {
+					t.Errorf("log:\n%s", log)
+				}
 			})
-			if !strings.Contains(log, tt.mode) || strings.Count(log, "The GitHub App pullcue is public") != 1 {
-				t.Errorf("log:\n%s", log)
-			}
-		})
+		}
 	}
 }
 

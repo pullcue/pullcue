@@ -132,6 +132,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 - **Slack is down, or refuses the bot token.** The log says so, and so does the status page, whose row "Notifications" says how many are waiting.
 - **PullCue cannot read its data store.** It cannot know what it has already posted, so it posts nothing rather than repeat itself. The log says so.
 - **Only some webhooks fail.** The alert is for when none is accepted any more. If every `pull_request` webhook fails while `check_run` webhooks are accepted, there is no alert. The status page says how many of the recent webhooks were accepted, and [GitHub's own record](troubleshooting.md#github) shows each one.
+- **The GitHub App has more permissions than PullCue needs.** PullCue works all the same. The log and the status page say so.
 - **A proxy in front of PullCue answers webhooks with 400.** PullCue takes that for its own answer to a webhook it cannot read, which is not worth sending again. The status page does show it.
 
 ## Changing where alerts go

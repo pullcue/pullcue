@@ -39,9 +39,10 @@ func configured(h Half) (halfView, bool) {
 
 // githubAgain reports whether a GitHub check is worth making again: GitHub
 // could not be reached, or did not answer a part of it, or the app is
-// public, which its owner is told to change.
+// public or has more permissions than PullCue needs, which its owner is told to
+// change.
 func githubAgain(c githubapp.AppCheck) bool {
-	return (c.Err != nil && !c.Refused()) || c.InstallationsErr != nil || c.PublicErr != nil || c.Public
+	return (c.Err != nil && !c.Refused()) || c.InstallationsErr != nil || c.PublicErr != nil || c.Public || len(c.Excess) > 0
 }
 
 // slackUnreached reports whether a Slack check could not reach Slack for
@@ -419,6 +420,9 @@ func githubCard(web, owner string, v halfView, c *githubapp.AppCheck, run *creat
 		k.Reasons, k.Found = v.Reasons, v.Found
 		k.Other = otherGitHubApp(web, c, app)
 		k.Button = &link{URL: GitHubPath, Text: "Start again"}
+	}
+	if c != nil {
+		k.Found = append(k.Found, c.Registration.ExcessWarning(web, c.Excess)...)
 	}
 	return k
 }
