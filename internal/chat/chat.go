@@ -90,6 +90,20 @@ type Account struct {
 	Deactivated bool
 }
 
+// UserGroup is what the platform says of a group of people that can be
+// mentioned.
+type UserGroup struct {
+	Group Group
+	// Handle is what a person types to mention the group, as the platform writes
+	// it, such as @payments-duty.
+	Handle string
+	// Name is the group's longer name, such as Payments on call.
+	Name string
+	// Disabled is true if the platform says that the group has been disabled. A
+	// mention of it notifies nobody.
+	Disabled bool
+}
+
 // Message is a message with no platform's markup in it: lines made of spans.
 // The platform renders it.
 type Message struct {

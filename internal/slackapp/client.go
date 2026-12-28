@@ -39,6 +39,8 @@ type Client struct {
 	install Install
 	// appID is the Slack App's ID, which links to its Home tab need.
 	appID string
+
+	groups groupLists
 }
 
 var (
@@ -611,11 +613,6 @@ func (c *Client) Membership(ctx context.Context, ch chat.Channel) (name string, 
 // joinScope is the bot scope Join needs. It lets the bot join public
 // channels only.
 const joinScope = "channels:join"
-
-// groupsScope is the bot scope that lists the workspace's user groups. No call
-// needs it yet. PullCue asks for it so that a channel rule can offer user
-// groups to ping later without every Slack App being installed again.
-const groupsScope = "usergroups:read"
 
 // Join makes the bot a member of a public channel with conversations.join.
 // Slack answers ok for a channel the bot is already in. Nobody but a member

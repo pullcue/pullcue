@@ -338,7 +338,7 @@ func TestStartCounts(t *testing.T) {
 		"pullcue_webhooks_total":         9*4 - 1 + 2,
 		"pullcue_notifications_total":    10*4 + 2,
 		"pullcue_github_requests_total":  22 * 4,
-		"pullcue_slack_requests_total":   14 * 4,
+		"pullcue_slack_requests_total":   15 * 4,
 		"pullcue_store_operations_total": 3*3 + 3*2,
 	}; !maps.Equal(series, want) {
 		t.Errorf("series %v, want %v", series, want)

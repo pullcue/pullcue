@@ -40,7 +40,7 @@ var (
 
 	slackMethods = []string{
 		"apps.connections.open", "auth.teams.list", "auth.test", "bots.info", "chat.postMessage",
-		"chat.update", "conversations.info", "conversations.join", "reactions.add", "users.info",
+		"chat.update", "conversations.info", "conversations.join", "reactions.add", "usergroups.list", "users.info",
 		"views.open", "views.publish", "views.push", "views.update",
 	}
 	slackOutcomes = []string{"ok", "rate_limited", "refused", "failed"}
