@@ -92,8 +92,9 @@ type Submission struct {
 	// no entry for any other input.
 	Selected map[string][]string
 	// Options holds, by block ID, the value of every option that each static
-	// select of the view offers, chosen or not, so that the form can be drawn
-	// again with the same ones. It has no entry for any other input.
+	// select in an input block of the view offers, chosen or not, so that the
+	// form can be drawn again with the same ones. It has no entry for any other
+	// input, or for a select in a section.
 	Options map[string][]string
 	// Trigger lets the handler open or push a view, once and within 3
 	// seconds.
