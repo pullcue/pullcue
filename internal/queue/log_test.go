@@ -40,7 +40,8 @@ func traced(id int64) records.Entry {
 }
 
 // Every line about a notification names the pull request in the fields that a
-// webhook's line has for it, and the webhook that led to it.
+// webhook's line has for it, and the webhook that led to it. Nothing wakes the
+// worker here, so it may see the entry only when it next reads the queue.
 func TestNotificationsInTheLog(t *testing.T) {
 	const (
 		named = "installation=7 repository=acme/api repository_id=100 pr="
@@ -53,21 +54,21 @@ func TestNotificationsInTheLog(t *testing.T) {
 	}{
 		"told": {func(fx *fixture) {
 			fx.queue(fx.forSarah(1, traced(1)))
-			fx.wait(2 * time.Second)
+			fx.wait(readEvery)
 		}, []string{"key=run/1 " + named + "1" + to + "told"}},
 		"refused": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return refuseAll(job, "too long") })
 			fx.queue(fx.forSarah(1, traced(1)))
-			fx.wait(2 * time.Second)
+			fx.wait(readEvery)
 		}, []string{"key=run/1 " + named + "1" + to + "refused"}},
 		"not told": {func(fx *fixture) {
 			fx.changeRepo(func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 			fx.queue(fx.forSarah(1, traced(1)))
-			fx.wait(2 * time.Second)
+			fx.wait(readEvery)
 		}, []string{"key=run/1 " + named + "1" + to + `"not told: the repository is not on"`}},
 		"the record has gone": {func(fx *fixture) {
 			fx.queue(fx.forSarah(2, traced(1)))
-			fx.wait(2 * time.Second)
+			fx.wait(readEvery)
 		}, []string{"key=run/1 " + bare + "2" + to + `"not told: the pull request's record has gone"`}},
 		"expired": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return failAll(job, "HTTP 503") })
