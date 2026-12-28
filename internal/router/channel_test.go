@@ -506,6 +506,8 @@ func TestWaitsForTeams(t *testing.T) {
 	old.Life = "life1"
 	unposted := old
 	unposted.Channels = nil
+	noID := old
+	noID.Teams = []records.TeamID{0}
 	posted := func(rule int, life string) []records.Shown {
 		return []records.Shown{{Delivery: slack, Destination: "C1", Life: life, Told: []string{"post"}, Rule: rule}}
 	}
@@ -524,6 +526,7 @@ func TestWaitsForTeams(t *testing.T) {
 		{"the team is named", old, waiting(approveFor("alice", testers)), rule(2, 9), false, nil},
 		{"no approval", old, waiting(), rule(2, 9), false, nil},
 		{"the rule names another team", old, waiting(approve("alice")), rule(2, 4), false, nil},
+		{"the rule names no team, and a team has no ID", noID, waiting(approve("alice")), records.Rule{Number: 2}, false, nil},
 		{"an enterprise owns the team", old, waiting(approve("alice")), records.Rule{Number: 2,
 			Team: &records.RuleTeam{ID: 9, Name: "acme/ent:payments"}, Channel: chat.Channel{ID: "C1"}}, false, nil},
 		{"the rule names no team", old, waiting(approve("alice")), records.Rule{Number: 2}, false, nil},

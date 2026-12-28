@@ -86,7 +86,7 @@ func WaitsForTeams(old records.PullRequest, current githubapp.PullRequest, rs []
 	lacking := LackingTeams(old, current)
 	return slices.ContainsFunc(old.Channels, func(c records.PRChannel) bool {
 		r, found := ruleNumbered(rs, decidingRule(c, shown, old.Life))
-		return found && slices.Contains(lacking, r.TeamID()) && !r.Team.OfEnterprise()
+		return found && r.Team != nil && slices.Contains(lacking, r.Team.ID) && !r.Team.OfEnterprise()
 	})
 }
 

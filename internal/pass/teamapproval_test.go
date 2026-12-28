@@ -118,6 +118,12 @@ func TestAnEnterprisesTeamIsToldOfTheWholeApproval(t *testing.T) {
 		t.Errorf("replies after the approvals were dismissed = %q, want %q", got, want)
 	}
 	e.shows(t, chan1, records.PostOpen, chat.IconReviewRequested)
+
+	e.deliver(t, pushed("bbb", complete(approval("alice", "R3"))))
+	want = append(want, "Approved by @alice")
+	if got := e.repliesIn(t, chan1); !slices.Equal(got, want) {
+		t.Errorf("replies after approving again = %q, want %q", got, want)
+	}
 }
 
 // A team's approval follow-up goes in the rule's mode, and the reaction once.
