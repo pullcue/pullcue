@@ -203,7 +203,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The event's own fields are inlined into the line.
 	attrs := []any{"event", name, slog.Any("", ev), "github_delivery", guid, "status", code, "duration", time.Since(start)}
 	if err != nil {
-		wh.log.Error("webhook failed", append(attrs, "err", err)...)
+		wh.log.Warn("webhook failed", append(attrs, "err", err)...)
 		wh.observe(name, "failed", time.Since(start))
 		http.Error(w, http.StatusText(code), code)
 		return

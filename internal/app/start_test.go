@@ -165,7 +165,7 @@ func TestStartTellsPeople(t *testing.T) {
 	// A line names the part of PullCue that wrote it, once.
 	for _, want := range []string{`msg="notification queued" component=pass `, `msg="notification sent" component=queue `, `msg="Slack socket connected" component=socket `,
 		`msg="expired records deleted from the data store" component=store`, "trying again later\" component=peopleleft ",
-		"trying again later\" component=uninstall ", `msg="webhook failed" component=webhooks `, `msg="first start, so catch-up begins from now" component=catchup `} {
+		"trying again later\" component=uninstall ", `level=WARN msg="webhook failed" component=webhooks `, `msg="first start, so catch-up begins from now" component=catchup `} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, logs)
 		}
