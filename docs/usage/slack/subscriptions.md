@@ -4,10 +4,7 @@ You get notifications about your pull requests one repository at a time. You say
 
 ## The App Home tab
 
-<!-- SCREENSHOT images/home.png
-Shows: the App Home tab of a linked user with two or three repositories. At the top, "Your Slack account is linked to GitHub @<login>." and the Disconnect button. Then the heading "Subscribed repositories", the line "You will receive notifications from these repositories." with the "Edit my defaults" button beside it, one box per repository with its "Notify PRs when" lines and its Edit and Unsubscribe buttons, and the "Subscribe to a repository" button.
-Purpose: the main picture of this page. Include one repository with a box set for it and a label, so that the line "Set for this repository", the extra lines and the "Use my defaults" button show.
--->
+![PullCue's Home tab. At the top are "Your Slack account is linked to GitHub @sam-acme." and a Disconnect button. Under "Subscribed repositories" are the Edit my defaults button and a box for each of two repositories, acme-enterprises/app and acme-enterprises/website. Each box lists Reviews complete, Changes requested, Failed checks and Failed workflow under "Notify PRs when", and has Edit and Unsubscribe buttons. The Subscribe to a repository button is at the bottom](images/home@2x.png)
 
 The tab lists the repositories you are subscribed to, and what is switched on for each.
 
@@ -26,9 +23,7 @@ You can subscribe to a repository if your GitHub account can read it and PullCue
 
 ## Your defaults
 
-<!-- SCREENSHOT images/defaults-form.png
-Shows: the "Edit my defaults" form: the line that begins "These apply to every repository", and the four boxes under "Notify me when", with one of them cleared.
--->
+![The "Edit my defaults" form. It says "These apply to every repository @sam-acme is subscribed to. A box you have set for one repository stays as you set it." Under "Notify me when" are four boxes. Reviews complete, Changes requested and Checks fail are ticked, and A workflow fails after merge is not](images/defaults-form@2x.png)
 
 Press **Edit my defaults** on the App Home tab, above your repositories, to choose which of the four messages you want. All four are ticked to start with.
 
@@ -50,9 +45,7 @@ To go back, press **Use my defaults** on the repository. All four follow your de
 
 ## The settings
 
-<!-- SCREENSHOT images/subscription-form.png
-Shows: the "Edit subscription" form with all four boxes under "Notify me when" ticked, so that every field shows: Must have labels, Skip if labelled, Checks (Required only / All checks), Ignore checks and Ignore workflows, each with its hint text.
--->
+![The "Edit subscription" form for acme-enterprises/app. It has the four boxes under "Notify me when", then Must have labels, Skip if labelled, Checks with the choices Required only and All checks, and Ignore checks, each with a line that says what it does](images/subscription-form@2x.png)
 
 | Setting | What it does | To start with |
 |---|---|---|

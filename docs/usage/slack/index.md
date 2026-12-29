@@ -7,10 +7,7 @@ PullCue notifies you in Slack when a pull request on GitHub needs your attention
 - **It messages you about your own pull requests.** You get a direct message when your pull request has every approval it needs, when a reviewer requests changes, when its checks fail, and when a workflow fails after it merges. You choose which repositories you get them for, and which of the four.
 - **It posts pull requests in channels.** A channel can have notifications such as "post every pull request in `api` that asks for the payments team's review". PullCue posts each one once, then marks it when it is approved, needs another review, is merged or is closed.
 
-<!-- SCREENSHOT images/overview.png
-Shows: Slack, with a PullCue direct message open. The newest message is a "PR 1423 is fully approved!" notification, with the repository, the pull request's title and "Approved by" under it.
-Purpose: the first picture a new user sees. Show the whole message, with PullCue's name and icon above it.
--->
+![A direct message from PullCue titled "PR 586 is fully approved!", with the repository, the pull request's title "Retry failed payments", and "Approved by @alex-acme"](images/dm-approved@3x.png)
 
 ## Start here
 
@@ -24,7 +21,4 @@ Purpose: the first picture a new user sees. Show the whole message, with PullCue
 - **The App Home tab.** In Slack's sidebar, under **Apps**, choose **PullCue**, then the **Home** tab. Your linked account and your repositories are there. If PullCue is not in your sidebar, choose **Add apps** and search for it.
 - **Your messages from PullCue.** The **Messages** tab, beside Home, is where your notifications arrive.
 
-<!-- SCREENSHOT images/sidebar.png
-Shows: Slack's sidebar with PullCue under Apps, selected, and the Home and Messages tabs at the top of the main pane.
-Purpose: how to find the app. Mark the PullCue entry and the two tabs.
--->
+![Slack's sidebar, with PullCue selected under Apps. Beside it, PullCue's pane has the tabs Home, Messages and About, and the Home tab says "Your Slack account is linked to GitHub @sam-acme."](images/sidebar@2x.png)

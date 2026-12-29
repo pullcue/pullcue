@@ -8,30 +8,28 @@ A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixe
 
 | File | Page | Shows |
 |---|---|---|
-| `overview.png` | index.md | A "fully approved" direct message from PullCue, whole, with the app's name and icon |
-| `sidebar.png` | index.md | Slack's sidebar with PullCue under Apps, and the Home and Messages tabs |
-| `connect-reply.png` | connect.md | The answer to `/pullcue connect`, with the Connect GitHub link |
-| `connect-start.png` | connect.md | PullCue's page before GitHub's, with GitHub's three lines and what each means |
-| `connect-github-authorize.png` | connect.md | GitHub's Authorize PullCue page, with the signed-in account visible |
-| `connect-confirm.png` | connect.md | PullCue's page asking to link the GitHub account to the Slack user |
-| `connect-linked-dm.png` | connect.md | The direct message that confirms the link |
+| `sidebar@2x.png` | index.md | Slack's sidebar with PullCue under Apps, and the Home and Messages tabs |
+| `connect-reply@2x.png` | connect.md | The answer to `/pullcue connect`, with the Connect GitHub link |
+| `connect-start@2x.png` | connect.md | PullCue's page before GitHub's, with GitHub's three lines and what each means |
+| `connect-github-authorize@2x.png` | connect.md | GitHub's Authorize PullCue page, with the signed-in account visible |
+| `connect-confirm@2x.png` | connect.md | PullCue's page asking to link the GitHub account to the Slack user |
 | `offer@2x.png` | personal-notifications.md | The subscription offer, with Subscribe and Ignore repository |
-| `dm-approved@3x.png` | personal-notifications.md | The "fully approved" message |
+| `dm-approved@3x.png` | index.md, personal-notifications.md | The "fully approved" message |
 | `dm-changes-requested@3x.png` | personal-notifications.md | The "Changes requested" message, with what the reviewer wrote, the reviewer and the link to the review |
 | `dm-checks-failed@3x.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
 | `dm-workflow-failed@3x.png` | personal-notifications.md | The "A workflow failed after … merged" message |
 | `dm-digest@3x.png` | personal-notifications.md | The one message that lists what someone missed during an outage |
-| `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with a box set for it and a label |
-| `defaults-form.png` | subscriptions.md | The Edit my defaults form with one box cleared |
+| `home@2x.png` | subscriptions.md | The App Home tab with two repositories |
+| `defaults-form@2x.png` | subscriptions.md | The Edit my defaults form with one box cleared |
 | `subscription-form-set.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
-| `subscription-form.png` | subscriptions.md | The Edit subscription form with every field showing |
-| `channel-post.png` | channels.md | A channel post with a thread reply and a reaction |
-| `rule-form.png` | channels.md | The Add a notification form, filled in |
-| `rule-list.png` | channels.md | The Channel notifications window with two notifications and the menu of one open |
+| `subscription-form@2x.png` | subscriptions.md | The Edit subscription form with three boxes ticked. Ignore workflows does not show, because the fourth is not |
+| `channel-post@3x.png` | channels.md | Two channel posts: one that waits for a review, and one that is merged, with a reaction and a thread reply |
+| `rule-form@2x.png` | channels.md | The Add a notification form, filled in |
+| `rule-list@2x.png` | channels.md | The Channel notifications window with one notification |
 | `card-large@3x.png` | cards.md | A post with the large card |
 | `card-medium@3x.png` | cards.md | A post about the same pull request with the medium card |
 | `card-medium-flat@3x.png` | cards.md | A Medium Flat post about the same pull request, which pings someone |
 | `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |
-| `channel-followups.png` | channels.md | Three posts, one for each follow-up style |
+| `channel-thread@2x.png` | channels.md | A post's thread, with the reply "Approved by" |
 | `channel-digest.png` | channels.md | The one message that lists what a channel missed during an outage |
 | `help.png` | commands.md | The window that `/pullcue` opens on its own |
