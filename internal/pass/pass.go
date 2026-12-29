@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package pass handles what GitHub's webhooks say about pull requests. A pass
 // over a pull request reads it, has the router decide what happened and who is
 // told, saves its record, and puts what is to be told in the queue. It calls no

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs before the package's files are removed, on removal and on upgrade.
 # On removal it stops and disables the service. On upgrade it does nothing,
 # and the new package's postinstall restarts the service.

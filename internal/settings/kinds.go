@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package settings holds what a person has chosen to be told: the kinds of
 // personal notification, the deliveries they go to, and the decision whether
 // one is sent. The settings belong to a GitHub account, and no delivery is

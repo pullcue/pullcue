@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs the tests that need the Firestore emulator, and fails if any of them
 # did not run. Without the emulator those tests skip, so go test ./... alone
 # cannot tell whether they passed.

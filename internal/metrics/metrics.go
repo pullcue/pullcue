@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package metrics keeps the numbers that PullCue gives to Prometheus, and serves
 // them. The rest of PullCue reports what happens to its methods, and nothing is
 // asked of GitHub, Slack or the data store when the numbers are read.

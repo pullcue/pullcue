@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package installpages reads the install pages in docs/installation, for the
 // tests that compare what a page says with what the code does. It finds the
 // pages from its own source file, so a test may run in any directory, and it

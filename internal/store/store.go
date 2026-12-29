@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package store is PullCue's key-value store: the interface every backend
 // implements, the backends, and the sweep that removes expired records.
 package store

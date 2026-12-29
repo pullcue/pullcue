@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // The setup pages' one script. It powers the buttons that need a script,
 // found by their attributes, so that no page has script of its own. Every
 // page works without it, and then lacks only those buttons, and Download in

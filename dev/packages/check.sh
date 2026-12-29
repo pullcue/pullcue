@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Installs, starts, upgrades and removes a PullCue package on the machine
 # it runs on, and fails at the first thing that is not as the install pages
 # say. It runs as root, on a machine with a running systemd and nothing of

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs Google's Firestore emulator in a Docker container named
 # pullcue-firestore, listening on 127.0.0.1:8089. The emulator keeps
 # everything in memory, so stopping it empties it. It accepts any project

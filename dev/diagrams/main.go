@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command diagrams draws the diagrams of how PullCue's data flows. It is for
 // development only and is never shipped.
 //

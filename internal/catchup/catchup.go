@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package catchup reads GitHub's webhook delivery log and asks GitHub to
 // send again the deliveries that PullCue did not handle, so that webhooks
 // missed while it was stopped, unreachable or failing are handled late

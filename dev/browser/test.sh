@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs the tests of the setup pages that need a browser, and fails if any of
 # them did not run. Without the browser they skip, so go test ./... alone
 # cannot tell whether they passed.

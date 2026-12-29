@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package setup serves the setup page, which PullCue shows in setup mode,
 // where the GitHub App and the Slack App are created. It keeps what was done
 // there, so that a restart does not lose it, and never a credential: whoever

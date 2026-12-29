@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package slackui is Slack's own screens: the /pullcue command, its help, the
 // rule list and form, the App Home tab, the subscription form and the offer's
 // buttons. It turns what arrives on the socket into calls to the services,

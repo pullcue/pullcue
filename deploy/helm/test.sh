@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Checks what the Helm chart renders. It runs helm template with a handful of
 # values, some of them taken from the install pages themselves, and checks
 # the output with grep. Then it compares the Helm values table in

@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package status serves PullCue's status page and its health check, and
 // judges from the same facts what is wrong with the deployment. It uses
 // no other PullCue package: app hands it a function that gathers the facts

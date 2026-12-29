@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package githubapp is PullCue's side of GitHub: receiving and decoding
 // webhooks, authenticating as the app and as its installations, and calling
 // GitHub's API. It reads no store.

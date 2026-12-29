@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package router decides what follows from a webhook about a pull request: what
 // happened to the pull request, what is written down about it, and who is told
 // what. It reads and writes nothing. What it needs is handed to it, and what it

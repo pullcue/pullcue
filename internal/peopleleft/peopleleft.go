@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package peopleleft looks once a day for people who have left, and removes what
 // is stored about them. The webhooks and the chat platform's events do the same
 // sooner. The check is for those that PullCue missed.

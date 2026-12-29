@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package rules holds the channel rules: the operations that list, add,
 // change and delete them, and the function that says whether one matches a
 // pull request.

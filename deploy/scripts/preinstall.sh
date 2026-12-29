@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs before the package's files are unpacked, on install and on upgrade.
 # Creates the group and the user the service runs as, if they are missing.
 set -e

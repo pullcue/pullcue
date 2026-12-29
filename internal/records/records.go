@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package records holds PullCue's typed records over the key-value store.
 // Every key in the product is built here and nowhere else, and so is the
 // order in which a record and its pointer are written and how a claim is

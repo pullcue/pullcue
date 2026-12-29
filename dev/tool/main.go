@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command tool is a development aid for PullCue. It is never shipped. It
 // does what otherwise needs a person in a browser, through the same objects
 // the product uses. Run it from the directory that holds settings.env and

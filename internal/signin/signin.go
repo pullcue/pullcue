@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package signin puts Sign in with GitHub in front of PullCue's status page.
 // It stores nothing: what it must remember of a sign-in is in two cookies and in
 // the state GitHub sends back, so any copy of PullCue can serve any step.

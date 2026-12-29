@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package alerts tells whoever runs PullCue, in one channel or one direct
 // message on the chat platform, when something is wrong with the deployment,
 // and edits that message when it is over.

@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package chat describes sending to a chat platform as the features see it:
 // who and where to send to, what a message is made of, and the operations a
 // platform provides. It has no code that talks to anything. The Slack

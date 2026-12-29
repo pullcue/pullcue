@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package chattest is a fake chat platform for tests. It records what is
 // sent and can be told to fail.
 package chattest

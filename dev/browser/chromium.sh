@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Runs a pinned Chromium in a throwaway Docker container, driven over its
 # standard input and output with Chrome's DevTools protocol. The browser
 # tests start it. To run them, use dev/browser/test.sh.

@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package signed signs values that leave PullCue and come back, such as the
 // state carried through GitHub's authorisation page, and verifies them.
 package signed

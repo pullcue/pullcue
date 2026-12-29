@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package config loads PullCue's configuration from the process environment
 // and from settings.env and secrets.env in the config directory.
 package config

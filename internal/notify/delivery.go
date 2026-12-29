@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package notify is the delivery that tells people about pull requests on a chat
 // platform, as DMs to authors and posts in channels. The queue hands a Delivery
 // what the router decided, and it sends the messages through the chat package.

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Writes THIRD_PARTY_LICENSES: the licence of Go and of every module linked
 # into the pullcue binary. Then fails if any licence is not in ALLOWED.
 # Run it from the repository root after changing dependencies, and commit

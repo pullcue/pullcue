@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package slackapp talks to Slack: the Web API calls PullCue makes, and
 // the install model. It implements chat.Sender and chat.Directory. It reads
 // no store and decides nothing.

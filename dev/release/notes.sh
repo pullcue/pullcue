@@ -1,4 +1,7 @@
 #!/bin/sh
+# Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+# SPDX-License-Identifier: AGPL-3.0-only
+#
 # Prints the release notes for a version: its section of CHANGELOG.md,
 # without the heading. A pre-release, such as 0.1.0-rc.1, that has no
 # section of its own gets what is under Unreleased. Fails if there is

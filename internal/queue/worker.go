@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package queue tells destinations what the entries of the queue say. An entry
 // is one event for one destination, which a pass over a pull request decided and
 // put in the queue. A Worker takes the entries of one destination at a time, in

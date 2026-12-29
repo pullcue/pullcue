@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package assets holds PullCue's logos, icons and screenshots. FS embeds the
 // few of them that the setup pages serve, so that this folder stays their
 // one source.

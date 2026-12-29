@@ -109,6 +109,7 @@ Several agents can work at once. Each starts in the main checkout, `/workspaces/
 
 - Standard Go tooling: `gofmt`, `go vet`, `go test ./...`. Lint with `golangci-lint`.
 - Work in a worktree on its own branch, and land it on `main` as [Worktrees](#worktrees) says. Do not commit directly to `main`.
+- Every Go, shell, JavaScript, CSS and page template file starts with the two-line licence notice that the others have, before anything but a shebang. A blank line in Go keeps it apart from the package's documentation. Section 7 of the AGPL asks for the notice, because PullCue has [additional terms](COPYRIGHT).
 - Keep changes small and focused. Don't add dependencies without a clear reason.
 - After adding, removing or updating a dependency, run `dev/licenses/generate.sh` and commit `THIRD_PARTY_LICENSES` with the change. CI fails if the file is out of date or a dependency's licence is not in the script's allowed list.
 - Update the docs in [docs/](docs/) when a change affects the design or install process.

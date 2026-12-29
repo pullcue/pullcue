@@ -1,3 +1,6 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package access says whether a user may act on a repository: whether an
 // installation of the GitHub App covers it, and whether one of the user's
 // linked GitHub accounts can read it. Channel rules and people's settings both
