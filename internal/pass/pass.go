@@ -321,7 +321,7 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 		return err
 	}
 	for _, e := range pr.Owed {
-		r.Log.Info("notification", append(queue.LogAttrs(e, pr.Repository), "outcome", "queued")...)
+		queue.LogQueued.Write(r.Log, e, pr.Repository)
 	}
 	r.Wake(pr.Owed)
 	return nil
@@ -412,6 +412,6 @@ func (r *Runner) queued(ctx context.Context, ref records.PRRef) (pr records.Pull
 func (r *Runner) logSkipped(pr records.PullRequest, skipped []router.Skipped, githubDelivery string) {
 	for _, s := range skipped {
 		e := records.Entry{Event: s.Event, GitHubDelivery: githubDelivery, QueuePlace: records.QueuePlace{Delivery: s.Destination.Delivery, Destination: s.Destination.Name, PR: pr.Ref}}
-		r.Log.Info("notification", append(queue.LogAttrs(e, pr.Repository), "outcome", "skipped: "+s.Why)...)
+		queue.LogSkipped.Write(r.Log, e, pr.Repository, "reason", s.Why)
 	}
 }

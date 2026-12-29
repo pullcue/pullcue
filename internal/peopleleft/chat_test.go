@@ -271,7 +271,7 @@ func TestCheckChat(t *testing.T) {
 	if want := slices.Repeat([]time.Duration{time.Second}, 4); !slices.Equal(h.paused, want) {
 		t.Errorf("paused %v, want %v", h.paused, want)
 	}
-	h.logged(`level=INFO msg="people who have left Slack checked" checked=5 left=3 links_removed=2 pings_removed=2 not_answered_for=1`, 1)
+	h.logged(`level=INFO msg="checked for people who have left Slack" checked=5 left=3 links_removed=2 pings_removed=2 not_answered_for=1`, 1)
 	h.logged(alertsWarning, 1)
 	if people, err := h.db.AccountsWithSettings(t.Context()); err != nil || len(people) != 4 {
 		t.Errorf("settings of %v are left, %v; want all four accounts'", people, err)

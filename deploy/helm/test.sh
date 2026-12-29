@@ -259,8 +259,8 @@ case_name="kubernetes.md's values"
 yaml_block kubernetes.md 'Save this as `values.yaml`' >"$work/page.yaml"
 render "kubernetes.md's values" --values "$work/page.yaml"
 kinds ServiceAccount PersistentVolumeClaim Service Deployment Ingress
-expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER"
-has deployment.yaml '              value: "example-org"'
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_LOG_FORMAT"
+has deployment.yaml '              value: "example-org"' '              value: "json"'
 has ingress.yaml \
 	'  ingressClassName: nginx' \
 	'    cert-manager.io/cluster-issuer: letsencrypt' \
@@ -277,7 +277,7 @@ expect "the Ingress's hosts" "$(values ingress.yaml '- host: ')" '"pullcue.examp
 # sign-in, and the render with neither variable, above, does not.
 render "PULLCUE_STATUS_GITHUB_TEAM" --values "$work/page.yaml" \
 	--set settings.PULLCUE_STATUS_GITHUB_TEAM=acme/platform
-expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_STATUS_GITHUB_TEAM"
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_LOG_FORMAT PULLCUE_STATUS_GITHUB_TEAM"
 has deployment.yaml '              value: "acme/platform"'
 expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup /status"
 expect "the Ingress's path types" "$(values ingress.yaml 'pathType: ')" "Prefix Prefix Prefix"
@@ -295,7 +295,7 @@ expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setu
 
 render "PULLCUE_STATUS_BEHIND_PROXY" --values "$work/page.yaml" \
 	--set settings.PULLCUE_STATUS_BEHIND_PROXY=true
-expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_STATUS_BEHIND_PROXY"
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_LOG_FORMAT PULLCUE_STATUS_BEHIND_PROXY"
 has deployment.yaml '              value: "true"'
 expect "the Ingress's paths" "$(values ingress.yaml '- path: ')" "/github/ /setup"
 
@@ -347,7 +347,7 @@ has service.yaml '    - name: https' '      targetPort: https'
 
 # The metrics, on a port of their own that the Ingress leaves out.
 render "metrics.enabled" --values "$work/page.yaml" --set metrics.enabled=true
-expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_METRICS_LISTEN_ADDR"
+expect "the env entries" "$(env_names)" "PULLCUE_BASE_URL PULLCUE_GITHUB_OWNER PULLCUE_LOG_FORMAT PULLCUE_METRICS_LISTEN_ADDR"
 has deployment.yaml '              value: ":9090"' '            - name: metrics' '              containerPort: 9090'
 expect "the Service's ports" "$(values service.yaml 'port: ')" "8080 9090"
 expect "the Service's target ports" "$(values service.yaml 'targetPort: ')" "http metrics"

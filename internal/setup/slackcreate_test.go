@@ -293,8 +293,8 @@ func TestSlackCreateInstall(t *testing.T) {
 	}
 
 	log := logs.String()
-	for _, want := range []string{`msg="Slack App creation" outcome=created slack_app=A1 workspace=example org_level=false`,
-		`msg="Slack App install" outcome=installed slack_app=A1 workspace=example bot_token=accepted app_token=accepted problems=0`} {
+	for _, want := range []string{`msg="Slack App created" slack_app=A1 workspace=example org_level=false`,
+		`msg="Slack App installed" slack_app=A1 workspace=example bot_token=accepted app_token=accepted problems=0`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)
 		}
@@ -368,7 +368,7 @@ func TestSlackCreateForOrg(t *testing.T) {
 		t.Fatalf("saved: %d", rec.Code)
 	}
 	inOrder(t, "the secrets screen, saved", slackSecretsGet(w, c).Body.String(), []string{"Its secrets have been saved", left})
-	for _, want := range []string{`outcome=created slack_app=A1 workspace=example org_level=true`, `msg="Slack App install" outcome=installed`} {
+	for _, want := range []string{`msg="Slack App created" slack_app=A1 workspace=example org_level=true`, `msg="Slack App installed"`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("the log lacks %s:\n%s", want, logs)
 		}
@@ -407,7 +407,7 @@ func TestSlackOrgOnOneWorkspace(t *testing.T) {
 			t.Errorf("%d checks of the bot token, and it can be installed again: %v", n, w.slackRun.installable())
 		}
 	}
-	if want := `msg="Slack App install" outcome="installed on one workspace, not the organisation" slack_app=A1`; !strings.Contains(logs.String(), want) {
+	if want := `msg="Slack App installed on one workspace and not the organisation, so it is not used" slack_app=A1`; !strings.Contains(logs.String(), want) {
 		t.Errorf("the log lacks %s:\n%s", want, logs)
 	}
 	clk.t = clk.t.Add(time.Hour)
@@ -567,7 +567,7 @@ func TestSlackCreateFails(t *testing.T) {
 			if w.slackRun != nil || f.callCount() != tt.calls {
 				t.Errorf("a Slack App is held: %v; %d calls to Slack, want %d", w.slackRun != nil, f.callCount(), tt.calls)
 			}
-			if !strings.Contains(logs.String(), `msg="Slack App creation" outcome="not created"`) {
+			if !strings.Contains(logs.String(), `msg="Slack App not created"`) {
 				t.Errorf("the log lacks the outcome:\n%s", logs)
 			}
 		})
@@ -692,11 +692,11 @@ func TestSlackIcon(t *testing.T) {
 		change func(*fakeSlack)
 		log    string
 	}{
-		{"set", func(*fakeSlack) {}, `level=INFO msg="Slack App icon" outcome=set slack_app=A1`},
+		{"set", func(*fakeSlack) {}, `level=INFO msg="icon of the new Slack App set" slack_app=A1`},
 		{"refused, repeating the token", func(f *fakeSlack) {
 			f.icon = `{"ok":false,"error":"error_bad_format","errors":[{"message":"` + goodConfig + `"}]}`
-		}, `level=WARN msg="Slack App icon" outcome="not set" slack_app=A1 workspace=example err="slack apps.icon.set: error_bad_format`},
-		{"unreachable", func(f *fakeSlack) { f.down = map[string]bool{"apps.icon.set": true} }, `level=WARN msg="Slack App icon" outcome="not set"`},
+		}, `level=WARN msg="could not set the icon of the new Slack App" slack_app=A1 workspace=example err="slack apps.icon.set: error_bad_format`},
+		{"unreachable", func(f *fakeSlack) { f.down = map[string]bool{"apps.icon.set": true} }, `level=WARN msg="could not set the icon of the new Slack App"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeSlack(t)
@@ -1293,7 +1293,7 @@ func TestSlackSaved(t *testing.T) {
 	check("saved again")
 	clk.t = clk.t.Add(heldFor)
 	check("the hour passed")
-	if s := holdsPart(logs.String()+printed(t, w), held); s != "" || !strings.Contains(logs.String(), `msg="Slack block saved"`) {
+	if s := holdsPart(logs.String()+printed(t, w), held); s != "" || !strings.Contains(logs.String(), `msg="the person installing has saved the Slack credentials"`) {
 		t.Errorf("the log or the wizard holds %q, or the log does not say it was saved:\n%s", s, logs)
 	}
 }

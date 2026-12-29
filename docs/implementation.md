@@ -134,7 +134,7 @@ Anyone can send a body, and its signature can be checked only once all of it has
 
 A verified webhook is answered 200 when it was handled, including an event PullCue does not use, and 500 when handling failed. A verified webhook whose payload does not decode as its event is answered 400 and logged, since sending it again cannot fix it.
 
-A request that fails before its signature is verified is no sign of a fault, since anyone can send one, and another GitHub App can name PullCue's address as its own. So each is logged at Debug, which PullCue does not print. The status page and [the alerts](#alerts) tell of a webhook secret that is wrong, from GitHub's delivery log. There are two exceptions, logged as warnings: a body there is no memory for, since webhooks from GitHub are then refused too, and a signed payload that does not decode.
+A request that fails before its signature is verified is no sign of a fault, since anyone can send one, and another GitHub App can name PullCue's address as its own. So each is logged at DEBUG, which PullCue leaves out unless `PULLCUE_LOG_LEVEL` asks for it. The status page and [the alerts](#alerts) tell of a webhook secret that is wrong, from GitHub's delivery log. There are two exceptions, logged as warnings: a body there is no memory for, since webhooks from GitHub are then refused too, and a signed payload that does not decode.
 
 ### API calls
 
@@ -501,7 +501,7 @@ The user's view of linking is in [features.md](features.md#linking-accounts).
 - **The wrong-account check** passes if the GitHub user is a member of any organisation with an installation, or can read any repository of an installation on a personal account (see [Personal accounts](#personal-accounts)). If it does not pass, the DM carries a warning, and the link stands until the next [daily check for people who have left](#the-daily-check-for-people-who-have-left), which removes it unless the user has become a member of such an organisation by then. Someone who has been invited and has not accepted is not a member. With an installation on a personal account the check removes nobody. If GitHub cannot be asked, the link stands and no warning is sent.
 - **The pages** are rendered from templates built into the binary, with no scripts and nothing loaded from elsewhere. They are sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows only inline style and a form posting to the same origin. The form posts to a relative path, so it reaches PullCue whatever the base URL.
 - **Every failure has a page that says what to do**, usually to run `/pullcue connect` again. A missing, malformed, expired or already used value, a denied authorisation and a bot account are answered 400. A failed exchange with GitHub or call to Slack is answered 502, and a failure of the store 500. A refusal writes nothing.
-- **Nothing secret is logged.** Each request logs one line, `linking callback`, with its step and outcome, the chat user and the GitHub login. It never logs the code, the user token or a signed value.
+- **Nothing secret is logged.** Each request logs one line: `GitHub account linked`, `GitHub account not linked` with the step and the reason, or a DEBUG line for a page that leads to the next step. The line has the chat user and the GitHub login where they are known. It never logs the code, the user token or a signed value.
 
 ### Signed values
 
@@ -755,7 +755,7 @@ PullCue handles a webhook about a PR in one pass. A `pull_request` or `pull_requ
 - **A pass for a check or a workflow run** saves only if something changed or is owed. It needs no such save, because every change of the PR has a webhook of its own. Many checks can fail at the same moment, and if each of their passes saved, they would hold each other up until some webhooks failed.
 - **A pass that keeps losing the save to others** starts 10 times at most. Then the webhook fails, and is redelivered.
 - **A PR that GitHub does not find,** or whose name leads to another repository by now, is logged, and the webhook counts as handled.
-- **The log** has a `notification` line for each entry that is queued, with the `outcome` `queued`, and one for each notification that the author is not sent because of their settings, with the `outcome` `skipped:` and the reason. The worker logs what becomes of each entry: see [Whether an entry is told](#whether-an-entry-is-told).
+- **The log** has a DEBUG line for each entry that is queued, `notification queued`, and one for each notification that the author is not sent because of their settings, `notification skipped`, with the `reason`. The worker logs what becomes of each entry: see [Whether an entry is told](#whether-an-entry-is-told).
 
 ### The pull request record
 
@@ -801,7 +801,7 @@ Three things follow:
 Each personal notification depends on what the PR's author has chosen for its repository. The settings are described in [features.md](features.md#subscription-settings).
 
 - **They belong to the GitHub account.** The author's link gives the chat user to send to, and the settings are read by the author's GitHub user ID. An author with no link is sent nothing, and nothing of theirs is read.
-- **Two Gets.** PullCue reads the author's person record and their record for the PR's repository. A missing repository record, or any state but `on`, sends nothing. Neither does a delivery that the repository is silenced on. Otherwise the PR must have every label the filters require and none they skip, compared without regard to case. Then the kind's box on the delivery must be ticked: as set for the repository or, if it is not set there, as the person's default, where a default that is not there counts as off. The log says which of these it was, such as `skipped: the repository is not on` or `skipped: the kind is not ticked`.
+- **Two Gets.** PullCue reads the author's person record and their record for the PR's repository. A missing repository record, or any state but `on`, sends nothing. Neither does a delivery that the repository is silenced on. Otherwise the PR must have every label the filters require and none they skip, compared without regard to case. Then the kind's box on the delivery must be ticked: as set for the repository or, if it is not set there, as the person's default, where a default that is not there counts as off. The log says which of these it was, in the `reason` of its DEBUG line `notification skipped`, such as `the author has not subscribed to the repository` or `the author has turned off this kind of notification`.
 - **They are read twice.** The pass reads them to decide whether to queue an entry, and the worker reads them and the link again when it comes to the entry. Someone who unticks a notification, unsubscribes or removes their link stops what is waiting for them. A change never adds an entry.
 - **A delivery is added when it is first found connected.** Slack is connected while the account is linked. When a person is read and a delivery they have connected is not in their record, it is added: their first delivery starts with every box ticked. The write is made with Create or the record's version, so two copies that find it at once add it once.
 - **Which labels.** Those in the PR's record, which a pass that read the PR has just brought up to date. For a post-merge failure they are the ones the PR had when it merged.
@@ -887,7 +887,7 @@ When a PR merges, PullCue writes the merge pointer. A `workflow_run` event is ma
 1. Only a `completed` run that concludes `failure`, `timed_out` or `startup_failure` counts, as for check runs. Anything else is ignored without reading the store.
 2. The run is [kept](#failures-that-arrive-before-their-pull-request) under its commit. The merge pointer for the commit then gives the PR. If there is none, or if the PR's record does not say merged yet, the pass for the merge finds the run.
 3. The PR's record gives the author, the base branch, the merge time and the labels, so nothing is read from GitHub. The run's branch must be the base branch. The run is added to the record, with its workflow, branch, commit and link.
-4. The author must have the repository on with post-merge failures ticked, with the labels in the record, which are those the PR had when it merged. A run whose workflow name, the `name` of the webhook's `workflow_run`, matches one of their ignored workflows for the repository queues nothing, and the log says `skipped: workflow ignored`.
+4. The author must have the repository on with post-merge failures ticked, with the labels in the record, which are those the PR had when it merged. A run whose workflow name, the `name` of the webhook's `workflow_run`, matches one of their ignored workflows for the repository queues nothing, and the log has a DEBUG line `notification skipped`, whose `reason` is `the author ignores this workflow`.
 5. The DM's key holds the run's ID. A re-run keeps the ID, so a second attempt that fails tells nothing more.
 
 When an installation is deleted, or a repository is removed from one, PullCue deletes the records of their PRs by prefix: the waits for labels, what the PRs' destinations have been shown, the PR records, the kept failures, and the head and merge pointers. Entries about them that are still in the queue find no record, and are deleted when the worker comes to them. Each PR's record has a random value, which its entries and shown records carry too, so that what is left of a repository that is added again cannot be mistaken for something of the new records.
@@ -931,7 +931,19 @@ An entry can wait, so the worker decides again when it comes to it, from the rec
 
 An entry for a channel that is not told for the last two reasons still brings the post's icon up to date. Then it is deleted, as an entry that was told is.
 
-The `outcome` of an entry's `notification` line in the log is `told`, `not told:` with the reason, `nothing to tell` when there was nothing to send for it, `refused` or `expired`. An edit or a reaction that Slack refused, while the rest of its entry went, is `edit refused` or `reaction refused`.
+What came of an entry is one line in the log. Its message says it in words, and its `outcome` is one fixed word, which is the metrics' word where they count it too:
+
+| `outcome` | Severity | When |
+|---|---|---|
+| `told` | INFO | The message was sent |
+| `not_told` | INFO | It is no longer true or wanted. The `reason` says which |
+| `nothing_to_tell` | DEBUG | There was nothing to send for it |
+| `refused` | WARNING | Slack refused it, or PullCue could not build it |
+| `refused` | ERROR | A record it needs cannot be read |
+| `edit_refused`, `reaction_refused` | WARNING | Slack refused an edit or a reaction, while the rest of the entry went |
+| `expired` | ERROR | It could not be sent for 24 hours |
+
+Before that, `queued` and `skipped` are the DEBUG lines of [the pass](#the-pass).
 
 ### What a destination has been shown
 
@@ -1075,9 +1087,22 @@ The rest of PullCue does not know where a value came from or how PullCue is host
 - **`PULLCUE_STATUS_GITHUB_TEAM`** is `*`, or an organisation and a team's slug around one slash, without spaces. PullCue refuses to start if it is set while `PULLCUE_STATUS_BEHIND_PROXY` is `true`. Whether the team exists is not checked at startup. The status page shows it.
 - **The setup token** must be at least 20 characters, counted as characters, or PullCue names it and exits, in either mode.
 - **Where alerts go,** `PULLCUE_ALERTS_TO`, is one Slack ID, whose first letter tells a channel from a user. Anything else stops PullCue, in setup mode too. Slack is not asked about the ID at startup. The first [check for alerts](#what-a-check-does) finds out whether PullCue can post there.
-- **How the log is written,** `PULLCUE_LOG_FORMAT`, is read by itself before the rest, because the logger also reports what is wrong with the configuration. A file that cannot be read or parsed is passed over in that first reading, so set the variable in the process environment to be sure that every failed start is JSON. A value that is neither `text` nor `json` stops PullCue, and is reported as text.
-- **As JSON,** each line is an object on stdout, with the names that Google Cloud Logging reads: `severity`, whose values are `INFO`, `WARNING` and `ERROR`, `time` and `message`. The [other fields](#the-logs-fields) have the names they have in the text log. A duration is text, such as `1.5s`. What Go's own packages log, such as the HTTP server's errors, goes there too, as `WARNING`. Only a crash of the Go runtime and the usage text for a wrong flag go to stderr. `copy-store` prints for a person, and always writes text.
-- **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `configuration loaded`, and the status page shows it.
+- **How the log is written,** `PULLCUE_LOG_FORMAT`, and the [least severe lines](#the-severity-of-a-log-line) it has, `PULLCUE_LOG_LEVEL`, are read by themselves before the rest, because the logger also reports what is wrong with the configuration. A file that cannot be read or parsed is passed over in that first reading, so set the format in the process environment to be sure that every failed start is JSON. A value that is neither `text` nor `json` stops PullCue, and is reported as text. So does a level other than `debug`, `info`, `warn` or `error`.
+- **As JSON,** each line is an object on stdout, with the names that Google Cloud Logging reads: `severity`, whose values are `DEBUG`, `INFO`, `WARNING` and `ERROR`, `time` and `message`. The [other fields](#the-logs-fields) have the names they have in the text log. A duration is text, such as `1.5s`. What Go's own packages log, such as the HTTP server's errors, goes there too, as `WARNING`. Only a crash of the Go runtime and the usage text for a wrong flag go to stderr. `copy-store` prints for a person, and always writes text.
+- **The version** is set by the release build, and is `dev` in any other build. `pullcue --version` prints it and exits before reading anything. PullCue logs it on its first line, `PullCue is starting, configuration loaded`, and the status page shows it.
+
+### The severity of a log line
+
+| Severity | What it is for |
+|---|---|
+| DEBUG | Developing PullCue: a line for every webhook, for every request from Slack, and for every notification that is queued, or that someone's settings leave out. It is off by default, and nobody who runs PullCue should need it. A page of the docs never sends anyone to a DEBUG line |
+| INFO | What PullCue and people did. That includes saying no to someone: a form that was refused, or a sign-in that was given up, is a person's doing and no fault |
+| WARNING | Something unusual, after which PullCue carries on or tries again |
+| ERROR | Something is broken, so PullCue could not do what it was asked |
+
+- **A line's message is constant and can be understood by itself.** What differs from one line to the next is in the fields: `outcome` holds one of a few fixed words, and `reason` an explanation.
+- **What PullCue's own stop cuts short is no failure.** Catch-up says so in one INFO line, however many webhooks were left, and a timer's run in a DEBUG line. `PullCue is shutting down` and `PullCue has stopped` are logged once, however many ports there are.
+- **Nothing reads the log.** The metrics and the alerts count for themselves, so the level changes neither.
 
 ### The log's fields
 
@@ -1091,13 +1116,14 @@ A field's name means the same on every line that has it, in the text log and in 
 | `pr` | The pull request's number |
 | `github_user_id`, `github_login` | A person's GitHub account. The line of a webhook has `author_id` and `author`, or `member_id` and `member`, for the account that has that part in it |
 | `chat_user`, `user_group`, `channel`, `workspace` | The Slack IDs of a person, a user group, a channel and a workspace |
-| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it. The lines `notification` have that of the webhook that led to the notification, so one filter finds the webhook and all that came of it. A post made at the end of a wait for labels has that of the webhook that began the wait, and a [failure that came before its pull request](#failures-that-arrive-before-their-pull-request) that of the webhook whose pass finds it |
+| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it. The lines about a notification have that of the webhook that led to the notification, so one filter finds the webhook and all that came of it. A post made at the end of a wait for labels has that of the webhook that began the wait, and a [failure that came before its pull request](#failures-that-arrive-before-their-pull-request) that of the webhook whose pass finds it |
 | `event`, `action` | A webhook's event and its action |
 | `delivery` | The way a notification goes to people, which is `slack`. The metrics have it as a label |
 | `key` | What a notification tells: its [event key](#records-and-keys), or the event if its entry has none in the queue, as for `changes_requested` and `checks_failed` |
 | `to` | Where a notification goes: a channel, or a person's direct messages |
 | `alert` | The name of an [alert](#alerts) |
-| `outcome`, `reason`, `err` | What came of something, why PullCue decided it, and the error behind it |
+| `outcome`, `reason`, `err` | What came of something, in one fixed word, why, and the error behind it |
+| `step`, `fields` | The step of [linking an account](#identity-linking) that a request was at, and the fields at fault in a form that was refused |
 | `duration` | How long something took |
 | `status` | The HTTP status that PullCue answered |
 
@@ -1110,7 +1136,7 @@ PullCue checks both apps before it listens, each check limited to 30 seconds. A 
 - **GitHub's installations.** While the setup token is set, the check also lists the installations and counts each one's repositories, up to eight at a time, for the setup page. Without the token it reads only the registration, so that a deployment with many installations does not wait for the counts before it listens.
 - **Slack.** PullCue calls `auth.test` with the bot token to work out the install model, `bots.info` for the app's ID, and `apps.connections.open` to check the app-level token. If Slack refuses either token, PullCue exits with an error that says what is likely wrong, such as the two tokens swapped. If Slack cannot be reached, it logs a warning and starts anyway. A bot token without a scope this release needs, or two tokens of different Slack Apps, is logged as a warning. The two Slack Apps can be compared only if `bots.info` answers, which it has not done for an org-level install.
 - **What the Slack check rests on.** Two of its findings come from Slack behaviour that its documentation does not describe, as [Methods and events](#methods-and-events) says: the bot's scopes, from the `X-OAuth-Scopes` header of `auth.test`, and the app-level token's app, from `auth.test` called with that token. The scopes are compared only when the header is there, and the two apps only when both IDs are known, so a change on Slack's side leaves the check silent, not wrong. Swapped tokens are recognised from Slack's answers: `not_allowed_token_type` for the bot token in the app-level token's place, and an `auth.test` answer with an `app_id` and no user for the reverse.
-- **A healthy start** logs, among other lines and in this order, `configuration loaded`, `GitHub App registration checked`, `Slack install checked`, `listening` and `Slack socket connected`. It logs no warning, with two exceptions: the status page's address is [not loopback](#the-status-page), or Slack refuses `bots.info` to an [org-level install](#org-level-installs). A test compares the five messages with [verify.md](installation/verify.md#2-read-the-log).
+- **A healthy start** logs, among other lines and in this order, `PullCue is starting, configuration loaded`, `GitHub App checked, it has every permission that PullCue needs`, `Slack App checked, bot token accepted`, `web server is listening` and `Slack socket connected`. It logs no warning, with two exceptions: the status page's address is [not loopback](#the-status-page), or Slack refuses `bots.info` to an [org-level install](#org-level-installs). A test compares the five messages with [verify.md](installation/verify.md#2-read-the-log).
 
 ### The component of a log line
 
@@ -1155,7 +1181,7 @@ The setup token alone decides the mode when PullCue starts:
 
 So leaving setup mode is removing the token and restarting, and a deployment that works goes back to the setup page by setting one.
 
-In setup mode PullCue logs `in setup mode` with the setup page's address, each half's state and the reason, `PULLCUE_SETUP_TOKEN is set`, whether the data store is `open` or `not open`, and a warning for each reason a half is wrong.
+In setup mode PullCue logs `PullCue is in setup mode` with the setup page's address, each half's state and the reason, `PULLCUE_SETUP_TOKEN is set`, whether the data store is `open` or `not open`, and a warning for each reason a half is wrong.
 
 ### What setup mode serves
 
@@ -1426,7 +1452,7 @@ Both are `HttpOnly` and `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 - **No sign-in is stored,** in memory or in the store. Any replica can serve any step, and a restart signs nobody out.
 - **Every failure has a page,** and none of them names the team or the organisation. A denied sign-in, an expired or foreign state and a bot are answered 400, an account that may not see the page 403, too many sign-ins 429, and a failed call to GitHub 502. The last two say that the local port needs no sign-in.
 - **The base URL must have no path.** The cookies and the pages' links use the paths above as they are, so the sign-in does not work below another path.
-- **The log** has one line for each callback, `status sign-in`, with its outcome and, once known, the GitHub login. It never holds the code, the user's token, a cookie or a signed value.
+- **The log** has one line for each callback, `signed in to the status page` or `not signed in to the status page` with the `reason`, and with the GitHub login once it is known. It never holds the code, the user's token, a cookie or a signed value.
 
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 

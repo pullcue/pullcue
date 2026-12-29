@@ -37,7 +37,7 @@ func startWithMetrics(t *testing.T, setup bool) metricsRun {
 	last := "Slack socket connected"
 	if setup {
 		cfg.SetupToken = config.NewSecret(testSetupToken)
-		last = "msg=metrics"
+		last = `msg="Prometheus metrics are being served"`
 	}
 	logs := newWaitLog(last)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,9 +58,9 @@ func startWithMetrics(t *testing.T, setup bool) metricsRun {
 		cancel()
 		t.Fatalf("no %q after 30 seconds:\n%s", last, logs)
 	}
-	r := metricsRun{main: logged(t, logs.String(), `msg=listening addr=(\S+)`), metrics: logged(t, logs.String(), `msg=metrics addr=(\S+)`), stop: stop}
+	r := metricsRun{main: logged(t, logs.String(), `msg="web server is listening" addr=(\S+)`), metrics: logged(t, logs.String(), `msg="Prometheus metrics are being served" addr=(\S+)`), stop: stop}
 	if !setup {
-		r.local = logged(t, logs.String(), `msg="status page" addr=(\S+)`)
+		r.local = logged(t, logs.String(), `msg="status page is being served" addr=(\S+)`)
 	}
 	return r
 }
@@ -211,7 +211,7 @@ func TestMetricsOff(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	if strings.Contains(log, "msg=metrics") {
+	if strings.Contains(log, `msg="Prometheus metrics are being served"`) {
 		t.Errorf("the metrics are served:\n%s", log)
 	}
 }

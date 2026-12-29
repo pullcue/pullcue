@@ -36,12 +36,13 @@ func main() {
 		return
 	}
 
-	log := newLogger(config.ReadLogFormat(*configDir, os.Environ()), os.Stdout, os.Stderr)
+	format, level := config.ReadLog(*configDir, os.Environ())
+	log := newLogger(format, level, os.Stdout, os.Stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := app.Run(ctx, log, version, *configDir, os.Environ())
 	stop()
 	if err != nil {
-		log.Error("pullcue stopped", "err", err)
+		log.Error("PullCue has stopped because of an error", "err", err)
 		os.Exit(1)
 	}
 }

@@ -42,19 +42,19 @@ PullCue then starts work, and the setup page answers "not found".
 
 <!-- /tabs -->
 
-The log may also hold earlier starts, from before you removed the token. The last start begins at the last `configuration loaded`. A healthy one has these lines, in this order:
+The log may also hold earlier starts, from before you removed the token. The last start begins at the last `PullCue is starting, configuration loaded`. A healthy one has these lines, in this order:
 
 | Line | Meaning |
 |---|---|
-| `configuration loaded` | The settings and secrets were read |
-| `GitHub App registration checked` | GitHub accepted the GitHub App's credentials, and it has every permission and event PullCue needs |
-| `Slack install checked` | Slack accepted the bot token |
-| `listening` | PullCue is serving its address |
+| `PullCue is starting, configuration loaded` | The settings and secrets were read |
+| `GitHub App checked, it has every permission that PullCue needs` | GitHub accepted the GitHub App's credentials, and it has every permission and event PullCue needs |
+| `Slack App checked, bot token accepted` | Slack accepted the bot token |
+| `web server is listening` | PullCue is serving its address |
 | `Slack socket connected` | Slack accepted the app-level token, and commands can now arrive |
 
 If the Slack App is installed for an Enterprise Grid organisation, the log also has the warning `could not read the Slack App's ID`. That is expected.
 
-If the log ends with an error, PullCue exited. The error says why, and [Troubleshooting](troubleshooting.md#starting) says what to do. Otherwise, if the last start has the line `in setup mode`, PullCue still has the setup token. Go back to step 1.
+If the log ends with an error, PullCue exited. The error says why, and [Troubleshooting](troubleshooting.md#starting) says what to do. Otherwise, if the last start has the line `PullCue is in setup mode`, PullCue still has the setup token. Go back to step 1.
 
 ## 3. Open the status page
 

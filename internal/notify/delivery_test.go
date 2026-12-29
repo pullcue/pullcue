@@ -652,7 +652,7 @@ func TestAnswers(t *testing.T) {
 			if tt.again && res.Why != tt.err.Error() || tt.outcome == "r" && !strings.Contains(res.Items[0].Why, tt.err.Error()) {
 				t.Errorf("the reason is %q, and of the item %q", res.Why, res.Items[0].Why)
 			}
-			if refusedEdit := tt.op == chattest.OpEdit && tt.outcome == "t"; strings.Contains(g.log.String(), "edit refused") != refusedEdit {
+			if refusedEdit := tt.op == chattest.OpEdit && tt.outcome == "t"; strings.Contains(g.log.String(), "outcome=edit_refused") != refusedEdit {
 				t.Errorf("the log is %s", g.log)
 			}
 		})
@@ -711,7 +711,7 @@ func TestNextTry(t *testing.T) {
 	if outcomes(res) != "t" || !maps.Equal(res.Items[0].Notes, it.Notes) || res.Items[0].State != records.PostOpen || g.fake.Tries(chattest.OpEdit) != 1 {
 		t.Errorf("the result is %+v after %d edits", res, g.fake.Tries(chattest.OpEdit))
 	}
-	if log := g.log.String(); !strings.Contains(log, "the reaction tada: invalid_name") || !strings.Contains(log, "edit refused") {
+	if log := g.log.String(); !strings.Contains(log, "the reaction tada: invalid_name") || !strings.Contains(log, "outcome=edit_refused") {
 		t.Errorf("the log is %s", log)
 	}
 
@@ -758,7 +758,7 @@ func TestChangesBetweenTries(t *testing.T) {
 		edits("another state", records.PostClosed, true, 2)
 		g.fake.FailOp(chattest.OpReact, nil)
 		edits("the first state again", records.PostMerged, false, 3)
-		if it.Shows != records.PostMerged || strings.Contains(g.log.String(), "edit refused") {
+		if it.Shows != records.PostMerged || strings.Contains(g.log.String(), "outcome=edit_refused") {
 			t.Errorf("the post shows %s, and the log is %s", it.Shows, g.log)
 		}
 	})

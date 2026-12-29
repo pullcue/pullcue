@@ -525,14 +525,14 @@ func TestWebhookClientDisconnect(t *testing.T) {
 func TestWebhookIgnored(t *testing.T) {
 	var buf bytes.Buffer
 	rec := &recorder{reply: ErrIgnored}
-	wh := NewWebhooks(testSecret, rec.handle, slog.New(slog.NewTextHandler(&buf, nil)))
+	wh := NewWebhooks(testSecret, rec.handle, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	w := httptest.NewRecorder()
 	wh.ServeHTTP(w, newRequest(testBody, sign(testSecret, testBody)))
 	if w.Code != http.StatusOK || len(rec.got) != 1 {
 		t.Errorf("status %d, handler called %d times", w.Code, len(rec.got))
 	}
 	line := buf.String()
-	if strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=INFO") || !strings.Contains(line, `msg="webhook ignored"`) ||
+	if strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=DEBUG") || !strings.Contains(line, `msg="webhook ignored"`) ||
 		!strings.Contains(line, "account=o") || !strings.Contains(line, "does not serve") {
 		t.Errorf("log: %s", line)
 	}
@@ -542,7 +542,7 @@ func TestWebhookIgnored(t *testing.T) {
 // body.
 func TestWebhookLogLine(t *testing.T) {
 	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, nil))
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	body := []byte(`{"action":"review_requested","number":7,"installation":{"id":3},` +
 		`"repository":{"id":5,"name":"r","owner":{"login":"o","type":"Organization"}},` +
 		`"pull_request":{"title":"BODYMARKER","user":{"id":9,"login":"a","type":"User"}},` +
@@ -553,7 +553,7 @@ func TestWebhookLogLine(t *testing.T) {
 	for _, want := range []string{
 		"event=pull_request", "action=review_requested", "installation=3", "repository=o/r", "repository_id=5",
 		"pr=7", "author=a", "author_id=9", "author_type=User", "team=t", "team_id=11",
-		"github_delivery=guid-1", "status=200", "duration=",
+		"github_delivery=guid-1", "status=200", "duration=", "level=DEBUG",
 	} {
 		if !strings.Contains(line, " "+want) {
 			t.Errorf("log line lacks %q: %s", want, line)

@@ -861,8 +861,8 @@ func TestLogFormat(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, dir, SettingsFile, tt.settings)
 			writeFile(t, dir, SecretsFile, tt.secrets)
-			if got := ReadLogFormat(dir, tt.env); got != tt.format {
-				t.Errorf("ReadLogFormat gives %q, want %q", got, tt.format)
+			if got, _ := ReadLog(dir, tt.env); got != tt.format {
+				t.Errorf("ReadLog gives %q, want %q", got, tt.format)
 			}
 			cfg, _, err := Load(dir, tt.env)
 			switch {
@@ -870,6 +870,41 @@ func TestLogFormat(t *testing.T) {
 				t.Errorf("Load gives %q, %v, want %q", cfg.LogFormat, err, tt.format)
 			case tt.err != "" && (err == nil || !strings.HasSuffix(err.Error(), tt.err)):
 				t.Errorf("Load's error is %v, want one ending in %s", err, tt.err)
+			}
+		})
+	}
+}
+
+func TestLogLevel(t *testing.T) {
+	const want = "PULLCUE_LOG_LEVEL must be debug, info, warn or error"
+	for _, tt := range []struct {
+		name, settings string
+		env            []string
+		level          slog.Level
+		err            string
+	}{
+		{"unset", "", nil, slog.LevelInfo, ""},
+		{"empty", "", []string{"PULLCUE_LOG_LEVEL="}, slog.LevelInfo, ""},
+		{"debug", "", []string{"PULLCUE_LOG_LEVEL=debug"}, slog.LevelDebug, ""},
+		{"info", "", []string{"PULLCUE_LOG_LEVEL=info"}, slog.LevelInfo, ""},
+		{"warn", "", []string{"PULLCUE_LOG_LEVEL=warn"}, slog.LevelWarn, ""},
+		{"error in settings.env", "PULLCUE_LOG_LEVEL=error\n", nil, slog.LevelError, ""},
+		{"the environment wins", "PULLCUE_LOG_LEVEL=error\n", []string{"PULLCUE_LOG_LEVEL=debug"}, slog.LevelDebug, ""},
+		{"another value", "", []string{"PULLCUE_LOG_LEVEL=DEBUG"}, slog.LevelInfo, want},
+		{"a number", "PULLCUE_LOG_LEVEL=-4\n", nil, slog.LevelInfo, want},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, SettingsFile, tt.settings)
+			if _, got := ReadLog(dir, tt.env); got != tt.level {
+				t.Errorf("ReadLog gives %v, want %v", got, tt.level)
+			}
+			cfg, _, err := Load(dir, tt.env)
+			switch {
+			case tt.err == "" && (err != nil || cfg.LogLevel != tt.level):
+				t.Errorf("Load gives %v, %v, want %v", cfg.LogLevel, err, tt.level)
+			case tt.err != "" && (err == nil || err.Error() != tt.err):
+				t.Errorf("Load's error is %v, want %s", err, tt.err)
 			}
 		})
 	}

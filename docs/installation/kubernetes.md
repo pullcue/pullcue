@@ -30,6 +30,9 @@ baseURL: https://pullcue.example.com
 github:
   owner: example-org
 
+settings:
+  PULLCUE_LOG_FORMAT: json
+
 ingress:
   enabled: true
   className: nginx
@@ -46,7 +49,7 @@ Every value is listed in [Configuration](configuration.md#helm-values).
 
 ### If you chose Firestore
 
-Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add these values to `values.yaml`:
+Set Firestore up now, before the install, so that the chart never creates a volume. Follow steps 1 to 3 of [Keep the data in Firestore](datastore-firestore.md), and add these values to `values.yaml`, with the address under the `settings` that is there:
 
 ```yaml
 settings:
@@ -122,7 +125,7 @@ The chart looks for the variables only in `settings`. PullCue also obeys one tha
 
 ### With a sign-in with GitHub
 
-Add this to your `values.yaml`, with your own organisation and team, and run `helm upgrade`:
+Add this under `settings` in your `values.yaml`, with your own organisation and team, and run `helm upgrade`:
 
 ```yaml
 settings:
@@ -164,7 +167,7 @@ spec:
 ```
 
 1. Create it, and check that `https://pullcue.example.com/status` asks for your sign-in. After it, PullCue answers "not found".
-2. Add the variable to your `values.yaml`, and run `helm upgrade`:
+2. Add the variable under `settings` in your `values.yaml`, and run `helm upgrade`:
 
    ```yaml
    settings:

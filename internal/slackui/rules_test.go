@@ -2296,7 +2296,7 @@ func TestRuleFlowsLogNoValues(t *testing.T) {
 			t.Errorf("the log holds %q: %s", secret, s)
 		}
 	}
-	if !strings.Contains(s, "rule saved") || !strings.Contains(s, "rule refused") || !strings.Contains(s, "rule deleted") {
+	if !strings.Contains(s, "channel notification rule saved") || !strings.Contains(s, "channel notification rule not saved") || !strings.Contains(s, "channel notification rule deleted") {
 		t.Errorf("the log lacks a save, a refusal or a delete: %s", s)
 	}
 }

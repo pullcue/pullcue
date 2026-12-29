@@ -296,6 +296,6 @@ func (h *handling) refuse(i int, why string) {
 
 // logRefused logs a call that was refused for an item which something else was
 // done for, so that the item itself is not refused.
-func (h *handling) logRefused(it queue.Item, what, why string) {
-	h.Log.Warn("notification", append(queue.LogAttrs(it.Entry, it.PR.Repository), "outcome", what+" refused", "err", why)...)
+func (h *handling) logRefused(it queue.Item, line queue.LogLine, why string) {
+	line.Write(h.Log, it.Entry, it.PR.Repository, "err", why)
 }

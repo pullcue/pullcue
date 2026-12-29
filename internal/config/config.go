@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -50,6 +51,7 @@ const (
 	VarReactionsClosed    = "PULLCUE_REACTIONS_CLOSED"
 	VarAlertsTo           = "PULLCUE_ALERTS_TO"
 	VarLogFormat          = "PULLCUE_LOG_FORMAT"
+	VarLogLevel           = "PULLCUE_LOG_LEVEL"
 )
 
 // The two files read from the config directory.
@@ -130,6 +132,9 @@ type Config struct {
 	AlertsTo   AlertsTo
 	// LogFormat is LogText unless the configuration asks for JSON.
 	LogFormat LogFormat
+	// LogLevel is the least severe level that is logged, slog.LevelInfo
+	// unless the configuration names another.
+	LogLevel slog.Level
 	// Invalid maps each credential variable that is set but cannot be used,
 	// such as a private key that does not parse, to the reason, which names
 	// the variable. The variable is left unset in the configuration. Only LoadWith with
@@ -302,16 +307,16 @@ func envMap(environ []string) map[string]string {
 	return env
 }
 
-// ReadLogFormat returns the log's format alone, for the logger that reports
-// what is wrong with the rest of the configuration. It looks where LoadWith
-// does. It never fails: a file that cannot be read or parsed is passed over,
-// and a value that is not a format gives LogText. LoadWith then reports
-// both.
-func ReadLogFormat(dir string, environ []string) LogFormat {
+// ReadLog returns the log's format and level alone, for the logger that
+// reports what is wrong with the rest of the configuration. It looks where
+// LoadWith does. It never fails: a file that cannot be read or parsed is passed
+// over, and a value that is not a format or a level gives the default. LoadWith
+// then reports both.
+func ReadLog(dir string, environ []string) (LogFormat, slog.Level) {
 	secrets, _ := ReadEnvFile(dir, SecretsFile)
 	settings, _ := ReadEnvFile(dir, SettingsFile)
 	l := loader{dir: dir, sources: []map[string]string{envMap(environ), secrets, settings}}
-	return l.logFormat()
+	return l.logFormat(), l.logLevel()
 }
 
 // loader resolves variables from its sources in order and collects every
@@ -419,6 +424,7 @@ func (l *loader) load() Config {
 		},
 		AlertsTo:  l.alertsTo(),
 		LogFormat: l.logFormat(),
+		LogLevel:  l.logLevel(),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
@@ -645,6 +651,22 @@ func (l *loader) logFormat() LogFormat {
 	}
 	l.fail("%s must be text or json", VarLogFormat)
 	return LogText
+}
+
+// logLevel reads the least severe level that is logged.
+func (l *loader) logLevel() slog.Level {
+	switch l.get(VarLogLevel) {
+	case "debug":
+		return slog.LevelDebug
+	case "", "info":
+		return slog.LevelInfo
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	}
+	l.fail("%s must be debug, info, warn or error", VarLogLevel)
+	return slog.LevelInfo
 }
 
 // ReadEnvFile reads and parses the file name in dir, in the format of

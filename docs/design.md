@@ -439,6 +439,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 | `PULLCUE_REACTIONS_CLOSED` | No | The same, when a PR is closed without merging. Defaults to `x` |
 | `PULLCUE_ALERTS_TO` | No | Where alerts about the deployment are posted: one Slack ID, of a channel (`C` or `G`) or of a user (`U` or `W`), who gets a DM. Anything else stops PullCue at startup. Unset means alerts are off. See [Alerts](#alerts) |
 | `PULLCUE_LOG_FORMAT` | No | `text`, the default, writes the log as text on stderr. `json` writes one JSON object per line on stdout, for log systems that read a container's output. Anything else stops PullCue at startup |
+| `PULLCUE_LOG_LEVEL` | No | The least severe lines that are logged: `debug`, `info`, the default, `warn` or `error`. Anything else stops PullCue at startup. Nobody who runs PullCue should need `debug` |
 
 ## Open questions
 

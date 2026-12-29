@@ -232,7 +232,7 @@ func (r *Runner) checkGitHub(ctx context.Context) error {
 	if err := r.githubFinished(ctx); err != nil {
 		return fmt.Errorf("recording that the check finished: %w", err)
 	}
-	r.log.Info("people who have left GitHub checked", "organisations", len(active), "members", len(members),
+	r.log.Info("checked for people who have left GitHub", "organisations", len(active), "members", len(members),
 		"checked", len(stored), "asked", len(missing), "left", left)
 	return nil
 }

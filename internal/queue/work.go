@@ -156,7 +156,7 @@ func (w *Worker) work(ctx context.Context, t turn) {
 	case errors.Is(err, records.ErrConflict):
 		// Another copy has the destination, or a pull request's records were
 		// removed. If the lease is still this copy's, giving it up succeeds.
-		w.Log.Info("a destination's records changed while it was worked, so it is left", "to", t.to.Name)
+		w.Log.Debug("a destination's records changed while it was worked, so it is left", "to", t.to.Name)
 	case err != nil && !errors.Is(err, errStop):
 		// If the data store fails after a message went, the message goes again, so
 		// that is kept from happening at every reading of the queue.
@@ -250,7 +250,7 @@ func (w *Worker) dropExpired(ctx context.Context, entries []records.Entry) ([]re
 		// The record is read for the repository's name only, so the line does
 		// without it if that fails.
 		pr, _, _ := w.Records.PR(ctx, e.PR)
-		w.Log.Warn("notification", append(LogAttrs(e, pr.Repository), "outcome", "expired", "queued", e.Queued)...)
+		LogExpired.Write(w.Log, e, pr.Repository, "queued", e.Queued)
 		w.count(e, "expired")
 		w.mu.Lock()
 		w.health[e.Delivery].expired++
@@ -376,10 +376,10 @@ func (w *Worker) dropped(j *judge, entries []records.Entry, ds []decision) {
 	for i, e := range entries {
 		switch d := ds[i]; {
 		case d.err != nil:
-			w.Log.Warn("notification", append(LogAttrs(e, j.repository(e.PR)), "outcome", "refused", "err", d.err)...)
+			LogUndecided.Write(w.Log, e, j.repository(e.PR), "err", d.err)
 			w.refused(e.Delivery, 1)
 		case d.item.Level != Tell && e.Event != records.EventChanged:
-			w.Log.Info("notification", append(LogAttrs(e, j.repository(e.PR)), "outcome", "not told: "+d.why)...)
+			LogNotTold.Write(w.Log, e, j.repository(e.PR), "reason", d.why)
 		}
 	}
 }
@@ -484,17 +484,17 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds
 		switch {
 		case r.Outcome == Refused:
 			refused++
-			w.Log.Warn("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "refused", "err", r.Why)...)
+			LogRefused.Write(w.Log, it.Entry, it.PR.Repository, "err", r.Why)
 			items[i] = "refused"
 		case it.Level == Tell && r.Outcome == Told:
 			s.shown = tell(s.shown, it)
 			if r.Approved {
 				s.shown = tellApproval(s.shown, it)
 			}
-			w.Log.Info("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "told", "late", it.Late)...)
+			LogTold.Write(w.Log, it.Entry, it.PR.Repository, "late", it.Late)
 			items[i] = "told"
 		case it.Level == Tell:
-			w.Log.Info("notification", append(LogAttrs(it.Entry, it.PR.Repository), "outcome", "nothing to tell")...)
+			LogNothingToTell.Write(w.Log, it.Entry, it.PR.Repository)
 		}
 	}
 	w.observe(t, res, refused > 0)
@@ -516,7 +516,7 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds
 			l.failed()
 		}
 		if res.Again {
-			w.Log.Warn("a destination could not be told; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
+			w.Log.Warn("messages to a channel or a person could not be sent; trying again", "delivery", string(t.to.Delivery), "to", t.to.Name, "entries", len(entries), "fails", l.rec.Fails, "err", res.Why)
 		}
 		return cmp.Or(res.Err, errStop)
 	}
@@ -648,7 +648,7 @@ func (w *Worker) diagnose(ctx context.Context, name records.DeliveryName) {
 	limited, cancel := context.WithTimeout(ctx, diagnoseLimit)
 	defer cancel()
 	found := w.askWhy(limited, name)
-	w.Log.Warn("messages cannot be sent", "delivery", string(name), "since", since, "last_answer", answer, "diagnosis", found)
+	w.Log.Warn("messages cannot be sent to anyone; trying again", "delivery", string(name), "since", since, "last_answer", answer, "diagnosis", found)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if h.fails > 0 {

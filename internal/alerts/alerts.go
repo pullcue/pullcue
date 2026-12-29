@@ -337,7 +337,7 @@ func (r *Runner) send(ctx context.Context, key string, msg chat.Message) (chat.M
 		ref, err = r.Sender.DM(ctx, r.To.User, msg)
 	}
 	if err != nil {
-		r.Log.Warn("alert", "alert", key, "outcome", "failed", "err", err)
+		r.Log.Warn("could not send an alert", "alert", key, "err", err)
 		if chat.IsPermanent(err) {
 			// The bot may have been removed from the channel, so the next
 			// check asks again.
@@ -370,7 +370,7 @@ func (r *Runner) resolve(ctx context.Context, a records.Alert, store bool) error
 	}
 	editErr := r.Sender.Edit(editCtx, a.Ref, alertMessage(a))
 	if editErr != nil && !chat.IsPermanent(editErr) {
-		r.Log.Warn("alert", "alert", a.Key, "outcome", "failed", "err", editErr)
+		r.Log.Warn("could not mark an alert as resolved in its message; trying again", "alert", a.Key, "err", editErr)
 		return nil
 	}
 
@@ -380,7 +380,7 @@ func (r *Runner) resolve(ctx context.Context, a records.Alert, store bool) error
 		return err
 	}
 	if editErr != nil {
-		r.Log.Warn("alert", "alert", a.Key, "outcome", "dropped", "err", editErr)
+		r.Log.Warn("alert resolved, but its message could not be changed to say so", "alert", a.Key, "err", editErr)
 		return nil
 	}
 	r.Log.Info("alert resolved", "alert", a.Key)
@@ -420,7 +420,7 @@ func (r *Runner) join(ctx context.Context) {
 // the user. If the platform cannot give the name, the ID stands alone.
 func (r *Runner) logOn(ctx context.Context) {
 	if r.To.Channel.ID != "" {
-		r.Log.Info("alerts on", "channel", r.To.Channel.ID, "joined", r.member)
+		r.Log.Info("alerts are on and go to this channel", "channel", r.To.Channel.ID, "joined", r.member)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendLimit)
@@ -429,7 +429,7 @@ func (r *Runner) logOn(ctx context.Context) {
 	if name, err := r.Directory.Handle(ctx, r.To.User); err == nil && name != r.To.User.ID {
 		attrs = append(attrs, "name", name)
 	}
-	r.Log.Info("alerts on", attrs...)
+	r.Log.Info("alerts are on and go to this person", attrs...)
 }
 
 // hello sends the destination its first message, unless it has had it. It is

@@ -43,7 +43,7 @@ PullCue takes Slack's ID for the channel or the person, not the name.
   PULLCUE_ALERTS_TO=C0123456789
   ```
 
-- **Kubernetes.** Add it to `values.yaml`, then upgrade. The pod is replaced:
+- **Kubernetes.** Add it under `settings` in `values.yaml`, then upgrade. The pod is replaced:
 
   ```yaml
   settings:

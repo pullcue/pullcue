@@ -62,7 +62,7 @@ func (o *OAuth) AuthorizeURL(state string) string {
 // token is then dropped. No error carries the code or the token.
 func (o *OAuth) Exchange(ctx context.Context, code string) (Account, error) {
 	if code == "" {
-		return Account{}, errors.New("GitHub sent no code")
+		return Account{}, fmt.Errorf("%w: there was none", ErrCodeRefused)
 	}
 	start := time.Now()
 	token, err := o.token(ctx, code)
@@ -77,6 +77,11 @@ func (o *OAuth) Exchange(ctx context.Context, code string) (Account, error) {
 }
 
 const tokenPath = "/login/oauth/access_token"
+
+// ErrCodeRefused means that GitHub does not take a code, or that none came. That is
+// the browser's doing and no failure: a code is good once and for 10 minutes, so
+// loading GitHub's return again is enough.
+var ErrCodeRefused = errors.New("GitHub did not accept the code of the sign-in")
 
 // token posts the code to GitHub's token endpoint and returns the user token.
 func (o *OAuth) token(ctx context.Context, code string) (string, error) {
@@ -108,6 +113,9 @@ func (o *OAuth) token(ctx context.Context, code string) (string, error) {
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return "", fmt.Errorf("GitHub POST %s: decoding the answer: %w", tokenPath, err)
+	}
+	if body.Error == "bad_verification_code" {
+		return "", fmt.Errorf("GitHub POST %s: %w: %s", tokenPath, ErrCodeRefused, body.Error)
 	}
 	if body.Error != "" {
 		return "", fmt.Errorf("GitHub POST %s: %s", tokenPath, body.Error)

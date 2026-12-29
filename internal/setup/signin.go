@@ -56,12 +56,12 @@ func (w *Wizard) SignIn(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
-		w.d.Log.Info("setup sign-in", "outcome", "bad form", "status", http.StatusBadRequest)
+		w.d.Log.Info("not signed in to the setup page", "reason", "the form could not be read", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, signInPage(false))
 		return
 	}
 	if !w.tokenMatches(r.PostForm.Get("token")) {
-		w.d.Log.Info("setup sign-in", "outcome", "refused", "status", http.StatusUnauthorized)
+		w.d.Log.Info("not signed in to the setup page", "reason", "the setup token is wrong", "status", http.StatusUnauthorized)
 		w.render(rw, http.StatusUnauthorized, signInPage(true))
 		return
 	}
@@ -76,7 +76,7 @@ func (w *Wizard) SignIn(rw http.ResponseWriter, r *http.Request) {
 		Secure:   w.secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-	w.d.Log.Info("setup sign-in", "outcome", "signed in")
+	w.d.Log.Info("signed in to the setup page")
 	rw.Header().Set("Cache-Control", "no-store")
 	http.Redirect(rw, r, Path, http.StatusSeeOther)
 }
@@ -132,7 +132,7 @@ func (w *Wizard) sameOrigin(r *http.Request) bool {
 // line names the Origin received, which is not a secret, so that a refusal
 // can be told apart from a page opened at another address.
 func (w *Wizard) refuseOrigin(rw http.ResponseWriter, r *http.Request) {
-	w.d.Log.Info("setup form refused", "reason", "origin", "origin", r.Header.Get("Origin"), "status", http.StatusForbidden)
+	w.d.Log.Info("a form of the setup page was refused", "reason", "it was not sent from the setup page", "origin", r.Header.Get("Origin"), "status", http.StatusForbidden)
 	w.render(rw, http.StatusForbidden, screen{file: "message", data: message{
 		Title: "This form was not sent from the setup page",
 		Lines: []string{"Nothing was done. Open the setup page at PullCue's own address and try again."},

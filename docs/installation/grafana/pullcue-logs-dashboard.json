@@ -17,7 +17,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "Log lines by severity",
-      "description": "How many lines PullCue logged, coloured by severity: `INFO`, `WARNING` or `ERROR`. `OTHER` is a line that is not JSON, such as those of a crash.\n\nEach bar is the total for the time it covers. The search and the minimum severity at the top apply here too.",
+      "description": "How many lines PullCue logged, coloured by severity: `INFO`, `WARNING` or `ERROR`, and `DEBUG` if `PULLCUE_LOG_LEVEL` asks for it. `OTHER` is a line that is not JSON, such as those of a crash.\n\nEach bar is the total for the time it covers. The search and the minimum severity at the top apply here too.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
@@ -106,6 +106,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DEBUG"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
                 }
               }
             ]
@@ -217,7 +232,7 @@
         "name": "min_level",
         "label": "Minimum severity",
         "type": "custom",
-        "query": "All : .*,INFO : INFO|WARNING|ERROR,WARNING : WARNING|ERROR,ERROR : ERROR",
+        "query": "All : .*,DEBUG : DEBUG|INFO|WARNING|ERROR,INFO : INFO|WARNING|ERROR,WARNING : WARNING|ERROR,ERROR : ERROR",
         "multi": false,
         "includeAll": false,
         "allowCustomValue": false,

@@ -117,7 +117,7 @@ func (l *waitLog) String() string {
 // stops it and returns the log.
 func runUntilListening(t *testing.T, f func(ctx context.Context, log *slog.Logger) error) string {
 	t.Helper()
-	logs := newWaitLog(`msg=listening`)
+	logs := newWaitLog(`msg="web server is listening"`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -152,7 +152,7 @@ func TestRunInSetupMode(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return Run(ctx, log, "1.2.3-test", dir, []string{"PULLCUE_SLACK_BOT_TOKEN_FILE=missing.txt"})
 	})
-	for _, s := range []string{`msg="configuration loaded" version=1.2.3-test`, `msg="in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set" store_state=open`,
+	for _, s := range []string{`msg="PullCue is starting, configuration loaded" version=1.2.3-test`, `msg="PullCue is in setup mode" setup_page=https://pullcue.example.com/setup github="not set up" slack=wrong reason="PULLCUE_SETUP_TOKEN is set" store_state=open`,
 		"PULLCUE_SLACK_BOT_TOKEN_FILE", "These variables are not set: PULLCUE_SLACK_APP_TOKEN"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
@@ -221,7 +221,7 @@ func TestStartWorkingWithToken(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	if want := `msg="in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set" store_state=open`; !strings.Contains(log, want) {
+	if want := `msg="PullCue is in setup mode" setup_page=https://pullcue.example.com/setup github=working slack=working reason="PULLCUE_SETUP_TOKEN is set" store_state=open`; !strings.Contains(log, want) {
 		t.Errorf("the log lacks %q:\n%s", want, log)
 	}
 	for _, s := range []string{"level=WARN", "status page", "Slack socket", testSetupToken} {
@@ -256,12 +256,12 @@ func TestStartRefusedCredentialWithToken(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "GitHub refused the App ID and private key"} {
+	for _, s := range []string{`msg="PullCue is in setup mode"`, "github=wrong slack=working", "GitHub refused the App ID and private key"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
 		}
 	}
-	for _, s := range []string{"Slack install checked", "GitHub App registration checked", testSetupToken, "xoxb-test", "xapp-test"} {
+	for _, s := range []string{"Slack App checked, bot token accepted", "GitHub App checked, it has every permission that PullCue needs", testSetupToken, "xoxb-test", "xapp-test"} {
 		if strings.Contains(log, s) {
 			t.Errorf("the log has %q:\n%s", s, log)
 		}
@@ -294,7 +294,7 @@ func TestStartNoSuchApp(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "No GitHub App has this App ID"} {
+	for _, s := range []string{`msg="PullCue is in setup mode"`, "github=wrong slack=working", "No GitHub App has this App ID"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %q:\n%s", s, log)
 		}
@@ -311,7 +311,7 @@ func TestStartGitHubFailing(t *testing.T) {
 	log := runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{"could not read the GitHub App's registration", "503", "Slack install checked"} {
+	for _, s := range []string{"could not read the GitHub App's registration", "503", "Slack App checked, bot token accepted"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("without the token, the log lacks %q:\n%s", s, log)
 		}
@@ -324,7 +324,7 @@ func TestStartGitHubFailing(t *testing.T) {
 	log = runUntilListening(t, func(ctx context.Context, log *slog.Logger) error {
 		return start(ctx, log, "dev", cfg, gh, slack)
 	})
-	for _, s := range []string{`msg="in setup mode"`, "github=wrong slack=working", "PullCue could not check the GitHub App with GitHub", "503"} {
+	for _, s := range []string{`msg="PullCue is in setup mode"`, "github=wrong slack=working", "PullCue could not check the GitHub App with GitHub", "503"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("with the token, the log lacks %q:\n%s", s, log)
 		}

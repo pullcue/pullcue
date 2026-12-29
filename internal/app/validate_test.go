@@ -38,7 +38,7 @@ func TestValidateGitHub(t *testing.T) {
 		wantLogs []string
 		notLogs  []string
 	}{
-		{"matching", 200, fullRegistration, false, []string{"GitHub App registration checked"}, []string{"WARN"}},
+		{"matching", 200, fullRegistration, false, []string{"GitHub App checked, it has every permission that PullCue needs"}, []string{"WARN"}},
 		{"missing an event", 200, strings.Replace(fullRegistration, `"status",`, "", 1), false,
 			[]string{"WARN", "event status"}, []string{"registration checked"}},
 		{"credentials refused", 401, `{"message":"A JSON web token could not be decoded"}`, true, nil, nil},
@@ -107,19 +107,19 @@ func TestValidateSlack(t *testing.T) {
 		notLogs  []string
 	}{
 		{"workspace", "", answer{200, workspace}, ok, ok, scopes, "", "",
-			[]string{"Slack install checked", "workspace install", "workspace_id=T1", "slack_app=A1"}, []string{"WARN"}},
+			[]string{"Slack App checked, bot token accepted", "workspace install", "workspace_id=T1", "slack_app=A1"}, []string{"WARN"}},
 		{"org-level", "", answer{200, `{"ok":true,"user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`}, ok, ok, scopes, "", "",
-			[]string{"Slack install checked", "org-level install", "enterprise=E1", "slack_app=A1"}, []string{"WARN"}},
+			[]string{"Slack App checked, bot token accepted", "org-level install", "enterprise=E1", "slack_app=A1"}, []string{"WARN"}},
 		{"no bot ID", "", answer{200, `{"ok":true,"team_id":"T1","user_id":"U0BOT"}`}, ok, ok, scopes, "", "",
-			[]string{"WARN", "could not read the Slack App's ID", "Slack install checked", "workspace_id=T1"}, nil},
+			[]string{"WARN", "could not read the Slack App's ID", "Slack App checked, bot token accepted", "workspace_id=T1"}, nil},
 		{"app's ID refused", "", answer{200, workspace}, ok, ok, scopes, noAccess, "",
-			[]string{"WARN", "could not read the Slack App's ID", "will not link to its Home tab", "from the same Slack App", "team_access_not_granted", "Slack install checked"}, nil},
+			[]string{"WARN", "could not read the Slack App's ID", "will not link to its Home tab", "from the same Slack App", "team_access_not_granted", "Slack App checked, bot token accepted"}, nil},
 		{"app's ID refused to an org-level install", "", answer{200, `{"ok":true,"user_id":"U0BOT","bot_id":"B1","enterprise_id":"E1","is_enterprise_install":true}`}, ok, ok, scopes, noAccess, "",
 			[]string{"WARN", "could not read the Slack App's ID", "from the same Slack App", "team_access_not_granted", "org-level install"}, []string{"Home tab"}},
 		{"bot token refused", "", answer{200, `{"ok":false,"error":"invalid_auth"}`}, ok, ok, "", "", "PULLCUE_SLACK_BOT_TOKEN", nil, nil},
-		{"Slack failing", "", answer{503, ``}, ok, ok, "", "", "", []string{"WARN", "could not check the Slack install model"}, []string{"Slack install checked"}},
+		{"Slack failing", "", answer{503, ``}, ok, ok, "", "", "", []string{"WARN", "could not check the Slack install model"}, []string{"Slack App checked, bot token accepted"}},
 		{"both tokens accepted", "xapp-test", answer{200, workspace}, answer{200, appAuth}, ok, scopes, "", "",
-			[]string{"Slack install checked", "slack_app=A1"}, []string{"WARN"}},
+			[]string{"Slack App checked, bot token accepted", "slack_app=A1"}, []string{"WARN"}},
 		{"app-level token refused", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{200, `{"ok":false,"error":"invalid_auth"}`}, scopes,
 			"", "PULLCUE_SLACK_APP_TOKEN", nil, nil},
 		{"app-level token without connections:write", "xapp-test", answer{200, workspace}, answer{200, appAuth},
@@ -127,11 +127,11 @@ func TestValidateSlack(t *testing.T) {
 		{"tokens swapped", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{200, `{"ok":false,"error":"not_allowed_token_type"}`}, scopes,
 			"", "swapped", nil, nil},
 		{"app-level token not checked", "xapp-test", answer{200, workspace}, answer{200, appAuth}, answer{503, ``}, scopes, "", "",
-			[]string{"WARN", "could not check the Slack app-level token", "Slack install checked"}, nil},
+			[]string{"WARN", "could not check the Slack app-level token", "Slack App checked, bot token accepted"}, nil},
 		{"tokens of two apps", "xapp-test", answer{200, workspace}, answer{200, `{"ok":true,"app_id":"A2"}`}, ok, scopes, "", "",
-			[]string{"WARN", "different Slack Apps", "Slack install checked", "slack_app=A1"}, nil},
+			[]string{"WARN", "different Slack Apps", "Slack App checked, bot token accepted", "slack_app=A1"}, nil},
 		{"a scope missing", "xapp-test", answer{200, workspace}, answer{200, appAuth}, ok, "commands,chat:write,users:read", "", "",
-			[]string{"WARN", "reactions:write", "Slack install checked"}, nil},
+			[]string{"WARN", "reactions:write", "Slack App checked, bot token accepted"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -194,6 +194,18 @@ func (r *Refusal) Error() string {
 	return "rule refused (" + string(r.Reason) + "): " + strings.Join(parts, "; ")
 }
 
+// At names the fields at fault, for the log. The messages are not logged, since they
+// hold what was typed.
+func (r *Refusal) At() []string {
+	var at []string
+	for _, f := range Fields {
+		if _, ok := r.Fields[f]; ok && f != FieldNone {
+			at = append(at, string(f))
+		}
+	}
+	return at
+}
+
 // refuse returns a refusal with one message.
 func refuse(reason Reason, f Field, msg string) *Refusal {
 	return &Refusal{Reason: reason, Fields: map[Field]string{f: msg}}

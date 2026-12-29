@@ -11,15 +11,16 @@ import (
 	"github.com/pullcue/pullcue/internal/config"
 )
 
-// newLogger returns PullCue's logger. As text it writes to stderr. As JSON it
+// newLogger returns PullCue's logger, which leaves out what is less severe than
+// level. As text it writes to stderr. As JSON it
 // writes one object per line to stdout, and what Go's own packages log goes
 // there too, as warnings, so that nothing but a crash of the runtime is on
 // stderr.
-func newLogger(format config.LogFormat, stdout, stderr io.Writer) *slog.Logger {
+func newLogger(format config.LogFormat, level slog.Level, stdout, stderr io.Writer) *slog.Logger {
 	if format != config.LogJSON {
-		return slog.New(slog.NewTextHandler(stderr, nil))
+		return slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	}
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{ReplaceAttr: jsonAttr}))
+	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: level, ReplaceAttr: jsonAttr}))
 	slog.SetLogLoggerLevel(slog.LevelWarn)
 	slog.SetDefault(log)
 	return log

@@ -113,7 +113,7 @@ func (w *Wizard) adoptProgress(kept records.SetupProgress) {
 	w.progressRead = true
 	github, slack := kept.GitHubApp != nil || !kept.UncheckedInstallAt.IsZero(), kept.SlackApp != nil || kept.SlackCheck != nil
 	if github || slack {
-		w.d.Log.Info("setup progress read", "github_kept", github, "slack_kept", slack)
+		w.d.Log.Info("read the setup progress that is kept in the data store", "github_kept", github, "slack_kept", slack)
 	}
 	if !w.changed.github {
 		w.progress.GitHubApp, w.progress.EarlierGitHubApps = kept.GitHubApp, kept.EarlierGitHubApps

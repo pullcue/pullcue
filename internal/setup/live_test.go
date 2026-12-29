@@ -71,7 +71,7 @@ func TestLiveSlackCheckForm(t *testing.T) {
 	if log := logs.String(); strings.Contains(log, bot) || strings.Contains(log, app) {
 		t.Error("the log holds a token")
 	}
-	if !strings.Contains(logs.String(), `msg="Slack token check" outcome=working bot_token=accepted app_token=accepted`) {
+	if !strings.Contains(logs.String(), `msg="Slack tokens checked, both work" bot_token=accepted app_token=accepted`) {
 		t.Error("the log lacks the accepted check")
 	}
 	t.Log("checked: the development tokens are accepted, and swapped they are refused")

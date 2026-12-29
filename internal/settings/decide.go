@@ -13,10 +13,10 @@ import (
 
 // The reasons Decide gives for not sending a notification, for the log.
 const (
-	WhyNotOn     = "the repository is not on"
-	WhySilenced  = "the repository is silenced on the delivery"
-	WhyLabels    = "the labels do not pass the filters"
-	WhyNotTicked = "the kind is not ticked"
+	WhyNotOn     = "the author has not subscribed to the repository"
+	WhySilenced  = "the author has silenced the repository there"
+	WhyLabels    = "the pull request's labels do not pass the author's filters"
+	WhyNotTicked = "the author has turned off this kind of notification"
 )
 
 // Decide says whether a person is sent a kind of notification about a pull

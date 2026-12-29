@@ -127,7 +127,7 @@ func TestFirestoreConvertedWhileRunning(t *testing.T) {
 
 func runUntilConverted(t *testing.T, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) error {
 	t.Helper()
-	logs := newWaitLog("expired records swept")
+	logs := newWaitLog("expired records deleted from the data store")
 	done := make(chan error, 1)
 	go func() { done <- start(t.Context(), slog.New(slog.NewTextHandler(logs, nil)), "dev", cfg, gh, slack) }()
 	select {

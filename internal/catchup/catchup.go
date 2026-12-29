@@ -162,7 +162,7 @@ func (r *Runner) Pass(ctx context.Context) error {
 		if err := r.db.PutCatchUp(ctx, c); err != nil {
 			return fmt.Errorf("writing the first catch-up record: %w", err)
 		}
-		r.log.Info("catch-up started", "from", now)
+		r.log.Info("first start, so catch-up begins from now", "from", now)
 	}
 	r.finished(c.FinishedAt)
 	if c.SetupPending {
@@ -207,11 +207,17 @@ func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
 	// webhook has been handled a record says that it is still to come, and late
 	// notifications wait for it.
 	for _, g := range missed {
+		if ctx.Err() != nil {
+			break
+		}
 		if err := r.note(ctx, g); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	for _, g := range missed {
+		if ctx.Err() != nil {
+			break
+		}
 		if g.asked.IsZero() {
 			// It could not be noted, which is an error already.
 			continue
@@ -225,6 +231,11 @@ func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
 		default:
 			givenUp++
 		}
+	}
+	if ctx.Err() != nil {
+		// The catch-up record still says what is left to do.
+		r.log.Info("catch-up was cut short, because PullCue is shutting down; the next pass does the rest", "since", since, "missed", len(missed), "asked", asked)
+		return nil
 	}
 	attrs := []any{"since", since, "pages", pages, "attempts", len(attempts), "asked", asked, "given_up", givenUp, "failed", len(errs)}
 	if len(errs) > 0 {
@@ -253,7 +264,7 @@ func (r *Runner) TimedPass(ctx context.Context) error {
 	}
 	if r.now().Sub(c.FinishedAt) < Recent {
 		r.finished(c.FinishedAt)
-		r.log.Info("catch-up pass skipped: a pass finished recently", "finished_at", c.FinishedAt)
+		r.log.Info("catch-up pass skipped, because one finished recently", "finished_at", c.FinishedAt)
 		return nil
 	}
 	r.finished(c.FinishedAt)
@@ -363,8 +374,10 @@ func earlier(a, b githubapp.Attempt) bool {
 func (r *Runner) note(ctx context.Context, g *group) error {
 	now := r.now()
 	first, err := r.db.FirstRetry(ctx, g.guid, g.first.DeliveredAt, now, now.Add(RetryRecordLife))
+	if err != nil && ctx.Err() == nil {
+		r.log.Warn("could not record that a missed webhook is asked for again", "github_delivery", g.guid, "err", err)
+	}
 	if err != nil {
-		r.log.Warn("could not record a retried delivery", "github_delivery", g.guid, "err", err)
 		return fmt.Errorf("recording the retried delivery %s: %w", g.guid, err)
 	}
 	g.asked = first
@@ -378,13 +391,15 @@ func (r *Runner) ask(ctx context.Context, g *group) (retried bool, err error) {
 	attrs := []any{"github_delivery", g.guid, "event", g.latest.Event, "action", g.latest.Action,
 		"attempt_id", g.latest.ID, "attempt_status", g.latest.Status, "first_asked", g.asked}
 	if r.now().Sub(g.asked) > RetryLimit && g.latest.DeliveredAt.After(g.asked) {
-		r.log.Info("delivery given up", attrs...)
+		r.log.Error("a missed webhook is given up after 24 hours", attrs...)
 		return false, nil
 	}
 	if err := r.github.Redeliver(ctx, g.latest.ID); err != nil {
-		r.log.Warn("redelivery request failed", append(attrs, "err", err)...)
+		if ctx.Err() == nil {
+			r.log.Warn("could not ask GitHub to send a missed webhook again", append(attrs, "err", err)...)
+		}
 		return false, fmt.Errorf("asking for the delivery %s again: %w", g.guid, err)
 	}
-	r.log.Info("redelivery requested", attrs...)
+	r.log.Info("asked GitHub to send a missed webhook again", attrs...)
 	return true, nil
 }

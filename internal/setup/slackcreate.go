@@ -221,7 +221,7 @@ func (w *Wizard) CreateSlack(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
-		w.d.Log.Info("Slack App creation", "outcome", "bad form", "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App not created", "reason", "the form could not be read", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "The Slack App was not created",
 			Lines: []string{"The form could not be read. Go back to the setup page and paste the token again."},
@@ -271,7 +271,7 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 	defer cancel()
 	app, err := slackapp.CreateApp(ctx, w.d.SlackAPI, configToken, w.d.SlackSpec, orgLevel, w.d.BaseURL+SlackInstalledPath)
 	if err != nil {
-		attrs := []any{"outcome", "not created", "err", err}
+		attrs := []any{"err", err}
 		c.reason = slackapp.CreateReason(err)
 		if errors.Is(err, slackapp.ErrIncomplete) {
 			attrs = append(attrs, slog.Any("", app))
@@ -283,10 +283,10 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 			}
 			w.mu.Unlock()
 		}
-		w.d.Log.Warn("Slack App creation", attrs...)
+		w.d.Log.Warn("Slack App not created", attrs...)
 		return c
 	}
-	w.d.Log.Info("Slack App creation", "outcome", "created", slog.Any("", app), "org_level", orgLevel)
+	w.d.Log.Info("Slack App created", slog.Any("", app), "org_level", orgLevel)
 	run := &slackRun{app: app, at: w.d.Now()}
 	w.mu.Lock()
 	w.slackRun, w.slackUnfinished = run, nil
@@ -314,10 +314,10 @@ func (w *Wizard) setSlackIcon(ctx context.Context, configToken string, app slack
 	defer cancel()
 	err := slackapp.SetIcon(ctx, w.d.SlackAPI, configToken, app.ID, assetFiles[slackIcon].body)
 	if err == nil {
-		w.d.Log.Info("Slack App icon", "outcome", "set", slog.Any("", app))
+		w.d.Log.Info("icon of the new Slack App set", slog.Any("", app))
 		return
 	}
-	w.d.Log.Warn("Slack App icon", "outcome", "not set", slog.Any("", app), "err", err)
+	w.d.Log.Warn("could not set the icon of the new Slack App", slog.Any("", app), "err", err)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.slackRun != nil && w.slackRun.app.ID == app.ID {
@@ -375,7 +375,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
 	if !w.takeState(w.slackStates, q.Get("state"), now) {
-		w.d.Log.Info("Slack App install", "outcome", "unknown state", "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App not installed", "reason", "the return from Slack is old, was used already or is from before a restart", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "This return from Slack cannot be used",
 			Lines: []string{
@@ -393,21 +393,21 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		w.toSlackSecrets(rw, r)
 		return
 	case !run.installable():
-		w.d.Log.Info("Slack App install", "outcome", "no longer held", "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App not installed", "reason", "PullCue no longer holds what it needs to finish", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	case reason == "access_denied":
-		w.d.Log.Info("Slack App install", "outcome", "cancelled on Slack", slog.Any("", run.app))
+		w.d.Log.Info("Slack App not installed", "reason", "it was cancelled on Slack", slog.Any("", run.app))
 		w.render(rw, http.StatusOK, slackNotInstalled("You clicked Cancel on Slack, so nothing was installed. The Slack App still exists, and PullCue still holds what it needs to install it."))
 		return
 	case reason != "":
 		what := "Slack sent you back without installing the Slack App."
-		attrs := []any{"outcome", "refused by Slack", slog.Any("", run.app)}
+		attrs := []any{"reason", "Slack did not install it", slog.Any("", run.app)}
 		if slackapp.IsCode(reason) {
 			what += " Its reason was " + reason + "."
-			attrs = append(attrs, "reason", reason)
+			attrs = append(attrs, "err", reason)
 		}
-		w.d.Log.Warn("Slack App install", attrs...)
+		w.d.Log.Warn("Slack App not installed", attrs...)
 		w.render(rw, http.StatusOK, slackNotInstalled(what))
 		return
 	}
@@ -417,14 +417,14 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	bot, orgLevel, err := run.app.Exchange(ctx, w.d.SlackAPI, q.Get("code"))
 	if err != nil {
-		w.d.Log.Warn("Slack App install", "outcome", "exchange failed", slog.Any("", run.app), "err", err, "status", http.StatusBadGateway)
+		w.d.Log.Error("Slack App not installed", "reason", "Slack did not give the bot token", slog.Any("", run.app), "err", err, "status", http.StatusBadGateway)
 		w.render(rw, http.StatusBadGateway, slackNotInstalled(slackapp.ExchangeReason(err)))
 		return
 	}
 	if run.app.OrgLevel && !orgLevel {
 		// The bot token works, but in that workspace alone. It is dropped, and
 		// what the install needs is kept for another.
-		w.d.Log.Warn("Slack App install", "outcome", "installed on one workspace, not the organisation", slog.Any("", run.app))
+		w.d.Log.Warn("Slack App installed on one workspace and not the organisation, so it is not used", slog.Any("", run.app))
 		w.render(rw, http.StatusOK, slackOnOneWorkspace)
 		return
 	}
@@ -439,11 +439,11 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		done.trouble = troubleWith(c)
 	}
 	if !w.keepInstalled(ctx, done) {
-		w.d.Log.Info("Slack App install", "outcome", "replaced by another Slack App", slog.Any("", done.app), "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App not installed", "reason", "another Slack App has replaced it", slog.Any("", done.app), "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	}
-	w.d.Log.Info("Slack App install", "outcome", "installed", slog.Any("", run.app),
+	w.d.Log.Info("Slack App installed", slog.Any("", run.app),
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	w.toSlackSecrets(rw, r)
 }
@@ -614,7 +614,7 @@ func (w *Wizard) SlackSaved(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Unlock()
 	if known {
-		w.d.Log.Info("Slack block saved")
+		w.d.Log.Info("the person installing has saved the Slack credentials")
 		w.keepProgress(ctx)
 	}
 	rw.Header().Set("Cache-Control", "no-store")

@@ -475,11 +475,11 @@ func TestLogSaysWhyNothingWasSent(t *testing.T) {
 	} {
 		e := newEnv(t)
 		var buf bytes.Buffer
-		e.log = slog.New(slog.NewTextHandler(&buf, nil))
+		e.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		e.r = e.runner()
 		e.choose(t, set)
 		e.deliver(t, approvedPR())
-		if !strings.Contains(buf.String(), `outcome="skipped: `+why+`"`) || strings.Contains(buf.String(), "LABELMARKER") {
+		if !strings.Contains(buf.String(), `outcome=skipped reason="`+why+`"`) || strings.Contains(buf.String(), "LABELMARKER") {
 			t.Errorf("want %q in the log, and no label: %s", why, buf.String())
 		}
 	}

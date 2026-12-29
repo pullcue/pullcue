@@ -154,7 +154,7 @@ func (u *UI) disconnect(ctx context.Context, user chat.User) chat.Message {
 func (u *UI) removeLinks(ctx context.Context, user chat.User) ([]string, error) {
 	logins, err := u.linker.Disconnect(ctx, user)
 	if len(logins) > 0 {
-		u.log.Info("links removed by the chat user", "chat_user", user.ID, "github_logins", logins)
+		u.log.Info("GitHub accounts unlinked by the chat user", "chat_user", user.ID, "github_logins", logins)
 	}
 	if err != nil {
 		u.log.Error("could not remove a chat user's links", "chat_user", user.ID, "err", err)
@@ -189,7 +189,7 @@ func (u *UI) UserChanged(ctx context.Context, c slackapp.UserChange) {
 		return
 	}
 	if _, _, err := u.left.ChatUserLeft(ctx, c.User.ID, c.Handle); err != nil {
-		u.log.Error("could not remove everything stored about a deactivated chat user", "chat_user", c.User.ID, "err", err)
+		u.log.Warn("could not remove everything stored about a deactivated chat user; the daily check tries again", "chat_user", c.User.ID, "err", err)
 	}
 }
 

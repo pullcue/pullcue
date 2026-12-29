@@ -325,7 +325,7 @@ func (w *Wizard) Webhook(rw http.ResponseWriter, r *http.Request) {
 // Callback serves the path for linking an account in setup mode, which cannot
 // link anyone.
 func (w *Wizard) Callback(rw http.ResponseWriter, _ *http.Request) {
-	w.d.Log.Info("linking callback", "outcome", "setup mode", "status", http.StatusServiceUnavailable)
+	w.d.Log.Info("GitHub account not linked", "reason", "PullCue is in setup mode", "status", http.StatusServiceUnavailable)
 	w.render(rw, http.StatusServiceUnavailable, screen{file: "message", data: message{
 		Title: "PullCue is being set up",
 		Lines: []string{"Nothing was linked. Once PullCue is set up, run /pullcue connect again."},

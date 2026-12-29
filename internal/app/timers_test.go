@@ -434,7 +434,7 @@ func TestSlackUserLeavesTheApp(t *testing.T) {
 			if n := strings.Count(logs.String(), `msg="the Slack user that PULLCUE_ALERTS_TO names has been deactivated, so alerts reach nobody" component=peopleleft name=@dana chat_user=U7`); n != 1 {
 				t.Errorf("warned %d times:\n%s", n, logs.String())
 			}
-			const line = `msg="people who have left Slack checked" component=peopleleft checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
+			const line = `msg="checked for people who have left Slack" component=peopleleft checked=1 left=1 links_removed=1 pings_removed=1 not_answered_for=0`
 			if strings.Contains(logs.String(), line) != (name == "the check") {
 				t.Errorf("log:\n%s", logs.String())
 			}

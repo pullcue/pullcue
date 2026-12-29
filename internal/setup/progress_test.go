@@ -342,7 +342,7 @@ func TestProgressAfterARestart(t *testing.T) {
 	if after.progress.GitHubApp == nil || after.progress.SlackApp == nil || !reflect.DeepEqual(after.progress, w.progress) {
 		t.Errorf("the second wizard has\n%s\nand the first\n%s", asJSON(t, after.progress), asJSON(t, w.progress))
 	}
-	if !strings.Contains(logs.String(), `level=INFO msg="setup progress read" github_kept=true slack_kept=true`) {
+	if !strings.Contains(logs.String(), `level=INFO msg="read the setup progress that is kept in the data store" github_kept=true slack_kept=true`) {
 		t.Errorf("the log does not say what was read:\n%s", logs)
 	}
 	saves := rec.saves

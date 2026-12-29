@@ -255,7 +255,7 @@ func TestSlackCheckAccepted(t *testing.T) {
 		}
 	}
 	log := logs.String()
-	if !strings.Contains(log, `msg="Slack token check" outcome=working bot_token=accepted app_token=accepted`) {
+	if !strings.Contains(log, `msg="Slack tokens checked, both work" bot_token=accepted app_token=accepted`) {
 		t.Errorf("the log lacks the outcome:\n%s", log)
 	}
 	if s := holdsPart(log, []string{goodBot, goodApp}); s != "" {
@@ -431,7 +431,7 @@ func TestManualSaved(t *testing.T) {
 		if got := p.kept(t).SlackCheck; got == nil || !got.SavedAt.Equal(clk.t) || got.AppID != "A1" || got.Connection.Name != "Example" {
 			t.Errorf("the store has %+v", got)
 		}
-		if s := holdsPart(logs.String()+card, []string{goodBot, goodApp}); s != "" || !strings.Contains(logs.String(), `msg="Slack block saved"`) {
+		if s := holdsPart(logs.String()+card, []string{goodBot, goodApp}); s != "" || !strings.Contains(logs.String(), `msg="the person installing has saved the Slack credentials"`) {
 			t.Errorf("the log or the card holds %q, or the log does not say it was saved:\n%s", s, logs)
 		}
 
@@ -611,7 +611,7 @@ func TestSlackCheckNotWorking(t *testing.T) {
 			if s := holdsPart(logs.String(), tokens); s != "" {
 				t.Errorf("the log holds %q:\n%s", s, logs)
 			}
-			if !strings.Contains(logs.String(), `msg="Slack token check" outcome="not working"`) {
+			if !strings.Contains(logs.String(), `msg="Slack tokens checked, something is wrong with them"`) {
 				t.Errorf("the log lacks the outcome:\n%s", logs)
 			}
 			if tt.calls >= 0 && f.callCount() != tt.calls {

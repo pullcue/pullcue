@@ -212,7 +212,7 @@ func (p *pass) tellRun() {
 		why = NotAfterMerge(p.next, *p.Run)
 	}
 	if why == "" && settings.IgnoresWorkflow(p.Author.Repo.Filters, p.Run.Workflow) {
-		why = "workflow ignored"
+		why = "the author ignores this workflow"
 	}
 	if why != "" {
 		for _, d := range p.Author.Destinations {

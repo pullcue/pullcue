@@ -6,6 +6,7 @@ package slackui
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -169,7 +170,7 @@ func (u *UI) updateWaiting(ctx context.Context, externalID string, view slack.Mo
 func (u *UI) draw(ctx context.Context, r result) {
 	err := u.updateWaiting(ctx, r.waiting, r.view)
 	if err == nil {
-		u.log.Info("result drawn", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work)
+		u.log.Debug("result drawn", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work)
 		return
 	}
 	told := "not needed"
@@ -182,8 +183,13 @@ func (u *UI) draw(ctx context.Context, r result) {
 			u.log.Warn("could not send the direct message that says how a form ended", "chat_user", r.user.ID, "err", err)
 		}
 	}
-	u.log.Warn("could not draw a result", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work,
-		"view_closed", slackapp.IsViewGone(err), "direct_message", told, "err", err)
+	closed, level := slackapp.IsViewGone(err), slog.LevelWarn
+	if closed && told != "failed" {
+		// The person closed the form, which is not a fault.
+		level = slog.LevelInfo
+	}
+	u.log.Log(ctx, level, "could not show how a form ended", "chat_user", r.user.ID, "callback", r.view.CallbackID, "duration", r.work,
+		"view_closed", closed, "direct_message", told, "err", err)
 }
 
 // notDone is the direct message to someone who closed the waiting view: what was

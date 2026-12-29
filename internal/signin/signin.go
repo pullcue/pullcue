@@ -67,6 +67,10 @@ type Account struct {
 	Type string
 }
 
+// ErrCodeRefused is the error of an OAuth's Exchange for a code that GitHub does
+// not take, because it is old or was used already.
+var ErrCodeRefused = errors.New("GitHub did not accept the code of the sign-in")
+
 // OAuth is what the sign-in needs of GitHub's OAuth flow.
 type OAuth interface {
 	// AuthorizeURL is GitHub's page where the user authorises the app. GitHub
@@ -161,7 +165,7 @@ func (g *Gate) Start(w http.ResponseWriter, _ *http.Request) {
 	expires := g.expiry(stateLength)
 	state, err := g.signer.Sign(kindState, stateValue{Value: value}, expires)
 	if err != nil {
-		g.log.Warn("could not sign the state for the status sign-in", "err", err)
+		g.log.Error("could not sign the state for the sign-in to the status page", "err", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
@@ -184,68 +188,74 @@ func (g *Gate) Callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	if q.Get("error") != "" {
-		g.log.Info(logLine, "outcome", "denied")
+		g.log.Info(notSignedIn, "reason", "PullCue was not authorised on GitHub")
 		render(w, http.StatusBadRequest, pageDenied)
 		return
 	}
 	var st stateValue
 	if err := g.signer.Verify(kindState, q.Get("state"), g.now(), &st); err != nil {
-		outcome := "invalid"
+		reason := "the address is not valid"
 		if errors.Is(err, signed.ErrExpired) {
-			outcome = "expired"
+			reason = "the sign-in took too long"
 		}
-		g.log.Info(logLine, "outcome", outcome)
+		g.log.Info(notSignedIn, "reason", reason)
 		render(w, http.StatusBadRequest, pageExpired)
 		return
 	}
 	if !startedHere(r, st) {
-		g.log.Info(logLine, "outcome", "another browser")
+		g.log.Info(notSignedIn, "reason", "another browser started the sign-in")
 		render(w, http.StatusBadRequest, pageExpired)
 		return
 	}
 	if !g.allow() {
-		g.log.Warn(logLine, "outcome", "rate limited")
+		g.log.Warn(notSignedIn, "reason", "too many sign-ins in the last minute")
 		render(w, http.StatusTooManyRequests, pageTooMany)
 		return
 	}
 	acct, err := g.oauth.Exchange(ctx, q.Get("code"))
+	if errors.Is(err, ErrCodeRefused) {
+		g.log.Info(notSignedIn, "reason", "GitHub's answer is old or was used already")
+		render(w, http.StatusBadGateway, pageNotConfirmed)
+		return
+	}
 	if err != nil {
-		g.log.Warn(logLine, "outcome", "exchange failed", "err", err)
+		g.log.Error(notSignedIn, "reason", "could not ask GitHub who it is", "err", err)
 		render(w, http.StatusBadGateway, pageNotConfirmed)
 		return
 	}
 	log := g.log.With("github_login", acct.Login)
 	if acct.Type == "Bot" {
-		log.Info(logLine, "outcome", "bot")
+		log.Info(notSignedIn, "reason", "the GitHub account is a bot")
 		render(w, http.StatusBadRequest, pageBot)
 		return
 	}
 	may, err := g.may(ctx, acct)
 	if err != nil {
-		log.Warn(logLine, "outcome", "check failed", "err", err)
+		log.Error(notSignedIn, "reason", "could not check whether the account may see the page", "err", err)
 		render(w, http.StatusBadGateway, pageNotChecked(acct.Login))
 		return
 	}
 	if !may {
-		log.Info(logLine, "outcome", "refused")
+		log.Info(notSignedIn, "reason", "the account may not see the page")
 		render(w, http.StatusForbidden, pageMayNot(acct.Login))
 		return
 	}
 	expires := g.expiry(sessionLength)
 	session, err := g.signer.Sign(kindSession, sessionValue{GitHubID: acct.ID, Login: acct.Login}, expires)
 	if err != nil {
-		log.Warn(logLine, "outcome", "failed", "err", err)
+		log.Error(notSignedIn, "reason", "could not sign the session", "err", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 	g.setCookie(w, sessionCookie, session, pagePath, sessionLength, expires)
 	g.clearCookie(w, stateCookie, callbackPath)
-	log.Info(logLine, "outcome", "signed in")
+	log.Info("signed in to the status page")
 	redirect(w, pagePath)
 }
 
-// logLine is the message of the one line logged for each callback.
-const logLine = "status sign-in"
+// notSignedIn is the message of the line logged for a callback that gives no
+// session. Each callback logs one line.
+const notSignedIn = "not signed in to the status page"
 
 // startedHere reports whether the browser holds the cookie that Start set
 // with this state. Without that check, a link could sign someone in as another

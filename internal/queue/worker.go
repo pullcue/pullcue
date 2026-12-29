@@ -531,9 +531,36 @@ func (w *Worker) Snapshot() Snapshot {
 	return s
 }
 
-// LogAttrs gives the attributes that name an entry in the log. Every line about a
+// A LogLine is what the log says has come of a notification: how severe that is,
+// the message, and the outcome, which is one word that never changes.
+type LogLine struct {
+	level            slog.Level
+	message, outcome string
+}
+
+// What can come of a notification. The outcomes that the metrics count too have
+// the same words there.
+var (
+	LogQueued          = LogLine{slog.LevelDebug, "notification queued", "queued"}
+	LogSkipped         = LogLine{slog.LevelDebug, "notification skipped", "skipped"}
+	LogNothingToTell   = LogLine{slog.LevelDebug, "notification had nothing to send", "nothing_to_tell"}
+	LogTold            = LogLine{slog.LevelInfo, "notification sent", "told"}
+	LogNotTold         = LogLine{slog.LevelInfo, "notification no longer needed", "not_told"}
+	LogRefused         = LogLine{slog.LevelWarn, "notification refused, so it is not sent", "refused"}
+	LogEditRefused     = LogLine{slog.LevelWarn, "the change of a message was refused", "edit_refused"}
+	LogReactionRefused = LogLine{slog.LevelWarn, "a reaction to a message was refused", "reaction_refused"}
+	LogUndecided       = LogLine{slog.LevelError, "notification dropped, because PullCue cannot read what it needs for it", "refused"}
+	LogExpired         = LogLine{slog.LevelError, "notification expired, because it could not be sent for 24 hours", "expired"}
+)
+
+// Write logs the line for an entry. more are fields for the end of the line.
+func (l LogLine) Write(log *slog.Logger, e records.Entry, repository string, more ...any) {
+	log.Log(context.Background(), l.level, l.message, append(append(logAttrs(e, repository), "outcome", l.outcome), more...)...)
+}
+
+// logAttrs gives the attributes that name an entry in the log. Every line about a
 // notification has them. repository is the repository's name, as for PRAttr.
-func LogAttrs(e records.Entry, repository string) []any {
+func logAttrs(e records.Entry, repository string) []any {
 	attrs := []any{"key", cmp.Or(e.Key, string(e.Event)), PRAttr(e.PR, repository), "delivery", string(e.Delivery), "to", e.Destination}
 	if e.GitHubDelivery != "" {
 		attrs = append(attrs, "github_delivery", e.GitHubDelivery)

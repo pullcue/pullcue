@@ -291,11 +291,7 @@ func (s *Socket) dispatch(ackCtx, handlerCtx context.Context, req socketmode.Req
 			s.log.Error("Slack request handler panicked", slog.Any("", ev), "panic", fmt.Sprint(p), "answered", answered, "duration", time.Since(start))
 			return
 		}
-		level := slog.LevelInfo
-		if _, menu := ev.(Suggestion); menu {
-			level = slog.LevelDebug
-		}
-		s.log.Log(ctx, level, "Slack request", slog.Any("", ev), "reply", reply, "answered", answered, "duration", time.Since(start))
+		s.log.Debug("Slack request", slog.Any("", ev), "reply", reply, "answered", answered, "duration", time.Since(start))
 	}()
 
 	switch ev := ev.(type) {

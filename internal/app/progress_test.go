@@ -36,7 +36,7 @@ import (
 // configured with, so a PullCue started after another one has it.
 func TestSetupModeReadsItsProgress(t *testing.T) {
 	cfg := setupConfig("file:" + filepath.Join(t.TempDir(), "pullcue.db"))
-	const read = `msg="setup progress read" component=setup github_kept=true slack_kept=false`
+	const read = `msg="read the setup progress that is kept in the data store" component=setup github_kept=true slack_kept=false`
 	s := startSetup(t, cfg)
 	if a := s.send(http.MethodGet, setup.InstallationsPath, nil); a.status != http.StatusOK {
 		t.Fatalf("%d", a.status)

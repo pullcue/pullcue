@@ -220,7 +220,7 @@ func TestFirestoreAbortedVersionedPut(t *testing.T) {
 	s := &scriptServer{answers: []answer{{409, abortedBody}}}
 	f := s.store(t)
 	var log bytes.Buffer
-	f.log = slog.New(slog.NewTextHandler(&log, nil))
+	f.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	f.wait = func(context.Context, time.Duration) error { t.Error("a versioned Put waited to repeat"); return nil }
 	_, err := f.Put(context.Background(), Record{Key: "a/b", Value: json.RawMessage(`1`), Version: "2026-12-18T04:15:55.165307Z"})
 	if !errors.Is(err, ErrConflict) || s.calls != 1 {
@@ -235,7 +235,7 @@ func TestFirestoreAbortedCreate(t *testing.T) {
 	s := &scriptServer{answers: []answer{{409, abortedBody}, {409, abortedBody}, {200, commitBody}}}
 	f := s.store(t)
 	var log bytes.Buffer
-	f.log = slog.New(slog.NewTextHandler(&log, nil))
+	f.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var waits []time.Duration
 	f.wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 	v, err := f.Create(context.Background(), Record{Key: "a%b", Value: json.RawMessage(`1`)})

@@ -104,12 +104,12 @@ func TestStartTellsPeople(t *testing.T) {
 	cfg.StoreURL = url
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 
-	logs := newWaitLog("msg=listening")
+	logs := newWaitLog(`msg="web server is listening"`)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- start(ctx, slog.New(slog.NewTextHandler(logs, nil)), "dev", cfg,
+		stopped <- start(ctx, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "dev", cfg,
 			githubapp.NewApp(1, key, github.URL, github.URL+"/graphql", time.Now), slack)
 	}()
 	next := func(want string, within time.Duration) {
@@ -130,7 +130,7 @@ func TestStartTellsPeople(t *testing.T) {
 
 	// A webhook puts what the record names in the queue before it reads GitHub. The
 	// worker reads the queue by itself every 15 seconds only.
-	_, addr, _ := strings.Cut(logs.String(), "msg=listening addr=")
+	_, addr, _ := strings.Cut(logs.String(), `msg="web server is listening" addr=`)
 	addr, _, _ = strings.Cut(addr, " ")
 	r := webhookRequest("pull_request", about("pull_request.opened", 8).body(t))
 	r.URL.Scheme, r.URL.Host, r.RequestURI = "http", addr, ""
@@ -142,7 +142,7 @@ func TestStartTellsPeople(t *testing.T) {
 	next("8", 8*time.Second)
 
 	cancel()
-	for !strings.Contains(logs.String(), "msg=stopped") {
+	for !strings.Contains(logs.String(), "PullCue is shutting down") {
 		time.Sleep(10 * time.Millisecond)
 	}
 	select {
@@ -155,10 +155,17 @@ func TestStartTellsPeople(t *testing.T) {
 		t.Errorf("stopped with %v", err)
 	}
 
+	// However many ports it listens on, it says once that it stops.
+	for _, once := range []string{`msg="PullCue is shutting down"`, `msg="PullCue has stopped"`} {
+		if n := strings.Count(logs.String(), once); n != 1 {
+			t.Errorf("the log has %q %d times, want once:\n%s", once, n, logs)
+		}
+	}
+
 	// A line names the part of PullCue that wrote it, once.
-	for _, want := range []string{"msg=notification component=pass ", "msg=notification component=queue ", `msg="Slack socket connected" component=socket `,
-		`msg="expired records swept" component=store`, "trying again at the next tick\" component=peopleleft ",
-		"trying again at the next tick\" component=uninstall ", `msg="webhook failed" component=webhooks `, `msg="catch-up started" component=catchup `} {
+	for _, want := range []string{`msg="notification queued" component=pass `, `msg="notification sent" component=queue `, `msg="Slack socket connected" component=socket `,
+		`msg="expired records deleted from the data store" component=store`, "trying again later\" component=peopleleft ",
+		"trying again later\" component=uninstall ", `msg="webhook failed" component=webhooks `, `msg="first start, so catch-up begins from now" component=catchup `} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, logs)
 		}

@@ -379,7 +379,7 @@ func TestWholeFlow(t *testing.T) {
 	if resp.status != http.StatusOK || resp.body != protected {
 		t.Errorf("signed in, the page is %d %q", resp.status, resp.body)
 	}
-	if want := []string{`level=INFO msg="status sign-in" github_login=octocat outcome="signed in"`}; !slices.Equal(h.logLines(), want) {
+	if want := []string{`level=INFO msg="signed in to the status page" github_login=octocat`}; !slices.Equal(h.logLines(), want) {
 		t.Errorf("logged %q, want %q", h.logLines(), want)
 	}
 }
@@ -472,24 +472,24 @@ func TestCallbackRefuses(t *testing.T) {
 		{
 			name: "GitHub sent an error", query: "&error=access_denied",
 			status: 400, title: "GitHub did not sign you in", lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=denied`,
+			log: `level=INFO msg="not signed in to the status page" reason="PullCue was not authorised on GitHub"`,
 		},
 		{
 			name: "GitHub sent an error that is not the person's doing", query: "&error=redirect_uri_mismatch&error_description=The+redirect_uri+MUST+match",
 			status: 400, title: "GitHub did not sign you in", lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=denied`,
+			log: `level=INFO msg="not signed in to the status page" reason="PullCue was not authorised on GitHub"`,
 		},
 		{
 			name: "an error is looked at before the state", query: "&error=access_denied",
 			arrange: func(_ *testing.T, h *harness, state string) string { h.now = h.now.Add(time.Hour); return state },
 			status:  400, title: "GitHub did not sign you in", lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=denied`,
+			log: `level=INFO msg="not signed in to the status page" reason="PullCue was not authorised on GitHub"`,
 		},
 		{
 			name:    "the state has expired",
 			arrange: func(_ *testing.T, h *harness, state string) string { h.now = h.now.Add(10 * time.Minute); return state },
 			status:  400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=expired`,
+			log: `level=INFO msg="not signed in to the status page" reason="the sign-in took too long"`,
 		},
 		{
 			name: "the expiry is looked at before the cookie",
@@ -499,7 +499,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return state
 			},
 			status: 400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=expired`,
+			log: `level=INFO msg="not signed in to the status page" reason="the sign-in took too long"`,
 		},
 		{
 			name: "the state was signed with another secret",
@@ -508,7 +508,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return sign(t, newSigner(t, "other-secret"), kindState, stateValue{Value: "forged-value"}, start.Add(time.Minute))
 			},
 			status: 400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=invalid`,
+			log: `level=INFO msg="not signed in to the status page" reason="the address is not valid"`,
 		},
 		{
 			name: "a session sent as the state",
@@ -516,13 +516,13 @@ func TestCallbackRefuses(t *testing.T) {
 				return sign(t, h.gate.signer, kindSession, sessionValue{GitHubID: 101, Login: "octocat"}, start.Add(time.Hour))
 			},
 			status: 400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome=invalid`,
+			log: `level=INFO msg="not signed in to the status page" reason="the address is not valid"`,
 		},
 		{
 			name:    "another browser",
 			arrange: func(t *testing.T, h *harness, state string) string { h.forgetCookies(t); return state },
 			status:  400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome="another browser"`,
+			log: `level=INFO msg="not signed in to the status page" reason="another browser started the sign-in"`,
 		},
 		{
 			name: "a browser that started another sign-in",
@@ -531,7 +531,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return state
 			},
 			status: 400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome="another browser"`,
+			log: `level=INFO msg="not signed in to the status page" reason="another browser started the sign-in"`,
 		},
 		{
 			name: "an empty cookie",
@@ -540,7 +540,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return state
 			},
 			status: 400, title: expiredTitle, lines: nothing, link: again,
-			log: `level=INFO msg="status sign-in" outcome="another browser"`,
+			log: `level=INFO msg="not signed in to the status page" reason="another browser started the sign-in"`,
 		},
 		{
 			name:    "too many sign-ins",
@@ -548,17 +548,27 @@ func TestCallbackRefuses(t *testing.T) {
 			status:  429, title: "Too many sign-ins in the last minute",
 			lines:   []string{"Try again in a minute. If it keeps failing, whoever runs PullCue can open the status page on its local port, which needs no sign-in."},
 			link:    again,
-			log:     `level=WARN msg="status sign-in" outcome="rate limited"`,
+			log:     `level=WARN msg="not signed in to the status page" reason="too many sign-ins in the last minute"`,
 			counted: true,
 		},
 		{
 			name: "the code could not be exchanged",
 			arrange: func(_ *testing.T, h *harness, state string) string {
-				h.exchangeErr = errors.New("bad_verification_code")
+				h.exchangeErr = errors.New("incorrect_client_credentials")
 				return state
 			},
 			status: 502, title: "PullCue could not confirm your GitHub account", lines: []string{tryLaterText}, link: again,
-			log:       `level=WARN msg="status sign-in" outcome="exchange failed" err=bad_verification_code`,
+			log:       `level=ERROR msg="not signed in to the status page" reason="could not ask GitHub who it is" err=incorrect_client_credentials`,
+			exchanged: true,
+		},
+		{
+			name: "GitHub's return is loaded again",
+			arrange: func(_ *testing.T, h *harness, state string) string {
+				h.exchangeErr = fmt.Errorf("%w: bad_verification_code", ErrCodeRefused)
+				return state
+			},
+			status: 502, title: "PullCue could not confirm your GitHub account", lines: []string{tryLaterText}, link: again,
+			log:       `level=INFO msg="not signed in to the status page" reason="GitHub's answer is old or was used already"`,
 			exchanged: true,
 		},
 		{
@@ -568,7 +578,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return state
 			},
 			status: 400, title: "Bot accounts cannot sign in", lines: []string{"Sign in to GitHub as a person."}, link: again,
-			log:       `level=INFO msg="status sign-in" github_login=hubot outcome=bot`,
+			log:       `level=INFO msg="not signed in to the status page" github_login=hubot reason="the GitHub account is a bot"`,
 			exchanged: true,
 		},
 		{
@@ -576,7 +586,7 @@ func TestCallbackRefuses(t *testing.T) {
 			arrange: func(_ *testing.T, h *harness, state string) string { h.may = false; return state },
 			status:  403, title: "@octocat may not see this page",
 			lines:     []string{"It is for the people who look after this PullCue. If that is you, ask whoever runs it."},
-			log:       `level=INFO msg="status sign-in" github_login=octocat outcome=refused`,
+			log:       `level=INFO msg="not signed in to the status page" github_login=octocat reason="the account may not see the page"`,
 			exchanged: true, asked: true,
 		},
 		{
@@ -587,7 +597,7 @@ func TestCallbackRefuses(t *testing.T) {
 				return state
 			},
 			status: 502, title: "PullCue could not check whether @octocat may see this page", lines: []string{tryLaterText}, link: again,
-			log:       `level=WARN msg="status sign-in" github_login=octocat outcome="check failed" err="the GitHub App is not installed on acme"`,
+			log:       `level=ERROR msg="not signed in to the status page" github_login=octocat reason="could not check whether the account may see the page" err="the GitHub App is not installed on acme"`,
 			exchanged: true, asked: true,
 		},
 	}

@@ -181,7 +181,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ev == nil {
-		wh.log.Info("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK)
+		wh.log.Debug("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK)
 		wh.observe("", "ignored", 0)
 		w.WriteHeader(http.StatusOK)
 		return
@@ -190,7 +190,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d := Delivery{Name: name, GUID: guid, From: from, Event: ev}
 	err = wh.call(r.Context(), d)
 	if errors.Is(err, ErrIgnored) {
-		wh.log.Info("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK,
+		wh.log.Debug("webhook ignored", "event", name, "github_delivery", guid, "status", http.StatusOK,
 			"reason", err, "account", from.Login)
 		wh.observe(name, "ignored", time.Since(start))
 		w.WriteHeader(http.StatusOK)
@@ -208,7 +208,7 @@ func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(code), code)
 		return
 	}
-	wh.log.Info("webhook handled", attrs...)
+	wh.log.Debug("webhook handled", attrs...)
 	wh.observe(name, "handled", time.Since(start))
 	w.WriteHeader(code)
 }

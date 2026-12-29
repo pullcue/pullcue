@@ -138,7 +138,7 @@ func (s *setupStore) run(ctx context.Context, try *storeTry) {
 	default:
 		s.st = st
 		if s.late {
-			s.log.Info("the data store opened", "store", s.name)
+			s.log.Info("the data store is open now", "store", s.name)
 		}
 	}
 }

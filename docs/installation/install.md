@@ -172,7 +172,7 @@ PullCue can post in Slack when something is wrong with the deployment itself, su
 
 ### The log
 
-PullCue writes its log as text. If the user's log system reads JSON from a container's output, such as Google Cloud Logging, suggest `PULLCUE_LOG_FORMAT=json`. On Kubernetes it goes under `settings`.
+PullCue writes its log as text. If the user's log system reads JSON from a container's output, such as Google Cloud Logging, suggest `PULLCUE_LOG_FORMAT=json`. On Kubernetes it goes under `settings`, and the example `values.yaml` has it already. Leave `PULLCUE_LOG_LEVEL` unset: `debug` is for developing PullCue, and nothing in this guide needs it.
 
 For a user with Grafana Cloud, or with a Loki of their own, [Logs in Grafana](grafana-logs.md) has a Grafana Alloy configuration for each install method and a dashboard to import. The dashboard needs the JSON log and the label `service_name="pullcue"`. The token for Loki is a secret: have the user put it in Alloy's configuration themselves.
 
@@ -181,11 +181,11 @@ For a user with Grafana Cloud, or with a Loki of their own, [Logs in Grafana](gr
 This is the order, and how you know each part is done.
 
 1. **Decide.** The plan is agreed, the hostname is final, and the people who own GitHub and Slack know they are needed.
-2. **Deploy.** PullCue runs with its address, the GitHub owner and a setup token, and no credentials. The log has the line `in setup mode`. The user opens `/setup` at the public address and signs in. Don't go on until that works from a browser, because GitHub sends them back there.
+2. **Deploy.** PullCue runs with its address, the GitHub owner and a setup token, and no credentials. The log has the line `PullCue is in setup mode`. The user opens `/setup` at the public address and signs in. Don't go on until that works from a browser, because GitHub sends them back there.
 3. **Create the GitHub App and install it.** The user, or an organisation owner, does this on the setup page. It ends with the file `pullcue-github-secrets.env`, and the setup page naming the repositories it can see.
 4. **Create the Slack App.** The same, by someone who can install Slack Apps. It ends with the file `pullcue-slack-secrets.env`. Steps 3 and 4 can be done in either order.
 5. **Add both blocks, then restart.** Use [the page for their store](secrets.md#pick-your-store). PullCue stays in setup mode, which is normal, and the setup page says whether each half works. Go on when both say "Working", and the section "Data store" does too.
-6. **Remove the setup token, then restart.** This is what starts PullCue. The page for their store has the commands. The last start in the log, from the last `configuration loaded`, no longer has `in setup mode`, and the setup page answers "not found".
+6. **Remove the setup token, then restart.** This is what starts PullCue. The page for their store has the commands. The last start in the log, from the last `PullCue is starting, configuration loaded`, no longer has `PullCue is in setup mode`, and the setup page answers "not found".
 7. **Verify.** Follow [Start and verify](verify.md): the log, the status page, then a real pull request posted in a test channel. The install is not proven until `/pullcue connect` and one webhook have worked, since PullCue checks neither the client secret nor the webhook secret when it starts. Signing in to the status page with GitHub, if they chose that, proves the client secret too. If alerts are on, their first message should be in the channel too.
 8. **Tidy up.** Delete every copy of the two block files, and delete Slack's configuration token if they used one.
 
@@ -220,7 +220,7 @@ Warn the user before they reach these.
 - **`helm uninstall`, or turning `persistence.enabled` off.** Either one deletes the data volume, and `pullcue.db` with it. When moving to Firestore, turn it off only after the copy has been checked.
 - **Upgrading without a backup of the data store.** A new version may upgrade the data store, and an earlier version then stops with an error that says the store is newer. The only way back is [a backup](maintenance.md#backing-up) made before the upgrade.
 - **Removing the setup token too soon.** Without it, missing credentials make PullCue exit instead of showing the setup page.
-- **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `in setup mode`, and the setup page says so at the top.
+- **Leaving the setup token set.** PullCue then looks healthy, and `/healthz` answers 200, but it sends nothing. The log has `PullCue is in setup mode`, and the setup page says so at the top.
 
 ## When something goes wrong
 

@@ -51,7 +51,7 @@ func keepLogDefaults(t *testing.T) {
 func TestJSONLog(t *testing.T) {
 	keepLogDefaults(t)
 	var stdout, stderr bytes.Buffer
-	log := newLogger(config.LogJSON, &stdout, &stderr)
+	log := newLogger(config.LogJSON, slog.LevelInfo, &stdout, &stderr)
 	var none *url.URL
 	log.Info("webhook", "duration", 1500*time.Millisecond, "err", errors.New("two\nlines"),
 		"url", &url.URL{Scheme: "https", Host: "example.com"}, "nil_url", none, "ids", []int64{1, 2},
@@ -99,7 +99,7 @@ func TestJSONLog(t *testing.T) {
 func TestTextLog(t *testing.T) {
 	before := slog.Default()
 	var stdout, stderr bytes.Buffer
-	newLogger(config.LogText, &stdout, &stderr).Warn("careful", "duration", time.Second)
+	newLogger(config.LogText, slog.LevelInfo, &stdout, &stderr).Warn("careful", "duration", time.Second)
 	if stdout.Len() != 0 {
 		t.Errorf("stdout has %q", stdout.String())
 	}
@@ -108,6 +108,36 @@ func TestTextLog(t *testing.T) {
 	}
 	if slog.Default() != before {
 		t.Error("the text log changes slog's default logger")
+	}
+}
+
+func TestLogLevel(t *testing.T) {
+	keepLogDefaults(t)
+	for _, format := range []config.LogFormat{config.LogText, config.LogJSON} {
+		for level, want := range map[slog.Level]string{
+			slog.LevelDebug: "one two three four", slog.LevelInfo: "two three four", slog.LevelWarn: "three four", slog.LevelError: "four",
+		} {
+			var out bytes.Buffer
+			log := newLogger(format, level, &out, &out)
+			log.Debug("one")
+			log.Info("two")
+			log.Warn("three")
+			log.Error("four")
+			var got []string
+			for line := range strings.Lines(out.String()) {
+				for _, word := range []string{"one", "two", "three", "four"} {
+					if strings.Contains(line, word) {
+						got = append(got, word)
+					}
+				}
+			}
+			if strings.Join(got, " ") != want {
+				t.Errorf("%s at %s has %q, want %s:\n%s", format, level, got, want, out.String())
+			}
+			if format == config.LogJSON && level == slog.LevelDebug && logObjects(t, out.String())[0]["severity"] != "DEBUG" {
+				t.Errorf("the severity of a debug line is not DEBUG:\n%s", out.String())
+			}
+		}
 	}
 }
 
@@ -147,9 +177,17 @@ func TestFailedStartLog(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%s: %d lines, want 1:\n%s", tt.name, len(got), stdout)
 		}
-		if err, _ := got[0]["err"].(string); got[0]["severity"] != "ERROR" || got[0]["message"] != "pullcue stopped" || !strings.Contains(err, tt.want) {
+		if err, _ := got[0]["err"].(string); got[0]["severity"] != "ERROR" || got[0]["message"] != "PullCue has stopped because of an error" || !strings.Contains(err, tt.want) {
 			t.Errorf("%s: %s", tt.name, stdout)
 		}
+	}
+
+	// What stopped PullCue is logged at every level.
+	if _, stderr := run("nonsense\n", "PULLCUE_LOG_LEVEL=error"); !strings.Contains(stderr, "level=ERROR") {
+		t.Errorf("at the level error: stderr %q", stderr)
+	}
+	if _, stderr := run("", "PULLCUE_LOG_LEVEL=loud"); !strings.Contains(stderr, config.VarLogLevel+" must be debug, info, warn or error") {
+		t.Errorf("a level that is none: stderr %q", stderr)
 	}
 
 	stdout, stderr := run("", "PULLCUE_LOG_FORMAT=xml")

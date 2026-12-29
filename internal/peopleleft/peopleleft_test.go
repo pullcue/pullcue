@@ -311,7 +311,7 @@ func TestCheckRemovesWhoHasLeft(t *testing.T) {
 	if slices.Contains(h.gh.asked, "alice") || !slices.Contains(h.gh.asked, "erin") {
 		t.Errorf("asked about %v", h.gh.asked)
 	}
-	h.logged("people who have left GitHub checked", "organisations=2 members=2 checked=5 asked=3 left=3")
+	h.logged("checked for people who have left GitHub", "organisations=2 members=2 checked=5 asked=3 left=3")
 }
 
 // The check runs once a day, however often PullCue looks and whichever copy ran it.

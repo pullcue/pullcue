@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/signed"
 )
@@ -91,7 +92,7 @@ func (l *Linker) Connect(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch {
 	case q.Get("error") != "":
-		l.result(w, "authorize", "denied", http.StatusBadRequest, pageDenied)
+		l.notLinked(w, "authorize", "PullCue was not authorised on GitHub", http.StatusBadRequest, pageDenied)
 	case q.Get("code") == "":
 		l.start(w, r)
 	default:
@@ -107,7 +108,7 @@ func (l *Linker) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	l.log.Info("linking callback", "step", "start", "outcome", "shown", "chat_user", st.User.ID)
+	l.log.Debug("page before GitHub's shown for linking", "chat_user", st.User.ID)
 	behalf := "PullCue does not use this."
 	if l.ReadOnly {
 		behalf = "PullCue only has read access, and so cannot perform any actions on your behalf."
@@ -129,18 +130,17 @@ func (l *Linker) start(w http.ResponseWriter, r *http.Request) {
 // do, unused shows the page that says so and returns false.
 func (l *Linker) unused(w http.ResponseWriter, r *http.Request, step, state string) (stateValue, bool) {
 	var st stateValue
-	if p, status, outcome := l.verify(KindState, state, &st); p != nil {
-		l.result(w, step, outcome, status, *p)
+	if p, reason := l.verify(KindState, state, &st); p != nil {
+		l.notLinked(w, step, reason, http.StatusBadRequest, *p)
 		return st, false
 	}
 	used, err := l.db.LinkStateClaimed(r.Context(), st.ID)
 	if err != nil {
-		l.log.Warn("could not read the linking state", "err", err)
-		l.result(w, step, "failed", http.StatusInternalServerError, pageFailed)
+		l.failed(w, step, "could not read whether the link was used", http.StatusInternalServerError, pageFailed, err, "chat_user", st.User.ID)
 		return st, false
 	}
 	if used {
-		l.result(w, step, "used", http.StatusBadRequest, pageExpired)
+		l.notLinked(w, step, reasonUsed, http.StatusBadRequest, pageExpired, "chat_user", st.User.ID)
 		return st, false
 	}
 	return st, true
@@ -157,31 +157,32 @@ func (l *Linker) authorized(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acct, err := l.oauth.Exchange(ctx, q.Get("code"))
+	if errors.Is(err, githubapp.ErrCodeRefused) {
+		l.notLinked(w, "authorize", "GitHub's answer is old or was used already", http.StatusBadGateway, pageGitHubFailed, "chat_user", st.User.ID)
+		return
+	}
 	if err != nil {
-		l.log.Warn("could not exchange GitHub's code for the user", "chat_user", st.User.ID, "err", err)
-		l.result(w, "authorize", "exchange failed", http.StatusBadGateway, pageGitHubFailed)
+		l.failed(w, "authorize", "could not ask GitHub who it is", http.StatusBadGateway, pageGitHubFailed, err, "chat_user", st.User.ID)
 		return
 	}
 	if acct.Type == "Bot" {
-		l.result(w, "authorize", "bot", http.StatusBadRequest, pageBot)
+		l.notLinked(w, "authorize", "the GitHub account is a bot", http.StatusBadRequest, pageBot, "chat_user", st.User.ID, "github_login", acct.Login)
 		return
 	}
 	// If the platform cannot be asked, the page could not say what is being
 	// linked, so it is not shown.
 	handle, err := l.dir.Handle(ctx, st.User)
 	if err != nil {
-		l.log.Warn("could not read the chat user's handle", "chat_user", st.User.ID, "err", err)
-		l.result(w, "authorize", "failed", http.StatusBadGateway, pageFailed)
+		l.failed(w, "authorize", "could not read the chat user's handle", http.StatusBadGateway, pageFailed, err, "chat_user", st.User.ID)
 		return
 	}
 	v := confirmValue{User: st.User, GitHub: records.GitHubUserID(acct.ID), Login: acct.Login, StateID: st.ID, Expires: st.Expires}
 	token, err := l.signer.Sign(KindConfirm, v, time.Unix(st.Expires, 0))
 	if err != nil {
-		l.log.Warn("could not sign the confirmation", "err", err)
-		l.result(w, "authorize", "failed", http.StatusInternalServerError, pageFailed)
+		l.failed(w, "authorize", "could not sign the confirmation", http.StatusInternalServerError, pageFailed, err, "chat_user", st.User.ID)
 		return
 	}
-	l.log.Info("linking callback", "step", "authorize", "outcome", "confirm", "chat_user", st.User.ID, "github_login", acct.Login)
+	l.log.Debug("confirmation page shown for linking", "chat_user", st.User.ID, "github_login", acct.Login)
 	p := l.confirmPage(handle, acct.Login)
 	p.Confirm = token
 	l.render(w, http.StatusOK, "page.html", p)
@@ -205,12 +206,12 @@ func (l *Linker) confirmPage(handle, login string) page {
 func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
-		l.result(w, "confirm", "invalid", http.StatusBadRequest, pageInvalid)
+		l.notLinked(w, "confirm", reasonInvalid, http.StatusBadRequest, pageInvalid)
 		return
 	}
 	var v confirmValue
-	if p, status, outcome := l.verify(KindConfirm, r.PostForm.Get("confirm"), &v); p != nil {
-		l.result(w, "confirm", outcome, status, *p)
+	if p, reason := l.verify(KindConfirm, r.PostForm.Get("confirm"), &v); p != nil {
+		l.notLinked(w, "confirm", reason, http.StatusBadRequest, *p)
 		return
 	}
 	// Once the state is claimed it cannot be used again, so the rest runs to
@@ -220,20 +221,18 @@ func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	claimed, err := l.db.ClaimLinkState(ctx, v.StateID, time.Unix(v.Expires, 0))
 	if err != nil {
-		l.log.Warn("could not claim the linking state", "err", err)
-		l.result(w, "confirm", "failed", http.StatusInternalServerError, pageFailed)
+		l.failed(w, "confirm", "could not record that the link is used", http.StatusInternalServerError, pageFailed, err, "chat_user", v.User.ID, "github_login", v.Login)
 		return
 	}
 	if !claimed {
-		l.result(w, "confirm", "used", http.StatusBadRequest, pageExpired)
+		l.notLinked(w, "confirm", reasonUsed, http.StatusBadRequest, pageExpired, "chat_user", v.User.ID, "github_login", v.Login)
 		return
 	}
 	if err := l.confirm(ctx, v); err != nil {
-		l.log.Warn("could not finish linking", "chat_user", v.User.ID, "github_login", v.Login, "err", err)
-		l.result(w, "confirm", "failed", http.StatusInternalServerError, pageFailed)
+		l.failed(w, "confirm", "could not finish linking", http.StatusInternalServerError, pageFailed, err, "chat_user", v.User.ID, "github_login", v.Login)
 		return
 	}
-	l.log.Info("linking callback", "step", "confirm", "outcome", "linked", "chat_user", v.User.ID, "github_login", v.Login)
+	l.log.Info("GitHub account linked", "chat_user", v.User.ID, "github_login", v.Login)
 	l.render(w, http.StatusOK, "page.html", page{
 		Title: "GitHub @" + v.Login + " is linked",
 		Lines: []string{"PullCue has sent you a message to confirm. You can close this page."},
@@ -241,28 +240,43 @@ func (l *Linker) Confirm(w http.ResponseWriter, r *http.Request) {
 }
 
 // verify checks a signed value of the given kind and decodes it into v. On
-// failure it returns the page to show, with its status and the outcome to
-// log.
-func (l *Linker) verify(kind signed.Kind, token string, v any) (p *page, status int, outcome string) {
+// failure it returns the page to show and the reason to log.
+func (l *Linker) verify(kind signed.Kind, token string, v any) (p *page, reason string) {
 	if token == "" {
-		return &pageInvalid, http.StatusBadRequest, "missing"
+		return &pageInvalid, "the address is incomplete"
 	}
 	err := l.signer.Verify(kind, token, l.now(), v)
 	switch {
 	case err == nil:
-		return nil, 0, ""
+		return nil, ""
 	case errors.Is(err, signed.ErrExpired):
-		return &pageExpired, http.StatusBadRequest, "expired"
+		return &pageExpired, "the link has expired"
 	default:
-		return &pageInvalid, http.StatusBadRequest, "invalid"
+		return &pageInvalid, reasonInvalid
 	}
 }
 
-// result logs a request that ended without linking and shows its page.
-func (l *Linker) result(w http.ResponseWriter, step, outcome string, status int, p page) {
-	l.log.Info("linking callback", "step", step, "outcome", outcome, "status", status)
+// The reasons that more than one step logs for not linking an account.
+const (
+	reasonInvalid = "the link is not valid"
+	reasonUsed    = "the link was used already"
+)
+
+// notLinked logs a request that ended without linking, because of what the person
+// or their browser did, and shows its page. Anyone can send such a request, so it
+// is no warning. about are fields that name the person.
+func (l *Linker) notLinked(w http.ResponseWriter, step, reason string, status int, p page, about ...any) {
+	l.log.Info(notLinkedLine, append([]any{"step", step, "reason", reason, "status", status}, about...)...)
 	l.render(w, status, "page.html", p)
 }
+
+// failed is notLinked for a request that ended because something failed.
+func (l *Linker) failed(w http.ResponseWriter, step, reason string, status int, p page, err error, about ...any) {
+	l.log.Error(notLinkedLine, append(append([]any{"step", step, "reason", reason, "status", status}, about...), "err", err)...)
+	l.render(w, status, "page.html", p)
+}
+
+const notLinkedLine = "GitHub account not linked"
 
 // render writes a page from the template called name, with headers that keep it
 // out of caches and referrers, and allow nothing but its own style and a form

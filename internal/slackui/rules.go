@@ -895,13 +895,13 @@ func (u *UI) deleteRule(ctx context.Context, user chat.User, channel chat.Channe
 	refusal, refused := errors.AsType[*rules.Refusal](err)
 	switch {
 	case refused:
-		u.log.Info("rule delete refused", "rule", number, "chat_user", user.ID, "reason", refusal.Reason)
+		u.log.Info("channel notification rule not deleted", "rule", number, "channel", channel.ID, "chat_user", user.ID, "reason", refusal.Reason, "fields", refusal.At())
 		return u.refusalText(refusal)
 	case err != nil:
 		u.log.Error("could not delete a rule", "rule", number, "chat_user", user.ID, "err", err)
 		return "Something went wrong. Try again in a minute."
 	}
-	u.log.Info("rule deleted", "rule", number, "channel", channel.ID, "chat_user", user.ID)
+	u.log.Info("channel notification rule deleted", "rule", number, "channel", channel.ID, "chat_user", user.ID)
 	return ""
 }
 
@@ -918,7 +918,7 @@ func (u *UI) redrawList(ctx context.Context, user chat.User, listView string, ch
 	err = u.views.UpdateView(ctx, listView, view)
 	switch {
 	case slackapp.IsViewGone(err):
-		u.log.Info("the rule list was closed before it could be redrawn", "chat_user", user.ID)
+		u.log.Debug("the rule list was closed before it could be redrawn", "chat_user", user.ID)
 	case err != nil:
 		u.log.Error("could not redraw the rule list", "chat_user", user.ID, "err", err)
 	}
@@ -975,7 +975,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		closing = backToList
 	}
 	if err == nil {
-		u.log.Info("rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
+		u.log.Info("channel notification rule saved", "rule", saved.Number, "channel", saved.Channel.ID, "chat_user", s.User.ID)
 		blocks := ruleBlocks(saved, u.githubWeb, "", nil)
 		r.view = ResultView("Notification saved", "Close", blocks...)
 		if m.List != "" {
@@ -1011,7 +1011,7 @@ func (u *UI) submitRule(ctx context.Context, s slackapp.Submission, answer func(
 		u.draw(ctx, r)
 		return
 	}
-	u.log.Info("rule refused", "rule", e.Number, "channel", m.Channel, "chat_user", s.User.ID, "reason", refusal.Reason)
+	u.log.Info("channel notification rule not saved", "rule", e.Number, "channel", m.Channel, "chat_user", s.User.ID, "reason", refusal.Reason, "fields", refusal.At())
 	switch refusal.Reason {
 	case rules.ReasonNotLinked, rules.ReasonChanged, rules.ReasonLimit:
 		why := u.refusalText(refusal)

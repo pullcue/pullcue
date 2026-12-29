@@ -190,6 +190,9 @@ type signInOAuth struct{ *githubapp.OAuth }
 
 func (o signInOAuth) Exchange(ctx context.Context, code string) (signin.Account, error) {
 	acct, err := o.OAuth.Exchange(ctx, code)
+	if errors.Is(err, githubapp.ErrCodeRefused) {
+		err = fmt.Errorf("%w: %w", signin.ErrCodeRefused, err)
+	}
 	return signin.Account{ID: acct.ID, Login: acct.Login, Type: acct.Type}, err
 }
 

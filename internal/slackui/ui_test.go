@@ -87,7 +87,7 @@ func newFixture(t *testing.T, st store.Store) fixture {
 	}
 	db := records.New(st)
 	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, nil))
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	linker := linking.NewLinker(linking.Deps{
 		Records: db,
 		OAuth: githubapp.NewOAuth("client-id", testSecret, "https://github.example",
@@ -380,7 +380,7 @@ func TestDeactivatedUserThatAlertsGoTo(t *testing.T) {
 func TestUserDeactivatedFails(t *testing.T) {
 	f := newFixture(t, failingStore{store.NewMemory()})
 	f.ui.UserChanged(ctx, slackapp.UserChange{User: alice, Deactivated: true})
-	if !strings.Contains(f.log.String(), `level=ERROR msg="could not remove everything stored about a deactivated chat user" chat_user=U1`) {
+	if !strings.Contains(f.log.String(), `level=WARN msg="could not remove everything stored about a deactivated chat user; the daily check tries again" chat_user=U1`) {
 		t.Errorf("log: %s", f.log)
 	}
 }

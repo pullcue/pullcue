@@ -87,12 +87,13 @@ func (a *App) sweep(ctx context.Context) error {
 	if err := a.Records.Sweep(ctx, a.now()); err != nil {
 		return err
 	}
-	a.log.With("component", "store").Info("expired records swept")
+	a.log.With("component", "store").Info("expired records deleted from the data store")
 	return nil
 }
 
 // startTimers runs each timer in its own goroutine until ctx is done. A run
-// that fails is logged, and the next tick tries again. wait returns once
+// that fails is logged, and the next tick tries again. One that is cut short because
+// PullCue is stopping has not failed. wait returns once
 // every timer has stopped, after any run in flight has returned.
 func startTimers(ctx context.Context, log *slog.Logger, newTicker tickerFunc, ts []timer) (wait func()) {
 	var wg sync.WaitGroup
@@ -105,8 +106,11 @@ func startTimers(ctx context.Context, log *slog.Logger, newTicker tickerFunc, ts
 				if ctx.Err() != nil {
 					return
 				}
-				if err := f(ctx); err != nil {
-					log.Warn(t.what+" failed; trying again at the next tick", "next_in", t.interval, "err", err)
+				switch err := f(ctx); {
+				case err != nil && ctx.Err() != nil:
+					log.Debug(t.what+" was cut short, because PullCue is shutting down", "err", err)
+				case err != nil:
+					log.Warn(t.what+" failed; trying again later", "next_in", t.interval, "err", err)
 				}
 			}
 			run(t.first)

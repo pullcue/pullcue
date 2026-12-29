@@ -124,7 +124,7 @@ func (h *handling) settleEdits() {
 		case h.res.Items[i].Outcome == queue.NothingToTell:
 			h.refuse(i, s.refused)
 		default:
-			h.logRefused(it, "edit", s.refused)
+			h.logRefused(it, queue.LogEditRefused, s.refused)
 		}
 	}
 }
@@ -236,7 +236,7 @@ func (h *handling) react(ctx context.Context, i int, names []string) error {
 		return nil
 	}
 	for _, why := range refused {
-		h.logRefused(it, "reaction", why)
+		h.logRefused(it, queue.LogReactionRefused, why)
 	}
 	h.told(i)
 	return nil

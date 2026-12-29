@@ -19,7 +19,7 @@ import (
 // logged has the passes and the worker write their log to the returned builder.
 func (e *env) logged() *strings.Builder {
 	var log strings.Builder
-	e.log = slog.New(slog.NewTextHandler(&log, nil))
+	e.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.r = e.runner()
 	return &log
 }
@@ -53,15 +53,15 @@ func TestPullRequestsInTheLog(t *testing.T) {
 	e.event(aboutPR)
 	const toAuthor = "delivery=desk to=T1/U42 github_delivery=guid-1 outcome="
 	wantLines(t, "an approval", log,
-		"notification key=complete/1"+about+toAuthor+"queued",
-		"notification key=complete/1"+about+toAuthor+"told")
+		`"notification queued"`+" key=complete/1"+about+toAuthor+"queued",
+		`"notification sent"`+" key=complete/1"+about+toAuthor+"told")
 
 	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.WorkflowFailed, false) })
 	e.gh.set(mergedPR())
 	e.event(aboutPR)
 	e.event(failedRun(time.Minute))
 	wantLines(t, "a workflow that is not ticked", log,
-		"notification key=workflow_failed"+about+toAuthor+`"skipped: `+settings.WhyNotTicked+`"`)
+		`"notification skipped"`+" key=workflow_failed"+about+toAuthor+`skipped reason="`+settings.WhyNotTicked+`"`)
 }
 
 // What an earlier pass left owed names the webhook of that pass, and not the one whose
@@ -80,7 +80,7 @@ func TestAnOwedEntryInTheLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLines(t, "what was owed", log,
-		"notification key=run/900 installation=7 repository=acme/api repository_id=100 pr=5 delivery=desk to=T1/U42 github_delivery=guid-owed outcome=queued")
+		`"notification queued"`+" key=run/900 installation=7 repository=acme/api repository_id=100 pr=5 delivery=desk to=T1/U42 github_delivery=guid-owed outcome=queued")
 }
 
 // A failure that came before its pull request had the commit names the webhook that
@@ -95,7 +95,7 @@ func TestAKeptFailureInTheLog(t *testing.T) {
 	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: "guid-2", Event: aboutPR}, e.now); err != nil {
 		t.Fatal(err)
 	}
-	wantLines(t, "the pull request", log, "notification key=run/900"+about+"delivery=desk to=T1/U42 github_delivery=guid-2 outcome=queued")
+	wantLines(t, "the pull request", log, `"notification queued"`+" key=run/900"+about+"delivery=desk to=T1/U42 github_delivery=guid-2 outcome=queued")
 }
 
 // What waited for labels names the webhook that began the wait.
@@ -109,8 +109,8 @@ func TestAWaitForLabelsInTheLog(t *testing.T) {
 	wantLines(t, "opened", log, `"a post waits for the labels that a workflow may add"`+about+"until=2026-12-17T15:01:00.000Z github_delivery=guid-1")
 	e.waitsOver(t, time.Minute)
 	wantLines(t, "once the wait is over", log,
-		"notification key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=queued",
-		"notification key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=told")
+		`"notification queued"`+" key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=queued",
+		`"notification sent"`+" key=post"+about+"delivery=desk to="+chan1.ID+" github_delivery=guid-1 outcome=told")
 }
 
 // A pull request that is not there is named by its webhook.

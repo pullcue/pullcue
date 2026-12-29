@@ -584,7 +584,7 @@ func TestAWorkflowRunAfterTheMerge(t *testing.T) {
 		{name: "after the window", run: func(r *records.FailedRun) { r.StartedAt = closedAt.Add(PostMergeWindow + time.Second) }, why: "outside the window"},
 		{name: "on another branch", run: func(r *records.FailedRun) { r.Branch = "dev" }, why: "not the base branch"},
 		{name: "on another commit", run: func(r *records.FailedRun) { r.Commit = "aaa" }, why: "not the merge commit"},
-		{name: "ignored", filters: records.RepoFilters{IgnoreWorkflows: []string{"dep*"}}, runs: []records.FailedRun{kept}, why: "workflow ignored"},
+		{name: "ignored", filters: records.RepoFilters{IgnoreWorkflows: []string{"dep*"}}, runs: []records.FailedRun{kept}, why: "the author ignores this workflow"},
 		{name: "a label it lacks", filters: records.RepoFilters{RequireLabels: []string{"x"}}, runs: []records.FailedRun{kept}, why: settings.WhyLabels},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

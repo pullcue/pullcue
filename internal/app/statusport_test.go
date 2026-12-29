@@ -59,7 +59,7 @@ func TestStartStatusPort(t *testing.T) {
 			if scheme == "https" {
 				cfg.TLS = config.NewSecret(cert)
 			}
-			logs := newWaitLog(`msg="status page"`)
+			logs := newWaitLog(`msg="status page is being served"`)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
@@ -71,8 +71,8 @@ func TestStartStatusPort(t *testing.T) {
 			case <-time.After(30 * time.Second):
 				t.Fatalf("no local port after 30 seconds:\n%s", logs)
 			}
-			mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
-			local := logged(t, logs.String(), `msg="status page" addr=(\S+) main_port="`+mode.mainPort+`"`)
+			mainPort := logged(t, logs.String(), `msg="web server is listening" addr=(\S+)`)
+			local := logged(t, logs.String(), `msg="status page is being served" addr=(\S+) main_port="`+mode.mainPort+`"`)
 
 			for _, tt := range []struct {
 				method, url string

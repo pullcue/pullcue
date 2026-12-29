@@ -4,6 +4,7 @@
 package linking
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -176,6 +177,8 @@ type harness struct {
 	oauth  *fakeOAuthServer
 	gh     *fakeGitHub
 	now    time.Time
+	// logged is what the linker logs, from DEBUG up.
+	logged *bytes.Buffer
 }
 
 func newHarness(t *testing.T) *harness {
@@ -186,9 +189,10 @@ func newHarness(t *testing.T) *harness {
 			Names:   map[chat.User]string{alice: "Alice Example", bob: "Bob Example"},
 			Handles: map[chat.User]string{alice: "@alice", bob: "@bob"},
 		},
-		oauth: newOAuthServer(t),
-		gh:    orgGitHub(),
-		now:   start,
+		oauth:  newOAuthServer(t),
+		gh:     orgGitHub(),
+		now:    start,
+		logged: &bytes.Buffer{},
 	}
 	h.db = records.New(h.store)
 	signer, err := NewSigner(testClientSecret)
@@ -203,7 +207,7 @@ func newHarness(t *testing.T) *harness {
 		Directory: h.chat,
 		GitHub:    h.gh,
 		Now:       func() time.Time { return h.now },
-		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log:       slog.New(slog.NewTextHandler(h.logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Platform:  "Slack",
 		GitHubWeb: "https://github.com",
 		Address:   testAddress,
@@ -498,6 +502,36 @@ func TestCallbackRefusals(t *testing.T) {
 				t.Error("the page does not say what to do")
 			}
 			h.wantNothingWritten(t)
+		})
+	}
+}
+
+// What the person did, such as not authorising PullCue, is INFO, and a failure
+// of GitHub's is ERROR. Either is one line, with the reason.
+func TestNotLinkedInTheLog(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		query       url.Values
+		down        bool
+		level, want string
+	}{
+		{"access denied", url.Values{"error": {"access_denied"}}, false, "INFO", "PullCue was not authorised on GitHub"},
+		{"a page reloaded", url.Values{"code": {"used"}}, false, "INFO", "GitHub's answer is old or was used already"},
+		{"GitHub down", url.Values{"code": {"code-octocat"}}, true, "ERROR", "err="},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			tt.query.Set("state", h.begin(t, alice))
+			h.logged.Reset()
+			if tt.down {
+				h.oauth.srv.Close()
+			}
+			h.connect(tt.query)
+			logged := h.logged.String()
+			if strings.Count(logged, "\n") != 1 || !strings.Contains(logged, "level="+tt.level+" ") ||
+				!strings.Contains(logged, `msg="GitHub account not linked"`) || !strings.Contains(logged, tt.want) {
+				t.Errorf("logged:\n%s", logged)
+			}
 		})
 	}
 }

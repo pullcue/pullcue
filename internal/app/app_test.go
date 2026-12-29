@@ -170,7 +170,7 @@ func TestShutdownWaitsForHandler(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	serveDone := make(chan error, 1)
 	go func() {
-		err := serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute)
+		err := serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute, func() {})
 		served.Store(true)
 		serveDone <- err
 	}()
@@ -211,7 +211,7 @@ func TestServerLimitsHeaders(t *testing.T) {
 	ln := listen(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	serveDone := make(chan error, 1)
-	go func() { serveDone <- serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute) }()
+	go func() { serveDone <- serve(ctx, quietLog(), newServer(h, nil, quietLog()), ln, time.Minute, func() {}) }()
 
 	for _, tt := range []struct {
 		size, want int
@@ -247,7 +247,7 @@ func TestServeHTTPS(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	serveDone := make(chan error, 1)
 	go func() {
-		serveDone <- serve(ctx, quietLog(), newServer(testApp(t).Handler, cert, quietLog()), ln, time.Minute)
+		serveDone <- serve(ctx, quietLog(), newServer(testApp(t).Handler, cert, quietLog()), ln, time.Minute, func() {})
 	}()
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}

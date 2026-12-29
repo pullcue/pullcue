@@ -50,13 +50,13 @@ type setupSite struct {
 	stop   func() error
 }
 
-var listeningRE = regexp.MustCompile(`msg=listening addr=(\S+)`)
+var listeningRE = regexp.MustCompile(`msg="web server is listening" addr=(\S+)`)
 
 // startSetup starts PullCue with cfg, which has the setup token, and signs
 // in. It is stopped with stop, or when the test ends.
 func startSetup(t *testing.T, cfg config.Config) *setupSite {
 	t.Helper()
-	s := &setupSite{t: t, logs: newWaitLog(`msg=listening`)}
+	s := &setupSite{t: t, logs: newWaitLog(`msg="web server is listening"`)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -167,7 +167,7 @@ func TestSetupModeStoreCannotBeOpened(t *testing.T) {
 		})
 	}
 	loads.Wait()
-	if n := strings.Count(s.logs.String(), `msg="the data store opened" component=store store="the file `+path+`"`); n != 1 {
+	if n := strings.Count(s.logs.String(), `msg="the data store is open now" component=store store="the file `+path+`"`); n != 1 {
 		t.Errorf("the log says %d times that the store opened:\n%s", n, s.logs)
 	}
 }

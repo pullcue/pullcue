@@ -740,7 +740,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
 	if !w.takeState(w.states, q.Get("state"), now) {
-		w.d.Log.Info("GitHub App creation", "outcome", "unknown state", "status", http.StatusBadRequest)
+		w.d.Log.Info("GitHub App not created", "reason", "the return from GitHub is old, was used already or is from before a restart", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, createdFailed(
 			"This return from GitHub cannot be used. It was used already, it is more than an hour old, or PullCue restarted after the button was clicked.", ""))
 		return
@@ -749,11 +749,11 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	app, err := w.registrar.Convert(ctx, q.Get("code"))
 	if err != nil {
-		attrs := []any{"outcome", "exchange failed", "err", err, "status", http.StatusBadGateway}
+		attrs := []any{"reason", "GitHub did not give the new GitHub App's credentials", "err", err, "status", http.StatusBadGateway}
 		if app.ID != 0 {
 			attrs = append(attrs, slog.Any("", app))
 		}
-		w.d.Log.Warn("GitHub App creation", attrs...)
+		w.d.Log.Error("GitHub App not created", attrs...)
 		if errors.Is(err, githubapp.ErrNoWebhookSecret) {
 			w.render(rw, http.StatusBadGateway, createdFailed(
 				fmt.Sprintf("GitHub created %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))
@@ -767,7 +767,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	// is the answer kept then, and there is no problem to tell.
 	owner, _ := w.ownerAccount(ctx)
 	if app.Owner.ID != owner.ID {
-		w.d.Log.Warn("GitHub App creation", "outcome", "wrong owner", slog.Any("", app), "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
+		w.d.Log.Warn("GitHub App created under the wrong account, so it is not used", slog.Any("", app), "owner", app.Owner.Login, "want", w.d.Owner, "status", http.StatusConflict)
 		w.render(rw, http.StatusConflict, wrongOwner(app, owner.Login, w.d.GitHubWeb))
 		return
 	}
@@ -784,7 +784,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	w.setUnchecked(time.Time{})
 	w.mu.Unlock()
 	w.forgetLater(c.at)
-	w.d.Log.Info("GitHub App creation", "outcome", "created", slog.Any("", app))
+	w.d.Log.Info("GitHub App created", slog.Any("", app))
 	w.keepProgress(ctx)
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Referrer-Policy", "no-referrer")
@@ -873,7 +873,7 @@ func (w *Wizard) Saved(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Unlock()
 	if known {
-		w.d.Log.Info("GitHub block saved")
+		w.d.Log.Info("the person installing has saved the GitHub credentials")
 		w.keepProgress(ctx)
 	}
 	rw.Header().Set("Cache-Control", "no-store")

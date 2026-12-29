@@ -668,7 +668,7 @@ func TestGitHubFlow(t *testing.T) {
 	if v := holdsAny(logs.String(), append(secrets, "code-1")); v != "" {
 		t.Errorf("the log holds %q:\n%s", v, logs)
 	}
-	if !strings.Contains(logs.String(), "outcome=created") || !strings.Contains(logs.String(), "github_app=pullcue-acme") {
+	if !strings.Contains(logs.String(), `msg="GitHub App created"`) || !strings.Contains(logs.String(), "github_app=pullcue-acme") {
 		t.Errorf("the creation is not logged:\n%s", logs)
 	}
 }
@@ -948,7 +948,7 @@ func TestCreatedWrongOwner(t *testing.T) {
 	if body := secretsGet(w, c).Body.String(); !strings.Contains(body, firstApp.clientSecret) || strings.Contains(body, wrong.clientSecret) {
 		t.Errorf("the app held before is gone:\n%s", body)
 	}
-	if s := logs.String(); !strings.Contains(s, `outcome="wrong owner"`) || !strings.Contains(s, "owner=mallory want=acme") {
+	if s := logs.String(); !strings.Contains(s, `msg="GitHub App created under the wrong account, so it is not used"`) || !strings.Contains(s, "owner=mallory want=acme") {
 		t.Errorf("the log:\n%s", s)
 	}
 	if v := holdsAny(logs.String(), append(wrong.secrets(f.pem), "code-2", "code-3")); v != "" {

@@ -1464,7 +1464,7 @@ func testDroppedOnce(fx *fixture) {
 	fx.wait(2 * time.Hour)
 	dropped := func(what string, want int) {
 		fx.t.Helper()
-		refused, not := strings.Count(log.String(), "outcome=refused"), strings.Count(log.String(), `outcome="not told: `)
+		refused, not := strings.Count(log.String(), "outcome=refused"), strings.Count(log.String(), "outcome=not_told ")
 		if got := w.Snapshot().Services[0].Refused; got != want || refused != want || not != want {
 			fx.t.Errorf("%s: %d refused, %d logged as refused and %d as not told; want %d of each", what, got, refused, not, want)
 		}

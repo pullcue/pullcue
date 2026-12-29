@@ -4,6 +4,7 @@
 package catchup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -77,7 +78,10 @@ func (f *fakeLog) Deliveries(_ context.Context, cursor string) ([]githubapp.Atte
 	return all[start:end], next, nil
 }
 
-func (f *fakeLog) Redeliver(_ context.Context, id int64) error {
+func (f *fakeLog) Redeliver(ctx context.Context, id int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if f.failRedeliver[id] {
 		return errors.New("GitHub POST /app/hook/deliveries/attempts: 502")
 	}
@@ -121,6 +125,8 @@ type fixture struct {
 	clock *clock
 	db    *records.DB
 	run   *Runner
+	// logged is what the runner logs, from DEBUG up.
+	logged *bytes.Buffer
 	// slept is each time the runner waited, which moves the clock on.
 	slept []time.Duration
 }
@@ -139,8 +145,9 @@ func newFixture(t *testing.T) *fixture {
 // bare returns a runner with no catch-up record.
 func bare(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{log: &fakeLog{}, clock: &clock{t: t0.Add(15 * time.Minute)}, db: records.New(store.NewMemory())}
-	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: slog.New(slog.DiscardHandler),
+	f := &fixture{log: &fakeLog{}, clock: &clock{t: t0.Add(15 * time.Minute)}, db: records.New(store.NewMemory()), logged: &bytes.Buffer{}}
+	log := slog.New(slog.NewTextHandler(f.logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: log,
 		Sleep: func(_ context.Context, d time.Duration) {
 			f.slept = append(f.slept, d)
 			f.clock.t = f.clock.t.Add(d)
@@ -223,6 +230,46 @@ func TestFirstStartOnALongLog(t *testing.T) {
 	f.pass(t)
 	if f.log.pages != 1 {
 		t.Errorf("read %d pages, want 1", f.log.pages)
+	}
+}
+
+// A pass that PullCue's own stop cuts short is not a failure. It says so in one
+// line, however many webhooks are left, and the next pass asks for those.
+func TestStoppedWhileAsking(t *testing.T) {
+	f := newFixture(t)
+	var ids []int64
+	for i := range 20 {
+		ids = append(ids, f.log.fail("g"+strconv.Itoa(i), "pull_request", t0.Add(time.Duration(i+1)*time.Second)))
+	}
+	before := f.record(t)
+	stopping, cancel := context.WithCancel(ctx)
+	defer cancel()
+	f.log.onRedeliver = func(int64) {
+		if len(f.log.redelivered) == 3 {
+			cancel()
+		}
+	}
+	if err := f.run.Pass(stopping); err != nil {
+		t.Errorf("Pass: %v", err)
+	}
+	if n := len(f.log.redelivered); n != 3 {
+		t.Errorf("asked for %d webhooks, want 3", n)
+	}
+	logged := f.logged.String()
+	if strings.Contains(logged, "level=WARN") || strings.Contains(logged, "level=ERROR") ||
+		strings.Count(logged, "catch-up was cut short, because PullCue is shutting down") != 1 {
+		t.Errorf("logged:\n%s", logged)
+	}
+	if got := f.record(t); got != before {
+		t.Errorf("record %+v, want %+v as before", got, before)
+	}
+
+	f.log.onRedeliver, f.log.redelivered = nil, nil
+	f.pass(t)
+	got := slices.Clone(f.log.redelivered)
+	slices.Sort(got)
+	if !slices.Equal(got, ids) {
+		t.Errorf("the next pass asked for %v, want %v", got, ids)
 	}
 }
 

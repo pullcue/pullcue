@@ -89,7 +89,7 @@ func (r *Runner) checkChat(ctx context.Context) error {
 	if err := r.update(ctx, func(c *records.PeopleCheck) { c.ChatFinishedAt = r.now() }); err != nil {
 		return fmt.Errorf("recording that the check finished: %w", err)
 	}
-	r.log.Info("people who have left "+r.platform+" checked", "checked", len(users), "left", left,
+	r.log.Info("checked for people who have left "+r.platform, "checked", len(users), "left", left,
 		"links_removed", links, "pings_removed", pings, "not_answered_for", unanswered)
 	return nil
 }

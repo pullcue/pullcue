@@ -38,13 +38,13 @@ var kinds = map[records.Event]records.Kind{
 
 // The reasons for not telling an entry, for the log.
 const (
-	whyLife        = "the pull request's record has gone"
-	whyDestination = "the account's notifications no longer go there"
-	whyRule        = "the rule has gone"
-	whyUnmatched   = "the rule does not match the pull request any more"
-	whyIgnored     = "workflow ignored"
-	whyTold        = "told already"
-	whyUntrue      = "not so any more"
+	whyLife        = "PullCue no longer has a record of the pull request"
+	whyDestination = "the author's notifications no longer go there"
+	whyRule        = "the channel notification rule was deleted"
+	whyUnmatched   = "the channel notification rule no longer covers the pull request"
+	whyIgnored     = "the author ignores this workflow"
+	whyTold        = "it was sent already"
+	whyUntrue      = "the pull request has changed, so it is no longer true"
 )
 
 // personal is what is known of the person an entry is for.

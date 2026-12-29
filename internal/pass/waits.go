@@ -64,10 +64,10 @@ func (r *Runner) waitOver(ctx context.Context, w records.Wait) error {
 	case err == nil:
 		return r.Records.DeleteWait(ctx, w)
 	case r.Now().Sub(w.Until) > waitRetryLimit:
-		r.Log.Warn("a post that waited for labels is given up", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "err", err)
+		r.Log.Error("a post that waited for labels is given up after 24 hours of trying", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "err", err)
 		return r.Records.DeleteWait(ctx, w)
 	}
 	w.RetryAt = r.Now().Add(waitRetry)
-	r.Log.Warn("a post that waited for labels failed", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "retry_at", w.RetryAt, "err", err)
+	r.Log.Warn("a post that waited for labels failed; trying again", queue.PRAttr(w.PR, w.Repository), "github_delivery", w.GitHubDelivery, "retry_at", w.RetryAt, "err", err)
 	return r.Records.RetryWait(ctx, w)
 }

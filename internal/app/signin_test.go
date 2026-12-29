@@ -223,7 +223,7 @@ func TestStartSignIn(t *testing.T) {
 	site := newGitHubSite(t, acmeOwner, onAcme)
 	cfg := site.config(t, platform)
 	_, slack, _ := standIns(t, http.StatusOK)
-	logs := newWaitLog(`msg="status page"`)
+	logs := newWaitLog(`msg="status page is being served"`)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -237,8 +237,8 @@ func TestStartSignIn(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("no local port after 30 seconds:\n%s", logs)
 	}
-	mainPort := logged(t, logs.String(), `msg=listening addr=(\S+)`)
-	local := logged(t, logs.String(), `msg="status page" addr=(\S+) main_port="sign in with GitHub"`)
+	mainPort := logged(t, logs.String(), `msg="web server is listening" addr=(\S+)`)
+	local := logged(t, logs.String(), `msg="status page is being served" addr=(\S+) main_port="sign in with GitHub"`)
 	const page, start = "http://pullcue.test/status", "http://pullcue.test/status/signin"
 	const asks, drawn = "Sign in with GitHub to see this page.", "Connection to Slack"
 	const who = "members of the GitHub team <code>acme/platform</code> can open it after signing in with GitHub.</p>"
@@ -264,8 +264,8 @@ func TestStartSignIn(t *testing.T) {
 	}
 	log := logs.String()
 	for _, want := range []string{
-		`msg="status sign-in" component=signin github_login=octocat outcome="signed in"`,
-		`msg="status sign-in" component=signin github_login=monalisa outcome=refused`,
+		`msg="signed in to the status page" component=signin github_login=octocat`,
+		`msg="not signed in to the status page" component=signin github_login=monalisa reason="the account may not see the page"`,
 	} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)
@@ -353,7 +353,7 @@ func TestStartConnectPage(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, slack, _ := standIns(t, http.StatusOK)
-			logs := newWaitLog(`msg=listening`)
+			logs := newWaitLog(`msg="web server is listening"`)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
@@ -373,7 +373,7 @@ func TestStartConnectPage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			addr := logged(t, logs.String(), `msg=listening addr=(\S+)`)
+			addr := logged(t, logs.String(), `msg="web server is listening" addr=(\S+)`)
 			body := visit(t, browser(t, addr), "http://pullcue.test/github/connect?state="+state, "/github/connect", 200, tt.says)
 			if strings.Contains(body, tt.without) {
 				t.Errorf("the page also says %q:\n%s", tt.without, body)

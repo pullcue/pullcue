@@ -136,7 +136,7 @@ func TestBuildIgnoresOtherAccounts(t *testing.T) {
 	cfg.GitHub.WebhookSecret = config.NewSecret(testSecret)
 	cfg.GitHub.ClientSecret = config.NewSecret("test-client-secret")
 	var buf bytes.Buffer
-	a, err := buildOver(t, cfg, slog.New(slog.NewTextHandler(&buf, nil)), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
+	a, err := buildOver(t, cfg, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})), "dev", ownedApp(t, orgOwner, nil), NewSlackClient(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestStartWarnings(t *testing.T) {
 		cfg  config.Config
 		mode string
 	}{
-		{"normal mode", normal, "GitHub App registration checked"},
+		{"normal mode", normal, "GitHub App checked, it has every permission that PullCue needs"},
 		{"setup mode", inSetup, "in setup mode"},
 	} {
 		for _, app := range []struct {

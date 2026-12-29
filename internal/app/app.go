@@ -324,7 +324,7 @@ func reportGitHub(log *slog.Logger, c githubapp.AppCheck) error {
 		log.Warn("the GitHub App's registration differs from what this release needs", "github_app", reg.Slug, "difference", d)
 	}
 	if len(c.Differences) == 0 {
-		log.Info("GitHub App registration checked", "github_app", reg.Slug, "owner", reg.Owner.Login)
+		log.Info("GitHub App checked, it has every permission that PullCue needs", "github_app", reg.Slug, "owner", reg.Owner.Login)
 	}
 	return nil
 }
@@ -394,7 +394,7 @@ func reportSlack(log *slog.Logger, res slackapp.Check) error {
 		log.Warn("the Slack App's tokens are not as this release needs", "problem", p)
 	}
 	inst := res.Install
-	log.Info("Slack install checked", "model", inst.Model(), "workspace_id", inst.TeamID,
+	log.Info("Slack App checked, bot token accepted", "model", inst.Model(), "workspace_id", inst.TeamID,
 		"enterprise", inst.EnterpriseID, "bot_user", inst.BotUserID, "slack_app", res.AppID)
 	return nil
 }
@@ -661,6 +661,12 @@ func half(cfg config.Config, names []string) setup.Half {
 // configured. Without it every variable must be set and every credential
 // accepted, or PullCue exits.
 func start(ctx context.Context, log *slog.Logger, version string, cfg config.Config, gh *githubapp.App, slack *slackapp.Client) (err error) {
+	defer func() {
+		// What stops PullCue with an error is logged by main.
+		if err == nil {
+			log.Info("PullCue has stopped")
+		}
+	}()
 	inSetup := cfg.SetupToken.IsSet()
 	switch {
 	case inSetup && cfg.BaseURL == "":
@@ -670,7 +676,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 			return fmt.Errorf("these variables must be set: %s", strings.Join(missing, ", "))
 		}
 	}
-	log.Info("configuration loaded", "version", version, "base_url", cfg.BaseURL)
+	log.Info("PullCue is starting, configuration loaded", "version", version, "base_url", cfg.BaseURL)
 
 	m := metrics.New(version)
 	if !inSetup {
@@ -803,7 +809,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 		cancel()
 	}()
 	waitSides := serveSides(ctx, log, cancel, sides)
-	err = serve(ctx, log, srv, ln, shutdownWait)
+	err = serve(ctx, log, srv, ln, shutdownWait, func() { log.Info("PullCue is shutting down", "wait", shutdownWait) })
 	cancel()
 	waitTimers()
 	working.Wait()
@@ -824,7 +830,7 @@ func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *set
 	if !storeOpen {
 		storeState = "not open"
 	}
-	log.Info("in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State,
+	log.Info("PullCue is in setup mode", "setup_page", cfg.BaseURL+setup.Path, "github", gh.State, "slack", sl.State,
 		"reason", config.VarSetupToken+" is set", "store_state", storeState)
 	for _, h := range []struct {
 		name  string
@@ -846,7 +852,7 @@ func runSetup(ctx context.Context, log *slog.Logger, cfg config.Config, wiz *set
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	waitSides := serveSides(ctx, log, cancel, sides)
-	err = serve(ctx, log, srv, ln, shutdownWait)
+	err = serve(ctx, log, srv, ln, shutdownWait, func() { log.Info("PullCue is shutting down", "wait", shutdownWait) })
 	cancel()
 	return errors.Join(waitSides(), err)
 }
@@ -868,7 +874,7 @@ func serveSides(ctx context.Context, log *slog.Logger, cancel func(), ports []si
 	for i, p := range ports {
 		serving.Go(func() {
 			defer cancel()
-			if err := serve(ctx, log.With("port", p.name), p.srv, p.ln, shutdownWait); err != nil {
+			if err := serve(ctx, log.With("port", p.name), p.srv, p.ln, shutdownWait, func() {}); err != nil {
 				errs[i] = fmt.Errorf("%s: %w", p.what, err)
 			}
 		})
@@ -886,7 +892,7 @@ func openListener(log *slog.Logger, cfg config.Config, h http.Handler) (*http.Se
 		return nil, nil, fmt.Errorf("listening: %w", err)
 	}
 	srv := newServer(h, cfg.TLS.Reveal(), log)
-	log.Info("listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
+	log.Info("web server is listening", "addr", ln.Addr().String(), "tls", srv.TLSConfig != nil)
 	return srv, ln, nil
 }
 
@@ -906,7 +912,7 @@ func openStatusListener(log *slog.Logger, cfg config.Config, h http.Handler) (*h
 	case cfg.StatusTeam.IsSet():
 		mainPort = "sign in with GitHub"
 	}
-	log.Info("status page", "addr", addr, "main_port", mainPort)
+	log.Info("status page is being served", "addr", addr, "main_port", mainPort)
 	if !isLoopback(ln.Addr()) {
 		log.Warn("the status page has no sign-in and its address is not loopback, so anyone who can reach that port can read it",
 			"addr", addr, "variable", config.VarStatusListenAddr)
@@ -924,7 +930,7 @@ func openMetricsListener(log *slog.Logger, cfg config.Config, h http.Handler) ([
 	if err != nil {
 		return nil, fmt.Errorf("listening for the metrics, so check %s: %w", config.VarMetricsListenAddr, err)
 	}
-	log.Info("metrics", "addr", ln.Addr().String())
+	log.Info("Prometheus metrics are being served", "addr", ln.Addr().String())
 	return []sidePort{{"metrics", "the metrics' port", newServer(h, nil, log), ln}}, nil
 }
 
@@ -949,8 +955,8 @@ func newServer(h http.Handler, cert *tls.Certificate, log *slog.Logger) *http.Se
 }
 
 // serve runs srv on ln until ctx is done, then stops accepting requests and
-// waits up to wait for those in flight.
-func serve(ctx context.Context, log *slog.Logger, srv *http.Server, ln net.Listener, wait time.Duration) error {
+// waits up to wait for those in flight. It calls stopping in between.
+func serve(ctx context.Context, log *slog.Logger, srv *http.Server, ln net.Listener, wait time.Duration, stopping func()) error {
 	errc := make(chan error, 1)
 	go func() {
 		if srv.TLSConfig != nil {
@@ -965,7 +971,7 @@ func serve(ctx context.Context, log *slog.Logger, srv *http.Server, ln net.Liste
 	case <-ctx.Done():
 	}
 
-	log.Info("shutting down", "wait", wait)
+	stopping()
 	sctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
@@ -975,6 +981,5 @@ func serve(ctx context.Context, log *slog.Logger, srv *http.Server, ln net.Liste
 	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serving HTTP: %w", err)
 	}
-	log.Info("stopped")
 	return nil
 }

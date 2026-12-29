@@ -382,7 +382,7 @@ func (u *UI) subscriptionEventsChanged(ctx context.Context, a slackapp.Action) {
 	f, _, err := u.readForm(ctx, a, m.Account, m.Repository)
 	if refusal, refused := errors.AsType[*settings.Refusal](err); refused {
 		// The account has been unlinked since. Saving the form says so.
-		u.log.Info("subscription form not drawn again", "chat_user", a.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
+		u.log.Debug("subscription form not drawn again", "chat_user", a.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
 		return
 	}
 	if err != nil {
@@ -443,7 +443,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 		id, repo, ok = settings.ParseButtonValue(a.Value)
 	}
 	if !ok {
-		u.log.Info("a button of the App Home tab names no GitHub account, so the tab is drawn again", "chat_user", a.User.ID)
+		u.log.Debug("a button of the App Home tab names no GitHub account, so the tab is drawn again", "chat_user", a.User.ID)
 		u.publishHome(ctx, a.User)
 		return
 	}
@@ -470,7 +470,7 @@ func (u *UI) homeSubscriptionAction(ctx context.Context, a slackapp.Action) {
 			u.log.Error("could not unsubscribe", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo, "err", err)
 			return
 		}
-		u.log.Info("unsubscribed", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo)
+		u.log.Info("unsubscribed from a repository", "chat_user", a.User.ID, "github_user_id", id, "repository_id", repo)
 		u.publishHome(ctx, a.User)
 		return
 	}
@@ -489,7 +489,7 @@ func (u *UI) followDefaults(ctx context.Context, a slackapp.Action, f Subscripti
 		return
 	}
 	if err == nil {
-		u.log.Info("repository returned to the defaults", "chat_user", a.User.ID, "github_user_id", f.Account.ID, "repository_id", f.Repository)
+		u.log.Info("repository set back to the default notification settings", "chat_user", a.User.ID, "github_user_id", f.Account.ID, "repository_id", f.Repository)
 	}
 	u.publishHome(ctx, a.User)
 }
@@ -571,13 +571,13 @@ func (u *UI) saveDefaults(ctx context.Context, s slackapp.Submission) slackapp.S
 	refusal, refused := errors.AsType[*settings.Refusal](err)
 	switch {
 	case refused:
-		u.log.Info("defaults refused", "chat_user", s.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
+		u.log.Info("default notification settings not saved", "chat_user", s.User.ID, "github_user_id", m.Account, "reason", refusal.Reason)
 		return refuse("This GitHub account is not linked to your Slack account any more. Run " + u.command + " connect to link it, then try again.")
 	case err != nil:
 		u.log.Error("could not save the defaults", "chat_user", s.User.ID, "github_user_id", m.Account, "err", err)
 		return refuse("Something went wrong. Try again in a minute.")
 	}
-	u.log.Info("defaults saved", "chat_user", s.User.ID, "github_user_id", m.Account)
+	u.log.Info("default notification settings saved", "chat_user", s.User.ID, "github_user_id", m.Account)
 	return slackapp.SubmissionReply{}
 }
 
@@ -587,7 +587,7 @@ func (u *UI) saveDefaults(ctx context.Context, s slackapp.Submission) slackapp.S
 func (u *UI) offerAction(ctx context.Context, a slackapp.Action) {
 	id, repo, ok := settings.ParseButtonValue(a.Value)
 	if !ok {
-		u.log.Info("a subscription offer's button names no GitHub account, so it does nothing", "chat_user", a.User.ID)
+		u.log.Debug("a subscription offer's button names no GitHub account, so it does nothing", "chat_user", a.User.ID)
 		return
 	}
 	subscribe := a.ActionID == settings.ButtonSubscribe
@@ -665,7 +665,7 @@ func (u *UI) submitSubscription(ctx context.Context, s slackapp.Submission, answ
 		}
 		hasForm, why = false, "Something went wrong."
 	case refused:
-		u.log.Info("subscription refused", "chat_user", s.User.ID, "github_user_id", m.Account, "repository_id", m.Repository, "reason", refusal.Reason)
+		u.log.Info("subscription not saved", "chat_user", s.User.ID, "github_user_id", m.Account, "repository_id", m.Repository, "reason", refusal.Reason)
 		switch refusal.Reason {
 		case settings.ReasonNotLinked:
 			why = "Link your GitHub account first: run " + u.command + " connect, then try again. " +
@@ -718,7 +718,7 @@ func (u *UI) alreadyOn(ctx context.Context, s slackapp.Submission, a settings.Ac
 	if !ok {
 		return slack.ModalViewRequest{}, false
 	}
-	u.log.Info("subscription form replaced by the one already saved", "chat_user", s.User.ID, "github_user_id", a.ID, "repository_id", repo)
+	u.log.Debug("subscription form replaced by the one already saved", "chat_user", s.User.ID, "github_user_id", a.ID, "repository_id", repo)
 	f.Already = true
 	return SubscriptionFormView(f), true
 }

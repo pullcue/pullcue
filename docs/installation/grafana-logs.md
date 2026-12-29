@@ -38,7 +38,7 @@ The dashboard reads the severity and the other fields from JSON. PullCue writes 
   PULLCUE_LOG_FORMAT=json
   ```
 
-- **Kubernetes.** Add this to PullCue's `values.yaml` and run the `helm upgrade` command again:
+- **Kubernetes.** The example `values.yaml` in [Deploy on Kubernetes](kubernetes.md#2-write-your-values) has this already. If yours does not, add the line under `settings` and run the `helm upgrade` command again:
 
   ```yaml
   settings:
@@ -248,7 +248,7 @@ The dashboard is for Grafana 12 and later.
 ## Read the dashboard
 
 - **Search** finds text anywhere in a line, in capitals or not. It takes the name of a repository, a GitHub login, or the ID of a webhook from **Recent Deliveries** in the GitHub App's settings.
-- **Minimum severity** leaves out the lines that matter less. **All** also shows lines that are not JSON, such as those of a crash, which the chart counts as `OTHER`.
+- **Minimum severity** leaves out the lines that matter less. PullCue logs no `DEBUG` lines unless `PULLCUE_LOG_LEVEL` asks for them. **All** also shows lines that are not JSON, such as those of a crash, which the chart counts as `OTHER`.
 - **Click a line** to see its other fields, such as the repository and the pull request.
 
 After an upgrade of PullCue, import the file again to get the new version of the dashboard. Grafana then offers to replace the one you have, so save your own version under another name first.

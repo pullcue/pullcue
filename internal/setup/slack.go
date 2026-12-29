@@ -86,7 +86,7 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
-		w.d.Log.Info("Slack token check", "outcome", "bad form", "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack tokens not checked", "reason", "the form could not be read", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "The Slack tokens were not checked",
 			Lines: []string{"The form could not be read. Go back to the setup page and paste the two tokens again."},
@@ -101,11 +101,11 @@ func (w *Wizard) CheckSlack(rw http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := slackapp.CheckTokens(ctx, w.d.SlackAPI, bot, app, w.d.SlackSpec)
 
-	outcome := "working"
+	line := "Slack tokens checked, both work"
 	if !c.Working() {
-		outcome = "not working"
+		line = "Slack tokens checked, something is wrong with them"
 	}
-	w.d.Log.Info("Slack token check", "outcome", outcome,
+	w.d.Log.Info(line,
 		"bot_token", tokenOutcome(c.Bot), "app_token", tokenOutcome(c.App), "problems", len(c.Problems()))
 	if !c.Working() {
 		w.render(rw, http.StatusOK, w.tokensPage(slackReasons(c)))
@@ -153,7 +153,7 @@ func (w *Wizard) ManualSaved(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Unlock()
 	if held {
-		w.d.Log.Info("Slack block saved")
+		w.d.Log.Info("the person installing has saved the Slack credentials")
 		w.keepProgress(ctx)
 	}
 	rw.Header().Set("Cache-Control", "no-store")

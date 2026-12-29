@@ -5,6 +5,7 @@ package githubapp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,9 +118,11 @@ func TestExchangeFailures(t *testing.T) {
 		code        string
 		tokenAnswer string
 		user        string
+		refused     bool
 	}{
-		{name: "no code", code: ""},
-		{name: "refused code", code: oauthCode, tokenAnswer: `{"error":"bad_verification_code","error_description":"The code passed is incorrect or expired."}`},
+		{name: "no code", code: "", refused: true},
+		{name: "a wrong client secret", code: oauthCode, tokenAnswer: `{"error":"incorrect_client_credentials"}`},
+		{name: "refused code", code: oauthCode, tokenAnswer: `{"error":"bad_verification_code","error_description":"The code passed is incorrect or expired."}`, refused: true},
 		{name: "no token", code: oauthCode, tokenAnswer: `{}`},
 		{name: "no user", code: oauthCode, user: `{}`},
 	}
@@ -133,6 +136,9 @@ func TestExchangeFailures(t *testing.T) {
 			_, err := f.oauth().Exchange(context.Background(), tt.code)
 			if err == nil {
 				t.Fatal("no error")
+			}
+			if got := errors.Is(err, ErrCodeRefused); got != tt.refused {
+				t.Errorf("ErrCodeRefused is %v of %v, want %v", got, err, tt.refused)
 			}
 			for _, s := range []string{oauthToken, oauthSecret, oauthCode} {
 				if strings.Contains(err.Error(), s) {

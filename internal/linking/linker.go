@@ -208,7 +208,7 @@ func (l *Linker) UserDeactivated(ctx context.Context, userID string) (removed in
 		logins = append(logins, k.GitHubLogin)
 	}
 	if len(logins) > 0 {
-		l.log.Info("links removed for a deactivated chat user", "chat_user", userID, "github_logins", logins)
+		l.log.Info("GitHub accounts unlinked, because the chat user was deactivated", "chat_user", userID, "github_logins", logins)
 	}
 	return len(logins), errors.Join(errs...)
 }
@@ -269,12 +269,12 @@ func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID
 		if err := l.db.DeleteLink(ctx, link.Chat, id); err != nil {
 			return false, err
 		}
-		l.log.Info("link removed for a GitHub user in no installed organisation", "github_user_id", id, "github_login", login, "chat_user", link.Chat.ID)
+		l.log.Info("GitHub account unlinked, because it is in no organisation that PullCue is installed on", "github_user_id", id, "github_login", login, "chat_user", link.Chat.ID)
 	}
 	if err := l.db.DeletePerson(ctx, id); err != nil {
 		return false, err
 	}
-	l.log.Info("settings removed for a GitHub user in no installed organisation", "github_user_id", id, "github_login", login)
+	l.log.Info("settings removed of a GitHub account that is in no organisation that PullCue is installed on", "github_user_id", id, "github_login", login)
 	return true, nil
 }
 

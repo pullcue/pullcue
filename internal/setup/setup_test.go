@@ -259,7 +259,7 @@ func TestSignInRefused(t *testing.T) {
 		})
 	}
 
-	if !strings.Contains(logs.String(), `msg="setup form refused" reason=origin origin=null status=403`) {
+	if !strings.Contains(logs.String(), `msg="a form of the setup page was refused" reason="it was not sent from the setup page" origin=null status=403`) {
 		t.Errorf("the log does not name the Origin refused:\n%s", logs)
 	}
 

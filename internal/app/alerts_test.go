@@ -224,7 +224,7 @@ func TestStartWithAlerts(t *testing.T) {
 			}
 			client := slackStandIn(t, slack.answer)
 
-			logs := newWaitLog("expired records swept")
+			logs := newWaitLog("expired records deleted from the data store")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)
@@ -275,7 +275,7 @@ func TestStartWithAlerts(t *testing.T) {
 			if want := []string{"alert_check", "alert_hello/C1", "alerts/github-public"}; !slices.Equal(stored, want) {
 				t.Errorf("records %v, want %v", stored, want)
 			}
-			for _, line := range []string{`msg="alerts on" component=alerts channel=C1 joined=true`, `msg="alert raised" component=alerts alert=github-public`} {
+			for _, line := range []string{`msg="alerts are on and go to this channel" component=alerts channel=C1 joined=true`, `msg="alert raised" component=alerts alert=github-public`} {
 				if strings.Count(logs.String(), line) != 1 {
 					t.Errorf("the log does not have %q once:\n%s", line, logs)
 				}
@@ -440,7 +440,7 @@ func TestAlertsTimer(t *testing.T) {
 		if err := run(t.Context()); err != nil {
 			t.Error(err)
 		}
-		if got := strings.Contains(logs.String(), `msg="alerts on"`); got != (i == 0) {
+		if got := strings.Contains(logs.String(), `msg="alerts are on and go to this channel"`); got != (i == 0) {
 			t.Errorf("run %d: the check at startup %v:\n%s", i, got, logs.String())
 		}
 	}

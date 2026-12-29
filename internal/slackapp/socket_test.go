@@ -340,9 +340,8 @@ func TestDispatchLog(t *testing.T) {
 	if n := strings.Count(out, `msg="Slack request"`); n != 7 {
 		t.Errorf("%d request lines, want 7:\n%s", n, out)
 	}
-	// A menu asks at each character, so its line is a debug one.
-	if n := strings.Count(out, "level=DEBUG"); n != 1 || !strings.Contains(out, `level=DEBUG msg="Slack request" kind=suggestion action_id=ping_group`) {
-		t.Errorf("%d debug lines, want the menu's:\n%s", n, out)
+	if n := strings.Count(out, `level=DEBUG msg="Slack request"`); n != 7 || !strings.Contains(out, `msg="Slack request" kind=suggestion action_id=ping_group`) {
+		t.Errorf("%d debug lines, want 7, one of them the menu's:\n%s", n, out)
 	}
 	for _, marker := range []string{"TRIGGERMARKER", "RESPONSEMARKER", "METADATAMARKER", "VALUEMARKER", "REPLYMARKER", "ERRORMARKER", "connect now", "verification"} {
 		if strings.Contains(out, marker) {

@@ -321,7 +321,7 @@ func TestAnAlertFromStartToEnd(t *testing.T) {
 	c.ticks(3)
 	w.want("the next time", resolvedWebhooks, openWebhooks)
 	for _, line := range []string{
-		`level=INFO msg="alerts on" channel=C1 joined=true`,
+		`level=INFO msg="alerts are on and go to this channel" channel=C1 joined=true`,
 		`level=INFO msg="alert raised" alert=webhooks`,
 		`level=INFO msg="alert resolved" alert=webhooks`,
 	} {
@@ -329,8 +329,8 @@ func TestAnAlertFromStartToEnd(t *testing.T) {
 			t.Errorf("the log has no %s:\n%s", line, w.log)
 		}
 	}
-	if n := strings.Count(w.log.String(), "alerts on"); n != 1 {
-		t.Errorf("alerts on logged %d times", n)
+	if n := strings.Count(w.log.String(), "alerts are on"); n != 1 {
+		t.Errorf("alerts are on logged %d times", n)
 	}
 }
 
@@ -543,9 +543,9 @@ func TestTheLogNamesTheUser(t *testing.T) {
 		chat func(*chattest.Fake)
 		want string
 	}{
-		{"a name", func(f *chattest.Fake) { f.Handles = map[chat.User]string{user: "@dana"} }, `msg="alerts on" chat_user=U1 name=@dana` + "\n"},
-		{"no name", func(*chattest.Fake) {}, `msg="alerts on" chat_user=U1` + "\n"},
-		{"no answer", func(f *chattest.Fake) { f.HandleErr = errors.New("ratelimited") }, `msg="alerts on" chat_user=U1` + "\n"},
+		{"a name", func(f *chattest.Fake) { f.Handles = map[chat.User]string{user: "@dana"} }, `msg="alerts are on and go to this person" chat_user=U1 name=@dana` + "\n"},
+		{"no name", func(*chattest.Fake) {}, `msg="alerts are on and go to this person" chat_user=U1` + "\n"},
+		{"no answer", func(f *chattest.Fake) { f.HandleErr = errors.New("ratelimited") }, `msg="alerts are on and go to this person" chat_user=U1` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -568,7 +568,7 @@ func TestJoin(t *testing.T) {
 	if got := w.chat.Joins(); len(got) != 1 || w.hellos() != 1 {
 		t.Errorf("joins %v and %d first messages, want one of each", got, w.hellos())
 	}
-	if !strings.Contains(w.log.String(), `"alerts on" channel=C1 joined=true`) {
+	if !strings.Contains(w.log.String(), `"alerts are on and go to this channel" channel=C1 joined=true`) {
 		t.Errorf("log:\n%s", w.log)
 	}
 
@@ -593,7 +593,7 @@ func TestAPrivateChannelUntilSomeoneInvitesIt(t *testing.T) {
 	if !failed || f != want {
 		t.Errorf("LastFailure = %+v, %v; want %+v", f, failed, want)
 	}
-	for _, line := range []string{`level=WARN msg="could not join the alerts channel" channel=C1 err=`, `"alerts on" channel=C1 joined=false`} {
+	for _, line := range []string{`level=WARN msg="could not join the alerts channel" channel=C1 err=`, `"alerts are on and go to this channel" channel=C1 joined=false`} {
 		if !strings.Contains(w.log.String(), line) {
 			t.Errorf("the log has no %s:\n%s", line, w.log)
 		}
@@ -700,7 +700,7 @@ func TestAFailedPostIsTriedAgain(t *testing.T) {
 		if f, failed := c.LastFailure(); !failed || f.Reason != fail.Error() || !f.At.Equal(w.clock()) {
 			t.Errorf("LastFailure = %+v, %v", f, failed)
 		}
-		if want := `level=WARN msg=alert alert=github-public outcome=failed err=`; strings.Count(w.log.String(), want) != 2 {
+		if want := `level=WARN msg="could not send an alert" alert=github-public err=`; strings.Count(w.log.String(), want) != 2 {
 			t.Errorf("the log does not have %s twice:\n%s", want, w.log)
 		}
 		w.chat.Fail(nil)
@@ -719,14 +719,14 @@ func TestAFailedEdit(t *testing.T) {
 		c := w.start("a").first()
 		w.set()
 		c.ticks(2)
-		outcome := "failed"
+		line := "could not mark an alert as resolved in its message; trying again"
 		w.chat.Fail(chattest.ErrRetryable)
 		if permanent {
-			outcome = "dropped"
+			line = "alert resolved, but its message could not be changed to say so"
 			w.chat.Fail(chattest.ErrPermanent)
 		}
 		c.ticks(1)
-		if !strings.Contains(w.log.String(), "level=WARN msg=alert alert=github-public outcome="+outcome) {
+		if !strings.Contains(w.log.String(), `level=WARN msg="`+line+`" alert=github-public err=`) {
 			t.Errorf("log:\n%s", w.log)
 		}
 		if as := w.alerts(); permanent != (len(as) == 0) {
