@@ -11,54 +11,41 @@ PullCue sends you a direct message when one of your own pull requests needs you.
 
 Every message names the pull request, linked to GitHub, with its repository and title.
 
-## The first message: an offer
+## Activity in a new repository
 
 You do not have to set anything up before your first notification. The first time PullCue sees one of your pull requests in a repository, it asks whether you want to hear about that repository.
 
-<!-- SCREENSHOT images/offer.png
-Shows: the offer in the direct message: the title "Subscribe to repository <org>/<repo>?", the text "You recently created a PR in <org>/<repo>. Would you like to receive notifications when your PRs in this repository need attention?", and the two buttons, Subscribe and Ignore repository.
--->
+![A message titled "Subscribe to repository acme-enterprises/app?". It says "You recently created a PR in acme-enterprises/app. Would you like to receive notifications when your PRs in this repository need attention?" Below it are two buttons, Subscribe and Ignore repository](images/offer@2x.png)
 
 - **Subscribe** subscribes you to that repository, with the notifications that are on in [your defaults](subscriptions.md#your-defaults). That is all four unless you have changed them. You can change them afterwards. See [Choose what you hear about](subscriptions.md).
 - **Ignore repository** means PullCue never asks about it again. You can still subscribe later from the App Home tab.
 - **The offer is sent once.** If you leave it unanswered, its buttons keep working.
 - **What prompted the offer is not sent.** You hear about what happens after you subscribe. A pull request that was already approved does not send "reviews complete" when you subscribe. Its next change does.
-- **Drafts do not prompt an offer.** It comes when the draft is marked ready for review.
 
 ## Reviews complete
 
-<!-- SCREENSHOT images/dm-approved.png
-Shows: the direct message titled "PR <number> is fully approved!", with the repository, the pull request's title in bold, and "Approved by @<login>, @<login>" below.
--->
+![A message titled "PR 586 is fully approved!", with the repository, the pull request's title "Retry failed payments", and "Approved by @alex-acme"](images/dm-approved@3x.png)
 
 - **It follows your repository's own rules.** If the branch requires reviews, including reviews from code owners, the message comes when GitHub counts the pull request as approved.
 - **If the branch requires no reviews,** the message comes with the first approval.
-- **It says who approved,** each linked to their GitHub profile.
 - **You hear again after a new approval.** If a push dismisses the approvals and the pull request is approved again, you get another message.
 - **Drafts wait.** A draft with every approval sends the message when it is marked ready for review.
 - **It is about reviews only.** It does not wait for checks to pass.
 
 ## Changes requested
 
-<!-- SCREENSHOT images/dm-changes-requested.png
-Shows: the direct message titled "Changes requested on PR <number>", with the repository, the pull request's title in bold, a sentence from the reviewer as a quotation, and "Requested by @<login> · View review" below.
--->
+![A message titled "Changes requested on PR 587", with the repository, the pull request's title "Add a refund button", the reviewer's comment "Please ask for confirmation before the refund is sent.", and "Requested by @alex-acme" beside a View review link](images/dm-changes-requested@3x.png)
 
 - **It comes when a reviewer chooses "Request changes"** as they submit their review on GitHub. Comments, and reviews that only comment, send nothing.
-- **It says who asked,** linked to their GitHub profile, with a link to the review.
-- **It quotes what they wrote** in the review itself, as plain text. A long one is cut. Comments on lines of the code are not in the message, so if that is all the reviewer left, follow the link to read them.
 - **One message for each reviewer.** If a second reviewer requests changes, you get a message about theirs too. If the same reviewer requests changes again before you have pushed anything, you do not.
 - **You hear again after your fixes.** Once you have pushed, or the reviewers have approved, the next request for changes sends a new message, even from a reviewer you have heard about.
 - **Drafts are included.**
 
 ## Checks failed
 
-<!-- SCREENSHOT images/dm-checks-failed.png
-Shows: the direct message titled "Required checks failed on PR <number>", with the repository, the title, "The following checks failed:" and two checks listed, one "failed" and one "timed out".
--->
+![A message titled "Required checks failed on PR 588", with the repository, the pull request's title "Speed up the invoice export", and a list of the checks that failed, "unit tests" and "lint"](images/dm-checks-failed@3x.png)
 
 - **One message per commit.** If more checks fail on the same commit, PullCue adds them to the message it already sent. A new push starts a new message.
-- **Each failed check links to its page on GitHub.**
 - **Required checks only, unless you say otherwise.** By default you hear about the checks your branch requires. You can ask for all of them.
 - **Cancelled and skipped checks are not failures.** A re-run that passes sends nothing, and a check that the message lists stays listed.
 - **Drafts are included.**
@@ -66,9 +53,7 @@ Shows: the direct message titled "Required checks failed on PR <number>", with t
 
 ## A workflow failed after merge
 
-<!-- SCREENSHOT images/dm-workflow-failed.png
-Shows: the direct message titled "A workflow failed after PR <number> merged", with the repository, the title and the line "The <name> workflow failed on <branch> at <short commit>."
--->
+![A message titled "A workflow failed after PR 589 merged", with the repository, the pull request's title "Update the tax rates", and "The deploy workflow failed on main at 65dd9d6."](images/dm-workflow-failed@3x.png)
 
 - **It covers the 24 hours after your pull request merges.** PullCue watches the workflows that run on your merge commit, such as a deploy.
 - **One message per failed run.** Re-running a failed run does not send another.
@@ -78,7 +63,6 @@ Shows: the direct message titled "A workflow failed after PR <number> merged", w
 
 - **Anything about other people's pull requests.** Direct messages are for the author. To see pull requests that are waiting for your team, use [a channel](channels.md).
 - **Anything from a repository you have not subscribed to.**
-- **The same message twice,** except on the rare occasion that PullCue cannot tell whether Slack took a message, and sends it again.
 
 ## If messages were held up
 
@@ -88,6 +72,10 @@ Anything older, up to 3 days back, comes in one direct message. It can come up t
 
 - **If you missed one thing,** you get the usual message, with "Late notification due to an outage" under it.
 - **If you missed several,** you get a list with a line for each pull request that says what happened, such as "PR 15 Add export: changes requested by @sam, checks failed". Each links to where you can read more.
+
+<!-- SCREENSHOT images/dm-digest@3x.png
+Shows: the direct message that begins "PullCue missed a few updates due to an outage. Here is what happened to your pull requests:", with a line for each of three pull requests.
+-->
 
 You can get a second message if more comes in after the first. If Slack has trouble for more than a day, the messages from before the last 24 hours are lost.
 

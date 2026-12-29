@@ -29,11 +29,17 @@ One of these is true, and PullCue does not say which, so that it never reveals t
 
 - the name is misspelt. Write it as `owner/name`;
 - PullCue is not installed on that repository. Ask whoever looks after PullCue;
-- the GitHub account you connected cannot read it. You may have connected a personal account. See [If you linked the wrong account](connect.md#if-you-linked-the-wrong-account).
+- the GitHub account you connected cannot read it. You may have connected a personal account. See [I linked the wrong GitHub account](#i-linked-the-wrong-github-account).
 
 ## GitHub says "page not found" when I connect
 
 You are signed in to the wrong GitHub account, or your account is not a member of the GitHub organisation. See [If GitHub says the page is not found](connect.md#if-github-says-the-page-is-not-found).
+
+## I linked the wrong GitHub account
+
+The message that confirms the link names the GitHub account. If that account is not in any organisation PullCue watches, the message also warns you that PullCue will not see its pull requests. PullCue removes such a link by itself, usually within a day.
+
+To fix it, sign in to GitHub as the right account and run `/pullcue connect` again. To remove the wrong one, disconnect first.
 
 ## My link has expired, or "was already used"
 
@@ -44,7 +50,7 @@ A link from `/pullcue connect` works once and lasts 10 minutes. Run `/pullcue co
 That account was linked to another Slack user. There are three ways this happens:
 
 - **You linked it to another Slack account of your own.** Nothing needs doing.
-- **You confirmed a link that came from someone else.** Follow [If you were sent a link by someone else](connect.md#if-you-were-sent-a-link-by-someone-else), which says how to take the account back and what else to check.
+- **You confirmed a link that came from someone else.** Run `/pullcue connect` yourself and approve on GitHub again to take the account back. Then tell whoever looks after PullCue in your organisation, because the other person may have added channel notifications with your account, and those keep posting.
 - **Someone else signed in to GitHub as you.** Run `/pullcue connect` and approve as that account to take it back, and change your GitHub password.
 
 ## The channel is not getting posts

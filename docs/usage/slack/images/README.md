@@ -4,7 +4,7 @@ The pages in this directory's parent mark where each picture goes with a comment
 
 Use made-up names in every picture: an organisation such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
 
-A name that ends in `@3x` is for a picture taken with three pixels for each one of the page. The website shows it at a third of its width, which is the size it has in Slack.
+A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixels for each one of the page. The website shows it at a half or a third of its width, which is the size it has in Slack.
 
 | File | Page | Shows |
 |---|---|---|
@@ -15,11 +15,12 @@ A name that ends in `@3x` is for a picture taken with three pixels for each one 
 | `connect-github-authorize.png` | connect.md | GitHub's Authorize PullCue page, with the signed-in account visible |
 | `connect-confirm.png` | connect.md | PullCue's page asking to link the GitHub account to the Slack user |
 | `connect-linked-dm.png` | connect.md | The direct message that confirms the link |
-| `offer.png` | personal-notifications.md | The subscription offer, with Subscribe and Ignore repository |
-| `dm-approved.png` | personal-notifications.md | The "fully approved" message, with two approvers |
-| `dm-changes-requested.png` | personal-notifications.md | The "Changes requested" message, with what the reviewer wrote, the reviewer and the link to the review |
-| `dm-checks-failed.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
-| `dm-workflow-failed.png` | personal-notifications.md | The "A workflow failed after … merged" message |
+| `offer@2x.png` | personal-notifications.md | The subscription offer, with Subscribe and Ignore repository |
+| `dm-approved@3x.png` | personal-notifications.md | The "fully approved" message |
+| `dm-changes-requested@3x.png` | personal-notifications.md | The "Changes requested" message, with what the reviewer wrote, the reviewer and the link to the review |
+| `dm-checks-failed@3x.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
+| `dm-workflow-failed@3x.png` | personal-notifications.md | The "A workflow failed after … merged" message |
+| `dm-digest@3x.png` | personal-notifications.md | The one message that lists what someone missed during an outage |
 | `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with a box set for it and a label |
 | `home-empty.png` | subscriptions.md | The App Home tab of a linked user with no repositories |
 | `defaults-form.png` | subscriptions.md | The Edit my defaults form with one box cleared |
