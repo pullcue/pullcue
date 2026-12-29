@@ -123,6 +123,7 @@ func (h *handling) settleEdits() {
 		case s.refused == "":
 		case h.res.Items[i].Outcome == queue.NothingToTell:
 			h.refuse(i, s.refused)
+			h.res.Items[i].EditOnly = true
 		default:
 			h.logRefused(it, queue.LogEditRefused, s.refused)
 		}

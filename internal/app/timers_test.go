@@ -139,29 +139,35 @@ func TestTimerSchedule(t *testing.T) {
 // is in the log only at DEBUG.
 func TestTimerFailuresInTheLog(t *testing.T) {
 	for _, stopped := range []bool{false, true} {
-		var logs bytes.Buffer
+		logs := make(logLines, 2)
 		ctx, cancel := context.WithCancel(context.Background())
-		ran := make(chan struct{})
 		work := func(context.Context) error {
-			defer close(ran)
 			if stopped {
 				cancel()
 			}
 			return errors.New("no answer")
 		}
-		wait := startTimers(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), newFakeTickers(time.Minute).start,
+		wait := startTimers(ctx, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), newFakeTickers(time.Minute).start,
 			[]timer{{what: "work", interval: time.Minute, first: work}})
-		<-ran
+		got := <-logs // before the stop, which would make a failure one that was cut short
 		cancel()
 		wait()
 		want := `level=WARN msg="work failed; trying again later"`
 		if stopped {
 			want = `level=DEBUG msg="work was cut short, because PullCue is shutting down"`
 		}
-		if got := logs.String(); !strings.Contains(got, want) || strings.Count(got, "\n") != 1 {
-			t.Errorf("stopped %v: logged %s, want %s", stopped, got, want)
+		if !strings.Contains(got, want) || len(logs) != 0 {
+			t.Errorf("stopped %v: logged %s and %d more, want %s", stopped, got, len(logs), want)
 		}
 	}
+}
+
+// logLines receives each line of a log as it is written.
+type logLines chan string
+
+func (l logLines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
 }
 
 // Shutdown waits for a run in flight, and a timer whose context is already

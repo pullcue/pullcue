@@ -402,11 +402,24 @@ func CreateReason(err error) string {
 		}
 		return fmt.Sprintf(manifestRefused, e.detail())
 	}
-	if e.fault || strings.HasPrefix(e.problem, "failed_") ||
-		e.problem == "internal_error" || e.problem == "fatal_error" || e.problem == "service_unavailable" {
+	if e.slacksFault() {
 		return fmt.Sprintf(slackFault, e.problem)
 	}
 	return fmt.Sprintf(notCreated, e.problem)
+}
+
+// slacksFault reports whether something went wrong at Slack, which may have
+// carried out the call all the same.
+func (e *callError) slacksFault() bool {
+	return e.fault || !e.unreached && (strings.HasPrefix(e.problem, "failed_") ||
+		e.problem == "internal_error" || e.problem == "fatal_error" || e.problem == "service_unavailable")
+}
+
+// MayExist reports whether Slack may have created the Slack App although CreateApp
+// failed with err.
+func MayExist(err error) bool {
+	e, ok := errors.AsType[*callError](err)
+	return ok && e.slacksFault()
 }
 
 // PersonsDoing reports whether CreateApp failed with err because of the token that

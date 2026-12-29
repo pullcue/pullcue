@@ -571,6 +571,8 @@ func TestSlackCreateFails(t *testing.T) {
 			switch {
 			case incomplete:
 				line = `level=ERROR msg="Slack App created, but Slack's answer lacks what PullCue needs to install it"`
+			case strings.Contains(tt.want, "a fault of its own"):
+				line = `level=ERROR msg="Slack App not set up, but it may exist on Slack"`
 			case strings.Contains(tt.want, "oken"): // the token is wrong, or was used a moment ago
 				line = `level=INFO msg="Slack App not created"`
 			}

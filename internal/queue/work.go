@@ -485,8 +485,8 @@ func (w *Worker) record(l *lease, t *turn, j *judge, entries []records.Entry, ds
 		case r.Outcome == Refused:
 			refused++
 			line := LogRefused
-			if it.Level != Tell {
-				line = LogEditRefused // there was only a message to bring up to date
+			if r.EditOnly {
+				line = LogEditRefused
 			}
 			line.Write(w.Log, it.Entry, it.PR.Repository, "err", r.Why)
 			items[i] = "refused"

@@ -109,6 +109,9 @@ type ItemResult struct {
 	Outcome Outcome
 	// Why says why the item was refused, for the log.
 	Why string
+	// EditOnly is whether what was refused is the edit of an earlier message, and
+	// there was nothing else to do for the item.
+	EditOnly bool
 	// Notes are the notes as they are now, whether or not they changed.
 	Notes map[string]string
 	// State is the state that the channel's post shows now. It is

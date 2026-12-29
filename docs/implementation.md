@@ -931,7 +931,7 @@ An entry can wait, so the worker decides again when it comes to it, from the rec
 
 An entry for a channel that is not told for the last two reasons still brings the post's icon up to date. Then it is deleted, as an entry that was told is.
 
-What came of an entry is one line in the log. Its message says it in words, and its `outcome` is one fixed word, which is the metrics' word where they count it too:
+What came of an entry is a line in the log. Its message says it in words, and its `outcome` is one fixed word, which is the metrics' word where they count it too:
 
 | `outcome` | Severity | When |
 |---|---|---|
@@ -940,8 +940,10 @@ What came of an entry is one line in the log. Its message says it in words, and 
 | `nothing_to_tell` | DEBUG | There was nothing to send for it |
 | `refused` | WARNING | Slack refused it, or PullCue could not build it |
 | `refused` | ERROR | A record it needs cannot be read |
-| `edit_refused`, `reaction_refused` | WARNING | Slack refused an edit or a reaction, while the rest of the entry went |
+| `edit_refused`, `reaction_refused` | WARNING | Slack refused an edit or a reaction. What came of the rest of the entry has a line of its own |
 | `expired` | ERROR | It could not be sent for 24 hours |
+
+The line of a refused edit or reaction can come beside another line for the entry, such as `told` or `not_told`. If the edit was all there was to do, the metrics count the entry as `refused`.
 
 Before that, `queued` and `skipped` are the DEBUG lines of [the pass](#the-pass).
 

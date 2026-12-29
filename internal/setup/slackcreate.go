@@ -285,9 +285,12 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 			}
 			w.mu.Unlock()
 		}
-		if slackapp.PersonsDoing(err) {
+		switch {
+		case slackapp.PersonsDoing(err):
 			w.d.Log.Info(line, attrs...)
-		} else {
+		case slackapp.MayExist(err):
+			w.d.Log.Error("Slack App not set up, but it may exist on Slack", attrs...)
+		default:
 			w.d.Log.Error(line, attrs...)
 		}
 		return c

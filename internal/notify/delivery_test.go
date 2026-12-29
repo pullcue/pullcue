@@ -652,6 +652,9 @@ func TestAnswers(t *testing.T) {
 			if tt.again && res.Why != tt.err.Error() || tt.outcome == "r" && !strings.Contains(res.Items[0].Why, tt.err.Error()) {
 				t.Errorf("the reason is %q, and of the item %q", res.Why, res.Items[0].Why)
 			}
+			if alone := tt.op == chattest.OpEdit && tt.outcome == "r"; res.Items[0].EditOnly != alone {
+				t.Errorf("only an edit was refused: %v, want %v", res.Items[0].EditOnly, alone)
+			}
 			if refusedEdit := tt.op == chattest.OpEdit && tt.outcome == "t"; strings.Contains(g.log.String(), "outcome=edit_refused") != refusedEdit {
 				t.Errorf("the log is %s", g.log)
 			}

@@ -25,8 +25,8 @@ func logTo(w *Worker) *strings.Builder {
 }
 
 // notifications gives the messages of a log's lines about notifications, from the
-// second word on, and their fields, without
-// what is only in some of them.
+// second word on, after their level, and their fields, without what is only in some
+// of them.
 func notifications(log string) []string {
 	var out []string
 	for line := range strings.Lines(log) {
@@ -97,4 +97,28 @@ func TestNotificationsInTheLog(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An entry that only had a message to bring up to date was no notification that
+// is now missing, so its line does not say so.
+func TestRefusedEditInTheLog(t *testing.T) {
+	scenario(t, store.NewMemory(), func(fx *fixture) {
+		fx.subscribe(fake)
+		fx.pr(1, nil)
+		fx.rec.answers(func(_ context.Context, job Job, _ Result) Result {
+			res := refuseAll(job, "message_not_found")
+			res.Items[0].EditOnly = true
+			return res
+		})
+		fx.queue(fx.forSarah(1, traced(1)))
+		w := fx.worker("a")
+		log := logTo(w)
+		stop := fx.start(w)
+		fx.wait(readEvery)
+		stop()
+		got := log.String()
+		if !strings.Contains(got, `level=WARN msg="the change of a message was refused" key=run/1`) || strings.Contains(got, `outcome=refused`) {
+			t.Errorf("logged %s", got)
+		}
+	})
 }
