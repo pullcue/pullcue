@@ -1116,7 +1116,7 @@ A field's name means the same on every line that has it, in the text log and in 
 | `pr` | The pull request's number |
 | `github_user_id`, `github_login` | A person's GitHub account. The line of a webhook has `author_id` and `author`, or `member_id` and `member`, for the account that has that part in it |
 | `chat_user`, `user_group`, `channel`, `workspace` | The Slack IDs of a person, a user group, a channel and a workspace |
-| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it. The lines about a notification have that of the webhook that led to the notification, so one filter finds the webhook and all that came of it. A post made at the end of a wait for labels has that of the webhook that began the wait, and a [failure that came before its pull request](#failures-that-arrive-before-their-pull-request) that of the webhook whose pass finds it |
+| `github_delivery` | GitHub's ID of a webhook, which the GitHub App's **Recent Deliveries** shows. A webhook that is sent again keeps it. The lines about a notification have that of the webhook that led to the notification, so one filter finds all that came of a webhook, and at the level `debug` the webhook too. A post made at the end of a wait for labels has that of the webhook that began the wait, and a [failure that came before its pull request](#failures-that-arrive-before-their-pull-request) that of the webhook whose pass finds it |
 | `event`, `action` | A webhook's event and its action |
 | `delivery` | The way a notification goes to people, which is `slack`. The metrics have it as a label |
 | `key` | What a notification tells: its [event key](#records-and-keys), or the event if its entry has none in the queue, as for `changes_requested` and `checks_failed` |
@@ -1200,7 +1200,7 @@ Setup mode serves the paths [HTTP paths](#http-paths) gives it and nothing else.
 PullCue opens the store that `PULLCUE_STORE_URL` names with the same call in both modes: in setup mode after the startup checks, and otherwise before them. Without the setup token, a store that cannot be opened stops PullCue. In setup mode PullCue logs `the data store could not be opened, and setup goes on without it`, with the store's name and the reason, and carries on.
 
 - **The setup home has a section for it,** "Data store", below the two cards. It says "Working" and names the store: the file by its absolute path, the Firestore database and its project, or memory. For a file it adds that the file has to be on a disk that is kept when PullCue is restarted or upgraded. Or it says "Cannot be opened", with the same reason as the log. In each case it links to the install page's section on changing to the other store.
-- **It is tried again each time the home is drawn** while it is not open, after the checks of the halves and within the 15 seconds they share. It is tried too when "I have saved it" is clicked on a page from before a restart, so that the click is not lost. If the time runs out, the home gives the reason of the try before. PullCue logs `the data store opened` when a later try succeeds.
+- **It is tried again each time the home is drawn** while it is not open, after the checks of the halves and within the 15 seconds they share. It is tried too when "I have saved it" is clicked on a page from before a restart, so that the click is not lost. If the time runs out, the home gives the reason of the try before. PullCue logs `the data store is open now` when a later try succeeds.
 - **One try at a time.** Two pages drawn at once wait for the same try, because a second open of a bbolt file in one process fails. A page stops waiting when its time runs out, and the start after 30 seconds. The try goes on, since getting a token from Google cannot be interrupted, and the store is open if it succeeds. In setup mode each request for a token is limited to 10 seconds, so that a token service that does not answer is given as the reason.
 - **Opening it has the effects it has in normal mode.** The file is created if there is none, and locked until PullCue stops. With Firestore, one document is written and deleted.
 
@@ -1223,7 +1223,7 @@ The setup page keeps what was done on it in the data store, in the one record `s
 
 - **Each change writes the whole record,** with no version check, since setup mode runs as one copy. Writes are made one at a time, each with the latest picture.
 - **A page waits for the write before it answers,** but for no more than 3 seconds, so that a store that stops answering does not hold setup up. The write goes on without the page, and is given up after 10 seconds, or later if it waits for a token from Google.
-- **It is read when the store opens,** at the start or at a later try, and PullCue logs `setup progress read`, with whether it holds anything of each half, as `github_kept` and `slack_kept`. Where this run has already changed something, what this run did stands, and the record gives the rest. The result is saved.
+- **It is read when the store opens,** at the start or at a later try, and PullCue logs `read the setup progress that is kept in the data store`, with whether it holds anything of each half, as `github_kept` and `slack_kept`. Where this run has already changed something, what this run did stands, and the record gives the rest. The result is saved.
 - **A failure is a warning,** `setup progress could not be read` or `setup progress could not be saved`, with the reason, and setup carries on from memory. The next change, or the next drawing of the home, tries again. PullCue does not write the record before it has read what is there. A record it cannot decode counts as none.
 - **It lasts 30 days** after it was last written. Setup mode does not run the sweep, so it treats a record past that as none, and the sweep deletes it once PullCue runs normally. A normal start does not read it.
 
@@ -1404,7 +1404,7 @@ What is held, and for how long:
 | `true` | Set | PullCue does not start | |
 
 - **The local port** is `PULLCUE_STATUS_LISTEN_ADDR`, by default `127.0.0.1:8081`, so only the same machine or pod can reach it. It serves `GET /status` and nothing else, and always over plain HTTP, whatever the main port serves.
-- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `listening`, PullCue logs `status page`, with the local port's address as `addr`, and `main_port` as `not served`, `behind a proxy` or `sign in with GitHub`.
+- **It opens after the main port and closes with it.** If it cannot be opened, PullCue exits with an error that names the variable. After `web server is listening`, PullCue logs `status page is being served`, with the local port's address as `addr`, and `main_port` as `not served`, `behind a proxy` or `sign in with GitHub`.
 - **An address that is not loopback** is allowed, because Docker cannot publish a port that listens on the container's loopback. PullCue logs a warning, since anyone who can reach the port can read the page.
 - **Behind a proxy,** PullCue checks nothing: it asks for no sign-in, sets no cookie and reads no header that the proxy adds.
 - **With neither variable set,** the main port has no such route, and `/status` answers 404 as any unknown path does. PullCue makes no call to GitHub for the sign-in.
@@ -1452,7 +1452,7 @@ Both are `HttpOnly` and `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 - **No sign-in is stored,** in memory or in the store. Any replica can serve any step, and a restart signs nobody out.
 - **Every failure has a page,** and none of them names the team or the organisation. A denied sign-in, an expired or foreign state and a bot are answered 400, an account that may not see the page 403, too many sign-ins 429, and a failed call to GitHub 502. The last two say that the local port needs no sign-in.
 - **The base URL must have no path.** The cookies and the pages' links use the paths above as they are, so the sign-in does not work below another path.
-- **The log** has one line for each callback, `signed in to the status page` or `not signed in to the status page` with the `reason`, and with the GitHub login once it is known. It never holds the code, the user's token, a cookie or a signed value.
+- **The log** has one line for each callback, `signed in to the status page` or `sign-in to the status page not completed` with the `reason`, and with the GitHub login once it is known. It never holds the code, the user's token, a cookie or a signed value.
 
 The page is sent with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and the content security policy `default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. It loads no script and no image, and no form may post from it.
 
@@ -1499,7 +1499,7 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 
 A check runs at startup and then every 5 minutes (proposed).
 
-1. **Joins the channel,** unless this copy of PullCue has seen the bot in it. If Slack cannot say whether it is in, PullCue goes on as if it is. A user as the destination needs none of this. The check at startup then logs `alerts on`, with the channel's ID and whether PullCue is in it, or the user's ID and their user name if Slack gives it.
+1. **Joins the channel,** unless this copy of PullCue has seen the bot in it. If Slack cannot say whether it is in, PullCue goes on as if it is. A user as the destination needs none of this. The check at startup then logs `alerts are on and go to this channel`, or `this person`, with the channel's ID and whether PullCue is in it, or the user's ID and their user name if Slack gives it.
 2. **Sends the first message,** which says that alerts will come here, unless the destination has had it.
 3. **Reads the problems.** This copy's own, `socket`, needs no call. The others are the deployment's. A check on the timer leaves those alone if another check on a timer read them less than half an interval ago and learned all there was to learn. A copy's first check never counts, since it does not tell of a problem that has to last: a copy that keeps crashing would otherwise silence the others.
 4. **Reads the alert records,** with one List, and compares the two.

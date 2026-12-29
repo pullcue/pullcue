@@ -40,7 +40,7 @@ func TestValidateGitHub(t *testing.T) {
 	}{
 		{"matching", 200, fullRegistration, false, []string{"GitHub App checked, it has every permission that PullCue needs"}, []string{"WARN"}},
 		{"missing an event", 200, strings.Replace(fullRegistration, `"status",`, "", 1), false,
-			[]string{"WARN", "event status"}, []string{"registration checked"}},
+			[]string{"WARN", "event status"}, []string{"GitHub App checked"}},
 		{"credentials refused", 401, `{"message":"A JSON web token could not be decoded"}`, true, nil, nil},
 		{"GitHub failing", 502, ``, false, []string{"WARN", "could not read"}, nil},
 	}

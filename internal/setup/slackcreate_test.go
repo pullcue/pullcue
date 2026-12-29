@@ -567,7 +567,14 @@ func TestSlackCreateFails(t *testing.T) {
 			if w.slackRun != nil || f.callCount() != tt.calls {
 				t.Errorf("a Slack App is held: %v; %d calls to Slack, want %d", w.slackRun != nil, f.callCount(), tt.calls)
 			}
-			if !strings.Contains(logs.String(), `msg="Slack App not created"`) {
+			line := `level=ERROR msg="Slack App not created"`
+			switch {
+			case incomplete:
+				line = `level=ERROR msg="Slack App created, but Slack's answer lacks what PullCue needs to install it"`
+			case strings.Contains(tt.want, "oken"): // the token is wrong, or was used a moment ago
+				line = `level=INFO msg="Slack App not created"`
+			}
+			if !strings.Contains(logs.String(), line) {
 				t.Errorf("the log lacks the outcome:\n%s", logs)
 			}
 		})

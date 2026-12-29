@@ -546,7 +546,7 @@ var (
 	LogNothingToTell   = LogLine{slog.LevelDebug, "notification had nothing to send", "nothing_to_tell"}
 	LogTold            = LogLine{slog.LevelInfo, "notification sent", "told"}
 	LogNotTold         = LogLine{slog.LevelInfo, "notification no longer needed", "not_told"}
-	LogRefused         = LogLine{slog.LevelWarn, "notification refused, so it is not sent", "refused"}
+	LogRefused         = LogLine{slog.LevelWarn, "notification refused, and it is not tried again", "refused"}
 	LogEditRefused     = LogLine{slog.LevelWarn, "the change of a message was refused", "edit_refused"}
 	LogReactionRefused = LogLine{slog.LevelWarn, "a reaction to a message was refused", "reaction_refused"}
 	LogUndecided       = LogLine{slog.LevelError, "notification dropped, because PullCue cannot read what it needs for it", "refused"}

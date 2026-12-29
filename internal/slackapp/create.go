@@ -409,6 +409,27 @@ func CreateReason(err error) string {
 	return fmt.Sprintf(notCreated, e.problem)
 }
 
+// PersonsDoing reports whether CreateApp failed with err because of the token that
+// the person gave, or because they asked too soon, and not because anything is
+// broken.
+func PersonsDoing(err error) bool {
+	for _, wrong := range []error{errNoConfigToken, errRefreshToken, errAppsOwnToken, errMalformedToken} {
+		if errors.Is(err, wrong) {
+			return true
+		}
+	}
+	e, ok := errors.AsType[*callError](err)
+	if !ok || e.unreached {
+		return false
+	}
+	switch e.problem {
+	case "invalid_auth", "not_authed", "token_expired", "token_revoked", "account_inactive",
+		"not_allowed_token_type", "missing_scope", "enterprise_is_restricted", "ratelimited":
+		return true
+	}
+	return false
+}
+
 // ExchangeReason says why Exchange failed with err, and what to do.
 func ExchangeReason(err error) string {
 	problem := "its answer held none"

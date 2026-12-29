@@ -30,8 +30,9 @@ func logTo(w *Worker) *strings.Builder {
 func notifications(log string) []string {
 	var out []string
 	for line := range strings.Lines(log) {
-		if _, fields, ok := strings.Cut(strings.TrimSpace(line), ` msg="notification `); ok {
-			out = append(out, regexp.MustCompile(` (late|err|queued)=("[^"]*"|\S+)`).ReplaceAllString(strings.Replace(fields, `"`, "", 1), ""))
+		if before, fields, ok := strings.Cut(strings.TrimSpace(line), ` msg="notification `); ok {
+			_, level, _ := strings.Cut(before, "level=")
+			out = append(out, level+" "+regexp.MustCompile(` (late|err|queued)=("[^"]*"|\S+)`).ReplaceAllString(strings.Replace(fields, `"`, "", 1), ""))
 		}
 	}
 	return out
@@ -60,26 +61,26 @@ func TestNotificationsInTheLog(t *testing.T) {
 		"told": {func(fx *fixture) {
 			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(readEvery)
-		}, []string{"sent key=run/1 " + named + "1" + to + "told"}},
+		}, []string{"INFO sent key=run/1 " + named + "1" + to + "told"}},
 		"refused": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return refuseAll(job, "too long") })
 			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(readEvery)
-		}, []string{"refused, so it is not sent key=run/1 " + named + "1" + to + "refused"}},
+		}, []string{"WARN refused, and it is not tried again key=run/1 " + named + "1" + to + "refused"}},
 		"not told": {func(fx *fixture) {
 			fx.changeRepo(func(r *records.PersonRepo) { r.State = records.RepoIgnored })
 			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(readEvery)
-		}, []string{"no longer needed key=run/1 " + named + "1" + to + `not_told reason="` + settings.WhyNotOn + `"`}},
+		}, []string{"INFO no longer needed key=run/1 " + named + "1" + to + `not_told reason="` + settings.WhyNotOn + `"`}},
 		"the record has gone": {func(fx *fixture) {
 			fx.queue(fx.forSarah(2, traced(1)))
 			fx.wait(readEvery)
-		}, []string{"no longer needed key=run/1 " + bare + "2" + to + `not_told reason="` + whyLife + `"`}},
+		}, []string{"INFO no longer needed key=run/1 " + bare + "2" + to + `not_told reason="` + whyLife + `"`}},
 		"expired": {func(fx *fixture) {
 			fx.rec.answers(func(_ context.Context, job Job, _ Result) Result { return failAll(job, "HTTP 503") })
 			fx.queue(fx.forSarah(1, traced(1)))
 			fx.wait(expireAfter + time.Hour)
-		}, []string{"expired, because it could not be sent for 24 hours key=run/1 " + named + "1" + to + "expired"}},
+		}, []string{"ERROR expired, because it could not be sent for 24 hours key=run/1 " + named + "1" + to + "expired"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			scenario(t, store.NewMemory(), func(fx *fixture) {

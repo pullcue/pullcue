@@ -740,7 +740,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
 	if !w.takeState(w.states, q.Get("state"), now) {
-		w.d.Log.Info("GitHub App not created", "reason", "the return from GitHub is old, was used already or is from before a restart", "status", http.StatusBadRequest)
+		w.d.Log.Info("a return from GitHub to the setup page cannot be used", "reason", "it is old, was used already or is from before a restart", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, createdFailed(
 			"This return from GitHub cannot be used. It was used already, it is more than an hour old, or PullCue restarted after the button was clicked.", ""))
 		return
@@ -753,7 +753,7 @@ func (w *Wizard) Created(rw http.ResponseWriter, r *http.Request) {
 		if app.ID != 0 {
 			attrs = append(attrs, slog.Any("", app))
 		}
-		w.d.Log.Error("GitHub App not created", attrs...)
+		w.d.Log.Error("GitHub App not set up, but it may exist on GitHub", attrs...)
 		if errors.Is(err, githubapp.ErrNoWebhookSecret) {
 			w.render(rw, http.StatusBadGateway, createdFailed(
 				fmt.Sprintf("GitHub created %s without a webhook secret, so PullCue could not check its webhooks.", app.Slug), app.HTMLURL))

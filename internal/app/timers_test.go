@@ -135,6 +135,35 @@ func TestTimerSchedule(t *testing.T) {
 	}
 }
 
+// A run that fails is a warning. One that PullCue's own stop cuts short is not, and
+// is in the log only at DEBUG.
+func TestTimerFailuresInTheLog(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		var logs bytes.Buffer
+		ctx, cancel := context.WithCancel(context.Background())
+		ran := make(chan struct{})
+		work := func(context.Context) error {
+			defer close(ran)
+			if stopped {
+				cancel()
+			}
+			return errors.New("no answer")
+		}
+		wait := startTimers(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), newFakeTickers(time.Minute).start,
+			[]timer{{what: "work", interval: time.Minute, first: work}})
+		<-ran
+		cancel()
+		wait()
+		want := `level=WARN msg="work failed; trying again later"`
+		if stopped {
+			want = `level=DEBUG msg="work was cut short, because PullCue is shutting down"`
+		}
+		if got := logs.String(); !strings.Contains(got, want) || strings.Count(got, "\n") != 1 {
+			t.Errorf("stopped %v: logged %s, want %s", stopped, got, want)
+		}
+	}
+}
+
 // Shutdown waits for a run in flight, and a timer whose context is already
 // done runs nothing.
 func TestTimersStopOnShutdown(t *testing.T) {

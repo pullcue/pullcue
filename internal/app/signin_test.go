@@ -265,7 +265,7 @@ func TestStartSignIn(t *testing.T) {
 	log := logs.String()
 	for _, want := range []string{
 		`msg="signed in to the status page" component=signin github_login=octocat`,
-		`msg="not signed in to the status page" component=signin github_login=monalisa reason="the account may not see the page"`,
+		`msg="sign-in to the status page not completed" component=signin github_login=monalisa reason="the account may not see the page"`,
 	} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %s:\n%s", want, log)

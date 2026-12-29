@@ -144,11 +144,11 @@ func RunOf(e githubapp.WorkflowRunEvent) records.FailedRun {
 func NotAfterMerge(pr records.PullRequest, run records.FailedRun) string {
 	switch {
 	case pr.MergeSHA != run.Commit:
-		return "not the merge commit"
+		return "the workflow did not run on the merge commit"
 	case run.Branch != pr.BaseBranch:
-		return "not the base branch"
+		return "the workflow did not run on the base branch"
 	case pr.MergedAt.IsZero() || run.StartedAt.IsZero() || run.StartedAt.Sub(pr.MergedAt) > PostMergeWindow:
-		return "outside the window"
+		return "the workflow started too long after the merge"
 	}
 	return ""
 }

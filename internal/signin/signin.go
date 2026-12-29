@@ -219,7 +219,7 @@ func (g *Gate) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		g.log.Error(notSignedIn, "reason", "could not ask GitHub who it is", "err", err)
+		logFailed(g.log, "could not ask GitHub who it is", err)
 		render(w, http.StatusBadGateway, pageNotConfirmed)
 		return
 	}
@@ -231,7 +231,7 @@ func (g *Gate) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	may, err := g.may(ctx, acct)
 	if err != nil {
-		log.Error(notSignedIn, "reason", "could not check whether the account may see the page", "err", err)
+		logFailed(log, "could not check whether the account may see the page", err)
 		render(w, http.StatusBadGateway, pageNotChecked(acct.Login))
 		return
 	}
@@ -255,7 +255,17 @@ func (g *Gate) Callback(w http.ResponseWriter, r *http.Request) {
 
 // notSignedIn is the message of the line logged for a callback that gives no
 // session. Each callback logs one line.
-const notSignedIn = "not signed in to the status page"
+const notSignedIn = "sign-in to the status page not completed"
+
+// logFailed logs a callback that gives no session because something failed. What
+// the browser cuts short, as when the person closes the page, is no failure.
+func logFailed(log *slog.Logger, reason string, err error) {
+	if errors.Is(err, context.Canceled) {
+		log.Info(notSignedIn, "reason", "the browser went away before PullCue had finished")
+		return
+	}
+	log.Error(notSignedIn, "reason", reason, "err", err)
+}
 
 // startedHere reports whether the browser holds the cookie that Start set
 // with this state. Without that check, a link could sign someone in as another

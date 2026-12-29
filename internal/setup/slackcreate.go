@@ -272,9 +272,11 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 	app, err := slackapp.CreateApp(ctx, w.d.SlackAPI, configToken, w.d.SlackSpec, orgLevel, w.d.BaseURL+SlackInstalledPath)
 	if err != nil {
 		attrs := []any{"err", err}
+		line := "Slack App not created"
 		c.reason = slackapp.CreateReason(err)
 		if errors.Is(err, slackapp.ErrIncomplete) {
 			attrs = append(attrs, slog.Any("", app))
+			line = "Slack App created, but Slack's answer lacks what PullCue needs to install it"
 			c.settings = slackSettingsURL(app.ID)
 			w.mu.Lock()
 			w.slackUnfinished = &existingSlackApp{}
@@ -283,7 +285,11 @@ func (w *Wizard) createSlack(ctx context.Context, configToken string, orgLevel b
 			}
 			w.mu.Unlock()
 		}
-		w.d.Log.Warn("Slack App not created", attrs...)
+		if slackapp.PersonsDoing(err) {
+			w.d.Log.Info(line, attrs...)
+		} else {
+			w.d.Log.Error(line, attrs...)
+		}
 		return c
 	}
 	w.d.Log.Info("Slack App created", slog.Any("", app), "org_level", orgLevel)
@@ -375,7 +381,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 	now := w.d.Now()
 	q := r.URL.Query()
 	if !w.takeState(w.slackStates, q.Get("state"), now) {
-		w.d.Log.Info("Slack App not installed", "reason", "the return from Slack is old, was used already or is from before a restart", "status", http.StatusBadRequest)
+		w.d.Log.Info("a return from Slack to the setup page cannot be used", "reason", "it is old, was used already or is from before a restart", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, screen{file: "message", data: message{
 			Title: "This return from Slack cannot be used",
 			Lines: []string{
@@ -402,12 +408,12 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		return
 	case reason != "":
 		what := "Slack sent you back without installing the Slack App."
-		attrs := []any{"reason", "Slack did not install it", slog.Any("", run.app)}
+		attrs := []any{"reason", "Slack sent the person back without installing it", slog.Any("", run.app)}
 		if slackapp.IsCode(reason) {
 			what += " Its reason was " + reason + "."
 			attrs = append(attrs, "err", reason)
 		}
-		w.d.Log.Warn("Slack App not installed", attrs...)
+		w.d.Log.Error("Slack App not installed", attrs...)
 		w.render(rw, http.StatusOK, slackNotInstalled(what))
 		return
 	}
@@ -439,7 +445,7 @@ func (w *Wizard) SlackInstalled(rw http.ResponseWriter, r *http.Request) {
 		done.trouble = troubleWith(c)
 	}
 	if !w.keepInstalled(ctx, done) {
-		w.d.Log.Info("Slack App not installed", "reason", "another Slack App has replaced it", slog.Any("", done.app), "status", http.StatusBadRequest)
+		w.d.Log.Info("Slack App installed, but not used", "reason", "another Slack App has replaced it", slog.Any("", done.app), "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, slackNotInstalled("PullCue no longer holds what it needs to finish the install."))
 		return
 	}

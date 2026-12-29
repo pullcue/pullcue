@@ -270,8 +270,13 @@ func (l *Linker) notLinked(w http.ResponseWriter, step, reason string, status in
 	l.render(w, status, "page.html", p)
 }
 
-// failed is notLinked for a request that ended because something failed.
+// failed is notLinked for a request that ended because something failed. What the
+// browser cuts short, as when the person closes the page, is no failure.
 func (l *Linker) failed(w http.ResponseWriter, step, reason string, status int, p page, err error, about ...any) {
+	if errors.Is(err, context.Canceled) {
+		l.notLinked(w, step, "the browser went away before PullCue had finished", status, p, about...)
+		return
+	}
 	l.log.Error(notLinkedLine, append(append([]any{"step", step, "reason", reason, "status", status}, about...), "err", err)...)
 	l.render(w, status, "page.html", p)
 }

@@ -60,7 +60,7 @@ The setup token alone decides the mode. While it is set, PullCue serves the setu
 | `PULLCUE_REACTIONS_CLOSED` | `x` | The same, when a pull request is closed without merging |
 | `PULLCUE_ALERTS_TO` | None | Where PullCue posts when something is wrong with the deployment: a Slack channel ID, such as `C0123456789`, or a user ID, such as `U0123456789`, for direct messages. A channel is better, because more than one person sees it. Unset, alerts are off. See [Alerts in Slack](alerts.md) |
 | `PULLCUE_LOG_FORMAT` | `text` | `json` writes the log to standard output with one JSON object on each line, for a log system that reads a container's output, such as Google Cloud Logging. Each object has `severity`, `time` and `message`, and the line's other fields. `text` writes lines of text to standard error. For Grafana, see [Logs in Grafana](grafana-logs.md) |
-| `PULLCUE_LOG_LEVEL` | `info` | The least severe lines that PullCue logs. `info` logs what it does and what people do with it, and every warning and error. `warn` logs only warnings and errors, and `error` only errors. `debug` adds a line for every webhook, for every request from Slack and for every notification that someone has turned off. It is there for developing PullCue, and you should not need it |
+| `PULLCUE_LOG_LEVEL` | `info` | The least severe lines that PullCue logs. `info` logs what it does and what people do with it, and every warning and error. `warn` logs only warnings and errors, and `error` only errors, so either leaves out lines that this guide tells you to look for. `debug` adds a line for every webhook, for every request from Slack and for every notification that someone has turned off. It is there for developing PullCue, and you should not need it |
 
 ## Secrets from files
 
@@ -114,7 +114,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 One copy of PullCue is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
 
-To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes:
+To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes, set these in `values.yaml`, with the address under the `settings` that is there:
 
 ```yaml
 settings:

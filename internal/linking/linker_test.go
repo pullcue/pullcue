@@ -507,17 +507,19 @@ func TestCallbackRefusals(t *testing.T) {
 }
 
 // What the person did, such as not authorising PullCue, is INFO, and a failure
-// of GitHub's is ERROR. Either is one line, with the reason.
+// of GitHub's is ERROR. A page that the person closed too soon is no failure.
+// Each is one line, with the reason.
 func TestNotLinkedInTheLog(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
 		query       url.Values
-		down        bool
+		down, gone  bool // GitHub is down, or the person has closed the page
 		level, want string
 	}{
-		{"access denied", url.Values{"error": {"access_denied"}}, false, "INFO", "PullCue was not authorised on GitHub"},
-		{"a page reloaded", url.Values{"code": {"used"}}, false, "INFO", "GitHub's answer is old or was used already"},
-		{"GitHub down", url.Values{"code": {"code-octocat"}}, true, "ERROR", "err="},
+		{"access denied", url.Values{"error": {"access_denied"}}, false, false, "INFO", "PullCue was not authorised on GitHub"},
+		{"a page reloaded", url.Values{"code": {"used"}}, false, false, "INFO", "GitHub's answer is old or was used already"},
+		{"GitHub down", url.Values{"code": {"code-octocat"}}, true, false, "ERROR", "err="},
+		{"the page closed", url.Values{"code": {"code-octocat"}}, false, true, "INFO", "the browser went away"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -526,7 +528,12 @@ func TestNotLinkedInTheLog(t *testing.T) {
 			if tt.down {
 				h.oauth.srv.Close()
 			}
-			h.connect(tt.query)
+			reqCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if tt.gone {
+				cancel()
+			}
+			h.linker.Connect(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/github/connect?"+tt.query.Encode(), nil).WithContext(reqCtx))
 			logged := h.logged.String()
 			if strings.Count(logged, "\n") != 1 || !strings.Contains(logged, "level="+tt.level+" ") ||
 				!strings.Contains(logged, `msg="GitHub account not linked"`) || !strings.Contains(logged, tt.want) {

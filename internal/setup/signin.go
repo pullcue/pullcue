@@ -56,12 +56,12 @@ func (w *Wizard) SignIn(rw http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(rw, r.Body, maxFormBody)
 	if err := r.ParseForm(); err != nil {
-		w.d.Log.Info("not signed in to the setup page", "reason", "the form could not be read", "status", http.StatusBadRequest)
+		w.d.Log.Info("sign-in to the setup page not completed", "reason", "the form could not be read", "status", http.StatusBadRequest)
 		w.render(rw, http.StatusBadRequest, signInPage(false))
 		return
 	}
 	if !w.tokenMatches(r.PostForm.Get("token")) {
-		w.d.Log.Info("not signed in to the setup page", "reason", "the setup token is wrong", "status", http.StatusUnauthorized)
+		w.d.Log.Info("sign-in to the setup page not completed", "reason", "the setup token is wrong", "status", http.StatusUnauthorized)
 		w.render(rw, http.StatusUnauthorized, signInPage(true))
 		return
 	}
