@@ -154,6 +154,16 @@
           "style": "primary"
         }
       ]
+    },
+    {
+      "type": "context",
+      "block_id": "legal",
+      "elements": [
+        {
+          "type": "mrkdwn",
+          "text": "\u003chttps://pullcue.dev/|PullCue\u003e © 2026 Nick Clifford. Free to share and change under the \u003chttps://github.com/pullcue/pullcue/blob/main/LICENSE|AGPL version 3\u003e, without warranty."
+        }
+      ]
     }
   ]
 }

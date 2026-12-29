@@ -12,6 +12,8 @@ body { font-family: system-ui, sans-serif; max-width: 50rem; margin: 3rem auto; 
 h1 { font-size: 1.4rem; margin-bottom: 0.75rem; }
 h2 { font-size: 1.05rem; margin: 1.75rem 0 0.25rem; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: #eff2f5; border-radius: 4px; padding: 0.1em 0.3em; overflow-wrap: anywhere; }
+footer { color: #59636e; font-size: 0.8rem; margin-top: 2rem; }
+footer a { color: inherit; }
 .note { color: #59636e; font-size: 0.9rem; margin: 0.5rem 0 0; }
 .summary { border: 1px solid; border-left-width: 6px; border-radius: 6px; padding: 0.6rem 0.9rem; font-weight: 600; margin: 0; }
 .summary.ok { border-color: #1a7f37; background: #f0f9f2; }
@@ -53,5 +55,6 @@ tr.bad th, tr.bad td { background: #fff5f5; }
 </tr>
 {{end}}</table>
 {{end}}<p class="note">{{.Note}}</p>
+<footer>{{legal}}</footer>
 </body>
 </html>

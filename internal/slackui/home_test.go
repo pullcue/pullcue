@@ -178,9 +178,9 @@ func TestHomeViewFifty(t *testing.T) {
 	v := HomeView(home(fifty()))
 	blocks := v.Blocks.BlockSet
 	// The header, the account, a divider, the heading, one block for each
-	// repository and the button to subscribe.
-	if n := len(blocks); n != settings.Limit+5 {
-		t.Errorf("%d blocks, want %d", n, settings.Limit+5)
+	// repository, the button to subscribe and the legal line.
+	if n := len(blocks); n != settings.Limit+6 {
+		t.Errorf("%d blocks, want %d", n, settings.Limit+6)
 	}
 	for i, r := range fifty() {
 		got, want := mustJSON(t, blocks[4+i]), mustJSON(t, subscriptionLayout(r, "your", slackDelivery, web))
@@ -190,7 +190,7 @@ func TestHomeViewFifty(t *testing.T) {
 	}
 }
 
-// The tab draws as many repositories as Slack has room for, 90 with two
+// The tab draws as many repositories as Slack has room for, 89 with two
 // accounts, and says how many each account has that it left out.
 func TestHomeViewLeavesOutWhatDoesNotFit(t *testing.T) {
 	const rest = " not shown, because this tab is full. To see or change the settings of one, press Subscribe to a repository and type its name."
@@ -200,9 +200,9 @@ func TestHomeViewLeavesOutWhatDoesNotFit(t *testing.T) {
 		drawn []int
 		lines []string
 	}{
-		{"two full accounts", [][]settings.Repository{fifty(), ofWork(fifty())}, []int{50, 40}, []string{"", "10 more repositories are" + rest}},
-		{"one too many", [][]settings.Repository{fifty(), ofWork(fifty()[:41])}, []int{50, 40}, []string{"", "1 more repository is" + rest}},
-		{"just fits", [][]settings.Repository{fifty(), ofWork(fifty()[:40])}, []int{50, 40}, []string{"", ""}},
+		{"two full accounts", [][]settings.Repository{fifty(), ofWork(fifty())}, []int{50, 39}, []string{"", "11 more repositories are" + rest}},
+		{"one too many", [][]settings.Repository{fifty(), ofWork(fifty()[:40])}, []int{50, 39}, []string{"", "1 more repository is" + rest}},
+		{"just fits", [][]settings.Repository{fifty(), ofWork(fifty()[:39])}, []int{50, 39}, []string{"", ""}},
 		// Two subscriptions saved at once can make 51, which is nothing here.
 		{"one account", [][]settings.Repository{append(fifty(), sandbox())}, []int{51}, []string{""}},
 	} {

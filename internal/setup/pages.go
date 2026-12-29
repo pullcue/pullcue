@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pullcue/pullcue/assets"
+	"github.com/pullcue/pullcue/internal/legal"
 )
 
 // pageFS holds the setup pages: one HTML file for each screen, the layout
@@ -37,10 +38,13 @@ var stylesheet = template.CSS(mustRead(pageFS, "pages/setup.css"))
 // partials, into a set of its own.
 var templates = parseScreens()
 
+// pageFuncs gives the layout the legal line it ends with.
+var pageFuncs = template.FuncMap{"legal": func() template.HTML { return legal.HTML }}
+
 func parseScreens() map[string]*template.Template {
 	t := make(map[string]*template.Template, len(screens))
 	for _, name := range screens {
-		t[name] = template.Must(template.ParseFS(pageFS, "pages/layout.html", "pages/partials.html", "pages/"+name+".html"))
+		t[name] = template.Must(template.New("layout.html").Funcs(pageFuncs).ParseFS(pageFS, "pages/layout.html", "pages/partials.html", "pages/"+name+".html"))
 	}
 	return t
 }

@@ -3,7 +3,7 @@
 
 // Package status serves PullCue's status page and its health check, and
 // judges from the same facts what is wrong with the deployment. It uses
-// no other PullCue package: app hands it a function that gathers the facts
+// no other PullCue package but legal: app hands it a function that gathers the facts
 // each time the page is drawn, and tells it when this copy's socket connects
 // and loses its connection.
 package status
@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/legal"
 )
 
 // Path is the status page's path.
@@ -360,4 +362,7 @@ func (s *Status) Page(w http.ResponseWriter, r *http.Request) {
 //go:embed page.html
 var pageFS embed.FS
 
-var pageTemplate = template.Must(template.New("page.html").Funcs(template.FuncMap{"rich": rich}).ParseFS(pageFS, "page.html"))
+var pageTemplate = template.Must(template.New("page.html").Funcs(template.FuncMap{
+	"rich":  rich,
+	"legal": func() template.HTML { return legal.HTML },
+}).ParseFS(pageFS, "page.html"))

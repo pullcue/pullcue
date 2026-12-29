@@ -15,6 +15,7 @@ import (
 	"github.com/slack-go/slack"
 
 	"github.com/pullcue/pullcue/internal/chat"
+	"github.com/pullcue/pullcue/internal/legal"
 	"github.com/pullcue/pullcue/internal/linking"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/settings"
@@ -90,7 +91,7 @@ type HomeAccount struct {
 //
 // Each repository is one block, so one account's most subscriptions fit. Two
 // accounts' may not: the tab then draws as many as maxHomeBlocks leaves room
-// for, which with two accounts is 90, and says how many it left out. Only
+// for, which with two accounts is 89, and says how many it left out. Only
 // someone who has linked more than 32 accounts has too many for the tab with no
 // repository drawn, and nothing is done about that.
 func HomeView(h Home) slack.HomeTabViewRequest {
@@ -107,6 +108,7 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 				"The button works once and expires in %d minutes. Open this tab again for a new one.",
 				int(linking.Expiry.Minutes())))),
 			slack.NewContextBlock("", plain(linking.NotFoundHint)),
+			legalBlock(),
 		)
 		return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
 	}
@@ -120,13 +122,22 @@ func HomeView(h Home) slack.HomeTabViewRequest {
 	account.Accessory = slack.NewAccessory(disconnect)
 
 	blocks = append(blocks, account)
-	room := max(0, maxHomeBlocks-len(blocks)-accountFrame*len(h.Accounts))
+	// The last block is the legal line.
+	room := max(0, maxHomeBlocks-1-len(blocks)-accountFrame*len(h.Accounts))
 	for _, a := range h.Accounts {
 		drawn := min(room, len(a.Repositories))
 		room -= drawn
 		blocks = append(blocks, accountBlocks(a, drawn, len(h.Accounts) > 1, h.Delivery, h.GitHubWeb)...)
 	}
+	blocks = append(blocks, legalBlock())
 	return slack.HomeTabViewRequest{Type: slack.VTHomeTab, Blocks: slack.Blocks{BlockSet: blocks}}
+}
+
+// legalBlock is the line about copyright, warranty and licence that the tab ends
+// with.
+func legalBlock() *slack.ContextBlock {
+	return slack.NewContextBlock("legal", slack.NewTextBlockObject(slack.MarkdownType,
+		"<"+legal.Site+"|"+legal.Name+">"+legal.Copyright+legal.Terms+"<"+legal.LicenceURL+"|"+legal.Licence+">"+legal.Warranty, false, false))
 }
 
 // disconnectButton is a button that removes the user's links, after they confirm

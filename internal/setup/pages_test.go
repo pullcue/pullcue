@@ -27,6 +27,7 @@ import (
 	"github.com/pullcue/pullcue/assets"
 	"github.com/pullcue/pullcue/internal/config"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/legal"
 	"github.com/pullcue/pullcue/internal/slackapp"
 )
 
@@ -232,6 +233,9 @@ func TestScreensDraw(t *testing.T) {
 			}
 			if face := strings.Contains(body, `<div class="mark done face" aria-hidden="true">&#9786;&#xFE0E;</div>`); face != s.face {
 				t.Errorf("%s, face %v: face shown %v", s.file, s.face, face)
+			}
+			if !strings.Contains(body, "<footer>"+string(legal.HTML)+"</footer>") {
+				t.Errorf("%s, bare %v: does not end with the legal line", s.file, bare)
 			}
 			checkScriptUse(t, s.file, body, !bare)
 			checkLinks(t, s.file, body)

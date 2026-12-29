@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pullcue/pullcue/internal/legal"
 )
 
 func TestHealthz(t *testing.T) {
@@ -124,6 +126,7 @@ func TestHealthyPage(t *testing.T) {
 	if strings.Contains(body, "✗") {
 		t.Errorf("a healthy page marks a row as a problem:\n%s", body)
 	}
+	expectIn(t, "the page", body, "<footer>"+string(legal.HTML)+"</footer>")
 	expectIn(t, "the page", body, "Checked at 2026-12-17 10:00:00 UTC. Reload the page to check again.",
 		"<h2>GitHub</h2>", "<h2>Slack</h2>", "<h2>PullCue</h2>", "If you run several copies of PullCue")
 	expectIn(t, "GitHub App", sectionOf(t, body, "GitHub App"),

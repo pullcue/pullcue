@@ -46,7 +46,7 @@ func liveHome(t *testing.T) (*slackapp.Client, chat.User) {
 
 // TestLiveHomeFifty publishes the tab of a user with two accounts, each with
 // the most subscriptions, with the longest names, half of them not available.
-// The tab draws the 90 that fit. Each is a layout of four blocks, which Slack
+// The tab draws the 89 that fit. Each is a layout of four blocks, which Slack
 // does not count against its 100 blocks: only those at the top count. The test
 // checks that too, since the tab relies on it: 100 layouts of 15 blocks each
 // are accepted, and 101 blocks are not.

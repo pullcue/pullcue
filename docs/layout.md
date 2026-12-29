@@ -47,6 +47,7 @@ internal/
   slackui/       Slack's screens: the /pullcue command and its help, the rule forms, the App Home tab, the subscription and defaults forms and the offer's buttons
   setup/         setup mode's pages: signing in, the setup home with a card for each half, creating the GitHub App from a manifest, saving its block and installing it, the screen for registering it by hand, its help screen, creating the Slack App from a configuration token, installing it and saving its block, and the screen for a Slack App made by hand, which checks its tokens. Each page is an HTML file in pages/, drawn inside layout.html with the pieces in partials.html, setup.css is its stylesheet, and setup.js its one script
   status/        the status page, the health check, and the judgement of what is wrong with the deployment
+  legal/         the line about copyright, warranty and licence that the setup pages, the status page and the App Home tab end with
   installpages/  for tests only: finds the install pages in docs/installation and reads their tables and code blocks, and checks docs/nav.json against the docs folders
 assets/          the logos, icons and screenshots, for the website as well as the binary. Package assets embeds the few the setup pages serve: the icon, the one to upload to GitHub, the favicon and the screenshots of where the Slack App's two tokens are
 deploy/          Dockerfile, Helm chart (helm/pullcue, with its render checks in helm/test.sh), the systemd unit pullcue.service and the deb and rpm packages' scripts (scripts/). Not Go code. GoReleaser (.goreleaser.yaml) builds the tarballs, the packages and the image from them
@@ -65,7 +66,8 @@ dev/diagrams/    draws docs/diagrams, the diagrams of how the data flows, from o
 
 | Package | Uses |
 |---|---|
-| `config`, `chat`, `httpclient`, `metrics`, `signed`, `status`, `assets`, `installpages` (tests only) | No other PullCue package |
+| `config`, `chat`, `httpclient`, `metrics`, `signed`, `legal`, `assets`, `installpages` (tests only) | No other PullCue package |
+| `status` | `legal` |
 | `githubapp`, `store` | `httpclient` |
 | `slackapp` | `chat`, `httpclient` |
 | `records` | `store`, `chat` |
@@ -79,8 +81,8 @@ dev/diagrams/    draws docs/diagrams, the diagrams of how the data flows, from o
 | `queue` | `router`, `records`, `settings` |
 | `pass` | `router`, `queue`, `records`, `settings` |
 | `notify` | `router`, `queue`, `records`, `settings`, `chat` |
-| `slackui` | `slackapp`, `records`, `rules`, `settings`, `linking`, `peopleleft`, `chat` |
-| `setup` | `records`, `githubapp`, `slackapp`, `assets` |
+| `slackui` | `slackapp`, `records`, `rules`, `settings`, `linking`, `peopleleft`, `chat`, `legal` |
+| `setup` | `records`, `githubapp`, `slackapp`, `assets`, `legal` |
 | `app` | Everything |
 
 Feature packages, `catchup` and `peopleleft` among them but not `alerts`, also use `githubapp`, for its types, such as an event or a pull request's state. `access`, `linking`, `rules` and `settings` also ask about people through its `People`. For the GitHub calls they make, each feature package declares a small interface of its own. The real client satisfies it, and tests supply a fake. `signin` does not use `githubapp` even for its types: it has an account type of its own.
