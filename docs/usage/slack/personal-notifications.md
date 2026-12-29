@@ -71,11 +71,9 @@ PullCue can be stopped for a while, or Slack can have trouble. Notifications fro
 Anything older, up to 3 days back, comes in one direct message. It can come up to 10 minutes after the trouble is over.
 
 - **If you missed one thing,** you get the usual message, with "Late notification due to an outage" under it.
-- **If you missed several,** you get a list with a line for each pull request that says what happened, such as "PR 15 Add export: changes requested by @sam, checks failed". Each links to where you can read more.
+- **If you missed several,** you get a list with a line for each pull request that says what happened:
 
-<!-- SCREENSHOT images/dm-digest@3x.png
-Shows: the direct message that begins "PullCue missed a few updates due to an outage. Here is what happened to your pull requests:", with a line for each of three pull requests.
--->
+  ![A message that says "PullCue missed a few updates due to an outage. Here is what happened to your pull requests:". Below is a list of three: "PR 595 Show the currency on invoices: approved", "PR 596 Add a search box to orders: changes requested by @alex-acme" and "PR 597 Send the password reset by email: checks failed"](images/dm-digest@3x.png)
 
 You can get a second message if more comes in after the first. If Slack has trouble for more than a day, the messages from before the last 24 hours are lost.
 
