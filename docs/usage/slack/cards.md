@@ -2,7 +2,7 @@
 
 PullCue posts each pull request in a channel as a card, which comes in three sizes, or as plain text with no frame, which is called Medium Flat. The [icon](channels.md#the-card), or the emoji in Medium Flat, says where the pull request is.
 
-The menu beside **Needs a review** in the form of a [channel notification](channels.md) decides the size, and different notifications can have different ones. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts, and to an earlier one the next time its icon changes.
+The menu beside **Needs a review** in the form of a [channel notification](channels.md) decides the size. To change it, run `/pullcue list` in the channel, and choose **Edit** in the menu beside the notification. The new size applies to later posts.
 
 ## Large
 

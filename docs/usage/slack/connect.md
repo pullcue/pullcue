@@ -1,6 +1,6 @@
 # Connect your GitHub account
 
-PullCue needs to know which Slack user you are on GitHub. You tell it once, by signing in to GitHub from Slack. Nobody can link your GitHub account unless you sign in and confirm, and PullCue never guesses from your name or email address.
+PullCue needs to know which Slack user you are on GitHub. You tell it once, by signing in to GitHub from Slack.
 
 Until you connect, PullCue sends you no direct messages, and you cannot add or change a channel's notifications.
 
@@ -27,9 +27,9 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
    Purpose: the place to notice you are signed in as the wrong account. Mark the account name.
    -->
 
-4. **Confirm.** PullCue shows a page that names both sides, such as "Link your Slack account (@jane) to the GitHub account github.com/octocat?". If you asked for the link yourself, with the command or the button, and both accounts are yours, choose **Link accounts**.
+4. **Confirm.** PullCue shows a page that names both sides, such as "Link your Slack account (@jane) to the GitHub account github.com/octocat?". Check that both accounts are yours, then choose **Link accounts**.
 
-   The page shows your Slack user name, which can differ from the name Slack shows beside your messages. If Slack gives PullCue no user name for you, the page shows your Slack user ID instead, such as U012ABCDEF.
+   The page shows your Slack user name, which can differ from the name Slack shows beside your messages.
 
    <!-- SCREENSHOT images/connect-confirm.png
    Shows: PullCue's confirmation page: the title "Link your Slack account (@<user name>) to the GitHub account github.com/<login>?", the line "This links your Slack account (@<user name>) to GitHub account github.com/<login> so PullCue can send you notifications about pull requests and review requests.", the yellow warning "Close this page unless you ran /pullcue connect or pressed the Connect GitHub button.", and the **Link accounts** button below it.
@@ -45,14 +45,12 @@ Until you connect, PullCue sends you no direct messages, and you cannot add or c
 
 GitHub shows that page, a 404, when the account you are signed in to is not allowed to connect. There are two causes.
 
-- **You are signed in to the wrong GitHub account.** It is easy to be signed in to a personal account in your browser. Sign in to GitHub as the account you use for work, then run `/pullcue connect` again.
+- **You are signed in to the wrong GitHub account.** Sign in to GitHub as the account you use for work, then run `/pullcue connect` again.
 - **Your account is not a member of the GitHub organisation.** Ask an owner of the organisation to add you as a member. Access to one of its repositories, as an outside collaborator, is not enough.
-
-If PullCue watches the repositories of a personal account and not an organisation, only that account can connect.
 
 ## Disconnect
 
-- Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab or in the window that `/pullcue` opens. The command's answer names the accounts it removed. The tab and the window show **Connect GitHub** again.
+- Run `/pullcue disconnect`, or press **Disconnect** on the App Home tab or in the window that `/pullcue` opens.
 - Your repositories and their settings are kept. Nothing is sent while you are disconnected, and connecting again brings them back.
 
 ## Next

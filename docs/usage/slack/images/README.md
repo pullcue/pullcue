@@ -22,7 +22,6 @@ A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixe
 | `dm-workflow-failed@3x.png` | personal-notifications.md | The "A workflow failed after … merged" message |
 | `dm-digest@3x.png` | personal-notifications.md | The one message that lists what someone missed during an outage |
 | `home.png` | subscriptions.md | The App Home tab with two or three repositories, one with a box set for it and a label |
-| `home-empty.png` | subscriptions.md | The App Home tab of a linked user with no repositories |
 | `defaults-form.png` | subscriptions.md | The Edit my defaults form with one box cleared |
 | `subscription-form-set.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
 | `subscription-form.png` | subscriptions.md | The Edit subscription form with every field showing |
@@ -34,4 +33,5 @@ A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixe
 | `card-medium-flat@3x.png` | cards.md | A Medium Flat post about the same pull request, which pings someone |
 | `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |
 | `channel-followups.png` | channels.md | Three posts, one for each follow-up style |
+| `channel-digest.png` | channels.md | The one message that lists what a channel missed during an outage |
 | `help.png` | commands.md | The window that `/pullcue` opens on its own |
