@@ -1,0 +1,232 @@
+{
+  "uid": "pullcue-logs",
+  "title": "PullCue logs",
+  "tags": [
+    "pullcue"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "editable": true,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Log lines by severity",
+      "description": "How many lines PullCue logged, coloured by severity: `INFO`, `WARNING` or `ERROR`. `OTHER` is a line that is not JSON, such as those of a crash.\n\nEach bar is the total for the time it covers. The search and the minimum severity at the top apply here too.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "queryType": "range",
+          "expr": "sum by (severity) (count_over_time({service_name=\"pullcue\"} |~ `(?i)${search:regex}` | json | drop __error__, __error_details__ | label_format severity=`{{ if .severity }}{{ .severity }}{{ else }}OTHER{{ end }}`, message=`{{ if .message }}{{ .message }}{{ else }}{{ __line__ }}{{ end }}` | severity=~`${min_level:raw}` [$__auto]))",
+          "legendFormat": "{{severity}}"
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 60,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ERROR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "WARNING"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "INFO"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "OTHER"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8a8a8a"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Log lines",
+      "description": "PullCue's log, newest first. Each line shows its message, and the error if there is one. Click a line to see its other fields, such as the repository, the pull request and `github_delivery`, which is GitHub's ID of the webhook.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "queryType": "range",
+          "direction": "backward",
+          "expr": "{service_name=\"pullcue\"} |~ `(?i)${search:regex}` | json | drop __error__, __error_details__ | label_format severity=`{{ if .severity }}{{ .severity }}{{ else }}OTHER{{ end }}`, message=`{{ if .message }}{{ .message }}{{ else }}{{ __line__ }}{{ end }}` | severity=~`${min_level:raw}`"
+        }
+      ],
+      "options": {
+        "displayedFields": [
+          "message",
+          "err"
+        ],
+        "dedupStrategy": "none",
+        "enableInfiniteScrolling": true,
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showControls": true,
+        "showFieldSelector": true,
+        "showLevel": true,
+        "showLogAttributes": true,
+        "showLogContextToggle": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "timestampResolution": "ms",
+        "wrapLogMessage": true
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "loki",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "search",
+        "label": "Search",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0
+      },
+      {
+        "name": "min_level",
+        "label": "Minimum severity",
+        "type": "custom",
+        "query": "All : .*,INFO : INFO|WARNING|ERROR,WARNING : WARNING|ERROR,ERROR : ERROR",
+        "multi": false,
+        "includeAll": false,
+        "allowCustomValue": false,
+        "current": {
+          "text": "All",
+          "value": ".*"
+        },
+        "hide": 0
+      }
+    ]
+  }
+}

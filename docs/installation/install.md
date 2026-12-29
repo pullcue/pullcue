@@ -174,6 +174,8 @@ PullCue can post in Slack when something is wrong with the deployment itself, su
 
 PullCue writes its log as text. If the user's log system reads JSON from a container's output, such as Google Cloud Logging, suggest `PULLCUE_LOG_FORMAT=json`. On Kubernetes it goes under `settings`.
 
+For a user with Grafana Cloud, or with a Loki of their own, [Logs in Grafana](grafana-logs.md) has a Grafana Alloy configuration for each install method and a dashboard to import. The dashboard needs the JSON log and the label `service_name="pullcue"`. The token for Loki is a secret: have the user put it in Alloy's configuration themselves.
+
 ## How an install goes
 
 This is the order, and how you know each part is done.

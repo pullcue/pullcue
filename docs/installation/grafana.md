@@ -1,10 +1,8 @@
 # Grafana dashboard
 
-PullCue has a ready-made dashboard for [Grafana](https://grafana.com). It draws PullCue's [metrics for Prometheus](metrics.md), and works in Grafana Cloud and in a Grafana that you run yourself. It is optional.
+PullCue has a ready-made dashboard for [Grafana](https://grafana.com). It draws PullCue's [metrics for Prometheus](metrics.md), and works in Grafana Cloud and in a Grafana that you run yourself. It is optional. For PullCue's log there is [another dashboard](grafana-logs.md).
 
 ![The dashboard with example data. A row of boxes says that PullCue is connected to Slack, when it last caught up with GitHub, how many notifications it sent and how many webhooks failed. Below them are graphs of notifications, webhooks, calls to Slack and GitHub, response times and memory. One bar of the calls to Slack is red, where Slack did not answer.](images/grafana-dashboard.png)
-
-The numbers in the picture are made up.
 
 ## Before you start
 

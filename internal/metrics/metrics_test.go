@@ -149,6 +149,54 @@ func TestDashboard(t *testing.T) {
 	}
 }
 
+// The dashboard for the log that grafana-logs.md offers is one that anyone can
+// import: it asks for its data source, and has nothing of the Grafana it was made
+// in. It finds the log by the label that every example on the page sets.
+func TestLogsDashboard(t *testing.T) {
+	const file = "grafana/pullcue-logs-dashboard.json"
+	page := installpages.Read(t, "grafana-logs.md")
+	if !strings.Contains(page.Text, "]("+file+")") {
+		t.Errorf("%s does not link %s", page.Path(), file)
+	}
+	type source struct{ Type, UID string }
+	var dashboard struct {
+		UID    string
+		Panels []struct {
+			Title      string
+			Datasource source
+			Targets    []struct {
+				Datasource source
+				Expr       string
+			}
+		}
+		Templating struct {
+			List []struct{ Name, Type, Query string }
+		}
+	}
+	if err := json.Unmarshal([]byte(installpages.Read(t, file).Text), &dashboard); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	if dashboard.UID != "pullcue-logs" || len(dashboard.Panels) == 0 {
+		t.Errorf("%s has the uid %q and %d panels", file, dashboard.UID, len(dashboard.Panels))
+	}
+	want := source{"loki", "${datasource}"}
+	for _, p := range dashboard.Panels {
+		if p.Datasource != want || len(p.Targets) == 0 {
+			t.Errorf("the panel %q has the data source %v and %d queries", p.Title, p.Datasource, len(p.Targets))
+		}
+		for _, q := range p.Targets {
+			if q.Datasource != want || !strings.Contains(q.Expr, `{service_name="pullcue"}`) {
+				t.Errorf("the panel %q asks %v for %s", p.Title, q.Datasource, q.Expr)
+			}
+		}
+	}
+	if !slices.ContainsFunc(dashboard.Templating.List, func(v struct{ Name, Type, Query string }) bool {
+		return v.Name == "datasource" && v.Type == "datasource" && v.Query == "loki"
+	}) {
+		t.Errorf("%s does not let people choose their Loki", file)
+	}
+}
+
 func get(t *testing.T, m *Metrics, method, path string) (int, string) {
 	t.Helper()
 	w := httptest.NewRecorder()

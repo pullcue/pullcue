@@ -15,6 +15,7 @@ The first version of PullCue. You run it yourself, and it tells people in Slack 
 - **A setup page** creates the GitHub App and the Slack App for you. PullCue runs on Kubernetes, in a container or on a Linux server.
 - **People who leave** Slack or your GitHub organisation are disconnected by PullCue. A channel notification stops mentioning someone who has left Slack, and a user group that was disabled there.
 - **Metrics for Prometheus** are there if you turn them on, with a dashboard for Grafana.
+- **PullCue's log** can go to Grafana Cloud or to your own Loki. The installation guide says how, and has a dashboard for it.
 
 To install it, follow the [installation guide](https://pullcue.dev/docs/installation/).
 
