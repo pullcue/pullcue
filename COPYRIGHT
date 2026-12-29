@@ -4,7 +4,58 @@ Copyright © 2026 Nick Clifford, trading as PullCue.
 Copyright © their respective authors for accepted third-party contributions.
 
 PullCue Core is distributed under the GNU Affero General
-Public License, version 3 only (AGPL-3.0-only). See LICENSE.
+Public License, version 3 only (AGPL-3.0-only), with the
+additional terms below. See LICENSE.
 
 Contributors retain copyright in their contributions and grant
 additional rights under the PullCue Contributor Licence Agreement.
+
+The AGPL does not cover PullCue's logos and other artwork. TRADEMARKS.md
+in PullCue's source repository says how you may use them.
+
+
+Additional terms under section 7 of the AGPL
+
+These terms supplement the GNU Affero General Public License, version 3,
+for PullCue Core, as section 7 of that licence allows. Words that the
+licence defines have the same meaning here.
+
+1. Notices and attribution, under section 7(b)
+
+   You must preserve the copyright notices and author attributions in
+   this file and in the source files.
+
+   If an interactive user interface of PullCue Core displays Appropriate
+   Legal Notices, such as a line at the foot of a web page or of its Home
+   tab in Slack, you must preserve the copyright notice and the author
+   attribution in them. You may change how and where that interface
+   displays them, and add notices of your own.
+
+   If you remove a source file or an interface from your version, you do
+   not have to keep the notices that were in it.
+
+2. Origin, under section 7(c)
+
+   You must not misrepresent the origin of PullCue Core.
+
+   If you modify PullCue Core, and convey your version or let other people
+   use it over a network, you must mark it in a reasonable way as different
+   from the original: in its README or other main documentation, and beside
+   the notices that term 1 preserves in its interfaces. In each of these
+   places, it is enough to say "Based on PullCue".
+
+3. Names, under section 7(d)
+
+   You may not use the names of the licensors and authors of PullCue Core,
+   including "Nick Clifford" and "PullCue", for publicity, for example to
+   advertise a product or to suggest that they endorse it, unless they
+   agree in writing.
+
+4. Trademarks, under section 7(e)
+
+   No rights are granted under trademark law to use the PullCue name or
+   logos.
+
+Terms 3 and 4 do not restrict the notices and statements that terms 1 and 2
+require, or a true statement that a work is based on PullCue. None of these
+terms requires you to display a PullCue logo.

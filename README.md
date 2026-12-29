@@ -58,6 +58,8 @@ Once it is running, people link their accounts with `/pullcue connect` in Slack.
 - [Dependency third-party licences](THIRD_PARTY_LICENSES)
 
 PullCue Core is licensed under the GNU Affero General Public License,
-version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE). [Additional terms](COPYRIGHT)
+under section 7 of that licence cover attribution, the origin of modified versions,
+and the PullCue name.
 
 PullCue’s logos and other artwork are [licensed separately](TRADEMARKS.md) for use and redistribution without modification.

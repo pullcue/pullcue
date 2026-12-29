@@ -47,5 +47,6 @@ go test ./...
 
 ## Licence
 
-PullCue Core is licensed under [AGPL-3.0-only](../LICENSE). PullCue's
+PullCue Core is licensed under [AGPL-3.0-only](../LICENSE), with
+[additional terms](../COPYRIGHT) under section 7 of that licence. PullCue's
 logos and other artwork are [licensed separately](../TRADEMARKS.md).
