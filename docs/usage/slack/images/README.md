@@ -1,6 +1,6 @@
 # Screenshots for the Slack user guide
 
-The pages in this directory's parent mark where each picture goes with a comment that starts `<!-- SCREENSHOT`. This is the full list. To add one, save it under the name given here, and replace the comment in the page with `![what it shows](images/<name>.png)`.
+This is the full list of the guide's pictures. To add one, save it here, add it to the list, and put `![what it shows](images/<name>.png)` in the page.
 
 Use made-up names in every picture: an organisation such as `acme`, repositories such as `api`, and people who are not real users. Capture Slack in its light theme at the same width each time, and crop to the part described.
 
@@ -19,9 +19,9 @@ A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixe
 | `dm-checks-failed@3x.png` | personal-notifications.md | The "Required checks failed" message, listing two checks |
 | `dm-workflow-failed@3x.png` | personal-notifications.md | The "A workflow failed after … merged" message |
 | `dm-digest@3x.png` | personal-notifications.md | The one message that lists what someone missed during an outage |
-| `home@2x.png` | subscriptions.md | The App Home tab with two repositories |
+| `home@2x.png` | subscriptions.md | The App Home tab with two repositories, one with a box set for it |
 | `defaults-form@2x.png` | subscriptions.md | The Edit my defaults form with one box cleared |
-| `subscription-form-set.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
+| `subscription-form-set@2x.png` | subscriptions.md | The top of the Edit subscription form, with one box marked "Set for this repository" |
 | `subscription-form@2x.png` | subscriptions.md | The Edit subscription form with three boxes ticked. Ignore workflows does not show, because the fourth is not |
 | `channel-post@3x.png` | channels.md | Two channel posts: one that waits for a review, and one that is merged, with a reaction and a thread reply |
 | `rule-form@2x.png` | channels.md | The Add a notification form, filled in |
@@ -31,5 +31,5 @@ A name that ends in `@2x` or `@3x` is for a picture taken with two or three pixe
 | `card-medium-flat@3x.png` | cards.md | A Medium Flat post about the same pull request, which pings someone |
 | `card-small@3x.png` | cards.md | A post about the same pull request with the small card, closed |
 | `channel-thread@2x.png` | channels.md | A post's thread, with the reply "Approved by" |
-| `channel-digest.png` | channels.md | The one message that lists what a channel missed during an outage |
-| `help.png` | commands.md | The window that `/pullcue` opens on its own |
+| `channel-digest@3x.png` | channels.md | The one message that lists what a channel missed during an outage |
+| `help@2x.png` | commands.md | The window that `/pullcue` opens on its own |

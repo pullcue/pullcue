@@ -4,7 +4,7 @@ You get notifications about your pull requests one repository at a time. You say
 
 ## The App Home tab
 
-![PullCue's Home tab. At the top are "Your Slack account is linked to GitHub @sam-acme." and a Disconnect button. Under "Subscribed repositories" are the Edit my defaults button and a box for each of two repositories, acme-enterprises/app and acme-enterprises/website. Each box lists Reviews complete, Changes requested, Failed checks and Failed workflow under "Notify PRs when", and has Edit and Unsubscribe buttons. The Subscribe to a repository button is at the bottom](images/home@2x.png)
+![PullCue's Home tab. At the top are "Your Slack account is linked to GitHub @sam-acme." and a Disconnect button. Under "Subscribed repositories" are the Edit my defaults button and a box for each of two repositories, acme-enterprises/app and acme-enterprises/website. Each box lists what is switched on under "Notify PRs when", and has Edit and Unsubscribe buttons. The first also has the line "Set for this repository: Failed workflow (off)" and a Use my defaults button. The Subscribe to a repository button is at the bottom](images/home@2x.png)
 
 The tab lists the repositories you are subscribed to, and what is switched on for each.
 
@@ -32,9 +32,7 @@ Press **Edit my defaults** on the App Home tab, above your repositories, to choo
 
 ### Choose differently for one repository
 
-<!-- SCREENSHOT images/subscription-form-set.png
-Shows: the top of the "Edit subscription" form, with one box under "Notify me when" cleared and marked "Set for this repository", the others not marked, and the hint below the boxes.
--->
+![The top of the "Edit subscription" form for acme-enterprises/app. Under "Notify me when", three boxes are ticked. The fourth, A workflow fails after merge, is not, and "Set for this repository" is below it. The line under the boxes says "A box follows your defaults until you change it here. One you change is set for this repository."](images/subscription-form-set@2x.png)
 
 1. Press **Edit** on the repository.
 2. Tick or clear the box and press **Save**.

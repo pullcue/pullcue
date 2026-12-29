@@ -10,9 +10,7 @@ PullCue has one command, `/pullcue`, followed by a word. Only you see its answer
 | `/pullcue list` | Opens [this channel's notifications](channels.md#see-change-and-delete-channel-notifications) | In a channel PullCue is in |
 | `/pullcue add` | Opens the form to [add a notification](channels.md#add-a-channel-notification) to this channel | In a channel PullCue is in |
 
-<!-- SCREENSHOT images/help.png
-Shows: the window that /pullcue opens on its own, for a linked user in a channel with two notifications: "This channel" with List notifications and Add a notification, and "Your GitHub account" with Disconnect.
--->
+![The window that /pullcue opens. Under "This channel" it says "1 notification is set up here, for pull requests in acme-enterprises/app.", with the buttons List notifications and Add a notification. Under "Your GitHub account" it says "Linked to @sam-acme.", with a Disconnect button. The last line lists the commands and links to this guide](images/help@2x.png)
 
 Your repositories and their settings have no command. They are on the App Home tab: see [Choose your notifications](subscriptions.md).
 
