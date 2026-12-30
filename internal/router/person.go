@@ -44,7 +44,8 @@ func (p *pass) personal() {
 // tellChecks queues the checks that failed on the head commit, if one that counts
 // for the author fails that did not before. The record says that a check has failed
 // whether or not anyone was told, so the check that a webhook reports is queued
-// again for a destination that has not been told of it.
+// again for a destination that has not been told of it. A look's pass has no such
+// webhook, so it queues them for a destination that has not been told of one of them.
 func (p *pass) tellChecks() {
 	e := records.Entry{Event: records.EventChecksFailed, Head: p.next.HeadSHA}
 	before := len(p.entries)
@@ -56,6 +57,10 @@ func (p *pass) tellChecks() {
 		p.tellThose(settings.ChecksFailed, e, func(d Destination) bool {
 			return !shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life).HasTold(key)
 		})
+	case p.FromLook && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued):
+		// An entry queued since the time that the look goes by is about every check
+		// that has failed, so a look that goes on queues no other.
+		p.tellThose(settings.ChecksFailed, e, p.untoldCheck)
 	}
 	if len(p.entries) > before {
 		p.next.Checks.Queued = p.now
@@ -70,6 +75,15 @@ func (p *pass) tellChecks() {
 func (p *pass) failedAgain() bool {
 	return p.FailedCheck != "" && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued) &&
 		slices.ContainsFunc(CountingChecks(p.next.Checks.Failed, p.Author.Repo.Filters), func(c records.FailedCheck) bool { return c.Name == p.FailedCheck })
+}
+
+// untoldCheck says whether a check that counts for the author fails on the head
+// commit and a destination has not been told of it.
+func (p *pass) untoldCheck(d Destination) bool {
+	shown := shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life)
+	return slices.ContainsFunc(CountingChecks(p.next.Checks.Failed, p.Author.Repo.Filters), func(c records.FailedCheck) bool {
+		return !shown.HasTold(records.CheckFailedKey(p.next.HeadSHA, c.Name))
+	})
 }
 
 // tell queues an entry for each of the author's destinations where their

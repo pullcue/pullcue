@@ -6,9 +6,11 @@ package pass
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/pullcue/pullcue/internal/chat/chattest"
 	"github.com/pullcue/pullcue/internal/githubapp"
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/router"
@@ -156,6 +158,121 @@ func TestALookAndACheckAtTheSameTime(t *testing.T) {
 			e.settle()
 			e.wantDMs(t, "after both", tc.want)
 		})
+	}
+}
+
+// The record has a check as failed whether or not the author was told. A look finds
+// that they were not, if nothing stands in the way by then.
+func TestALookTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first func(t *testing.T, e *env)
+	}{
+		{"refused", func(t *testing.T, e *env) {
+			e.chat.Fail(chattest.ErrPermanent)
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.chat.Fail(nil)
+		}},
+		{"ruled out by a label", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = []string{"frontend"} })
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.RequireLabels = nil })
+		}},
+		{"ignored", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = []string{"required"} })
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+			e.choose(t, func(r *records.PersonRepo) { r.Filters.IgnoreChecks = nil })
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			tc.first(t, e)
+			before := len(e.dms())
+			e.now = missed.Add(2 * time.Hour)
+			for range 2 {
+				if _, err := e.r.LookAt(ctx, ref, "acme", "api", e.now.Add(-40*time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				e.settle()
+			}
+			if got := e.dms()[before:]; !slices.Equal(got, []string{requiredDM + lateLine}) {
+				t.Errorf("DMs of the look = %q, want one", got)
+			}
+		})
+	}
+}
+
+// A look and another pass over the same pull request, of which the one named runs
+// whole while the other reads GitHub.
+func TestALookBesideAnotherPass(t *testing.T) {
+	look := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+	for _, tc := range []struct {
+		name string
+		rule records.Rule
+		// before is the pull request as last seen, and after what both read.
+		before, after githubapp.PullRequest
+		other         func(*env) error
+		replies       []string
+	}{
+		{
+			name:   "the webhook of a review",
+			rule:   modes(rule(chan1, true), records.ModeThread, records.ModeNone, records.ModeNone),
+			before: teamed(waiting()),
+			after:  waiting(approveFor("alice", testers)),
+			other: func(e *env) error {
+				return e.handle(githubapp.PullRequestReviewEvent{InstallationID: 7, Repository: repoRef, Number: 5, Action: "submitted"})
+			},
+			replies: []string{"Approved by @alice for acme/testers"},
+		},
+		{
+			name:   "the end of a wait for labels",
+			rule:   skipping(rule(chan1, true), "wip"),
+			before: created(teamed(open()), clock),
+			// The label has the look test the rules as well.
+			after: created(teamed(labels(open(), "backend")), clock),
+			other: func(e *env) error { return e.r.WaitsOver(ctx) },
+		},
+	} {
+		for _, lookFirst := range []bool{true, false} {
+			t.Run(tc.name+", the look first "+strconv.FormatBool(lookFirst), func(t *testing.T) {
+				e := newEnv(t)
+				e.addRule(t, tc.rule)
+				e.deliver(t, tc.before)
+				e.now = e.now.Add(time.Minute)
+				e.gh.set(tc.after)
+				first, second := tc.other, look
+				if lookFirst {
+					first, second = look, tc.other
+				}
+				raced := false
+				e.gh.before = func() {
+					raced = true
+					if err := first(e); err != nil {
+						t.Error(err)
+					}
+				}
+				if err := second(e); err != nil || !raced {
+					t.Fatalf("the second pass: %v, and the first ran %v", err, raced)
+				}
+				e.settle()
+				e.wantPosts(t, "after both", 1)
+				want := slices.Clone(tc.replies)
+				if lookFirst {
+					// The one that saves first dates what both find.
+					for i := range want {
+						want[i] += lateLine
+					}
+				}
+				if got := e.repliesIn(t, chan1); !slices.Equal(got, want) {
+					t.Errorf("replies = %q, want %q", got, want)
+				}
+				if got := e.queued(); len(got) != 0 {
+					t.Errorf("left in the queue: %+v", got)
+				}
+				e.wantNoWaits(t)
+			})
+		}
 	}
 }
 

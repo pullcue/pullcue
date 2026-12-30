@@ -72,7 +72,7 @@ func (r *Runner) teamsNamed(ctx context.Context, s subject, old records.PullRequ
 		}
 		again, ok, err := r.readOnce(ctx, s)
 		if err != nil {
-			r.Log.Warn("could not read the pull request again for the teams of an approval, so the read before is used", queue.PRAttr(s.ref, current.Repository), "github_delivery", s.githubDelivery, "err", err)
+			r.Log.Warn("could not read the pull request again for the teams of an approval, so the read before is used", queue.PRAttr(s.ref, current.Repository), deliveryAttr(s.githubDelivery), "err", err)
 			break
 		}
 		if !ok {

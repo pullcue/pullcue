@@ -673,6 +673,62 @@ func TestTheTeamsOfReviewsInALook(t *testing.T) {
 	}
 }
 
+// In a look's pass a check that the record has as failed is told to whoever has not
+// been told of it.
+func TestAFailedCheckOnRecordInALook(t *testing.T) {
+	const first, second = "U1 checks_failed aaa", "U2 checks_failed aaa"
+	told := func(destination, life, head string, checks ...string) records.Shown {
+		s := records.Shown{PR: ref, Delivery: slack, Destination: destination, Life: life}
+		for _, c := range checks {
+			s.Told = append(s.Told, records.CheckFailedKey(head, c))
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		name  string
+		shown []records.Shown
+		// gh is what the look reads, or if it is nil the pull request as it was.
+		gh     *githubapp.PullRequest
+		change func(*Input)
+		want   []string
+	}{
+		{name: "nobody was told", want: []string{first, second}},
+		{name: "both were told", shown: []records.Shown{told("U1", "life1", "aaa", "lint"), told("U2", "life1", "aaa", "lint")}},
+		{name: "one was told", shown: []records.Shown{told("U1", "life1", "aaa", "lint")}, want: []string{second}},
+		{name: "one was told of another check", shown: []records.Shown{told("U1", "life1", "aaa", "test"), told("U2", "life1", "aaa", "lint")}, want: []string{first}},
+		{name: "one was told on another commit", shown: []records.Shown{told("U1", "life1", "bbb", "lint"), told("U2", "life1", "aaa", "lint")}, want: []string{first}},
+		{name: "one was told for an earlier record", shown: []records.Shown{told("U1", "life0", "aaa", "lint"), told("U2", "life1", "aaa", "lint")}, want: []string{first}},
+		{name: "the check has passed since", gh: ptr(checked(waiting(), "lint=SUCCESS"))},
+		{name: "the check is ignored", change: func(in *Input) { in.Author.Repo.Filters.IgnoreChecks = []string{"lint"} }},
+		{name: "the repository is off", change: func(in *Input) { in.Author.Repo.State = records.RepoIgnored }},
+		{name: "merged since", gh: ptr(mergedPR(checked(waiting(), "lint")))},
+		{name: "an entry was queued since the time of the look", change: func(in *Input) { in.Happened = start.Add(-time.Hour) }},
+		{name: "a webhook's pass", change: func(in *Input) { in.FromLook = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t)
+			b.in.Author.Destinations = append(b.in.Author.Destinations, Destination{slack, "U2"})
+			gh := checked(waiting(), "lint")
+			b.pass(&gh, nil)
+			b.in.Shown = tc.shown
+			if tc.gh != nil {
+				gh = *tc.gh
+			}
+			got := b.pass(&gh, func(in *Input) {
+				in.FromLook, in.Happened = true, in.Now
+				if tc.change != nil {
+					tc.change(in)
+				}
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("queued %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
 // saved only goes forward, whatever the clock says, and what a pass queues is in
 // that order.
 func TestSavedOnlyGoesForward(t *testing.T) {
