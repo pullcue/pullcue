@@ -26,6 +26,8 @@ type indexed struct {
 	at, now time.Time
 	// refused is an error that GitHub gives for it, with null in its place, or empty.
 	refused string
+	// checks is an error that GitHub gives for its checks alone, or empty.
+	checks string
 }
 
 // updatedAt is n pull requests, each updated a step before the one ahead of it, and the
@@ -103,7 +105,10 @@ func (s *searchFake) answer(req gqlRequest) string {
 			continue
 		}
 		nodes = append(nodes, map[string]any{"number": m.number, "state": "OPEN", "updatedAt": m.now,
-			"repository": map[string]any{"databaseId": 100, "nameWithOwner": "acme/api"}})
+			"repository": map[string]any{"databaseId": 100, "nameWithOwner": "acme/api"}, "statusCheckRollup": nil})
+		if m.checks != "" {
+			errs = append(errs, map[string]any{"type": m.checks, "message": "x", "path": []any{"search", "nodes", i, "statusCheckRollup"}})
+		}
 	}
 	answer := map[string]any{"data": map[string]any{"search": map[string]any{"nodes": nodes,
 		"pageInfo": map[string]any{"hasNextPage": last < len(matches), "endCursor": strconv.Itoa(last)}}}}
@@ -392,9 +397,9 @@ func TestSearchPullRequestsLeftOut(t *testing.T) {
 		{"a repository with no ID", `{"number":4,"state":"OPEN","updatedAt":"2026-12-30T01:00:00Z","repository":{"databaseId":null}}`, ``, "<nil>"},
 		{"its repository is hidden", `null`, `{"type":"NOT_FOUND","path":["search","nodes",1,"repository"],"message":"no such repository"}`, "GitHub GraphQL: no such repository"},
 		{"GitHub fails for one", `null`, `{"type":"INTERNAL","path":["search","nodes",1],"message":"x"}`, "GitHub GraphQL: x"},
-		// The number of failed checks would be read as 0.
-		{"its checks fail", other, `{"type":"INTERNAL","path":["search","nodes",1,"statusCheckRollup"],"message":"Something went wrong"}`, "acme/api#4: GitHub GraphQL: Something went wrong"},
-		{"its checks are refused, and more", other, `{"type":"FORBIDDEN","path":["search","nodes",1,"statusCheckRollup","contexts"],"message":"a"},{"type":"INTERNAL","path":["search","nodes",1,"state"],"message":"b"}`, "acme/api#4: GitHub GraphQL: a"},
+		{"its checks fail, and all of it with them", `null`, `{"type":"INTERNAL","path":["search","nodes",1,"statusCheckRollup"],"message":"x"}`, "GitHub GraphQL: x"},
+		// It would be read as not merged.
+		{"more than its checks fails", other, `{"type":"FORBIDDEN","path":["search","nodes",1,"statusCheckRollup"],"message":"a"},{"type":"INTERNAL","path":["search","nodes",1,"mergedAt"],"message":"b"}`, "acme/api#4: GitHub GraphQL: a; b"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := search(t, good, tt.node, tt.errors)
@@ -423,6 +428,75 @@ func TestSearchPullRequestsLeftOut(t *testing.T) {
 		if _, isQE := errors.AsType[*GraphQLError](err); !isQE || IsRateLimited(err) != strings.Contains(name, "limit") || len(got.PullRequests) != 0 {
 			t.Errorf("%s: found %+v, err %v", name, got, err)
 		}
+	}
+}
+
+// A pull request is found also where GitHub does not give its checks, with the reason.
+func TestSearchPullRequestsWithoutChecks(t *testing.T) {
+	for _, reason := range []string{"FORBIDDEN", "INTERNAL"} {
+		s := &searchFake{prs: updatedAt(searchSince.Add(time.Hour), 300, time.Second)}
+		for i := range s.prs {
+			s.prs[i].checks = reason
+		}
+		got, err := s.search(t, searchSince)
+		if err != nil || got.LeftOut != 0 || got.LeftOutErr != nil || s.calls != 4 {
+			t.Errorf("%s for all: err %v, %d left out, for %v, %d calls", reason, err, got.LeftOut, got.LeftOutErr, s.calls)
+		}
+		wantFound(t, got, upTo(300))
+		if i := slices.IndexFunc(got.PullRequests, func(p FoundPullRequest) bool { return p.ChecksErr == nil }); i >= 0 {
+			t.Errorf("%s for all: %+v has no error", reason, got.PullRequests[i])
+		}
+	}
+
+	// GitHub can give a part of the counts, and that is no number of failed checks.
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string {
+		const pr = `{"number":%d,"state":"OPEN","updatedAt":"2026-12-30T02:00:00Z","headRefOid":"abc","repository":{"databaseId":5,"nameWithOwner":"acme/api"},
+			"statusCheckRollup":{"contexts":{"checkRunCountsByState":[{"state":"FAILURE","count":2}],"statusContextCountsByState":null}}}`
+		return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[`+pr+`,`+pr+`]}},
+			"errors":[{"type":"INTERNAL","path":["search","nodes",1,"statusCheckRollup","contexts","statusContextCountsByState"],"message":"Something went wrong"}]}`, 3, 4)
+	})
+	got, err := f.app().Client(7).SearchPullRequests(context.Background(), "acme", searchSince)
+	if err != nil || got.LeftOut != 0 || len(got.PullRequests) != 2 {
+		t.Fatalf("found %+v, err %v", got, err)
+	}
+	if p := got.PullRequests[0]; p.FailedChecks != 2 || p.ChecksErr != nil {
+		t.Errorf("the one with its checks: %+v", p)
+	}
+	at := time.Date(2026, 12, 30, 2, 0, 0, 0, time.UTC)
+	if p := got.PullRequests[1]; p.Number != 4 || p.State != PROpen || !p.UpdatedAt.Equal(at) || p.HeadSHA != "abc" || p.FailedChecks != 0 ||
+		fmt.Sprint(p.ChecksErr) != "GitHub GraphQL: Something went wrong" {
+		t.Errorf("the one without: %+v", p)
+	}
+}
+
+// Where the update times say that a page ended before the time asked from, they do not say
+// where to go on, and the pages of the query are read.
+func TestSearchPullRequestsEarlierThanAsked(t *testing.T) {
+	early := searchSince.Add(-time.Minute)
+	for _, tt := range []struct {
+		name string
+		// Those from first up to last have a time before the one asked from.
+		n, first, last int
+		found          int
+		ok             bool
+	}{
+		{"the end of the first page", 300, 80, 100, 300, true},
+		{"the end of a later page", 300, 174, 194, 300, true},
+		{"all of them", 1500, 0, 1500, 1000, false},
+		{"all after the first page", 1500, 100, 1500, 1094, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &searchFake{prs: updatedAt(searchSince.Add(24*time.Hour), tt.n, 20*time.Second)}
+			for i := tt.first; i < tt.last; i++ {
+				s.prs[i].now = early
+			}
+			got, err := s.search(t, searchSince)
+			if (err == nil) != tt.ok || got.Crowded != nil || s.calls > 11 {
+				t.Errorf("err %v, crowded %v, %d calls", err, got.Crowded, s.calls)
+			}
+			wantFound(t, got, upTo(tt.found))
+		})
 	}
 }
 

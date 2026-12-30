@@ -22,11 +22,10 @@ type PullRequestSearch struct {
 	// PullRequests are in GitHub's order, by and large the last updated first. No pull
 	// request is in it twice.
 	PullRequests []FoundPullRequest
-	// LeftOut counts the results that are not in PullRequests because GitHub did not give
-	// all of what was asked about them: it refused, it failed, or it gave nothing and no
-	// reason. One that several answers had is counted each time. LeftOutErr is GitHub's
-	// reason for the first that has one, with the pull request if GitHub named it, and nil
-	// if none has.
+	// LeftOut counts the results that are not in PullRequests because GitHub did not say
+	// which pull request they are, or gave an error about more of one than its checks. One
+	// that several answers had is counted each time. LeftOutErr is GitHub's reason for the
+	// first that has one, with the pull request if GitHub named it, and nil if none has.
 	LeftOut    int
 	LeftOutErr error
 	// Crowded are the seconds in which about 1,000 pull requests or more were updated.
@@ -51,8 +50,10 @@ type FoundPullRequest struct {
 	BaseBranch string
 	HeadSHA    string
 	// FailedChecks is how many checks have failed on the head commit: the check runs and
-	// commit statuses for which Check.Failed is true.
+	// commit statuses for which Check.Failed is true. If ChecksErr is set, GitHub did not
+	// say, for that reason, and FailedChecks is 0.
 	FailedChecks int
+	ChecksErr    error
 }
 
 // SearchPullRequests lists the pull requests of an account, a user's or an
@@ -121,22 +122,21 @@ func (c *Client) SearchPullRequests(ctx context.Context, account string, since t
 			return found, nil
 		}
 
+		// An end before since says as little of where the results ended as one after until.
 		end := searchedTo(times)
-		if end.Before(since) {
-			end = since
-		}
 		switch {
 		case repeats >= searchPages:
 			return found, fmt.Errorf("GitHub's search gave little or nothing new for %d calls in a row, so it was given up", repeats)
-		case len(times) > 0 && (until.IsZero() || end.Before(until)):
+		case !end.Before(since) && (until.IsZero() || end.Before(until)):
 			until = end
 		case page < searchPages:
 			page, cursor = page+1, answer.cursor
 			continue
-		case end.After(until):
-			// Most of the results were updated after until, and the index does not know yet.
-			// Where they stand in it cannot be told, so neither can where to go on.
-			return found, errors.New("GitHub's search is behind the changes to the pull requests that it gives, so it cannot be read to its end")
+		case !end.Equal(until):
+			// Many of the results have another time in the index, as when it does not know yet
+			// that they were updated after until. Where they stand in it cannot be told, so
+			// neither can where to go on.
+			return found, errors.New("the pull requests that GitHub's search gives have other update times than it orders them by, so it cannot be read to its end")
 		default:
 			found.Crowded = append(found.Crowded, until)
 			if until = until.Add(-time.Second); until.Before(since) {
@@ -199,14 +199,23 @@ func (c *Client) searchPage(ctx context.Context, search string, after any) (sear
 	}
 	a := searchAnswer{results: len(data.Search.Nodes), more: data.Search.PageInfo.HasNextPage, cursor: data.Search.PageInfo.EndCursor}
 	for i, n := range data.Search.Nodes {
-		e := slices.IndexFunc(errs, func(m GraphQLMessage) bool { return m.result() == i })
-		if e < 0 && n.usable() {
-			a.found = append(a.found, n.pullRequest())
+		var about []GraphQLMessage
+		for _, m := range errs {
+			if m.result() == i {
+				about = append(about, m)
+			}
+		}
+		if n.usable() && !slices.ContainsFunc(about, func(m GraphQLMessage) bool { return !m.onChecks() }) {
+			p := n.pullRequest()
+			if len(about) > 0 {
+				p.FailedChecks, p.ChecksErr = 0, &GraphQLError{Errors: about}
+			}
+			a.found = append(a.found, p)
 			continue
 		}
 		a.leftOut++
-		if e >= 0 && a.leftOutErr == nil {
-			a.leftOutErr = &GraphQLError{Errors: errs[e : e+1]}
+		if len(about) > 0 && a.leftOutErr == nil {
+			a.leftOutErr = &GraphQLError{Errors: about}
 			if n.usable() {
 				a.leftOutErr = fmt.Errorf("%s#%d: %w", n.Repository.NameWithOwner, n.Number, a.leftOutErr)
 			}
@@ -238,6 +247,9 @@ func (m GraphQLMessage) result() int {
 	}
 	return int(place)
 }
+
+// onChecks reports whether an error about a search result is about its checks alone.
+func (m GraphQLMessage) onChecks() bool { return len(m.Path) > 3 && m.Path[3] == "statusCheckRollup" }
 
 // gqlFound is a pull request as the SearchPullRequests query gives it.
 type gqlFound struct {
