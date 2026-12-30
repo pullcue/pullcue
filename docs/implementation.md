@@ -1556,7 +1556,7 @@ PullCue polls GitHub's delivery log, its own registration and installations, who
 | What | How often |
 |---|---|
 | The [catch-up pass](#catching-up) | At startup, then every 15 minutes (proposed) |
-| Looking at the repositories that missed webhooks, for those whose record says that they are still to be looked at | At startup, then every minute, and at once when the timer is woken. Nothing writes such a record yet |
+| Looking at the repositories that missed webhooks, for those whose record says that they are still to be looked at | At startup, then every minute, and at once when a catch-up pass has added to such a record |
 | Reading [the queue](#the-queue) | At startup, then every 15 seconds (proposed) |
 | Looking for [waits for labels](#the-wait-for-labels) that have ended | At startup, then every 10 seconds |
 | The [check for alerts](#what-a-check-does), unless alerts are off | At startup, then every 5 minutes (proposed) |

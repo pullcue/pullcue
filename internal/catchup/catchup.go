@@ -1,14 +1,15 @@
 // Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package catchup reads GitHub's webhook delivery log and asks GitHub to
-// send again the deliveries that PullCue did not handle, so that webhooks
-// missed while it was stopped, unreachable or failing are handled late
-// rather than lost. It also has the look at a repository that missed webhooks,
-// which finds what changed there from GitHub's present state.
+// Package catchup finds out what PullCue missed while it was stopped, unreachable
+// or failing. It reads GitHub's webhook delivery log for the deliveries that PullCue
+// did not handle. For most of them it looks at the repository that they were about,
+// which finds what changed there from GitHub's present state. The few that say that
+// something has gone it asks GitHub to send again.
 package catchup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,7 +52,7 @@ const (
 )
 
 // events are the webhook events PullCue acts on, and so the only ones worth
-// asking for again. ping, and events PullCue does not use, are not.
+// catching up on. ping, and events PullCue does not use, are not.
 var events = []string{
 	"check_run",
 	"installation",
@@ -85,14 +86,16 @@ type GitHub interface {
 }
 
 // Runner runs passes over the delivery log. It keeps nothing between passes:
-// what it must remember is in the store.
+// what it must remember is in the store, and so is which repositories a Looker is to
+// look at.
 type Runner struct {
 	db     *records.DB
 	github GitHub
 	now    func() time.Time
 	log    *slog.Logger
-	// finished and sleep are never nil.
+	// finished, wake and sleep are never nil.
 	finished func(time.Time)
+	wake     func()
 	sleep    func(context.Context, time.Duration)
 }
 
@@ -105,6 +108,8 @@ type Deps struct {
 	// Finished, if set, is told when a pass last succeeded, by this copy or
 	// another: after each pass, and whenever the catch-up record is read.
 	Finished func(time.Time)
+	// Wake, if set, is told that a pass has recorded a repository to look at.
+	Wake func()
 	// Sleep waits for a time, or until the context is done. Only a test sets
 	// it.
 	Sleep func(context.Context, time.Duration)
@@ -116,11 +121,15 @@ func NewRunner(d Deps) *Runner {
 	if finished == nil {
 		finished = func(time.Time) {}
 	}
+	wake := d.Wake
+	if wake == nil {
+		wake = func() {}
+	}
 	wait := d.Sleep
 	if wait == nil {
 		wait = sleep
 	}
-	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log, finished: finished, sleep: wait}
+	return &Runner{db: d.Records, github: d.GitHub, now: d.Now, log: d.Log, finished: finished, wake: wake, sleep: wait}
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -138,6 +147,9 @@ type group struct {
 	// first is the earliest attempt read, latest the newest.
 	first, latest githubapp.Attempt
 	ok            bool
+	// sent is when GitHub first tried to deliver it, and zero if that is not known.
+	// An attempt that GitHub made because it was asked to does not say.
+	sent time.Time
 	// inWindow is true if an attempt is newer than the time the pass reads
 	// back to.
 	inWindow bool
@@ -181,11 +193,12 @@ func (r *Runner) Pass(ctx context.Context) error {
 }
 
 // pass reads the delivery log back to the time in the catch-up record, less
-// the overlap, and asks GitHub to redeliver each delivery of an event PullCue
-// handles that has no successful attempt, oldest first. It records that it asks
-// for each before it asks for the first. The catch-up record moves forward
-// only if every call succeeded; otherwise pass returns the errors and the next
-// one reads the same stretch again.
+// the overlap, and does what todoFor says with each delivery that has no successful
+// attempt. It records the repositories to look at, and wakes the looker. Then it asks
+// GitHub to redeliver the others, oldest first, and records that it asks for each
+// before it asks for the first. The catch-up record moves forward only if every
+// call succeeded; otherwise pass returns the errors and the next one reads the same
+// stretch again. A webhook that a look has covered adds nothing then.
 //
 // The first pass also asks for the older deliveries that AsksAfterSetup names,
 // if they are on the pages it reads. A new GitHub App's whole log is
@@ -202,43 +215,26 @@ func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
 	}
 
 	missed := pending(groups(attempts, since), c.SetupPending)
-	var asked, givenUp int
-	var errs []error
-	// Every record is written before the first webhook is asked for. Until its
-	// webhook has been handled a record says that it is still to come, and late
-	// notifications wait for it.
-	for _, g := range missed {
-		if ctx.Err() != nil {
-			break
-		}
-		if err := r.note(ctx, g); err != nil {
-			errs = append(errs, err)
-		}
+	if err := r.date(ctx, missed); err != nil {
+		return fmt.Errorf("reading when the missed webhooks were first sent: %w", err)
 	}
-	for _, g := range missed {
-		if ctx.Err() != nil {
-			break
-		}
-		if g.asked.IsZero() {
-			// It could not be noted, which is an error already.
-			continue
-		}
-		retried, err := r.ask(ctx, g)
-		switch {
-		case err != nil:
-			errs = append(errs, err)
-		case retried:
-			asked++
-		default:
-			givenUp++
-		}
+	// Every record is written before the first webhook is asked for. Until its
+	// webhook has been handled, or its repository looked at, a record says that
+	// something is still to come, and late notifications wait for it.
+	toLookAt, errs := r.lookAt(ctx, missed)
+	asked, givenUp, askErrs := r.askFor(ctx, toAskFor(missed))
+	errs = append(errs, askErrs...)
+	if asked == 0 && len(errs) == 0 {
+		var over int
+		asked, over, errs = r.askFor(ctx, toProve(attempts, missed, c))
+		givenUp += over
 	}
 	if ctx.Err() != nil {
 		// The catch-up record still says what is left to do.
-		r.log.Info("catch-up was cut short, because PullCue is shutting down; the next pass does the rest", "since", since, "missed", len(missed), "asked", asked)
+		r.log.Info("catch-up was cut short, because PullCue is shutting down; the next pass does the rest", "since", since, "missed", len(missed), "to_look_at", toLookAt, "asked", asked)
 		return nil
 	}
-	attrs := []any{"since", since, "pages", pages, "attempts", len(attempts), "asked", asked, "given_up", givenUp, "failed", len(errs)}
+	attrs := []any{"since", since, "pages", pages, "attempts", len(attempts), "to_look_at", toLookAt, "asked", asked, "given_up", givenUp, "failed", len(errs)}
 	if len(errs) > 0 {
 		r.log.Warn("catch-up pass failed", attrs...)
 		return errors.Join(errs...)
@@ -322,22 +318,101 @@ func groups(attempts []githubapp.Attempt, since time.Time) []*group {
 		if earlier(g.latest, a) {
 			g.latest = a
 		}
+		// There is one such attempt. GitHub can list it twice, with the same time.
+		if !a.Redelivery {
+			g.sent = a.DeliveredAt
+		}
 		g.ok = g.ok || a.OK()
 		g.inWindow = g.inWindow || a.DeliveredAt.After(since)
 	}
 	return out
 }
 
-// AsksAgain reports whether catch-up asks for a delivery again when none of
-// its attempts succeeded, from its latest attempt. It does for an event
-// PullCue handles, unless PullCue answered that attempt 400: it could not
-// decode the delivery, and sending it again cannot change that.
+// AsksAgain reports whether PullCue missed a delivery when none of its attempts
+// succeeded, from its latest attempt, so that sending it again could help. That is so
+// for an event PullCue handles, unless PullCue answered that attempt 400: it could not
+// decode the delivery, and sending it again cannot change that. The status page and the
+// alerts count these. todoFor says what a pass does with each.
 func AsksAgain(latest githubapp.Attempt) bool {
 	return slices.Contains(events, latest.Event) && latest.StatusCode != http.StatusBadRequest
 }
 
-// pending picks the deliveries to ask for again, oldest first by their
-// first attempt: those in the window, of an event PullCue handles, with no
+// todo is what a pass does with a missed webhook.
+type todo int
+
+const (
+	// nothing: the webhook would have led to nothing.
+	nothing todo = iota
+	// askAgain: the pass asks GitHub to send it again.
+	askAgain
+	// lookLater: the pass records that its repository is to be looked at.
+	lookLater
+)
+
+// todoFor says what a pass does with a missed webhook, from its latest attempt. A
+// webhook about a pull request, a review, a check or a workflow run says that something
+// has changed in a repository, which a look at the repository finds. The others say
+// that something has gone or was added, and GitHub lists nothing that has gone, so they
+// are asked for. A webhook that does not name its repository is asked for too, since
+// there is nothing to look at.
+func todoFor(latest githubapp.Attempt) todo {
+	if !AsksAgain(latest) {
+		return nothing
+	}
+	switch latest.Event {
+	case "check_run", "workflow_run":
+		if latest.Action != "completed" {
+			return nothing
+		}
+	case "pull_request", "pull_request_review", "status":
+	default:
+		return askAgain
+	}
+	if latest.InstallationID <= 0 || latest.RepositoryID <= 0 {
+		return askAgain
+	}
+	return lookLater
+}
+
+// toAskFor picks the missed webhooks that a pass asks for again.
+func toAskFor(missed []*group) []*group {
+	var out []*group
+	for _, g := range missed {
+		if todoFor(g.latest) == askAgain {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// toProve picks the webhook that a pass asks for when it has asked for no other, if the
+// newest attempt in the log was not accepted. Without it the log would show nothing but
+// failures until something happens on GitHub, and nobody could tell whether GitHub
+// reaches PullCue. It is the newest that was missed, whatever todoFor says of it, but for
+// one that the pass has just given up. It is never one from before PullCue's first start,
+// for the reason that AsksAfterSetup gives, so one with no known time is left out.
+func toProve(attempts []githubapp.Attempt, missed []*group, c records.CatchUp) []*group {
+	if len(missed) == 0 || c.SetupPending || slices.MaxFunc(attempts, order).OK() {
+		return nil
+	}
+	var newest *group
+	for _, g := range missed {
+		// One that was to be asked for has been given up, or it would have been.
+		if g.sent.IsZero() || g.sent.Before(c.FirstStart) || todoFor(g.latest) == askAgain {
+			continue
+		}
+		if newest == nil || g.sent.After(newest.sent) {
+			newest = g
+		}
+	}
+	if newest == nil {
+		return nil
+	}
+	return []*group{newest}
+}
+
+// pending picks the deliveries that were missed, oldest first by their first
+// attempt: those in the window, of an event PullCue handles, with no
 // successful attempt, unless AsksAgain rules them out. With setup, those that
 // AsksAfterSetup names can be from before the window.
 func pending(gs []*group, setup bool) []*group {
@@ -349,25 +424,109 @@ func pending(gs []*group, setup bool) []*group {
 		}
 		out = append(out, g)
 	}
-	slices.SortFunc(out, func(a, b *group) int {
-		switch {
-		case earlier(a.first, b.first):
-			return -1
-		case earlier(b.first, a.first):
-			return 1
-		}
-		return 0
-	})
+	slices.SortFunc(out, func(a, b *group) int { return order(a.first, b.first) })
 	return out
 }
 
-// earlier orders attempts by time, and by ID within a second, since GitHub
+// order compares attempts by time, and by ID within a second, since GitHub
 // gives times to the second and IDs in the order it made the attempts.
-func earlier(a, b githubapp.Attempt) bool {
-	if !a.DeliveredAt.Equal(b.DeliveredAt) {
-		return a.DeliveredAt.Before(b.DeliveredAt)
+func order(a, b githubapp.Attempt) int {
+	return cmp.Or(a.DeliveredAt.Compare(b.DeliveredAt), cmp.Compare(a.ID, b.ID))
+}
+
+func earlier(a, b githubapp.Attempt) bool { return order(a, b) < 0 }
+
+// date completes when GitHub first tried to deliver each missed webhook, from the
+// records of those that were asked for again. The pages can hold no more of such a
+// webhook than the attempts that GitHub made when it was asked.
+func (r *Runner) date(ctx context.Context, missed []*group) error {
+	if len(missed) == 0 {
+		return nil
 	}
-	return a.ID < b.ID
+	first, err := r.db.FirstDelivered(ctx)
+	if err != nil {
+		return err
+	}
+	for _, g := range missed {
+		if at, ok := first[g.guid]; ok && (g.sent.IsZero() || at.Before(g.sent)) {
+			g.sent = at
+		}
+	}
+	return nil
+}
+
+// lookAt records which repositories are to be looked at because of what was missed,
+// and since when, and wakes the looker if that adds anything. It returns to how many
+// repositories it does.
+//
+// A webhook with no known time adds nothing, because AddMissed passes over it. Its first attempt was accepted, or is so
+// old that a look has covered it, and what failed since is an attempt that someone asked
+// for. With the time of that attempt, one that fails at every request would lead to a
+// look each time.
+func (r *Runner) lookAt(ctx context.Context, missed []*group) (added int, errs []error) {
+	var repos []repoKey
+	times := make(map[repoKey][]time.Time)
+	for _, g := range missed {
+		if todoFor(g.latest) != lookLater {
+			continue
+		}
+		key := repoKey{records.InstallationID(g.latest.InstallationID), records.RepositoryID(g.latest.RepositoryID)}
+		if times[key] == nil {
+			repos = append(repos, key)
+		}
+		times[key] = append(times[key], g.sent)
+	}
+	for _, key := range repos {
+		if ctx.Err() != nil {
+			break
+		}
+		changed, err := r.db.AddMissed(ctx, key.installation, key.repository, times[key], r.now())
+		if err != nil {
+			if ctx.Err() == nil {
+				r.log.Warn("could not record that a repository missed webhooks", "installation", int64(key.installation), "repository_id", int64(key.repository), "err", err)
+			}
+			errs = append(errs, fmt.Errorf("recording that the repository %d is to be looked at: %w", key.repository, err))
+		}
+		if changed {
+			added++
+		}
+	}
+	if added > 0 {
+		r.wake()
+	}
+	return added, errs
+}
+
+// askFor asks GitHub to send webhooks again. It records that it asks for each before it
+// asks for the first.
+func (r *Runner) askFor(ctx context.Context, gs []*group) (asked, givenUp int, errs []error) {
+	for _, g := range gs {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := r.note(ctx, g); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, g := range gs {
+		if ctx.Err() != nil {
+			break
+		}
+		if g.asked.IsZero() {
+			// It could not be noted, which is an error already.
+			continue
+		}
+		retried, err := r.ask(ctx, g)
+		switch {
+		case err != nil:
+			errs = append(errs, err)
+		case retried:
+			asked++
+		default:
+			givenUp++
+		}
+	}
+	return asked, givenUp, errs
 }
 
 // note records that PullCue asks GitHub for a delivery again, and when it first

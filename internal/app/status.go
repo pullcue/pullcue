@@ -192,7 +192,7 @@ func webhookFacts(attempts []githubapp.Attempt, next string, err error) status.W
 
 // addFailing sets what w says of the webhooks failing now: those never
 // accepted, with nothing accepted since they were first sent. The ones
-// catch-up would not ask for again are left out altogether. Counting from
+// that AsksAgain rules out are left out altogether. Counting from
 // when a webhook was first sent, and not from its newest attempt, keeps one
 // that PullCue can never handle from looking like an outage each time it is
 // sent again, while others are accepted.

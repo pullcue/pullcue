@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/store"
@@ -107,6 +108,25 @@ func (db *DB) Retry(ctx context.Context, guid string) (firstDelivered time.Time,
 		return time.Time{}, false, err
 	}
 	return r.FirstDelivered, true, nil
+}
+
+// FirstDelivered gives when GitHub first attempted each delivery that PullCue has asked
+// for again, by GUID. One whose record is damaged or does not say is left out.
+func (db *DB) FirstDelivered(ctx context.Context) (map[string]time.Time, error) {
+	recs, err := db.s.List(ctx, retriesPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time, len(recs))
+	for _, rec := range recs {
+		var r retry
+		guid, err := unescape(strings.TrimPrefix(rec.Key, retriesPrefix))
+		if err != nil || decode(rec.Key, rec, &r) != nil || r.FirstDelivered.IsZero() {
+			continue
+		}
+		out[guid] = r.FirstDelivered
+	}
+	return out, nil
 }
 
 // DeleteRetry deletes the record of a delivery that PullCue asked for again, once

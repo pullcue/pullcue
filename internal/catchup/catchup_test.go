@@ -5,6 +5,7 @@ package catchup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -93,17 +94,22 @@ func (f *fakeLog) Redeliver(ctx context.Context, id int64) error {
 }
 
 // add appends an attempt and returns its ID. IDs rise with each call. An event
-// such as installation.created names its action too.
+// such as installation.created names its action too. Those that GitHub names a
+// repository for are of the repository 100 in the installation 7.
 func (f *fakeLog) add(guid, event string, at time.Time, status string, code int) int64 {
 	f.nextID++
 	event, action, _ := strings.Cut(event, ".")
-	if action == "" {
-		action = "opened"
-	}
-	f.attempts = append(f.attempts, githubapp.Attempt{
+	a := githubapp.Attempt{
 		ID: f.nextID, GUID: guid, DeliveredAt: at, Redelivery: slices.ContainsFunc(f.attempts, func(a githubapp.Attempt) bool { return a.GUID == guid }),
-		Status: status, StatusCode: code, Event: event, Action: action,
-	})
+		Status: status, StatusCode: code, Event: event, Action: action, InstallationID: 7, RepositoryID: 100,
+	}
+	switch event {
+	case "organization", "installation", "installation_repositories", "ping":
+		a.InstallationID, a.RepositoryID = 0, 0
+	case "check_run", "workflow_run":
+		a.Action = cmp.Or(action, "completed")
+	}
+	f.attempts = append(f.attempts, a)
 	return f.nextID
 }
 
@@ -127,6 +133,8 @@ type fixture struct {
 	run   *Runner
 	// logged is what the runner logs, from DEBUG up.
 	logged *bytes.Buffer
+	// woken counts how often the looker was woken.
+	woken int
 	// slept is each time the runner waited, which moves the clock on.
 	slept []time.Duration
 }
@@ -147,7 +155,7 @@ func bare(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{log: &fakeLog{}, clock: &clock{t: t0.Add(15 * time.Minute)}, db: records.New(store.NewMemory()), logged: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(f.logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: log,
+	f.run = NewRunner(Deps{Records: f.db, GitHub: f.log, Now: f.clock.now, Log: log, Wake: func() { f.woken++ },
 		Sleep: func(_ context.Context, d time.Duration) {
 			f.slept = append(f.slept, d)
 			f.clock.t = f.clock.t.Add(d)
@@ -178,9 +186,59 @@ func (f *fixture) wantAsked(t *testing.T, ids ...int64) {
 	}
 }
 
+// look gives the look that waits at a repository.
+func (f *fixture) look(t *testing.T, installation, repository int64) (l records.Look, waits bool) {
+	t.Helper()
+	looks, damaged, err := f.db.Looks(ctx)
+	if err != nil || len(damaged) > 0 {
+		t.Fatalf("Looks: %v, %v", damaged, err)
+	}
+	for _, l := range looks {
+		if int64(l.Installation) == installation && int64(l.Repository) == repository {
+			return l, true
+		}
+	}
+	return records.Look{}, false
+}
+
+// wantLook checks that a repository waits to be looked at, by the times of the first
+// and the newest webhook that it missed.
+func (f *fixture) wantLook(t *testing.T, installation, repository int64, first, newest time.Time) {
+	t.Helper()
+	l, waits := f.look(t, installation, repository)
+	if !waits || !l.FirstMissed.Equal(first) || !l.NewestMissed.Equal(newest) {
+		t.Errorf("the look at %d is %+v, waits %v; want %v to %v", repository, l, waits, first, newest)
+	}
+}
+
+// wantNoLook checks that no repository waits to be looked at.
+func (f *fixture) wantNoLook(t *testing.T) {
+	t.Helper()
+	if looks, damaged, err := f.db.Looks(ctx); err != nil || len(looks)+len(damaged) > 0 {
+		t.Errorf("to be looked at: %+v, %v, %v", looks, damaged, err)
+	}
+}
+
+// looked marks a repository as looked at, or given up, which is the same.
+func (f *fixture) looked(t *testing.T, installation, repository int64) {
+	t.Helper()
+	l, waits := f.look(t, installation, repository)
+	if !waits {
+		t.Fatalf("the repository %d does not wait", repository)
+	}
+	l, claimed, err := f.db.ClaimLook(ctx, l, "a", l.NewestMissed.Add(time.Hour))
+	if err != nil || !claimed {
+		t.Fatalf("ClaimLook: %v, %v", claimed, err)
+	}
+	if ended, err := f.db.EndLook(ctx, l); err != nil || !ended {
+		t.Fatalf("EndLook: %v, %v", ended, err)
+	}
+}
+
 // At its first start PullCue waits a minute, and then asks for the webhooks
 // that installing the GitHub App sent, which setup mode refused, however old
-// they are. Of the others it asks only for those in the overlap.
+// they are. Of the others it takes only those in the overlap, and for one about a pull
+// request it records that the repository is to be looked at.
 func TestFirstStart(t *testing.T) {
 	f := bare(t)
 	started := f.clock.t
@@ -193,9 +251,11 @@ func TestFirstStart(t *testing.T) {
 	f.log.fail("taken later", "installation.created", started.Add(-9*time.Minute))
 	f.log.ok("taken later", "installation.created", started.Add(-8*time.Minute))
 	f.log.fail("ping", "ping", started.Add(-time.Minute))
-	recent := f.log.fail("recent", "pull_request", started.Add(-time.Minute))
+	recent := f.log.fail("recent", "organization", started.Add(-time.Minute))
+	f.log.fail("change", "pull_request", started.Add(-2*time.Minute))
 	f.pass(t)
 	f.wantAsked(t, installed, added, recent)
+	f.wantLook(t, 7, 100, started.Add(-2*time.Minute), started.Add(-2*time.Minute))
 	if !slices.Equal(f.slept, []time.Duration{SetupWait}) {
 		t.Errorf("waited %v, want %v once", f.slept, SetupWait)
 	}
@@ -207,7 +267,7 @@ func TestFirstStart(t *testing.T) {
 	// The next pass starts from the record, and neither waits nor looks
 	// further back.
 	f.log.redelivered = nil
-	f.log.ok("recent", "pull_request", read.Add(time.Second))
+	f.log.ok("recent", "organization", read.Add(time.Second))
 	f.clock.t = f.clock.t.Add(Interval)
 	f.pass(t)
 	f.wantAsked(t)
@@ -239,7 +299,7 @@ func TestStoppedWhileAsking(t *testing.T) {
 	f := newFixture(t)
 	var ids []int64
 	for i := range 20 {
-		ids = append(ids, f.log.fail("g"+strconv.Itoa(i), "pull_request", t0.Add(time.Duration(i+1)*time.Second)))
+		ids = append(ids, f.log.fail("g"+strconv.Itoa(i), "organization", t0.Add(time.Duration(i+1)*time.Second)))
 	}
 	before := f.record(t)
 	stopping, cancel := context.WithCancel(ctx)
@@ -369,7 +429,7 @@ func TestSuccessesNeedNothing(t *testing.T) {
 
 func TestFailedDeliveryAskedOnce(t *testing.T) {
 	f := newFixture(t)
-	id := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	id := f.log.fail("a", "organization", t0.Add(time.Minute))
 	f.pass(t)
 	f.wantAsked(t, id)
 
@@ -387,15 +447,15 @@ func TestFailedDeliveryAskedOnce(t *testing.T) {
 func TestFirstAttemptKept(t *testing.T) {
 	f := newFixture(t)
 	first := t0.Add(time.Minute)
-	f.log.fail("a", "pull_request", first)
-	f.log.fail("a", "pull_request", t0.Add(10*time.Minute))
+	f.log.fail("a", "organization", first)
+	f.log.fail("a", "organization", t0.Add(10*time.Minute))
 	for range 2 {
 		f.pass(t)
 		if got, found, err := f.db.Retry(ctx, "a"); err != nil || !found || !got.Equal(first) {
 			t.Errorf("first attempted %v, %v, %v; want %v", got, found, err, first)
 		}
 		f.clock.t = f.clock.t.Add(Interval)
-		f.log.fail("a", "pull_request", f.clock.t.Add(-time.Minute))
+		f.log.fail("a", "organization", f.clock.t.Add(-time.Minute))
 	}
 }
 
@@ -419,21 +479,21 @@ func TestSuccessBeforeTheWindowCounts(t *testing.T) {
 
 func TestTwoFailedAttemptsOneRequest(t *testing.T) {
 	f := newFixture(t)
-	f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	latest := f.log.fail("a", "pull_request", t0.Add(3*time.Minute))
+	f.log.fail("a", "organization", t0.Add(time.Minute))
+	latest := f.log.fail("a", "organization", t0.Add(3*time.Minute))
 	f.pass(t)
 	f.wantAsked(t, latest)
 }
 
 func TestOldestFirst(t *testing.T) {
 	f := newFixture(t)
-	c := f.log.fail("c", "check_run", t0.Add(3*time.Minute))
-	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	f.log.fail("b", "workflow_run", t0.Add(2*time.Minute))
-	b := f.log.fail("b", "workflow_run", t0.Add(4*time.Minute))
+	c := f.log.fail("c", "installation.deleted", t0.Add(3*time.Minute))
+	a := f.log.fail("a", "organization", t0.Add(time.Minute))
+	f.log.fail("b", "installation_repositories.removed", t0.Add(2*time.Minute))
+	b := f.log.fail("b", "installation_repositories.removed", t0.Add(4*time.Minute))
 	// Same second: the attempt GitHub made first goes first.
-	d := f.log.fail("d", "status", t0.Add(5*time.Minute))
-	e := f.log.fail("e", "status", t0.Add(5*time.Minute))
+	d := f.log.fail("d", "organization", t0.Add(5*time.Minute))
+	e := f.log.fail("e", "organization", t0.Add(5*time.Minute))
 	f.pass(t)
 	// b's first attempt is older than c's, so b goes before c, by its
 	// latest attempt.
@@ -461,7 +521,7 @@ func TestPagingReadsToTheEnd(t *testing.T) {
 	f.log.pageSize = 2
 	var want []int64
 	for i := range 5 {
-		want = append(want, f.log.fail("g"+strconv.Itoa(i), "pull_request", t0.Add(time.Duration(i+1)*time.Minute)))
+		want = append(want, f.log.fail("g"+strconv.Itoa(i), "organization", t0.Add(time.Duration(i+1)*time.Minute)))
 	}
 	f.pass(t)
 	if f.log.pages != 3 {
@@ -472,9 +532,9 @@ func TestPagingReadsToTheEnd(t *testing.T) {
 
 func TestOverlap(t *testing.T) {
 	f := newFixture(t)
-	inside := f.log.fail("inside", "pull_request", t0.Add(-Overlap+time.Second))
-	f.log.fail("before", "pull_request", t0.Add(-Overlap-time.Second))
-	f.log.fail("edge", "pull_request", t0.Add(-Overlap))
+	inside := f.log.fail("inside", "organization", t0.Add(-Overlap+time.Second))
+	f.log.fail("before", "organization", t0.Add(-Overlap-time.Second))
+	f.log.fail("edge", "organization", t0.Add(-Overlap))
 	f.pass(t)
 	f.wantAsked(t, inside)
 }
@@ -483,9 +543,9 @@ func TestNoFurtherThanTheLog(t *testing.T) {
 	f := newFixture(t)
 	f.clock.t = t0.Add(10 * 24 * time.Hour)
 	f.log.pageSize = 1
-	kept := f.log.fail("kept", "pull_request", f.clock.t.Add(-LogLife+time.Hour))
-	f.log.fail("dropped", "pull_request", f.clock.t.Add(-LogLife-time.Hour))
-	f.log.fail("older", "pull_request", f.clock.t.Add(-LogLife-2*time.Hour))
+	kept := f.log.fail("kept", "organization", f.clock.t.Add(-LogLife+time.Hour))
+	f.log.fail("dropped", "organization", f.clock.t.Add(-LogLife-time.Hour))
+	f.log.fail("older", "organization", f.clock.t.Add(-LogLife-2*time.Hour))
 	f.pass(t)
 	f.wantAsked(t, kept)
 	if f.log.pages != 2 {
@@ -499,8 +559,8 @@ func TestRetryLimit(t *testing.T) {
 	if _, err := f.db.FirstRetry(ctx, "a", old, old, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	f.log.fail("a", "organization", t0.Add(time.Minute))
+	b := f.log.fail("b", "organization", t0.Add(2*time.Minute))
 	f.pass(t)
 	f.wantAsked(t, b)
 	if c := f.record(t); !c.ReadTo.Equal(t0.Add(15 * time.Minute)) {
@@ -512,7 +572,7 @@ func TestRetryLimit(t *testing.T) {
 // and its requests, on a machine that then stayed down for longer than RetryLimit.
 func TestADeliveryNotedAndNotAskedFor(t *testing.T) {
 	f := newFixture(t)
-	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	a := f.log.fail("a", "organization", t0.Add(time.Minute))
 	if _, err := f.db.FirstRetry(ctx, "a", t0.Add(time.Minute), f.clock.t, f.clock.t.Add(RetryRecordLife)); err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +581,7 @@ func TestADeliveryNotedAndNotAskedFor(t *testing.T) {
 	f.wantAsked(t, a)
 
 	// GitHub sent it again and it failed, which is the end of it.
-	f.log.fail("a", "pull_request", f.clock.t.Add(5*time.Second))
+	f.log.fail("a", "organization", f.clock.t.Add(5*time.Second))
 	f.clock.t = f.clock.t.Add(Interval)
 	f.pass(t)
 	f.wantAsked(t, a)
@@ -529,9 +589,9 @@ func TestADeliveryNotedAndNotAskedFor(t *testing.T) {
 
 func TestDeliveryThatKeepsFailing(t *testing.T) {
 	f := newFixture(t)
-	f.log.fail("a", "pull_request", t0.Add(time.Minute))
+	f.log.fail("a", "organization", t0.Add(time.Minute))
 	// Each redelivery fails again a few seconds after it is asked for.
-	f.log.onRedeliver = func(int64) { f.log.fail("a", "pull_request", f.clock.t.Add(5*time.Second)) }
+	f.log.onRedeliver = func(int64) { f.log.fail("a", "organization", f.clock.t.Add(5*time.Second)) }
 
 	firstAsk := f.clock.t
 	passes := 0
@@ -560,7 +620,7 @@ func TestRecordsBeforeTheFirstRequest(t *testing.T) {
 	f := newFixture(t)
 	guids := []string{"a", "b", "c"}
 	for i, guid := range guids {
-		f.log.fail(guid, "pull_request", t0.Add(time.Duration(i+1)*time.Minute))
+		f.log.fail(guid, "organization", t0.Add(time.Duration(i+1)*time.Minute))
 	}
 	f.log.onRedeliver = func(id int64) {
 		for _, guid := range guids {
@@ -596,8 +656,8 @@ func TestADeliveryWithoutItsRecordIsNotAskedFor(t *testing.T) {
 	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
-	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	a := f.log.fail("a", "organization", t0.Add(time.Minute))
+	b := f.log.fail("b", "organization", t0.Add(2*time.Minute))
 	if err := f.run.Pass(ctx); err == nil {
 		t.Error("Pass succeeded without a record")
 	}
@@ -612,8 +672,8 @@ func TestADeliveryWithoutItsRecordIsNotAskedFor(t *testing.T) {
 
 func TestFailedRedeliveryKeepsTheRecord(t *testing.T) {
 	f := newFixture(t)
-	a := f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	b := f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	a := f.log.fail("a", "organization", t0.Add(time.Minute))
+	b := f.log.fail("b", "organization", t0.Add(2*time.Minute))
 	f.log.failRedeliver = map[int64]bool{a: true}
 	if err := f.run.Pass(ctx); err == nil {
 		t.Fatal("Pass succeeded with a failed request")
@@ -638,8 +698,8 @@ func TestFailedListKeepsTheRecord(t *testing.T) {
 	f := newFixture(t)
 	f.log.pageSize = 1
 	f.log.failPage = 2
-	f.log.fail("a", "pull_request", t0.Add(time.Minute))
-	f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
+	f.log.fail("a", "organization", t0.Add(time.Minute))
+	f.log.fail("b", "organization", t0.Add(2*time.Minute))
 	if err := f.run.Pass(ctx); err == nil {
 		t.Fatal("Pass succeeded with a failed list")
 	}
@@ -660,12 +720,12 @@ func TestOnlyHandledEvents(t *testing.T) {
 
 func TestUndecodablePayloadNotAsked(t *testing.T) {
 	f := newFixture(t)
-	f.log.add("bad", "pull_request", t0.Add(time.Minute), "Invalid HTTP Response: 400", 400)
+	f.log.add("bad", "organization", t0.Add(time.Minute), "Invalid HTTP Response: 400", 400)
 	// Answered 400 once and later failed another way: the latest decides.
-	f.log.add("then502", "pull_request", t0.Add(2*time.Minute), "Invalid HTTP Response: 400", 400)
-	later := f.log.fail("then502", "pull_request", t0.Add(3*time.Minute))
-	f.log.fail("then400", "pull_request", t0.Add(4*time.Minute))
-	f.log.add("then400", "pull_request", t0.Add(5*time.Minute), "Invalid HTTP Response: 400", 400)
+	f.log.add("then502", "organization", t0.Add(2*time.Minute), "Invalid HTTP Response: 400", 400)
+	later := f.log.fail("then502", "organization", t0.Add(3*time.Minute))
+	f.log.fail("then400", "organization", t0.Add(4*time.Minute))
+	f.log.add("then400", "organization", t0.Add(5*time.Minute), "Invalid HTTP Response: 400", 400)
 	f.pass(t)
 	f.wantAsked(t, later)
 }
@@ -673,7 +733,7 @@ func TestUndecodablePayloadNotAsked(t *testing.T) {
 func TestHandlerFailureAsked(t *testing.T) {
 	// A webhook PullCue answered 500 so that it is sent again.
 	f := newFixture(t)
-	id := f.log.add("a", "check_run", t0.Add(time.Minute), "Invalid HTTP Response: 500", 500)
+	id := f.log.add("a", "organization", t0.Add(time.Minute), "Invalid HTTP Response: 500", 500)
 	f.pass(t)
 	f.wantAsked(t, id)
 }
@@ -719,7 +779,7 @@ func TestTimedPass(t *testing.T) {
 			if err := f.db.PutCatchUp(ctx, before); err != nil {
 				t.Fatal(err)
 			}
-			id := f.log.fail("missed", "pull_request", t0.Add(time.Minute))
+			id := f.log.fail("missed", "organization", t0.Add(time.Minute))
 			if err := f.run.TimedPass(ctx); err != nil {
 				t.Fatalf("TimedPass: %v", err)
 			}
@@ -743,7 +803,7 @@ func TestTimedPass(t *testing.T) {
 }
 
 // With no record yet, the timer's pass starts catch-up as the startup pass
-// would, asking for no old webhook about a pull request.
+// would, taking no notice of an old webhook about a pull request.
 func TestTimedPassFirstStart(t *testing.T) {
 	f := bare(t)
 	f.log.fail("old", "pull_request", t0)
@@ -751,6 +811,7 @@ func TestTimedPassFirstStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantAsked(t)
+	f.wantNoLook(t)
 	if c := f.record(t); !c.ReadTo.Equal(f.clock.t) || c.FirstStart.IsZero() {
 		t.Errorf("record %+v, want read to %v", c, f.clock.t)
 	}

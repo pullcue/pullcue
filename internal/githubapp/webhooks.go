@@ -64,9 +64,9 @@ type Delivery struct {
 
 // HandlerFunc handles a verified webhook of an event PullCue uses. A nil
 // error means it was handled, including an action PullCue does not act on.
-// An error means GitHub should record the delivery as failed, so that it is
-// asked for again. ErrIgnored means the webhook was left alone on purpose:
-// it is answered as handled, so it is not asked for again, and logged as
+// An error means GitHub should record the delivery as failed, so that catch-up
+// takes it up. ErrIgnored means the webhook was left alone on purpose:
+// it is answered as handled, so catch-up leaves it alone too, and logged as
 // ignored.
 type HandlerFunc func(ctx context.Context, d Delivery) error
 
@@ -127,7 +127,7 @@ func (b *budget) give(n int) {
 // without calling the handler. A signed payload that does not decode is
 // answered 400, since sending it again cannot fix it. A body there is no
 // memory for is answered 503, so that GitHub records the delivery as failed
-// and it is asked for again.
+// and catch-up takes it up.
 func (wh *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodPost {

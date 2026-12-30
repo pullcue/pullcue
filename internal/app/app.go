@@ -65,7 +65,8 @@ type App struct {
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
-	// CatchUp asks GitHub again for the webhooks PullCue missed.
+	// CatchUp finds the webhooks PullCue missed, records the repositories to look at
+	// and asks GitHub again for the others.
 	CatchUp *catchup.Runner
 	// Looker looks at what changed in the repositories that missed webhooks.
 	Looker *catchup.Looker
@@ -229,7 +230,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Worker:   worker,
 		Rules:    ruleService,
 		Settings: settingsService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp}),
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp, Wake: looker.Wake}),
 		Looker:   looker,
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
@@ -426,7 +427,7 @@ type eventHandler func(ctx context.Context, d githubapp.Delivery, happened time.
 // has been handled or ignored, receive deletes the record, so that those that are
 // left are of the webhooks still to come.
 //
-// If the record cannot be read the webhook fails, and so is asked for again. One
+// If the record cannot be read the webhook fails, and catch-up takes it up. One
 // that cannot be deleted holds late notifications for a few minutes at most, and
 // is logged.
 func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() time.Time) githubapp.HandlerFunc {
@@ -450,8 +451,8 @@ func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() tim
 // serves, and the ping, which comes from none. So does one that says an
 // installation was removed, whoever's it was: PullCue may have served it before the
 // app was transferred, and what it stored for it has to go. Any other is ignored,
-// whatever it says. If GitHub cannot say who owns the app, the webhook fails, and so
-// is asked for again.
+// whatever it says. If GitHub cannot say who owns the app, the webhook fails, and
+// catch-up takes it up.
 //
 // A webhook that says the app was installed on an account PullCue does not serve
 // makes PullCue uninstall it from there. If that fails, the webhook is ignored all

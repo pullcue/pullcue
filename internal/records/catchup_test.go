@@ -204,6 +204,25 @@ func TestFirstRetry(t *testing.T) {
 	}
 }
 
+func TestFirstDelivered(t *testing.T) {
+	db, m := newDB(t)
+	if got, err := db.FirstDelivered(testCtx); err != nil || len(got) != 0 {
+		t.Errorf("on an empty store: %v, %v", got, err)
+	}
+	for guid, delivered := range map[string]time.Time{"guid/1": linked, "guid-2": linked.Add(time.Hour), "early": {}} {
+		if _, err := db.FirstRetry(testCtx, guid, delivered, linked.Add(2*time.Hour), linked.Add(96*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.Create(testCtx, store.Record{Key: "retries/bad", Value: []byte(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.FirstDelivered(testCtx)
+	if err != nil || len(got) != 2 || !got["guid/1"].Equal(linked) || !got["guid-2"].Equal(linked.Add(time.Hour)) {
+		t.Errorf("FirstDelivered = %v, %v; want the two that have a time", got, err)
+	}
+}
+
 func TestDeleteRetry(t *testing.T) {
 	db, m := newDB(t)
 	for _, guid := range []string{"guid/1", "guid/2"} {

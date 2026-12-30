@@ -298,7 +298,8 @@ func TestWebhookFactsProven(t *testing.T) {
 		if code != http.StatusOK {
 			outcome = http.StatusText(code)
 		}
-		return githubapp.Attempt{GUID: guid, Status: outcome, StatusCode: code, Event: event}
+		event, action, _ := strings.Cut(event, ".")
+		return githubapp.Attempt{GUID: guid, Status: outcome, StatusCode: code, Event: event, Action: action}
 	}
 	tests := []struct {
 		name string
@@ -312,6 +313,9 @@ func TestWebhookFactsProven(t *testing.T) {
 		{"one that failed", []githubapp.Attempt{attempt("a", "pull_request", 502)}, false},
 		{"one answered 400", []githubapp.Attempt{attempt("a", "pull_request", 400)}, false},
 		{"one accepted", []githubapp.Attempt{attempt("a", "pull_request", 200)}, true},
+		// Catch-up does nothing with these two, and they prove the endpoint all the same.
+		{"a check that started, accepted", []githubapp.Attempt{attempt("a", "check_run.created", 200)}, true},
+		{"a check that started, failed", []githubapp.Attempt{attempt("a", "check_run.created", 502)}, false},
 		{"one accepted, below a failure and a ping", []githubapp.Attempt{
 			attempt("c", "ping", 200), attempt("b", "pull_request", 502), attempt("a", "check_run", 200)}, true},
 		{"one sent again and accepted", []githubapp.Attempt{attempt("a", "pull_request", 200), attempt("a", "pull_request", 502)}, true},

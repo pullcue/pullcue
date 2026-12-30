@@ -173,9 +173,10 @@ func readTestdata(t *testing.T, name string) []byte {
 	return b
 }
 
-// PullCue as it is started for real, with GitHub's own answers. A repository waits to
-// be looked at. A pull request there has merged, and a workflow on its merge commit has
-// failed. The author is told.
+// PullCue as it is started for real, with GitHub's own answers. GitHub's log has a
+// webhook that was missed, so the repository is looked at without waiting for the timer.
+// A pull request there has merged, and a workflow on its merge commit has failed. The
+// author is told.
 func TestStartLooksAtRepositories(t *testing.T) {
 	merged := time.Now().Add(-10 * time.Minute).UTC().Truncate(time.Second)
 	var pr map[string]any
@@ -185,7 +186,10 @@ func TestStartLooksAtRepositories(t *testing.T) {
 	fields := pr["data"].(map[string]any)["repository"].(map[string]any)["pullRequest"].(map[string]any)
 	fields["mergedAt"], fields["closedAt"], fields["baseRefName"] = merged, merged, "main"
 	answers := map[string]any{
-		"GET /app": json.RawMessage(strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1)),
+		"GET /app/hook/deliveries?per_page=100": []any{map[string]any{"id": 5, "guid": "g", "delivered_at": merged, "redelivery": false, "status": "502 ", "status_code": 502,
+			"event": "pull_request", "action": "closed", "installation_id": wholeInstallation, "repository_id": wholeRepository}},
+		"POST /app/hook/deliveries/5/attempts": map[string]any{},
+		"GET /app":                             json.RawMessage(strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1)),
 		"POST /app/installations/193863221/access_tokens": map[string]any{"token": "t", "expires_at": "2099-01-01T00:00:00Z"},
 		"GET /repositories/1499947447":                    json.RawMessage(readTestdata(t, "api/repository.json")),
 		"UpdatedPullRequests": map[string]any{"data": map[string]any{"repository": map[string]any{"databaseId": wholeRepository, "pullRequests": map[string]any{
@@ -231,7 +235,10 @@ func TestStartLooksAtRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSite(t, st).missed(merged)
+	before := merged.Add(-time.Minute)
+	if err := newSite(t, st).db.PutCatchUp(t.Context(), records.CatchUp{ReadTo: before, FinishedAt: before}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}

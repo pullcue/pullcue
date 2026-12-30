@@ -209,8 +209,9 @@ func (h *hub) deliver(guid string) int {
 	at := time.Now()
 	h.mu.Unlock()
 	code, status := http.StatusBadGateway, "502 Bad Gateway"
+	body := k.body(h.t)
 	if to != nil {
-		r := webhookRequest(k.event(), k.body(h.t))
+		r := webhookRequest(k.event(), body)
 		r.Header.Set("X-GitHub-Delivery", guid)
 		w := httptest.NewRecorder()
 		to.ServeHTTP(w, r)
@@ -220,15 +221,29 @@ func (h *hub) deliver(guid string) int {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.attempts = append(h.attempts, githubapp.Attempt{ID: int64(len(h.attempts) + 1), GUID: guid, DeliveredAt: at, Status: status, StatusCode: code, Event: k.event()})
+	var about struct {
+		Action                   string
+		Installation, Repository struct{ ID int64 }
+	}
+	if err := json.Unmarshal(body, &about); err != nil {
+		h.t.Error(err)
+	}
+	h.attempts = append(h.attempts, githubapp.Attempt{ID: int64(len(h.attempts) + 1), GUID: guid, DeliveredAt: at,
+		Redelivery: slices.ContainsFunc(h.attempts, func(a githubapp.Attempt) bool { return a.GUID == guid }),
+		Status:     status, StatusCode: code, Event: k.event(), Action: about.Action, InstallationID: about.Installation.ID, RepositoryID: about.Repository.ID})
 	return code
+}
+
+// log gives the attempts, oldest first.
+func (h *hub) log() []githubapp.Attempt {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.attempts)
 }
 
 // Deliveries is the log, newest first, in one page.
 func (h *hub) Deliveries(context.Context, string) ([]githubapp.Attempt, string, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := slices.Clone(h.attempts)
+	out := h.log()
 	slices.Reverse(out)
 	return out, "", nil
 }
@@ -336,7 +351,7 @@ func (s *site) start(name string, p parts) *replica {
 	}
 	return &replica{
 		handler: githubapp.NewWebhooks(testSecret, receive(log, passDB, handleEvent(log, nil, passes), time.Now), log),
-		catchUp: catchup.NewRunner(catchup.Deps{Records: passDB, GitHub: s.hub, Now: time.Now, Log: log}),
+		catchUp: catchup.NewRunner(catchup.Deps{Records: passDB, GitHub: s.hub, Now: time.Now, Log: log, Wake: looker.Wake}),
 		looker:  looker,
 		stop:    func() { cancel(); running.Wait() },
 	}
@@ -867,17 +882,15 @@ type happening struct {
 	hook   hook
 }
 
-// runOutage posts pull request 7 in both channels, stops PullCue for a time, and
-// starts it again. What catch-up asks for again then arrives, and a quarter of an
-// hour goes by. It returns the copy that runs.
-func runOutage(t *testing.T, s *site, down time.Duration, during []happening) (c *replica) {
+// goDown posts pull request 7 in both channels, and stops PullCue for a time.
+func goDown(t *testing.T, s *site, down time.Duration, during []happening) {
 	t.Helper()
 	for _, channel := range []string{"C1", "C2"} {
 		if _, err := s.db.AddRule(t.Context(), wholeRule(channel, false, records.ModeThread, records.ModeThread, records.ModeThread, records.ModeThread)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c = s.start("a", parts{})
+	c := s.start("a", parts{})
 	if err := c.catchUp.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -897,12 +910,25 @@ func runOutage(t *testing.T, s *site, down time.Duration, during []happening) (c
 		time.Sleep(time.Minute)
 	}
 	time.Sleep(down)
+}
+
+// runOutage has PullCue go down for a time, and starts it again. Catch-up has the
+// repository looked at, the one webhook that it asks for arrives, and a quarter of an
+// hour goes by. It returns the copy that runs.
+func runOutage(t *testing.T, s *site, down time.Duration, during []happening) (c *replica) {
+	t.Helper()
+	goDown(t, s, down, during)
 	c = s.start("b", parts{})
 	s.hub.to = c.handler
+	before := len(s.hub.log())
 	if err := c.catchUp.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(15 * time.Minute)
+	s.wantLooked("after the outage")
+	if again := s.hub.log()[before:]; len(again) != 1 || !again[0].Redelivery || !again[0].OK() {
+		t.Errorf("GitHub sent %+v again, want one webhook, which proves the endpoint", again)
+	}
 	return c
 }
 
@@ -954,6 +980,25 @@ func sortedLines(texts []string) []string {
 	return out
 }
 
+// wantLists checks that everyone was told once of what happened during duringOutage, if
+// PullCue was down for more than 30 minutes, and of nothing else.
+func (s *site) wantLists() {
+	s.t.Helper()
+	s.wantLines("after the outage",
+		"C1 edit as merged: PR 7  Add events", "C1 post: "+channelList,
+		"C2 edit as merged: PR 7  Add events", "C2 post: "+channelList,
+		"DM: Changes requested on PR 8 (late)")
+	var lists []string
+	for _, c := range s.chat.CallsOf(chattest.OpPost) {
+		if text := c.Message.PlainText(); strings.HasPrefix(text, channelList) {
+			lists = append(lists, strings.TrimPrefix(text, channelList))
+		}
+	}
+	if want := "\n\n• [Merged] PR 7 Add events\n• [Open] PR 8 Add events\n• [Open] PR 9 Add events"; !slices.Equal(sortedLines(lists), sortedLines([]string{want, want})) {
+		s.t.Errorf("the lists are %q", lists)
+	}
+}
+
 // After an outage of more than 30 minutes, everyone who missed something gets one
 // message about all of it. The posts that are there are brought up to date. What
 // happens afterwards is told as ever, for a pull request that is only in a list in
@@ -963,19 +1008,7 @@ func TestWholeLongOutage(t *testing.T) {
 		s := newSite(t, st)
 		c := runOutage(t, s, time.Hour, duringOutage)
 		defer c.stop()
-		s.wantLines("after the outage",
-			"C1 edit as merged: PR 7  Add events", "C1 post: "+channelList,
-			"C2 edit as merged: PR 7  Add events", "C2 post: "+channelList,
-			"DM: Changes requested on PR 8 (late)")
-		var lists []string
-		for _, c := range s.chat.CallsOf(chattest.OpPost) {
-			if text := c.Message.PlainText(); strings.HasPrefix(text, channelList) {
-				lists = append(lists, strings.TrimPrefix(text, channelList))
-			}
-		}
-		if want := "\n\n• [Merged] PR 7 Add events\n• [Open] PR 8 Add events\n• [Open] PR 9 Add events"; !slices.Equal(sortedLines(lists), sortedLines([]string{want, want})) {
-			t.Errorf("the lists are %q", lists)
-		}
+		s.wantLists()
 		if left := keys(t, st, "retries/"); len(left) != 0 {
 			t.Errorf("the records of webhooks that have come are left: %v", left)
 		}
@@ -995,6 +1028,70 @@ func TestWholeLongOutage(t *testing.T) {
 		}
 		s.wantDone()
 	})
+}
+
+// The outage ends in other ways than with one start of PullCue that GitHub reaches. The
+// same is told, once.
+func TestWholeOtherEndsOfAnOutage(t *testing.T) {
+	for name, end := range map[string]func(t *testing.T, s *site) (stop func()){
+		"two copies start at once": func(t *testing.T, s *site) func() {
+			b, c := s.start("b", parts{}), s.start("c", parts{})
+			s.hub.to = b.handler
+			var passes sync.WaitGroup
+			for _, x := range []*replica{b, c} {
+				passes.Go(func() {
+					if err := x.catchUp.Pass(t.Context()); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			passes.Wait()
+			return func() { b.stop(); c.stop() }
+		},
+		// PullCue can ask GitHub, and what GitHub sends does not arrive.
+		"GitHub does not reach PullCue": func(t *testing.T, s *site) func() {
+			c := s.start("b", parts{})
+			if err := c.catchUp.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return c.stop
+		},
+		// The build before asked for every webhook, and was stopped for the upgrade.
+		"an upgrade in the middle of a catch-up": func(t *testing.T, s *site) func() {
+			now := time.Now()
+			for _, a := range s.hub.log() {
+				if a.OK() {
+					continue
+				}
+				if _, err := s.db.FirstRetry(t.Context(), a.GUID, a.DeliveredAt, now, now.Add(catchup.RetryRecordLife)); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.hub.Redeliver(t.Context(), a.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := s.start("b", parts{})
+			s.hub.to = c.handler
+			if err := c.catchUp.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return c.stop
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onEachStore(t, func(t *testing.T, st store.Store) {
+				s := newSite(t, st)
+				goDown(t, s, time.Hour, duringOutage)
+				defer end(t, s)()
+				time.Sleep(15 * time.Minute)
+				s.wantLooked("after the outage")
+				s.wantLists()
+				time.Sleep(time.Hour)
+				s.wantLines("an hour later")
+				s.wantDone()
+			})
+		})
+	}
 }
 
 // After a shorter outage, everything that is still true is told as ever.

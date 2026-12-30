@@ -100,16 +100,16 @@ type Webhooks struct {
 	// with success at least once.
 	Sent     int
 	Accepted int
-	// Proven is whether one of those accepted is of the kind catch-up asks
-	// for again, so not a ping. Without one, nothing failing may only mean
+	// Proven is whether one of those accepted is of an event that PullCue
+	// handles, so not a ping. Without one, nothing failing may only mean
 	// that GitHub no longer lists the failures.
 	Proven bool
 	// Newest is the most recent attempt. It is the zero value when Sent is
 	// zero.
 	Newest Delivery
 	// Failing is how many webhooks were never accepted, with nothing
-	// accepted since they were first sent. It counts only those catch-up
-	// asks for again, so not a ping. FailingSince is the earliest attempt
+	// accepted since they were first sent. It counts only those that sending
+	// again could help, so not a ping. FailingSince is the earliest attempt
 	// among them, and FailingNewest the most recent. Both are zero when
 	// Failing is.
 	Failing       int
