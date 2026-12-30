@@ -5,6 +5,7 @@ package githubapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -119,13 +120,15 @@ func TestFinishedRunsRefused(t *testing.T) {
 		message string
 		failed  bool
 		limited bool
+		// denied is whether the permission is what is missing.
+		denied bool
 	}{
-		{"no such repository", 404, "Not Found", false, false},
-		{"no permission to read Actions", 403, "Resource not accessible by integration", false, false},
-		{"a rate limit", 403, "API rate limit exceeded for installation ID 7.", true, true},
-		{"suspended", 403, "This installation has been suspended", true, false},
-		{"an allow list of addresses", 403, "Although you appear to have the correct authorization credentials, the organization has an IP allow list enabled", true, false},
-		{"GitHub fails", 502, "Server Error", true, false},
+		{"no such repository", 404, "Not Found", false, false, false},
+		{"no permission to read Actions", 403, "Resource not accessible by integration", true, false, true},
+		{"a rate limit", 403, "API rate limit exceeded for installation ID 7.", true, true, false},
+		{"suspended", 403, "This installation has been suspended", true, false, false},
+		{"an allow list of addresses", 403, "Although you appear to have the correct authorization credentials, the organization has an IP allow list enabled", true, false, false},
+		{"GitHub fails", 502, "Server Error", true, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake(t)
@@ -134,7 +137,7 @@ func TestFinishedRunsRefused(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"message":%q}`, tt.message)
 			})
 			runs, ok, err := finishedRuns(f, "abc")
-			if ok || runs != nil || (err != nil) != tt.failed || IsRateLimited(err) != tt.limited {
+			if ok || runs != nil || (err != nil) != tt.failed || IsRateLimited(err) != tt.limited || errors.Is(err, ErrNoPermission) != tt.denied {
 				t.Errorf("runs %+v, ok %v, err %v", runs, ok, err)
 			}
 		})

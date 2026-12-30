@@ -271,6 +271,29 @@ func TestRunsThatCannotBeRead(t *testing.T) {
 			o.wantLines("ERROR")
 		})
 	})
+	t.Run("no permission", func(t *testing.T) {
+		inOutage(t, store.NewMemory(), func(o *outage) {
+			five(o)
+			o.gh.before = func(op string, _ int64, _ int) error {
+				if strings.HasPrefix(op, "runs") {
+					return fmt.Errorf("GitHub: %w", githubapp.ErrNoPermission)
+				}
+				return nil
+			}
+			k := o.copyOf()
+			o.run(k)
+			o.wantLooked(100)
+			line := `msg="the GitHub App may not read a repository's workflow runs, so nobody is told of a workflow that fails there after a merge; an owner of the account has to approve its Actions permission in GitHub's settings" ` +
+				`installation=7 repository=acme/r100 repository_id=100 err="GitHub: the installation does not have the permission"`
+			o.wantLines("WARN", line)
+			o.wantLines("ERROR")
+			// The next look says it again.
+			o.missed(7, 100, at(20))
+			o.run(k)
+			o.wantLooked(100)
+			o.wantLines("WARN", line, line)
+		})
+	})
 }
 
 // brokenHandle fails the handling of a run, and panics at another.

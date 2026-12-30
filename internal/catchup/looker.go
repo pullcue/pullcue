@@ -45,7 +45,8 @@ type LookGitHub interface {
 	// installation cannot see it.
 	PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (list githubapp.UpdatedPullRequests, ok bool, err error)
 	// FinishedRuns lists the workflow runs on a commit that have finished, each as the
-	// event of its webhook. ok is false if the installation can see no runs there.
+	// event of its webhook. ok is false if the installation can see no such repository,
+	// and the error matches githubapp.ErrNoPermission if it may not read the runs.
 	FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) (runs []githubapp.WorkflowRunEvent, ok bool, err error)
 }
 
@@ -280,15 +281,20 @@ type target struct {
 	owner, name  string
 	// happened is the time that what the look finds is dated at.
 	happened time.Time
+	// noRuns has a look say only once that it may not read the workflow runs.
+	noRuns *sync.Once
 }
 
 func (t target) ref(pr int) records.PRRef {
 	return records.PRRef{Installation: t.installation, Repository: t.repository, Number: pr}
 }
 
-func (t target) attrs(pr int) []any {
-	return []any{"installation", int64(t.installation), "repository", t.owner + "/" + t.name, "repository_id", int64(t.repository), "pr", pr}
+// attrs names the repository in the log, and prAttrs one of its pull requests.
+func (t target) attrs() []any {
+	return []any{"installation", int64(t.installation), "repository", t.owner + "/" + t.name, "repository_id", int64(t.repository)}
 }
+
+func (t target) prAttrs(pr int) []any { return append(t.attrs(), "pr", pr) }
 
 // ask makes a call to GitHub as an installation, unless its looks have to wait. An
 // error that means that they have to is a *waitError.
@@ -306,7 +312,7 @@ func (k *Looker) ask(installation records.InstallationID, call func() error) err
 // can say how far the look has got.
 func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending) {
 	e := ending{since: l.Mark, read: map[int]bool{}}
-	t := target{installation: l.Installation, repository: l.Repository, happened: l.FirstMissed}
+	t := target{installation: l.Installation, repository: l.Repository, happened: l.FirstMissed, noRuns: &sync.Once{}}
 	repo, why, err := k.repository(ctx, t)
 	e.repository = repo.FullName
 	switch {
@@ -447,7 +453,7 @@ func (k *Looker) leaveOut(ctx context.Context, t target, l records.Look, prs []g
 		return l, err
 	}
 	k.log.Error("a pull request is left out after it failed at 5 looks at its repository, so what changed there may not have been told",
-		append(t.attrs(prs[i].Number), "err", errs[i])...)
+		append(t.prAttrs(prs[i].Number), "err", errs[i])...)
 	errs[i] = nil
 	return l, nil
 }
@@ -488,7 +494,7 @@ func (k *Looker) readAll(ctx context.Context, t target, prs []githubapp.UpdatedP
 func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			k.log.Error("a look at a pull request panicked", append(t.attrs(pr), "panic", p, "stack", string(debug.Stack()))...)
+			k.log.Error("a look at a pull request panicked", append(t.prAttrs(pr), "panic", p, "stack", string(debug.Stack()))...)
 			err = fmt.Errorf("the pass panicked: %v", p)
 		}
 	}()
@@ -499,10 +505,10 @@ func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
 		err = k.runsOn(ctx, t, pr, mergeSHA)
 	}
 	if err != nil {
-		k.log.Debug("could not look at a pull request", append(t.attrs(pr), "err", err)...)
+		k.log.Debug("could not look at a pull request", append(t.prAttrs(pr), "err", err)...)
 		return err
 	}
-	k.log.Debug("looked at a pull request", t.attrs(pr)...)
+	k.log.Debug("looked at a pull request", t.prAttrs(pr)...)
 	return nil
 }
 
@@ -510,13 +516,23 @@ func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
 // as its webhook would be, but dated as all that the look finds. Those that are still
 // going send a webhook when they finish. Which runs count is for the pass to say: it
 // tells of none twice, so a run can be handled again at another look.
+//
+// Without the permission to read them the pull request is done all the same, because
+// its next look would be refused too. That is a warning, because nothing else in
+// PullCue finds it out: the GitHub App's registration has the permission, and GitHub
+// sends no webhook about a run while the installation does not.
 func (k *Looker) runsOn(ctx context.Context, t target, pr int, mergeSHA string) error {
 	runs, ok, err := k.github.FinishedRuns(ctx, int64(t.installation), t.owner, t.name, mergeSHA)
-	if err != nil {
+	switch {
+	case errors.Is(err, githubapp.ErrNoPermission):
+		t.noRuns.Do(func() {
+			k.log.Warn("the GitHub App may not read a repository's workflow runs, so nobody is told of a workflow that fails there after a merge; an owner of the account has to approve its Actions permission in GitHub's settings", append(t.attrs(), "err", err)...)
+		})
+		return nil
+	case err != nil:
 		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
-	}
-	if !ok {
-		k.log.Debug("GitHub shows no workflow runs in the repository", t.attrs(pr)...)
+	case !ok:
+		k.log.Debug("GitHub shows no repository when asked for its workflow runs", t.prAttrs(pr)...)
 	}
 	for _, run := range runs {
 		if err := k.passes.Handle(ctx, githubapp.Delivery{Event: run}, t.happened); err != nil {

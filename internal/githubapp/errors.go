@@ -52,23 +52,28 @@ var ErrInstallationGone = errors.New("the GitHub App has no such installation")
 // matches it is an *Error.
 var ErrInstallationSuspended = errors.New("the installation is suspended")
 
-// Is makes GitHub's answer about a suspended installation match
-// ErrInstallationSuspended. Only the message tells it from any other 403.
+// ErrNoPermission means that GitHub refuses a call because the installation does not
+// have the permission that it needs. The error that matches it is an *Error.
+var ErrNoPermission = errors.New("the installation does not have the permission")
+
+// Is makes GitHub's answers about a suspended installation and about a permission
+// match ErrInstallationSuspended and ErrNoPermission. Only the message tells them from
+// any other 403.
 func (e *Error) Is(target error) bool {
-	return target == ErrInstallationSuspended && e.Status == http.StatusForbidden &&
-		strings.Contains(e.Message, "installation has been suspended")
+	if e.Status != http.StatusForbidden {
+		return false
+	}
+	switch target {
+	case ErrInstallationSuspended:
+		return strings.Contains(e.Message, "installation has been suspended")
+	case ErrNoPermission:
+		return strings.Contains(e.Message, "not accessible by integration")
+	}
+	return false
 }
 
 // IsNotFound reports whether err is GitHub answering 404.
 func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
-
-// isNoPermission reports whether err is GitHub answering that the installation does
-// not have the permission that the call needs. Only the message tells it from any
-// other 403.
-func isNoPermission(err error) bool {
-	e, ok := errors.AsType[*Error](err)
-	return ok && e.Status == http.StatusForbidden && strings.Contains(e.Message, "not accessible by integration")
-}
 
 // IsUnauthorized reports whether err is GitHub answering 401, which it does
 // when it refuses the credentials a call was made with.

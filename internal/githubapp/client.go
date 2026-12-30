@@ -71,12 +71,13 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 
 // FinishedRuns lists the workflow runs on a commit that have finished, each as the
 // event that GitHub's webhook at its end decodes to. GitHub lists a run that was run
-// again once, with its last attempt, so it is left out while that is still going. If
-// there are more than 1,000 runs, GitHub gives the 1,000 that were created last.
+// again once, with its last attempt, so it is left out while that is still going. GitHub
+// documents that it gives up to 1,000 runs, and not which. It was seen to give the
+// newest first.
 //
-// ok is false if the installation can see no runs there: the repository does not
-// exist, or the installation does not have the permission to read Actions. GitHub
-// sends no webhook about a run without that permission either.
+// ok is false if the installation can see no such repository. The error matches
+// ErrNoPermission if the installation may not read Actions. GitHub sends no webhook
+// about a run without that permission either.
 func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha string) (runs []WorkflowRunEvent, ok bool, err error) {
 	path := repoPath(owner, name) + "/actions/runs?head_sha=" + url.QueryEscape(sha) + "&per_page=" + strconv.Itoa(perPage)
 	for path != "" {
@@ -88,7 +89,7 @@ func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha string) (run
 			} `json:"workflow_runs"`
 		}
 		h, err := c.call(ctx, "list_workflow_runs", http.MethodGet, path, nil, &page)
-		if IsNotFound(err) || isNoPermission(err) {
+		if IsNotFound(err) {
 			return nil, false, nil
 		}
 		if err != nil {
