@@ -41,7 +41,7 @@ internal/
   signed/        signing a value with an expiry, and verifying one
   linking/       account linking and unlinking
   signin/        Sign in with GitHub for the status page: the two cookies, the callback and the pages
-  catchup/       the pass over GitHub's delivery log
+  catchup/       the pass over GitHub's delivery log, and the look at a repository that missed webhooks
   peopleleft/    the daily check for people who have left Slack or GitHub, and what is removed about someone who has left the chat platform or a user group that was disabled there
   alerts/        telling whoever runs PullCue, on the chat platform, what is wrong with the deployment, and when it is over
   slackui/       Slack's screens: the /pullcue command and its help, the rule forms, the App Home tab, the subscription and defaults forms and the offer's buttons
@@ -60,7 +60,7 @@ dev/diagrams/    draws docs/diagrams, the diagrams of how the data flows, from o
 
 `githubapp` and `slackapp` are named that way so that they do not clash with the package names of client libraries.
 
-`catchup` holds one object. It is a package of its own, because it has nothing to do with notifications.
+`catchup` holds two objects, `catchup.Runner` and `catchup.Looker`. It is a package of its own, because it has nothing to do with notifications.
 
 ## Which package uses which
 
@@ -182,6 +182,7 @@ Slack is the only chat platform today. Others may follow, as [design.md](design.
 | `linking.Linker` | `records.DB`, `githubapp.OAuth`, a `signed.Signer`, a `chat.Sender`, a `chat.Directory`, GitHub and its web address, and the address its links go to | Begins a link and returns the URL. Serves the page that says what GitHub will ask, GitHub's redirect and the confirmation page. Disconnects a user. Removes links when a chat user is deactivated, under whatever tenant they are stored, or when a GitHub user leaves, and for one who leaves, everything they have chosen. `MemberRemoved` is for the webhook. `RemoveUnlessMember` does the same for the installations it is given. Imports supplied links, which only the development tool calls for now |
 | `signed.Signer` | A key derived from a secret and a label, which for linking and for the sign-in are the GitHub client secret and a label of their own | Signs a value of a named kind with an expiry, and verifies one. Refuses a value of another kind, or signed under another secret or label |
 | `catchup.Runner` | `githubapp.App`, through a small interface of its own, `records.DB` and a clock. The interval, the overlap and the retry limit are constants | One pass over the delivery log, and the pass a timer runs, which is skipped if another pass finished recently. `app` runs the first at startup and the second on the interval |
+| `catchup.Looker` | `records.DB`, GitHub and `pass.Runner`, each of these two through a small interface of its own, a clock and a logger. In memory: what GitHub allows each installation, and when it last looked at each repository. The limits are constants | `Run` looks at each repository that missed webhooks: lists the pull requests that changed since, has a pass made over each, and records how far it has got. `ObserveLimit` takes in how many calls an installation has left. Nothing calls it yet |
 | `peopleleft.Runner` | `records.DB`, GitHub, `linking.Linker`, `rules.Service` and the chat platform, each through a small interface of its own, the chat user that alerts go to, if it is one, the platform's name, a clock, a pause and a logger. The times are constants | `CheckGitHub` and `CheckChat`, each for a timer of its own, run one half of the daily check if it is due. `CheckChat` also looks for user groups that rules ping and that were disabled. `ChatUserLeft` removes the links and the pings of a chat user who was deactivated, for the check and for `slackui.UI`, and logs it if alerts go to them |
 | `alerts.Runner` | `records.DB`, a `chat.Sender`, a `chat.Directory`, the channel or user alerts go to, a function that reads the deployment's problems and one that judges this copy's socket, this copy's name and start time, the version and host that the messages name, a clock and a logger. In memory: whether it has seen the bot in the channel and the first message sent, and its last failure to join or post. The times are constants | The check for startup, which logs where alerts go, with the name of a user, and the check a timer runs, which leaves the deployment's problems alone if another copy has just read them. Joins the channel, sends the first message, and sends and resolves alerts. Takes a problem as its own `alerts.Problem`, so that it does not use `status`. `LastFailure` gives the last failure. `app` builds it unless alerts are off, runs the first check at startup and the second on the interval, and hands it the problems that `status` judges |
 | `alerts`' decision and message builders | Nothing. They are functions | Say, from one kind of problem, its record and the time, what to do and what the record becomes. Build the first message, and an alert, open or resolved, from its record |

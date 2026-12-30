@@ -4,7 +4,8 @@
 // Package catchup reads GitHub's webhook delivery log and asks GitHub to
 // send again the deliveries that PullCue did not handle, so that webhooks
 // missed while it was stopped, unreachable or failing are handled late
-// rather than lost.
+// rather than lost. It also has the look at a repository that missed webhooks,
+// which finds what changed there from GitHub's present state.
 package catchup
 
 import (
