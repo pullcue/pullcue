@@ -25,8 +25,8 @@ type Error struct {
 	// Message is GitHub's explanation, when it gave one.
 	Message string
 	// RateLimited is whether GitHub refused the call for a rate limit: it
-	// answered 429, or 403 and said that no calls are left, when to try again,
-	// or in its message that a rate limit is the reason.
+	// answered 429, or it answered 403 and a header said that no calls are left
+	// or when to try again, or the message named a rate limit.
 	RateLimited bool
 	// LimitedUntil is when a call can be made again, if RateLimited is true. See
 	// RateLimitedUntil.
@@ -42,7 +42,9 @@ func (e *Error) Error() string {
 }
 
 // ErrInstallationGone means that GitHub gives no token for an installation because
-// it has none with that ID, as after the app is uninstalled.
+// it has none with that ID, as after the app is uninstalled. The error of a call made
+// with a token that was cached before then does not match it, because no token was
+// asked for. A cached token can be used for up to 55 minutes.
 var ErrInstallationGone = errors.New("the GitHub App has no such installation")
 
 // ErrInstallationSuspended means that GitHub refuses an installation's call, the one

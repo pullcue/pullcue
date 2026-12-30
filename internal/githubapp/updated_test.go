@@ -117,12 +117,37 @@ func TestPullRequestsUpdatedSinceInAnotherRepository(t *testing.T) {
 }
 
 func TestPullRequestsUpdatedSinceNotFound(t *testing.T) {
-	for _, answer := range []string{apiFixture(t, "pull_request.no_repository.json"), `{"data":{"repository":null}}`} {
-		f := newFake(t)
-		f.handleGraphQL(func(gqlRequest) string { return answer })
-		if list, ok, err := f.app().Client(7).PullRequestsUpdatedSince(context.Background(), "pullcue", "gone", time.Time{}); err != nil || ok || list.PullRequests != nil {
-			t.Errorf("list = %+v, ok %v, err %v", list, ok, err)
-		}
+	f := newFake(t)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.no_repository.json") })
+	if list, ok, err := f.app().Client(7).PullRequestsUpdatedSince(context.Background(), "pullcue", "gone", time.Time{}); err != nil || ok || list.PullRequests != nil {
+		t.Errorf("list = %+v, ok %v, err %v", list, ok, err)
+	}
+}
+
+// The caller takes ok being false for a repository that is gone, and a short list for
+// a whole one. An answer that says neither is an error.
+func TestPullRequestsUpdatedSinceUnclear(t *testing.T) {
+	page := func(node string) string {
+		return `{"data":{"repository":{"databaseId":5,"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[
+			{"number":3,"updatedAt":"2026-12-30T02:00:00Z","state":"OPEN","closedAt":null},` + node + `]}}}`
+	}
+	for name, answer := range map[string]string{
+		"no data and no reason":          `{"data":null}`,
+		"no repository and no reason":    `{"data":{"repository":null}}`,
+		"a message in place of data":     `{"message":"Something went wrong"}`,
+		"a pull request is null":         page("null") + `}`,
+		"a pull request is null, denied": page("null") + `,"errors":[{"type":"FORBIDDEN","path":["repository","pullRequests","nodes",1],"message":"x"}]}`,
+		"a pull request is not found":    page("null") + `,"errors":[{"type":"NOT_FOUND","path":["repository","pullRequests","nodes",1],"message":"x"}]}`,
+		"not found, without saying what": `{"data":null,"errors":[{"type":"NOT_FOUND","message":"x"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.handleGraphQL(func(gqlRequest) string { return answer })
+			list, ok, err := f.app().Client(7).PullRequestsUpdatedSince(context.Background(), "acme", "api", time.Time{})
+			if err == nil || ok || list.PullRequests != nil {
+				t.Errorf("list = %+v, ok %v, err %v", list, ok, err)
+			}
+		})
 	}
 }
 
@@ -136,12 +161,22 @@ func TestPullRequestsUpdatedSinceFailsOnTheSecondPage(t *testing.T) {
 	}
 }
 
-// GitHub leaves entries out of a list within each pull request when it answers for
-// many of them, so this query asks for none.
-func TestUpdatedPullRequestsAsksForNoNestedList(t *testing.T) {
-	_, query, _ := strings.Cut(queries, "\nquery UpdatedPullRequests(")
-	query, _, _ = strings.Cut(query, "\n}")
-	if !strings.Contains(query, "\n      nodes { number updatedAt state closedAt }\n") {
-		t.Errorf("the query asks for something else of each pull request:\n%s", query)
+// The fixtures are the same whatever the query asks for, so its text is held here. In
+// another order, or without the cursor, the list would end too early or never. With only
+// the open ones, or without the repository's ID, it would lack what the caller needs. It
+// asks for no list within a pull request, because GitHub leaves entries out of those
+// when it answers for many pull requests.
+func TestUpdatedPullRequestsQuery(t *testing.T) {
+	const want = `($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    databaseId
+    pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number updatedAt state closedAt }
+    }
+  }`
+	_, query, _ := strings.Cut(queries, "\nquery UpdatedPullRequests")
+	if query, _, _ = strings.Cut(query, "\n}"); query != want {
+		t.Errorf("the query is\n%s\nwant\n%s", query, want)
 	}
 }

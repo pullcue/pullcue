@@ -27,14 +27,15 @@ func (r refusal) serve(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, r.body)
 }
 
-// The times are from GitHub's documentation of its rate limits, and the refusal
-// with only a message is one that it gave on 2026-12-29.
+// The rules are from GitHub's documentation of its rate limits, and the times are made
+// up. The refusal with a message and no header is one that GitHub gave on 2026-12-29.
 func TestRateLimitedUntil(t *testing.T) {
 	const (
 		inAnHour  = "1797512400"
 		seen      = `{"message":"API rate limit exceeded for integration ID Iv23abc. If you reach out to GitHub Support for help, please include the request ID 1DE9."}`
 		secondary = `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`
 		typed     = `{"errors":[{"type":"RATE_LIMITED","message":"x"}]}`
+		older     = `{"errors":[{"type":"RATE_LIMIT","message":"x"}]}`
 		untyped   = `{"errors":[{"message":"You have exceeded a secondary rate limit."}]}`
 	)
 	now := newFake(t).clock.now()
@@ -65,6 +66,10 @@ func TestRateLimitedUntil(t *testing.T) {
 
 		{"a query, no calls left", true, refusal{200, none, typed}, hour},
 		{"a query, told when to try again", true, refusal{200, map[string]string{"Retry-After": "90"}, typed}, now.Add(90 * time.Second)},
+		{"a query, by the other type", true, refusal{200, none, older}, hour},
+		{"a query, by a message in place of data and errors", true, refusal{200, some, secondary}, minute},
+		{"a query, by a message beside null data", true, refusal{200, some, `{"data":null,"message":"You have exceeded a secondary rate limit."}`}, minute},
+		{"a query, by such a message and a header", true, refusal{200, map[string]string{"Retry-After": "90"}, secondary}, now.Add(90 * time.Second)},
 		{"a query, by the message", true, refusal{200, some, untyped}, minute},
 		{"a query, refused with 403", true, refusal{403, some, secondary}, minute},
 		{"a query with another error", true, refusal{200, none, `{"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}`}, time.Time{}},
@@ -103,6 +108,7 @@ func TestInstallationTokenRefusals(t *testing.T) {
 	}{
 		{"deleted", refusal{404, nil, `{"message":"Not Found"}`}, true, false},
 		{"suspended", refusal{403, nil, `{"message":"This installation has been suspended"}`}, false, true},
+		{"another status with those words", refusal{422, nil, `{"message":"This installation has been suspended"}`}, false, false},
 		{"refused for another reason", refusal{403, nil, `{"message":"Forbidden"}`}, false, false},
 		{"refused for a rate limit", refusal{403, map[string]string{"Retry-After": "60"}, `{"message":"You have exceeded a secondary rate limit."}`}, false, false},
 		{"failing", refusal{500, nil, ``}, false, false},

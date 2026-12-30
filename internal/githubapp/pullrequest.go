@@ -186,6 +186,14 @@ func (e *GraphQLError) notFound() bool {
 	return len(e.Errors) > 0
 }
 
+// noRepository reports whether every error says that the repository itself does not
+// exist, and not something in it.
+func (e *GraphQLError) noRepository() bool {
+	return e.notFound() && !slices.ContainsFunc(e.Errors, func(m GraphQLMessage) bool {
+		return len(m.Path) != 1 || m.Path[0] != "repository"
+	})
+}
+
 // PullRequest reads a pull request's current state, with the checks on its
 // head commit if withChecks is true. ok is false if the repository or the
 // pull request does not exist, or the installation cannot see it.
@@ -298,13 +306,13 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 // UpdatedPullRequests is a repository's pull requests in the order of their last
 // update, the latest first.
 type UpdatedPullRequests struct {
-	// RepositoryID is the repository that GitHub's answer is about. It is another
-	// than was meant if a repository has come to have the name since.
+	// RepositoryID is the repository that GitHub's answer is about. It differs from
+	// the one the caller meant if another repository has taken the name since.
 	RepositoryID int64
 	PullRequests []UpdatedPullRequest
 }
 
-// UpdatedPullRequest is what the list of them by update time says of a pull request.
+// UpdatedPullRequest is what UpdatedPullRequests says of one pull request.
 type UpdatedPullRequest struct {
 	Number int
 	// UpdatedAt is when GitHub says it was last changed. A finished check does not
@@ -328,14 +336,14 @@ func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name strin
 			} `json:"repository"`
 		}
 		err := c.query(ctx, "list_pull_requests", "UpdatedPullRequests", vars, &data)
-		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
+		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.noRepository() {
 			return UpdatedPullRequests{}, false, nil
 		}
 		if err != nil {
 			return UpdatedPullRequests{}, false, err
 		}
 		if data.Repository == nil {
-			return UpdatedPullRequests{}, false, nil
+			return UpdatedPullRequests{}, false, fmt.Errorf("GitHub gave neither the pull requests of %s/%s nor a reason", owner, name)
 		}
 		if vars["after"] != nil && data.Repository.DatabaseID != list.RepositoryID {
 			return UpdatedPullRequests{}, false, fmt.Errorf("another repository has come to be %s/%s while its pull requests were listed", owner, name)
@@ -343,6 +351,9 @@ func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name strin
 		list.RepositoryID = data.Repository.DatabaseID
 		page := data.Repository.PullRequests
 		for _, n := range page.Nodes {
+			if n == nil {
+				return UpdatedPullRequests{}, false, fmt.Errorf("GitHub left a pull request out of the list for %s/%s", owner, name)
+			}
 			if n.UpdatedAt.Before(since) {
 				return list, true, nil
 			}
@@ -379,10 +390,18 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 	var resp struct {
 		Data   json.RawMessage  `json:"data"`
 		Errors []GraphQLMessage `json:"errors"`
+		// Message can be all that a refusal has. GitHub's documentation says that one
+		// for a secondary rate limit can have the status 200 and a message, and not
+		// where the message is.
+		Message string `json:"message"`
 	}
 	h, err := a.send(ctx, http.MethodPost, a.graphQL, creds, req, &resp)
 	if err != nil {
 		return err
+	}
+	noData := len(resp.Data) == 0 || string(resp.Data) == "null"
+	if noData && len(resp.Errors) == 0 && resp.Message != "" {
+		resp.Errors = []GraphQLMessage{{Message: resp.Message}}
 	}
 	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() }) {
 		e := &GraphQLError{Errors: resp.Errors}
@@ -506,8 +525,10 @@ func (p *gqlPullData) pullRequest() PullRequest {
 
 // gqlUpdated is one page of pull requests, as the UpdatedPullRequests query gives it.
 type gqlUpdated struct {
-	PageInfo gqlPageInfo      `json:"pageInfo"`
-	Nodes    []gqlUpdatedPull `json:"nodes"`
+	PageInfo gqlPageInfo `json:"pageInfo"`
+	// Nodes can hold a null, which would otherwise be read as a pull request last
+	// updated in the year 1, and so as the end of the list.
+	Nodes []*gqlUpdatedPull `json:"nodes"`
 }
 
 type gqlUpdatedPull struct {

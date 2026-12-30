@@ -59,7 +59,8 @@ func (e *GraphQLError) rateLimited() bool {
 	return false
 }
 
-// Limit is how many calls GitHub says an installation has left, and of how many.
+// Limit is how many calls GitHub says an installation has left, and how many it has
+// in all.
 type Limit struct {
 	Installation int64
 	// Resource is which of GitHub's limits it is: core for the REST API, graphql
