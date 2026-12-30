@@ -126,13 +126,14 @@ The store's interface, what is kept in it and how old records are removed are in
 
 PullCue does not have to run without a break. A restart is the normal way to change its configuration, and one copy is enough for any size of customer.
 
-- **It catches up when it starts.** GitHub keeps a log of the webhooks it sent. From it PullCue learns which repositories it missed something in. It looks at the pull requests that changed there, as they are at present, and sends the notifications that are still due.
+- **It catches up when it starts.** PullCue asks GitHub which pull requests changed since it last asked, compares them with its own records, and sends the notifications that are still due.
 - **After more than 30 minutes it sends one message to each.** A person or a channel that missed several things gets them in one list, as [features.md](features.md#after-an-outage) describes.
-- **The limit is 3 days.** That is how long GitHub keeps the log. A PullCue stopped for longer can miss what changed before that.
-- **The same mechanism covers failures while running.** If PullCue could not handle a webhook, for example because GitHub's API was unreachable, it looks at that repository within about 15 minutes.
+- **It asks again every 5 minutes** while it runs. So a webhook that GitHub never sent, or that PullCue could not handle, makes a notification a few minutes late.
+- **It tells what is so at present.** What came and went in between is not told, and in rare cases something else is missed. [implementation.md](implementation.md#what-pullcue-can-miss) lists them.
+- **The limit is 30 days.** A PullCue stopped for longer can miss what changed before that.
 - **Trouble with Slack loses nothing for a day.** What is to be told waits in the store, and PullCue tries again until Slack takes it, for up to 24 hours.
 
-How this works is in [implementation.md](implementation.md#catching-up).
+How this works is in [implementation.md](implementation.md#asking-github-what-changed).
 
 ### Running more than one copy
 
@@ -180,7 +181,7 @@ The three rows are independent, so any combination works. Four rules keep this o
 | Connection | Direction | Exposure needed |
 |---|---|---|
 | Slack events and commands | Outbound websocket from PullCue (Socket Mode) | None |
-| Slack and GitHub API calls, including reading GitHub's webhook log | Outbound from PullCue | None |
+| Slack and GitHub API calls, including asking GitHub every 5 minutes what changed | Outbound from PullCue | None |
 | GitHub webhooks | Inbound to PullCue | Reachable from GitHub. For github.com that means the internet. |
 | Linking a GitHub account, and signing in to the status page | Browser to PullCue | Reachable from the user's browser only, so an internal hostname works |
 | Setup page, and the return to it from GitHub after creating or installing the GitHub App, and from Slack after installing the Slack App | Browser to PullCue, during setup | Reachable from the browsers of the people doing the install |
@@ -444,7 +445,7 @@ The Secret column says which file a variable belongs in. The setup page's GitHub
 ## Open questions
 
 - **GitHub flavour.** The design assumes GitHub Enterprise Cloud on github.com, where it has been tried with a trial enterprise whose people have personal accounts. GitHub Enterprise Server and Enterprise Managed Users need checking, mainly for webhook reachability. For managed users there is one more thing to check: whether the GitHub App can read their accounts by ID, which GitHub refuses for a managed user the caller may not see. PullCue does that only when someone's stored login has stopped matching. If the app cannot, a managed user who is renamed is refused in Slack until they link again, and loses their link and settings if they leave one of several organisations.
-- **Customers who cannot expose a webhook endpoint.** GitHub's device flow would remove the OAuth callback, but webhooks would still need polling or a relay.
+- **Customers who cannot expose a webhook endpoint.** PullCue asks GitHub every 5 minutes what changed, so most notifications would come without webhooks, a few minutes late. Linking an account would still need GitHub's device flow in place of the OAuth callback, and the status page and the alerts would have to know that no webhooks are expected.
 - **Slack Enterprise Grid.** The org-level design follows Slack's documentation. It has been tried in one workspace of a Grid sandbox, and works there. What was tried and what is left to confirm are in [implementation.md](implementation.md#open-questions) and [install-design.md](install-design.md#open-questions).
 - **Supplying account links.** How whoever runs the deployment supplies a list of links is not decided. Options are a file named in `settings.env` or a command.
 - **Personal accounts.** Support follows GitHub's documentation and has not been tested. The thing to confirm is that a manifest that asks for the Members organisation permission registers and installs cleanly on a personal account.

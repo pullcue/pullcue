@@ -126,7 +126,7 @@ This event says nothing about checks. A combined "ready to merge" event is liste
 - An ignored check never adds a line to the DM or causes an edit. A check the DM already lists stays listed if the user ignores it later.
 - A re-run that passes sends nothing. A check that a DM already lists stays listed.
 - A check that fails again on the same commit sends nothing if the author has been told of it. If they have not, for example because Slack refused the DM, they are told then.
-- A check can fail before the PR is opened on its commit, or while the PR is closed. The author is told when the PR is opened or reopened, if that is within 24 hours and the check still fails. This is an ordinary notification, however old the failure is.
+- A check can fail before the PR is opened on its commit, or while the PR is closed. The author is told when the PR is opened or reopened, if the check still fails. This is an ordinary notification, however old the failure is.
 - Drafts are included. A draft whose checks fail tells its author like any other PR.
 
 #### Post-merge workflow failed
@@ -252,7 +252,7 @@ A user can subscribe to at most 50 repositories with each GitHub account. That k
 - **A deactivated Slack user.** Their links are removed and their subscriptions stay, as after unlinking. A channel notification that pings them [stops doing so](#the-ping).
 - **Leaving.** A GitHub user who is no longer a member of any organisation PullCue is installed on loses their link and their subscriptions. If they come back, they are offered each repository afresh.
 - **A renamed or transferred repository.** A subscription holds the repository's ID, so it keeps working. The name on the App Home tab is updated the next time PullCue sends the user a notification about the repository, or when they save its form.
-- **Catching up.** An event caught up after an outage can send an offer, under the same conditions. A PR that has closed since does not, because offers are only for open PRs.
+- **After an outage.** A PR that changed during an outage can lead to an offer, under the same conditions. One that has closed since does not, because offers are only for open PRs.
 - **Links supplied by the customer.** A service account linked that way gets offers like anyone else.
 - **Bot accounts.** Ignored, as everywhere.
 
@@ -538,13 +538,13 @@ The message is "Another review is required from acme/payments", without the team
 
 ## After an outage
 
-A notification can be held up in three ways: PullCue is stopped, GitHub delivers its webhooks late, or Slack takes no messages. None of them loses it at once. When PullCue starts, it finds out from GitHub what it missed. While Slack takes no messages, PullCue keeps what it has to tell, tries again, and sends it once Slack takes messages again. How it works is in [implementation.md](implementation.md#catching-up).
+A notification can be held up in three ways: PullCue is stopped, GitHub's webhooks come late or not at all, or Slack takes no messages. None of them loses it at once. When PullCue starts, and every 5 minutes, it asks GitHub which PRs changed, and finds what no webhook told it. While Slack takes no messages, PullCue keeps what it has to tell, tries again, and sends it once Slack takes messages again. How it works is in [implementation.md](implementation.md#asking-github-what-changed).
 
-- **Up to 30 minutes late, everything is sent.** A notification that fell due during the outage arrives after it, for people and channels alike. The 30 minutes count from when it happened on GitHub. A check run counts from when GitHub first tried to tell PullCue or, if GitHub was the one that was late, from when it did, because the app that reports a check run can give it any time. What PullCue finds after it was stopped or could not be reached counts from the first webhook it missed about that repository.
-- **After more than 30 minutes, a person gets one DM.** If one thing is due, it is the usual DM, with "Late notification due to an outage" under it. If several are, it is a list with a line for each PR, which links to it and says what happened:
+- **Up to 30 minutes late, everything is sent.** A notification that fell due during the outage arrives after it, for people and channels alike. The 30 minutes count from when it happened on GitHub. A check run counts from when GitHub told PullCue, because the app that reports a check run can give it any time. What PullCue finds when it asks GitHub counts from the last time it was up to date.
+- **After more than 30 minutes, a person gets one DM.** If one thing is due, it is the usual DM, with "This notification is late because PullCue is catching up" under it. If several are, it is a list with a line for each PR, which links to it and says what happened:
 
   ```
-  PullCue missed a few updates due to an outage. Here is what happened to your pull requests:
+  PullCue is catching up. Here is what happened to your pull requests:
 
   • PR 12 Fix the login page: approved
   • PR 15 Add export: changes requested by @sam, checks failed
@@ -553,10 +553,10 @@ A notification can be held up in three ways: PullCue is stopped, GitHub delivers
 
   The repository is named before the number if the PRs are in more than one. A checks failed DM that is there already for the same commit is edited, and its checks are not in the list. If another check fails on a commit whose failure was in a list, the author gets the usual DM, which names every failed check. An offer to subscribe to a repository is never late, and is sent as always.
 - **After more than 30 minutes, a channel's posts are brought up to date first.** Each is edited to show the PR as it is now, and gets the reactions that its channel notification asks for.
-- **What is left for the channel is one message.** That is the PRs that would have been posted meanwhile and are still open, and what a channel notification reports as a reply or a new message about a PR that is posted already. If it is one thing, it is sent as on any day, with "Late notification due to an outage" under it. If there are several, they are a list with a line for each PR:
+- **What is left for the channel is one message.** That is the PRs that would have been posted meanwhile and are still open, and what a channel notification reports as a reply or a new message about a PR that is posted already. If it is one thing, it is sent as on any day, with "This notification is late because PullCue is catching up" under it. If there are several, they are a list with a line for each PR:
 
   ```
-  PullCue missed a few updates due to an outage, the following is a condensed list of updates:
+  PullCue is catching up, the following is a condensed list of updates:
 
   • [Open, Approved] PR 1234 Add rate limits
   • [Open] PR 1255 Fix the retry loop
@@ -569,10 +569,11 @@ A notification can be held up in three ways: PullCue is stopped, GitHub delivers
   - **The last line** mentions everyone whom the channel notifications ping, once each, if a PR of theirs is new to the channel or needs another review, and has not been approved. If there is nobody to mention, there is no such line.
 - **A PR that is only in a list gets no post of its own.** What happens to it later is a reply in the list's thread, which names the PR, also if the channel notification asks for reactions. If the notification asks for a new message, it is one. The list itself is never edited and gets no reactions.
 - **What came on time goes out as on any day,** after the late message. Only something that is due between two late things is in the list with them.
-- **Late notifications wait for each other.** PullCue holds them until what it missed has come in, for at most 10 minutes, so that one message can tell all of them. A person or a channel can still get more than one late message for one outage, for example when more comes in after the first has gone, or when more than 30 PRs are waiting for them.
-- **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two. A check that failed while PullCue was stopped and has passed since is told to nobody. A failed check can also be missed, mostly where checks finish more than an hour after the push. [implementation.md](implementation.md#what-catch-up-does-not-find) lists the cases.
+- **Late notifications wait for each other.** PullCue holds them until it has asked GitHub what it missed, for at most 10 minutes, so that one message can tell all of them. A person or a channel can still get more than one late message for one outage, for example when more comes in after the first has gone, or when more than 30 PRs are waiting for them.
+- **It describes the PR as it is now.** If a PR was approved, had its approvals dismissed and was approved again while PullCue was stopped, the author gets one DM, not two. A check that failed while PullCue was stopped and has passed since is told to nobody. In rare cases something that is still so is missed too, such as a check that fails on a PR that nobody has changed for more than 24 hours, if its webhook was lost. [implementation.md](implementation.md#what-pullcue-can-miss) lists the cases.
 - **A notification that no longer applies is not sent.** A PR that was opened and merged during the outage is not posted to a channel, because a closed PR is never posted for the first time. Reviews complete, changes requested and checks failed are not sent for a PR that has since merged or closed, nor checks failed after a new push. A post-merge workflow failure can still be sent. A notification that the user has since switched off, or one for a channel notification that has since been deleted, is not sent either.
-- **The limits are 3 days and 24 hours.** GitHub keeps its record of events for 3 days. If PullCue was stopped for longer, it can miss what changed before that. A notification that PullCue has not been able to send for 24 hours is dropped.
+- **The limits are 30 days and 24 hours.** If PullCue was stopped for more than 30 days, it can miss what changed before that. A notification that PullCue has not been able to send for 24 hours is dropped.
+- **A repository that PullCue is newly installed on** is treated in the same way. Its open PRs that changed in the last 24 hours are new to PullCue. Those that match a channel notification are posted within a few minutes, and as one list if there are several from more than 30 minutes ago. This is not so when PullCue is first installed for an organisation, where it tells nothing from before.
 - **Slack commands and forms are not replayed.** A `/pullcue` command run, a button pressed or a form submitted while PullCue is stopped fails, and the user does it again.
 
 ## Small and large installations
