@@ -69,6 +69,7 @@ func TestBehindAfterAnOutage(t *testing.T) {
 				f.wantBehind("during the first round", p, true)
 				f.run(other)
 				f.wantBehind("during the round of another copy", other, true)
+				time.Sleep(time.Minute)
 			}
 			return nil
 		}
@@ -86,8 +87,8 @@ func TestBehindAfterAnOutage(t *testing.T) {
 		}
 		f.until(at(95))
 		f.run(p)
-		f.wantBehind("after exactly half an hour", p, false)
-		f.until(at(100))
+		f.wantBehind("half an hour after it began", p, false)
+		time.Sleep(time.Second)
 		f.wantBehind("after more", p, true)
 	})
 }

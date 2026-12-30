@@ -529,14 +529,18 @@ func (f *failingList) List(ctx context.Context, prefix string) ([]store.Record, 
 // that GitHub limits them, that the installation is suspended and since when a pull request
 // fails.
 func TestRoundFacts(t *testing.T) {
+	suspended := `,"suspended_at":"2026-12-01T10:00:00Z"`
 	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app":
 			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+enterpriseOwner+`}`)
 		case "/app/installations":
-			_, _ = io.WriteString(w, `[`+installJSON(7, accountJSON(1, "acme"))+`,`+installJSON(8, accountJSON(2, "beta"))+`,{"id":9,"account":`+accountJSON(3, "gone")+`,"suspended_at":"2026-12-01T10:00:00Z"}]`)
+			_, _ = io.WriteString(w, `[`+installJSON(7, accountJSON(1, "acme"))+`,`+installJSON(8, accountJSON(2, "beta"))+`,{"id":9,"account":`+accountJSON(3, "gone")+suspended+`},`+installJSON(91, accountJSON(4, "just"))+`]`)
 		case "/app/installations/7/access_tokens", "/app/installations/8/access_tokens":
 			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/app/installations/91/access_tokens":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"message":"This installation has been suspended"}`)
 		case "/installation/repositories":
 			_, _ = io.WriteString(w, `{"total_count":0,"repositories":[]}`)
 		case "/graphql":
@@ -550,13 +554,22 @@ func TestRoundFacts(t *testing.T) {
 	if got := a.roundFacts(t.Context()); !reflect.DeepEqual(got, status.Rounds{}) {
 		t.Errorf("before the first round: %+v", got)
 	}
+	since := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
+	wantBehind := func(when string, want bool) {
+		t.Helper()
+		if behind, err := a.Worker.Behind(t.Context(), since); err != nil || behind != want {
+			t.Errorf("%s the worker takes it that PullCue is behind: %v, %v; want %v", when, behind, err, want)
+		}
+	}
+	wantBehind("before the first round", true)
 	before := time.Now()
 	if err := a.Poller.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	wantBehind("after it", false)
 
 	rounds, _, err := a.Records.Rounds(t.Context())
-	if err != nil || len(rounds) != 3 {
+	if err != nil || len(rounds) != 4 {
 		t.Fatalf("the rounds are %+v, %v", rounds, err)
 	}
 	later := rounds[0].BeganAt.Add(5 * time.Minute)
@@ -564,7 +577,6 @@ func TestRoundFacts(t *testing.T) {
 	if err != nil || !claimed {
 		t.Fatalf("not claimed: %v", err)
 	}
-	since := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
 	claim.Failing = []records.FailingPR{{Repository: 1, Name: "acme/api", Number: 5, Since: since.Add(time.Hour), Fails: 1}, {Repository: 1, Name: "acme/api", Number: 6, Since: since, Fails: 13}}
 	later = later.Add(time.Second)
 	if err := a.Records.EndRound(t.Context(), claim, true, later); err != nil {
@@ -576,7 +588,7 @@ func TestRoundFacts(t *testing.T) {
 	a.Passes.ToldByRound()
 
 	got := a.roundFacts(t.Context())
-	if got.Err != nil || !got.Listed || got.Told != 2 || len(got.Accounts) != 3 {
+	if got.Err != nil || !got.Listed || got.Told != 2 || len(got.Accounts) != 4 {
 		t.Fatalf("got %+v", got)
 	}
 	acme, beta, gone := got.Accounts[0], got.Accounts[1], got.Accounts[2]
@@ -589,9 +601,23 @@ func TestRoundFacts(t *testing.T) {
 	if gone.Login != "gone" || !gone.NotYet || !gone.Suspended || !gone.HeldUntil.IsZero() {
 		t.Errorf("got %+v, want a suspended account", gone)
 	}
+	// Suspended since the installations were listed. That is no limit on calls.
+	if just := got.Accounts[3]; just.Login != "just" || !just.NotYet || just.Suspended || !just.HeldUntil.IsZero() {
+		t.Errorf("got %+v, want an account that PullCue has not asked about, and no wait", just)
+	}
 	if body := getStatus(t, a); !strings.Contains(body, "PullCue does not ask about gone, because the installation there is suspended.") ||
 		!strings.Contains(body, "Since it started, PullCue has told people of 2 changes that it found this way.") {
 		t.Errorf("the page does not say how the rounds stand:\n%s", body)
+	}
+
+	// The suspension ends. The next round there can begin 4 minutes after the last.
+	suspended = ""
+	before = time.Now()
+	if err := a.Poller.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.roundFacts(t.Context()).Accounts[2]; got.Suspended || !got.NotYet || got.Since.Before(before) {
+		t.Errorf("got %+v, want an account that counts from the end of its suspension at %v", got, before)
 	}
 
 	broken := &failingList{Store: a.Store}

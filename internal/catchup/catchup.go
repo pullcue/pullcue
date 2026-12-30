@@ -229,7 +229,7 @@ func toAskFor(attempts []githubapp.Attempt, c records.CatchUp) []githubapp.Attem
 		if w == nil {
 			w = &webhook{latest: a}
 			byGUID[a.GUID] = w
-			if a.GUID != "" && AsksAgain(a) {
+			if AsksAgain(a) {
 				all = append(all, w)
 			}
 		}

@@ -130,7 +130,7 @@ func TestStartMakesARound(t *testing.T) {
 		return true
 	})
 	cfg := fullConfig(t)
-	cfg.StoreURL = "file:" + filepath.Join(t.TempDir(), "pullcue.db")
+	cfg.StoreURL, cfg.MetricsListenAddr = "file:"+filepath.Join(t.TempDir(), "pullcue.db"), "127.0.0.1:0"
 	st, err := store.Open(t.Context(), cfg.StoreURL, store.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +161,10 @@ func TestStartMakesARound(t *testing.T) {
 		t.Fatalf("no message after 30 seconds:\n%s", logs)
 	}
 	<-logs.seen
+	_, counts := fetch(t, logged(t, logs.String(), `msg="Prometheus metrics are being served" addr=(\S+)`), "/metrics")
+	if want := "\npullcue_catchup_changes_total 1\n"; !strings.Contains(counts, want) {
+		t.Errorf("the metrics lack %q:\n%s", want, counts)
+	}
 	cancel()
 	if err := <-stopped; err != nil {
 		t.Error(err)
