@@ -102,7 +102,7 @@ PullCue looks for problems every five minutes. How soon it tells you depends on 
 |---|---|
 | The GitHub App is public | At the next check after it is made public, and at once when PullCue starts |
 | Webhooks are failing | 20 to 40 minutes after the first failure. PullCue first asks GitHub to send them again, which often puts it right |
-| PullCue cannot check for missed webhooks | After about an hour |
+| PullCue has not caught up on missed webhooks | After about an hour |
 | Any other | After 10 to 15 minutes, so that one that comes and goes is not reported |
 
 ## What is reported
@@ -120,7 +120,7 @@ The alert itself says what to do. [Troubleshooting](troubleshooting.md) has more
 | Webhooks are failing | Error | GitHub cannot reach PullCue, or PullCue does not accept what it sends | `webhooks` |
 | The Slack App is not set up as this release needs | Warning | The bot lacks a scope | `slack-install` |
 | The Slack App has been added to no workspace | Error | On Enterprise Grid, an Org Admin has still to add it to a workspace. Nobody can use it until then. PullCue may not be able to post this one, but the status page shows it | `slack-workspaces` |
-| PullCue cannot check for missed webhooks | Warning | PullCue cannot ask GitHub for the webhooks it missed, so some notifications may never be sent | `catchup` |
+| PullCue has not caught up on missed webhooks | Warning | PullCue has not been able to check GitHub's log for webhooks it missed, or it has not finished looking at what changed in a repository that they came from. Some notifications may be late or never be sent | `catchup` |
 | A copy of PullCue is not connected to Slack | Error | `/pullcue` and the Home tab may not answer. Notifications are still sent | `socket` |
 
 ## What alerts cannot tell you

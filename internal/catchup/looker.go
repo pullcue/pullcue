@@ -117,6 +117,17 @@ func NewLooker(d LookerDeps) *Looker {
 // call. It is safe for concurrent use.
 func (k *Looker) ObserveLimit(l githubapp.Limit) { k.allowances.observe(l) }
 
+// HeldUntil returns until when this copy makes no look at an installation's repositories
+// because of GitHub's limits on calls, or zero if they do not hold it up. A suspended
+// installation is no such reason. It is safe for concurrent use.
+func (k *Looker) HeldUntil(installation records.InstallationID) time.Time {
+	w, held := errors.AsType[*waitError](k.allowances.check(int64(installation), k.now()))
+	if !held || w.why == suspended {
+		return time.Time{}
+	}
+	return w.until
+}
+
 // Wake says that there is a repository to look at, so that its look need not wait for
 // the timer. It does not block, and is safe for concurrent use.
 func (k *Looker) Wake() {

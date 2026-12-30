@@ -28,6 +28,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 	"github.com/pullcue/pullcue/internal/slackapp"
 	"github.com/pullcue/pullcue/internal/status"
+	"github.com/pullcue/pullcue/internal/store"
 )
 
 // statusStandIns serves GitHub's API and Slack's Web API for the status
@@ -504,5 +505,76 @@ func TestQueueFacts(t *testing.T) {
 		Refused:  5, Expired: 5}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// failingList is a store that cannot list records.
+type failingList struct{ store.Store }
+
+func (failingList) List(context.Context, string) ([]store.Record, error) {
+	return nil, errors.New("locked")
+}
+
+// The page counts the repositories that are still to be looked at, and says since when
+// the first has waited and whether GitHub's limits hold up that one. One that was
+// looked at, and a damaged record, are not among them.
+func TestLookFacts(t *testing.T) {
+	first := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)
+	gh, slack := statusStandIns(t, workspaceAuth, http.StatusOK)
+	a := statusApp(t, gh, slack)
+	check := func(when string, want status.Looks) {
+		t.Helper()
+		if got := a.lookFacts(t.Context()); got != want {
+			t.Errorf("%s: %+v, want %+v", when, got, want)
+		}
+	}
+	check("with none", status.Looks{})
+
+	for i, repo := range []records.RepositoryID{3, 1, 2} {
+		// The first of them is in installation 7, and the others are in 8.
+		inst := records.InstallationID(8)
+		if i == 0 {
+			inst = 7
+		}
+		at := first.Add(time.Duration(i) * time.Minute)
+		if _, err := a.Records.AddMissed(t.Context(), inst, repo, []time.Time{at}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.Store.Create(t.Context(), store.Record{Key: "looks/7/4", Value: []byte(`"damaged"`)}); err != nil {
+		t.Fatal(err)
+	}
+	check("with three", status.Looks{Waiting: 3, Oldest: first})
+
+	until := time.Now().Add(time.Hour)
+	a.Looker.ObserveLimit(githubapp.Limit{Installation: 8, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
+	check("while GitHub limits another account", status.Looks{Waiting: 3, Oldest: first})
+	a.Looker.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
+	check("while GitHub limits its account", status.Looks{Waiting: 3, Oldest: first, HeldUntil: until})
+	if body := getStatus(t, a); !strings.Contains(body, "PullCue missed webhooks from 3 repositories,") || !strings.Contains(body, "so PullCue waits until ") {
+		t.Errorf("the page does not say what waits:\n%s", body)
+	}
+
+	looks, _, err := a.Records.Looks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range looks {
+		if l.Installation != 7 {
+			continue
+		}
+		l, _, err := a.Records.ClaimLook(t.Context(), l, "a", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Records.EndLook(t.Context(), l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("once the first was looked at", status.Looks{Waiting: 2, Oldest: first.Add(time.Minute), HeldUntil: until})
+
+	a.Records = records.New(failingList{a.Store})
+	if got := a.lookFacts(t.Context()); got.Err == nil || got.Waiting != 0 {
+		t.Errorf("with a store that fails: %+v", got)
 	}
 }

@@ -5,6 +5,7 @@ package catchup
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -141,4 +142,32 @@ func TestSuspension(t *testing.T) {
 		t.Errorf("no error is noted as %v", err)
 	}
 	checkWaits(t, a, 8, at(0), 0, time.Time{})
+}
+
+// The status page is told of a wait for GitHub's limits, and of no other.
+func TestHeldUntil(t *testing.T) {
+	now := at(0)
+	k := NewLooker(LookerDeps{Now: func() time.Time { return now }})
+	want := func(when string, until time.Time) {
+		t.Helper()
+		if got := k.HeldUntil(7); !got.Equal(until) {
+			t.Errorf("%s: held until %v, want %v", when, got, until)
+		}
+	}
+	want("at first", time.Time{})
+	k.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(40)})
+	want("with few calls left", at(40))
+	if got := k.HeldUntil(8); !got.IsZero() {
+		t.Errorf("another installation is held until %v", got)
+	}
+	now = at(40)
+	want("when the allowance starts again", time.Time{})
+	_ = k.allowances.note(7, refusedLimit(at(50)), now)
+	want("after a refusal", at(50))
+	now = at(50)
+	_ = k.allowances.note(7, fmt.Errorf("asking: %w", githubapp.ErrInstallationSuspended), now)
+	if k.allowances.check(7, now) == nil {
+		t.Error("a suspended installation does not wait")
+	}
+	want("while suspended", time.Time{})
 }

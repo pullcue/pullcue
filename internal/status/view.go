@@ -114,7 +114,7 @@ func view(f Facts, c Copy, now time.Time) page {
 				appRow(f.App),
 				installedRow(f.Installations),
 				webhooksRow(f.Webhooks, f.CatchUp),
-				missedRow(f.CatchUp, c.Started, now),
+				missedRow(f.CatchUp, f.Looks, c.Started, now),
 			}},
 			{Name: "Slack", Rows: []row{
 				slackRow(f.Slack),
@@ -364,25 +364,62 @@ func catchUpProblem(c CatchUp, started, now time.Time) string {
 		return ""
 	}
 	return "No check for missed webhooks has finished since " + since +
-		", so PullCue is not asking GitHub for the webhooks it missed. The log says why."
+		", so PullCue may have missed webhooks without knowing it. The log says why no check has finished."
 }
 
-// missedRow shows the last finished check for missed webhooks. started is
-// when this copy started.
-func missedRow(c CatchUp, started, now time.Time) row {
+// looksWaiting says how many repositories are still to be looked at, and since when
+// the first of them has been waiting. There is at least one.
+func looksWaiting(l Looks) string {
+	which := "The first of them"
+	if l.Waiting == 1 {
+		which = "The repository"
+	}
+	return "PullCue missed webhooks from " + count(l.Waiting, "repository", "repositories") +
+		", and has not finished looking at what changed there. " + which + " has been waiting since " + at(l.Oldest)
+}
+
+// looksProblem is the lines for repositories that are still to be looked at, one of
+// them for longer than looksOverdue, or none if there is no such repository. They are
+// true whatever keeps the look: a call that fails, a suspended installation, which can
+// keep it for days, or the number of pull requests.
+func looksProblem(l Looks, now time.Time) []string {
+	if l.Waiting == 0 || now.Sub(l.Oldest) <= looksOverdue {
+		return nil
+	}
+	why := "PullCue keeps trying. If a try has failed, the log says why."
+	if !l.HeldUntil.IsZero() {
+		why = "GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until " +
+			at(l.HeldUntil) + " before it goes on there."
+	}
+	return []string{looksWaiting(l) + ", so some notifications may not have been sent.", why}
+}
+
+// missedRow shows the last finished check for missed webhooks, and the repositories
+// that are still to be looked at. started is when this copy started.
+func missedRow(c CatchUp, l Looks, started, now time.Time) row {
 	r := row{Name: "Missed webhooks", ID: "missed-webhooks"}
-	what := "Every " + waited(catchUpEvery) + " PullCue checks with GitHub for webhooks it missed, and asks for them again."
+	what := "Every " + waited(catchUpEvery) + " PullCue checks GitHub's log for webhooks it missed, and then looks at what changed in the repositories they came from."
 	switch {
 	case c.Err != nil:
 		r.problem(unread(c.Err))
-		return r
 	case !c.Found, c.SetupPending:
 		r.line(what + " The first check has not finished yet.")
 	default:
 		r.line(what + " The last check finished at " + at(c.FinishedAt) + ".")
 	}
-	if p := catchUpProblem(c, started, now); p != "" {
+	if p := catchUpProblem(c, started, now); c.Err == nil && p != "" {
 		r.problem(p)
+	}
+	overdue := looksProblem(l, now)
+	switch {
+	case l.Err != nil:
+		r.problem("PullCue could not check which repositories are still to be looked at: " + l.Err.Error())
+	case len(overdue) > 0:
+		for _, p := range overdue {
+			r.problem(p)
+		}
+	case l.Waiting > 0:
+		r.line(looksWaiting(l) + ".")
 	}
 	return r
 }

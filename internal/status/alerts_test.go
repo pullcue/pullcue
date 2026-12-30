@@ -110,11 +110,23 @@ var presentCases = []struct {
 		LevelError, "The Slack App has been added to no workspace", UsualWait,
 		[]string{"Nobody can use PullCue yet, because the Slack App has not been added to a workspace. An Org Admin adds it to each workspace that should have it.", seeGuide}},
 	{"catch-up", KeyCatchUp, func(f *Facts) { f.CatchUp.FinishedAt = started.Add(-time.Hour) },
-		LevelWarning, "PullCue cannot check for missed webhooks", 0,
-		[]string{"No check for missed webhooks has finished since 2026-12-17 08:00:00 UTC, so PullCue is not asking GitHub for the webhooks it missed. The log says why.", seeGuide}},
+		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
+		[]string{"No check for missed webhooks has finished since 2026-12-17 08:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", seeGuide}},
 	{"catch-up, no record", KeyCatchUp, func(f *Facts) { f.CatchUp = CatchUp{} },
-		LevelWarning, "PullCue cannot check for missed webhooks", 0,
-		[]string{"No check for missed webhooks has finished since PullCue started at 2026-12-17 09:00:00 UTC, so PullCue is not asking GitHub for the webhooks it missed. The log says why.", seeGuide}},
+		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
+		[]string{"No check for missed webhooks has finished since PullCue started at 2026-12-17 09:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.", seeGuide}},
+	{"a repository to look at", KeyCatchUp, func(f *Facts) { f.Looks = Looks{Waiting: 1, Oldest: started} },
+		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
+		[]string{"PullCue missed webhooks from 1 repository, and has not finished looking at what changed there. The repository has been waiting since 2026-12-17 09:00:00 UTC, so some notifications may not have been sent.",
+			"PullCue keeps trying. If a try has failed, the log says why.", seeGuide}},
+	{"both reasons", KeyCatchUp, func(f *Facts) {
+		f.CatchUp.FinishedAt = started
+		f.Looks = Looks{Waiting: 2, Oldest: started, HeldUntil: drawn.Add(time.Minute)}
+	},
+		LevelWarning, "PullCue has not caught up on missed webhooks", 0,
+		[]string{"No check for missed webhooks has finished since 2026-12-17 09:00:00 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.",
+			"PullCue missed webhooks from 2 repositories, and has not finished looking at what changed there. The first of them has been waiting since 2026-12-17 09:00:00 UTC, so some notifications may not have been sent.",
+			"GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until 2026-12-17 10:01:00 UTC before it goes on there.", seeGuide}},
 }
 
 func TestAlertsPresent(t *testing.T) {
@@ -183,6 +195,7 @@ func TestAlertsUnknown(t *testing.T) {
 			[]string{KeyGitHubInstallations, KeyGitHubSuspended, KeyGitHubIgnored}},
 		{"delivery log", func(f *Facts) { f.Webhooks = Webhooks{Err: errRead} }, []string{KeyWebhooks}},
 		{"catch-up record", func(f *Facts) { f.CatchUp = CatchUp{Err: errRead} }, []string{KeyCatchUp}},
+		{"repositories to look at", func(f *Facts) { f.CatchUp.FinishedAt, f.Looks = started.Add(CatchUpStale), Looks{Err: errRead} }, []string{KeyCatchUp}},
 		{"Slack", func(f *Facts) { f.Slack = Slack{Err: errRead} }, []string{KeySlackInstall, KeySlackWorkspaces}},
 		{"workspaces", func(f *Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, errRead }, []string{KeySlackWorkspaces}},
 	}
@@ -199,6 +212,45 @@ func TestAlertsUnknown(t *testing.T) {
 				if key != KeyGitHubCredentials || !f.App.Refused {
 					t.Errorf("%s is present", key)
 				}
+			}
+		})
+	}
+}
+
+// Each of the two reasons for the alert that PullCue has not caught up stands by itself.
+// Neither is over because the other is not there, or could not be read.
+func TestTheReasonsForCatchUp(t *testing.T) {
+	now := started.Add(CatchUpStale)
+	recent, stale := CatchUp{Found: true, FinishedAt: now}, CatchUp{Found: true, FinishedAt: started.Add(-time.Second)}
+	overdue, fresh := Looks{Waiting: 1, Oldest: started.Add(-time.Second)}, Looks{Waiting: 1, Oldest: started}
+	young, old := started, started.Add(-time.Second)
+	tests := []struct {
+		name    string
+		c       CatchUp
+		l       Looks
+		started time.Time
+		want    string
+	}{
+		{"neither", recent, Looks{}, old, "absent"},
+		{"an hour's wait", recent, fresh, old, "absent"},
+		{"more than an hour's", recent, overdue, old, "present"},
+		{"more than an hour's, for a copy that cannot tell of the checks", stale, overdue, young, "present"},
+		{"more than an hour's, with the checks unread", CatchUp{Err: errRead}, overdue, old, "present"},
+		{"no check, with the repositories unread", stale, Looks{Err: errRead}, old, "present"},
+		{"nothing wrong with the repositories, for a copy that cannot tell of the checks", stale, fresh, young, "unknown"},
+		{"nothing wrong with the checks, and the repositories unread", recent, Looks{Err: errRead}, old, "unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := healthy()
+			f.CatchUp, f.Looks = tt.c, tt.l
+			present, unknown := Alerts(f, tt.started, now)
+			j := judged{present: map[string]Alert{}, unknown: unknown}
+			for _, a := range present {
+				j.present[a.Key] = a
+			}
+			if got := j.state(KeyCatchUp); got != tt.want {
+				t.Errorf("the alert is %s, want %s", got, tt.want)
 			}
 		})
 	}

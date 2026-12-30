@@ -39,6 +39,7 @@ type Facts struct {
 	Slack         Slack
 	Queue         Queue
 	CatchUp       CatchUp
+	Looks         Looks
 	Alerts        AlertsTo
 	Access        Access
 }
@@ -203,6 +204,20 @@ type CatchUp struct {
 	// webhooks that setup mode refused, has still to finish.
 	FirstStart   time.Time
 	SetupPending bool
+}
+
+// Looks are the repositories that PullCue missed webhooks from and whose changes it
+// has still to look at.
+type Looks struct {
+	Err error
+	// Waiting is how many there are, and Oldest since when the one that has waited
+	// longest has been waiting. It is zero if there is none.
+	Waiting int
+	Oldest  time.Time
+	// HeldUntil is until when the look at that one waits, because GitHub limits the
+	// calls that PullCue makes for its account. It is zero if this copy knows of no
+	// such wait.
+	HeldUntil time.Time
 }
 
 // refusedInSetup reports whether setup mode refused the attempt, so that its

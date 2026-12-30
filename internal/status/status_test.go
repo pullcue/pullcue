@@ -138,7 +138,7 @@ func TestHealthyPage(t *testing.T) {
 	expectIn(t, "Slack App", sectionOf(t, body, "Slack App"), "<p>Installed in the Example workspace. It posts as PullCue.</p>")
 	expectIn(t, "Notifications", sectionOf(t, body, "Notifications"), "<p>No notifications are waiting to be sent.</p>")
 	expectIn(t, "Missed webhooks", sectionOf(t, body, "Missed webhooks"),
-		"<p>Every 15 minutes PullCue checks with GitHub for webhooks it missed, and asks for them again. The last check finished at 2026-12-17 09:50:00 UTC.</p>")
+		"<p>Every 15 minutes PullCue checks GitHub&#39;s log for webhooks it missed, and then looks at what changed in the repositories they came from. The last check finished at 2026-12-17 09:50:00 UTC.</p>")
 	expectIn(t, "Connection to Slack", sectionOf(t, body, "Connection to Slack"), "<p>Connected since 2026-12-17 09:01:00 UTC.</p>")
 	expectIn(t, "Version", sectionOf(t, body, "Version"), "<p>1.2.3, running since 2026-12-17 09:00:00 UTC.</p>")
 }
@@ -653,13 +653,13 @@ func TestCatchUpNeverRun(t *testing.T) {
 	f := healthy()
 	f.CatchUp = CatchUp{}
 	sec := sectionOf(t, draw(t, f, true).Body.String(), "Missed webhooks")
-	expectIn(t, "Missed webhooks", sec, "<p>Every 15 minutes PullCue checks with GitHub for webhooks it missed, and asks for them again. The first check has not finished yet.</p>")
+	expectIn(t, "Missed webhooks", sec, "<p>Every 15 minutes PullCue checks GitHub&#39;s log for webhooks it missed, and then looks at what changed in the repositories they came from. The first check has not finished yet.</p>")
 }
 
 // Catch-up is a problem once no pass has finished for more than an hour,
 // counted from the last pass or from this copy's start, whichever is later.
 func TestCatchUpStale(t *testing.T) {
-	const rest = ", so PullCue is not asking GitHub for the webhooks it missed. The log says why."
+	const rest = ", so PullCue may have missed webhooks without knowing it. The log says why no check has finished."
 	finished := func(at time.Time) CatchUp { return CatchUp{Found: true, FinishedAt: at} }
 	tests := []struct {
 		name    string
@@ -779,4 +779,66 @@ func TestGathersEachTime(t *testing.T) {
 	if calls != 2 {
 		t.Errorf("gathered %d times, want 2", calls)
 	}
+}
+
+// The repositories that are still to be looked at have a line of their own, which is
+// a problem once the first of them has waited for more than an hour.
+func TestRepositoriesToLookAt(t *testing.T) {
+	const (
+		keepsTrying = "PullCue keeps trying. If a try has failed, the log says why."
+		limited     = "GitHub limits how many calls PullCue can make for that repository's account, so PullCue waits until 2026-12-17 10:40:00 UTC before it goes on there."
+	)
+	fresh, hour := drawn.Add(-time.Minute), drawn.Add(-time.Hour)
+	last := "The last check finished at 2026-12-17 09:50:00 UTC."
+	old := hour.Add(-time.Second)
+	stale := CatchUp{Found: true, FinishedAt: old}
+	tests := []struct {
+		name  string
+		looks Looks
+		c     CatchUp
+		// lines are the row's lines after the first, and those that are a problem begin
+		// with "!".
+		lines []string
+	}{
+		{"none", Looks{}, healthy().CatchUp, nil},
+		{"one", Looks{Waiting: 1, Oldest: fresh}, healthy().CatchUp,
+			[]string{"PullCue missed webhooks from 1 repository, and has not finished looking at what changed there. The repository has been waiting since 2026-12-17 09:59:00 UTC."}},
+		{"several, for an hour", Looks{Waiting: 3, Oldest: hour}, healthy().CatchUp,
+			[]string{"PullCue missed webhooks from 3 repositories, and has not finished looking at what changed there. The first of them has been waiting since 2026-12-17 09:00:00 UTC."}},
+		{"one, for more than an hour", Looks{Waiting: 1, Oldest: old}, healthy().CatchUp,
+			[]string{"!PullCue missed webhooks from 1 repository, and has not finished looking at what changed there. The repository has been waiting since 2026-12-17 08:59:59 UTC, so some notifications may not have been sent.",
+				"!" + keepsTrying}},
+		{"several, for more than an hour, at GitHub's limit", Looks{Waiting: 3, Oldest: old, HeldUntil: drawn.Add(40 * time.Minute)}, healthy().CatchUp,
+			[]string{"!PullCue missed webhooks from 3 repositories, and has not finished looking at what changed there. The first of them has been waiting since 2026-12-17 08:59:59 UTC, so some notifications may not have been sent.",
+				"!" + limited}},
+		{"unread", Looks{Err: errRead}, healthy().CatchUp,
+			[]string{"!PullCue could not check which repositories are still to be looked at: context deadline exceeded"}},
+		{"beside checks that do not finish", Looks{Waiting: 1, Oldest: fresh}, stale,
+			[]string{"!No check for missed webhooks has finished since 2026-12-17 08:59:59 UTC, so PullCue may have missed webhooks without knowing it. The log says why no check has finished.",
+				"PullCue missed webhooks from 1 repository, and has not finished looking at what changed there. The repository has been waiting since 2026-12-17 09:59:00 UTC."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := missedRow(tt.c, tt.looks, old, drawn)
+			var lines []string
+			for _, l := range r.Lines[1:] {
+				if l.Problem {
+					l.Text = "!" + l.Text
+				}
+				lines = append(lines, l.Text)
+			}
+			if !slices.Equal(lines, tt.lines) {
+				t.Errorf("lines\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(tt.lines, "\n"))
+			}
+			if first := r.Lines[0]; first.Problem || tt.c == healthy().CatchUp && !strings.HasSuffix(first.Text, " "+last) {
+				t.Errorf("the first line is %+v", first)
+			}
+		})
+	}
+
+	// What could be read is shown beside what could not.
+	f := healthy()
+	f.CatchUp, f.Looks = CatchUp{Err: errRead}, Looks{Waiting: 1, Oldest: fresh}
+	expectIn(t, "Missed webhooks", sectionOf(t, draw(t, f, true).Body.String(), "Missed webhooks"),
+		`<p class="problem">PullCue could not check this: context deadline exceeded</p>`, "<p>PullCue missed webhooks from 1 repository,")
 }

@@ -39,6 +39,9 @@ const (
 	// CatchUpStale is how long may go by without a finished catch-up pass
 	// before that is a problem. It is four of catch-up's intervals.
 	CatchUpStale = time.Hour
+	// looksOverdue is how long a repository may wait to be looked at before that is
+	// a problem.
+	looksOverdue = time.Hour
 	// SocketDownFor is how long a copy's socket must have been without a
 	// connection before that is a problem.
 	SocketDownFor = 10 * time.Minute
@@ -103,7 +106,7 @@ var kinds = []kind{
 	{KeyWebhooks, LevelError, "Webhooks are failing", WebhooksWait, judgeWebhooks},
 	{KeySlackInstall, LevelWarning, "The Slack App is not set up as this release needs", UsualWait, judgeSlackInstall},
 	{KeySlackWorkspaces, LevelError, "The Slack App has been added to no workspace", UsualWait, judgeSlackWorkspaces},
-	{KeyCatchUp, LevelWarning, "PullCue cannot check for missed webhooks", 0, judgeCatchUp},
+	{KeyCatchUp, LevelWarning, "PullCue has not caught up on missed webhooks", 0, judgeCatchUp},
 }
 
 // socketKind is the problem SocketAlert judges.
@@ -266,19 +269,26 @@ func judgeSlackWorkspaces(m moment) ([]string, bool) {
 	return some(noWorkspace(m.Slack)), m.Slack.Err == nil && m.Slack.WorkspacesErr == nil
 }
 
-// judgeCatchUp finds no problem only when a pass has finished lately. A copy
-// that started less than CatchUpStale ago, with no such pass, cannot tell: the
-// passes may have been failing since before it started, and an alert about
-// that is not over because PullCue was restarted.
+// judgeCatchUp finds a problem when no pass has finished lately, or when a
+// repository has waited for too long to be looked at, and says both if both hold.
+// Each stands whether or not the other could be read, but there is no problem only if
+// neither does.
+//
+// A copy that started less than CatchUpStale ago, with no pass that finished lately,
+// cannot tell whether passes fail: they may have been failing since before it started,
+// and an alert about that is not over because PullCue was restarted. How long a
+// repository has waited is on its record, so every copy can tell.
 func judgeCatchUp(m moment) ([]string, bool) {
-	c := m.CatchUp
-	if c.Err != nil {
-		return nil, false
+	c, l := m.CatchUp, m.Looks
+	var s []string
+	if c.Err == nil {
+		s = some(catchUpProblem(c, m.started, m.now))
 	}
-	if p := catchUpProblem(c, m.started, m.now); p != "" {
-		return some(p), true
+	if l.Err == nil {
+		s = append(s, looksProblem(l, m.now)...)
 	}
-	return nil, c.Found && m.now.Sub(c.FinishedAt) <= CatchUpStale
+	lately := c.Err == nil && c.Found && m.now.Sub(c.FinishedAt) <= CatchUpStale
+	return s, len(s) > 0 || lately && l.Err == nil
 }
 
 // some is a list of the sentence, or of nothing if it is empty.

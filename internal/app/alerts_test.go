@@ -78,6 +78,7 @@ func TestReading(t *testing.T) {
 		{"Slack unread", func(f *status.Facts) { f.Slack.Err = down }, old, nil, []string{status.KeySlackInstall, status.KeySlackWorkspaces}, false},
 		{"the workspaces unread", func(f *status.Facts) { f.Slack.OrgLevel, f.Slack.WorkspacesErr = true, down }, old,
 			nil, []string{status.KeySlackWorkspaces}, false},
+		{"the repositories to look at unread", func(f *status.Facts) { f.Looks = status.Looks{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
 		{"the catch-up record unread", func(f *status.Facts) { f.CatchUp = status.CatchUp{Err: down} }, old, nil, []string{status.KeyCatchUp}, false},
 		{"no pass for long", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, old, []string{status.KeyCatchUp}, nil, true},
 		{"no pass for long, for a young copy", func(f *status.Facts) { f.CatchUp = status.CatchUp{} }, young, nil, []string{status.KeyCatchUp}, false},
@@ -343,6 +344,9 @@ func TestACheckReadsEveryFact(t *testing.T) {
 	if err := a.Records.PutCatchUp(t.Context(), records.CatchUp{ReadTo: started.Add(-time.Hour), FinishedAt: started.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := a.Records.AddMissed(t.Context(), 7, 1, []time.Time{started}, started); err != nil {
+		t.Fatal(err)
+	}
 	// A copy that had just started could not tell about catch-up.
 	a.now = func() time.Time { return started.Add(status.CatchUpStale + time.Minute) }
 
@@ -353,6 +357,9 @@ func TestACheckReadsEveryFact(t *testing.T) {
 	}
 	if want := []string{status.KeyWebhooks, status.KeySlackInstall, status.KeyCatchUp}; !slices.Equal(present, want) || len(r.Unknown) > 0 || !r.Whole {
 		t.Errorf("present %v, unknown %v, whole %v; want %v, none and true", present, r.Unknown, r.Whole, want)
+	}
+	if n := len(r.Present); n == 0 || !strings.Contains(strings.Join(r.Present[n-1].Lines, "\n"), "PullCue missed webhooks from 1 repository,") {
+		t.Errorf("the last problem does not name the repository that waits: %+v", r.Present)
 	}
 	if reads.left <= 0 || reads.left > 5*time.Second {
 		t.Errorf("a fact may take %v to read, want at most 5 seconds", reads.left)
@@ -609,7 +616,7 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 		wantAlerts(t, platform, when, messages...)
 	}
 
-	const open = "⚠️ Warning: PullCue cannot check for missed webhooks"
+	const open = "⚠️ Warning: PullCue has not caught up on missed webhooks"
 	run(2 * time.Hour)
 	want("after two hours with no pass", open)
 	for range 4 {
@@ -627,5 +634,76 @@ func TestCatchUpAlertOverRestarts(t *testing.T) {
 	now = now.Add(catchup.Interval)
 	finished = now
 	run(15 * time.Minute)
-	want("after a pass", "✅ Resolved: PullCue cannot check for missed webhooks")
+	want("after a pass", "✅ Resolved: PullCue has not caught up on missed webhooks")
+}
+
+// The alert comes an hour after a repository began to wait for its look. It stays
+// while the looks fail, and over an addition, and ends when the look is given up.
+func TestAlertForARepositoryToLookAt(t *testing.T) {
+	var (
+		start    = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+		now      = start
+		db       = records.New(store.NewMemory())
+		platform = &chattest.Fake{}
+		a        = &App{Records: db, Looker: catchup.NewLooker(catchup.LookerDeps{Records: db, Now: func() time.Time { return now }})}
+	)
+	r := factsRunner(db, platform, func() status.Facts {
+		f := goodFacts(now)
+		f.Looks = a.lookFacts(t.Context())
+		return f
+	}, start.Add(-24*time.Hour), func() time.Time { return now })
+	// claimed gives the record that waits, claimed by a copy that looks.
+	claimed := func() records.Look {
+		t.Helper()
+		looks, _, err := db.Looks(t.Context())
+		if err != nil || len(looks) != 1 {
+			t.Fatalf("%d repositories wait, %v; want one", len(looks), err)
+		}
+		l, ok, err := db.ClaimLook(t.Context(), looks[0], "a", now)
+		if err != nil || !ok {
+			t.Fatalf("not claimed: %v", err)
+		}
+		return l
+	}
+	missed := func() {
+		t.Helper()
+		if _, err := db.AddMissed(t.Context(), 7, 1, []time.Time{now.Add(-2 * time.Minute)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runTo := func(after time.Duration, each func()) {
+		t.Helper()
+		for now.Before(start.Add(after)) {
+			now = now.Add(alerts.Interval)
+			if each != nil {
+				each()
+			}
+			if err := r.TimedCheck(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fails := func() {
+		if err := db.FailLook(t.Context(), claimed(), 0, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const title = "PullCue has not caught up on missed webhooks"
+	missed()
+	runTo(time.Hour, fails)
+	wantAlerts(t, platform, "after an hour")
+	runTo(time.Hour+alerts.Interval, fails)
+	wantAlerts(t, platform, "after more than an hour", "⚠️ Warning: "+title)
+	missed()
+	runTo(10*time.Hour, fails)
+	wantAlerts(t, platform, "while the looks fail", "⚠️ Warning: "+title)
+	if n := len(platform.CallsOf(chattest.OpEdit)); n != 0 {
+		t.Errorf("%d edits of an open alert", n)
+	}
+	if ended, err := db.EndLook(t.Context(), claimed()); err != nil || !ended {
+		t.Fatalf("ended %v, %v", ended, err)
+	}
+	runTo(10*time.Hour+15*time.Minute, nil)
+	wantAlerts(t, platform, "once the look is given up", "✅ Resolved: "+title)
 }

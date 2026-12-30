@@ -78,6 +78,7 @@ func (a *App) readFacts(ctx context.Context, forPage bool) status.Facts {
 	read(func(ctx context.Context) { f.Webhooks = webhookFacts(a.GitHub.Deliveries(ctx, "")) })
 	read(func(ctx context.Context) { f.Slack = slackFacts(ctx, a.Slack) })
 	read(func(ctx context.Context) { f.CatchUp = catchUpFacts(a.Records.CatchUp(ctx)) })
+	read(func(ctx context.Context) { f.Looks = a.lookFacts(ctx) })
 	if forPage {
 		read(func(ctx context.Context) { f.Alerts = a.alertsTo(ctx) })
 	}
@@ -288,6 +289,19 @@ func catchUpFacts(c records.CatchUp, found bool, err error) status.CatchUp {
 		return status.CatchUp{Err: err}
 	}
 	return status.CatchUp{Found: found, FinishedAt: c.FinishedAt, FirstStart: c.FirstStart, SetupPending: c.SetupPending}
+}
+
+// lookFacts reads which repositories are still to be looked at. A damaged record is
+// left out, as a damaged entry of the queue is: the repository is not looked at, the
+// log has an error that says so, and nothing would take a line about it off the page
+// until the repository misses another webhook.
+func (a *App) lookFacts(ctx context.Context) status.Looks {
+	looks, _, err := a.Records.Looks(ctx)
+	if err != nil || len(looks) == 0 {
+		return status.Looks{Err: err}
+	}
+	oldest := slices.MinFunc(looks, func(x, y records.Look) int { return x.WaitingSince.Compare(y.WaitingSince) })
+	return status.Looks{Waiting: len(looks), Oldest: oldest.WaitingSince, HeldUntil: a.Looker.HeldUntil(oldest.Installation)}
 }
 
 // copyName is the name of this copy of PullCue: its hostname, which is the
