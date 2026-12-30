@@ -20,6 +20,9 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
+// LookInterval is how often a timer runs Looker.Run after its first run.
+const LookInterval = time.Minute
+
 const (
 	// renewEvery is how often a look says that it is still going on. Another copy
 	// may take it over 3 minutes after it last did.
@@ -28,7 +31,9 @@ const (
 	// atOnce how many of them at a time.
 	batchSize = 100
 	atOnce    = 4
-	// writeLimit bounds a write of a look's record, which a stop does not cut short.
+	// writeLimit bounds a write of a look's record, which a stop does not cut short. A
+	// look that is stopped makes two at most, so it ends within the 30 seconds that a
+	// stop allows the requests in hand.
 	writeLimit = 10 * time.Second
 )
 
@@ -73,6 +78,9 @@ type Looker struct {
 	// id names this copy in the claims of its looks, and is new at each start.
 	id         string
 	allowances *allowances
+	// woken has something in it if Wake has been called since the timer last received
+	// from it.
+	woken chan struct{}
 	// looked is when this copy last began a look at each repository that waits, and
 	// damaged has the keys of the damaged records that it has logged. Run alone uses
 	// them.
@@ -92,13 +100,27 @@ type LookerDeps struct {
 // NewLooker returns a Looker.
 func NewLooker(d LookerDeps) *Looker {
 	return &Looker{db: d.Records, github: d.GitHub, passes: d.Passes, now: d.Now, log: d.Log,
-		id: rand.Text(), allowances: newAllowances(), looked: map[repoKey]time.Time{}, damaged: map[string]bool{}}
+		id: rand.Text(), allowances: newAllowances(), woken: make(chan struct{}, 1), looked: map[repoKey]time.Time{}, damaged: map[string]bool{}}
 }
 
 // ObserveLimit takes in how many calls GitHub says an installation has left. It is to
 // be called after each answer from GitHub, whether a look or a webhook led to the
 // call. It is safe for concurrent use.
 func (k *Looker) ObserveLimit(l githubapp.Limit) { k.allowances.observe(l) }
+
+// Wake says that there is a repository to look at, so that its look need not wait for
+// the timer. It does not block, and is safe for concurrent use.
+func (k *Looker) Wake() {
+	select {
+	case k.woken <- struct{}{}:
+	default:
+	}
+}
+
+// Woken receives once after any number of calls to Wake. The timer that calls Run
+// reads it between two runs, so a call during a run leads to one more run after it, and
+// a call before the first run is kept.
+func (k *Looker) Woken() <-chan struct{} { return k.woken }
 
 // Run looks at each repository that is still to be looked at, one after another, but
 // for those whose time has not come and those that another copy is looking at. Two

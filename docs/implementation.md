@@ -1153,6 +1153,7 @@ A line's `component` names the part of PullCue that wrote it, in the text log an
 | `queue` | Sending what is queued: what came of each notification, a refusal by Slack included, and the tries that failed |
 | `notify` | Showing a notification in Slack: an edit or a reaction that Slack refused, and what the message had to leave out |
 | `catchup` | [Catch-up](#the-catch-up-pass) |
+| `look` | The looks at the repositories that missed webhooks: how each ended, and why those of an account wait |
 | `rules` | Checks and saves of a channel rule that failed, announcements in its channel that could not be sent, and pings removed. What people do to rules is under `slackui` |
 | `settings` | Checks and saves of a subscription that failed. What people choose is under `slackui` |
 | `linking` | Each step of linking an account, and links that PullCue removes |
@@ -1550,11 +1551,12 @@ With `PULLCUE_METRICS_LISTEN_ADDR` set, PullCue serves `GET /metrics` in Prometh
 
 ## Timers
 
-PullCue polls GitHub's delivery log, its own registration and installations, who is in the organisations it serves and whether the Slack users it has stored are still active, and, unless alerts are off, the state of its own two apps. It never polls pull requests. These are the only things that run without an event:
+PullCue polls GitHub's delivery log, its own registration and installations, who is in the organisations it serves and whether the Slack users it has stored are still active, and, unless alerts are off, the state of its own two apps. It never polls pull requests: it lists those of a repository only after the repository missed webhooks. These are the only things that run without an event:
 
 | What | How often |
 |---|---|
 | The [catch-up pass](#catching-up) | At startup, then every 15 minutes (proposed) |
+| Looking at the repositories that missed webhooks, for those whose record says that they are still to be looked at | At startup, then every minute, and at once when the timer is woken. Nothing writes such a record yet |
 | Reading [the queue](#the-queue) | At startup, then every 15 seconds (proposed) |
 | Looking for [waits for labels](#the-wait-for-labels) that have ended | At startup, then every 10 seconds |
 | The [check for alerts](#what-a-check-does), unless alerts are off | At startup, then every 5 minutes (proposed) |

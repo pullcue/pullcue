@@ -148,7 +148,7 @@ type App struct {
 
 	// Observe, if set, is told of each call to GitHub, and ObserveLimit of how many
 	// calls GitHub says an installation has left, and how many it has in all. Set them
-	// before the first call.
+	// while no call is being made.
 	Observe      Observer
 	ObserveLimit func(Limit)
 

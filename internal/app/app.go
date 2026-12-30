@@ -67,6 +67,8 @@ type App struct {
 	Socket *slackapp.Socket
 	// CatchUp asks GitHub again for the webhooks PullCue missed.
 	CatchUp *catchup.Runner
+	// Looker looks at what changed in the repositories that missed webhooks.
+	Looker *catchup.Looker
 	// PeopleLeft removes what is stored about people who have left.
 	PeopleLeft *peopleleft.Runner
 	// Status serves the status page.
@@ -115,7 +117,8 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 // build constructs every object around the store and the two clients, which
 // Run has already used for the startup checks. version is shown on the status
 // page and in alerts. What the objects do is counted in m; the caller has the two
-// clients do the same. The App closes the store, unless build fails.
+// clients do the same. GitHub's limits are the exception, because build has them
+// reported to the look as well. The App closes the store, unless build fails.
 //
 // Each object gets a logger that names its part of PullCue as the component, which
 // docs/implementation.md lists.
@@ -183,6 +186,17 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Now:        time.Now,
 		Log:        log.With("component", "pass"),
 	})
+	looker := catchup.NewLooker(catchup.LookerDeps{
+		Records: db,
+		GitHub:  installations{gh},
+		Passes:  passes,
+		Now:     time.Now,
+		Log:     log.With("component", "look"),
+	})
+	gh.ObserveLimit = func(l githubapp.Limit) {
+		m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset)
+		looker.ObserveLimit(l)
+	}
 	ruleService := rules.NewService(rules.Deps{
 		Records:   db,
 		GitHub:    installations{gh},
@@ -216,6 +230,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Rules:    ruleService,
 		Settings: settingsService,
 		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp}),
+		Looker:   looker,
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
 		uninstall: uninstall,
@@ -512,7 +527,7 @@ func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
 	return ids, err
 }
 
-// installations makes the GitHub calls of the linker, the passes, the rule
+// installations makes the GitHub calls of the linker, the passes, the looks, the rule
 // service, the check for people who have left and the sign-in, each as the
 // installation it names, or as the app. An installation PullCue does not serve is
 // to them one that does not exist.
@@ -520,6 +535,18 @@ type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
 	return g.app.Client(installation).PullRequest(ctx, owner, name, number, withChecks)
+}
+
+func (g installations) Serves(ctx context.Context, account int64) (bool, error) {
+	return g.app.Serves(ctx, account)
+}
+
+func (g installations) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
+	return g.app.Client(installation).PullRequestsUpdatedSince(ctx, owner, name, since)
+}
+
+func (g installations) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
+	return g.app.Client(installation).FinishedRuns(ctx, owner, name, sha)
 }
 
 func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {
@@ -682,7 +709,6 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	if !inSetup {
 		m.StartCounts()
 		gh.Observe = m.GitHubCall
-		gh.ObserveLimit = func(l githubapp.Limit) { m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset) }
 		slack.Observe(m.SlackCall)
 	}
 

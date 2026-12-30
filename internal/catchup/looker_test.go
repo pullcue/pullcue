@@ -1705,6 +1705,83 @@ func TestAStopAtEachPoint(t *testing.T) {
 	}
 }
 
+// stuck is a data store that gives no answer once stop has been called: each call goes
+// on until its context is done.
+type stuck struct {
+	store.Store
+	stopped chan struct{}
+}
+
+func (s stuck) answers(ctx context.Context) error {
+	select {
+	case <-s.stopped:
+		<-ctx.Done()
+		return ctx.Err()
+	default:
+		return nil
+	}
+}
+
+func (s stuck) Get(ctx context.Context, key string) (store.Record, error) {
+	if err := s.answers(ctx); err != nil {
+		return store.Record{}, err
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func (s stuck) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if err := s.answers(ctx); err != nil {
+		return "", err
+	}
+	return s.Store.Put(ctx, r)
+}
+
+// Requests have 30 seconds when PullCue stops. A look ends within them even if the data store gives
+// no answer any more, wherever the stop comes.
+func TestAStopWhileTheStoreIsStuck(t *testing.T) {
+	const prs = 6
+	for point := 1; ; point++ {
+		stopped := false
+		s := stuck{Store: store.NewMemory(), stopped: make(chan struct{})}
+		inOutage(t, &stopping{Store: s}, func(o *outage) {
+			o.gh.repo(100).many(prs, at(0), time.Second)
+			o.until(at(30))
+			o.missed(7, 100, at(0))
+			running, stop := context.WithCancel(ctx)
+			defer stop()
+			var mu sync.Mutex
+			points := 0
+			var at time.Time
+			reached := func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if points++; points == point {
+					stopped, at = true, time.Now()
+					close(s.stopped)
+					stop()
+				}
+			}
+			o.gh.before = func(string, int64, int) error { reached(); return nil }
+			o.mem.(*stopping).before = func(key string) error {
+				if strings.HasPrefix(key, "looks/") {
+					reached()
+				}
+				return nil
+			}
+			_ = o.copyOf().Run(running)
+			if took := time.Since(at); stopped && took >= 30*time.Second {
+				t.Errorf("stopped at point %d, the look went on for %v", point, took)
+			}
+		})
+		if !stopped {
+			if want := 3 + 3 + prs; point != want+1 {
+				t.Errorf("there were %d points to stop at, want %d", point-1, want)
+			}
+			return
+		}
+	}
+}
+
 // Two copies share the repositories. Each run is on both at once.
 func TestTwoCopies(t *testing.T) {
 	for name, open := range map[string]func(t *testing.T) store.Store{

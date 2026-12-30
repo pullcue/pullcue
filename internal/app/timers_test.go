@@ -10,16 +10,20 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/catchup"
 	"github.com/pullcue/pullcue/internal/chat"
 	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/metrics"
 	"github.com/pullcue/pullcue/internal/pass"
 	"github.com/pullcue/pullcue/internal/peopleleft"
 	"github.com/pullcue/pullcue/internal/records"
@@ -209,6 +213,179 @@ func TestTimersStopOnShutdown(t *testing.T) {
 	startTimers(cancelled, quietLog(), newFakeTickers(time.Minute).start, ts)()
 }
 
+// Any number of wakes during a run lead to one more run after it, and one that comes
+// before the timer has started is kept. The timer's ticks go on beside them.
+func TestTimerWoken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		looker := catchup.NewLooker(catchup.LookerDeps{})
+		tickers := newFakeTickers(time.Minute)
+		var ran []string
+		release := make(chan struct{})
+		work := func(what string) func(context.Context) error {
+			return func(context.Context) error {
+				ran = append(ran, what)
+				<-release
+				return nil
+			}
+		}
+		// want waits until nothing goes on by itself any more.
+		want := func(when string, runs ...string) {
+			t.Helper()
+			if synctest.Wait(); !slices.Equal(ran, runs) {
+				t.Errorf("%s: ran %q, want %q", when, ran, runs)
+			}
+		}
+		looker.Wake()
+		ctx, cancel := context.WithCancel(t.Context())
+		wait := startTimers(ctx, quietLog(), tickers.start, []timer{{interval: time.Minute, woken: looker.Woken(), first: work("first"), next: work("next")}})
+		want("at startup", "first")
+		release <- struct{}{}
+		want("woken before the start", "first", "next")
+		for range 3 {
+			looker.Wake()
+		}
+		want("woken during a run", "first", "next")
+		release <- struct{}{}
+		want("after that run", "first", "next", "next")
+		release <- struct{}{}
+		want("with nothing more to do", "first", "next", "next")
+		tickers.tick(time.Minute)
+		want("on a tick", "first", "next", "next", "next")
+		looker.Wake()
+		cancel()
+		release <- struct{}{}
+		wait()
+		want("woken before a stop", "first", "next", "next", "next")
+	})
+}
+
+// waitingLook records that a repository missed a webhook at a time.
+func waitingLook(t *testing.T, a *App, missed time.Time) {
+	t.Helper()
+	if added, err := a.Records.AddMissed(t.Context(), wholeInstallation, wholeRepository, []time.Time{missed}, time.Now()); err != nil || !added {
+		t.Fatalf("AddMissed: %v, %v", added, err)
+	}
+}
+
+// lookOf reads the record of the repository that waitingLook names, if it still waits.
+func lookOf(t *testing.T, db *records.DB) (l records.Look, waits bool) {
+	t.Helper()
+	looks, damaged, err := db.Looks(t.Context())
+	if err != nil || len(damaged) > 0 || len(looks) > 1 {
+		t.Fatalf("Looks: %+v, %v, %v", looks, damaged, err)
+	}
+	if len(looks) == 0 {
+		return records.Look{}, false
+	}
+	return looks[0], true
+}
+
+const looking = "looking at the repositories that missed webhooks"
+
+// A look that takes long does not hold up the listing of the log. When PullCue stops,
+// the look is cut short, and its record waits with no claim.
+func TestALongLookBesideTheListing(t *testing.T) {
+	asked := make(chan struct{})
+	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repositories/1499947447" {
+			close(asked)
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+	}))
+	deliveries := &fakeDeliveries{}
+	now := time.Now()
+	a.CatchUp = catchup.NewRunner(catchup.Deps{Records: a.Records, GitHub: deliveries, Now: func() time.Time { return now }, Log: quietLog(),
+		Sleep: func(context.Context, time.Duration) {}})
+	waitingLook(t, a, now.Add(-time.Hour))
+
+	runs := make(chan run, 1)
+	look, list := timerNamed(t, a, looking), timerNamed(t, a, "catch-up")
+	look.first = observed("look", look.first, runs)
+	list.first, list.next = observed("listing", list.first, runs), observed("listing", list.next, runs)
+	tickers := newFakeTickers(catchup.Interval, catchup.LookInterval)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wait := startTimers(ctx, quietLog(), tickers.start, []timer{look, list})
+	<-asked
+	if err := next(t, runs, "listing"); err != nil {
+		t.Error(err)
+	}
+	for range 3 {
+		now = now.Add(catchup.Interval)
+		tickers.tick(catchup.Interval)
+		if err := next(t, runs, "listing"); err != nil {
+			t.Error(err)
+		}
+	}
+	if deliveries.pages != 4 {
+		t.Errorf("the log was read %d times beside the look, want 4", deliveries.pages)
+	}
+	if l, waits := lookOf(t, a.Records); !waits || l.Holder == "" {
+		t.Errorf("the look is %+v, waits %v; want it claimed", l, waits)
+	}
+	cancel()
+	wait()
+	if err := next(t, runs, "look"); err != nil {
+		t.Error(err)
+	}
+	if l, waits := lookOf(t, a.Records); !waits || l.Holder != "" || l.Fails != 0 {
+		t.Errorf("after the stop the look is %+v, waits %v; want it to wait, with no claim and no failure", l, waits)
+	}
+}
+
+// What GitHub says of its limits reaches the metrics, and the look, which leaves a
+// fifth of the calls. Here the first answer says that less is left, so no other call
+// is made.
+func TestLimitsReachTheLook(t *testing.T) {
+	reset := time.Now().Add(20 * time.Minute)
+	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
+		case "/app/installations/193863221/access_tokens":
+			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/repositories/1499947447":
+			w.Header().Set("X-RateLimit-Resource", "core")
+			w.Header().Set("X-RateLimit-Limit", "5000")
+			w.Header().Set("X-RateLimit-Remaining", "999")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+			_, _ = io.WriteString(w, `{"id":1499947447,"name":"sandbox","full_name":"pullcue/sandbox","owner":`+orgOwner+`}`)
+		default:
+			t.Errorf("GitHub: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cfg := fullConfig(t)
+	m := metrics.New("dev")
+	var logs bytes.Buffer
+	st, err := openStore(t.Context(), cfg, storeOptions(cfg, quietLog()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := build(cfg, slog.New(slog.NewTextHandler(&logs, nil)), "dev", st, gh, NewSlackClient(cfg), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	waitingLook(t, a, time.Now().Add(-time.Hour))
+	if err := timerNamed(t, a, looking).first(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if l, waits := lookOf(t, a.Records); !waits || l.Holder != "" || l.Fails != 0 {
+		t.Errorf("the look is %+v, waits %v; want it to wait, with no claim and no failure", l, waits)
+	}
+	if want := `level=INFO msg="the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" component=look installation=193863221 repository=pullcue/sandbox`; !strings.Contains(logs.String(), want) {
+		t.Errorf("the log lacks %q:\n%s", want, logs.String())
+	}
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, metrics.Path, nil))
+	if want := `pullcue_github_rate_limit_remaining{installation="193863221",resource="core"} 999`; !strings.Contains(w.Body.String(), want) {
+		t.Errorf("the metrics lack %s", want)
+	}
+}
+
 // fakeDeliveries is an empty delivery log that counts the pages read.
 type fakeDeliveries struct{ pages int }
 
@@ -245,8 +422,12 @@ func TestAppTimers(t *testing.T) {
 
 	runs := make(chan run)
 	ts := a.timers()
-	if len(ts) != 6 || ts[0].interval != catchup.Interval || ts[1].interval != 24*time.Hour || ts[2].interval != uninstallInterval || ts[3].interval != pass.WaitInterval || ts[4].interval != peopleleft.Interval || ts[5].interval != peopleleft.Interval {
-		t.Fatalf("timers %+v", ts)
+	var intervals []time.Duration
+	for _, tm := range ts {
+		intervals = append(intervals, tm.interval)
+	}
+	if want := []time.Duration{catchup.Interval, catchup.LookInterval, 24 * time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval, peopleleft.Interval}; !slices.Equal(intervals, want) {
+		t.Fatalf("the timers' intervals are %v, want %v", intervals, want)
 	}
 	for i := range ts {
 		if ts[i].component == "" {
@@ -255,7 +436,7 @@ func TestAppTimers(t *testing.T) {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
-	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval)
+	tickers := newFakeTickers(catchup.Interval, catchup.LookInterval, 24*time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval)
 	ctx, cancel := context.WithCancel(ctx)
 	wait := startTimers(ctx, quietLog(), tickers.start, ts)
 	defer func() { cancel(); wait() }()
@@ -274,6 +455,12 @@ func TestAppTimers(t *testing.T) {
 	}
 	if ks := keys(t, a.Store, "link_states/"); !slices.Equal(ks, []string{"link_states/current"}) {
 		t.Errorf("after the sweep %v", ks)
+	}
+
+	// A wake of the look runs it without a tick.
+	a.Looker.Wake()
+	if err := next(t, runs, looking+" next"); err != nil {
+		t.Fatal(err)
 	}
 
 	// One interval later this replica's own pass is not recent: it runs.

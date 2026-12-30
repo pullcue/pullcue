@@ -103,8 +103,11 @@ func about(file string, number int) hook {
 type hub struct {
 	t  *testing.T
 	mu sync.Mutex
-	// prs are the pull requests by number.
-	prs map[int]githubapp.PullRequest
+	// prs are the pull requests by number, updated when each last changed, and reads
+	// how often each was read.
+	prs     map[int]githubapp.PullRequest
+	updated map[int]time.Time
+	reads   map[int]int
 	// to takes the webhooks. It is nil while PullCue is down.
 	to       http.Handler
 	attempts []githubapp.Attempt
@@ -113,12 +116,19 @@ type hub struct {
 	pause func()
 }
 
-func (h *hub) PullRequest(_ context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
+func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
 	if h.pause != nil {
 		h.pause()
 	}
+	if err := ctx.Err(); err != nil {
+		return githubapp.PullRequest{}, false, err
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.reads == nil {
+		h.reads = map[int]int{}
+	}
+	h.reads[number]++
 	pr, ok := h.prs[number]
 	if !ok || inst != wholeInstallation || owner != "pullcue" || name != "sandbox" {
 		return githubapp.PullRequest{}, false, nil
@@ -149,9 +159,34 @@ func (h *hub) change(number int, f func(*githubapp.PullRequest)) {
 		f(&pr)
 	}
 	if h.prs == nil {
-		h.prs = map[int]githubapp.PullRequest{}
+		h.prs, h.updated = map[int]githubapp.PullRequest{}, map[int]time.Time{}
 	}
-	h.prs[number] = pr
+	h.prs[number], h.updated[number] = pr, time.Now()
+}
+
+func (h *hub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	if inst != wholeInstallation || id != wholeRepository {
+		return githubapp.Repository{}, false, ctx.Err()
+	}
+	return githubapp.Repository{ID: id, FullName: "pullcue/sandbox"}, true, ctx.Err()
+}
+
+func (h *hub) Serves(ctx context.Context, _ int64) (bool, error) { return true, ctx.Err() }
+
+func (h *hub) PullRequestsUpdatedSince(ctx context.Context, _ int64, _, _ string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	list := githubapp.UpdatedPullRequests{RepositoryID: wholeRepository}
+	for number, at := range h.updated {
+		if !at.Before(since) {
+			list.PullRequests = append(list.PullRequests, githubapp.UpdatedPullRequest{Number: number, UpdatedAt: at, State: h.prs[number].State, ClosedAt: h.prs[number].ClosedAt})
+		}
+	}
+	return list, true, ctx.Err()
+}
+
+func (h *hub) FinishedRuns(ctx context.Context, _ int64, _, _, _ string) ([]githubapp.WorkflowRunEvent, bool, error) {
+	return nil, true, ctx.Err()
 }
 
 // send delivers a webhook for the first time, and returns its GUID and the
@@ -245,7 +280,8 @@ func newSite(t *testing.T, st store.Store) *site {
 type replica struct {
 	handler http.Handler
 	catchUp *catchup.Runner
-	// stop stops the worker and the timer, and waits until they have.
+	looker  *catchup.Looker
+	// stop stops the worker and the timers, and waits until they have.
 	stop func()
 }
 
@@ -255,7 +291,7 @@ type parts struct {
 	passes, worker store.Store
 	sender         chat.Sender
 	// noWorker is a copy whose worker does not run, and noTimer one that does not end
-	// waits for labels.
+	// waits for labels and does not look at repositories.
 	noWorker, noTimer bool
 }
 
@@ -280,6 +316,7 @@ func (s *site) start(name string, p parts) *replica {
 	worker := queue.NewWorker(queue.Deps{Records: workerDB, Deliveries: []queue.Delivery{delivery(workerDB)}, Name: name, Now: time.Now, Log: log})
 	passes := pass.NewRunner(pass.Deps{Records: passDB, GitHub: s.hub, Deliveries: []pass.Delivery{delivery(passDB)}, Settings: deliveries(passDB),
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
+	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {
@@ -295,10 +332,12 @@ func (s *site) start(name string, p parts) *replica {
 				}
 			}
 		})
+		running.Go(startTimers(ctx, log, realTicker, []timer{{what: "look", interval: catchup.LookInterval, woken: looker.Woken(), first: looker.Run, next: looker.Run}}))
 	}
 	return &replica{
 		handler: githubapp.NewWebhooks(testSecret, receive(log, passDB, handleEvent(log, nil, passes), time.Now), log),
 		catchUp: catchup.NewRunner(catchup.Deps{Records: passDB, GitHub: s.hub, Now: time.Now, Log: log}),
+		looker:  looker,
 		stop:    func() { cancel(); running.Wait() },
 	}
 }
