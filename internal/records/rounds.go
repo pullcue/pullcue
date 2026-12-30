@@ -37,7 +37,8 @@ const (
 // pollsPrefix is followed by the installation.
 const pollsPrefix = "polls/"
 
-func pollKey(inst InstallationID) string { return pollsPrefix + inst.String() }
+// RoundsKey is the key of an installation's record of rounds, which a DamagedError names.
+func RoundsKey(inst InstallationID) string { return pollsPrefix + inst.String() }
 
 // Rounds is the record of the rounds of an installation. In a round, PullCue asks
 // GitHub which pull requests of the installation's account were updated, and brings
@@ -286,7 +287,7 @@ func (db *DB) claimed(ctx context.Context, r Rounds) (Rounds, error) {
 // that is damaged is found, and is returned with nothing but its version, beside the
 // DamagedError.
 func (db *DB) roundsOf(ctx context.Context, inst InstallationID) (r Rounds, found bool, err error) {
-	key := pollKey(inst)
+	key := RoundsKey(inst)
 	rec, err := db.s.Get(ctx, key)
 	if errors.Is(err, store.ErrNotFound) {
 		return Rounds{}, false, nil
@@ -305,7 +306,7 @@ func (db *DB) roundsOf(ctx context.Context, inst InstallationID) (r Rounds, foun
 // ErrConflict if the record has changed since it was read, or if there is one and there
 // was none.
 func (db *DB) saveRounds(ctx context.Context, r Rounds) (Rounds, error) {
-	rec, err := record(pollKey(r.Installation), r)
+	rec, err := record(RoundsKey(r.Installation), r)
 	if err != nil {
 		return Rounds{}, err
 	}

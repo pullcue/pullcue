@@ -622,7 +622,7 @@ func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error
 	if err := db.deleteUnder(ctx, installationPart(inst)); err != nil {
 		return err
 	}
-	return db.s.Delete(ctx, pollKey(inst))
+	return db.s.Delete(ctx, RoundsKey(inst))
 }
 
 // deleteUnder deletes every record about pull requests whose key goes on

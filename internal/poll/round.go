@@ -1,0 +1,343 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package poll
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
+)
+
+// lookBack is how long before the start of the last finished round a round asks from.
+// GitHub's search can be behind, and a pull request that it gave too late for one round
+// is then found by a later one.
+const lookBack = 24 * time.Hour
+
+// round is one round of an installation.
+type round struct {
+	*Poller
+	inst githubapp.Installation
+	// record is the record of rounds as claimed. The round notes in it which pull
+	// requests failed.
+	record records.Rounds
+	// stop ends the round, once the claim is lost.
+	stop func()
+}
+
+// ending is how a round ended.
+type ending struct {
+	since time.Time
+	// found is how many pull requests GitHub's search gave, and passes how many of them
+	// were brought up to date.
+	found, passes int
+	// failed counts the pull requests that failed.
+	failed int
+	// err is what kept the round from finishing, or nil if it finished. pr is the pull
+	// request that it is about, if it is about one.
+	err error
+	pr  *subject
+}
+
+// subject is a pull request that a round compares with its record.
+type subject struct {
+	githubapp.FoundPullRequest
+	ref records.PRRef
+	// failing is set if the pull request failed in the rounds before. It gets a pass in
+	// any case, and one that is not in GitHub's answer has nothing but its name.
+	failing bool
+	// happened is the time at which what the pass finds is dated.
+	happened time.Time
+	// passed is whether the pass was made.
+	passed bool
+}
+
+func (s *subject) attrs(inst githubapp.Installation) []any {
+	return append(about(inst), "repository", s.repository(), "repository_id", s.RepositoryID, "pr", s.Number)
+}
+
+func (s *subject) repository() string { return s.Owner + "/" + s.Name }
+
+// since gives the time from which a round asks. No round asks for what was updated
+// before PullCue first saw the installation. Neither does it ask for what is older than
+// the records of closed pull requests are kept, because PullCue has forgotten what it
+// told of those.
+func since(r records.Rounds, now time.Time) time.Time {
+	from := r.FinishedStart.Add(-lookBack)
+	for _, t := range []time.Time{r.FirstSeen, now.Add(-router.Retention)} {
+		if t.After(from) {
+			from = t
+		}
+	}
+	return from
+}
+
+// make makes the round. If the search fails, what it had found is worked on all the same.
+func (r *round) make(ctx context.Context) ending {
+	e := ending{since: since(r.record, r.record.BeganAt)}
+	var found githubapp.PullRequestSearch
+	searched := r.ask(func() (err error) {
+		found, err = r.github.SearchPullRequests(ctx, r.inst.ID, r.inst.Account.Login, e.since)
+		return err
+	})
+	e.found = len(found.PullRequests)
+	if searched != nil {
+		searched = fmt.Errorf("searching for the pull requests: %w", searched)
+	}
+	r.reportLeftOut(found)
+
+	work, err := r.covered(ctx, r.work(found.PullRequests))
+	if err != nil {
+		e.err = fmt.Errorf("listing the repositories: %w", err)
+		return e
+	}
+	errs := Each(ctx, len(work), func(i int) error { return r.bring(ctx, work[i]) })
+	r.note(ctx, &e, work, errs)
+	if e.err == nil {
+		e.err = searched
+	}
+	return e
+}
+
+// ask is Allowances.Ask for the round's installation.
+func (r *round) ask(call func() error) error { return r.allowances.Ask(r.inst.ID, r.now, call) }
+
+// work gives the pull requests to compare, the one that was updated first at the front:
+// those of the answer, but for the ones whose answer is known to lead to nothing, and
+// those that failed in the rounds before.
+func (r *round) work(found []githubapp.FoundPullRequest) []*subject {
+	var work []*subject
+	refOf := func(repository int64, number int) records.PRRef {
+		return records.PRRef{Installation: r.record.Installation, Repository: records.RepositoryID(repository), Number: number}
+	}
+	byRef := map[records.PRRef]*subject{}
+	for _, f := range found {
+		s := &subject{FoundPullRequest: f, ref: refOf(f.RepositoryID, f.Number), happened: r.record.FinishedStart}
+		byRef[s.ref] = s
+	}
+	for _, f := range r.record.Failing {
+		ref := refOf(int64(f.Repository), f.Number)
+		s := byRef[ref]
+		if s == nil {
+			owner, name, _ := strings.Cut(f.Name, "/")
+			s = &subject{FoundPullRequest: githubapp.FoundPullRequest{RepositoryID: int64(f.Repository), Owner: owner, Name: name, Number: f.Number}, ref: ref}
+			byRef[ref] = s
+		}
+		s.failing, s.happened = true, f.Happened
+	}
+	for _, s := range byRef {
+		if s.failing || !r.remembered(s.ref, answerOf(s.FoundPullRequest)) {
+			work = append(work, s)
+		}
+	}
+	slices.SortFunc(work, func(a, b *subject) int {
+		return cmp.Or(a.UpdatedAt.Compare(b.UpdatedAt), cmp.Compare(a.RepositoryID, b.RepositoryID), cmp.Compare(a.Number, b.Number))
+	})
+	return work
+}
+
+// covered leaves out the pull requests of the repositories that an installation on
+// selected repositories does not cover, because GitHub's search also gives those of the
+// account's other public repositories. The failures of such a pull request are forgotten.
+//
+// The list is read in each round that has something to compare. A copy that kept it
+// would not know of a repository that has left, because the webhook that says so reaches
+// one copy, and would tell of its pull requests as new ones.
+func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error) {
+	if len(work) == 0 || r.inst.RepositorySelection != selected {
+		return work, nil
+	}
+	covers := map[int64]bool{}
+	if err := r.ask(func() error {
+		repos, err := r.github.Repositories(ctx, r.inst.ID)
+		for _, repo := range repos {
+			covers[repo.ID] = true
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(work, func(s *subject) bool {
+		if !covers[s.RepositoryID] && s.failing {
+			r.record.NoteSuccess(s.ref)
+		}
+		return !covers[s.RepositoryID]
+	}), nil
+}
+
+// bring compares a pull request with its record, and makes a pass over it if they
+// differ. The record is read when it is the pull request's turn, so that a pass that a
+// webhook has led to meanwhile counts. No pass begins once the claim is lost.
+func (r *round) bring(ctx context.Context, s *subject) error {
+	attrs := s.attrs(r.inst)
+	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
+		if !s.failing {
+			old, known, err := r.db.PR(ctx, s.ref)
+			if err != nil {
+				return err
+			}
+			if !differs(s.FoundPullRequest, old, known, r.record.FinishedStart) {
+				r.remember(s.ref, answerOf(s.FoundPullRequest))
+				return nil
+			}
+			// PullCue was up to date when the last finished round began, but not with a
+			// pull request that it did not know.
+			if !known && s.UpdatedAt.Before(s.happened) {
+				s.happened = s.UpdatedAt
+			}
+		}
+		err := r.db.CheckRound(ctx, r.record)
+		if errors.Is(err, records.ErrConflict) {
+			r.stop()
+			return ErrUnread
+		}
+		if err == nil {
+			err = r.ask(func() error {
+				_, err := r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
+				return err
+			})
+		}
+		if err != nil {
+			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
+			return err
+		}
+		s.passed = true
+		r.log.Debug("brought a pull request up to date", attrs...)
+		return nil
+	})
+}
+
+// differs reports whether GitHub's answer about a pull request differs from the record
+// of it, so that it needs a pass. known is false if there is no record. lastStart is
+// when the last finished round began. The first case that fits decides.
+func differs(f githubapp.FoundPullRequest, old records.PullRequest, known bool, lastStart time.Time) bool {
+	sameState := known && strings.EqualFold(string(old.State), string(f.State))
+	isClosed := f.State != githubapp.PROpen
+	switch {
+	case len(old.Owed) > 0:
+		// A pass saved the record and stopped before its entries were in the queue.
+		return true
+	case !known && isClosed && f.ClosedAt.Before(lastStart), isClosed && sameState:
+		// Someone commented on it, or added a label.
+		return false
+	}
+	// The times are whole seconds, so a pull request can close in the second at which it
+	// was last read.
+	return !known || !sameState || f.UpdatedAt.After(old.UpdatedAt) || f.HeadSHA != old.HeadSHA
+}
+
+// note notes in the record of rounds what came of the work, and says in e what keeps the
+// round from finishing. Successes come before failures, to make room for them. Once the
+// round has been stopped no failure counts, because the stop may be the reason.
+func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []error) {
+	for i, s := range work {
+		if errs[i] == nil {
+			r.record.NoteSuccess(s.ref)
+		}
+		if s.passed {
+			e.passes++
+		}
+	}
+	stopped := ctx.Err() != nil
+	holds := slices.Clone(errs)
+	for i, s := range work {
+		if stopped || MeaningOf(errs[i]) != Failed {
+			continue
+		}
+		e.failed++
+		fails := r.record.NoteFailure(s.ref, s.repository(), s.happened)
+		if fails < records.FailsToLetPass {
+			continue
+		}
+		holds[i] = nil
+		attrs := append(s.attrs(r.inst), "since", s.happened, "err", errs[i])
+		switch fails {
+		case records.FailsToLetPass:
+			r.log.Error("PullCue could not bring a pull request up to date in 5 rounds, so what changed there is told late; each round tries it again", attrs...)
+		case records.FailsToForget:
+			r.log.Error("PullCue could not bring a pull request up to date in 300 rounds and gives it up until it changes again, so what changed there may not have been told", attrs...)
+		}
+	}
+	if i := Deciding(holds); i >= 0 {
+		e.err = holds[i]
+		if MeaningOf(e.err) == Failed {
+			e.pr = work[i]
+		}
+	}
+}
+
+// finish writes how a round ended, and logs it in one line.
+func (p *Poller) finish(ctx context.Context, r *round, e ending) {
+	writing, cancel := Unstopped(ctx)
+	defer cancel()
+	finished := e.err == nil
+	err := p.db.EndRound(writing, r.record, finished, p.now())
+	attrs := append(about(r.inst), "since", e.since, "found", e.found, "passes", e.passes, "failed", e.failed)
+	wait := WaitOf([]error{e.err})
+	if wait == nil {
+		p.allowances.Passed(r.inst.ID, p.now())
+		delete(p.told, r.inst.ID)
+	}
+	switch {
+	case errors.Is(err, records.ErrConflict):
+		p.log.Info("a round of an account ended, because its record was removed or another copy of PullCue has taken the round over", attrs...)
+	case err != nil:
+		p.log.Warn("could not record how a round of an account ended, so the next one asks for the same again", append(attrs, "err", err)...)
+	case finished && e.passes > 0:
+		p.log.Info("asked GitHub what changed in an account, and brought PullCue up to date", attrs...)
+	case finished:
+		p.log.Debug("asked GitHub what changed in an account, and nothing had", attrs...)
+	case ctx.Err() != nil:
+		p.log.Info("a round of an account was cut short, because PullCue is shutting down; the first one after the next start does the rest", attrs...)
+	case wait != nil:
+		p.reportWait(r.inst, wait)
+	case MeaningOf(e.err) == Gone:
+		p.log.Info("a round of an account ended, because the GitHub App is not installed there any more", attrs...)
+	default:
+		if e.pr != nil {
+			attrs = append(attrs, "repository", e.pr.repository(), "repository_id", e.pr.RepositoryID, "pr", e.pr.Number)
+		}
+		p.log.Warn("a round of an account did not finish; the next one asks for the same again", append(attrs, "next_in", Interval, "err", e.err)...)
+	}
+}
+
+// reportWait logs why no round of an installation is made, once for each wait. A
+// suspension can last for days, and is logged when it is first met.
+func (p *Poller) reportWait(inst githubapp.Installation, w *WaitError) {
+	told := p.told[inst.ID]
+	if told.Why == w.Why && (w.Why == Suspended || told.Until.Equal(w.Until)) {
+		return
+	}
+	p.told[inst.ID] = *w
+	attrs := about(inst)
+	switch w.Why {
+	case Reserved:
+		p.log.Info("the rounds of an account wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks", append(attrs, "until", w.Until)...)
+	case Refused:
+		p.log.Warn("the rounds of an account wait, because GitHub's rate limit is reached", append(attrs, "until", w.Until, "err", w.Err)...)
+	case Suspended:
+		p.log.Warn("the rounds of an account wait, because the GitHub App is suspended there", attrs...)
+	}
+}
+
+// reportLeftOut logs what GitHub's search may not have given, in one line for each
+// round. It does not keep the round from finishing, because the next rounds ask for the
+// same 24 hours.
+func (r *round) reportLeftOut(s githubapp.PullRequestSearch) {
+	if s.LeftOut == 0 && len(s.Crowded) == 0 {
+		return
+	}
+	attrs := append(about(r.inst), "left_out", s.LeftOut, "crowded_seconds", len(s.Crowded))
+	if s.LeftOutErr != nil {
+		attrs = append(attrs, "err", s.LeftOutErr)
+	}
+	r.log.Warn("GitHub's search may not have given every pull request that changed in an account; the next round asks again", attrs...)
+}
