@@ -6,12 +6,13 @@ PullCue reads its configuration when it starts, so nearly every change here ends
 
 PullCue does not have to run without a break.
 
-- **It catches up when it starts.** GitHub keeps a record of the webhooks it sent, which shows PullCue where it missed something. PullCue looks at the pull requests that changed there and sends the notifications that are still due.
-- **After a longer stop it sends one message to each person and channel.** For events from more than 30 minutes before, each person and each channel that missed several things gets them in one list. Posts that are in a channel already are brought up to date. PullCue can hold the list for up to 10 minutes, until all that it missed has come in.
-- **It tells how things stand, not all that happened.** A check that failed during the stop and has passed since is not reported. PullCue can also miss a check that failed during the stop, if nothing else changed on the pull request then or in the hour before. That happens when a check finishes more than an hour after the push, the time it waited to start included, or when someone runs a check again.
+- **It catches up when it starts.** PullCue asks GitHub which pull requests changed while it was stopped, and sends the notifications that are still due.
+- **It asks again every 5 minutes** while it runs. So if a webhook never arrives, or PullCue could not handle it, the notification comes a few minutes late.
+- **After a longer stop it sends one message to each person and channel.** For events from more than 30 minutes before, each person and each channel that missed several things gets them in one list. Posts that are in a channel already are brought up to date. PullCue can hold the list for up to 10 minutes, until it has asked GitHub about everything.
+- **It tells how things stand, not all that happened.** A check that failed during the stop and has passed since is not reported. PullCue can also miss a check that failed during the stop, if nobody had changed the pull request for more than 24 hours by then. That happens when someone runs an old check again, or when checks run on a schedule.
 - **A restart sends nothing twice.** A notification already sent before the stop is not sent again. Only if PullCue is killed at the moment it sends a message, or Slack's answer is lost, can that one come twice.
 - **What was still to be sent is sent afterwards.** PullCue keeps it in its data store. The same is true while Slack takes no messages: PullCue tries again for up to 24 hours, and what is more than 30 minutes old by then comes in one list, as after a longer stop.
-- **The limit is 3 days.** That is how long GitHub keeps its record. A PullCue stopped for longer can miss what changed before that.
+- **The limit is 30 days.** A PullCue stopped for longer can miss what changed before that.
 
 ## Upgrading
 
