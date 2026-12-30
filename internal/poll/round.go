@@ -297,8 +297,12 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 	attrs := append(about(r.inst), "since", e.since, "found", e.found, "passes", e.passes, "failed", e.failed)
 	wait := WaitOf([]error{e.err})
 	if wait == nil {
-		p.allowances.Passed(r.inst.ID, p.now())
 		delete(p.told, r.inst.ID)
+		// A round without a pass makes a call or two, which does not show that the limit
+		// has room again.
+		if e.passes > 0 {
+			p.allowances.Passed(r.inst.ID, p.now())
+		}
 	}
 	switch {
 	case errors.Is(err, records.ErrConflict):

@@ -1200,6 +1200,40 @@ func TestTheRoundWaits(t *testing.T) {
 	}
 }
 
+// Each refusal in a row doubles the wait. A round that makes a pass ends the row, and one
+// with nothing to do does not.
+func TestTheWaitsGrow(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		refused := false
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if refused && op == "search" {
+				return githubtest.RefusedLimit(f.now())
+			}
+			return nil
+		}
+		for i, tt := range []struct {
+			refused, changed bool
+			// waits is how many minutes the rounds wait afterwards.
+			waits int
+		}{{true, false, 1}, {true, false, 2}, {false, false, 0}, {true, false, 4}, {false, true, 0}, {true, false, 1}} {
+			f.until(at(5 * (i + 1)))
+			if refused = tt.refused; tt.changed {
+				r.Put(f.now(), open(i))
+			}
+			f.run(p)
+			until := f.now()
+			if w := p.allowances.Held(7, f.now()); w != nil {
+				until = w.Until
+			}
+			if got := until.Sub(f.now()); got != time.Duration(tt.waits)*time.Minute {
+				t.Errorf("run %d: a wait of %v, want %d minutes", i, got, tt.waits)
+			}
+		}
+	})
+}
+
 // A suspended installation is skipped, and the log says it once.
 func TestASuspendedInstallation(t *testing.T) {
 	inBubble(t, func(f *fixture) {
