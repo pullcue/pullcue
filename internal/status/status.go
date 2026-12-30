@@ -217,9 +217,11 @@ type Account struct {
 	// Suspended is whether the installation there is suspended, so that PullCue cannot
 	// ask.
 	Suspended bool
-	// Since is up to when PullCue is known to have been up to date, so when it last
-	// finished asking. If it never has, NotYet is set, and Since is when it began to serve
-	// the account. It is not before the end of a suspension.
+	// Resumed is when a suspension of it was over, or zero. PullCue could do nothing there
+	// before, so what the account is judged by counts from then at the earliest.
+	Resumed time.Time
+	// Since is when PullCue last finished asking. If it never has, NotYet is set, and Since
+	// is when it began to serve the account.
 	Since  time.Time
 	NotYet bool
 	// HeldUntil is until when PullCue does not ask, because GitHub limits its calls. It is

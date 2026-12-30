@@ -355,6 +355,14 @@ func stale(since, started, now time.Time) (is, known bool) {
 	return is, is
 }
 
+// later is the later of two times.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // unlisted is the sentence for a copy that has not learned for longer than RoundsStale
 // which accounts there are, or "" if there is no such problem or, with known false, if
 // this copy cannot tell.
@@ -375,7 +383,7 @@ func unasked(a Account, started, now time.Time) (problem string, known bool) {
 	if a.Suspended {
 		return "", true
 	}
-	if is, known := stale(a.Since, started, now); !is {
+	if is, known := stale(later(a.Since, a.Resumed), started, now); !is {
 		return "", known
 	}
 	text := "PullCue has not finished asking GitHub what changed in " + a.Login + " since " + at(a.Since) + "."
@@ -396,7 +404,7 @@ func stuck(a Account, started, now time.Time) (problem string, known bool) {
 	if a.Failing == 0 || a.Suspended {
 		return "", true
 	}
-	if is, known := stale(a.FailingSince, started, now); !is {
+	if is, known := stale(later(a.FailingSince, a.Resumed), started, now); !is {
 		return "", known
 	}
 	return notUpToDate(a), true
@@ -405,7 +413,11 @@ func stuck(a Account, started, now time.Time) (problem string, known bool) {
 // notUpToDate says how many pull requests of an account PullCue fails at. There is at
 // least one.
 func notUpToDate(a Account) string {
-	return "PullCue has not been able to check " + count(a.Failing, "pull request", "pull requests") + " in " + a.Login + " since " + at(a.FailingSince) + "."
+	since := " in " + a.Login + " since "
+	if a.Failing > 1 {
+		since = " in " + a.Login + ", the first of them since "
+	}
+	return "PullCue has not been able to check " + count(a.Failing, "pull request", "pull requests") + since + at(a.FailingSince) + "."
 }
 
 // missedRow shows how far PullCue has got with asking GitHub what changed. started is when
@@ -433,9 +445,9 @@ func missedRow(rs Rounds, started, now time.Time) row {
 	case finished == 1:
 		what += " It last finished at " + at(oldest) + "."
 	case finished > 1:
-		what += " It has done so for every account since " + at(oldest) + "."
+		what += " Of the accounts that it asks about, the one finished longest ago was finished at " + at(oldest) + "."
 	case !rs.Listed && unlisted == "":
-		what += " It has just started and has not finished yet."
+		what += " PullCue started at " + at(started) + " and has not read yet which accounts the GitHub App is installed on."
 	}
 	r.line(what)
 	if unlisted != "" {

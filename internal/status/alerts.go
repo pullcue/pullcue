@@ -39,8 +39,11 @@ const (
 	// RoundEvery is how often PullCue asks GitHub what changed.
 	RoundEvery = 5 * time.Minute
 	// RoundsStale is how long it may fail to finish that for an account, and how long it
-	// may fail at a pull request, before that is a problem.
-	RoundsStale = time.Hour
+	// may fail at a pull request, before that is a problem. GitHub limits the calls of
+	// each hour. An account that uses them all up waits for the rest of the hour and then
+	// for its next round. With an hour here, that would raise an alert and end it again
+	// every hour.
+	RoundsStale = 75 * time.Minute
 	// SocketDownFor is how long a copy's socket must have been without a
 	// connection before that is a problem.
 	SocketDownFor = 10 * time.Minute
@@ -286,7 +289,7 @@ func judgeRounds(m moment) ([]string, bool) {
 	if len(lines) == 0 {
 		return nil, known
 	}
-	return append(shortened(lines), "Until this works again, people may not be told of changes there. PullCue keeps trying, and the log says what fails."), true
+	return append(shortened(lines), "Until this works again, people may not be told of a change whose webhook PullCue missed. PullCue keeps trying, and the log says what fails."), true
 }
 
 // shortened gives the first of an alert's lines, and says how many more there are.

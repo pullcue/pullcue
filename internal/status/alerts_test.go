@@ -51,7 +51,7 @@ func failing(f *Facts) {
 }
 
 // untilThen is what an alert about the rounds says of what follows.
-const untilThen = "Until this works again, people may not be told of changes there. PullCue keeps trying, and the log says what fails."
+const untilThen = "Until this works again, people may not be told of a change whose webhook PullCue missed. PullCue keeps trying, and the log says what fails."
 
 func TestNothingWrong(t *testing.T) {
 	if present, unknown := Alerts(healthy(), started, drawn); len(present) > 0 || len(unknown) > 0 {
@@ -115,11 +115,11 @@ var presentCases = []struct {
 		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
 		[]string{"PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:00:00 UTC.", untilThen, seeGuide}},
 	{"an account at GitHub's limit", KeyCatchUp, func(f *Facts) {
-		f.Rounds.Accounts[1].Since, f.Rounds.Accounts[1].HeldUntil = started, drawn.Add(time.Minute)
+		f.Rounds.Accounts[1].Since, f.Rounds.Accounts[1].HeldUntil = started, drawn.Add(20*time.Minute)
 	},
 		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
 		[]string{"PullCue has not finished asking GitHub what changed in octocat since 2026-12-17 09:00:00 UTC. " +
-			"GitHub limits how many calls PullCue can make for octocat, so PullCue waits until 2026-12-17 10:01:00 UTC before it asks again.", untilThen, seeGuide}},
+			"GitHub limits how many calls PullCue can make for octocat, so PullCue waits until 2026-12-17 10:20:00 UTC before it asks again.", untilThen, seeGuide}},
 	{"a pull request that fails", KeyCatchUp, func(f *Facts) { f.Rounds.Accounts[0].Failing, f.Rounds.Accounts[0].FailingSince = 1, started },
 		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
 		[]string{"PullCue has not been able to check 1 pull request in acme since 2026-12-17 09:00:00 UTC.", untilThen, seeGuide}},
@@ -128,7 +128,7 @@ var presentCases = []struct {
 	},
 		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
 		[]string{"PullCue has not finished asking GitHub what changed in acme since 2026-12-17 09:00:00 UTC.",
-			"PullCue has not been able to check 3 pull requests in acme since 2026-12-17 09:00:00 UTC.",
+			"PullCue has not been able to check 3 pull requests in acme, the first of them since 2026-12-17 09:00:00 UTC.",
 			"PullCue has not finished asking GitHub what changed in octocat since 2026-12-17 09:00:00 UTC.", untilThen, seeGuide}},
 	{"the accounts not known", KeyCatchUp, func(f *Facts) { f.Rounds = Rounds{} },
 		LevelWarning, "PullCue cannot ask GitHub what changed", 0,
@@ -142,7 +142,7 @@ func TestAlertsPresent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			now := drawn
 			if tt.key == KeyCatchUp {
-				now = now.Add(time.Second)
+				now = started.Add(RoundsStale + time.Second)
 			}
 			f := healthy()
 			tt.spoil(&f)
@@ -222,8 +222,8 @@ func TestAlertsUnknown(t *testing.T) {
 }
 
 // The rounds of each account and each pull request that fails count by themselves. The
-// alert is over only once none is a problem, and a copy that has run for less than an hour
-// cannot tell of a problem that began before it.
+// alert is over only once none is a problem, and a copy that has run for less than
+// RoundsStale cannot tell of a problem that began before it.
 func TestAlertsRounds(t *testing.T) {
 	now := started.Add(RoundsStale)
 	fresh, late := now.Add(-RoundsStale), now.Add(-RoundsStale-time.Second)
@@ -241,19 +241,22 @@ func TestAlertsRounds(t *testing.T) {
 		{"all is well", with(fine), old, "absent"},
 		{"all is well, for a copy that has just started", with(fine), now, "absent"},
 		{"installed nowhere", with(), old, "absent"},
-		{"an hour since a round", with(fine, Account{Login: "beta", Since: fresh}), old, "absent"},
-		{"more than an hour", with(fine, overdue), old, "present"},
-		{"more than an hour, for a copy that has run for an hour", with(fine, overdue), young, "unknown"},
-		{"more than an hour, for a copy that has just started", with(fine, overdue), now, "unknown"},
-		{"the first round after setup, for an hour", with(Account{Login: "beta", Since: fresh, NotYet: true}), old, "absent"},
+		{"75 minutes since a round", with(fine, Account{Login: "beta", Since: fresh}), old, "absent"},
+		{"more than 75 minutes", with(fine, overdue), old, "present"},
+		{"more than 75 minutes, for a copy that has run for 75", with(fine, overdue), young, "unknown"},
+		{"more than 75 minutes, for a copy that has just started", with(fine, overdue), now, "unknown"},
+		{"the first round after setup, for 75 minutes", with(Account{Login: "beta", Since: fresh, NotYet: true}), old, "absent"},
 		{"the first round after setup, for more", with(Account{Login: "beta", Since: late, NotYet: true}), old, "present"},
-		{"at GitHub's limit for an hour", with(Account{Login: "beta", Since: fresh, HeldUntil: now.Add(time.Hour)}), old, "absent"},
+		{"at GitHub's limit for 75 minutes", with(Account{Login: "beta", Since: fresh, HeldUntil: now.Add(time.Hour)}), old, "absent"},
 		{"at GitHub's limit for more", with(Account{Login: "beta", Since: late, HeldUntil: now.Add(time.Hour)}), old, "present"},
 		{"suspended for days", with(fine, Account{Login: "beta", Since: late.AddDate(0, 0, -3), Suspended: true, Failing: 1, FailingSince: late}), old, "absent"},
-		{"a pull request that fails for an hour", with(Account{Login: "beta", Since: now, Failing: 1, FailingSince: fresh}), old, "absent"},
+		{"a suspension that ended 75 minutes ago", with(Account{Login: "beta", Since: late, Resumed: fresh, Failing: 1, FailingSince: late}), old, "absent"},
+		{"a suspension that ended before", with(Account{Login: "beta", Since: late.Add(-time.Hour), Resumed: late}), old, "present"},
+		{"a pull request that fails since a suspension ended before", with(Account{Login: "beta", Since: now, Resumed: late, Failing: 1, FailingSince: late.Add(-time.Hour)}), old, "present"},
+		{"a pull request that fails for 75 minutes", with(Account{Login: "beta", Since: now, Failing: 1, FailingSince: fresh}), old, "absent"},
 		{"a pull request that fails for more", with(fine, failing), old, "present"},
-		{"a pull request that fails for more, for a copy that has run for an hour", with(fine, failing), young, "unknown"},
-		{"the accounts not known for an hour", Rounds{}, young, "unknown"},
+		{"a pull request that fails for more, for a copy that has run for 75 minutes", with(fine, failing), young, "unknown"},
+		{"the accounts not known for 75 minutes", Rounds{}, young, "unknown"},
 		{"the accounts not known for more", Rounds{}, old, "present"},
 		{"the records unread", Rounds{Err: errRead}, old, "unknown"},
 	}
@@ -340,7 +343,7 @@ func TestAlertsManyAccounts(t *testing.T) {
 			if n > linesShown {
 				want = append([]string{"And 2 more."}, want...)
 			}
-			s := judgeAt(f, drawn.Add(time.Second)).present[tt.key].Lines
+			s := judgeAt(f, started.Add(RoundsStale+time.Second)).present[tt.key].Lines
 			if len(s) != linesShown+len(want) || !strings.HasPrefix(s[linesShown-1], tt.last) || !slices.Equal(s[linesShown:], want) {
 				t.Errorf("%s for %d: %q", tt.key, n, s)
 			}

@@ -126,7 +126,8 @@ func TestStatusPage(t *testing.T) {
 		"github.com/pullcue, with access to 2 repositories.",
 		"Installed in the Example workspace. It posts as PullCue.",
 		"PullCue has just started and has not looked for waiting notifications yet.",
-		"to find what a missed webhook would have told it. It has just started and has not finished yet.",
+		"to find what a missed webhook would have told it. PullCue started at ",
+		" UTC and has not read yet which accounts the GitHub App is installed on.",
 		"On the machine PullCue runs on, anyone can open it at <code>127.0.0.1:8081</code> without signing in.",
 		"<p>It cannot be opened at <code>",
 		"<p>1.2.3-test, running since",
@@ -618,8 +619,8 @@ func TestRoundFacts(t *testing.T) {
 	if err := a.Poller.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.roundFacts(t.Context()).Accounts[2]; got.Suspended || !got.NotYet || got.Since.Before(before) {
-		t.Errorf("got %+v, want an account that counts from the end of its suspension at %v", got, before)
+	if got := a.roundFacts(t.Context()).Accounts[2]; got.Suspended || !got.NotYet || got.Resumed.Before(before) || !got.Since.Equal(gone.Since) {
+		t.Errorf("got %+v, want an account whose suspension ended at %v, and the rest as before", got, before)
 	}
 
 	broken := &failingList{Store: a.Store}

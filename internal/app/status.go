@@ -292,10 +292,7 @@ func (a *App) roundFacts(ctx context.Context) status.Rounds {
 	accounts, known, err := a.Poller.Accounts(ctx)
 	f := status.Rounds{Err: err, Listed: known, Told: int(a.told.Load())}
 	for _, acc := range accounts {
-		s := status.Account{Login: acc.Login, Suspended: acc.Suspended, Since: acc.Rounds.FinishedAt, NotYet: !acc.Rounds.Finished(), Failing: len(acc.Rounds.Failing)}
-		if acc.Resumed.After(s.Since) {
-			s.Since = acc.Resumed
-		}
+		s := status.Account{Login: acc.Login, Suspended: acc.Suspended, Resumed: acc.Resumed, Since: acc.Rounds.FinishedAt, NotYet: !acc.Rounds.Finished(), Failing: len(acc.Rounds.Failing)}
 		if w := acc.Wait; w != nil && w.Why != poll.Suspended {
 			s.HeldUntil = w.Until
 		}

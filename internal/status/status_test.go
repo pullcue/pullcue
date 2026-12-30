@@ -139,7 +139,7 @@ func TestHealthyPage(t *testing.T) {
 	expectIn(t, "Slack App", sectionOf(t, body, "Slack App"), "<p>Installed in the Example workspace. It posts as PullCue.</p>")
 	expectIn(t, "Notifications", sectionOf(t, body, "Notifications"), "<p>No notifications are waiting to be sent.</p>")
 	expectIn(t, "Missed webhooks", sectionOf(t, body, "Missed webhooks"),
-		"<p>Every 5 minutes PullCue asks GitHub which pull requests changed, to find what a missed webhook would have told it. It has done so for every account since 2026-12-17 09:57:00 UTC.</p>")
+		"<p>Every 5 minutes PullCue asks GitHub which pull requests changed, to find what a missed webhook would have told it. Of the accounts that it asks about, the one finished longest ago was finished at 2026-12-17 09:57:00 UTC.</p>")
 	expectIn(t, "Connection to Slack", sectionOf(t, body, "Connection to Slack"), "<p>Connected since 2026-12-17 09:01:00 UTC.</p>")
 	expectIn(t, "Version", sectionOf(t, body, "Version"), "<p>1.2.3, running since 2026-12-17 09:00:00 UTC.</p>")
 }
@@ -419,7 +419,7 @@ func TestUnreadable(t *testing.T) {
 		"Installed on":    "github.com/acme, with access to 12 repositories.",
 		"Webhooks":        "arrived at",
 		"Slack App":       "in the Example workspace",
-		"Missed webhooks": "It has done so for every account since",
+		"Missed webhooks": "Of the accounts that it asks about, the one finished longest ago was finished at",
 	}
 	for _, tt := range tests {
 		t.Run(tt.section, func(t *testing.T) {
@@ -728,8 +728,8 @@ func TestGathersEachTime(t *testing.T) {
 // The row says how far the rounds have got in every state they can be in.
 func TestMissedWebhooks(t *testing.T) {
 	const what = "Every 5 minutes PullCue asks GitHub which pull requests changed, to find what a missed webhook would have told it."
-	fresh, hour := drawn.Add(-2*time.Minute), drawn.Add(-RoundsStale)
-	late := hour.Add(-time.Second)
+	fresh, limit := drawn.Add(-2*time.Minute), drawn.Add(-RoundsStale)
+	late := limit.Add(-time.Second)
 	acme := Account{Login: "acme", Since: fresh}
 	with := func(accounts ...Account) Rounds { return Rounds{Listed: true, Accounts: accounts} }
 	tests := []struct {
@@ -740,38 +740,50 @@ func TestMissedWebhooks(t *testing.T) {
 		// lines are the row's, and those that are a problem begin with "!".
 		lines []string
 	}{
-		{"just started", Rounds{}, fresh, []string{what + " It has just started and has not finished yet."}},
+		{"just started", Rounds{}, fresh, []string{what + " PullCue started at 2026-12-17 09:58:00 UTC and has not read yet which accounts the GitHub App is installed on."}},
 		{"a first start after setup", with(Account{Login: "acme", Since: fresh, NotYet: true}), fresh,
 			[]string{what, "PullCue has not finished asking about acme for the first time yet."}},
 		{"one account", with(acme), time.Time{}, []string{what + " It last finished at 2026-12-17 09:58:00 UTC."}},
-		{"two accounts", with(acme, Account{Login: "beta", Since: hour}), time.Time{}, []string{what + " It has done so for every account since 2026-12-17 09:00:00 UTC."}},
+		{"two accounts", with(acme, Account{Login: "beta", Since: limit}), time.Time{}, []string{what + " Of the accounts that it asks about, the one finished longest ago was finished at 2026-12-17 08:45:00 UTC."}},
 		{"installed nowhere", with(), time.Time{}, []string{what}},
 		{"an account that has joined", with(acme, Account{Login: "beta", Since: fresh, NotYet: true}), time.Time{},
 			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "PullCue has not finished asking about beta for the first time yet."}},
-		{"at GitHub's limit", with(Account{Login: "acme", Since: hour, HeldUntil: drawn.Add(40 * time.Minute)}), time.Time{},
-			[]string{what + " It last finished at 2026-12-17 09:00:00 UTC.",
+		{"at GitHub's limit", with(Account{Login: "acme", Since: limit, HeldUntil: drawn.Add(40 * time.Minute)}), time.Time{},
+			[]string{what + " It last finished at 2026-12-17 08:45:00 UTC.",
 				"GitHub limits how many calls PullCue can make for acme, so PullCue waits until 2026-12-17 10:40:00 UTC before it asks again."}},
-		{"at GitHub's limit for more than an hour", with(Account{Login: "acme", Since: late, HeldUntil: drawn.Add(40 * time.Minute)}), time.Time{},
-			[]string{what + " It last finished at 2026-12-17 08:59:59 UTC.",
-				"!PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:59:59 UTC. " +
+		{"at GitHub's limit for too long", with(Account{Login: "acme", Since: late, HeldUntil: drawn.Add(40 * time.Minute)}), time.Time{},
+			[]string{what + " It last finished at 2026-12-17 08:44:59 UTC.",
+				"!PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:44:59 UTC. " +
 					"GitHub limits how many calls PullCue can make for acme, so PullCue waits until 2026-12-17 10:40:00 UTC before it asks again."}},
 		{"suspended", with(acme, Account{Login: "beta", Since: late, Suspended: true, Failing: 1, FailingSince: late}), time.Time{},
 			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "PullCue does not ask about beta, because the installation there is suspended."}},
-		{"not finished for more than an hour", with(acme, Account{Login: "beta", Since: late}), time.Time{},
-			[]string{what + " It has done so for every account since 2026-12-17 08:59:59 UTC.",
-				"!PullCue has not finished asking GitHub what changed in beta since 2026-12-17 08:59:59 UTC."}},
-		{"the same, for a copy that has run for an hour", with(acme, Account{Login: "beta", Since: late}), hour,
-			[]string{what + " It has done so for every account since 2026-12-17 08:59:59 UTC."}},
-		{"never finished, for more than an hour", with(Account{Login: "acme", Since: late, NotYet: true}), time.Time{},
-			[]string{what, "!PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:59:59 UTC."}},
-		{"a pull request that fails", with(Account{Login: "acme", Since: fresh, Failing: 1, FailingSince: hour}), time.Time{},
+		{"not finished for too long", with(acme, Account{Login: "beta", Since: late}), time.Time{},
+			[]string{what + " Of the accounts that it asks about, the one finished longest ago was finished at 2026-12-17 08:44:59 UTC.",
+				"!PullCue has not finished asking GitHub what changed in beta since 2026-12-17 08:44:59 UTC."}},
+		{"the same, for a copy that has run for less", with(acme, Account{Login: "beta", Since: late}), limit,
+			[]string{what + " Of the accounts that it asks about, the one finished longest ago was finished at 2026-12-17 08:44:59 UTC."}},
+		{"never finished, for too long", with(Account{Login: "acme", Since: late, NotYet: true}), time.Time{},
+			[]string{what, "!PullCue has not finished asking GitHub what changed in acme since 2026-12-17 08:44:59 UTC."}},
+		{"a pull request that fails", with(Account{Login: "acme", Since: fresh, Failing: 1, FailingSince: limit}), time.Time{},
 			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.",
-				"PullCue has not been able to check 1 pull request in acme since 2026-12-17 09:00:00 UTC. It keeps trying."}},
-		{"pull requests that fail for more than an hour", with(Account{Login: "acme", Since: fresh, Failing: 2, FailingSince: late}), time.Time{},
+				"PullCue has not been able to check 1 pull request in acme since 2026-12-17 08:45:00 UTC. It keeps trying."}},
+		{"pull requests that fail for too long", with(Account{Login: "acme", Since: fresh, Failing: 2, FailingSince: late}), time.Time{},
 			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.",
-				"!PullCue has not been able to check 2 pull requests in acme since 2026-12-17 08:59:59 UTC. It keeps trying, and the log says what fails."}},
-		{"the accounts not known for more than an hour", Rounds{}, time.Time{},
-			[]string{what, "!PullCue started at 2026-12-17 08:59:59 UTC and has not been able to read since then which accounts the GitHub App is installed on."}},
+				"!PullCue has not been able to check 2 pull requests in acme, the first of them since 2026-12-17 08:44:59 UTC. It keeps trying, and the log says what fails."}},
+		{"two accounts, and others that it has not finished or does not ask about",
+			with(acme, Account{Login: "beta", Since: limit}, Account{Login: "gamma", Since: late, Suspended: true}, Account{Login: "delta", Since: late, Resumed: fresh, NotYet: true}), time.Time{},
+			[]string{what + " Of the accounts that it asks about, the one finished longest ago was finished at 2026-12-17 08:45:00 UTC.",
+				"PullCue does not ask about gamma, because the installation there is suspended.",
+				"PullCue has not finished asking about delta for the first time yet."}},
+		// The times are the real ones, from before the suspension.
+		{"a suspension that ended lately", with(Account{Login: "acme", Since: late, Resumed: fresh, Failing: 2, FailingSince: late}), time.Time{},
+			[]string{what + " It last finished at 2026-12-17 08:44:59 UTC.",
+				"PullCue has not been able to check 2 pull requests in acme, the first of them since 2026-12-17 08:44:59 UTC. It keeps trying."}},
+		{"a suspension that ended too long ago", with(Account{Login: "acme", Since: late.Add(-time.Hour), Resumed: late}), time.Time{},
+			[]string{what + " It last finished at 2026-12-17 07:44:59 UTC.",
+				"!PullCue has not finished asking GitHub what changed in acme since 2026-12-17 07:44:59 UTC."}},
+		{"the accounts not known for too long", Rounds{}, time.Time{},
+			[]string{what, "!PullCue started at 2026-12-17 08:44:59 UTC and has not been able to read since then which accounts the GitHub App is installed on."}},
 		{"three notifications", Rounds{Listed: true, Accounts: []Account{acme}, Told: 3}, time.Time{},
 			[]string{what + " It last finished at 2026-12-17 09:58:00 UTC.", "Since it started, PullCue has sent 3 notifications because of what it found this way."}},
 		{"one notification", Rounds{Listed: true, Accounts: []Account{acme}, Told: 1}, time.Time{},
