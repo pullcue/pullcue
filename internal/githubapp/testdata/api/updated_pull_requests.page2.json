@@ -1,0 +1,33 @@
+{
+  "data": {
+    "repository": {
+      "databaseId": 1516768902,
+      "pullRequests": {
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yOVQxNTo1NzozN1rPAAAAAWzyz1k="
+        },
+        "nodes": [
+          {
+            "number": 19,
+            "updatedAt": "2026-12-29T15:57:40Z",
+            "state": "CLOSED",
+            "closedAt": "2026-12-29T15:57:40Z"
+          },
+          {
+            "number": 18,
+            "updatedAt": "2026-12-29T15:57:39Z",
+            "state": "CLOSED",
+            "closedAt": "2026-12-29T15:57:39Z"
+          },
+          {
+            "number": 17,
+            "updatedAt": "2026-12-29T15:57:37Z",
+            "state": "CLOSED",
+            "closedAt": "2026-12-29T15:57:37Z"
+          }
+        ]
+      }
+    }
+  }
+}

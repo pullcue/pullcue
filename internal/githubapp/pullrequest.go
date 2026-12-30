@@ -295,6 +295,66 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 	return data.Repository.PullRequest.StatusCheckRollup.contexts(), nil
 }
 
+// UpdatedPullRequests is a repository's pull requests in the order of their last
+// update, the latest first.
+type UpdatedPullRequests struct {
+	// RepositoryID is the repository that GitHub's answer is about. It is another
+	// than was meant if a repository has come to have the name since.
+	RepositoryID int64
+	PullRequests []UpdatedPullRequest
+}
+
+// UpdatedPullRequest is what the list of them by update time says of a pull request.
+type UpdatedPullRequest struct {
+	Number int
+	// UpdatedAt is when GitHub says it was last changed. A finished check does not
+	// change it.
+	UpdatedAt time.Time
+	State     PRState
+	// ClosedAt is when it closed or merged, and zero while it is open.
+	ClosedAt time.Time
+}
+
+// PullRequestsUpdatedSince lists a repository's pull requests that were last updated
+// at since or later. It asks GitHub for no page after the one that reaches since. ok
+// is false if the repository does not exist or the installation cannot see it.
+func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name string, since time.Time) (list UpdatedPullRequests, ok bool, err error) {
+	vars := map[string]any{"owner": owner, "name": name, "after": nil}
+	for {
+		var data struct {
+			Repository *struct {
+				DatabaseID   int64      `json:"databaseId"`
+				PullRequests gqlUpdated `json:"pullRequests"`
+			} `json:"repository"`
+		}
+		err := c.query(ctx, "list_pull_requests", "UpdatedPullRequests", vars, &data)
+		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
+			return UpdatedPullRequests{}, false, nil
+		}
+		if err != nil {
+			return UpdatedPullRequests{}, false, err
+		}
+		if data.Repository == nil {
+			return UpdatedPullRequests{}, false, nil
+		}
+		if vars["after"] != nil && data.Repository.DatabaseID != list.RepositoryID {
+			return UpdatedPullRequests{}, false, fmt.Errorf("another repository has come to be %s/%s while its pull requests were listed", owner, name)
+		}
+		list.RepositoryID = data.Repository.DatabaseID
+		page := data.Repository.PullRequests
+		for _, n := range page.Nodes {
+			if n.UpdatedAt.Before(since) {
+				return list, true, nil
+			}
+			list.PullRequests = append(list.PullRequests, n.pullRequest())
+		}
+		if !page.PageInfo.HasNextPage {
+			return list, true, nil
+		}
+		vars["after"] = page.PageInfo.EndCursor
+	}
+}
+
 // query runs one operation from queries as the installation and decodes its
 // data into out. An answer with errors is a *GraphQLError, unless they only hide
 // a requested reviewer. The call is reported to Observe as observed.
@@ -444,6 +504,33 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	return pr
 }
 
+// gqlUpdated is one page of pull requests, as the UpdatedPullRequests query gives it.
+type gqlUpdated struct {
+	PageInfo gqlPageInfo      `json:"pageInfo"`
+	Nodes    []gqlUpdatedPull `json:"nodes"`
+}
+
+type gqlUpdatedPull struct {
+	Number    int        `json:"number"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+	State     PRState    `json:"state"`
+	ClosedAt  *time.Time `json:"closedAt"`
+}
+
+func (p gqlUpdatedPull) pullRequest() UpdatedPullRequest {
+	u := UpdatedPullRequest{Number: p.Number, UpdatedAt: p.UpdatedAt.UTC(), State: p.State}
+	if p.ClosedAt != nil {
+		u.ClosedAt = p.ClosedAt.UTC()
+	}
+	return u
+}
+
+// gqlPageInfo says whether a list goes on after a page, and from where.
+type gqlPageInfo struct {
+	HasNextPage bool   `json:"hasNextPage"`
+	EndCursor   string `json:"endCursor"`
+}
+
 // gqlReviews is a list of reviews.
 type gqlReviews struct {
 	Nodes []struct {
@@ -495,11 +582,8 @@ func (r *gqlRollup) contexts() gqlChecks {
 
 // gqlChecks is one page of checks, as the Checks fragment gives it.
 type gqlChecks struct {
-	PageInfo struct {
-		HasNextPage bool   `json:"hasNextPage"`
-		EndCursor   string `json:"endCursor"`
-	} `json:"pageInfo"`
-	Nodes []struct {
+	PageInfo gqlPageInfo `json:"pageInfo"`
+	Nodes    []struct {
 		Typename   string `json:"__typename"`
 		IsRequired bool   `json:"isRequired"`
 		// A check run.

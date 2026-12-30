@@ -236,7 +236,7 @@ Checks, statuses and workflow runs go the same way. Other GitHub events take the
 | `golang.org/x/oauth2`, with `cloud.google.com/go/compute/metadata` | `store` | Google tokens for the Firestore backend, from a credentials file or from the machine's identity on Google Cloud. The backend calls Firestore's REST API with `net/http`, so Google's Firestore client, with gRPC and protobuf, is not used |
 | `slack-go/slack` | `slackapp`, and `slackui` for its Block Kit types | Socket Mode needs a websocket client, which the standard library lacks, and has its own protocol for acknowledging and reconnecting. Its Block Kit types spare writing the views' JSON by hand |
 
-GitHub needs no library. `githubapp` makes about a dozen REST calls and two GraphQL queries with `net/http`, and signs the app's token with the standard library.
+GitHub needs no library. `githubapp` makes about a dozen REST calls and three GraphQL queries with `net/http`, and signs the app's token with the standard library.
 
 ## Testing
 

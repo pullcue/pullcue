@@ -4,7 +4,7 @@
 # A pull request's current state. The checks on its head commit are read only
 # when $withChecks is true, the first 100 of them here and the rest by Checks.
 #
-# Neither query asks for a Commit object, such as mergeCommit or commits, nor
+# No query here asks for a Commit object, such as mergeCommit or commits, nor
 # for the rollup's commit: on a private repository GitHub refuses those to an
 # app without the Contents permission. The merge commit is read by REST.
 query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: Boolean!) {
@@ -71,6 +71,20 @@ query Checks($owner: String!, $name: String!, $number: Int!, $after: String!) {
     pullRequest(number: $number) {
       headRefOid
       statusCheckRollup { contexts(first: 100, after: $after) { ...Checks } }
+    }
+  }
+}
+
+# A repository's pull requests after the cursor $after, the last updated first.
+#
+# It asks for no list within a pull request. GitHub was seen to leave entries out of
+# such lists, with no error, when one answer held them for many pull requests.
+query UpdatedPullRequests($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    databaseId
+    pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number updatedAt state closedAt }
     }
   }
 }

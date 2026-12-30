@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -364,6 +365,53 @@ func TestLiveMembers(t *testing.T) {
 	}
 	if org, ok, err := c.UserByID(ctx, inst.Account.ID); err != nil || !ok || org.Login != "pullcue" || org.Type != "Organization" {
 		t.Errorf("the organisation by its ID: %+v, ok %v, err %v", org, ok, err)
+	}
+}
+
+// TestLiveUpdatedPullRequests lists the pull requests of pullcue/outage-test, a public
+// repository made for simulated outages, as its installation. It also asks for a
+// token for an installation that is not the app's. It changes nothing.
+func TestLiveUpdatedPullRequests(t *testing.T) {
+	a, _ := liveApp(t)
+	limits := map[string]Limit{}
+	a.ObserveLimit = func(l Limit) { limits[l.Resource] = l }
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "outage-test")
+	if err != nil || !ok {
+		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
+	}
+	c := a.Client(inst.ID)
+	repo, ok, err := c.Repository(ctx, "pullcue", "outage-test")
+	if err != nil || !ok {
+		t.Fatalf("the repository: ok %v, err %v", ok, err)
+	}
+	all, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", time.Time{})
+	if err != nil || !ok || all.RepositoryID != repo.ID || len(all.PullRequests) < 2 {
+		t.Fatalf("%d pull requests in repository %d, ok %v, err %v", len(all.PullRequests), all.RepositoryID, ok, err)
+	}
+	t.Logf("%d pull requests, the last updated %+v", len(all.PullRequests), all.PullRequests[0])
+	for i, p := range all.PullRequests {
+		if p.Number == 0 || p.UpdatedAt.IsZero() || (p.State == PROpen) != p.ClosedAt.IsZero() ||
+			i > 0 && p.UpdatedAt.After(all.PullRequests[i-1].UpdatedAt) {
+			t.Errorf("pull request %d in the list: %+v", i, p)
+		}
+	}
+	since := all.PullRequests[len(all.PullRequests)/2].UpdatedAt
+	some, _, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", since)
+	if n := len(some.PullRequests); err != nil || n == 0 || n >= len(all.PullRequests) || some.PullRequests[n-1].UpdatedAt.Before(since) {
+		t.Errorf("%d pull requests since %v, err %v", n, since, err)
+	}
+	if _, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "no-such-repository-here", since); err != nil || ok {
+		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
+	}
+	for _, resource := range []string{"core", "graphql"} {
+		if l := limits[resource]; l.Total < 5000 || l.Remaining > l.Total {
+			t.Errorf("the limit %s: %+v", resource, l)
+		}
+	}
+	if _, _, err := a.Client(1).Repository(ctx, "pullcue", "outage-test"); !errors.Is(err, ErrInstallationGone) {
+		t.Errorf("an installation that is not the app's: %v", err)
 	}
 }
 
