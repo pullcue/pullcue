@@ -702,6 +702,8 @@ func TestAFailedCheckOnRecordInALook(t *testing.T) {
 		{name: "the check is ignored", change: func(in *Input) { in.Author.Repo.Filters.IgnoreChecks = []string{"lint"} }},
 		{name: "the repository is off", change: func(in *Input) { in.Author.Repo.State = records.RepoIgnored }},
 		{name: "merged since", gh: ptr(mergedPR(checked(waiting(), "lint")))},
+		{name: "on another head commit", shown: []records.Shown{told("U1", "life1", "aaa", "lint"), told("U2", "life1", "aaa", "lint")}, gh: ptr(pushed("bbb", checked(waiting(), "lint"))), want: []string{"U1 checks_failed bbb", "U2 checks_failed bbb"}},
+		{name: "on another head commit, where it has passed", gh: ptr(pushed("bbb", checked(waiting(), "lint=SUCCESS")))},
 		{name: "an entry was queued since the time of the look", change: func(in *Input) { in.Happened = start.Add(-time.Hour) }},
 		{name: "a webhook's pass", change: func(in *Input) { in.FromLook = false }},
 	} {

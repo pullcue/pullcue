@@ -151,6 +151,30 @@ func TestPullRequestsUpdatedSinceUnclear(t *testing.T) {
 	}
 }
 
+// GitHub's documentation does not say where the message of a refusal is. One beside data
+// or errors decides nothing.
+func TestGraphQLMessageBesideMore(t *testing.T) {
+	const message = `,"message":"You have exceeded a secondary rate limit."}`
+	list := func(answer string) (UpdatedPullRequests, bool, error) {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string { return answer + message })
+		return f.app().Client(7).PullRequestsUpdatedSince(context.Background(), "acme", "api", time.Time{})
+	}
+	got, ok, err := list(`{"data":{"repository":{"databaseId":5,"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[
+		{"number":3,"updatedAt":"2026-12-30T02:00:00Z","state":"OPEN","closedAt":null}]}}}`)
+	if err != nil || !ok || !slices.Equal(numbers(got), []int{3}) {
+		t.Errorf("beside data: %+v, ok %v, err %v; want the list", got, ok, err)
+	}
+	_, ok, err = list(`{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong"}]`)
+	qe, isQE := errors.AsType[*GraphQLError](err)
+	if ok || !isQE || len(qe.Errors) != 1 || qe.Errors[0].Type != "INTERNAL" || IsRateLimited(err) {
+		t.Errorf("beside errors: ok %v, err %v; want the errors that are there", ok, err)
+	}
+	if _, ok, err = list(`{"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"x"}]`); ok || err != nil {
+		t.Errorf("beside an error that says there is no repository: ok %v, err %v; want neither", ok, err)
+	}
+}
+
 // Part of a list is not returned as the whole.
 func TestPullRequestsUpdatedSinceFailsOnTheSecondPage(t *testing.T) {
 	f := newFake(t)

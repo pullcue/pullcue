@@ -146,9 +146,9 @@ type App struct {
 	http    *http.Client
 	now     func() time.Time
 
-	// Observe, if set, is told of each call to GitHub, and ObserveLimit of how
-	// many calls GitHub says an installation has left, and how many it has in all. Set them before the first
-	// call.
+	// Observe, if set, is told of each call to GitHub, and ObserveLimit of how many
+	// calls GitHub says an installation has left, and how many it has in all. Set them
+	// before the first call.
 	Observe      Observer
 	ObserveLimit func(Limit)
 

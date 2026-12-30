@@ -178,8 +178,9 @@ func testLookAdding(f lookFixture) {
 	if got := keys(f.T, f.s, ""); len(got) != 0 {
 		f.Errorf("adding nothing made %v", got)
 	}
-	// A time that is missing does not hold back the others.
-	if added, err := f.db().AddMissed(testCtx, 7, 100, []time.Time{at(5), {}, at(0), at(10)}, at(30)); !added || err != nil {
+	// A time that is missing does not hold back the others. It comes last here, where
+	// it would otherwise be taken for the first.
+	if added, err := f.db().AddMissed(testCtx, 7, 100, []time.Time{at(5), at(0), at(10), {}}, at(30)); !added || err != nil {
 		f.Errorf("AddMissed = %v, %v; want it added", added, err)
 	}
 	want := Look{FirstMissed: at(0), NewestMissed: at(10), Mark: at(-60), WaitingSince: at(30), Count: 1, AddedAt: at(30)}
@@ -226,6 +227,13 @@ func testLookCovered(f lookFixture) {
 	f.is(want)
 	f.end(f.claim("a", at(302), true), true)
 	f.is(Look{Count: 2, CoveredTo: at(290), AddedAt: at(300)})
+
+	// GitHub gives times to the second, and one second newer is not covered.
+	next := at(290).Add(time.Second)
+	if added, err := f.db().AddMissed(testCtx, 7, 100, []time.Time{next}, at(303)); !added || err != nil {
+		f.Errorf("AddMissed of a webhook a second newer = %v, %v; want it added", added, err)
+	}
+	f.is(Look{FirstMissed: next, NewestMissed: next, Mark: next.Add(-time.Hour), WaitingSince: at(303), Count: 3, CoveredTo: at(290), AddedAt: at(303)})
 }
 
 // PullCue stops while a repository waits, and starts days later. The record is
@@ -671,6 +679,9 @@ func TestLookKeptAfterAnError(t *testing.T) {
 		}
 		if got, err := db.LeaveOutPR(testCtx, l, 5); !errors.Is(err, want) || !reflect.DeepEqual(got, l) {
 			t.Errorf("%s: LeaveOutPR = %+v, %v; want the look it was given", what, got, err)
+		}
+		if ended, err := db.EndLook(testCtx, l); !errors.Is(err, want) || ended {
+			t.Errorf("%s: EndLook = %v, %v; want it not ended", what, ended, err)
 		}
 	}
 	check("a write that fails", New(brokenStore{m, false}), errBroken)
