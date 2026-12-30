@@ -17,8 +17,10 @@ const (
 	// no longer holds a round up.
 	FailsToLetPass = 5
 	// FailsToForget is at how many rounds it has failed when it is no longer tried. At
-	// one round every 5 minutes that takes a day.
-	FailsToForget = 288
+	// one round every 5 minutes that takes 25 hours. It has to take longer than the 24
+	// hours that a round asks GitHub for, or the next round would find the pull request
+	// there and begin to count again.
+	FailsToForget = 300
 
 	// roundGap is how long after a round of an installation began the next one can
 	// begin. It is less than the 5 minutes between two rounds of one copy, so that a
@@ -82,6 +84,10 @@ type FailingPR struct {
 	// Name is the repository's name as owner/name, as it was at the last failure.
 	Name   string `json:"repository"`
 	Number int    `json:"number"`
+	// Happened is the time at which the round of the first failure dated what it found.
+	// A later round dates what it finds at this pull request at the same time, so that
+	// it is told as late as it is.
+	Happened time.Time `json:"happened"`
 	// Fails counts the rounds at which it failed.
 	Fails int `json:"fails"`
 }
@@ -91,8 +97,9 @@ func (r Rounds) failing(ref PRRef) int {
 	return slices.IndexFunc(r.Failing, func(f FailingPR) bool { return f.Repository == ref.Repository && f.Number == ref.Number })
 }
 
-// NoteSuccess forgets the failures of a pull request whose work succeeded, or that is
-// gone from GitHub. A round notes these before its failures, to make room for them.
+// NoteSuccess forgets the failures of a pull request whose work succeeded, that is gone
+// from GitHub, or whose repository the installation does not cover any more. A round
+// notes these before its failures, to make room for them.
 func (r *Rounds) NoteSuccess(ref PRRef) {
 	if i := r.failing(ref); i >= 0 {
 		r.Failing = slices.Delete(r.Failing, i, i+1)
@@ -100,20 +107,21 @@ func (r *Rounds) NoteSuccess(ref PRRef) {
 }
 
 // NoteFailure counts a round at which the work of a pull request failed, and returns at
-// how many it has. name is the repository's name as owner/name. The round ends
-// unfinished if that is less than FailsToLetPass. At FailsToForget the pull request is
-// forgotten.
+// how many it has. The round ends unfinished if that is less than FailsToLetPass. At
+// FailsToForget the pull request is forgotten. name is the repository's name as
+// owner/name. happened is the time at which the round dates what it finds, and is kept
+// from the first failure only.
 //
 // If the record has as many failing pull requests as it can have, another is not added,
 // and NoteFailure returns 0.
-func (r *Rounds) NoteFailure(ref PRRef, name string) (fails int) {
+func (r *Rounds) NoteFailure(ref PRRef, name string, happened time.Time) (fails int) {
 	i := r.failing(ref)
 	if i < 0 {
 		if len(r.Failing) >= maxFailing {
 			return 0
 		}
 		i = len(r.Failing)
-		r.Failing = append(r.Failing, FailingPR{Repository: ref.Repository, Number: ref.Number})
+		r.Failing = append(r.Failing, FailingPR{Repository: ref.Repository, Number: ref.Number, Happened: happened.UTC()})
 	}
 	f := &r.Failing[i]
 	f.Name = name
