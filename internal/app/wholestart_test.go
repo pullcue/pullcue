@@ -161,9 +161,19 @@ func TestStartMakesARound(t *testing.T) {
 		t.Fatalf("no message after 30 seconds:\n%s", logs)
 	}
 	<-logs.seen
-	_, counts := fetch(t, logged(t, logs.String(), `msg="Prometheus metrics are being served" addr=(\S+)`), "/metrics")
-	if want := "\npullcue_catchup_notifications_total 1\n"; !strings.Contains(counts, want) {
-		t.Errorf("the metrics lack %q:\n%s", want, counts)
+	// The worker counts a notification after Slack has taken it and it has left the queue.
+	addr := logged(t, logs.String(), `msg="Prometheus metrics are being served" addr=(\S+)`)
+	const count = "\npullcue_catchup_notifications_total 1\n"
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, counts := fetch(t, addr, "/metrics")
+		if strings.Contains(counts, count) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the metrics lack %q:\n%s", count, counts)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
 	if err := <-stopped; err != nil {
