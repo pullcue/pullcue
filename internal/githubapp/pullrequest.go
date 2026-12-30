@@ -88,8 +88,11 @@ type PullRequest struct {
 	Reviews []Review
 	// Dismissed are the reviews that have been dismissed, the last 40 of them.
 	Dismissed []Review
-	// Checks are the checks on the head commit.
-	Checks []Check
+	// Checks are the checks on the head commit of an open pull request, and none are
+	// given of another. If ChecksErr is set, GitHub did not say which there are, for that
+	// reason, and Checks is empty.
+	Checks    []Check
+	ChecksErr error
 }
 
 // Review is a reviewer's latest review.
@@ -170,6 +173,13 @@ func (m GraphQLMessage) hidesReviewer() bool {
 		m.Path[3] == "nodes" && m.Path[5] == "requestedReviewer"
 }
 
+// onHeadChecks reports whether the error is about the checks on the head commit of the
+// one pull request that a query reads. The rest of the answer can be used then. A rate
+// limit is never about the checks alone.
+func (m GraphQLMessage) onHeadChecks() bool {
+	return len(m.Path) > 2 && m.Path[0] == "repository" && m.Path[1] == "pullRequest" && m.Path[2] == "statusCheckRollup" && !m.limitsRate()
+}
+
 func (e *GraphQLError) Error() string {
 	msgs := make([]string, len(e.Errors))
 	for i, m := range e.Errors {
@@ -197,8 +207,9 @@ func (e *GraphQLError) noRepository() bool {
 }
 
 // PullRequest reads a pull request's current state, with the checks on its
-// head commit. ok is false if the repository or the pull request does not exist,
-// or the installation cannot see it.
+// head commit if it is open. ok is false if the repository or the pull request does not
+// exist, or the installation cannot see it. If only the checks cannot be read, the pull
+// request has the reason in ChecksErr.
 func (c *Client) PullRequest(ctx context.Context, owner, name string, number int) (pr PullRequest, ok bool, err error) {
 	var data struct {
 		Repository *struct {
@@ -208,14 +219,16 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number}
-	if err := c.query(ctx, "get_pull_request", "PullRequest", vars, &data); err != nil {
+	errs, err := c.queryPart(ctx, "get_pull_request", "PullRequest", vars, &data)
+	if err != nil {
 		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
 			return PullRequest{}, false, nil
 		}
 		return PullRequest{}, false, err
 	}
+	checksErr := headChecksErr(errs)
 	if data.Repository == nil || data.Repository.PullRequest == nil {
-		return PullRequest{}, false, nil
+		return PullRequest{}, false, checksErr
 	}
 	p := data.Repository.PullRequest
 	pr = p.pullRequest()
@@ -233,16 +246,61 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 	}
 
 	pr.Checks = []Check{}
-	page := p.StatusCheckRollup.contexts()
-	for {
-		pr.Checks = append(pr.Checks, page.checks()...)
-		if !page.PageInfo.HasNextPage {
-			return pr, true, nil
+	if pr.State != PROpen {
+		return pr, true, nil
+	}
+	if checksErr == nil {
+		var checks []Check
+		checks, checksErr = c.checks(ctx, owner, name, number, pr.HeadSHA, p.StatusCheckRollup.contexts())
+		if endsRead(ctx, checksErr) {
+			return PullRequest{}, false, checksErr
 		}
-		if page, err = c.moreChecks(ctx, owner, name, number, pr.HeadSHA, page.PageInfo.EndCursor); err != nil {
-			return PullRequest{}, false, err
+		pr.Checks = append(pr.Checks, checks...)
+	}
+	pr.ChecksErr = checksErr
+	return pr, true, nil
+}
+
+// headChecksErr gives the error of an answer whose checks are missing, or nil if none of
+// its errors is about them.
+func headChecksErr(errs []GraphQLMessage) error {
+	var about []GraphQLMessage
+	for _, m := range errs {
+		if m.onHeadChecks() {
+			about = append(about, m)
 		}
 	}
+	if len(about) == 0 {
+		return nil
+	}
+	return &GraphQLError{Errors: about}
+}
+
+// errHeadMoved means that a pull request got another head commit while its checks were
+// read. The next read gets them right.
+var errHeadMoved = errors.New("the head commit changed while its checks were read")
+
+// endsRead reports whether an error from a further page of checks fails the whole read
+// of the pull request, and not only that of its checks. It does if another read is
+// needed, if the caller has to wait before the next call or stop making any, or if ctx is
+// done.
+func endsRead(ctx context.Context, err error) bool {
+	return err != nil && (ctx.Err() != nil || IsRateLimited(err) || errors.Is(err, errHeadMoved) ||
+		errors.Is(err, ErrInstallationSuspended) || errors.Is(err, ErrInstallationGone))
+}
+
+// checks gives the checks of a first page and of those after it, or none if one of them
+// cannot be read.
+func (c *Client) checks(ctx context.Context, owner, name string, number int, sha string, page gqlChecks) ([]Check, error) {
+	checks := page.checks()
+	for page.PageInfo.HasNextPage {
+		var err error
+		if page, err = c.moreChecks(ctx, owner, name, number, sha, page.PageInfo.EndCursor); err != nil {
+			return nil, err
+		}
+		checks = append(checks, page.checks()...)
+	}
+	return checks, nil
 }
 
 // requestedTeams adds to known, the teams that GraphQL named, the others whose
@@ -293,13 +351,14 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": cursor}
-	if err := c.query(ctx, "list_checks", "Checks", vars, &data); err != nil {
+	errs, err := c.queryPart(ctx, "list_checks", "Checks", vars, &data)
+	if err != nil {
 		return gqlChecks{}, err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.PullRequest.HeadRefOid != sha {
-		return gqlChecks{}, fmt.Errorf("pull request %s/%s#%d moved off %s while its checks were read", owner, name, number, sha)
+		return gqlChecks{}, fmt.Errorf("pull request %s/%s#%d at %s: %w", owner, name, number, sha, errHeadMoved)
 	}
-	return data.Repository.PullRequest.StatusCheckRollup.contexts(), nil
+	return data.Repository.PullRequest.StatusCheckRollup.contexts(), headChecksErr(errs)
 }
 
 // UpdatedPullRequests is a repository's pull requests in the order of their last
@@ -367,8 +426,8 @@ func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name strin
 
 // query runs one operation from queries as the installation and decodes its
 // data into out. An answer with errors is a *GraphQLError, unless they only hide
-// a requested reviewer or are each about one result of a search. The call is
-// reported to Observe as observed.
+// a requested reviewer, or are each about one result of a search or about the checks of
+// a pull request. The call is reported to Observe as observed.
 func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
 	_, err := c.queryPart(ctx, observed, operation, vars, out)
 	return err
@@ -410,7 +469,7 @@ func (a *App) graph(ctx context.Context, creds credentials, operation string, va
 	if noData && len(resp.Errors) == 0 && resp.Message != "" {
 		resp.Errors = []GraphQLMessage{{Message: resp.Message}}
 	}
-	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() && m.result() < 0 }) {
+	if slices.ContainsFunc(resp.Errors, func(m GraphQLMessage) bool { return !m.hidesReviewer() && !m.onHeadChecks() && m.result() < 0 }) {
 		e := &GraphQLError{Errors: resp.Errors}
 		if e.rateLimited() {
 			e.LimitedUntil = limitedUntil(h, a.now())

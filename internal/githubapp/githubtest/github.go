@@ -147,7 +147,7 @@ func (f *GitHub) SearchPullRequests(ctx context.Context, installation int64, acc
 				continue
 			}
 			found := githubapp.FoundPullRequest{RepositoryID: r.ID, Owner: owner, Name: name, Number: n, State: pr.State, UpdatedAt: r.Updated[n],
-				MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA}
+				MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA, ChecksErr: pr.ChecksErr}
 			for _, c := range pr.Checks {
 				if c.Failed() {
 					found.FailedChecks++

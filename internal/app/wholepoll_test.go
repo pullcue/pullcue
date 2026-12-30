@@ -4,6 +4,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -117,6 +118,44 @@ func TestWholeOpenedOnAFailedCommit(t *testing.T) {
 		})
 		time.Sleep(5 * time.Minute)
 		s.wantLines("after the next round", requiredLine)
+		time.Sleep(2 * time.Hour)
+		s.wantLines("afterwards")
+		s.wantDone()
+	})
+}
+
+// GitHub cannot give the pull request's checks for a while, in which a check fails, an
+// approval comes and the author pushes. The approval is told at once, and the check that
+// has failed on the new commit by the next round after that.
+func TestWholeChecksThatCannotBeRead(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		c := s.start("a", parts{})
+		defer c.stop()
+		time.Sleep(time.Minute)
+		s.hub.to = c.handler
+		s.hub.change(wholeNumber, push(otherHead))
+		s.hub.send(opened)
+
+		serve := func(err error) { s.hub.mu.Lock(); defer s.hub.mu.Unlock(); s.hub.checksErr = err }
+		serve(errors.New("GitHub GraphQL: Something went wrong"))
+		s.hub.change(wholeNumber, pushFailing(wholeHead))
+		s.hub.send(pushed)
+		if _, code := s.hub.send(checkFails); code != http.StatusInternalServerError {
+			t.Errorf("the check's webhook was answered %d", code)
+		}
+		s.hub.change(wholeNumber, setReviews(githubapp.ReviewApproved, wholeReview("alice", "R1", githubapp.ReviewApproved)))
+		if _, code := s.hub.send(reviewed); code != http.StatusOK {
+			t.Errorf("the approval's webhook was answered %d", code)
+		}
+		time.Sleep(20 * time.Second)
+		s.wantLines("the approval", approvedLine)
+		time.Sleep(20 * time.Minute)
+		s.wantLines("while the checks cannot be read")
+
+		serve(nil)
+		time.Sleep(5 * time.Minute)
+		s.wantLines("once they can", requiredLine)
 		time.Sleep(2 * time.Hour)
 		s.wantLines("afterwards")
 		s.wantDone()

@@ -32,8 +32,9 @@ type Input struct {
 	Ref records.PRRef
 	// Old is the pull request's record. It is nil if there is none.
 	Old *records.PullRequest
-	// GitHub is the pull request as just read from GitHub, with its checks. It is
-	// nil for a workflow run, which needs no read.
+	// GitHub is the pull request as just read from GitHub, with its checks. If those
+	// could not be read, nothing is told about checks. It is nil for a workflow run,
+	// which needs no read.
 	GitHub *githubapp.PullRequest
 	// RequestedTeam is the team a review_requested webhook names, or zero.
 	RequestedTeam records.TeamID
@@ -219,12 +220,13 @@ func (p *pass) read() {
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
 	p.next.ReadyAt, p.next.UpdatedAt = current.ReadyAt, current.UpdatedAt
 	switch {
-	case p.next.State == records.PROpen:
+	case p.next.State == records.PROpen && current.ChecksErr == nil:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
 		if p.prev.Checks.Head == p.next.HeadSHA {
 			p.next.Checks.Queued = p.prev.Checks.Queued
 		}
 	case p.next.Checks.Head != p.next.HeadSHA:
+		// It is closed, or its checks are not known. Otherwise what the record has stays.
 		p.next.Checks = records.HeadChecks{}
 	}
 

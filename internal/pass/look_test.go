@@ -5,8 +5,10 @@ package pass
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -494,4 +496,111 @@ func TestAnAuthorWhoLinksAfterACheckFailed(t *testing.T) {
 		e.deliver(t, withChecks(requiredFailed))
 	}
 	e.wantDMs(t, "after the link", requiredDM)
+}
+
+// unread is a pull request of which GitHub does not give the checks.
+func unread(pr githubapp.PullRequest) githubapp.PullRequest {
+	pr.Checks, pr.ChecksErr = []githubapp.Check{}, errNoChecks
+	return pr
+}
+
+var errNoChecks = errors.New("no checks")
+
+// While GitHub does not give the checks, a pass tells of everything else, and the record
+// keeps what it has of the head commit.
+func TestAPassThatCannotReadTheChecks(t *testing.T) {
+	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
+	e := newEnv(t)
+	e.check(t, open(), aboutPR)
+	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+	before, _ := e.record(t)
+	log := e.logged()
+	e.gh.set(unread(approvedPR()))
+	if err := e.handle(aboutPR); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "the pass", log,
+		`"GitHub did not give a pull request's checks, so a check that failed is told later; anything else is told as usual"`+about+`github_delivery=guid-1 err="no checks"`,
+		`"notification queued" key=complete/1`+about+"delivery=desk to=T1/U42 github_delivery=guid-1 outcome=queued")
+	e.settle()
+	e.wantDMs(t, "an approval", requiredDM, approvedDM)
+	if pr, _ := e.record(t); len(pr.Checks.Failed) != 1 || !reflect.DeepEqual(pr.Checks, before.Checks) {
+		t.Errorf("the record has the checks %+v, want %+v", pr.Checks, before.Checks)
+	}
+
+	// Nothing is known of the checks on another commit.
+	e.deliver(t, unread(pushed("bbb", approvedPR())))
+	if pr, _ := e.record(t); pr.HeadSHA != "bbb" || len(pr.Checks.Failed) != 0 {
+		t.Errorf("the record is at %s with the checks %+v, want none at bbb", pr.HeadSHA, pr.Checks)
+	}
+	e.wantDMs(t, "a push", requiredDM, approvedDM)
+
+	pr := pushed("bbb", approvedPR())
+	pr.Checks = []githubapp.Check{requiredFailed}
+	e.deliver(t, pr)
+	if got := e.dms(); len(got) != 3 || !strings.HasPrefix(got[2], "Required checks failed on PR 5") {
+		t.Errorf("DMs = %q, want one more, about the check", got)
+	}
+}
+
+// A failure on record that the author was not told of waits until the checks are known,
+// because it can have passed since.
+func TestAnUntoldFailureWhileTheChecksCannotBeRead(t *testing.T) {
+	e := newEnv(t)
+	e.unlink(t)
+	e.deliver(t, withChecks(requiredFailed))
+	e.link(t)
+	e.now = e.now.Add(time.Minute)
+	e.deliver(t, unread(open()))
+	e.wantDMs(t, "while they are not known")
+	e.deliver(t, withChecks(requiredFailed))
+	e.wantDMs(t, "once they are", requiredDM)
+}
+
+// A pass that is about the checks has nothing to go by without them.
+func TestAPassAboutChecksThatCannotBeRead(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	before, _ := e.record(t)
+	e.gh.set(unread(approvedPR()))
+	if err := e.handle(failedOn("aaa")); !errors.Is(err, errNoChecks) {
+		t.Errorf("a check's webhook: %v, want %v", err, errNoChecks)
+	}
+	if asked, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); !asked || !errors.Is(err, errNoChecks) {
+		t.Errorf("LookAtChecks: asked %v, %v, want %v", asked, err, errNoChecks)
+	}
+	if pr, _ := e.record(t); !reflect.DeepEqual(pr, before) || len(e.queued()) != 0 {
+		t.Errorf("the record is %+v with %d entries queued, want it as it was and none", pr, len(e.queued()))
+	}
+}
+
+// The pass about the number of failed checks is a round's, so it takes a team from the
+// review of its member, and does not wait for GitHub to name the teams of one.
+func TestAPassAboutTheNumberOfFailedChecksIsARounds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pr   githubapp.PullRequest
+	}{
+		{"a review that names its team", waiting(approveFor("alice", testers))},
+		{"a review that names none yet", teamed(waiting(approval("alice", "R1")))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.addRule(t, rule(chan1, true))
+			before := waiting()
+			before.RequestedTeams, before.ReviewRequests = tc.pr.RequestedTeams, tc.pr.ReviewRequests
+			e.deliver(t, before)
+			tc.pr.Checks = []githubapp.Check{requiredFailed}
+			e.gh.set(tc.pr)
+			reads := e.gh.counts()
+			if _, err := e.r.LookAtChecks(ctx, ref, "acme", "api", "aaa", e.now); err != nil {
+				t.Fatal(err)
+			}
+			e.settle()
+			e.wantPosts(t, "the pass", 1)
+			if got := e.gh.counts() - reads; len(e.waits) != 0 || got != 1 {
+				t.Errorf("waits = %v and %d reads, want one read and no wait", e.waits, got)
+			}
+		})
+	}
 }

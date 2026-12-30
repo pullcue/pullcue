@@ -356,6 +356,99 @@ func TestPullRequestSecondPageOfChecks(t *testing.T) {
 	}
 }
 
+// A read whose checks alone cannot be had gives the rest of the pull request, and why
+// there are no checks. What the caller has to act on fails the whole read.
+func TestPullRequestWhoseChecksCannotBeRead(t *testing.T) {
+	const refused = `"errors":[{"type":"INTERNAL","path":["repository","pullRequest","statusCheckRollup"],"message":"no checks"}]`
+	page1, page2 := apiFixture(t, "pull_request.checks_page1.json"), apiFixture(t, "checks.page2.json")
+	with := func(answer, errs string) string { return strings.Replace(answer, "{", "{"+errs+",", 1) }
+	limit := strings.Replace(refused, "no checks", "API rate limit exceeded", 1)
+	moved := strings.Replace(page2, "a4b93c1083b55e47fc2b9401e31fda871c464ad7", "0000000000000000000000000000000000000000", 1)
+	for _, tt := range []struct {
+		name         string
+		page1, page2 string
+		status       int    // of the answer about page 2, if not 200
+		unknown      string // the reason for which the checks are not known
+		fails        string // or the error of the whole read
+	}{
+		{name: "the first page", page1: with(page1, refused), unknown: "GitHub GraphQL: no checks"},
+		{name: "the first page is not found", page1: with(page1, strings.Replace(refused, "INTERNAL", "NOT_FOUND", 1)), unknown: "GitHub GraphQL: no checks"},
+		{name: "part of the first page", page1: with(page1, strings.Replace(refused, `Rollup"`, `Rollup","contexts","nodes",0,"isRequired"`, 1)), unknown: "GitHub GraphQL: no checks"},
+		{name: "a further page", page1: page1, page2: with(page2, refused), unknown: "GitHub GraphQL: no checks"},
+		{name: "the call for a further page", page1: page1, page2: `{}`, status: http.StatusBadGateway, unknown: "GitHub POST /graphql: 502 Bad Gateway"},
+		{name: "another field too", page1: with(page1, strings.Replace(refused, "[{", `[{"path":["repository","pullRequest","author"],"message":"no author"},{`, 1)), fails: "GitHub GraphQL: no author; no checks"},
+		{name: "no pull request", page1: `{"data":{"repository":{"pullRequest":null}},` + refused + `}`, fails: "GitHub GraphQL: no checks"},
+		{name: "a rate limit on the first page", page1: with(page1, limit), fails: "GitHub GraphQL: API rate limit exceeded"},
+		{name: "a rate limit on a further page", page1: page1, page2: with(page2, limit), fails: "GitHub GraphQL: API rate limit exceeded"},
+		{name: "suspended by a further page", page1: page1, page2: `{"message":"This installation has been suspended"}`, status: http.StatusForbidden,
+			fails: "GitHub POST /graphql: 403 Forbidden: This installation has been suspended"},
+		{name: "the head moved, and a further page", page1: page1, page2: with(moved, refused),
+			fails: "pull request pullcue/sandbox#10 at a4b93c1083b55e47fc2b9401e31fda871c464ad7: the head commit changed while its checks were read"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.handle("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+				var req gqlRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				answer := tt.page1
+				if req.OperationName == "Checks" {
+					answer = tt.page2
+					if tt.status != 0 {
+						w.WriteHeader(tt.status)
+					}
+				}
+				_, _ = io.WriteString(w, answer)
+			})
+			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
+			if tt.fails != "" {
+				if ok || err == nil || err.Error() != tt.fails {
+					t.Errorf("ok %v, err %v; want %s", ok, err, tt.fails)
+				}
+				return
+			}
+			if err != nil || !ok || pr.Number != 10 || pr.HeadSHA == "" {
+				t.Fatalf("%+v, ok %v, err %v", pr, ok, err)
+			}
+			if len(pr.Checks) != 0 || pr.ChecksErr == nil || pr.ChecksErr.Error() != tt.unknown {
+				t.Errorf("checks %+v, not known for %v; want none, for %s", pr.Checks, pr.ChecksErr, tt.unknown)
+			}
+		})
+	}
+
+	t.Run("ctx is done during a further page", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		f := newFake(t)
+		f.handleGraphQL(func(req gqlRequest) string {
+			if req.OperationName == "Checks" {
+				cancel()
+			}
+			return page1
+		})
+		if _, ok, err := f.app().Client(7).PullRequest(ctx, "pullcue", "sandbox", 10); ok || !errors.Is(err, context.Canceled) {
+			t.Errorf("ok %v, err %v; want %v", ok, err, context.Canceled)
+		}
+	})
+}
+
+// The checks of a pull request that has closed are of no use, so no further page of them
+// is read, and an error about them is none.
+func TestPullRequestClosedHasNoChecks(t *testing.T) {
+	f := newFake(t)
+	f.handleGraphQL(func(req gqlRequest) string {
+		if req.OperationName != "PullRequest" {
+			t.Errorf("operation %q", req.OperationName)
+		}
+		answer := strings.Replace(apiFixture(t, "pull_request.checks_page1.json"), `"OPEN"`, `"CLOSED"`, 1)
+		return strings.Replace(answer, "{", `{"errors":[{"path":["repository","pullRequest","statusCheckRollup"],"message":"x"}],`, 1)
+	})
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
+	if err != nil || !ok || pr.State != PRClosed || len(pr.Checks) != 0 || pr.ChecksErr != nil {
+		t.Errorf("%+v, ok %v, err %v", pr, ok, err)
+	}
+}
+
 func TestPullRequestWithNoChecks(t *testing.T) {
 	f := newFake(t)
 	f.handleGraphQL(func(gqlRequest) string {

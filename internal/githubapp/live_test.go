@@ -445,7 +445,8 @@ func TestLiveSearchPullRequests(t *testing.T) {
 		}
 		if p.RepositoryID == list.RepositoryID {
 			got = append(got, UpdatedPullRequest{Number: p.Number, UpdatedAt: p.UpdatedAt, State: p.State, ClosedAt: p.ClosedAt})
-			if p.FailedChecks > failed.FailedChecks {
+			// The read of one that has closed has no checks.
+			if p.State == PROpen && p.FailedChecks > failed.FailedChecks {
 				failed = p
 			}
 		}
@@ -463,7 +464,7 @@ func TestLiveSearchPullRequests(t *testing.T) {
 	}
 	t.Logf("%d pull requests since %v, %d of them in pullcue/outage-test", len(found.PullRequests), since, len(got))
 	if failed.Number == 0 {
-		t.Fatal("no pull request with a failed check")
+		t.Fatal("no open pull request with a failed check")
 	}
 	pr, ok, err := c.PullRequest(ctx, failed.Owner, failed.Name, failed.Number)
 	if err != nil || !ok || !pr.UpdatedAt.Equal(failed.UpdatedAt) || pr.HeadSHA != failed.HeadSHA || pr.BaseBranch != failed.BaseBranch || !pr.MergedAt.Equal(failed.MergedAt) {

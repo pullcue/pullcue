@@ -621,6 +621,81 @@ func TestAPassAboutChecksThatFails(t *testing.T) {
 	})
 }
 
+// GitHub stops giving the number of failed checks, and gives it again. The answer without
+// a number is not taken for one with none, so the pass is made at once.
+func TestTheNumberIsMissingForARound(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		r.Put(at(4), failing(open(1)))
+		f.run(p)
+		f.wantPasses("once it is open", "r100#1 17 10:00")
+		unknown := open(1)
+		unknown.ChecksErr = githubtest.ErrBad
+		r.Put(at(4), unknown)
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("without the number")
+		r.Put(at(4), open(1))
+		f.until(at(15))
+		f.run(p)
+		f.wantPasses("with a number again", "r100#1 17 10:10 checks, asked true")
+	})
+}
+
+// A push comes while GitHub does not give the pull request's checks. The record then has
+// none as failed on the new commit, so a round finds the number different and tells of
+// the check once GitHub gives them.
+func TestAPushWhoseChecksCannotBeRead(t *testing.T) {
+	for _, counted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the search counts them %v", counted), func(t *testing.T) {
+			inBubble(t, func(f *fixture) {
+				r := f.repo(100)
+				p := f.begin()
+				r.Put(at(4), open(1))
+				f.run(p)
+				f.wantPasses("once it is open", "r100#1 17 10:00")
+
+				pushed := open(1)
+				pushed.HeadSHA, pushed.ChecksErr = "bbb", githubtest.ErrBad
+				r.Put(at(6), pushed)
+				if counted {
+					f.gh.Found = func(_ string, s *githubapp.PullRequestSearch) error {
+						s.PullRequests[0].FailedChecks, s.PullRequests[0].ChecksErr = 1, nil
+						return nil
+					}
+				}
+				f.until(at(10))
+				f.run(p)
+				f.wantPasses("the push", "r100#1 17 10:05")
+				f.until(at(15))
+				f.run(p)
+				if counted {
+					f.wantPasses("while the checks cannot be read", "r100#1 17 10:10 checks, asked true")
+					f.wantFailing("while the checks cannot be read", "#1 1")
+				} else {
+					f.wantPasses("while the checks cannot be read")
+				}
+
+				pushed.ChecksErr = nil
+				r.Put(at(6), failing(pushed))
+				f.until(at(20))
+				f.run(p)
+				if counted {
+					f.wantPasses("once they can", "r100#1 17 10:10")
+				} else {
+					f.wantPasses("once they can", "r100#1 17 10:15 checks, asked true")
+				}
+				f.wantFailing("once they can")
+				want := map[bool]string{false: "U42 checks_failed #1 17 10:15", true: "U42 checks_failed #1 17 10:10"}[counted]
+				if got := f.entries(); !slices.Equal(got, []string{"C1 needs_review #1 17 10:00", want}) {
+					t.Errorf("queued %q, want one entry about the check, %q", got, want)
+				}
+			})
+		})
+	}
+}
+
 func TestSince(t *testing.T) {
 	for _, tt := range []struct {
 		name                 string

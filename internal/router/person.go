@@ -30,7 +30,9 @@ func (p *pass) personal() {
 			p.tell(settings.ChangesRequested, records.Entry{Event: records.EventChangesRequested, Reviewer: changeRequest(r).Reviewer()})
 		}
 	}
-	p.tellChecks()
+	if p.GitHub == nil || p.GitHub.ChecksErr == nil {
+		p.tellChecks()
+	}
 	if p.Run != nil {
 		p.tellRun()
 	}

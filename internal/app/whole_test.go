@@ -125,6 +125,9 @@ type hub struct {
 	// index is so far behind that it finds nothing.
 	searches int
 	behind   bool
+	// checksErr is why GitHub does not give the checks of any pull request, or nil if it
+	// does.
+	checksErr error
 }
 
 // roundsHub is GitHub for the rounds, whose questions about who covers the repository
@@ -169,6 +172,9 @@ func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, n
 		return githubapp.PullRequest{}, false, nil
 	}
 	pr.UpdatedAt = h.updatedAt(number)
+	if h.checksErr != nil {
+		pr.Checks, pr.ChecksErr = nil, h.checksErr
+	}
 	return pr, true, nil
 }
 
@@ -198,12 +204,12 @@ func (h *hub) SearchPullRequests(ctx context.Context, _ int64, _ string, since t
 		if at := h.updatedAt(number); !h.behind && !at.Before(since) {
 			failed := 0
 			for _, c := range pr.Checks {
-				if c.Failed() {
+				if c.Failed() && h.checksErr == nil {
 					failed++
 				}
 			}
 			s.PullRequests = append(s.PullRequests, githubapp.FoundPullRequest{RepositoryID: wholeRepository, Owner: "pullcue", Name: "sandbox", Number: number,
-				State: pr.State, UpdatedAt: at, MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA, FailedChecks: failed})
+				State: pr.State, UpdatedAt: at, MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA, FailedChecks: failed, ChecksErr: h.checksErr})
 		}
 	}
 	return s, ctx.Err()

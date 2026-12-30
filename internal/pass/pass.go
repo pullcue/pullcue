@@ -37,8 +37,8 @@ const tries = 10
 // GitHub is what the passes and the removals of repositories ask GitHub.
 type GitHub interface {
 	// PullRequest reads a pull request's current state as the installation an event
-	// came from, with the checks on its head commit. ok is false if the pull request
-	// does not exist or the installation cannot see it.
+	// came from, with the checks on its head commit if it is open. ok is false if the
+	// pull request does not exist or the installation cannot see it.
 	PullRequest(ctx context.Context, installation int64, owner, name string, number int) (pr githubapp.PullRequest, ok bool, err error)
 	// RepositoryInstallationByID returns the installation that covers a repository.
 	// ok is false if none does that PullCue serves.
@@ -209,6 +209,9 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 		if !ok {
 			return r.finish(ctx, record)
 		}
+		if s.check != nil && current.ChecksErr != nil {
+			return fmt.Errorf("reading the checks of pull request %s #%d: %w", s.repository(), s.ref.Number, current.ChecksErr)
+		}
 		in.GitHub = &current
 	}
 	if err := r.gather(ctx, s, &in); err != nil {
@@ -281,6 +284,10 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 			return err
 		}
 	}
+	if in.GitHub != nil && in.GitHub.ChecksErr != nil {
+		r.Log.Warn("GitHub did not give a pull request's checks, so a check that failed is told later; anything else is told as usual",
+			queue.PRAttr(in.Ref, d.Record.Repository), deliveryAttr(in.GitHubDelivery), "err", in.GitHub.ChecksErr)
+	}
 	r.logSkipped(d.Record, d.Skipped, in.GitHubDelivery)
 	if d.Wait != nil {
 		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until, deliveryAttr(in.GitHubDelivery))
@@ -309,9 +316,10 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 
 // finish saves a record without the entries it owed, which are in the queue.
 //
-// If another pass has saved the record first, there is nothing left to do. That pass
-// read the record with these entries, and put them in the queue before it decided
-// anything.
+// A conflict needs no other try. As a rule another pass has saved the record first. That
+// one read it with these entries, and put them in the queue before it decided anything.
+// Firestore can also give a conflict when nobody has saved. The record then goes on owing
+// the entries. The next pass queues them again, and the worker drops those that were told.
 func (r *Runner) finish(ctx context.Context, pr records.PullRequest) error {
 	if len(pr.Owed) == 0 {
 		return nil
