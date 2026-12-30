@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/githubapp"
@@ -31,14 +32,17 @@ type round struct {
 	record records.Rounds
 	// stop ends the round, once the claim is lost.
 	stop func()
+	// noRuns is set once GitHub has refused the workflow runs of the account.
+	noRuns atomic.Bool
 }
 
 // ending is how a round ended.
 type ending struct {
 	since time.Time
 	// found is how many pull requests GitHub's search gave, and passes how many of them
-	// were brought up to date.
-	found, passes int
+	// were brought up to date. runs is how many workflow runs that failed after a merge
+	// PullCue had not known of.
+	found, passes, runs int
 	// failed counts the pull requests that failed.
 	failed int
 	// err is what kept the round from finishing, or nil if it finished. pr is the pull
@@ -58,6 +62,14 @@ type subject struct {
 	happened time.Time
 	// passed is whether the pass was made and asked GitHub.
 	passed bool
+	// compared is set if GitHub's answer is known to lead to nothing, so that only the
+	// workflow runs are to be asked for.
+	compared bool
+	// mergeSHA is the commit as which it has merged, once that is known. It is empty for
+	// one that has not merged, or that PullCue has no record of.
+	mergeSHA string
+	// runs is how many of the runs that failed on that commit PullCue had not known of.
+	runs int
 }
 
 func (s *subject) attrs(inst githubapp.Installation) []any {
@@ -110,9 +122,9 @@ func (r *round) make(ctx context.Context) ending {
 // ask is Allowances.Ask for the round's installation.
 func (r *round) ask(call func() error) error { return r.allowances.Ask(r.inst.ID, r.now, call) }
 
-// work gives the pull requests to compare, the one that was updated first at the front:
-// those of the answer, but for the ones whose answer is known to lead to nothing, and
-// those that failed in the rounds before.
+// work gives the pull requests to work on, the one that was updated first at the front:
+// those of the answer, and those that failed in the rounds before. One whose answer is
+// known to lead to nothing is left out, unless it has merged and has runs to ask for.
 func (r *round) work(found []githubapp.FoundPullRequest) []*subject {
 	var work []*subject
 	refOf := func(repository int64, number int) records.PRRef {
@@ -134,9 +146,12 @@ func (r *round) work(found []githubapp.FoundPullRequest) []*subject {
 		s.failing, s.happened = true, f.Happened
 	}
 	for _, s := range byRef {
-		if s.failing || !r.remembered(s.ref, answerOf(s.FoundPullRequest)) {
-			work = append(work, s)
+		if s.compared = !s.failing && r.remembered(s.ref, answerOf(s.FoundPullRequest)); s.compared {
+			if s.mergeSHA = r.mergedAs(s.ref); s.mergeSHA == "" {
+				continue
+			}
 		}
+		work = append(work, s)
 	}
 	slices.SortFunc(work, func(a, b *subject) int {
 		return cmp.Or(a.UpdatedAt.Compare(b.UpdatedAt), cmp.Compare(a.RepositoryID, b.RepositoryID), cmp.Compare(a.Number, b.Number))
@@ -150,9 +165,11 @@ func (r *round) work(found []githubapp.FoundPullRequest) []*subject {
 //
 // The list is read in each round that has something to compare. A copy that kept it
 // would not know of a repository that has left, because the webhook that says so reaches
-// one copy, and would tell of its pull requests as new ones.
+// one copy, and would tell of its pull requests as new ones. A round that has only
+// workflow runs to ask for does without the list. Before it tells of a run that failed it
+// asks who covers the repository.
 func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error) {
-	if len(work) == 0 || r.inst.RepositorySelection != selected {
+	if r.inst.RepositorySelection != selected || !slices.ContainsFunc(work, func(s *subject) bool { return !s.compared }) {
 		return work, nil
 	}
 	covers := map[int64]bool{}
@@ -173,87 +190,187 @@ func (r *round) covered(ctx context.Context, work []*subject) ([]*subject, error
 	}), nil
 }
 
-// bring compares a pull request with its record, and makes a pass over it if they
+// covers asks GitHub whether the installation covers a pull request's repository. One on
+// all repositories does. The list that covered reads can be out of date by then, because
+// the repository can leave while the round works.
+func (r *round) covers(ctx context.Context, s *subject) (covered bool, err error) {
+	if r.inst.RepositorySelection != selected {
+		return true, nil
+	}
+	err = r.ask(func() error {
+		inst, ok, err := r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
+		covered = ok && inst.ID == r.inst.ID
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("asking whether the installation covers the repository: %w", err)
+	}
+	return covered, nil
+}
+
+// checkClaim ends the round if its claim has been lost. It comes before each pass, so
+// that none begins then.
+func (r *round) checkClaim(ctx context.Context) error {
+	err := r.db.CheckRound(ctx, r.record)
+	if errors.Is(err, records.ErrConflict) {
+		r.stop()
+		return ErrUnread
+	}
+	return err
+}
+
+// bring brings PullCue up to date with a pull request, and then with the workflow runs
+// on its merge commit.
+func (r *round) bring(ctx context.Context, s *subject) error {
+	attrs := s.attrs(r.inst)
+	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
+		var err error
+		if !s.compared {
+			err = r.compare(ctx, s, attrs)
+		}
+		if err == nil && s.mergeSHA != "" {
+			err = r.runsAfterMerge(ctx, s, attrs)
+		}
+		if err != nil && !errors.Is(err, ErrUnread) {
+			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
+		}
+		return err
+	})
+}
+
+// compare compares a pull request with its record, and makes a pass over it if they
 // differ. The record is read when it is the pull request's turn, so that a pass that a
-// webhook has led to meanwhile counts. No pass begins once the claim is lost.
+// webhook has led to meanwhile counts.
 //
 // A repository can leave an installation on selected repositories after the round listed
 // them, and what is stored of it is then deleted. So for a pull request with no record
 // GitHub is asked once more whether its repository is covered.
-func (r *round) bring(ctx context.Context, s *subject) error {
-	attrs := s.attrs(r.inst)
-	return Guard(ctx, r.log, attrs, func(ctx context.Context) error {
-		old, known, err := r.db.PR(ctx, s.ref)
-		if err != nil {
-			return err
-		}
-		checksOnly := false
-		if !s.failing {
-			if !differs(s.FoundPullRequest, old, known, r.record.FinishedStart) {
-				checksOnly = checksDiffer(s.FoundPullRequest, old)
-				if !checksOnly {
-					r.remember(s.ref, answerOf(s.FoundPullRequest))
-					return nil
-				}
-			}
-			// PullCue was up to date when the last finished round began, but not with a
-			// pull request that it did not know.
-			if !known && s.UpdatedAt.Before(s.happened) {
-				s.happened = s.UpdatedAt
-			}
-		}
-		if !known && r.inst.RepositorySelection == selected {
-			var inst githubapp.Installation
-			var covered bool
-			if err := r.ask(func() (err error) {
-				inst, covered, err = r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
-				return err
-			}); err != nil {
-				return fmt.Errorf("asking whether the installation covers the repository: %w", err)
-			}
-			if !covered || inst.ID != r.inst.ID {
+func (r *round) compare(ctx context.Context, s *subject, attrs []any) error {
+	old, known, err := r.db.PR(ctx, s.ref)
+	if err != nil {
+		return err
+	}
+	checksOnly := false
+	if !s.failing {
+		if !differs(s.FoundPullRequest, old, known, r.record.FinishedStart) {
+			checksOnly = checksDiffer(s.FoundPullRequest, old)
+			if !checksOnly {
+				r.remember(s.ref, answerOf(s.FoundPullRequest))
+				s.mergeSHA = old.MergeSHA
 				return nil
 			}
 		}
-		err = r.db.CheckRound(ctx, r.record)
-		if errors.Is(err, records.ErrConflict) {
-			r.stop()
-			return ErrUnread
+		// PullCue was up to date when the last finished round began, but not with a
+		// pull request that it did not know.
+		if !known && s.UpdatedAt.Before(s.happened) {
+			s.happened = s.UpdatedAt
 		}
-		asked := true
-		if err == nil {
-			err = r.ask(func() (err error) {
-				if checksOnly {
-					asked, err = r.passes.LookAtChecks(ctx, s.ref, s.Owner, s.Name, s.HeadSHA, s.happened)
-				} else {
-					_, err = r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
-				}
-				return err
-			})
-		}
-		if checksOnly && errors.Is(err, githubapp.ErrChecksUnknown) {
-			// Nothing else has changed, and the next round finds the same difference. As a
-			// failure it would keep the round from finishing, for as long as GitHub counts
-			// checks that it does not give.
-			r.log.Warn("GitHub counts another number of failed checks on a pull request than PullCue knows of, and did not give them; the next round asks again",
-				append(slices.Clip(attrs), "err", err)...)
-			return nil
-		}
-		if err != nil {
-			r.log.Debug("could not bring a pull request up to date", append(slices.Clip(attrs), "err", err)...)
+	}
+	if !known {
+		if covered, err := r.covers(ctx, s); err != nil || !covered {
 			return err
 		}
+	}
+	if err := r.checkClaim(ctx); err != nil {
+		return err
+	}
+	asked := true
+	err = r.ask(func() (err error) {
 		if checksOnly {
-			// The numbers can still differ. The author may not be told of failed checks,
-			// so that the record keeps what it had, or GitHub may count in another way.
-			r.remember(s.ref, answerOf(s.FoundPullRequest))
+			asked, err = r.passes.LookAtChecks(ctx, s.ref, s.Owner, s.Name, s.HeadSHA, s.happened)
+		} else {
+			s.mergeSHA, err = r.passes.LookAt(ctx, s.ref, s.Owner, s.Name, s.happened)
 		}
-		if asked {
-			s.passed = true
-			r.log.Debug("brought a pull request up to date", attrs...)
-		}
-		return nil
+		return err
 	})
+	if checksOnly && errors.Is(err, githubapp.ErrChecksUnknown) {
+		// Nothing else has changed, and the next round finds the same difference. As a
+		// failure it would keep the round from finishing, for as long as GitHub counts
+		// checks that it does not give.
+		r.log.Warn("GitHub counts another number of failed checks on a pull request than PullCue knows of, and did not give them; the next round asks again",
+			append(slices.Clip(attrs), "err", err)...)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if checksOnly {
+		// The numbers can still differ. The author may not be told of failed checks,
+		// so that the record keeps what it had, or GitHub may count in another way.
+		r.remember(s.ref, answerOf(s.FoundPullRequest))
+	}
+	if asked {
+		s.passed = true
+		r.log.Debug("brought a pull request up to date", attrs...)
+	}
+	return nil
+}
+
+// runsAfterMerge handles each workflow run that failed on a pull request's merge commit
+// as its webhook would be. A run finishes without changing the pull request, so every
+// round asks, for as long as GitHub's search gives the pull request. GitHub counts no
+// request to which nothing has changed since the last answer.
+//
+// Which runs count is for the pass to say. It tells of none twice, so a run can be
+// handled in many rounds. That happens about once an hour, because an ETag holds no
+// longer than the token that it came with.
+//
+// Without the permission to read the runs the pull request is done all the same. GitHub
+// counts what it refuses, so the round then asks about no other, and the next round
+// finds out whether an owner has approved the permission.
+func (r *round) runsAfterMerge(ctx context.Context, s *subject, attrs []any) error {
+	etag := r.asks(s.ref, s.mergeSHA)
+	if r.noRuns.Load() {
+		return nil
+	}
+	var answer githubapp.FinishedRuns
+	var found bool
+	err := r.ask(func() (err error) {
+		answer, found, err = r.github.FinishedRuns(ctx, r.inst.ID, s.Owner, s.Name, s.mergeSHA, etag)
+		return err
+	})
+	switch {
+	case errors.Is(err, githubapp.ErrNoPermission):
+		r.noRuns.Store(true)
+		r.allowances.ReportNoRuns(r.log, r.inst.ID, err, about(r.inst)...)
+		return nil
+	case err != nil:
+		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
+	case !found:
+		r.log.Debug("GitHub shows no repository when asked for its workflow runs", attrs...)
+		return nil
+	case answer.NotModified:
+		return nil
+	}
+	failed := slices.DeleteFunc(answer.Runs, func(run githubapp.WorkflowRunEvent) bool { return !router.RunFailed(run) })
+	if len(failed) > 0 {
+		// GitHub gives the runs of a public repository that has left the installation too.
+		if covered, err := r.covers(ctx, s); err != nil || !covered {
+			return err
+		}
+		if err := r.checkClaim(ctx); err != nil {
+			return err
+		}
+		before, _, err := r.db.PR(ctx, s.ref)
+		if err != nil {
+			return err
+		}
+		for _, run := range failed {
+			if err := r.passes.Handle(ctx, githubapp.Delivery{Event: run}, s.happened); err != nil {
+				return fmt.Errorf("handling the workflow run %d on the merge commit: %w", run.RunID, err)
+			}
+		}
+		after, _, err := r.db.PR(ctx, s.ref)
+		if err != nil {
+			return err
+		}
+		// The record goes if the repository leaves meanwhile.
+		if s.runs = max(0, len(after.Runs)-len(before.Runs)); s.runs > 0 {
+			r.log.Debug("found workflow runs that failed after a merge", append(slices.Clip(attrs), "runs", s.runs)...)
+		}
+	}
+	r.handled(s.ref, answer.ETag)
+	return nil
 }
 
 // differs reports whether GitHub's answer about a pull request differs from the record
@@ -294,6 +411,7 @@ func (r *round) note(ctx context.Context, e *ending, work []*subject, errs []err
 		if s.passed {
 			e.passes++
 		}
+		e.runs += s.runs
 	}
 	stopped := ctx.Err() != nil
 	holds := slices.Clone(errs)
@@ -329,7 +447,7 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 	defer cancel()
 	finished := e.err == nil
 	err := p.db.EndRound(writing, r.record, finished, p.now())
-	attrs := append(about(r.inst), "since", e.since, "found", e.found, "passes", e.passes, "failed", e.failed)
+	attrs := append(about(r.inst), "since", e.since, "found", e.found, "passes", e.passes, "runs", e.runs, "failed", e.failed)
 	wait := WaitOf([]error{e.err})
 	if wait == nil {
 		delete(p.told, r.inst.ID)
@@ -344,7 +462,7 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 		p.log.Info("a round of an account ended, because its record was removed or another copy of PullCue has taken the round over", attrs...)
 	case err != nil:
 		p.log.Warn("could not record how a round of an account ended, so the next one asks for the same again", append(attrs, "err", err)...)
-	case finished && e.passes > 0:
+	case finished && e.passes+e.runs > 0:
 		p.log.Info("asked GitHub what changed in an account, and brought PullCue up to date", attrs...)
 	case finished:
 		p.log.Debug("asked GitHub what changed in an account, and nothing had", attrs...)

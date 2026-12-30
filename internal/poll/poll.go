@@ -8,6 +8,9 @@
 // a webhook would have told is told a few minutes later if the webhook never came. The
 // 24 hours count back from the last round that finished, which makes good an outage too.
 //
+// A round also asks for the workflow runs on the merge commit of each pull request that
+// has merged, because a run that fails there changes nothing of the pull request.
+//
 // The records of rounds are package records', and what a pass does is package pass's.
 package poll
 
@@ -17,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -49,20 +53,28 @@ type GitHub interface {
 	RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error)
 	// SearchPullRequests is githubapp.Client's, as an installation.
 	SearchPullRequests(ctx context.Context, installation int64, account string, since time.Time) (githubapp.PullRequestSearch, error)
+	// FinishedRuns is githubapp.Client's, as an installation.
+	FinishedRuns(ctx context.Context, installation int64, owner, name, sha, etag string) (runs githubapp.FinishedRuns, ok bool, err error)
 }
 
 // Passes makes the pass over a pull request.
 type Passes interface {
+	// LookAt gives the commit as which the pull request has merged, or nothing if it has
+	// not.
 	LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
 	// LookAtChecks makes a pass because another number of checks has failed on head than
 	// the record says. asked is false if it ended without asking GitHub, because the
 	// author is not told of failed checks. The error is githubapp.ErrChecksUnknown if
 	// GitHub did not give the checks.
 	LookAtChecks(ctx context.Context, ref records.PRRef, owner, name, head string, happened time.Time) (asked bool, err error)
+	// Handle handles a workflow run that has finished, as its webhook. A run that did not
+	// fail, or that no merge of a pull request on record led to, is nothing to it.
+	Handle(ctx context.Context, d githubapp.Delivery, happened time.Time) error
 }
 
 // Poller makes the rounds. How far they have got is in the store. In memory it has what
-// GitHub allows each installation, and which answers led to nothing.
+// GitHub allows each installation, which answers led to nothing, and what GitHub last said
+// of the workflow runs after each merge.
 type Poller struct {
 	db         *records.DB
 	github     GitHub
@@ -79,10 +91,12 @@ type Poller struct {
 	told map[int64]WaitError
 
 	// nothing holds the answers that led to nothing, and since is when it was last
-	// emptied. The work on several pull requests at once adds to it.
+	// emptied. merges holds the merged pull requests whose workflow runs the rounds ask
+	// for. The work on several pull requests at once adds to both.
 	mu      sync.Mutex
 	nothing map[records.PRRef]answer
 	since   time.Time
+	merges  map[records.PRRef]merge
 }
 
 // Deps is what a Poller is built from.
@@ -102,7 +116,7 @@ type Deps struct {
 // NewPoller returns a Poller.
 func NewPoller(d Deps) *Poller {
 	return &Poller{db: d.Records, github: d.GitHub, passes: d.Passes, allowances: d.Allowances, app: d.App, now: d.Now, log: d.Log,
-		id: rand.Text(), told: map[int64]WaitError{}, nothing: map[records.PRRef]answer{}}
+		id: rand.Text(), told: map[int64]WaitError{}, nothing: map[records.PRRef]answer{}, merges: map[records.PRRef]merge{}}
 }
 
 // Run makes a round of each installation, one after another, and begins with the one
@@ -304,14 +318,56 @@ func (p *Poller) remembered(ref records.PRRef, a answer) bool {
 
 // emptyMemory forgets the answers that led to nothing once an hour. A pull request's
 // record can come to need a pass while GitHub's answer stays as it is, and is then
-// found within the hour.
+// found within the hour. The merges that no round has asked about for an hour go too:
+// GitHub's answers do not have them any more, or the installation is gone.
 func (p *Poller) emptyMemory() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if now := p.now(); now.Sub(p.since) >= rememberFor {
 		clear(p.nothing)
+		maps.DeleteFunc(p.merges, func(_ records.PRRef, m merge) bool { return now.Sub(m.askedAt) >= rememberFor })
 		p.since = now
 	}
+}
+
+// merge is a merged pull request, as far as the rounds need it to ask for its workflow
+// runs.
+type merge struct {
+	// sha is the commit as which it merged.
+	sha string
+	// etag is that of GitHub's last answer about the runs on that commit, once each of
+	// them has been handled. It is empty before that.
+	etag string
+	// askedAt is when a round last had its turn at the runs.
+	askedAt time.Time
+}
+
+// asks notes that a round has its turn at the workflow runs on a pull request's merge
+// commit, and gives the ETag to ask for them with.
+func (p *Poller) asks(ref records.PRRef, sha string) (etag string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m := p.merges[ref]
+	m.sha, m.askedAt = sha, p.now()
+	p.merges[ref] = m
+	return m.etag
+}
+
+// handled notes that every run of an answer has been handled.
+func (p *Poller) handled(ref records.PRRef, etag string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m := p.merges[ref]
+	m.etag = etag
+	p.merges[ref] = m
+}
+
+// mergedAs gives the merge commit of a pull request that a round has asked about, or
+// nothing.
+func (p *Poller) mergedAs(ref records.PRRef) (sha string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.merges[ref].sha
 }
 
 // about names an installation and its account in the log.

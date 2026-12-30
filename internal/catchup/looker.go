@@ -38,10 +38,6 @@ const (
 	batchSize = 100
 )
 
-// newPermissions is the part of the install guide that says how the GitHub App gets a
-// permission that it lacks.
-const newPermissions = "https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade"
-
 // LookGitHub is what a look asks GitHub, for the most part as the installation that
 // covers the repository.
 type LookGitHub interface {
@@ -57,8 +53,9 @@ type LookGitHub interface {
 	PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (list githubapp.UpdatedPullRequests, ok bool, err error)
 	// FinishedRuns lists the workflow runs on a commit that have finished, each as the
 	// event of its webhook. ok is false if the installation can see no such repository,
-	// and the error matches githubapp.ErrNoPermission if it may not read the runs.
-	FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) (runs []githubapp.WorkflowRunEvent, ok bool, err error)
+	// and the error matches githubapp.ErrNoPermission if it may not read the runs. etag is
+	// that of an earlier answer, or empty.
+	FinishedRuns(ctx context.Context, installation int64, owner, name, sha, etag string) (runs githubapp.FinishedRuns, ok bool, err error)
 }
 
 // Passes makes the passes over the pull requests that a look finds.
@@ -72,8 +69,8 @@ type Passes interface {
 
 // Looker looks at the repositories that missed webhooks: it finds the pull requests
 // that changed since, and makes a pass over each. What is to be looked at and how far
-// each look has got are in the store. In memory it has the installations without a
-// permission, and when it last looked at each repository.
+// each look has got are in the store. In memory it has when it last looked at each
+// repository.
 type Looker struct {
 	db     *records.DB
 	github LookGitHub
@@ -84,9 +81,6 @@ type Looker struct {
 	// id names this copy in the claims of its looks, and is new at each start.
 	id         string
 	allowances *poll.Allowances
-	// noRuns has each installation whose workflow runs the GitHub App may not read, once
-	// the log says so.
-	noRuns sync.Map
 	// woken has something in it if Wake has been called since the timer last received
 	// from it.
 	woken chan struct{}
@@ -535,25 +529,19 @@ func (k *Looker) read(ctx context.Context, t target, pr int) error {
 // tells of none twice, so a run can be handled again at another look.
 //
 // Without the permission to read them the pull request is done all the same, because
-// its next look would be refused too. That is a warning, once for each installation
-// since the start. Either the GitHub App's registration lacks the permission, or it has
-// it and an owner of the account has yet to approve it. PullCue finds out the second
-// nowhere else: GitHub sends no webhook about a run without the permission, and no
-// refusal either.
+// its next look would be refused too.
 func (k *Looker) runsOn(ctx context.Context, t target, pr int, mergeSHA string) error {
-	runs, ok, err := k.github.FinishedRuns(ctx, int64(t.installation), t.owner, t.name, mergeSHA)
+	runs, ok, err := k.github.FinishedRuns(ctx, int64(t.installation), t.owner, t.name, mergeSHA, "")
 	switch {
 	case errors.Is(err, githubapp.ErrNoPermission):
-		if _, said := k.noRuns.LoadOrStore(t.installation, true); !said {
-			k.log.Warn("the GitHub App lacks the Actions permission in an account, so nobody is told of a workflow that fails there after a merge; what to do is at "+newPermissions, append(t.attrs(), "err", err)...)
-		}
+		k.allowances.ReportNoRuns(k.log, int64(t.installation), err, t.attrs()...)
 		return nil
 	case err != nil:
 		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
 	case !ok:
 		k.log.Debug("GitHub shows no repository when asked for its workflow runs", t.prAttrs(pr)...)
 	}
-	for _, run := range runs {
+	for _, run := range runs.Runs {
 		if err := k.passes.Handle(ctx, githubapp.Delivery{Event: run}, t.happened); err != nil {
 			return fmt.Errorf("handling the workflow run %d on the merge commit: %w", run.RunID, err)
 		}

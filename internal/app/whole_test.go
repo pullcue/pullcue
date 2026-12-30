@@ -128,6 +128,9 @@ type hub struct {
 	// checksErr is why GitHub does not give the checks of any pull request, or nil if it
 	// does.
 	checksErr error
+	// runs are the workflow runs that have finished, each from when its webhook was first
+	// sent.
+	runs []githubapp.WorkflowRunEvent
 }
 
 // roundsHub is GitHub for the rounds, whose questions about who covers the repository
@@ -266,8 +269,20 @@ func (h *hub) PullRequestsUpdatedSince(ctx context.Context, _ int64, _, _ string
 	return list, true, ctx.Err()
 }
 
-func (h *hub) FinishedRuns(ctx context.Context, _ int64, _, _, _ string) ([]githubapp.WorkflowRunEvent, bool, error) {
-	return nil, true, ctx.Err()
+// FinishedRuns gives the runs on a commit. An ETag holds for the 55 minutes of a token.
+func (h *hub) FinishedRuns(ctx context.Context, _ int64, _, _, sha, etag string) (githubapp.FinishedRuns, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var a githubapp.FinishedRuns
+	for _, run := range h.runs {
+		if run.HeadSHA == sha {
+			a.Runs = append(a.Runs, run)
+		}
+	}
+	if a.ETag = fmt.Sprint(time.Now().Unix()/(55*60), a.Runs); a.ETag == etag {
+		a.NotModified, a.Runs = true, nil
+	}
+	return a, true, ctx.Err()
 }
 
 // send delivers a webhook for the first time, and returns its GUID and the
@@ -279,6 +294,13 @@ func (h *hub) send(k hook) (guid string, code int) {
 	}
 	guid = "guid-" + strconv.Itoa(len(h.hooks)+1)
 	h.hooks[guid] = k
+	if k.event() == "workflow_run" {
+		e, err := githubapp.ParseEvent(k.event(), k.body(h.t))
+		if err != nil {
+			h.t.Error(err)
+		}
+		h.runs = append(h.runs, e.(githubapp.WorkflowRunEvent))
+	}
 	h.mu.Unlock()
 	return guid, h.deliver(guid)
 }

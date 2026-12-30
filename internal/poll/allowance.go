@@ -6,6 +6,7 @@ package poll
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -118,6 +119,9 @@ type Allowances struct {
 	// the next, so no earlier one counts.
 	limits map[limitKey]githubapp.Limit
 	holds  map[int64]hold
+	// noRuns has each installation whose workflow runs the GitHub App may not read, once
+	// the log says so.
+	noRuns map[int64]bool
 }
 
 type limitKey struct {
@@ -127,7 +131,7 @@ type limitKey struct {
 
 // NewAllowances returns an Allowances that knows nothing yet, so that nothing waits.
 func NewAllowances() *Allowances {
-	return &Allowances{limits: map[limitKey]githubapp.Limit{}, holds: map[int64]hold{}}
+	return &Allowances{limits: map[limitKey]githubapp.Limit{}, holds: map[int64]hold{}, noRuns: map[int64]bool{}}
 }
 
 // Observe takes in how many calls GitHub says an installation has left. It is to be
@@ -197,5 +201,26 @@ func (a *Allowances) Passed(installation int64, now time.Time) {
 	defer a.mu.Unlock()
 	if h, ok := a.holds[installation]; ok && !now.Before(h.Until) {
 		delete(a.holds, installation)
+	}
+}
+
+// newPermissions is the part of the install guide that says how the GitHub App gets a
+// permission that it lacks.
+const newPermissions = "https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade"
+
+// ReportNoRuns logs that the GitHub App may not read the workflow runs of an
+// installation's account, once for each installation since the start. err is GitHub's
+// refusal, and attrs name the account or the repository.
+//
+// Either the GitHub App's registration lacks the permission, or it has it and an owner
+// of the account has yet to approve it. PullCue finds out the second nowhere else:
+// GitHub sends no webhook about a run without the permission, and no refusal either.
+func (a *Allowances) ReportNoRuns(log *slog.Logger, installation int64, err error, attrs ...any) {
+	a.mu.Lock()
+	said := a.noRuns[installation]
+	a.noRuns[installation] = true
+	a.mu.Unlock()
+	if !said {
+		log.Warn("the GitHub App lacks the Actions permission in an account, so nobody is told of a workflow that fails there after a merge; what to do is at "+newPermissions, append(attrs, "err", err)...)
 	}
 }

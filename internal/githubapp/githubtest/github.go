@@ -62,6 +62,8 @@ type GitHub struct {
 	// Found changes what a search for an account's pull requests found, and can give the
 	// error that comes with it.
 	Found func(account string, s *githubapp.PullRequestSearch) error
+	// Token is the installations' token. An ETag holds only for the one that it came with.
+	Token int
 	// Takes is how long the read of a pull request takes.
 	Takes time.Duration
 	// Slow is how long the reads of some pull requests take instead.
@@ -281,17 +283,27 @@ func (f *GitHub) PullRequest(ctx context.Context, installation int64, owner, nam
 	return pr, ok, nil
 }
 
-func (f *GitHub) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
-	if err := errors.Join(f.call("runs "+sha, installation, 0), ctx.Err()); err != nil {
-		return nil, false, err
-	}
+// FinishedRuns gives the runs on a commit. The name of the operation ends in "unchanged"
+// if the answer is that nothing about them has changed since the one with the ETag.
+func (f *GitHub) FinishedRuns(ctx context.Context, installation int64, owner, name, sha, etag string) (githubapp.FinishedRuns, bool, error) {
 	f.Mu.Lock()
-	defer f.Mu.Unlock()
+	var runs []githubapp.WorkflowRunEvent
 	r := f.named(owner + "/" + name)
-	if r == nil || r.Runs == nil {
-		return nil, false, nil
+	found := r != nil && r.Runs != nil
+	if found {
+		runs = slices.Clone(r.Runs[sha])
 	}
-	return r.Runs[sha], true, nil
+	answer := githubapp.FinishedRuns{Runs: runs, ETag: fmt.Sprint(f.Token, runs)}
+	f.Mu.Unlock()
+	op := "runs " + sha
+	if found && etag == answer.ETag {
+		op += " unchanged"
+		answer = githubapp.FinishedRuns{NotModified: true, ETag: etag}
+	}
+	if err := errors.Join(f.call(op, installation, 0), ctx.Err()); err != nil || !found {
+		return githubapp.FinishedRuns{}, false, err
+	}
+	return answer, true, nil
 }
 
 // Made gives the calls since the last time it was asked.

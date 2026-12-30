@@ -554,9 +554,8 @@ func (g installations) SearchPullRequests(ctx context.Context, installation int6
 	return g.app.Client(installation).SearchPullRequests(ctx, account, since)
 }
 
-func (g installations) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
-	runs, ok, err := g.app.Client(installation).FinishedRuns(ctx, owner, name, sha, "")
-	return runs.Runs, ok, err
+func (g installations) FinishedRuns(ctx context.Context, installation int64, owner, name, sha, etag string) (githubapp.FinishedRuns, bool, error) {
+	return g.app.Client(installation).FinishedRuns(ctx, owner, name, sha, etag)
 }
 
 func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {

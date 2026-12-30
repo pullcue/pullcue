@@ -140,7 +140,7 @@ func (f *fixture) copyOf() *Poller {
 	quiet := slog.New(slog.DiscardHandler)
 	passes := pass.NewRunner(pass.Deps{
 		Records: f.db, GitHub: f.gh, Deliveries: []pass.Delivery{toDesk{}},
-		Settings: settings.Deliveries{First: records.Boxes{settings.ChecksFailed: true, settings.ReviewsComplete: true},
+		Settings: settings.Deliveries{First: records.Boxes{settings.ChecksFailed: true, settings.ReviewsComplete: true, settings.WorkflowFailed: true},
 			All: []settings.Delivery{{Name: desk, Connected: func(context.Context, records.GitHubUserID) (bool, error) { return true, nil }}}},
 		Channels: desk, Wake: func([]records.Entry) {}, Now: f.now, Log: quiet,
 	})
@@ -304,7 +304,7 @@ func TestRounds(t *testing.T) {
 		f.run(p)
 		f.wantPasses("two are new", "r100#2 17 10:05", "r100#3 17 10:05")
 		f.wantFinished("two are new", at(10))
-		f.wantLines("two are new", doneLine+"7 account=acme since=2026-12-17T10:00:00.000Z found=2 passes=2 failed=0")
+		f.wantLines("two are new", doneLine+"7 account=acme since=2026-12-17T10:00:00.000Z found=2 passes=2 runs=0 failed=0")
 		if got, want := f.entries(), []string{"C1 needs_review #2 17 10:05", "C1 needs_review #3 17 10:05", "U42 checks_failed #2 17 10:05"}; !slices.Equal(got, want) {
 			t.Errorf("queued %q, want %q", got, want)
 		}
@@ -508,7 +508,7 @@ func TestACheckFailsWithNoUpdate(t *testing.T) {
 		f.until(at(50))
 		f.run(p)
 		f.wantPasses("after the failure", "r100#1 17 10:10 checks, asked true")
-		f.wantLines("after the failure", doneLine+"7 account=acme since=2026-12-17T10:00:00.000Z found=1 passes=1 failed=0")
+		f.wantLines("after the failure", doneLine+"7 account=acme since=2026-12-17T10:00:00.000Z found=1 passes=1 runs=0 failed=0")
 		if got, want := f.entries(), []string{"C1 needs_review #1 17 10:00", "U42 checks_failed #1 17 10:10"}; !slices.Equal(got, want) {
 			t.Errorf("queued %q, want %q", got, want)
 		}
@@ -780,7 +780,7 @@ func TestAPassThatFails(t *testing.T) {
 		f.run(p)
 		f.wantPasses("the first round", "r100#1 17 10:00", "r100#2 17 10:00", "r100#3 17 10:00")
 		f.wantFinished("the first round", at(0))
-		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=3 passes=2 failed=1 repository=acme/r100 repository_id=100 pr=2 next_in=5m0s err="`)
+		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=3 passes=2 runs=0 failed=1 repository=acme/r100 repository_id=100 pr=2 next_in=5m0s err="`)
 		for n := 2; n <= 4; n++ {
 			f.until(at(5 * n))
 			f.run(p)
@@ -877,7 +877,7 @@ func TestASearchThatFails(t *testing.T) {
 		f.run(p)
 		f.wantPasses("the first round", "r100#2 17 10:00")
 		f.wantFinished("the first round", at(0))
-		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=1 passes=1 failed=0 next_in=5m0s err="searching for the pull requests: GitHub GraphQL: 502"`)
+		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=1 passes=1 runs=0 failed=0 next_in=5m0s err="searching for the pull requests: GitHub GraphQL: 502"`)
 		f.gh.Found = nil
 		f.until(at(10))
 		f.run(p)
@@ -1324,7 +1324,7 @@ func TestTheRepositoriesCannotBeListed(t *testing.T) {
 		f.run(p)
 		f.wantPasses("the first round")
 		f.wantFinished("the first round", at(0))
-		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=1 passes=0 failed=0 next_in=5m0s err="listing the repositories: `)
+		f.wantLines("the first round", unfinished+`since=2026-12-17T10:00:00.000Z found=1 passes=0 runs=0 failed=0 next_in=5m0s err="listing the repositories: `)
 		f.gh.Before = nil
 		f.until(at(10))
 		f.run(p)
@@ -1546,7 +1546,7 @@ func TestAStopDuringARound(t *testing.T) {
 		if took := f.now().Sub(began); took != 90*time.Second {
 			t.Errorf("the stop took until %v after the start, want it at once", took)
 		}
-		f.wantLines("the stop", cutLine+`; the first one after the next start does the rest" installation=7 account=acme since=2026-12-17T10:00:00.000Z found=20 passes=4 failed=0`)
+		f.wantLines("the stop", cutLine+`; the first one after the next start does the rest" installation=7 account=acme since=2026-12-17T10:00:00.000Z found=20 passes=4 runs=0 failed=0`)
 		f.wantFinished("the stop", at(0))
 		f.wantFailing("the stop")
 		f.gh.Reads()
