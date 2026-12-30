@@ -207,10 +207,6 @@ func (h *hub) Repositories(ctx context.Context, _ int64) ([]githubapp.Repository
 	return []githubapp.Repository{{ID: wholeRepository, FullName: "pullcue/sandbox"}}, ctx.Err()
 }
 
-func (h *hub) EveryRepository(ctx context.Context, inst int64) ([]githubapp.Repository, error) {
-	return h.Repositories(ctx, inst)
-}
-
 func (h *hub) InstallationExists(ctx context.Context, id int64) (bool, error) {
 	return id == wholeInstallation, ctx.Err()
 }

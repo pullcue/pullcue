@@ -23,7 +23,7 @@ const (
 	leftLine     = `"a repository has left an account's installation, so its pull requests are forgotten" installation=7 account=acme repository=acme/r`
 	notCompared  = `"could not compare what is stored about an account's repositories with GitHub's list of them; trying again later" installation=7 account=acme next_in=4h0m0s err=`
 	goneLine     = `"the GitHub App is not installed in an account any more, so its pull requests are forgotten" installation=`
-	notAsked     = `"could not find out whether an installation of the GitHub App has gone; trying again later" installation=`
+	notAsked     = `"could not find out whether an installation of the GitHub App has gone, or could not delete all that is stored about one that has; trying again later" installation=`
 	otherAppLine = `"what is stored about an installation is from another GitHub App than the one that PullCue runs as, so it is not compared with GitHub, and nothing of it is deleted" installation=`
 )
 
@@ -40,11 +40,12 @@ func (f *fixture) storedOf(when string, inst records.InstallationID, want ...rec
 }
 
 // calls gives how often GitHub was asked something since the last time, by the name of the
-// operation, but for what a round asks whether or not a comparison is due.
+// operation, but for what every round asks. One on selected repositories also lists them and
+// asks which installation covers one.
 func (f *fixture) calls() string {
 	n := map[string]int{}
 	for _, c := range f.gh.Made() {
-		if c != "installations" && c != "search" && c != "repositories" && !strings.HasPrefix(c, "read ") {
+		if c != "installations" && c != "search" && !strings.HasPrefix(c, "read ") {
 			n[c]++
 		}
 	}
@@ -73,7 +74,7 @@ func (f *fixture) withStored(repos ...int64) *Poller {
 	f.until(at(day - 5))
 	f.run(p)
 	f.wantFinished("before a day has passed", at(day-5))
-	if got := f.calls(); strings.Contains(got, "every repository") {
+	if got := f.calls(); got != "" && f.gh.Accounts[0].RepositorySelection != selected {
 		f.Errorf("%s before a day has passed, want nothing compared", got)
 	}
 	f.until(at(day))
@@ -109,7 +110,7 @@ func TestARepositoryThatHasLeft(t *testing.T) {
 					f.leaves(200, to)
 					f.run(p)
 					f.storedOf("after a day", 7, 100, 300)
-					if got, want := f.calls(), "every repository 2, installation 1"; got != want {
+					if got, want := f.calls(), "installation 1, repositories 1"; got != want && selection != selected {
 						t.Errorf("asked %q, want %q", got, want)
 					}
 					f.wantLines("after a day", leftLine+"200 repository_id=200")
@@ -120,12 +121,12 @@ func TestARepositoryThatHasLeft(t *testing.T) {
 
 					f.until(at(2*day - 5))
 					f.run(p)
-					if got := f.calls(); strings.Contains(got, "every") {
+					if got := f.calls(); got != "" && selection != selected {
 						t.Errorf("asked %q before the second day has passed", got)
 					}
 					f.until(at(2 * day))
 					f.run(p)
-					if got, want := f.calls(), "every repository 1"; got != want {
+					if got, want := f.calls(), "repositories 1"; got != want && selection != selected {
 						t.Errorf("asked %q with nothing gone, want %q", got, want)
 					}
 					f.wantLines("with nothing gone")
@@ -135,53 +136,39 @@ func TestARepositoryThatHasLeft(t *testing.T) {
 	}
 }
 
-// Whatever makes a list lack a repository that has not left, its pull requests are kept.
+// Whatever makes the list lack a repository that has not left, its pull requests are kept.
+// GitHub is asked about each that the list lacks.
 func TestAListThatLacksARepository(t *testing.T) {
-	without := func(id int64, repos []githubapp.Repository) []githubapp.Repository {
-		return slices.DeleteFunc(repos, func(r githubapp.Repository) bool { return r.ID == id })
+	// lacks has the list lack some repositories, which GitHub says are covered when it is
+	// asked about them.
+	lacks := func(repos ...int64) func(*fixture) {
+		return func(f *fixture) {
+			f.gh.Before = func(op string, _ int64, _ int) error {
+				for _, id := range repos {
+					switch op {
+					case "repositories":
+						f.gh.Covers[id] = 0
+					case "installation":
+						f.gh.Covers[id] = 7
+					}
+				}
+				return nil
+			}
+		}
 	}
 	for _, tt := range []struct {
 		name  string
 		set   func(f *fixture)
 		calls string
 	}{
-		{"one read skips it", func(f *fixture) {
-			f.gh.Listed = func(n int, repos []githubapp.Repository) []githubapp.Repository {
-				if n == 1 {
-					return without(200, repos)
-				}
-				return repos
-			}
-		}, "every repository 2"},
-		{"the two reads skip different ones", func(f *fixture) {
-			f.gh.Listed = func(n int, repos []githubapp.Repository) []githubapp.Repository {
-				return without(int64(n)*100, repos)
-			}
-		}, "every repository 2"},
-		{"the list is behind", func(f *fixture) {
-			f.gh.Listed = func(_ int, repos []githubapp.Repository) []githubapp.Repository { return without(200, repos) }
-		}, "every repository 2, installation 1"},
-		{"the list is empty", func(f *fixture) {
-			f.gh.Listed = func(int, []githubapp.Repository) []githubapp.Repository { return nil }
-		}, "every repository 2, installation 2"},
-		{"it is given back between the reads", func(f *fixture) {
-			f.gh.Covers[200] = 0
-			f.gh.Listed = func(_ int, repos []githubapp.Repository) []githubapp.Repository {
-				f.gh.Covers[200] = 7
-				return repos
-			}
-		}, "every repository 2"},
-		{"it is given back after both", func(f *fixture) {
-			f.gh.Covers[200] = 0
-			f.gh.Listed = func(n int, repos []githubapp.Repository) []githubapp.Repository {
-				if n == 2 {
-					f.gh.Covers[200] = 7
-				}
-				return repos
-			}
-		}, "every repository 2, installation 1"},
-		{"it has another name", func(f *fixture) { f.gh.Repos[200].Name = "acme/renamed" }, "every repository 1"},
-		{"it belongs to another account and is still covered", func(f *fixture) { f.gh.Repos[200].Name = "other/r200" }, "every repository 1"},
+		{"the list is behind or skips it", lacks(200), "installation 1, repositories 1"},
+		{"the list is empty", lacks(100, 200), "installation 2, repositories 1"},
+		{"it had left, and is given back after the list", func(f *fixture) {
+			f.gh.Covers[200] = 8
+			lacks(200)(f)
+		}, "installation 1, repositories 1"},
+		{"it has another name", func(f *fixture) { f.gh.Repos[200].Name = "acme/renamed" }, "repositories 1"},
+		{"it belongs to another account and is still covered", func(f *fixture) { f.gh.Repos[200].Name = "other/r200" }, "repositories 1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(f *fixture) {
@@ -201,39 +188,94 @@ func TestAListThatLacksARepository(t *testing.T) {
 	}
 }
 
+// The list and the questions about what it lacks count against the allowance as any call.
+// Once that has to be kept for webhooks no other question is asked, and after a refusal the
+// rounds wait too.
+func TestAComparisonUsesTheAllowance(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		p := f.withStored(100, 200, 300)
+		f.gh.Before = func(op string, inst int64, _ int) error {
+			if op == "repositories" {
+				clear(f.gh.Covers)
+			}
+			if op == "installation" {
+				for id := range f.gh.Repos {
+					f.gh.Covers[id] = 7
+				}
+				p.allowances.Observe(githubapp.Limit{Installation: 7, Resource: "core", Remaining: 10, Total: 5000, Reset: at(day + 12)})
+			}
+			return nil
+		}
+		f.run(p)
+		f.storedOf("the comparison", 7, 100, 200, 300)
+		if got, want := f.calls(), "installation 1, repositories 1"; got != want {
+			t.Errorf("asked %q, want %q", got, want)
+		}
+		f.wantLines("the comparison", notCompared)
+	})
+	for _, op := range []string{"repositories", "installation"} {
+		inBubble(t, func(f *fixture) {
+			p := f.withStored(100, 200)
+			f.leaves(200, 0)
+			f.gh.Before = func(got string, _ int64, _ int) error {
+				if got == op {
+					return githubtest.RefusedLimit(at(day + 60))
+				}
+				return nil
+			}
+			f.run(p)
+			if w := p.allowances.Held(7, f.now()); w == nil || w.Why != Refused {
+				t.Errorf("after a refusal of %q the allowance is held for %v, want the refusal", op, w)
+			}
+		})
+	}
+}
+
+// Rounds that fail do not keep the comparison away.
+func TestARoundThatFailsStillCompares(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		p := f.withStored(100, 200)
+		f.leaves(200, 0)
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "search" {
+				return githubtest.ErrBad
+			}
+			return nil
+		}
+		f.run(p)
+		f.storedOf("the round", 7, 100)
+		f.wantFinished("the round", at(day-5))
+	})
+}
+
 // An error of any kind deletes nothing. The round finishes all the same, and the comparison
 // is made again 4 hours later and not at each round.
 func TestAComparisonThatFails(t *testing.T) {
 	suspended := &githubapp.Error{Method: "GET", Path: "/x", Status: 403, Message: "This installation has been suspended"}
 	for _, tt := range []struct {
 		op  string
-		nth int
 		err error
 	}{
-		{"every repository", 1, githubtest.ErrBad},
-		{"every repository", 2, githubtest.ErrBad},
-		{"installation", 1, githubtest.ErrBad},
-		{"every repository", 1, suspended},
-		{"every repository", 2, suspended},
-		{"installation", 1, githubtest.RefusedLimit(at(day + 2))},
-		{"every repository", 2, githubtest.RefusedLimit(at(day + 2))},
-		{"every repository", 1, fmt.Errorf("GitHub gives no token: %w", githubapp.ErrInstallationGone)},
+		{"repositories", githubtest.ErrBad},
+		{"installation", githubtest.ErrBad},
+		{"repositories", suspended},
+		{"repositories", githubtest.RefusedLimit(at(day + 2))},
+		{"installation", githubtest.RefusedLimit(at(day + 2))},
+		{"repositories", fmt.Errorf("GitHub gives no token: %w", githubapp.ErrInstallationGone)},
 	} {
-		t.Run(fmt.Sprintf("%s %d, %v", tt.op, tt.nth, tt.err), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s, %v", tt.op, tt.err), func(t *testing.T) {
 			inBubble(t, func(f *fixture) {
 				p := f.withStored(100, 200)
 				f.leaves(200, 0)
 				f.gh.Repos[100].Put(at(day-1), open(2))
-				n := 0
 				f.gh.Before = func(op string, _ int64, _ int) error {
 					if op == tt.op {
-						if n++; n == tt.nth {
-							return tt.err
-						}
+						return tt.err
 					}
 					return nil
 				}
 				f.run(p)
+				f.gh.Before = nil
 				f.storedOf("when it fails", 7, 100, 200)
 				f.wantPasses("when it fails", "r100#2 18 09:55")
 				f.wantFinished("when it fails", at(day))
@@ -300,18 +342,18 @@ func TestTheStoredRepositoriesCannotBeRead(t *testing.T) {
 }
 
 // A repository joins after the store was read, and its first pull request is recorded. The
-// lists lack it still, but it is not among those compared.
+// list lacks it still, but it is not among those compared.
 func TestARepositoryThatJoinsDuringAComparison(t *testing.T) {
 	inBubble(t, func(f *fixture) {
 		p := f.withStored(100, 200)
 		f.leaves(200, 0)
-		f.gh.Listed = func(n int, repos []githubapp.Repository) []githubapp.Repository {
-			if n == 1 {
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "repositories" {
 				if _, err := f.db.SavePR(ctx, records.PullRequest{Ref: records.PRRef{Installation: 7, Repository: 300, Number: 1}}); err != nil {
 					t.Error(err)
 				}
 			}
-			return repos
+			return nil
 		}
 		f.run(p)
 		f.storedOf("the comparison", 7, 100, 300)
@@ -409,13 +451,17 @@ func TestAnInstallationThatHasGone(t *testing.T) {
 	inBubble(t, func(f *fixture) {
 		p := f.other()
 		f.gh.Accounts, f.gh.Lacks = f.gh.Accounts[:1], map[int64]bool{8: true}
+		before := f.record(8)
 		for range 2 {
 			f.run(p)
 			f.until(f.now().Add(Interval))
 		}
 		f.storedOf("while it exists", 8, 500)
-		if got, want := f.calls(), "every repository 1, installation exists 1"; got != want {
+		if got, want := f.calls(), "installation exists 1, repositories 1"; got != want {
 			t.Errorf("asked %q in two rounds, want %q", got, want)
+		}
+		if r := f.record(8); !r.FinishedStart.Equal(before.FinishedStart) || !r.FinishedAt.Equal(before.FinishedAt) {
+			t.Errorf("the last finished round was from %v to %v, want it left at %v to %v", r.FinishedStart, r.FinishedAt, before.FinishedStart, before.FinishedAt)
 		}
 
 		f.gh.Lacks = nil
@@ -539,7 +585,7 @@ func TestTwoCopiesCompareOnce(t *testing.T) {
 			<-done
 			f.until(f.now().Truncate(Interval).Add(Interval))
 		}
-		if got, want := f.calls(), "every repository 2, installation 1, installation exists 1"; got != want {
+		if got, want := f.calls(), "installation 1, installation exists 1, repositories 1"; got != want {
 			t.Errorf("asked %q, want %q", got, want)
 		}
 		f.storedOf("in the end", 7)
@@ -595,9 +641,67 @@ func TestAClaimThatIsLostDuringAComparison(t *testing.T) {
 	})
 }
 
+// The webhook of a removal comes while GitHub is asked for the installation, and a renewal of
+// the claim finds that. It is no failure, and the next run deletes the record.
+func TestAWebhookDuringAComparison(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		p := f.other()
+		f.gh.Accounts = f.gh.Accounts[:1]
+		f.gh.Before = func(op string, _ int64, _ int) error {
+			if op == "installation exists" {
+				if err := f.db.InstallationRemoved(ctx, 8, f.now()); err != nil {
+					t.Error(err)
+				}
+				time.Sleep(2 * time.Minute)
+			}
+			return nil
+		}
+		f.run(p)
+		f.gh.Before = nil
+		f.wantLines("the comparison")
+		if r := f.record(8); !r.CompareAt.IsZero() {
+			t.Errorf("the next comparison is due at %v, want it due at once", r.CompareAt)
+		}
+		f.until(at(day + 10))
+		f.run(p)
+		f.hasRounds("the next run", "7")
+		f.wantLines("the next run")
+	})
+}
+
+// GitHub says that the installation has gone, and what is stored about it cannot be
+// deleted. The line is true of that too, and it is tried again.
+func TestAnInstallationThatCannotBeDeleted(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		f.other()
+		f.gh.Accounts = f.gh.Accounts[:1]
+		works := f.db
+		f.db = records.New(undeletable{f.mem})
+		p := f.copyOf()
+		f.db = works
+		f.run(p)
+		f.storedOf("the comparison", 8, 500)
+		f.wantLines("the comparison", notAsked+`8 next_in=4h0m0s err="deleting what is stored about the installation: the store is down"`)
+		p = f.copyOf()
+		f.until(at(day + 4*60))
+		f.run(p)
+		f.hasRounds("4 hours later", "7")
+	})
+}
+
+// undeletable is a store that cannot delete pull requests.
+type undeletable struct{ *store.Memory }
+
+func (s undeletable) Delete(ctx context.Context, key string) error {
+	if strings.HasPrefix(key, "prs/") {
+		return errors.New("the store is down")
+	}
+	return s.Memory.Delete(ctx, key)
+}
+
 // A stop during a comparison leaves it due, and gives the claim up.
 func TestAStopDuringAComparison(t *testing.T) {
-	for op, inst := range map[string]records.InstallationID{"every repository": 7, "installation exists": 8} {
+	for op, inst := range map[string]records.InstallationID{"repositories": 7, "installation exists": 8} {
 		t.Run(op, func(t *testing.T) {
 			inBubble(t, func(f *fixture) {
 				p := f.other()

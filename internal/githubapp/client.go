@@ -60,7 +60,7 @@ func (c *Client) RepositoryByID(ctx context.Context, id int64) (repo Repository,
 // Repositories lists every repository the installation covers.
 func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	var all []Repository
-	err := c.repositoryPages(ctx, func(page []Repository, _ int) (more bool) {
+	err := c.repositoryPages(ctx, func(page []Repository) (more bool) {
 		all = append(all, page...)
 		return true
 	})
@@ -70,37 +70,10 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	return all, nil
 }
 
-// EveryRepository is Repositories for a caller that takes a repository which is not in the
-// list to have left the installation. It is an error if the list does not have as many
-// repositories as GitHub counts, on each page of it. That can happen when one is added or
-// removed while the pages are read. If one is added and another removed, the list can lack
-// one and still have the right length.
-func (c *Client) EveryRepository(ctx context.Context) ([]Repository, error) {
-	var all []Repository
-	var totals []int
-	err := c.repositoryPages(ctx, func(page []Repository, total int) (more bool) {
-		all, totals = append(all, page...), append(totals, total)
-		return true
-	})
-	if err != nil {
-		return nil, err
-	}
-	ids := map[int64]bool{}
-	for _, repo := range all {
-		ids[repo.ID] = true
-	}
-	for _, total := range totals {
-		if total != len(ids) {
-			return nil, fmt.Errorf("GitHub counts %d repositories and lists %d", total, len(ids))
-		}
-	}
-	return all, nil
-}
-
 // InternalRepository gives the first internal repository in the list of those
 // that the installation covers. ok is false if there is none.
 func (c *Client) InternalRepository(ctx context.Context) (repo Repository, ok bool, err error) {
-	err = c.repositoryPages(ctx, func(page []Repository, _ int) (more bool) {
+	err = c.repositoryPages(ctx, func(page []Repository) (more bool) {
 		i := slices.IndexFunc(page, func(r Repository) bool { return r.Visibility == VisibilityInternal })
 		if i >= 0 {
 			repo, ok = page[i], true
@@ -111,20 +84,18 @@ func (c *Client) InternalRepository(ctx context.Context) (repo Repository, ok bo
 }
 
 // repositoryPages calls each with one page after another of the repositories that
-// the installation covers, until each returns false. total is how many there are as
-// the page says, or -1 if it does not say.
-func (c *Client) repositoryPages(ctx context.Context, each func(page []Repository, total int) (more bool)) error {
+// the installation covers, until each returns false.
+func (c *Client) repositoryPages(ctx context.Context, each func(page []Repository) (more bool)) error {
 	path := "/installation/repositories?per_page=" + strconv.Itoa(perPage)
 	for path != "" {
-		page := struct {
-			TotalCount   int          `json:"total_count"`
+		var page struct {
 			Repositories []Repository `json:"repositories"`
-		}{TotalCount: -1}
+		}
 		h, err := c.call(ctx, "list_repositories", http.MethodGet, path, nil, &page)
 		if err != nil {
 			return err
 		}
-		if !each(page.Repositories, page.TotalCount) {
+		if !each(page.Repositories) {
 			return nil
 		}
 		if path, err = c.app.nextPage(h); err != nil {

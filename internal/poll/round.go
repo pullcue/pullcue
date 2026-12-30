@@ -504,7 +504,7 @@ func (p *Poller) finish(ctx context.Context, r *round, e ending) {
 	}
 	switch {
 	case errors.Is(err, records.ErrConflict):
-		p.log.Info("a round of an account ended, because its record was removed or another copy of PullCue has taken the round over", attrs...)
+		p.log.Info("a round of an account ended, because the GitHub App was uninstalled there, its record was removed or another copy of PullCue has taken the round over", attrs...)
 	case err != nil:
 		p.log.Warn("could not record how a round of an account ended, so the next one asks for the same again", append(attrs, "err", err)...)
 	case finished && e.passes+e.runs > 0:

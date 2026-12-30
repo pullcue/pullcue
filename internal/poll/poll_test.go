@@ -264,7 +264,7 @@ const (
 	unfinished    = `"a round of an account did not finish; the next one asks for the same again" installation=7 account=acme `
 	fifthLine     = `"PullCue could not bring a pull request up to date in 5 rounds`
 	givenUpLine   = `"PullCue could not bring a pull request up to date in 300 rounds and gives it up`
-	endedLine     = `"a round of an account ended, because its record was removed or another copy of PullCue has taken the round over" installation=7`
+	endedLine     = `"a round of an account ended, because the GitHub App was uninstalled there, its record was removed or another copy of PullCue has taken the round over" installation=7`
 	cutLine       = `"a round of an account was cut short, because PullCue is shutting down`
 	reserveLine   = `"the rounds of an account wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" installation=7 account=acme until=`
 	limitLine     = `"the rounds of an account wait, because GitHub's rate limit is reached" installation=7 account=acme until=`

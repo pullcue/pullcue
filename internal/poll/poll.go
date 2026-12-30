@@ -52,8 +52,6 @@ type GitHub interface {
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 	// Repositories lists the repositories that an installation covers.
 	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
-	// EveryRepository is Repositories, with an error if the list may lack one.
-	EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error)
 	// InstallationExists reports whether the GitHub App has an installation, also one that
 	// Installations leaves out. false is only GitHub's answer that there is none.
 	InstallationExists(ctx context.Context, id int64) (bool, error)

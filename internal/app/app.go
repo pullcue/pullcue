@@ -608,10 +608,6 @@ func (g installations) InstallationExists(ctx context.Context, id int64) (bool, 
 	return ok, err
 }
 
-func (g installations) EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
-	return g.app.Client(installation).EveryRepository(ctx)
-}
-
 func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
 	return g.app.Client(installation).Repositories(ctx)
 }

@@ -13,8 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -657,62 +655,19 @@ func TestInternalRepository(t *testing.T) {
 	})
 }
 
-// The caller of EveryRepository deletes what is stored about a repository that is not in the
-// list, so any sign that the list is not whole is an error.
-func TestEveryRepository(t *testing.T) {
-	repos := func(total string, ids ...int) string {
-		var list []string
-		for _, id := range ids {
-			list = append(list, fmt.Sprintf(`{"id":%d}`, id))
+// A list with a page that fails is no list.
+func TestRepositoriesWithAPageThatFails(t *testing.T) {
+	f := newFake(t)
+	f.handle("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
 		}
-		return fmt.Sprintf(`{%s"repositories":[%s]}`, total, strings.Join(list, ","))
-	}
-	for _, tt := range []struct {
-		name string
-		// pages are what GitHub answers, one for each page. An empty one is a failure.
-		pages []string
-		want  []int64 // nil for an error
-	}{
-		{"whole", []string{repos(`"total_count":3,`, 1, 2), repos(`"total_count":3,`, 3)}, []int64{1, 2, 3}},
-		{"none", []string{repos(`"total_count":0,`)}, []int64{}},
-		{"fewer than GitHub counts", []string{repos(`"total_count":4,`, 1, 2), repos(`"total_count":4,`, 3)}, nil},
-		{"more than GitHub counts", []string{repos(`"total_count":2,`, 1, 2, 3)}, nil},
-		{"none of those that GitHub counts", []string{repos(`"total_count":3,`)}, nil},
-		{"one removed between the pages", []string{repos(`"total_count":4,`, 1, 2), repos(`"total_count":3,`, 4)}, nil},
-		{"one added between the pages", []string{repos(`"total_count":3,`, 1, 2), repos(`"total_count":4,`, 3, 4)}, nil},
-		{"one listed twice and one not", []string{repos(`"total_count":4,`, 1, 2), repos(`"total_count":4,`, 2, 3)}, nil},
-		{"no count", []string{repos("", 1, 2)}, nil},
-		{"no count and no list", []string{`{}`}, nil},
-		{"a page that fails", []string{repos(`"total_count":3,`, 1, 2), ""}, nil},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newFake(t)
-			f.handle("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
-				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-				if page+1 < len(tt.pages) {
-					w.Header().Set("Link", fmt.Sprintf(`<%s/installation/repositories?per_page=100&page=%d>; rel="next"`, f.srv.URL, page+1))
-				}
-				if tt.pages[page] == "" {
-					w.WriteHeader(http.StatusBadGateway)
-					return
-				}
-				_, _ = io.WriteString(w, tt.pages[page])
-			})
-			list, err := f.app().Client(7).EveryRepository(context.Background())
-			if (err != nil) != (tt.want == nil) {
-				t.Fatalf("error %v, want one: %v", err, tt.want == nil)
-			}
-			if err != nil && list != nil {
-				t.Errorf("gave %v with an error", list)
-			}
-			var got []int64
-			for _, r := range list {
-				got = append(got, r.ID)
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("repositories %v, want %v", got, tt.want)
-			}
-		})
+		w.Header().Set("Link", fmt.Sprintf(`<%s/installation/repositories?per_page=100&page=2>; rel="next"`, f.srv.URL))
+		_, _ = io.WriteString(w, apiFixture(t, "installation_repositories.json"))
+	})
+	if repos, err := f.app().Client(7).Repositories(context.Background()); err == nil || repos != nil {
+		t.Errorf("repositories = %v, %v; want an error and no list", repos, err)
 	}
 }
 

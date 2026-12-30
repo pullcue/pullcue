@@ -75,28 +75,26 @@ func (r *round) compareRepositories(ctx context.Context, e ending) {
 // left the installation.
 //
 // The store is read before GitHub, so a repository that joins meanwhile is not among those
-// compared. The list is read a second time if it lacks one of them, because a list can
-// skip a repository when another is removed while its pages are read. GitHub is then asked
-// which installation covers the repository. Reading the repository would not do, because an
-// installation can read every public one.
+// compared. The list can be behind, or skip a repository when another is removed while its
+// pages are read. So GitHub is asked which installation covers each that the list lacks,
+// and that answer decides. Reading the repository would not do, because an installation
+// can read every public one.
 func (r *round) deleteGone(ctx context.Context) error {
 	gone, err := r.db.RepositoriesOf(ctx, r.record.Installation)
 	if err != nil {
 		return fmt.Errorf("reading which repositories something is stored about: %w", err)
 	}
-	for range 2 {
-		if len(gone) == 0 {
-			return nil
+	if len(gone) == 0 {
+		return nil
+	}
+	if err := r.ask(func() error {
+		repos, err := r.github.Repositories(ctx, r.inst.ID)
+		for _, repo := range repos {
+			delete(gone, records.RepositoryID(repo.ID))
 		}
-		if err := r.ask(func() error {
-			repos, err := r.github.EveryRepository(ctx, r.inst.ID)
-			for _, repo := range repos {
-				delete(gone, records.RepositoryID(repo.ID))
-			}
-			return err
-		}); err != nil {
-			return fmt.Errorf("listing the repositories: %w", err)
-		}
+		return err
+	}); err != nil {
+		return fmt.Errorf("listing the repositories: %w", err)
 	}
 	for _, id := range slices.Sorted(maps.Keys(gone)) {
 		if covered, err := r.coversNow(ctx, int64(id)); err != nil {
@@ -128,19 +126,23 @@ func (p *Poller) compareInstallation(ctx context.Context, last records.Rounds) e
 	if err != nil || !claimed {
 		return err
 	}
-	gone := false
+	gone, lost := false, false
 	p.whileClaimed(ctx, claim, func(working context.Context, _ func()) {
 		limited, cancel := context.WithTimeout(working, compareLimit)
 		defer cancel()
-		if gone, err = p.deleteIfGone(limited, claim); err == nil || working.Err() == nil {
-			claim.CompareAt = p.compared(err)
+		gone, err = p.deleteIfGone(limited, claim)
+		if lost = errors.Is(err, records.ErrConflict); lost || working.Err() != nil {
+			// The claim is lost, or PullCue is shutting down.
+			return
+		}
+		claim.CompareAt = p.compared(err)
+		if err != nil {
+			p.log.Warn("could not find out whether an installation of the GitHub App has gone, or could not delete all that is stored about one that has; trying again later",
+				"installation", int64(claim.Installation), "next_in", compareAgain, "err", err)
 		}
 	})
-	if gone || errors.Is(err, records.ErrConflict) {
+	if gone || lost {
 		return nil
-	}
-	if err != nil && ctx.Err() == nil {
-		p.log.Warn("could not find out whether an installation of the GitHub App has gone; trying again later", "installation", int64(claim.Installation), "next_in", compareAgain, "err", err)
 	}
 	writing, cancel := Unstopped(ctx)
 	defer cancel()

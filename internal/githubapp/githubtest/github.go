@@ -64,9 +64,6 @@ type GitHub struct {
 	Found func(account string, s *githubapp.PullRequestSearch) error
 	// Lacks has the installations that exist and that the list of them does not have.
 	Lacks map[int64]bool
-	// Listed changes what EveryRepository gives. n counts its calls from 1.
-	Listed func(n int, repos []githubapp.Repository) []githubapp.Repository
-	listed int
 	// Token is the installations' token. An ETag holds only for the one that it came with.
 	Token int
 	// Takes is how long the read of a pull request takes.
@@ -120,11 +117,7 @@ func (f *GitHub) Installations(ctx context.Context) ([]githubapp.Installation, e
 
 // Repositories gives the repositories that an installation covers.
 func (f *GitHub) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
-	return f.repositories(ctx, "repositories", installation)
-}
-
-func (f *GitHub) repositories(ctx context.Context, op string, installation int64) ([]githubapp.Repository, error) {
-	if err := errors.Join(f.call(op, installation, 0), ctx.Err()); err != nil {
+	if err := errors.Join(f.call("repositories", installation, 0), ctx.Err()); err != nil {
 		return nil, err
 	}
 	f.Mu.Lock()
@@ -136,17 +129,6 @@ func (f *GitHub) repositories(ctx context.Context, op string, installation int64
 		}
 	}
 	return out, nil
-}
-
-// EveryRepository gives the repositories that an installation covers, unless Listed
-// changes them.
-func (f *GitHub) EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
-	repos, err := f.repositories(ctx, "every repository", installation)
-	if err != nil || f.Listed == nil {
-		return repos, err
-	}
-	f.listed++
-	return f.Listed(f.listed, repos), nil
 }
 
 // InstallationExists reports whether an installation is one of Accounts or Lacks.
