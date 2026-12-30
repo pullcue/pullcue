@@ -57,7 +57,7 @@ Someone linked that GitHub account from another Slack account. If that was not y
 4. **Is it a draft?** Drafts are posted when they are marked ready for review.
 5. **Does the notification have "Skip if labelled"?** It then posts about a minute after the pull request is opened or marked ready for review. One merged or closed before that is not posted.
 6. **Was it already posted?** A pull request is posted once per channel. Search the channel for its number.
-7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After an outage of more than 30 minutes, the channel gets [one message](channels.md#following-up) that lists what it missed, and not a post for each pull request. Look for a message that starts "PullCue missed a few updates due to an outage".
+7. **Was PullCue stopped, or did Slack have trouble, when it should have been posted?** After an outage of more than 30 minutes, the channel gets [one message](channels.md#following-up) that lists what it missed, and not a post for each pull request. Look for a message that starts "PullCue is catching up".
 
 ## I cannot save or delete a channel notification
 

@@ -55,7 +55,7 @@ You do not have to set anything up before your first notification. The first tim
 
 If PullCue was stopped, or Slack had trouble, for more than 30 minutes, you get one message that lists what you missed.
 
-![A message that says "PullCue missed a few updates due to an outage. Here is what happened to your pull requests:". Below is a list of three: "PR 595 Show the currency on invoices: approved", "PR 596 Add a search box to orders: changes requested by @alex-acme" and "PR 597 Send the password reset by email: checks failed"](images/dm-digest@3x.png)
+![A message that says "PullCue is catching up. Here is what happened to your pull requests:". Below is a list of three: "PR 595 Show the currency on invoices: approved", "PR 596 Add a search box to orders: changes requested by @alex-acme" and "PR 597 Send the password reset by email: checks failed"](images/dm-digest@3x.png)
 
 ## Next
 

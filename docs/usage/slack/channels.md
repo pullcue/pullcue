@@ -79,7 +79,7 @@ For each of approved, another review required, merged and closed, a channel noti
 - **"Another review is required" means the team approved, and its approval was dismissed.** A repository can be set to do that when someone pushes a commit. GitHub does not ask the team again, so this is how the team finds out. If the notification names no team, it means the pull request had every approval it needs and no longer does.
 - **After an outage of more than 30 minutes,** the channel gets one message that lists what it missed.
 
-  ![A message by PullCue in a channel: "PullCue missed a few updates due to an outage, the following is a condensed list of updates:". Below is a list of three: "[Open] PR 599 Remember the last delivery address", "[Approved] PR 598 Export orders as a spreadsheet" and "[Open, Approved] PR 600 Limit sign-in attempts"](images/channel-digest@3x.png)
+  ![A message by PullCue in a channel: "PullCue is catching up, the following is a condensed list of updates:". Below is a list of three: "[Open] PR 599 Remember the last delivery address", "[Approved] PR 598 Export orders as a spreadsheet" and "[Open, Approved] PR 600 Limit sign-in attempts"](images/channel-digest@3x.png)
 
 - **Which reactions are used** is set for your whole organisation by whoever installed PullCue.
 
