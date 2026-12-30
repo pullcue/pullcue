@@ -112,7 +112,7 @@ PullCue keeps a small amount of data: account links, each person's notification 
 
 ### More than one copy
 
-One copy of PullCue is enough for any size of organisation. A restart loses nothing, because PullCue asks GitHub for what it missed. See [Upgrades and later changes](maintenance.md#stopping-and-restarting).
+One copy of PullCue is enough for any size of organisation. After a restart, PullCue [catches up on what it missed](maintenance.md#stopping-and-restarting).
 
 To have no gap at all during a restart, run two or more copies with a store that allows it. The copies need no coordination, and only one of them sends each notification. Their clocks must agree to within a minute, which they do on machines that set their clocks over the network. On Kubernetes, set these in `values.yaml`, with the address under the `settings` that is there:
 

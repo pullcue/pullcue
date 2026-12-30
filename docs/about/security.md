@@ -107,7 +107,7 @@ GitHub must be able to reach `/github/webhook`. For github.com, that means the p
 
 ## What PullCue connects to
 
-- **GitHub,** over HTTPS: github.com and its API, or your own GitHub Enterprise Server. After an outage, PullCue reads GitHub's list of the webhooks it sent, and then the pull requests that changed, with their checks and workflow runs.
+- **GitHub,** over HTTPS: github.com and its API, or your own GitHub Enterprise Server. When it starts and every 15 minutes, PullCue reads GitHub's list of the webhooks it sent. If it missed some, it then reads the pull requests that changed, with their checks and workflow runs.
 - **Slack,** over HTTPS and an encrypted WebSocket.
 - **Google Cloud,** over HTTPS, if you use Firestore as the data store.
 

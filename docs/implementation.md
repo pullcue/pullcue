@@ -638,7 +638,7 @@ The two writes are not atomic. PullCue writes the pointer first and deletes it l
 | Wait for labels | `waits/<installation>/<repository>/<number>/<end of the wait>` | The repository's name, when the wait ends, GitHub's ID of the webhook that began it, for the log, and after a failure when to try again |
 | Catch-up | `catchup` | The time up to which the delivery log has been read, and when the last pass finished. When PullCue first started with this store, and whether it has still to ask for the webhooks that setup mode refused |
 | Retried delivery | `retries/<delivery_guid>` | When PullCue first asked for the delivery again, and when GitHub first attempted it |
-| Look | `looks/<installation>/<repository>` | A repository that missed webhooks and is to be looked at: when GitHub tried to deliver the first and the newest of them, how far the look has got, since when the repository waits, how many looks have failed in a row and at which PR, the PRs that are left out because they kept failing, when to try again, and which copy of PullCue is looking. A count that rises with each addition, and the time of the last. Once the repository has been looked at, when GitHub tried to deliver the newest webhook that this covered: one that is no newer does not lead to another look |
+| Look | `looks/<installation>/<repository>` | A repository that missed webhooks and is to be looked at: when GitHub tried to deliver the first and the newest of them, how far the look has got, since when the repository waits, how many looks have failed in a row, at which PR the last of them failed and how many have failed there, the PRs that are left out because they kept failing, when to try again, which copy of PullCue is looking, and when that copy last said so. A count that rises with each addition, and the time of the last. Once the repository has been looked at, when GitHub tried to deliver the newest webhook that this covered: one that is no newer does not lead to another look |
 | Alert | `alerts/<problem key>` | When the [problem](#alerts) was first seen, and when it was first seen gone, if it is. When its message was claimed, the message's reference once it is posted, and what the message shows: the level, the title, the lines that say what is wrong and what to do, and which PullCue posted it. Once the problem is taken to be over, the status that says so. For `socket`, the name and start time of the copy whose problem it is, and when that copy last looked at it |
 | Store format | `format` | Which form the records are in. See [The store's format](#the-stores-format) |
 | Alert check | `alert_check` | When the last reading of the deployment's problems finished, and whether it was complete, so that no other copy has to read them again soon. When PullCue last started after a stop: the start time of the first copy to check after 15 minutes or more without a check |
@@ -1057,7 +1057,7 @@ What a pass does with a missed webhook depends on its event:
 
 ### The look at a repository
 
-A timer goes through the look records every minute, and at once when a pass has added to one. It looks at one repository after another: first those that this copy of PullCue has not looked at since it started, the longest waiting first, and then the one that it began to look at the longest ago. A repository's turn is passed over while its time to try again has not come, while another copy is looking at it, and until a minute after its newest missed webhook, because GitHub moves a PR's update time some seconds after the event.
+A timer goes through the look records every minute, and at once when a pass of the same copy has added to one. While no repository waits, it lists the records only every 15 minutes, because a list also reads those of the repositories that were looked at, which stay for 4 days, and Firestore charges for each. The first list after a start is always made. So a record that an earlier run left is found at once, and one that another copy added and did not live to look at is found after about 15 minutes at most. The timer looks at one repository after another: first those that this copy of PullCue has not looked at since it started, the longest waiting first, and then the one that it began to look at the longest ago. A repository's turn is passed over while its time to try again has not come, while another copy is looking at it, and until a minute after its newest missed webhook, because GitHub moves a PR's update time some seconds after the event.
 
 1. PullCue claims the look. It writes its own random ID and the time into the record, with the version it read, and notes the record's count of additions. It renews the claim each minute.
 2. It reads the repository by its ID, as the installation, and asks as the app which installation covers it. The first is not enough, because an installation can read every public repository. If no installation covers the repository, or another one does, there is nothing to look at.
@@ -1093,7 +1093,7 @@ What GitHub allows an installation is in the memory of the copy of PullCue that 
 
 ### What catch-up does not find
 
-Catch-up tells what is so at present. What came and went during an outage is told to nobody, such as a check that failed and has passed since. Beyond that, some cases are missed. They are rare, and are accepted. Approved: developer.
+Catch-up tells what is so at present. What came and went during an outage is told to nobody, such as a check that failed and has passed since. Beyond that, the cases in the table are missed. Most of them are rare. The first is not where checks take long: if a check finishes more than an hour after the push, the time it waited in a queue included, and fails while PullCue is stopped, it is missed unless something else changed the PR meanwhile or in the hour before. That catch-up may miss an update in very rare circumstances is accepted, and the example given was a check that someone runs again by hand during the outage. Approved: developer. The other cases follow from the design.
 
 | What happened | What is missed | Until |
 |---|---|---|
@@ -1108,7 +1108,7 @@ Catch-up tells what is so at present. What came and went during an outage is tol
 | GitHub's API for workflow runs fails while PRs can be read, so that the merged PRs are left out one after another | Their failed runs | They are not told |
 | Someone approves while the look goes on, and the look reads the PR in the second or two before GitHub names the review's team | The follow-up for the team is late | The PR's next webhook |
 
-The webhook of a [removal](#installations) that was missed can delete too much, or too little, in three cases. They are accepted too:
+The webhook of a [removal](#installations) that was missed can delete too much, or too little, in three cases. They follow from the design as well:
 
 - **A public repository leaves the installation while a look reads it.** The look can write records of its PRs again after they were deleted, until it notices.
 - **A repository was removed and given back, and missed no other webhook.** It has no look record, so PullCue does not ask GitHub about it. What is stored about its PRs is deleted, and an open PR can be posted again at its next push.
@@ -1130,7 +1130,7 @@ These rules make that safe, and each is described where it applies:
 |---|---|
 | Anything that must happen once and is not in the queue is claimed with Create: a used linking state, the first message of alerts | [The flow](#the-flow), [Alerts](#what-a-check-does) |
 | One copy at a time sends to a person or a channel. It holds a lease, which it takes with a write that carries the version it read, and it checks what the destination has been told before it tells it anything | [Working a destination](#working-a-destination), [Sending once](#sending-once) |
-| One copy at a time looks at a repository that missed webhooks. It claims the look with a write that carries the version it read, and renews the claim each minute. Another copy can take the look over 3 minutes after the last renewal | [The look at a repository](#the-look-at-a-repository) |
+| One copy at a time looks at a repository that missed webhooks. It claims the look with a write that carries the version it read, and renews the claim each minute. Another copy that finds the record can take the look over 3 minutes after the last renewal | [The look at a repository](#the-look-at-a-repository) |
 | A record that is read, changed and written back is written with its version: a pull request, a destination, a shown record, a rule, the rule counter, a person, a person's repository, a look at a repository, the people check, and an alert, whose message is claimed this way | [The pull request record](#the-pull-request-record), [Channel rules](#channel-rules), [Alerts](#what-a-check-does) |
 | Nothing learned from an event is kept only in memory. PullCue holds no list of workspaces, and one of installations only for up to 5 minutes, to answer who may sign in to the status page | [Installations](#installations), [Org-level installs](#org-level-installs), [Signing in](#signing-in) |
 | Nothing is kept between the steps of a browser flow | [Signed values](#signed-values) |
@@ -1141,7 +1141,7 @@ What a replica does keep in memory is its own to keep: the configuration, the in
 The timers need no leader either:
 
 - **The catch-up pass.** A replica skips a pass on its timer if the catch-up record shows that a pass finished less than half the interval ago. Half, so that the replica's own previous pass, one interval ago, never counts, while replicas whose timers fall in the same half of an interval run one pass between them. The pass at startup always runs. If two replicas do run it together, GitHub redelivers some webhooks twice, and the second handling finds nothing to do. What the second writes about a repository to look at adds nothing to the first.
-- **The looks at repositories.** Every replica runs the timer, and they share the repositories between them. A replica leaves alone a repository that another has claimed. If a replica is killed during a look, another goes on from the mark once the claim is 3 minutes old. Each finds out from GitHub by itself how many calls an installation has left.
+- **The looks at repositories.** Every replica runs the timer. One whose pass has added to a record begins at once, and one that knows of no repository to look at lists the records every 15 minutes, and then shares the work. A replica leaves alone a repository that another has claimed. If a replica is killed during a look, another goes on from the mark once it has found the record and the claim is 3 minutes old, which is after about 15 minutes at most. Each finds out from GitHub by itself how many calls an installation has left.
 - **The sweep.** Two replicas deleting the same expired record is harmless.
 - **The look for installations on other accounts.** Every replica looks. When two remove the same installation, GitHub accepts one call and answers the other 404, which counts as done. If it accepts both, the only effect is a second log line.
 - **The end of a wait for labels.** Two replicas may end the same wait. Both can queue the post, and the channel is told once.
@@ -1644,7 +1644,7 @@ PullCue polls GitHub's delivery log, its own registration and installations, who
 | What | How often |
 |---|---|
 | The [catch-up pass](#catching-up) | At startup, then every 15 minutes (proposed) |
-| [Looking at the repositories](#the-look-at-a-repository) that missed webhooks | At startup, then every minute, and at once when a catch-up pass has added to such a record |
+| [Looking at the repositories](#the-look-at-a-repository) that missed webhooks | At startup, then every minute, and at once when a catch-up pass of the same copy has added to such a record. While no repository waits, the records are listed only every 15 minutes |
 | Reading [the queue](#the-queue) | At startup, then every 15 seconds (proposed) |
 | Looking for [waits for labels](#the-wait-for-labels) that have ended | At startup, then every 10 seconds |
 | The [check for alerts](#what-a-check-does), unless alerts are off | At startup, then every 5 minutes (proposed) |

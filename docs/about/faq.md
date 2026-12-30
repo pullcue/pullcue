@@ -92,11 +92,11 @@ A channel notification posts them like any other pull request. Nobody gets a dir
 
 ### What happens to notifications while PullCue is stopped?
 
-They are sent when it starts again. PullCue finds out from GitHub what changed, up to 3 days back, and tells you how your pull requests stand. A check that failed meanwhile and has passed since is not reported. After a stop of more than 30 minutes, each person and each channel that missed several things gets them in a single digest. See [Stopping and restarting](../installation/maintenance.md#stopping-and-restarting).
+They are sent when it starts again. PullCue finds out from GitHub what changed, up to 3 days back, and tells you how your pull requests stand. A check that failed meanwhile and has passed since is not reported. PullCue can also miss a failed check, mostly where checks finish more than an hour after the push. After a stop of more than 30 minutes, each person and each channel that missed several things gets them in a single digest. See [Stopping and restarting](../installation/maintenance.md#stopping-and-restarting).
 
 ### Do we need more than one replica of PullCue Core?
 
-No. A restart loses nothing. Two or more replicas remove the gap while one restarts. They need Cloud Firestore as the data store, because they cannot share a single file. See [Choose a data store](../installation/datastore.md).
+No. After a restart, PullCue [catches up on what it missed](../installation/maintenance.md#stopping-and-restarting). Two or more replicas remove the gap while one restarts. They need Cloud Firestore as the data store, because they cannot share a single file. See [Choose a data store](../installation/datastore.md).
 
 ### Who administers PullCue in Slack?
 

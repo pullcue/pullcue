@@ -19,7 +19,7 @@ It can keep that data in one of two stores. The built-in file is the default, so
 
 ## Which to choose
 
-- **Start with the built-in file** unless you know you need Firestore. One copy of PullCue is enough for any size of organisation, and a restart loses nothing, because PullCue asks GitHub for what it missed.
+- **Start with the built-in file** unless you know you need Firestore. One copy of PullCue is enough for any size of organisation. After a restart, it [catches up on what it missed](maintenance.md#stopping-and-restarting).
 - **Choose Firestore to run more than one copy.** With two or more copies there is no gap at all while one restarts. See [More than one copy](configuration.md#more-than-one-copy).
 - **Choose Firestore to run without a volume,** for example on a cluster where you would rather not look after persistent storage.
 

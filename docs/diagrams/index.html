@@ -749,10 +749,10 @@ thead th { color: #625d68; font-weight: 400; border-top: 0; }
 </svg>
 </div>
 <div class="notes">
-<div><b>When it runs</b><p>Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow at once, for one repository after another, and are tried again on a timer of their own.</p></div>
+<div><b>When it runs</b><p>Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow for one repository after another, a minute after the newest webhook it missed at the earliest, and are tried again on a timer of their own.</p></div>
 <div><b>Present state only</b><p>PullCue compares how things stand with its own records. What came and went meanwhile, such as a check that failed and has passed since, is told to nobody.</p></div>
 <div><b>What PullCue still asks for again</b><p>The webhooks about an installation, its repositories or its members, because they can say that something has gone. If there are none, it may ask for one other, which shows that GitHub reaches PullCue.</p></div>
-<div><b>What it does not find</b><p>What changed before GitHub&#39;s 3 days, what GitHub never logged, and a few rare cases that implementation.md lists.</p></div>
+<div><b>What it does not find</b><p>What changed before GitHub&#39;s 3 days, what GitHub never logged, and some other cases that implementation.md lists, such as a check that fails more than an hour after the push.</p></div>
 <div><b>When someone gets a second late message</b><p>If more late news comes after the first message has gone, or if more than 30 PRs were waiting.</p></div>
 <div><b>When Slack was the one down</b><p>No webhook was missed. The entries waited in the queue, and the same rule for late messages applies.</p></div>
 </div>

@@ -51,10 +51,10 @@ var catchingUp = diagram{
 			},
 		},
 		notes{
-			{0, "When it runs", "Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow at once, for one repository after another, and are tried again on a timer of their own."},
+			{0, "When it runs", "Steps 1 to 3 run at startup and every 15 minutes. Steps 4 to 6 follow for one repository after another, a minute after the newest webhook it missed at the earliest, and are tried again on a timer of their own."},
 			{0, "Present state only", "PullCue compares how things stand with its own records. What came and went meanwhile, such as a check that failed and has passed since, is told to nobody."},
 			{0, "What PullCue still asks for again", "The webhooks about an installation, its repositories or its members, because they can say that something has gone. If there are none, it may ask for one other, which shows that GitHub reaches PullCue."},
-			{0, "What it does not find", "What changed before GitHub's 3 days, what GitHub never logged, and a few rare cases that implementation.md lists."},
+			{0, "What it does not find", "What changed before GitHub's 3 days, what GitHub never logged, and some other cases that implementation.md lists, such as a check that fails more than an hour after the push."},
 			{0, "When someone gets a second late message", "If more late news comes after the first message has gone, or if more than 30 PRs were waiting."},
 			{0, "When Slack was the one down", "No webhook was missed. The entries waited in the queue, and the same rule for late messages applies."},
 		},
