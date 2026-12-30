@@ -48,7 +48,7 @@ type Input struct {
 	LabelsWaited bool
 	// AboutCheck is set when a check calls for the pass.
 	AboutCheck bool
-	// Run is the failed workflow run that a webhook reports, or nil.
+	// Run is the failed workflow run that a webhook reports or a round finds, or nil.
 	Run *records.FailedRun
 
 	// Rules are all the rules, in number order, and Delivery is the delivery

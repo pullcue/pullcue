@@ -16,8 +16,9 @@ import (
 
 // Handle handles a webhook about a pull request, a commit or a repository.
 // happened is when it took place, as router.Happened gives it. Any other webhook
-// is nothing to it. An error means that something failed which trying again could
-// fix.
+// is nothing to it. A round hands over the workflow runs that it finds as webhooks with
+// no GUID, dated as all that it finds. An error means that something failed
+// which trying again could fix.
 func (r *Runner) Handle(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 	switch e := d.Event.(type) {
 	case githubapp.PullRequestEvent:
@@ -86,6 +87,7 @@ func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo
 
 // runFinished makes a pass for the pull request whose merge commit a failed
 // workflow run ran on. There is none until the pass of the merge has saved its record.
+// The next round then finds the run on the merge commit, and hands it over again.
 func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, happened time.Time, githubDelivery string) error {
 	inst, repo, run := records.InstallationID(e.InstallationID), records.RepositoryID(e.Repository.ID), router.RunOf(e)
 	if !router.RunFailed(e) || inst <= 0 || repo <= 0 || run.ID <= 0 || run.Commit == "" {

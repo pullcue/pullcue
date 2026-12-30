@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -137,7 +138,16 @@ func TestTheWindowGoesByTheRunsStartNotTheClock(t *testing.T) {
 func TestTheSameRunTwiceSendsOnce(t *testing.T) {
 	e := merged(t)
 	e.run(t, failedRun(time.Minute))
-	e.run(t, failedRun(time.Minute))
+	// Once it is told, nothing is written about it again.
+	before, _ := e.record(t)
+	if err := e.handle(failedRun(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	entries, _, err := e.db.Entries(ctx)
+	if after, _ := e.record(t); err != nil || len(entries) != 0 || !reflect.DeepEqual(after, before) {
+		t.Errorf("queued %+v, %v, and the record is %+v, want it as it was: %+v", entries, err, after, before)
+	}
+	e.settle()
 	if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
 		t.Errorf("DMs = %q, want one", got)
 	}
@@ -211,7 +221,7 @@ func TestFailedRunWithNoDM(t *testing.T) {
 }
 
 // A run that fails before the merge is saved calls for nothing, and its webhook does
-// not fail. One that comes after is told once.
+// not fail. The rounds hand it over after that, with no webhook, and it is told once.
 func TestARunBeforeTheMergeIsSaved(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
@@ -226,7 +236,10 @@ func TestARunBeforeTheMergeIsSaved(t *testing.T) {
 
 	e.deliver(t, mergedPR())
 	for range 2 {
-		e.run(t, failedRun(time.Minute))
+		if err := e.r.Handle(ctx, githubapp.Delivery{Event: failedRun(time.Minute)}, e.now); err != nil {
+			t.Fatal(err)
+		}
+		e.settle()
 	}
 	if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
 		t.Errorf("DMs = %q, want one", got)

@@ -176,9 +176,10 @@ func (p *pass) addRun() {
 	p.next.Runs[i] = run
 }
 
-// tellRun queues the workflow run for the author, if the merge led to it and
-// they do not ignore the workflow. The record's labels are the ones that the
-// pull request had when it merged.
+// tellRun queues the workflow run for each destination of the author that has not been
+// told of it, if the merge led to it and they do not ignore the workflow. The rounds hand
+// a run over again about once an hour, and one that was told then writes nothing. The
+// record's labels are the ones that the pull request had when it merged.
 func (p *pass) tellRun() {
 	why := "the pull request has not merged"
 	if p.next.State == records.PRMerged {
@@ -193,5 +194,8 @@ func (p *pass) tellRun() {
 		}
 		return
 	}
-	p.tell(settings.WorkflowFailed, records.Entry{Event: records.EventWorkflowFailed, Key: records.WorkflowFailedKey(p.Run.ID), Run: p.Run.ID})
+	key := records.WorkflowFailedKey(p.Run.ID)
+	p.tellThose(settings.WorkflowFailed, records.Entry{Event: records.EventWorkflowFailed, Key: key, Run: p.Run.ID}, func(d Destination) bool {
+		return !shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life).HasTold(key)
+	})
 }
