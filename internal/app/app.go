@@ -71,6 +71,8 @@ type App struct {
 	CatchUp *catchup.Runner
 	// Looker looks at what changed in the repositories that missed webhooks.
 	Looker *catchup.Looker
+	// Poller asks GitHub every few minutes which pull requests changed.
+	Poller *poll.Poller
 	// PeopleLeft removes what is stored about people who have left.
 	PeopleLeft *peopleleft.Runner
 	// Status serves the status page.
@@ -120,7 +122,8 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 // Run has already used for the startup checks. version is shown on the status
 // page and in alerts. What the objects do is counted in m; the caller has the two
 // clients do the same. GitHub's limits are the exception, because build has them
-// reported to the look as well. The App closes the store, unless build fails.
+// reported to the looks and the rounds as well. The App closes the store, unless build
+// fails.
 //
 // Each object gets a logger that names its part of PullCue as the component, which
 // docs/implementation.md lists.
@@ -235,6 +238,8 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Settings: settingsService,
 		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp, Wake: looker.Wake}),
 		Looker:   looker,
+		Poller: poll.NewPoller(poll.Deps{Records: db, GitHub: installations{gh}, Passes: passes, Allowances: allowances, App: cfg.GitHub.AppID,
+			Now: time.Now, Log: log.With("component", "poll")}),
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
 		uninstall: uninstall,
@@ -543,6 +548,10 @@ func (g installations) PullRequest(ctx context.Context, installation int64, owne
 
 func (g installations) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
 	return g.app.Client(installation).PullRequestsUpdatedSince(ctx, owner, name, since)
+}
+
+func (g installations) SearchPullRequests(ctx context.Context, installation int64, account string, since time.Time) (githubapp.PullRequestSearch, error) {
+	return g.app.Client(installation).SearchPullRequests(ctx, account, since)
 }
 
 func (g installations) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {

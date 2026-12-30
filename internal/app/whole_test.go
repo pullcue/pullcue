@@ -120,6 +120,10 @@ type hub struct {
 	// can read it all the same.
 	takenOut bool
 	asked    int
+	// searches is how often GitHub was asked what changed, and behind whether its search
+	// index is so far behind that it finds nothing.
+	searches int
+	behind   bool
 }
 
 func (h *hub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
@@ -152,7 +156,39 @@ func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, n
 	if !withChecks {
 		pr.Checks = nil
 	}
+	pr.UpdatedAt = h.updatedAt(number)
 	return pr, true, nil
+}
+
+// updatedAt is when a pull request last changed, in whole seconds as GitHub gives it.
+func (h *hub) updatedAt(number int) time.Time { return h.updated[number].Truncate(time.Second) }
+
+func (h *hub) Installations(ctx context.Context) ([]githubapp.Installation, error) {
+	return []githubapp.Installation{{ID: wholeInstallation, Account: githubapp.Account{ID: 370073078, Login: "pullcue", Type: "Organization"}, RepositorySelection: "selected"}}, ctx.Err()
+}
+
+func (h *hub) Repositories(ctx context.Context, _ int64) ([]githubapp.Repository, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.takenOut {
+		return nil, ctx.Err()
+	}
+	return []githubapp.Repository{{ID: wholeRepository, FullName: "pullcue/sandbox"}}, ctx.Err()
+}
+
+// SearchPullRequests finds the repository's pull requests also while it is taken out,
+// because it is public.
+func (h *hub) SearchPullRequests(ctx context.Context, _ int64, _ string, since time.Time) (s githubapp.PullRequestSearch, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.searches++
+	for number, pr := range h.prs {
+		if at := h.updatedAt(number); !h.behind && !at.Before(since) {
+			s.PullRequests = append(s.PullRequests, githubapp.FoundPullRequest{RepositoryID: wholeRepository, Owner: "pullcue", Name: "sandbox", Number: number,
+				State: pr.State, UpdatedAt: at, MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA})
+		}
+	}
+	return s, ctx.Err()
 }
 
 // change changes a pull request, which it makes if it is not there.
@@ -320,7 +356,7 @@ type parts struct {
 	passes, worker store.Store
 	sender         chat.Sender
 	// noWorker is a copy whose worker does not run, and noTimer one that does not end
-	// waits for labels and does not look at repositories.
+	// waits for labels, does not look at repositories and makes no rounds.
 	noWorker, noTimer bool
 }
 
@@ -345,7 +381,9 @@ func (s *site) start(name string, p parts) *replica {
 	worker := queue.NewWorker(queue.Deps{Records: workerDB, Deliveries: []queue.Delivery{delivery(workerDB)}, Name: name, Now: time.Now, Log: log})
 	passes := pass.NewRunner(pass.Deps{Records: passDB, GitHub: s.hub, Deliveries: []pass.Delivery{delivery(passDB)}, Settings: deliveries(passDB),
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
-	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: poll.NewAllowances(), Now: time.Now, Log: log})
+	allowances := poll.NewAllowances()
+	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, Now: time.Now, Log: log})
+	poller := poll.NewPoller(poll.Deps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {
@@ -361,7 +399,8 @@ func (s *site) start(name string, p parts) *replica {
 				}
 			}
 		})
-		running.Go(startTimers(ctx, log, realTicker, []timer{{what: "look", interval: catchup.LookInterval, woken: looker.Woken(), first: looker.Run, next: looker.Run}}))
+		running.Go(startTimers(ctx, log, realTicker, []timer{{what: "look", interval: catchup.LookInterval, woken: looker.Woken(), first: looker.Run, next: looker.Run},
+			{what: "poll", interval: poll.Interval, first: poller.Run, next: poller.Run}}))
 	}
 	return &replica{
 		handler: githubapp.NewWebhooks(testSecret, receive(log, passDB, handleEvent(log, nil, passes), time.Now), log),
@@ -605,7 +644,8 @@ var stories = []story{
 		{func(pr *githubapp.PullRequest) { pr.ReadyAt = time.Now() }, opened, []string{"C1 post as review-requested: PR 7  Add events"}},
 		{mergeNow, merging, []string{"C1 edit as merged: PR 7  Add events", "C1 reply: Merged into main"}},
 	}},
-	{name: "failures that arrive before the pull request", steps: []step{
+	// A round would find the pull request before its webhook comes.
+	{name: "failures that arrive before the pull request", setUp: func(_ *testing.T, s *site) { s.hub.behind = true }, steps: []step{
 		{failCheck("required", true), checkFails, nil},
 		{nil, opened, []string{"DM: Required checks failed on PR 7"}},
 		{mergeNow, runFails, nil},
@@ -967,12 +1007,12 @@ func TestWholeFailuresFromBefore(t *testing.T) {
 		defer c.stop()
 		s.hub.to = c.handler
 		for n := 8; n < 10; n++ {
-			s.hub.change(n, failCheck("required", true))
-			s.hub.send(hook{checkFails.file, map[string]any{"check_run.head_sha": s.hub.prs[n].HeadSHA}})
+			s.hub.send(hook{checkFails.file, map[string]any{"check_run.head_sha": fmt.Sprintf("%040d", n)}})
 		}
 		time.Sleep(40 * time.Minute)
 		s.wantLines("with no pull request")
 		for n := 8; n < 10; n++ {
+			s.hub.change(n, failCheck("required", true))
 			s.hub.send(about("pull_request.opened", n))
 		}
 		time.Sleep(10 * time.Second)

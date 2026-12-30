@@ -429,7 +429,7 @@ func TestAppTimers(t *testing.T) {
 	for _, tm := range ts {
 		intervals = append(intervals, tm.interval)
 	}
-	if want := []time.Duration{catchup.Interval, catchup.LookInterval, 24 * time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval, peopleleft.Interval}; !slices.Equal(intervals, want) {
+	if want := []time.Duration{catchup.Interval, catchup.LookInterval, poll.Interval, 24 * time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval, peopleleft.Interval}; !slices.Equal(intervals, want) {
 		t.Fatalf("the timers' intervals are %v, want %v", intervals, want)
 	}
 	for i := range ts {
