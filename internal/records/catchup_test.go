@@ -95,7 +95,7 @@ func TestExpiringPrefixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.EndLook(testCtx, l, linked.Add(time.Hour)); err != nil {
+	if _, err := db.EndLook(testCtx, l); err != nil {
 		t.Fatal(err)
 	}
 	// These go with their pull request.
@@ -171,7 +171,7 @@ func TestRetrying(t *testing.T) {
 		t.Fatalf("ClaimLook = %v, %v", claimed, err)
 	}
 	is(linked.Add(19*time.Minute), true)
-	if _, err := db.EndLook(testCtx, l, linked.Add(21*time.Minute)); err != nil {
+	if _, err := db.EndLook(testCtx, l); err != nil {
 		t.Fatal(err)
 	}
 	is(linked.Add(19*time.Minute), false)

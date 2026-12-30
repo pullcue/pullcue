@@ -449,9 +449,10 @@ func (w *Worker) dest(ctx context.Context, to router.Destination) (records.Dest,
 }
 
 // held says whether a destination is left alone, because its first entry is late
-// and more late ones are coming, for holdFor at most. There are two signs of
-// that: a late entry was queued a moment ago, for any destination, or a webhook
-// has not arrived yet that PullCue asked GitHub for again.
+// and more late ones are coming, for holdFor at most. There are three signs of
+// that: a late entry was queued a moment ago, for any destination, a webhook has
+// not arrived yet that PullCue asked GitHub for again, or a repository that missed
+// webhooks is still to be looked at.
 func (w *Worker) held(ctx context.Context, entries []records.Entry, r *reading, now time.Time) bool {
 	first := entries[0]
 	if !late(first, now) || now.Sub(first.Queued) >= holdFor {

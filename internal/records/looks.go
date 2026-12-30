@@ -6,6 +6,7 @@ package records
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/store"
@@ -18,13 +19,14 @@ const (
 	// workflow run finished after it.
 	LookBack = time.Hour
 	// LookLife is how long after its last addition a record that waits is given
-	// up, and how long after the look began a record that was looked at is kept.
-	// GitHub's log holds a delivery for less, so by then it has none that the look
+	// up, and how long after CoveredTo a record that was looked at is kept.
+	// GitHub's log holds a delivery for less, so by then it has none that is
 	// covered.
 	LookLife = 4 * 24 * time.Hour
 
-	// lookMargin is how long after a missed webhook a look has to begin to cover
-	// it. GitHub moves a pull request's update time some seconds after the event.
+	// lookMargin is how long after the newest missed webhook a look begins at the
+	// earliest. GitHub moves a pull request's update time some seconds after the
+	// event.
 	lookMargin = time.Minute
 	// lookClaimLife is how long after a copy last claimed or renewed a look
 	// another may take it over.
@@ -36,11 +38,11 @@ const looksPrefix = "looks/"
 
 // Look is the record of a repository that missed webhooks. It waits until a copy
 // of PullCue has looked at what changed in the repository since. After that it
-// says when the look began, so that the webhooks which the look covered, and which
-// stay failures in GitHub's log, do not lead to another.
+// says which webhooks that covered, because they stay failures in GitHub's log and
+// must not lead to another look.
 //
 // The times from FirstMissed to WaitingSince are set while the record waits, and
-// every field but Count, LookedAt and AddedAt is cleared when it has been looked
+// every field but Count, CoveredTo and AddedAt is cleared when it has been looked
 // at.
 type Look struct {
 	Installation InstallationID `json:"installation_id"`
@@ -65,6 +67,9 @@ type Look struct {
 	// none.
 	FailedPR int `json:"failed_pr,omitempty"`
 	PRFails  int `json:"pr_fails,omitempty"`
+	// LeftOut are the numbers of the pull requests that the look goes on without,
+	// because their work kept failing.
+	LeftOut []int `json:"left_out,omitempty"`
 
 	// Holder is the copy that is looking, and ClaimedAt when it last said so. It is
 	// empty if none is.
@@ -75,9 +80,10 @@ type Look struct {
 	// In a Look that ClaimLook gave it stays as it was then, which is how the
 	// writes of a look tell that something was added meanwhile.
 	Count int `json:"count"`
-	// LookedAt is when the look began that the record was last marked as looked at
-	// after. It is zero if it never was.
-	LookedAt time.Time `json:"looked_at,omitzero"`
+	// CoveredTo is NewestMissed as it was when the record was last marked as looked
+	// at. A missed webhook that is no newer adds nothing. It is zero if the record
+	// never was marked.
+	CoveredTo time.Time `json:"covered_to,omitzero"`
 	// AddedAt is when something was last added to the record.
 	AddedAt time.Time `json:"added_at"`
 
@@ -91,19 +97,13 @@ func lookKey(inst InstallationID, repo RepositoryID) string {
 // waiting reports whether the repository is still to be looked at.
 func (l Look) waiting() bool { return !l.FirstMissed.IsZero() }
 
-// covered reports whether the record's last look covered a webhook that GitHub
-// tried to deliver at the time. A look that is older than LookLife counts as
-// none, because the sweep may not have come to its record yet.
-func (l Look) covered(missed, now time.Time) bool {
-	return missed.Before(l.LookedAt.Add(-lookMargin)) && !now.After(l.LookedAt.Add(LookLife))
-}
-
 // add returns the record with missed webhooks added to it. added is false if they
-// change nothing: the last look covered them, or the record has them already.
+// change nothing: they are covered, or the record has them already. A time that is
+// zero is passed over.
 func (l Look) add(missed []time.Time, now time.Time) (_ Look, added bool) {
 	var first, newest time.Time
 	for _, at := range missed {
-		if l.covered(at, now) {
+		if !at.After(l.CoveredTo) {
 			continue
 		}
 		if first.IsZero() || at.Before(first) {
@@ -122,7 +122,9 @@ func (l Look) add(missed []time.Time, now time.Time) (_ Look, added bool) {
 		l.FirstMissed, l.NewestMissed, l.Mark, l.WaitingSince = first, newest, mark, now
 	case first.Before(l.FirstMissed) || newest.After(l.NewestMissed):
 		// A missed check moves no update time, so a look that went on from a later
-		// mark would not read its pull request again.
+		// mark would not read its pull request again. The mark goes back to an hour
+		// before the earliest webhook given that is not covered. The record may have
+		// that one already, if a pass reads its stretch of the log again.
 		l.FirstMissed, l.NewestMissed, l.Mark = earlier(l.FirstMissed, first), later(l.NewestMissed, newest), earlier(l.Mark, mark)
 	default:
 		return l, false
@@ -147,8 +149,8 @@ func later(a, b time.Time) time.Time {
 }
 
 // claimable reports whether a copy may begin a look: the repository waits, its
-// time to try again has come, the look would cover the newest missed webhook, and
-// no other copy is looking.
+// time to try again has come, the newest missed webhook is old enough, and no other
+// copy is looking.
 func (l Look) claimable(holder string, now time.Time) bool {
 	if !l.waiting() || now.Before(l.RetryAt) || !now.After(l.NewestMissed.Add(lookMargin)) {
 		return false
@@ -235,7 +237,8 @@ func (db *DB) ClaimLook(ctx context.Context, l Look, holder string, now time.Tim
 // RenewLook says that the copy which claimed the look is still looking. Like each
 // of the methods below, it returns ErrConflict and writes nothing if the claim is
 // not that copy's any more: another has taken it over, the look has ended, or the
-// record was deleted. The copy then stops looking.
+// record was deleted. The copy then stops looking. Those that return a Look return
+// the one they were given with any error.
 func (db *DB) RenewLook(ctx context.Context, l Look, now time.Time) error {
 	_, err := db.changeLook(ctx, l, func(l *Look) bool {
 		l.ClaimedAt = now.UTC()
@@ -260,10 +263,13 @@ func (db *DB) MoveLookMark(ctx context.Context, l Look, mark time.Time) (_ Look,
 	return l, current && err == nil, err
 }
 
-// LeaveOutPR notes that the look goes on without the pull request that FailedPR
-// names. The count of failed looks starts again.
-func (db *DB) LeaveOutPR(ctx context.Context, l Look) (Look, error) {
+// LeaveOutPR notes that this look and those after it go on without a pull request,
+// until the record is marked as looked at. The count of failed looks starts again.
+func (db *DB) LeaveOutPR(ctx context.Context, l Look, pr int) (Look, error) {
 	return db.changeLook(ctx, l, func(l *Look) bool {
+		if !slices.Contains(l.LeftOut, pr) {
+			l.LeftOut = append(l.LeftOut, pr)
+		}
 		l.Fails, l.FailedPR, l.PRFails = 0, 0, 0
 		return true
 	})
@@ -300,16 +306,16 @@ func (db *DB) ReleaseLook(ctx context.Context, l Look, retryAt time.Time) error 
 	return err
 }
 
-// EndLook marks a repository as looked at by a look that began at the time. That
-// is also how a look is given up. ended is false if something was added to the
-// record since the look was claimed. The record then waits as it is, and only the
-// claim is given up.
-func (db *DB) EndLook(ctx context.Context, l Look, began time.Time) (ended bool, err error) {
+// EndLook marks a repository as looked at, which covers every webhook that the
+// record has. That is also how a look is given up. ended is false if something was
+// added to the record since the look was claimed. The record then waits as it is,
+// and only the claim is given up.
+func (db *DB) EndLook(ctx context.Context, l Look) (ended bool, err error) {
 	count := l.Count
 	_, err = db.changeLook(ctx, l, func(l *Look) bool {
 		if ended = l.Count == count; ended {
 			*l = Look{Installation: l.Installation, Repository: l.Repository,
-				Count: l.Count, LookedAt: began.UTC(), AddedAt: l.AddedAt, version: l.version}
+				Count: l.Count, CoveredTo: l.NewestMissed, AddedAt: l.AddedAt, version: l.version}
 		}
 		l.release()
 		return true
@@ -318,18 +324,18 @@ func (db *DB) EndLook(ctx context.Context, l Look, began time.Time) (ended bool,
 }
 
 // changeLook changes the record of a look that l claimed, and returns it as stored
-// but with the count of l. change says whether there is anything to write. A write
-// that loses against another is made again on the record as it is then, because an
-// addition and the renewal of the claim do not end the look. Only a record that
-// exists and has the claim is written.
+// but with the count of l, or l itself with an error. change says whether there is
+// anything to write. A write that loses against another is made again on the record
+// as it is then, because an addition and the renewal of the claim do not end the
+// look. Only a record that exists and has the claim is written.
 func (db *DB) changeLook(ctx context.Context, l Look, change func(*Look) bool) (Look, error) {
 	for {
 		stored, err := db.look(ctx, l.Installation, l.Repository)
 		if err != nil {
-			return Look{}, err
+			return l, err
 		}
 		if stored.Holder == "" || stored.Holder != l.Holder {
-			return Look{}, ErrConflict
+			return l, ErrConflict
 		}
 		if change(&stored) {
 			stored, err = db.saveLook(ctx, stored)
@@ -338,7 +344,7 @@ func (db *DB) changeLook(ctx context.Context, l Look, change func(*Look) bool) (
 			continue
 		}
 		if err != nil {
-			return Look{}, err
+			return l, err
 		}
 		stored.Count = l.Count
 		return stored, nil
@@ -377,7 +383,7 @@ func (db *DB) saveLook(ctx context.Context, l Look) (Look, error) {
 	}
 	rec.Version = l.version
 	if !l.waiting() {
-		rec.Expires = l.LookedAt.Add(LookLife)
+		rec.Expires = l.CoveredTo.Add(LookLife)
 	}
 	if l.version, err = db.save(ctx, rec); err != nil {
 		return Look{}, err
@@ -386,7 +392,9 @@ func (db *DB) saveLook(ctx context.Context, l Look) (Look, error) {
 }
 
 // sweepLook deletes the record of a repository whose expiry has passed, by its
-// key. One that was started again after the sweep listed it is left alone.
+// key. One that was started again after the sweep listed it is left alone. A Delete
+// takes no version, so one that starts again between the read and the delete here
+// is lost, as a pull request's record would be.
 func (db *DB) sweepLook(ctx context.Context, key string, now time.Time) error {
 	_, expired, err := db.stillExpired(ctx, key, now)
 	if err != nil || !expired {

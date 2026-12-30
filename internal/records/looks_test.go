@@ -56,6 +56,7 @@ var lookTests = []struct {
 }{
 	{"adding", testLookAdding},
 	{"what the last look covered", testLookCovered},
+	{"giving up late", testLookGivenUpLate},
 	{"claiming", testLookClaiming},
 	{"the mark", testLookMark},
 	{"failing", testLookFailing},
@@ -115,7 +116,7 @@ func (f lookFixture) is(want Look) {
 	}
 	var expires time.Time
 	if want.FirstMissed.IsZero() {
-		expires = want.LookedAt.Add(4 * 24 * time.Hour)
+		expires = want.CoveredTo.Add(4 * 24 * time.Hour)
 	}
 	if !r.Expires.Equal(expires) {
 		f.Errorf("it expires %v, want %v", r.Expires, expires)
@@ -162,19 +163,25 @@ func (f lookFixture) fail(l Look, pr int, retryAt time.Time) {
 	}
 }
 
-func (f lookFixture) end(l Look, began time.Time, want bool) {
+func (f lookFixture) end(l Look, want bool) {
 	f.Helper()
-	if ended, err := f.db().EndLook(testCtx, l, began.In(abroad)); err != nil || ended != want {
+	if ended, err := f.db().EndLook(testCtx, l); err != nil || ended != want {
 		f.Errorf("EndLook = %v, %v; want %v", ended, err, want)
 	}
 }
 
 func testLookAdding(f lookFixture) {
 	f.add(at(30), false)
+	if added, err := f.db().AddMissed(testCtx, 7, 100, []time.Time{{}}, at(30)); added || err != nil {
+		f.Errorf("AddMissed of no time = %v, %v; want nothing added", added, err)
+	}
 	if got := keys(f.T, f.s, ""); len(got) != 0 {
 		f.Errorf("adding nothing made %v", got)
 	}
-	f.add(at(30), true, 5, 0, 10)
+	// A time that is missing does not hold back the others.
+	if added, err := f.db().AddMissed(testCtx, 7, 100, []time.Time{at(5), {}, at(0), at(10)}, at(30)); !added || err != nil {
+		f.Errorf("AddMissed = %v, %v; want it added", added, err)
+	}
 	want := Look{FirstMissed: at(0), NewestMissed: at(10), Mark: at(-60), WaitingSince: at(30), Count: 1, AddedAt: at(30)}
 	f.is(want)
 
@@ -196,33 +203,58 @@ func testLookAdding(f lookFixture) {
 }
 
 func testLookCovered(f lookFixture) {
-	f.add(at(30), true, 0)
-	f.end(f.claim("a", at(30), true), at(30), true)
-	looked := Look{Count: 1, LookedAt: at(30), AddedAt: at(30)}
+	f.add(at(30), true, 0, 20)
+	f.end(f.claim("a", at(30), true), true)
+	looked := Look{Count: 1, CoveredTo: at(20), AddedAt: at(30)}
 	f.is(looked)
 	if got := f.waiting(); len(got) != 0 {
 		f.Errorf("Looks = %+v, want none", got)
 	}
 
 	// A later pass reads the same stretch of the log again.
-	f.add(at(45), false, 0, 28)
+	f.add(at(45), false, 0, 7, 20)
 	f.is(looked)
 
-	// The record starts again from the first webhook that the look did not cover.
-	f.add(at(300), true, 0, 28, 29, 290)
-	want := Look{FirstMissed: at(29), NewestMissed: at(290), Mark: at(-31), WaitingSince: at(300), Count: 2, LookedAt: at(30), AddedAt: at(300)}
+	// The record starts again from the first webhook that is newer, also if that one
+	// was missed before the look and no pass had added it.
+	f.add(at(300), true, 0, 20, 25, 290)
+	want := Look{FirstMissed: at(25), NewestMissed: at(290), Mark: at(-35), WaitingSince: at(300), Count: 2, CoveredTo: at(20), AddedAt: at(300)}
 	f.is(want)
 
 	// The rule holds while the record waits too.
-	f.add(at(301), false, 0, 28)
+	f.add(at(301), false, 0, 20)
 	f.is(want)
-	f.end(f.claim("a", at(302), true), at(302), true)
+	f.end(f.claim("a", at(302), true), true)
+	f.is(Look{Count: 2, CoveredTo: at(290), AddedAt: at(300)})
+}
 
-	// The sweep can be late, so a look that began more than 4 days ago covers
-	// nothing.
-	const days4 = 4 * 24 * 60
-	f.add(at(302+days4), false, 0)
-	f.add(at(303+days4), true, 0)
+// PullCue stops while a repository waits, and starts days later. The record is
+// given up before a pass has read the log, and the new outage still counts.
+func testLookGivenUpLate(f lookFixture) {
+	const day = 24 * 60
+	f.add(at(10), true, 0)
+	f.end(f.claim("a", at(5*day), true), true)
+	// Its expiry has passed already.
+	f.is(Look{Count: 1, CoveredTo: at(0), AddedAt: at(10)})
+	f.add(at(5*day+1), true, 4*day, 5*day-1)
+	want := Look{FirstMissed: at(4 * day), NewestMissed: at(5*day - 1), Mark: at(4*day - 60), WaitingSince: at(5*day + 1),
+		Count: 2, CoveredTo: at(0), AddedAt: at(5*day + 1)}
+	f.is(want)
+	if err := f.db().Sweep(testCtx, at(5*day+2)); err != nil {
+		f.Fatal(err)
+	}
+	f.is(want)
+
+	// The sweep may come first, and leaves nothing to go by. The log has nothing from
+	// before that by then.
+	f.end(f.claim("a", at(10*day), true), true)
+	if err := f.db().Sweep(testCtx, at(10*day)); err != nil {
+		f.Fatal(err)
+	}
+	if got := keys(f.T, f.s, ""); len(got) != 0 {
+		f.Errorf("the sweep left %v", got)
+	}
+	f.add(at(10*day+1), true, 9*day)
 }
 
 func testLookClaiming(f lookFixture) {
@@ -287,10 +319,10 @@ func lookWrites(f lookFixture, l Look) map[string]func() error {
 	return map[string]func() error{
 		"RenewLook":    func() error { return db.RenewLook(testCtx, l, at(500)) },
 		"MoveLookMark": func() error { _, _, err := db.MoveLookMark(testCtx, l, at(500)); return err },
-		"LeaveOutPR":   func() error { _, err := db.LeaveOutPR(testCtx, l); return err },
+		"LeaveOutPR":   func() error { _, err := db.LeaveOutPR(testCtx, l, 5); return err },
 		"FailLook":     func() error { return db.FailLook(testCtx, l, 5, at(500)) },
 		"ReleaseLook":  func() error { return db.ReleaseLook(testCtx, l, at(500)) },
-		"EndLook":      func() error { _, err := db.EndLook(testCtx, l, at(500)); return err },
+		"EndLook":      func() error { _, err := db.EndLook(testCtx, l); return err },
 	}
 }
 
@@ -358,9 +390,14 @@ func testLookFailing(f lookFixture) {
 	// that nor what a failure writes.
 	l = f.claim("a", at(110), true)
 	f.add(at(110), true, 105)
-	l, err := f.db().LeaveOutPR(testCtx, l)
-	if err != nil {
-		f.Fatal(err)
+	for _, pr := range []int{6, 9, 6} {
+		var err error
+		if l, err = f.db().LeaveOutPR(testCtx, l, pr); err != nil {
+			f.Fatal(err)
+		}
+	}
+	if !slices.Equal(l.LeftOut, []int{6, 9}) {
+		f.Errorf("left out %v, want each once", l.LeftOut)
 	}
 	if l.Fails != 0 || l.FailedPR != 0 || l.PRFails != 0 {
 		f.Errorf("after a pull request was left out %+v, want no failures", l)
@@ -369,7 +406,18 @@ func testLookFailing(f lookFixture) {
 	f.fail(l, 7, at(111))
 	want.NewestMissed, want.Count, want.AddedAt = at(105), 2, at(110)
 	want.Fails, want.FailedPR, want.PRFails, want.RetryAt = 1, 7, 1, at(111)
+	want.LeftOut = []int{6, 9}
 	f.is(want)
+
+	// They stay left out in later looks, after an addition too, until the record is
+	// marked as looked at.
+	f.add(at(120), true, 115)
+	l = f.claim("b", at(120), true)
+	if !slices.Equal(l.LeftOut, []int{6, 9}) {
+		f.Errorf("the next look leaves out %v, want the same", l.LeftOut)
+	}
+	f.end(l, true)
+	f.is(Look{Count: 3, CoveredTo: at(115), AddedAt: at(120)})
 }
 
 func testLookEnding(f lookFixture) {
@@ -382,13 +430,13 @@ func testLookEnding(f lookFixture) {
 	f.add(at(25), true, 24)
 	want := f.stored()
 	want.Holder, want.ClaimedAt = "", time.Time{}
-	f.end(l, at(20), false)
+	f.end(l, false)
 	f.is(want)
 
-	// Nothing but the count and the times of the look and the addition stay. A look
-	// that is given up ends in the same way.
-	f.end(f.claim("b", at(30), true), at(30), true)
-	f.is(Look{Count: 2, LookedAt: at(30), AddedAt: at(25)})
+	// Nothing but the count, the time of the addition and what was covered stay. A
+	// look that is given up ends in the same way.
+	f.end(f.claim("b", at(30), true), true)
+	f.is(Look{Count: 2, CoveredTo: at(24), AddedAt: at(25)})
 	f.add(at(45), false, 0, 24)
 }
 
@@ -441,8 +489,8 @@ func testLookSweeping(f lookFixture) {
 	}
 	f.add(at(10), true, 0)
 	sweep(at(100*day), 1)
-	f.end(f.claim("a", at(20), true), at(20), true)
-	sweep(at(20+4*day), 1)
+	f.end(f.claim("a", at(20), true), true)
+	sweep(at(4*day), 1)
 
 	// It starts again between the sweep's listing and its turn.
 	f.add(at(3*day), true, 3*day-1)
@@ -451,8 +499,9 @@ func testLookSweeping(f lookFixture) {
 	}
 	sweep(at(100*day), 1)
 
-	f.end(f.claim("a", at(3*day+1), true), at(3*day+1), true)
-	sweep(at(7*day+2), 0)
+	f.end(f.claim("a", at(3*day+1), true), true)
+	sweep(at(7*day-1), 1)
+	sweep(at(7*day), 0)
 	if err := f.db().sweepLook(testCtx, "looks/7/100", at(100*day)); err != nil {
 		f.Errorf("sweeping a record that has gone: %v", err)
 	}
@@ -464,7 +513,7 @@ func TestSweepLookStartedAgain(t *testing.T) {
 	m := &onDelete{Memory: store.NewMemory(), before: func(string) {}}
 	f := lookFixture{t, m}
 	f.add(at(10), true, 0)
-	f.end(f.claim("a", at(10), true), at(10), true)
+	f.end(f.claim("a", at(10), true), true)
 	if _, err := f.db().ClaimLinkState(testCtx, "state-1", at(10)); err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +611,7 @@ func TestLookWritesThatLose(t *testing.T) {
 	}
 	l = f.claim("a", at(30), true)
 	s.before = func() { other.add(at(31), true, 29) }
-	f.end(l, at(30), false)
+	f.end(l, false)
 	if got := f.waiting(); len(got) != 1 || got[0].Holder != "" {
 		t.Errorf("after an addition at the end %+v, want it to wait, with no claim", got)
 	}
@@ -589,11 +638,54 @@ func TestLookWritesAsTheRecordGoes(t *testing.T) {
 	}
 }
 
+// brokenStore fails its writes, or its reads too.
+type brokenStore struct {
+	*store.Memory
+	reads bool
+}
+
+var errBroken = errors.New("no answer")
+
+func (s brokenStore) Get(ctx context.Context, key string) (store.Record, error) {
+	if s.reads {
+		return store.Record{}, errBroken
+	}
+	return s.Memory.Get(ctx, key)
+}
+
+func (s brokenStore) Put(context.Context, store.Record) (store.Version, error) {
+	return "", errBroken
+}
+
+// A look goes on with the record it has when a write fails, and gives it back to
+// end the look.
+func TestLookKeptAfterAnError(t *testing.T) {
+	db, m := newDB(t)
+	f := lookFixture{t, m}
+	f.add(at(10), true, 0)
+	l := f.claim("a", at(10), true)
+	check := func(what string, db *DB, want error) {
+		t.Helper()
+		if got, current, err := db.MoveLookMark(testCtx, l, at(0)); !errors.Is(err, want) || current || !reflect.DeepEqual(got, l) {
+			t.Errorf("%s: MoveLookMark = %+v, %v, %v; want the look it was given", what, got, current, err)
+		}
+		if got, err := db.LeaveOutPR(testCtx, l, 5); !errors.Is(err, want) || !reflect.DeepEqual(got, l) {
+			t.Errorf("%s: LeaveOutPR = %+v, %v; want the look it was given", what, got, err)
+		}
+	}
+	check("a write that fails", New(brokenStore{m, false}), errBroken)
+	check("a read that fails", New(brokenStore{m, true}), errBroken)
+	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
+		t.Fatal(err)
+	}
+	check("a claim that is lost", db, ErrConflict)
+}
+
 func TestLookStored(t *testing.T) {
 	db, m := newDB(t)
 	f := lookFixture{t, m}
 	f.add(at(10), true, 0, 5)
-	f.end(f.claim("a", at(10), true), at(10), true)
+	f.end(f.claim("a", at(10), true), true)
 	f.add(at(70), true, 60, 65)
 	f.fail(f.claim("a", at(70), true), 5, at(71))
 	f.claim("b", at(72), true)
@@ -606,11 +698,53 @@ func TestLookStored(t *testing.T) {
 	}
 	is(`{"installation_id":7,"repository_id":100,"first_missed":"2026-12-17T11:00:00Z","newest_missed":"2026-12-17T11:05:00Z",` +
 		`"mark":"2026-12-17T10:00:00Z","waiting_since":"2026-12-17T11:10:00Z","retry_at":"2026-12-17T11:11:00Z","fails":1,"failed_pr":5,"pr_fails":1,` +
-		`"holder":"b","claimed_at":"2026-12-17T11:12:00Z","count":2,"looked_at":"2026-12-17T10:10:00Z","added_at":"2026-12-17T11:10:00Z"}`)
-	if _, err := db.EndLook(testCtx, Look{Installation: 7, Repository: 100, Holder: "b", Count: 2}, at(72)); err != nil {
+		`"holder":"b","claimed_at":"2026-12-17T11:12:00Z","count":2,"covered_to":"2026-12-17T10:05:00Z","added_at":"2026-12-17T11:10:00Z"}`)
+	if _, err := db.EndLook(testCtx, Look{Installation: 7, Repository: 100, Holder: "b", Count: 2}); err != nil {
 		t.Fatal(err)
 	}
-	is(`{"installation_id":7,"repository_id":100,"count":2,"looked_at":"2026-12-17T11:12:00Z","added_at":"2026-12-17T11:10:00Z"}`)
+	is(`{"installation_id":7,"repository_id":100,"count":2,"covered_to":"2026-12-17T11:05:00Z","added_at":"2026-12-17T11:10:00Z"}`)
+}
+
+// A copy goes through its list one repository after another, so the record can have
+// changed since it was listed.
+func TestClaimLookFromAnOldList(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// meanwhile is what happens between the list and the claim.
+		meanwhile func(lookFixture)
+		// left is how many records there are afterwards.
+		left int
+	}{
+		{"claimed", func(f lookFixture) { f.claim("b", at(10), true) }, 1},
+		{"looked at", func(f lookFixture) { f.end(f.claim("b", at(10), true), true) }, 1},
+		{"failed", func(f lookFixture) { f.fail(f.claim("b", at(10), true), 0, at(12)) }, 1},
+		{"deleted", func(f lookFixture) {
+			if err := f.db().DeleteRepository(testCtx, 7, 100); err != nil {
+				f.Fatal(err)
+			}
+		}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, m := newDB(t)
+			f := lookFixture{t, m}
+			f.add(at(10), true, 0)
+			listed := f.waiting()[0]
+			tt.meanwhile(f)
+			before, err := db.look(testCtx, 7, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, claimed, err := db.ClaimLook(testCtx, listed, "a", at(11)); claimed || err != nil {
+				t.Errorf("ClaimLook = %v, %v; want no claim", claimed, err)
+			}
+			if after, err := db.look(testCtx, 7, 100); err != nil || !reflect.DeepEqual(after, before) {
+				t.Errorf("the record is %+v, %v; want it as it was, %+v", after, err, before)
+			}
+			if got := keys(t, m, ""); len(got) != tt.left {
+				t.Errorf("records %v, want %d", got, tt.left)
+			}
+		})
+	}
 }
 
 func TestLookRefusals(t *testing.T) {
