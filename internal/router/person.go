@@ -58,8 +58,8 @@ func (p *pass) tellChecks() {
 			return !shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life).HasTold(key)
 		})
 	case p.FromLook && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued):
-		// An entry queued since the time that the look goes by is about every check
-		// that has failed, so a look that goes on queues no other.
+		// An entry queued since the time that the round or the look goes by is about
+		// every check that has failed, so one that goes on queues no other.
 		p.tellThose(settings.ChecksFailed, e, p.untoldCheck)
 	}
 	if len(p.entries) > before {

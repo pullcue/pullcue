@@ -37,8 +37,8 @@ type Input struct {
 	GitHub *githubapp.PullRequest
 	// RequestedTeam is the team a review_requested webhook names, or zero.
 	RequestedTeam records.TeamID
-	// FromLook is set when a look at the repository calls for the pass, and no
-	// webhook. The webhook that named a requested team may have been missed, and
+	// FromLook is set when a round or a look at the repository calls for the pass, and
+	// no webhook. The webhook that named a requested team may have been missed, and
 	// GitHub withdraws the request when a member reviews. So a team that a review
 	// names is taken to have been requested.
 	FromLook bool

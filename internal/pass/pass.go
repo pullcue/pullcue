@@ -1,16 +1,16 @@
 // Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package pass handles what GitHub's webhooks say about pull requests, and the
-// pull requests that a look at a repository finds. A pass over a pull request reads
+// Package pass handles what GitHub's webhooks say about pull requests, and the pull
+// requests that a round or a look at a repository finds. A round, package poll's, asks
+// GitHub every few minutes which pull requests changed. A pass over a pull request reads
 // it, has the router decide what happened and who is told, saves its record, and
 // puts what is to be told in the queue. It calls no service that people are told
 // through, so trouble with one never fails a webhook.
 //
 // The record is saved before its entries are queued, and names them until they
 // are in the queue. A pass that stops at any point is made good by the next one
-// for the pull request, which is as a rule that of the look at the repository that
-// follows a webhook that failed.
+// for the pull request, which is as a rule that of the next round.
 package pass
 
 import (

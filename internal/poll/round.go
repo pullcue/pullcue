@@ -67,9 +67,9 @@ func (s *subject) attrs(inst githubapp.Installation) []any {
 func (s *subject) repository() string { return s.Owner + "/" + s.Name }
 
 // since gives the time from which a round asks. No round asks for what was updated
-// before PullCue first saw the installation. Neither does it ask for what is older than
-// the records of closed pull requests are kept, because PullCue has forgotten what it
-// told of those.
+// before PullCue first saw the installation. Nor does it look back further than the
+// records of closed pull requests are kept, because PullCue has forgotten what it told
+// of those that closed before.
 func since(r records.Rounds, now time.Time) time.Time {
 	from := r.FinishedStart.Add(-lookBack)
 	for _, t := range []time.Time{r.FirstSeen, now.Add(-router.Retention)} {

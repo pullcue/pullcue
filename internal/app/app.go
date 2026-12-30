@@ -536,8 +536,8 @@ func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
 	return ids, err
 }
 
-// installations makes the GitHub calls of the linker, the passes, the looks, the rule
-// service, the check for people who have left and the sign-in, each as the
+// installations makes the GitHub calls of the linker, the passes, the looks, the rounds,
+// the rule service, the check for people who have left and the sign-in, each as the
 // installation it names, or as the app. An installation PullCue does not serve is
 // to them one that does not exist.
 type installations struct{ app *githubapp.App }

@@ -10,8 +10,8 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// LookAt makes the pass that a look at a repository makes for one of its pull
-// requests. It is the pass of a webhook that names the pull request, but for three
+// LookAt makes the pass that a round or a look at a repository makes for a pull
+// request. It is the pass of a webhook that names the pull request, but for three
 // things: it reads the checks, it takes a team that a review names to have been
 // requested, and it does not wait for GitHub to name a review's teams.
 //
