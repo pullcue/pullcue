@@ -169,6 +169,8 @@ type fakeRepo struct {
 	name      string
 	prs       map[int]githubapp.PullRequest
 	updated   map[int]time.Time
+	// runs are the workflow runs that have finished, by their commit.
+	runs map[string][]githubapp.WorkflowRunEvent
 }
 
 // put opens or changes a pull request, at a time.
@@ -200,7 +202,7 @@ type fakeGitHub struct {
 
 // repo makes a repository of the account that owns the GitHub App.
 func (f *fakeGitHub) repo(id int64) *fakeRepo {
-	r := &fakeRepo{id: id, owner: owner, name: fmt.Sprintf("acme/r%d", id), prs: map[int]githubapp.PullRequest{}, updated: map[int]time.Time{}}
+	r := &fakeRepo{id: id, owner: owner, name: fmt.Sprintf("acme/r%d", id), prs: map[int]githubapp.PullRequest{}, updated: map[int]time.Time{}, runs: map[string][]githubapp.WorkflowRunEvent{}}
 	f.repos[id] = r
 	return r
 }
@@ -327,6 +329,19 @@ func (f *fakeGitHub) PullRequest(ctx context.Context, installation int64, owner,
 	return pr, ok, nil
 }
 
+func (f *fakeGitHub) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
+	if err := errors.Join(f.call("runs "+sha, installation, 0), ctx.Err()); err != nil {
+		return nil, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.named(owner + "/" + name)
+	if r == nil || r.runs == nil {
+		return nil, false, nil
+	}
+	return r.runs[sha], true, nil
+}
+
 // made gives the calls since the last time it was asked.
 func (f *fakeGitHub) made() []string {
 	f.mu.Lock()
@@ -360,13 +375,16 @@ func (o *outage) wantReads(when string, want ...int) {
 // copyOf starts a copy of PullCue, with the real passes.
 func (o *outage) copyOf() *Looker {
 	log := slog.New(slog.NewTextHandler(o.logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	passes := pass.NewRunner(pass.Deps{
+	return NewLooker(LookerDeps{Records: o.db, GitHub: o.gh, Passes: o.passes(), Now: o.now, Log: log})
+}
+
+func (o *outage) passes() *pass.Runner {
+	return pass.NewRunner(pass.Deps{
 		Records: o.db, GitHub: o.gh, Deliveries: []pass.Delivery{toDesk{}},
-		Settings: settings.Deliveries{First: records.Boxes{settings.ChecksFailed: true, settings.ReviewsComplete: true},
+		Settings: settings.Deliveries{First: records.Boxes{settings.ChecksFailed: true, settings.ReviewsComplete: true, settings.WorkflowFailed: true},
 			All: []settings.Delivery{{Name: desk, Connected: func(context.Context, records.GitHubUserID) (bool, error) { return true, nil }}}},
 		Channels: desk, Wake: func([]records.Entry) {}, Now: o.now, Log: slog.New(slog.DiscardHandler),
 	})
-	return NewLooker(LookerDeps{Records: o.db, GitHub: o.gh, Passes: passes, Now: o.now, Log: log})
 }
 
 // toDesk is a delivery that everyone is on.
@@ -1599,9 +1617,10 @@ func (s *stopping) Put(ctx context.Context, r store.Record) (store.Version, erro
 func TestAStopAtEachPoint(t *testing.T) {
 	const prs = 104
 	want := func() (out []string) {
-		for n := range prs {
+		for n := range prs - 1 {
 			out = append(out, fmt.Sprintf("C1 needs_review #%d 10:00", n+1))
 		}
+		out = append(out, "U42 workflow_failed #104 10:00")
 		slices.Sort(out)
 		return out
 	}()
@@ -1611,6 +1630,9 @@ func TestAStopAtEachPoint(t *testing.T) {
 		inOutage(t, &stopping{Store: store.NewMemory()}, func(o *outage) {
 			r := o.gh.repo(100)
 			r.many(prs, at(0), time.Second)
+			// The last one has merged, and a workflow has failed since.
+			r.put(at(20), merged(open(prs), at(20)))
+			r.runs[mergeSHA] = []githubapp.WorkflowRunEvent{runOn(r, mergeSHA, "main", "failure", at(21))}
 			o.subscribe(100)
 			o.until(at(30))
 			o.missed(7, 100, at(0))
@@ -1665,7 +1687,9 @@ func TestAStopAtEachPoint(t *testing.T) {
 			}
 			o.run(o.copyOf())
 			o.wantLooked(100)
-			if got := o.entries(); !slices.Equal(got, want) {
+			// A failed run that is handled again is queued again, and the queue's worker
+			// tells it once.
+			if got := slices.Compact(o.entries()); !slices.Equal(got, want) {
 				t.Errorf("stopped at point %d, %d entries are queued, want %d", point, len(got), len(want))
 			}
 		})
@@ -1674,9 +1698,10 @@ func TestAStopAtEachPoint(t *testing.T) {
 		}
 	}
 	// The claim, two marks and the ending are written. The repository, who owns it, the
-	// two pages of the list and the second list are read, and each pull request.
-	if stops != 4+5+prs {
-		t.Errorf("there were %d points to stop at, want %d", stops, 4+5+prs)
+	// two pages of the list, the second list and the runs are read, and each pull
+	// request.
+	if stops != 4+6+prs {
+		t.Errorf("there were %d points to stop at, want %d", stops, 4+6+prs)
 	}
 }
 

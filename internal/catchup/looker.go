@@ -44,13 +44,18 @@ type LookGitHub interface {
 	// updated at since or later. ok is false if the repository does not exist or the
 	// installation cannot see it.
 	PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (list githubapp.UpdatedPullRequests, ok bool, err error)
+	// FinishedRuns lists the workflow runs on a commit that have finished, each as the
+	// event of its webhook. ok is false if the installation can see no runs there.
+	FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) (runs []githubapp.WorkflowRunEvent, ok bool, err error)
 }
 
-// Passes makes the pass over each pull request that a look finds.
+// Passes makes the passes over the pull requests that a look finds.
 type Passes interface {
 	// LookAt reads a pull request, compares it with its record and queues what is to
 	// be told, dated at happened. mergeSHA is the merge commit if it has merged.
 	LookAt(ctx context.Context, ref records.PRRef, owner, name string, happened time.Time) (mergeSHA string, err error)
+	// Handle handles a webhook that took place at happened.
+	Handle(ctx context.Context, d githubapp.Delivery, happened time.Time) error
 }
 
 // Looker looks at the repositories that missed webhooks: it finds the pull requests
@@ -489,11 +494,35 @@ func (k *Looker) read(ctx context.Context, t target, pr int) (err error) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, githubapp.HandlerTimeout)
 	defer cancel()
-	if _, err := k.passes.LookAt(ctx, t.ref(pr), t.owner, t.name, t.happened); err != nil {
+	mergeSHA, err := k.passes.LookAt(ctx, t.ref(pr), t.owner, t.name, t.happened)
+	if err == nil && mergeSHA != "" {
+		err = k.runsOn(ctx, t, pr, mergeSHA)
+	}
+	if err != nil {
 		k.log.Debug("could not look at a pull request", append(t.attrs(pr), "err", err)...)
 		return err
 	}
 	k.log.Debug("looked at a pull request", t.attrs(pr)...)
+	return nil
+}
+
+// runsOn handles each workflow run that has finished on a pull request's merge commit
+// as its webhook would be, but dated as all that the look finds. Those that are still
+// going send a webhook when they finish. Which runs count is for the pass to say: it
+// tells of none twice, so a run can be handled again at another look.
+func (k *Looker) runsOn(ctx context.Context, t target, pr int, mergeSHA string) error {
+	runs, ok, err := k.github.FinishedRuns(ctx, int64(t.installation), t.owner, t.name, mergeSHA)
+	if err != nil {
+		return fmt.Errorf("listing the workflow runs on the merge commit: %w", err)
+	}
+	if !ok {
+		k.log.Debug("GitHub shows no workflow runs in the repository", t.attrs(pr)...)
+	}
+	for _, run := range runs {
+		if err := k.passes.Handle(ctx, githubapp.Delivery{Event: run}, t.happened); err != nil {
+			return fmt.Errorf("handling the workflow run %d on the merge commit: %w", run.RunID, err)
+		}
+	}
 	return nil
 }
 
