@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -463,10 +464,13 @@ func testHeldWhileBehind(fx *fixture) {
 	fx.subscribe(fake)
 	fx.pr(1, nil)
 	begin := time.Now()
+	var mu sync.Mutex
 	// A round finishes after 6 minutes, and PullCue then knows of all that happened before.
 	round := begin.Add(6 * time.Minute)
 	var asked []time.Time
 	fx.behind = func(before time.Time) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		asked = append(asked, before)
 		return time.Now().Before(round), nil
 	}
@@ -475,14 +479,18 @@ func testHeldWhileBehind(fx *fixture) {
 	fx.wait(5 * time.Minute)
 	fx.want("while PullCue is behind")
 	// It is asked once in each reading of the queue, however many destinations wait.
+	mu.Lock()
 	if want := int((5*time.Minute-quiet)/readEvery) + 1; len(asked) != want || !asked[0].Equal(begin.Add(quiet-lateAfter)) {
 		fx.t.Errorf("asked %d times, first about %v; want %d and %v", len(asked), asked[0], want, begin.Add(quiet-lateAfter))
 	}
+	mu.Unlock()
 	fx.wait(time.Minute + readEvery)
 	// The channel has no post that shows the merge, and is told nothing.
 	fx.want("once the round has finished", "1:run/1")
 
+	mu.Lock()
 	round = begin.Add(time.Hour)
+	mu.Unlock()
 	fx.queue(fx.forSarah(1, run(2), time.Hour), fx.forSarah(1, run(3)))
 	fx.wait(holdFor - readEvery)
 	fx.want("while the next round takes long")
@@ -493,13 +501,18 @@ func testHeldWhileBehind(fx *fixture) {
 func testBehindUnknown(fx *fixture) {
 	fx.subscribe(fake)
 	fx.pr(1, nil)
-	err := errors.New("the store did not answer")
-	fx.behind = func(time.Time) (bool, error) { return false, err }
+	var works atomic.Bool
+	fx.behind = func(time.Time) (bool, error) {
+		if works.Load() {
+			return false, nil
+		}
+		return false, errors.New("the store did not answer")
+	}
 	fx.queue(fx.forSarah(1, run(1), time.Hour))
 	fx.start(fx.worker("a"))
 	fx.wait(5 * time.Minute)
 	fx.want("while it is not known whether more is to come")
-	err = nil
+	works.Store(true)
 	fx.wait(readEvery)
 	fx.want("once it is", "1:run/1")
 }
