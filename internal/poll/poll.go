@@ -101,8 +101,10 @@ type Poller struct {
 
 	// nothing holds the answers that led to nothing, and since is when it was last
 	// emptied. merges holds the merged pull requests whose workflow runs the rounds ask
-	// for. The work on several pull requests at once adds to both.
+	// for. The work on several pull requests at once adds to both. served is nil until Run
+	// has listed the installations.
 	mu      sync.Mutex
+	served  map[records.InstallationID]served
 	nothing map[records.PRRef]answer
 	since   time.Time
 	merges  map[records.PRRef]merge
@@ -145,6 +147,7 @@ func (p *Poller) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	p.serve(served)
 	slices.SortStableFunc(rounds, func(a, b records.Rounds) int { return a.FinishedAt.Compare(b.FinishedAt) })
 	p.emptyMemory()
 

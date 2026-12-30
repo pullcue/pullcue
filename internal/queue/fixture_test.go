@@ -202,6 +202,8 @@ type fixture struct {
 	rec *recorder
 	// saved is the last time an entry was given, which only goes forward.
 	saved time.Time
+	// behind is what the workers ask whether PullCue is behind. If it is nil they do not.
+	behind func(before time.Time) (bool, error)
 }
 
 func newFixture(t *testing.T, s store.Store) *fixture {
@@ -225,7 +227,11 @@ func must(t *testing.T, err error) {
 // worker makes a copy's worker over the fixture's store. Waits have no random
 // part.
 func (fx *fixture) worker(name string, more ...Delivery) *Worker {
-	w := NewWorker(Deps{Records: fx.db, Deliveries: append([]Delivery{fx.rec}, more...), Name: name, Now: time.Now, Log: slog.New(slog.DiscardHandler)})
+	d := Deps{Records: fx.db, Deliveries: append([]Delivery{fx.rec}, more...), Name: name, Now: time.Now, Log: slog.New(slog.DiscardHandler)}
+	if fx.behind != nil {
+		d.Behind = func(_ context.Context, before time.Time) (bool, error) { return fx.behind(before) }
+	}
+	w := NewWorker(d)
 	w.extra = func(time.Duration) time.Duration { return 0 }
 	return w
 }

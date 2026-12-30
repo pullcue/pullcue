@@ -89,6 +89,9 @@ type Deps struct {
 	// Count, if set, is told what came of an entry, once it has left the queue:
 	// told, not_told, refused or expired.
 	Count func(e records.Entry, outcome string)
+	// Behind, if set, reports whether PullCue may not know yet of something that happened
+	// before a time, so that more late entries may be on their way.
+	Behind func(ctx context.Context, before time.Time) (bool, error)
 }
 
 // Worker works the queue for one copy of PullCue.
@@ -296,11 +299,10 @@ type reading struct {
 	held                  int
 	heldUntil             time.Time
 
-	// asked is whether the store has been asked if webhooks are still to come that
-	// PullCue asked GitHub for again, and coming the answer. Worker.mu guards
+	// asked is whether Behind has been called, and behind its answer. Worker.mu guards
 	// both.
 	asked  bool
-	coming bool
+	behind bool
 }
 
 // line is one destination's entries, in order.
@@ -449,10 +451,8 @@ func (w *Worker) dest(ctx context.Context, to router.Destination) (records.Dest,
 }
 
 // held says whether a destination is left alone, because its first entry is late
-// and more late ones are coming, for holdFor at most. There are three signs of
-// that: a late entry was queued a moment ago, for any destination, a webhook has
-// not arrived yet that PullCue asked GitHub for again, or a repository that missed
-// webhooks is still to be looked at.
+// and more late ones are coming, for holdFor at most. There are two signs of that: a
+// late entry was queued a moment ago, for any destination, or PullCue is behind.
 func (w *Worker) held(ctx context.Context, entries []records.Entry, r *reading, now time.Time) bool {
 	first := entries[0]
 	if !late(first, now) || now.Sub(first.Queued) >= holdFor {
@@ -467,23 +467,26 @@ func (w *Worker) held(ctx context.Context, entries []records.Entry, r *reading, 
 	if now.Sub(newest) < quiet {
 		return true
 	}
+	if w.Behind == nil {
+		return false
+	}
 	w.mu.Lock()
-	asked, coming := r.asked, r.coming
+	asked, behind := r.asked, r.behind
 	w.mu.Unlock()
 	if asked {
-		return coming
+		return behind
 	}
-	coming, err := w.Records.Retrying(ctx, now.Add(-holdFor))
+	behind, err := w.Behind(ctx, now.Add(-lateAfter))
 	if err != nil {
 		if ctx.Err() == nil {
-			w.Log.Warn("could not read which webhooks are still to come, so late notifications wait", "err", err)
+			w.Log.Warn("could not read how up to date PullCue is with GitHub, so late notifications wait", "err", err)
 		}
 		return true
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	r.asked, r.coming = true, coming
-	return coming
+	r.asked, r.behind = true, behind
+	return behind
 }
 
 // Snapshot is how the queue stands, for the status page.

@@ -171,6 +171,8 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Now:       time.Now,
 		Log:       log.With("component", "notify"),
 	})
+	// The poller is made last of the three, because it makes passes, which wake the worker.
+	var poller *poll.Poller
 	worker := queue.NewWorker(queue.Deps{
 		Records:    db,
 		Deliveries: []queue.Delivery{slackDelivery},
@@ -180,6 +182,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Count: func(e records.Entry, outcome string) {
 			m.Notification(string(e.Event), string(e.Delivery), outcome)
 		},
+		Behind: func(ctx context.Context, before time.Time) (bool, error) { return poller.Behind(ctx, before) },
 	})
 	passes := pass.NewRunner(pass.Deps{
 		Records:    db,
@@ -192,6 +195,8 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Log:        log.With("component", "pass"),
 	})
 	allowances := poll.NewAllowances()
+	poller = poll.NewPoller(poll.Deps{Records: db, GitHub: installations{gh}, Passes: passes, Allowances: allowances, App: cfg.GitHub.AppID,
+		Now: time.Now, Log: log.With("component", "poll")})
 	looker := catchup.NewLooker(catchup.LookerDeps{
 		Records:    db,
 		GitHub:     installations{gh},
@@ -238,8 +243,7 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Settings: settingsService,
 		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Finished: m.CaughtUp, Wake: looker.Wake}),
 		Looker:   looker,
-		Poller: poll.NewPoller(poll.Deps{Records: db, GitHub: installations{gh}, Passes: passes, Allowances: allowances, App: cfg.GitHub.AppID,
-			Now: time.Now, Log: log.With("component", "poll")}),
+		Poller:   poller,
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
 		uninstall: uninstall,

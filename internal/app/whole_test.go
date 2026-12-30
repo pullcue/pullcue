@@ -446,12 +446,14 @@ func (s *site) start(name string, p parts) *replica {
 			Reactions: notify.Reactions{Approved: []string{"white_check_mark"}, ReReview: []string{"arrows_counterclockwise"}, Merged: []string{"tada"}, Closed: []string{"x"}},
 			GitHubWeb: "https://github.com", Diagnose: func(context.Context) string { return "Slack answers and takes no messages" }, Now: time.Now, Log: log})
 	}
-	worker := queue.NewWorker(queue.Deps{Records: workerDB, Deliveries: []queue.Delivery{delivery(workerDB)}, Name: name, Now: time.Now, Log: log})
+	var poller *poll.Poller
+	worker := queue.NewWorker(queue.Deps{Records: workerDB, Deliveries: []queue.Delivery{delivery(workerDB)}, Name: name, Now: time.Now, Log: log,
+		Behind: func(ctx context.Context, before time.Time) (bool, error) { return poller.Behind(ctx, before) }})
 	passes := pass.NewRunner(pass.Deps{Records: passDB, GitHub: s.hub, Deliveries: []pass.Delivery{delivery(passDB)}, Settings: deliveries(passDB),
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
 	allowances := poll.NewAllowances()
 	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, Now: time.Now, Log: log})
-	poller := poll.NewPoller(poll.Deps{Records: s.db, GitHub: roundsHub{s.hub}, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
+	poller = poll.NewPoller(poll.Deps{Records: s.db, GitHub: roundsHub{s.hub}, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {

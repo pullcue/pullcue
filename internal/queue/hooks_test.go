@@ -263,27 +263,6 @@ func TestFreeTryTaken(t *testing.T) {
 	})
 }
 
-// TestHeldReadFails has the store fail to say whether webhooks are still to come.
-func TestHeldReadFails(t *testing.T) {
-	withHooks(t, func(fx *fixture, h *hooked) {
-		fx.subscribe(fake)
-		fx.pr(1, nil)
-		fx.queue(fx.forSarah(1, run(1), time.Hour))
-		h.hook(func(op, key string, _ []store.Record) error {
-			if op == "list" && key == "retries/" {
-				return errors.New("the store did not answer")
-			}
-			return nil
-		})
-		fx.start(fx.worker("a"))
-		fx.wait(5 * time.Minute)
-		fx.want("while it is not known whether more is to come")
-		h.hook(nil)
-		fx.wait(readEvery)
-		fx.want("once it is", "1:run/1")
-	})
-}
-
 // TestGiveUpFails has the store fail as a lease is given up. The copy that has it
 // goes on with the destination all the same.
 func TestGiveUpFails(t *testing.T) {

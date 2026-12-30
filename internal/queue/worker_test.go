@@ -40,7 +40,8 @@ var scenarios = []struct {
 	{"an old entry is dropped", testExpired},
 	{"late entries wait for more and go together", testLateRun},
 	{"late entries wait for ten minutes at most", testHeldTenMinutes},
-	{"late entries wait for webhooks that were asked for", testHeldForRetries},
+	{"late entries wait while PullCue is behind", testHeldWhileBehind},
+	{"late entries wait while nobody can tell whether PullCue is behind", testBehindUnknown},
 	{"entries that waited for the service go at once", testLateByWaiting},
 	{"a run ends before an offer and before a 31st pull request", testRunEnds},
 	{"a service in trouble is tried with one destination", testTrouble},
@@ -458,24 +459,49 @@ func testHeldTenMinutes(fx *fixture) {
 	fx.left(0)
 }
 
-func testHeldForRetries(fx *fixture) {
-	ctx := context.Background()
+func testHeldWhileBehind(fx *fixture) {
 	fx.subscribe(fake)
 	fx.pr(1, nil)
 	begin := time.Now()
-	_, err := fx.db.FirstRetry(ctx, "guid", begin.Add(-time.Hour), begin, begin.Add(time.Hour))
-	must(fx.t, err)
+	// A round finishes after 6 minutes, and PullCue then knows of all that happened before.
+	round := begin.Add(6 * time.Minute)
+	var asked []time.Time
+	fx.behind = func(before time.Time) (bool, error) {
+		asked = append(asked, before)
+		return time.Now().Before(round), nil
+	}
+	fx.queue(fx.forSarah(1, run(1), time.Hour), fx.forChannel(1, records.EventMerged, records.MergedKey, 1, time.Hour))
+	fx.start(fx.worker("a"))
+	fx.wait(5 * time.Minute)
+	fx.want("while PullCue is behind")
+	// It is asked once in each reading of the queue, however many destinations wait.
+	if want := int((5*time.Minute-quiet)/readEvery) + 1; len(asked) != want || !asked[0].Equal(begin.Add(quiet-lateAfter)) {
+		fx.t.Errorf("asked %d times, first about %v; want %d and %v", len(asked), asked[0], want, begin.Add(quiet-lateAfter))
+	}
+	fx.wait(time.Minute + readEvery)
+	// The channel has no post that shows the merge, and is told nothing.
+	fx.want("once the round has finished", "1:run/1")
+
+	round = begin.Add(time.Hour)
+	fx.queue(fx.forSarah(1, run(2), time.Hour), fx.forSarah(1, run(3)))
+	fx.wait(holdFor - readEvery)
+	fx.want("while the next round takes long")
+	fx.wait(2 * readEvery)
+	fx.want("after ten minutes", "1:run/2", "1:run/3")
+}
+
+func testBehindUnknown(fx *fixture) {
+	fx.subscribe(fake)
+	fx.pr(1, nil)
+	err := errors.New("the store did not answer")
+	fx.behind = func(time.Time) (bool, error) { return false, err }
 	fx.queue(fx.forSarah(1, run(1), time.Hour))
 	fx.start(fx.worker("a"))
 	fx.wait(5 * time.Minute)
-	fx.want("while a webhook is still to come")
-	fx.wait(6 * time.Minute)
-	fx.want("ten minutes after it was asked for", "1:run/1")
-	fx.queue(fx.forSarah(1, run(2), time.Hour))
-	fx.wait(quiet - readEvery)
-	fx.want("a late entry was queued a moment ago")
-	fx.wait(2 * readEvery)
-	fx.want("nothing more is to come", "1:run/2")
+	fx.want("while it is not known whether more is to come")
+	err = nil
+	fx.wait(readEvery)
+	fx.want("once it is", "1:run/1")
 }
 
 func testLateByWaiting(fx *fixture) {
