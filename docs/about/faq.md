@@ -92,7 +92,7 @@ A channel notification posts them like any other pull request. Nobody gets a dir
 
 ### What happens to notifications while PullCue is stopped?
 
-They are sent when it starts again. PullCue finds out from GitHub what changed, up to 3 days back, and tells you how your pull requests stand. A check that failed meanwhile and has passed since is not reported. PullCue can also miss a failed check, mostly where checks finish more than an hour after the push. After a stop of more than 30 minutes, each person and each channel that missed several things gets them in a single digest. See [Stopping and restarting](../installation/maintenance.md#stopping-and-restarting).
+They are sent within a few minutes after it starts again. PullCue asks GitHub what changed, up to 30 days back, and tells you how your pull requests stand. A check that failed meanwhile and has passed since is not reported. In rare cases PullCue can also miss a failed check, for example when someone runs a check again on a pull request that nobody has changed for more than 24 hours. After a stop of more than 30 minutes, each person and each channel that missed several things gets them in a single digest. See [Stopping and restarting](../installation/maintenance.md#stopping-and-restarting).
 
 ### Do we need more than one replica of PullCue Core?
 
