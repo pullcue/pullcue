@@ -1370,10 +1370,11 @@ func TestALostClaim(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		lose func(f *fixture) error
-		// left is who holds the record afterwards, if there is one.
+		// left is who holds the record afterwards, or "none" if there is no record.
 		left string
 	}{
-		{"the installation is removed", func(f *fixture) error { return f.db.DeleteInstallation(ctx, 7) }, ""},
+		{"the installation is deleted", func(f *fixture) error { return f.db.DeleteInstallation(ctx, 7) }, "none"},
+		{"the webhook of a removal comes", func(f *fixture) error { return f.db.InstallationRemoved(ctx, 7, at(60)) }, ""},
 		{"another copy takes over", func(f *fixture) error {
 			_, claimed, err := f.db.ClaimRound(ctx, f.record(7), "other", at(60))
 			if !claimed {
@@ -1409,7 +1410,7 @@ func TestALostClaim(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if tt.left == "" {
+				if tt.left == "none" {
 					if len(rounds) != 0 {
 						t.Errorf("the records are %+v, want none", rounds)
 					}

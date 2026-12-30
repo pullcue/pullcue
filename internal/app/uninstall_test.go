@@ -738,3 +738,25 @@ func TestInstalledPageReadsTheStoreSeldom(t *testing.T) {
 		t.Errorf("half a minute later:\n%s", w.Body)
 	}
 }
+
+// What is stored about an installation is deleted if there is none, so one that PullCue
+// does not serve exists, and an answer that is not clear is an error.
+func TestInstallationExists(t *testing.T) {
+	owner := accountJSON(1, "acme")
+	_, gh := newForeignGitHub(t, owner, map[string]string{"7": installJSON(7, owner), "8": installJSON(8, strangerJSON)})
+	g := installations{gh}
+	if served, err := g.Installations(t.Context()); err != nil || len(served) != 1 || served[0].ID != 7 {
+		t.Fatalf("serves %+v, %v; want 7 alone", served, err)
+	}
+	for id, want := range map[int64]bool{7: true, 8: true, 9: false} {
+		if got, err := g.InstallationExists(t.Context(), id); err != nil || got != want {
+			t.Errorf("the installation %d exists: %v, %v; want %v", id, got, err, want)
+		}
+	}
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusGone, http.StatusBadGateway} {
+		gh := ownedAppOn(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) })
+		if got, err := (installations{gh}).InstallationExists(t.Context(), 9); err == nil {
+			t.Errorf("with the answer %d the installation exists: %v, and no error", code, got)
+		}
+	}
+}

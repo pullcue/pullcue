@@ -106,7 +106,7 @@ func (r *Runner) installationRemoved(ctx context.Context, inst records.Installat
 	if inst <= 0 {
 		return nil
 	}
-	if err := r.Records.DeleteInstallation(ctx, inst); err != nil {
+	if err := r.Records.InstallationRemoved(ctx, inst, r.Now()); err != nil {
 		return err
 	}
 	r.Log.Info("installation removed, so its pull requests are forgotten", "installation", int64(inst))

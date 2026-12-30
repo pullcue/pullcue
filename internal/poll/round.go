@@ -228,8 +228,14 @@ func (r *round) covers(ctx context.Context, s *subject) (covered bool, err error
 	if r.inst.RepositorySelection != selected {
 		return true, nil
 	}
+	return r.coversNow(ctx, s.RepositoryID)
+}
+
+// coversNow asks GitHub which installation covers a repository, and reports whether it is
+// this one.
+func (r *round) coversNow(ctx context.Context, repository int64) (covered bool, err error) {
 	err = r.ask(func() error {
-		inst, ok, err := r.github.RepositoryInstallationByID(ctx, s.RepositoryID)
+		inst, ok, err := r.github.RepositoryInstallationByID(ctx, repository)
 		covered = ok && inst.ID == r.inst.ID
 		return err
 	})

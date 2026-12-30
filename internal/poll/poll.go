@@ -11,6 +11,10 @@
 // A round also asks for the workflow runs on the merge commit of each pull request that
 // has merged, because a run that fails there changes nothing of the pull request.
 //
+// No list on GitHub shows what is no longer there. So once a day a round also compares
+// what is stored with the lists of installations and of repositories, and deletes what is
+// stored about one that has gone.
+//
 // The records of rounds are package records', and what a pass does is package pass's.
 package poll
 
@@ -48,6 +52,11 @@ type GitHub interface {
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 	// Repositories lists the repositories that an installation covers.
 	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
+	// EveryRepository is Repositories, with an error if the list may lack one.
+	EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error)
+	// InstallationExists reports whether the GitHub App has an installation, also one that
+	// Installations leaves out. false is only GitHub's answer that there is none.
+	InstallationExists(ctx context.Context, id int64) (bool, error)
 	// RepositoryInstallationByID gives the installation that covers a repository, and
 	// false if none does. It is asked as the GitHub App.
 	RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error)
@@ -86,9 +95,11 @@ type Poller struct {
 	// id names this copy of PullCue in the claim of a round.
 	id string
 
-	// told is the wait that was last logged for each installation, by its ID. Only Run,
-	// which does not overlap with itself, uses it.
+	// told is the wait that was last logged for each installation, by its ID, and said has
+	// the records of rounds of which sayOnce has logged something. Only Run, which does not
+	// overlap with itself, uses them.
 	told map[int64]WaitError
+	said map[string]bool
 
 	// nothing holds the answers that led to nothing, and since is when it was last
 	// emptied. merges holds the merged pull requests whose workflow runs the rounds ask
@@ -116,14 +127,15 @@ type Deps struct {
 // NewPoller returns a Poller.
 func NewPoller(d Deps) *Poller {
 	return &Poller{db: d.Records, github: d.GitHub, passes: d.Passes, allowances: d.Allowances, app: d.App, now: d.Now, log: d.Log,
-		id: rand.Text(), told: map[int64]WaitError{}, nothing: map[records.PRRef]answer{}, merges: map[records.PRRef]merge{}}
+		id: rand.Text(), told: map[int64]WaitError{}, said: map[string]bool{}, nothing: map[records.PRRef]answer{}, merges: map[records.PRRef]merge{}}
 }
 
 // Run makes a round of each installation, one after another, and begins with the one
-// whose last finished round is the oldest. Two runs of one Poller must not overlap. A
-// round that does not finish is logged, and the next one asks from the same time. An
-// error means that the installations could not be listed, or that the data store failed.
-// When ctx is done the round in hand is cut short.
+// whose last finished round is the oldest. After them it looks whether the installations
+// that have a record of rounds, and that PullCue does not serve, have gone. Two runs of
+// one Poller must not overlap. A round that does not finish is logged, and the next one
+// asks from the same time. An error means that the installations could not be listed, or
+// that the data store failed. When ctx is done the round in hand is cut short.
 func (p *Poller) Run(ctx context.Context) error {
 	served, err := p.github.Installations(ctx)
 	if err != nil {
@@ -139,9 +151,15 @@ func (p *Poller) Run(ctx context.Context) error {
 	p.emptyMemory()
 
 	var errs []error
+	var unserved []records.Rounds
 	for _, r := range rounds {
+		if r.App != p.app {
+			p.sayOnce(records.RoundsKey(r.Installation), "what is stored about an installation is from another GitHub App than the one that PullCue runs as, so it is not compared with GitHub, and nothing of it is deleted",
+				"installation", int64(r.Installation), "app_id", r.App)
+		}
 		i := slices.IndexFunc(served, func(inst githubapp.Installation) bool { return inst.ID == int64(r.Installation) })
 		if i < 0 {
+			unserved = append(unserved, r)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -149,6 +167,14 @@ func (p *Poller) Run(ctx context.Context) error {
 		}
 		if err := p.turn(ctx, served[i], r); err != nil {
 			errs = append(errs, fmt.Errorf("claiming a round of the installation %d: %w", r.Installation, err))
+		}
+	}
+	for _, r := range unserved {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := p.compareInstallation(ctx, r); err != nil {
+			errs = append(errs, fmt.Errorf("writing the record of rounds of the installation %d: %w", r.Installation, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -186,6 +212,13 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 		}
 	}
 	made := false
+	for _, d := range damaged {
+		if !slices.ContainsFunc(served, func(inst githubapp.Installation) bool {
+			return records.RoundsKey(records.InstallationID(inst.ID)) == d.Key
+		}) {
+			p.sayOnce(d.Key, "the record of the rounds of an installation that PullCue does not serve is damaged, and does not say which GitHub App it is from, so nothing that is stored about the installation is deleted", "err", d)
+		}
+	}
 	for _, inst := range served {
 		id := records.InstallationID(inst.ID)
 		if slices.ContainsFunc(rounds, func(r records.Rounds) bool { return r.Installation == id }) {
@@ -241,16 +274,27 @@ func (p *Poller) turn(ctx context.Context, inst githubapp.Installation, last rec
 		return nil
 	}
 
+	r := &round{Poller: p, inst: inst, record: claim}
+	var e ending
+	p.whileClaimed(ctx, claim, func(working context.Context, stop func()) {
+		r.stop = stop
+		e = r.make(working)
+		r.compareRepositories(working, e)
+	})
+	p.finish(ctx, r, e)
+	return nil
+}
+
+// whileClaimed does work and renews a claim until it is done. stop ends the work, once the
+// claim is lost.
+func (p *Poller) whileClaimed(ctx context.Context, claim records.Rounds, work func(working context.Context, stop func())) {
 	working, stop := context.WithCancel(ctx)
 	defer stop()
 	var renewing sync.WaitGroup
 	renewing.Go(func() { p.renew(working, claim, stop) })
-	r := &round{Poller: p, inst: inst, record: claim, stop: stop}
-	e := r.make(working)
+	work(working, stop)
 	stop()
 	renewing.Wait()
-	p.finish(ctx, r, e)
-	return nil
 }
 
 // claim claims a round. A stop does not cut the write short, because a claim that was

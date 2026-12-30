@@ -266,6 +266,46 @@ func TestWholeRepositoryThatJoins(t *testing.T) {
 	})
 }
 
+// A repository leaves the installation, and the webhook of that is lost. Its pull requests
+// are forgotten within about a day, and nobody is told anything.
+func TestWholeRepositoryThatLeaves(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		if _, err := s.db.AddRule(t.Context(), wholeRule("C1", false, records.ModeThread, records.ModeThread, records.ModeThread, records.ModeThread)); err != nil {
+			t.Fatal(err)
+		}
+		c := s.start("a", parts{})
+		defer c.stop()
+		s.hub.to = c.handler
+		s.hub.change(wholeNumber, nil)
+		s.hub.send(opened)
+		time.Sleep(time.Hour)
+		if got := s.newLines(); len(got) == 0 {
+			t.Error("told nothing of the pull request")
+		}
+		s.hub.cover(false)
+		stored := func() int {
+			repos, err := s.db.RepositoriesOf(t.Context(), wholeInstallation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(repos)
+		}
+		if got := stored(); got != 1 {
+			t.Errorf("pull requests of %d repositories are stored, want 1", got)
+		}
+		time.Sleep(25 * time.Hour)
+		if got := stored(); got != 0 {
+			t.Errorf("a day later pull requests of %d repositories are stored, want none", got)
+		}
+		if rules, err := s.db.Rules(t.Context()); err != nil || len(rules) != 1 {
+			t.Errorf("the channel notifications are %v, %v; want the one that names the repository", rules, err)
+		}
+		s.wantLines("once it has left")
+		s.wantDone()
+	})
+}
+
 // A workflow run fails after a merge, and its webhook comes before that of the merge, so
 // it leads to nothing. The next round tells of it once and on time, or once Slack works if
 // that takes no messages for hours in which the rounds hand the run over again.

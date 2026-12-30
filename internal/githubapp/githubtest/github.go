@@ -62,6 +62,11 @@ type GitHub struct {
 	// Found changes what a search for an account's pull requests found, and can give the
 	// error that comes with it.
 	Found func(account string, s *githubapp.PullRequestSearch) error
+	// Lacks has the installations that exist and that the list of them does not have.
+	Lacks map[int64]bool
+	// Listed changes what EveryRepository gives. n counts its calls from 1.
+	Listed func(n int, repos []githubapp.Repository) []githubapp.Repository
+	listed int
 	// Token is the installations' token. An ETag holds only for the one that it came with.
 	Token int
 	// Takes is how long the read of a pull request takes.
@@ -115,7 +120,11 @@ func (f *GitHub) Installations(ctx context.Context) ([]githubapp.Installation, e
 
 // Repositories gives the repositories that an installation covers.
 func (f *GitHub) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
-	if err := errors.Join(f.call("repositories", installation, 0), ctx.Err()); err != nil {
+	return f.repositories(ctx, "repositories", installation)
+}
+
+func (f *GitHub) repositories(ctx context.Context, op string, installation int64) ([]githubapp.Repository, error) {
+	if err := errors.Join(f.call(op, installation, 0), ctx.Err()); err != nil {
 		return nil, err
 	}
 	f.Mu.Lock()
@@ -127,6 +136,27 @@ func (f *GitHub) Repositories(ctx context.Context, installation int64) ([]github
 		}
 	}
 	return out, nil
+}
+
+// EveryRepository gives the repositories that an installation covers, unless Listed
+// changes them.
+func (f *GitHub) EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
+	repos, err := f.repositories(ctx, "every repository", installation)
+	if err != nil || f.Listed == nil {
+		return repos, err
+	}
+	f.listed++
+	return f.Listed(f.listed, repos), nil
+}
+
+// InstallationExists reports whether an installation is one of Accounts or Lacks.
+func (f *GitHub) InstallationExists(ctx context.Context, id int64) (bool, error) {
+	if err := errors.Join(f.call("installation exists", id, 0), ctx.Err()); err != nil {
+		return false, err
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	return f.Lacks[id] || slices.ContainsFunc(f.Accounts, func(inst githubapp.Installation) bool { return inst.ID == id }), nil
 }
 
 // SearchPullRequests finds the pull requests of every repository of an account, whether

@@ -539,7 +539,7 @@ func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
 // installations makes the GitHub calls of the linker, the passes, the looks, the rounds,
 // the rule service, the check for people who have left and the sign-in, each as the
 // installation it names, or as the app. An installation PullCue does not serve is
-// to them one that does not exist.
+// to them one that does not exist, but for InstallationExists.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
@@ -598,6 +598,18 @@ func (g installations) Membership(ctx context.Context, installation int64, org, 
 
 func (g installations) Members(ctx context.Context, installation int64, org string) ([]githubapp.Account, error) {
 	return g.app.Client(installation).Members(ctx, org)
+}
+
+// InstallationExists reports whether the app has an installation with the given ID, also
+// on an account that PullCue does not serve. What is stored about one that has none is
+// deleted, so false is only GitHub's answer that there is none.
+func (g installations) InstallationExists(ctx context.Context, id int64) (bool, error) {
+	_, ok, err := g.app.Installation(ctx, id)
+	return ok, err
+}
+
+func (g installations) EveryRepository(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
+	return g.app.Client(installation).EveryRepository(ctx)
 }
 
 func (g installations) Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error) {
