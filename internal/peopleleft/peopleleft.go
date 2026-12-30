@@ -43,6 +43,9 @@ type GitHub interface {
 	Members(ctx context.Context, installation int64, org string) ([]githubapp.Account, error)
 	// UserByID reads an account by its ID. ok is false if GitHub gives none.
 	UserByID(ctx context.Context, installation, id int64) (account githubapp.Account, ok bool, err error)
+	// InternalRepository gives one internal repository that an installation covers.
+	// ok is false if there is none.
+	InternalRepository(ctx context.Context, installation int64) (repo githubapp.Repository, ok bool, err error)
 }
 
 // Chat is what the check asks the chat platform.
@@ -72,9 +75,12 @@ type Linker interface {
 	// were.
 	UserDeactivated(ctx context.Context, userID string) (removed int, err error)
 	// RemoveUnlessMember removes a GitHub account's link and settings, unless
-	// GitHub says that it is a member of an organisation of the installations.
+	// GitHub says that it is a member of an organisation of the installations, or
+	// can read their internal repositories as a member of the same enterprise.
+	// internal gives one of those, and may give the same one for each person.
 	RemoveUnlessMember(ctx context.Context, id records.GitHubUserID, login string,
-		installations func(context.Context) ([]githubapp.Installation, error)) (removed bool, err error)
+		installations func(context.Context) ([]githubapp.Installation, error),
+		internal func(ctx context.Context, installation int64) (githubapp.Repository, bool, error)) (removed bool, err error)
 }
 
 // Runner runs the check. It keeps nothing between runs: what it must remember is
@@ -171,8 +177,10 @@ func (r *Runner) githubFinished(ctx context.Context) error {
 }
 
 // checkGitHub removes what is stored about everyone who is a member of no
-// organisation with an installation. The lists of members only find whom to ask
-// about: someone is removed because of GitHub's answer about them alone.
+// organisation with an installation, and who cannot read the internal repositories
+// that the installations cover as a member of the same enterprise. The lists of
+// members only find whom to ask about: someone is removed because of GitHub's answer
+// about them alone.
 //
 // Without an organisation to ask, everyone would seem to have left, so nothing is
 // checked, and no time is recorded.
@@ -331,8 +339,8 @@ func (r *Runner) stored(ctx context.Context) ([]records.Account, error) {
 var errChanged = errors.New("the installations of the GitHub App changed during the check")
 
 // ask asks GitHub about each person, and removes what is stored about those who
-// are a member of no active organisation. left is how many. One that fails does
-// not stop the others, unless they would fail too.
+// have left, as checkGitHub says. left is how many. One that fails does not stop the
+// others, unless they would fail too.
 //
 // The installations are read again for each person, before the questions and before
 // anything is removed. If the GitHub App was uninstalled from an organisation
@@ -349,9 +357,27 @@ func (r *Runner) ask(ctx context.Context, people []records.Account, insts, activ
 		}
 		return active, nil
 	}
+	// The people who are elsewhere in the enterprise are asked about every day, and
+	// finding an internal repository can take many pages, so it is found once.
+	type found struct {
+		repo githubapp.Repository
+		ok   bool
+	}
+	known := make(map[int64]found)
+	internal := func(ctx context.Context, installation int64) (githubapp.Repository, bool, error) {
+		f, have := known[installation]
+		if !have {
+			var err error
+			if f.repo, f.ok, err = r.github.InternalRepository(ctx, installation); err != nil {
+				return githubapp.Repository{}, false, err
+			}
+			known[installation] = f
+		}
+		return f.repo, f.ok, nil
+	}
 	failed := 0
 	for _, p := range people {
-		removed, err := r.linker.RemoveUnlessMember(ctx, p.ID, p.Login, unchanged)
+		removed, err := r.linker.RemoveUnlessMember(ctx, p.ID, p.Login, unchanged, internal)
 		if removed {
 			left++
 		}

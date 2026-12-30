@@ -447,7 +447,7 @@ func TestRepository(t *testing.T) {
 	})
 	c := f.app().Client(7)
 	repo, ok, err := c.Repository(context.Background(), "pullcue", "sandbox")
-	want := Repository{ID: 1499947447, FullName: "pullcue/sandbox", Owner: Account{ID: 370073078, Login: "pullcue", Type: "Organization"}}
+	want := Repository{ID: 1499947447, FullName: "pullcue/sandbox", Owner: Account{ID: 370073078, Login: "pullcue", Type: "Organization"}, Visibility: "public"}
 	if err != nil || !ok || repo != want {
 		t.Errorf("repository = %+v, ok %v, err %v", repo, ok, err)
 	}
@@ -505,6 +505,49 @@ func TestRepositoriesPaging(t *testing.T) {
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("repositories = %q", names)
 	}
+}
+
+func TestInternalRepository(t *testing.T) {
+	const (
+		public   = `{"id":1,"full_name":"acme/site","private":false,"visibility":"public"}`
+		private  = `{"id":2,"full_name":"acme/api","private":true,"visibility":"private"}`
+		internal = `{"id":3,"full_name":"acme/tools","private":true,"visibility":"internal"}`
+	)
+	for _, tt := range []struct {
+		name  string
+		pages []string
+		want  int64
+		// read is how many pages are read.
+		read int
+	}{
+		{"on the first page, which is the last one read", []string{public + "," + internal, private}, 3, 1},
+		{"on the second page", []string{public + "," + private, internal}, 3, 2},
+		{"none", []string{public, private}, 0, 2},
+		{"no repositories", []string{""}, 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			read := 0
+			f.handle("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) {
+				read++
+				if read < len(tt.pages) {
+					w.Header().Set("Link", fmt.Sprintf(`<%s/installation/repositories?per_page=100&page=%d>; rel="next"`, f.srv.URL, read+1))
+				}
+				_, _ = fmt.Fprintf(w, `{"repositories":[%s]}`, tt.pages[read-1])
+			})
+			repo, ok, err := f.app().Client(7).InternalRepository(context.Background())
+			if err != nil || ok != (tt.want != 0) || repo.ID != tt.want || read != tt.read {
+				t.Errorf("repository %+v, ok %v, err %v, after %d pages", repo, ok, err, read)
+			}
+		})
+	}
+	t.Run("GitHub fails", func(t *testing.T) {
+		f := newFake(t)
+		f.handle("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+		if _, ok, err := f.app().Client(7).InternalRepository(context.Background()); err == nil || ok {
+			t.Errorf("ok %v, err %v", ok, err)
+		}
+	})
 }
 
 func TestTeam(t *testing.T) {

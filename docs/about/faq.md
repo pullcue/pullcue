@@ -108,7 +108,7 @@ Each GitHub account can subscribe to 50 repositories, and a channel can have 5 n
 
 ### What happens when someone leaves the organisation?
 
-PullCue removes their link and their notification settings within a day. It does so when GitHub says they have left the organisation, and it checks everyone once a day. If only their Slack account is deactivated, the link goes and the settings stay, because they belong to the GitHub account. See [When someone leaves or disconnects](security.md#when-someone-leaves-or-disconnects).
+PullCue removes their link and their notification settings within a day. It does so when GitHub says they have left the organisation, and it checks everyone once a day. Someone who is still in another organisation of the same GitHub enterprise can read its internal repositories, and keeps both if PullCue covers one. If only their Slack account is deactivated, the link goes and the settings stay, because they belong to the GitHub account. See [When someone leaves or disconnects](security.md#when-someone-leaves-or-disconnects).
 
 ## The project
 

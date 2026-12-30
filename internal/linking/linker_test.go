@@ -5,6 +5,7 @@ package linking
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -102,6 +103,11 @@ type fakeGitHub struct {
 	// perms maps "owner/name login" to a permission. Missing is none.
 	perms map[string]string
 	err   error
+	// permErr fails the questions about a repository alone.
+	permErr error
+	// after is what GitHub has in place of the repositories in repos once an internal
+	// one was asked for, if it is not nil.
+	after []githubapp.Repository
 }
 
 func (g *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, error) {
@@ -138,9 +144,31 @@ func (g *fakeGitHub) Repositories(_ context.Context, inst int64) ([]githubapp.Re
 	return g.repos[inst], g.err
 }
 
+func (g *fakeGitHub) InternalRepository(_ context.Context, inst int64) (githubapp.Repository, bool, error) {
+	repos := g.repos[inst]
+	if g.after != nil {
+		g.repos = map[int64][]githubapp.Repository{inst: g.after}
+	}
+	for _, r := range repos {
+		if r.Visibility == githubapp.VisibilityInternal {
+			return r, true, g.err
+		}
+	}
+	return githubapp.Repository{}, false, g.err
+}
+
+func (g *fakeGitHub) RepositoryByID(_ context.Context, inst, id int64) (githubapp.Repository, bool, error) {
+	for _, r := range g.repos[inst] {
+		if r.ID == id {
+			return r, true, g.err
+		}
+	}
+	return githubapp.Repository{}, false, g.err
+}
+
 func (g *fakeGitHub) Permission(_ context.Context, _ int64, owner, name, login string) (string, int64, error) {
-	if g.err != nil {
-		return "", 0, g.err
+	if err := cmp.Or(g.err, g.permErr); err != nil {
+		return "", 0, err
 	}
 	id, err := g.people().ID(login)
 	if err != nil {
@@ -157,6 +185,28 @@ var (
 	otherOrgInstall = githubapp.Installation{ID: 2, Account: githubapp.Account{Login: "globex", Type: "Organization"}}
 	personalInstall = githubapp.Installation{ID: 3, Account: githubapp.Account{Login: "jane", Type: "User"}}
 )
+
+// The repositories that orgInstall covers in the tests of an enterprise.
+var (
+	publicRepo   = githubapp.Repository{ID: 11, FullName: "acme/site", Visibility: "public"}
+	privateRepo  = githubapp.Repository{ID: 12, FullName: "acme/api", Private: true, Visibility: "private"}
+	internalRepo = githubapp.Repository{ID: 13, FullName: "acme/tools", Private: true, Visibility: githubapp.VisibilityInternal}
+)
+
+// enterpriseGitHub has one organisation installation, where octocat is no member. It
+// covers the repositories given, and octocat can read those in reads.
+func enterpriseGitHub(repos []githubapp.Repository, reads ...githubapp.Repository) *fakeGitHub {
+	g := &fakeGitHub{
+		installations: []githubapp.Installation{orgInstall},
+		members:       map[string][]string{"acme": {"someone"}},
+		repos:         map[int64][]githubapp.Repository{1: repos},
+		perms:         map[string]string{},
+	}
+	for _, r := range reads {
+		g.perms[r.FullName+" octocat"] = githubapp.PermissionRead
+	}
+	return g
+}
 
 // orgGitHub has one organisation installation, where octocat is a member.
 func orgGitHub() *fakeGitHub {
@@ -698,7 +748,7 @@ func TestConfirmationForAnotherState(t *testing.T) {
 }
 
 func TestWrongAccountWarning(t *testing.T) {
-	publicRepo := githubapp.Repository{ID: 9, FullName: "jane/site", Owner: githubapp.Account{Login: "jane", Type: "User"}}
+	janesRepo := githubapp.Repository{ID: 9, FullName: "jane/site", Owner: githubapp.Account{Login: "jane", Type: "User"}}
 	tests := []struct {
 		name string
 		gh   *fakeGitHub
@@ -715,13 +765,15 @@ func TestWrongAccountWarning(t *testing.T) {
 		}, true},
 		{"can read a personal account's repository", &fakeGitHub{
 			installations: []githubapp.Installation{personalInstall},
-			repos:         map[int64][]githubapp.Repository{3: {publicRepo}},
+			repos:         map[int64][]githubapp.Repository{3: {janesRepo}},
 			perms:         map[string]string{"jane/site octocat": githubapp.PermissionRead},
 		}, false},
 		{"can read no personal account's repository", &fakeGitHub{
 			installations: []githubapp.Installation{personalInstall},
-			repos:         map[int64][]githubapp.Repository{3: {publicRepo}},
+			repos:         map[int64][]githubapp.Repository{3: {janesRepo}},
 		}, true},
+		{"in another organisation of the enterprise", enterpriseGitHub([]githubapp.Repository{publicRepo, internalRepo}, publicRepo, internalRepo), false},
+		{"in another organisation, and no internal repository", enterpriseGitHub([]githubapp.Repository{publicRepo, privateRepo}, publicRepo), true},
 		{"no installations", &fakeGitHub{}, true},
 		{"GitHub cannot be asked", &fakeGitHub{installations: []githubapp.Installation{orgInstall}, err: errors.New("down")}, false},
 	}
@@ -1046,6 +1098,22 @@ func TestMemberRemoved(t *testing.T) {
 		{"a personal-account installation exists", &fakeGitHub{
 			installations: []githubapp.Installation{orgInstall, personalInstall},
 		}, true},
+		{"in another organisation of the enterprise, and reads an internal repository",
+			enterpriseGitHub([]githubapp.Repository{publicRepo, privateRepo, internalRepo}, publicRepo, internalRepo), true},
+		{"in the enterprise, and the internal repository is in the second organisation", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
+			repos:         map[int64][]githubapp.Repository{1: {privateRepo}, 2: {{ID: 21, FullName: "globex/tools", Visibility: githubapp.VisibilityInternal}}},
+			perms:         map[string]string{"globex/tools octocat": githubapp.PermissionRead},
+		}, true},
+		{"both organisations have an internal repository, and the second one's can be read", &fakeGitHub{
+			installations: []githubapp.Installation{orgInstall, otherOrgInstall},
+			repos:         map[int64][]githubapp.Repository{1: {internalRepo}, 2: {{ID: 21, FullName: "globex/tools", Visibility: githubapp.VisibilityInternal}}},
+			perms:         map[string]string{"globex/tools octocat": githubapp.PermissionRead},
+		}, true},
+		{"left the enterprise, and reads the public repositories as anyone does",
+			enterpriseGitHub([]githubapp.Repository{publicRepo, privateRepo, internalRepo}, publicRepo), false},
+		{"reads a public and a private repository, and there is no internal one",
+			enterpriseGitHub([]githubapp.Repository{publicRepo, privateRepo}, publicRepo, privateRepo), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1130,7 +1198,7 @@ func TestRemoveUnlessMember(t *testing.T) {
 	is := func(removed bool, insts func(context.Context) ([]githubapp.Installation, error), wantCalls int) {
 		t.Helper()
 		calls = 0
-		if got, err := h.linker.RemoveUnlessMember(ctx, 101, "", insts); err != nil || got != removed || calls != wantCalls {
+		if got, err := h.linker.RemoveUnlessMember(ctx, 101, "", insts, h.linker.github.InternalRepository); err != nil || got != removed || calls != wantCalls {
 			t.Errorf("removed %v, %v, with %d calls; want %v with %d", got, err, calls, removed, wantCalls)
 		}
 	}
@@ -1138,7 +1206,7 @@ func TestRemoveUnlessMember(t *testing.T) {
 	h.link(t, alice, "code-octocat")
 	is(false, given(orgInstall, otherOrgInstall), 1)
 	failed := errors.New("no answer")
-	if _, err := h.linker.RemoveUnlessMember(ctx, 101, "octocat", func(context.Context) ([]githubapp.Installation, error) { return nil, failed }); !errors.Is(err, failed) {
+	if _, err := h.linker.RemoveUnlessMember(ctx, 101, "octocat", func(context.Context) ([]githubapp.Installation, error) { return nil, failed }, h.linker.github.InternalRepository); !errors.Is(err, failed) {
 		t.Errorf("err = %v", err)
 	}
 	if _, found, _ := h.db.Link(ctx, 101); !found {
@@ -1158,7 +1226,7 @@ func TestRemoveUnlessMember(t *testing.T) {
 				return []githubapp.Installation{otherOrgInstall}, nil
 			}
 			return second.insts, second.err
-		})
+		}, h.linker.github.InternalRepository)
 		if _, found, _ := h.db.Link(ctx, 101); removed || !found || !errors.Is(err, second.want) {
 			t.Errorf("then %v, %v: removed %v, link there %v, %v", second.insts, second.err, removed, found, err)
 		}
@@ -1167,6 +1235,46 @@ func TestRemoveUnlessMember(t *testing.T) {
 	is(false, given(otherOrgInstall), 0)
 	if _, found, _ := h.db.Link(ctx, 101); found {
 		t.Error("the link is left")
+	}
+}
+
+// GitHub's answer about an internal repository that has gone or changed meanwhile is
+// the one for someone who cannot read it, so it removes nobody. Nor does an error, or
+// a list that lacked an internal repository and has one when it is read again.
+func TestMemberRemovedWhileTheInternalRepositoryChanges(t *testing.T) {
+	down := errors.New("down")
+	private, renamed := internalRepo, internalRepo
+	private.Visibility = "private"
+	renamed.FullName = "acme/new-tools"
+	for name, tt := range map[string]struct {
+		before  []githubapp.Repository
+		after   []githubapp.Repository
+		permErr error
+		want    error
+	}{
+		"added":           {before: []githubapp.Repository{publicRepo}, after: []githubapp.Repository{internalRepo}, want: errRepositoryChanged},
+		"deleted":         {after: []githubapp.Repository{publicRepo}, want: errRepositoryChanged},
+		"made private":    {after: []githubapp.Repository{private}, want: errRepositoryChanged},
+		"renamed":         {after: []githubapp.Repository{renamed}, want: errRepositoryChanged},
+		"cannot be asked": {permErr: down, want: down},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.link(t, alice, "code-octocat")
+			h.choose(t, 101)
+			if tt.before == nil {
+				tt.before = []githubapp.Repository{internalRepo}
+			}
+			gh := enterpriseGitHub(tt.before)
+			gh.after, gh.permErr = tt.after, tt.permErr
+			h.linker.github = gh
+			if err := h.linker.MemberRemoved(ctx, 101, "octocat"); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+			if _, found, _ := h.db.Link(ctx, 101); !found || !h.chosen(t, 101) {
+				t.Error("the link or the settings were removed")
+			}
+		})
 	}
 }
 

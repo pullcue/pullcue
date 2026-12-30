@@ -505,8 +505,10 @@ func TestAppTimers(t *testing.T) {
 
 // The timer's check for people who have left runs at startup, through the app's own
 // GitHub client and Linker. It removes someone who left the organisation while
-// PullCue was stopped.
+// PullCue was stopped, and keeps someone in another organisation of the enterprise,
+// who can read an internal repository.
 func TestPeopleLeftTimer(t *testing.T) {
+	const internal = `{"id":6,"full_name":"pullcue/tools","private":true,"visibility":"internal"}`
 	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app":
@@ -518,17 +520,27 @@ func TestPeopleLeftTimer(t *testing.T) {
 			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
 		case "/orgs/pullcue/members":
 			_, _ = io.WriteString(w, "["+`{"id":1,"login":"alice","type":"User"}`+"]")
-		case "/orgs/pullcue/memberships/bob":
+		case "/orgs/pullcue/memberships/bob", "/orgs/pullcue/memberships/carol":
 			w.WriteHeader(http.StatusNotFound)
 		case "/user/2":
 			_, _ = io.WriteString(w, `{"id":2,"login":"bob","type":"User"}`)
+		case "/user/3":
+			_, _ = io.WriteString(w, `{"id":3,"login":"carol","type":"User"}`)
+		case "/installation/repositories":
+			_, _ = io.WriteString(w, `{"repositories":[{"id":5,"full_name":"pullcue/site","visibility":"public"},`+internal+`]}`)
+		case "/repositories/6":
+			_, _ = io.WriteString(w, internal)
+		case "/repos/pullcue/tools/collaborators/bob/permission":
+			_, _ = io.WriteString(w, `{"permission":"none","user":{"id":2,"login":"bob"}}`)
+		case "/repos/pullcue/tools/collaborators/carol/permission":
+			_, _ = io.WriteString(w, `{"permission":"read","user":{"id":3,"login":"carol"}}`)
 		default:
 			t.Errorf("GitHub: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	ctx := t.Context()
-	for id, login := range map[records.GitHubUserID]string{1: "alice", 2: "bob"} {
+	for id, login := range map[records.GitHubUserID]string{1: "alice", 2: "bob", 3: "carol"} {
 		if _, err := a.Records.CreatePerson(ctx, records.Person{ID: id, Login: login}); err != nil {
 			t.Fatal(err)
 		}
@@ -536,8 +548,8 @@ func TestPeopleLeftTimer(t *testing.T) {
 	if err := timerNamed(t, a, "checking for people who have left GitHub").first(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(t, a.Store, "people"); !slices.Equal(got, []string{"people/1", "people_check"}) {
-		t.Errorf("stored %v, want alice and the record of the check", got)
+	if got := keys(t, a.Store, "people"); !slices.Equal(got, []string{"people/1", "people/3", "people_check"}) {
+		t.Errorf("stored %v, want alice, carol and the record of the check", got)
 	}
 }
 

@@ -592,6 +592,10 @@ func (g installations) Repositories(ctx context.Context, installation int64) ([]
 	return g.app.Client(installation).Repositories(ctx)
 }
 
+func (g installations) InternalRepository(ctx context.Context, installation int64) (githubapp.Repository, bool, error) {
+	return g.app.Client(installation).InternalRepository(ctx)
+}
+
 func (g installations) RepositoryInstallation(ctx context.Context, owner, name string) (githubapp.Installation, bool, error) {
 	inst, ok, err := g.app.RepositoryInstallation(ctx, owner, name)
 	return g.served(ctx, inst, ok, err)

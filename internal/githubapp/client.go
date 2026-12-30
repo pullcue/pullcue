@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 )
 
@@ -19,7 +20,14 @@ type Repository struct {
 	FullName string  `json:"full_name"`
 	Private  bool    `json:"private"`
 	Owner    Account `json:"owner"`
+	// Visibility is "public", "private" or VisibilityInternal. Private is true
+	// for the last two.
+	Visibility string `json:"visibility"`
 }
+
+// VisibilityInternal is the visibility of a repository that the members of every
+// organisation in its enterprise can read.
+const VisibilityInternal = "internal"
 
 // Team is a team in an organisation.
 type Team struct {
@@ -52,6 +60,32 @@ func (c *Client) RepositoryByID(ctx context.Context, id int64) (repo Repository,
 // Repositories lists every repository the installation covers.
 func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 	var all []Repository
+	err := c.repositoryPages(ctx, func(page []Repository) (more bool) {
+		all = append(all, page...)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
+}
+
+// InternalRepository gives the first internal repository in the list of those
+// that the installation covers. ok is false if there is none.
+func (c *Client) InternalRepository(ctx context.Context) (repo Repository, ok bool, err error) {
+	err = c.repositoryPages(ctx, func(page []Repository) (more bool) {
+		i := slices.IndexFunc(page, func(r Repository) bool { return r.Visibility == VisibilityInternal })
+		if i >= 0 {
+			repo, ok = page[i], true
+		}
+		return !ok
+	})
+	return repo, ok, err
+}
+
+// repositoryPages calls each with one page after another of the repositories that
+// the installation covers, until each returns false.
+func (c *Client) repositoryPages(ctx context.Context, each func(page []Repository) (more bool)) error {
 	path := "/installation/repositories?per_page=" + strconv.Itoa(perPage)
 	for path != "" {
 		var page struct {
@@ -59,14 +93,16 @@ func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
 		}
 		h, err := c.call(ctx, "list_repositories", http.MethodGet, path, nil, &page)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		all = append(all, page.Repositories...)
+		if !each(page.Repositories) {
+			return nil
+		}
 		if path, err = c.app.nextPage(h); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return all, nil
+	return nil
 }
 
 // FinishedRuns lists the workflow runs on a commit that have finished, each as the

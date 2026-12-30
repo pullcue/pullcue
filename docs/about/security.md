@@ -12,7 +12,7 @@ Every permission is read-only, so PullCue cannot comment on, approve or merge a 
 
 | Permission | What PullCue uses it for |
 |---|---|
-| Metadata | Required by GitHub for every GitHub App. PullCue also uses it to check that a person can read a repository before they add it to a channel notification |
+| Metadata | Required by GitHub for every GitHub App. PullCue also uses it to check that a person can read a repository before they add it to a channel notification, and, in a GitHub enterprise, that someone who is not a member of your organisation can still read its internal repositories |
 | Pull requests | The title, description, author, state, labels, reviewers and reviews of a pull request |
 | Checks | Which checks failed on a pull request |
 | Commit statuses | The same, for services that report a commit status instead of a check |
@@ -64,10 +64,10 @@ PullCue does not encrypt the local file. It creates the file with permissions th
 ## When someone leaves or disconnects
 
 - **Disconnecting** removes the links between a person's Slack account and their GitHub accounts. Their notification settings are kept, and apply again if they reconnect.
-- **Leaving the GitHub organisation** removes the person's link and their settings. If PullCue serves several organisations, this happens when they leave the last one.
+- **Leaving the GitHub organisation** removes the person's link and their settings. If PullCue serves several organisations, this happens when they leave the last one. In a GitHub enterprise, someone who is still in another of its organisations keeps both for as long as PullCue covers an internal repository, because GitHub still lets them read it.
 - **Deactivating a Slack account** removes its links, and channel notifications stop pinging it. The notification settings are kept, because they belong to the GitHub account.
 - **Removing a repository from the GitHub App** deletes the records of its pull requests. Channel notifications and settings that name the repository are kept.
-- **Uninstalling the GitHub App** from an organisation deletes the records of that organisation's pull requests. Channel notifications are kept. If PullCue serves other organisations as well, people who belong to none of them lose their links and settings after 7 days. If it serves no other organisation, links and settings are kept.
+- **Uninstalling the GitHub App** from an organisation deletes the records of that organisation's pull requests. Channel notifications are kept. If PullCue serves other organisations as well, people who belong to none of them lose their links and settings after 7 days, unless they can still read an internal repository of your enterprise that PullCue covers. If it serves no other organisation, links and settings are kept.
 
 To remove everything, delete the data store. This is one of the steps in [Uninstalling](../installation/maintenance.md#uninstalling).
 

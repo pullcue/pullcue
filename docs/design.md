@@ -274,7 +274,7 @@ The registration declares the permissions and the owner accepts or declines the 
 
 | Permission | Level | Why |
 |---|---|---|
-| Metadata | Read | Mandatory for all apps. Also used to check that a user can read a repository before they add a channel notification for it |
+| Metadata | Read | Mandatory for all apps. Also used to check that a user can read a repository before they add a channel notification for it, and that someone in no organisation PullCue is installed on can read an internal repository there, before they are taken to have left |
 | Pull requests | Read | PR state, reviewers, reviews, labels |
 | Checks | Read | Check runs on a PR's head commit |
 | Commit statuses | Read | Statuses on a PR's head commit |

@@ -70,7 +70,7 @@ The GitHub App asks for read access only, and never for your code.
 
 | Permission | Why |
 |---|---|
-| Metadata | Required by GitHub for every GitHub App. Also used to check that a person can read a repository before they send its pull requests to a channel |
+| Metadata | Required by GitHub for every GitHub App. Also used to check that a person can read a repository before they send its pull requests to a channel, and, in a GitHub enterprise, whether someone who is not a member of your organisation can read its internal repositories |
 | Pull requests | A pull request's state, reviewers, reviews and labels |
 | Checks | Check runs on a pull request |
 | Commit statuses | Statuses on a pull request |

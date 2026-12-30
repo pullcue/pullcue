@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,10 @@ const NotFoundHint = "If GitHub says the page is not found, you may be signed in
 // Expiry is how long a link from Begin works, and so how long the user has to
 // authorise and confirm.
 const Expiry = 10 * time.Minute
+
+// checkTimeout is how long the check of a newly linked account may take. It leaves
+// time for the DM after it.
+const checkTimeout = 30 * time.Second
 
 // signerLabel separates the key linking signs with from any other key derived
 // from the same secret.
@@ -68,6 +73,12 @@ type GitHub interface {
 	Installations(ctx context.Context) ([]githubapp.Installation, error)
 	// Repositories lists the repositories an installation covers.
 	Repositories(ctx context.Context, installation int64) ([]githubapp.Repository, error)
+	// InternalRepository gives one internal repository that an installation
+	// covers. ok is false if there is none.
+	InternalRepository(ctx context.Context, installation int64) (repo githubapp.Repository, ok bool, err error)
+	// RepositoryByID reads a repository as an installation. ok is false if it is
+	// not found.
+	RepositoryByID(ctx context.Context, installation, id int64) (repo githubapp.Repository, ok bool, err error)
 }
 
 // Linker links GitHub accounts to chat users and removes links.
@@ -214,19 +225,27 @@ func (l *Linker) UserDeactivated(ctx context.Context, userID string) (removed in
 }
 
 // MemberRemoved is called when a GitHub user leaves an organisation. If they
-// are now a member of no organisation the app is installed on, their link is
-// removed, and everything they have chosen, whether or not they have a link. If
-// one of the installations is on a personal account, both are kept, because
-// membership cannot be checked there. login is the one that the webhook gives,
-// which can be old by now.
+// are now a member of no organisation the app is installed on, and cannot read the
+// internal repositories it covers, their link is removed, and everything they have
+// chosen, whether or not they have a link. If one of the installations is on a
+// personal account, both are kept, because membership cannot be checked there.
+// login is the one that the webhook gives, which can be old by now.
 func (l *Linker) MemberRemoved(ctx context.Context, id records.GitHubUserID, login string) error {
-	_, err := l.RemoveUnlessMember(ctx, id, login, l.github.Installations)
+	_, err := l.RemoveUnlessMember(ctx, id, login, l.github.Installations, l.github.InternalRepository)
 	return err
 }
 
 // errChanged means that the app's installations changed while GitHub was asked
 // about a person, so its answers may not hold.
 var errChanged = errors.New("the installations of the GitHub App changed while a person was checked")
+
+// errRepositoryChanged means the same of the internal repositories that the
+// installations cover.
+var errRepositoryChanged = errors.New("the internal repositories that the GitHub App covers changed while a person was checked")
+
+// internalRepository gives one internal repository that an installation covers. ok is
+// false if there is none.
+type internalRepository = func(ctx context.Context, installation int64) (repo githubapp.Repository, ok bool, err error)
 
 // RemoveUnlessMember does what MemberRemoved describes, for the installations
 // that the function installations gives, which is called only for an account that
@@ -236,8 +255,12 @@ var errChanged = errors.New("the installations of the GitHub App changed while a
 // installations is called again before anything is removed, and an error or another
 // answer then keeps the account. GitHub's answer for an organisation that has been
 // renamed or has uninstalled the app is the one for someone who is no member.
+//
+// internal gives an internal repository that an installation covers. It may give what
+// it gave for another person, because GitHub is asked again before its answer leads
+// to a removal.
 func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID, login string,
-	installations func(context.Context) ([]githubapp.Installation, error)) (removed bool, err error) {
+	installations func(context.Context) ([]githubapp.Installation, error), internal internalRepository) (removed bool, err error) {
 	link, linked, err := l.db.Link(ctx, id)
 	if err != nil {
 		return false, err
@@ -252,7 +275,7 @@ func (l *Linker) RemoveUnlessMember(ctx context.Context, id records.GitHubUserID
 	if err != nil {
 		return false, err
 	}
-	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, insts, false)
+	belongs, err := l.belongs(ctx, githubapp.Account{ID: int64(id), Login: login}, insts, internal, false)
 	if err != nil || belongs {
 		return false, err
 	}
@@ -353,9 +376,11 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 		}
 	}
 	belongs := false
-	insts, err := l.github.Installations(ctx)
+	checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	insts, err := l.github.Installations(checkCtx)
 	if err == nil {
-		belongs, err = l.belongs(ctx, githubapp.Account{ID: int64(v.GitHub), Login: v.Login}, insts, true)
+		belongs, err = l.belongs(checkCtx, githubapp.Account{ID: int64(v.GitHub), Login: v.Login}, insts, l.github.InternalRepository, true)
 	}
 	if err != nil {
 		l.log.Warn("could not check the linked GitHub account against the installations", "github_login", v.Login, "err", err)
@@ -368,11 +393,12 @@ func (l *Linker) confirm(ctx context.Context, v confirmValue) error {
 }
 
 // belongs reports whether a GitHub user belongs to an account of one of the
-// installations: a member of an organisation with an installation, or, with
-// checkPersonal, a user who can read a repository of a personal-account
-// installation. Without checkPersonal, any personal-account installation
-// counts as belonging.
-func (l *Linker) belongs(ctx context.Context, who githubapp.Account, insts []githubapp.Installation, checkPersonal bool) (bool, error) {
+// installations: a member of an organisation with an installation, a member of
+// another organisation in its enterprise who can read an internal repository that
+// the installation covers, or, with checkPersonal, a user who can read a repository
+// of a personal-account installation. Without checkPersonal, any personal-account
+// installation counts as belonging.
+func (l *Linker) belongs(ctx context.Context, who githubapp.Account, insts []githubapp.Installation, internal internalRepository, checkPersonal bool) (bool, error) {
 	people := access.NewPeople(l.github, l.db, l.log)
 	for _, inst := range insts {
 		if inst.Account.Type == "Organization" {
@@ -400,11 +426,64 @@ func (l *Linker) belongs(ctx context.Context, who githubapp.Account, insts []git
 			}
 		}
 	}
+	orgs := slices.DeleteFunc(slices.Clone(insts), func(inst githubapp.Installation) bool { return inst.Account.Type != "Organization" })
+	return l.readsInternal(ctx, people, orgs, who, internal)
+}
+
+// readsInternal reports whether a GitHub user can read the internal repositories
+// that installations on organisations cover. GitHub lets the members of every
+// organisation in the enterprise read all of them, so one repository of each
+// installation gives the answer for them. A public repository would not, because
+// everyone can read it.
+//
+// Before a no counts, GitHub is asked again whether each repository still is an
+// internal one, and whether an installation without one still has none. Its answer
+// for a repository that was deleted or made private is the one for someone who cannot
+// read it. That comes after every installation has given a no, because listing the
+// repositories of one again can take many calls.
+func (l *Linker) readsInternal(ctx context.Context, people *githubapp.People, orgs []githubapp.Installation, who githubapp.Account, internal internalRepository) (bool, error) {
+	// asked has the repository of each installation, or a zero one if it has none.
+	asked := make([]githubapp.Repository, len(orgs))
+	for i, inst := range orgs {
+		repo, ok, err := internal(ctx, inst.ID)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			continue
+		}
+		asked[i] = repo
+		owner, name, _ := strings.Cut(repo.FullName, "/")
+		reads, err := people.CanRead(ctx, inst.ID, owner, name, who)
+		if err != nil || reads {
+			return reads, err
+		}
+	}
+	for i, inst := range orgs {
+		changed, err := l.internalChanged(ctx, inst.ID, asked[i])
+		if err != nil {
+			return false, err
+		}
+		if changed {
+			return false, errRepositoryChanged
+		}
+	}
 	return false, nil
 }
 
-// linkedMessage is the DM that confirms a link, with the warning when the
-// account belongs to no account the app is installed on.
+// internalChanged reports whether a repository is no longer the internal one that it
+// was, or, if repo is zero, whether the installation covers an internal one now.
+func (l *Linker) internalChanged(ctx context.Context, installation int64, repo githubapp.Repository) (bool, error) {
+	if repo.ID == 0 {
+		_, ok, err := l.github.InternalRepository(ctx, installation)
+		return ok, err
+	}
+	now, ok, err := l.github.RepositoryByID(ctx, installation, repo.ID)
+	return !ok || now.Visibility != githubapp.VisibilityInternal || now.FullName != repo.FullName, err
+}
+
+// linkedMessage is the DM that confirms a link, with the warning when belongs says
+// that the GitHub user belongs to no account the app is installed on.
 func linkedMessage(login string, warn bool) chat.Message {
 	lines := []chat.Line{{chat.Text("Your GitHub account @" + login + " is now linked to PullCue.")}}
 	if warn {

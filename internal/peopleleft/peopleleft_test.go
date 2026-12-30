@@ -43,6 +43,9 @@ type organisation struct {
 	// members are the logins of its members, and hidden those that the list
 	// leaves out.
 	members, hidden []string
+	// readers are the logins that can read its internal repository, which it has if
+	// there are any.
+	readers []string
 	// gone is true if the app is not installed on it.
 	gone      bool
 	suspended time.Time
@@ -64,6 +67,8 @@ type fakeGitHub struct {
 	// lists counts the lists of members, and asked are the logins asked about.
 	lists int
 	asked []string
+	// internals counts the searches for an internal repository.
+	internals int
 }
 
 func (g *fakeGitHub) Installations(context.Context) ([]githubapp.Installation, error) {
@@ -161,8 +166,39 @@ func (g *fakeGitHub) Repositories(context.Context, int64) ([]githubapp.Repositor
 	return nil, errors.New("the check asked for repositories")
 }
 
-func (g *fakeGitHub) Permission(context.Context, int64, string, string, string) (string, int64, error) {
-	return "", 0, errors.New("the check asked for a permission")
+func (g *fakeGitHub) InternalRepository(_ context.Context, installation int64) (githubapp.Repository, bool, error) {
+	g.internals++
+	return g.internal(installation)
+}
+
+func (g *fakeGitHub) internal(installation int64) (githubapp.Repository, bool, error) {
+	o, err := g.org(installation, "")
+	if err != nil || len(o.readers) == 0 {
+		return githubapp.Repository{}, false, err
+	}
+	return githubapp.Repository{ID: o.id * 100, FullName: o.login + "/tools", Visibility: githubapp.VisibilityInternal}, true, nil
+}
+
+func (g *fakeGitHub) RepositoryByID(_ context.Context, installation, _ int64) (githubapp.Repository, bool, error) {
+	return g.internal(installation)
+}
+
+func (g *fakeGitHub) Permission(_ context.Context, installation int64, owner, name, login string) (string, int64, error) {
+	o, err := g.org(installation, owner)
+	if err != nil {
+		return "", 0, err
+	}
+	if name != "tools" {
+		return "", 0, errors.New("the check asked about the repository " + name)
+	}
+	id, err := g.ID(login)
+	if err != nil {
+		return "", 0, err
+	}
+	if slices.Contains(o.readers, login) {
+		return githubapp.PermissionRead, id, nil
+	}
+	return githubapp.PermissionNone, id, nil
 }
 
 func (g *fakeGitHub) TeamMember(context.Context, int64, string, string, string) (bool, error) {
@@ -312,6 +348,45 @@ func TestCheckRemovesWhoHasLeft(t *testing.T) {
 		t.Errorf("asked about %v", h.gh.asked)
 	}
 	h.logged("checked for people who have left GitHub", "organisations=2 members=2 checked=5 asked=3 left=3")
+}
+
+// carol and erin are in an organisation of the enterprise that does not have the app,
+// so they are members of none that has it, and read globex's internal repository all
+// the same. dave has left the enterprise.
+func TestCheckKeepsWhoIsElsewhereInTheEnterprise(t *testing.T) {
+	h := newHarness(t)
+	h.acme.readers = []string{"alice"}
+	h.globex.readers = []string{"bob", "carol", "erin"}
+	h.check(0)
+	h.has(alice, bob, carol, erin)
+	h.logged("checked=5 asked=3 left=1")
+	if h.gh.internals != 2 {
+		t.Errorf("searched for an internal repository %d times, want once for each organisation", h.gh.internals)
+	}
+
+	h.globex.readers = []string{"bob", "erin"}
+	h.check(day)
+	h.has(alice, bob, erin)
+}
+
+// Listing all the repositories of an organisation can take many calls, so one that has
+// no internal repository is not listed again for those who are kept because of
+// another.
+func TestCheckListsRepositoriesAgainOnlyBeforeARemoval(t *testing.T) {
+	h := newHarness(t)
+	h.globex.readers = []string{"bob", "carol", "dave", "erin"}
+	h.check(0)
+	h.has(alice, bob, carol, dave, erin)
+	if h.gh.internals != 2 {
+		t.Errorf("searched for an internal repository %d times, want once for each organisation", h.gh.internals)
+	}
+	h.gh.internals = 0
+	h.globex.readers = []string{"bob", "carol", "erin"}
+	h.check(day)
+	h.has(alice, bob, carol, erin)
+	if h.gh.internals != 3 {
+		t.Errorf("searched for an internal repository %d times, want once more for acme before dave is removed", h.gh.internals)
+	}
 }
 
 // The check runs once a day, however often PullCue looks and whichever copy ran it.
