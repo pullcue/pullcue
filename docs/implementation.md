@@ -1014,7 +1014,7 @@ When PullCue is told to stop, the worker begins no new job. The one in hand has 
 
 ## Asking GitHub what changed
 
-GitHub does not send a webhook again when it fails, and it never makes some. So PullCue does not depend on them. Every 5 minutes (proposed), it asks GitHub which PRs changed in each account it serves, and makes [a pass](#the-pass) over those that differ from its own records. That is called a round. The webhooks are the fast way to hear of one change. What a webhook has told is on record by the time a round comes, so the round finds no difference.
+GitHub does not send a webhook again when it fails, and it never makes some. So PullCue does not depend on them. Every 5 minutes, it asks GitHub which PRs changed in each account it serves, and makes [a pass](#the-pass) over those that differ from its own records. That is called a round. The webhooks are the fast way to hear of one change. What a webhook has told is on record by the time a round comes, so the round finds no difference.
 
 An outage needs nothing of its own. A round asks about the 24 hours before the start of the last round that finished, so the first one after a stop of three hours asks about 27. It takes as long as it takes to read the PRs that changed, however many webhooks were missed.
 
@@ -1038,7 +1038,7 @@ A timer goes through the installations at startup and every 5 minutes. It makes 
 - **A PR that changes while the round goes on** has a webhook of its own, or is found by the next round. Both passes read the same PR, and the second to save finds no difference.
 - **A round that does not finish** leaves the start of the last finished round as it was, so the next one asks from the same time. The passes that were made are not made again, because their PRs' records are up to date.
 - **Stopping PullCue** cuts the passes in hand short and begins no other. The round ends unfinished.
-- **The log** has one line for each round. It is INFO if the round made a pass or found a failed workflow run, and DEBUG if nothing had changed.
+- **The log** has one line for each round. It is INFO if the round made a pass or found a failed workflow run, and DEBUG if nothing had changed. A round that did not finish is a WARNING, and one that a shutdown cut short is INFO. What makes the rounds of an account wait, such as a rate limit, is logged once for each wait.
 
 ### The question to GitHub
 
@@ -1070,7 +1070,7 @@ The first row that fits decides:
 
 ### Workflow runs after a merge
 
-A workflow that finishes changes nothing of the PR that led to it. So for each merged PR that the search gives, the round asks for the runs on its merge commit, and hands each that failed on as [its webhook would have been](#the-post-merge-window). A run that was told is on record by its ID, and is not told again.
+A workflow that finishes changes nothing of the PR that led to it. So for each merged PR that the search gives and that PullCue has a record of, the round asks for the runs on its merge commit, and hands each that failed on as [its webhook would have been](#the-post-merge-window). A run that was told is on record by its ID, and is not told again.
 
 - **When there is nothing new, the request is free.** A copy keeps in memory the `ETag` of GitHub's last answer for each merge commit, once every run in it has been handled. GitHub then answers 304 while nothing has changed, and does not count that against the hourly allowance.
 - **An `ETag` lasts as long as the installation's token,** so about once an hour the runs are read again. A failed run that someone was not told of, because they had not linked then or because Slack refused the message, is told at that point. The answer for a commit with more than 100 runs is never kept.
@@ -1085,14 +1085,14 @@ A workflow that finishes changes nothing of the PR that led to it. So for each m
 |---|---|
 | GitHub refuses a call for a rate limit | Makes no round of that installation until the time GitHub names, or for a minute if that is longer. The minute doubles at each refusal in a row, up to 15 minutes |
 | Less than a fifth of the installation's hourly calls is left, for the REST API or for GraphQL | Makes no round of that installation until the count starts again. The passes of webhooks need the rest |
-| The installation is suspended | Makes no round of it until GitHub lists it as not suspended. The next one goes on from the last that finished |
+| The installation is suspended | Makes no round of it until GitHub lists it as not suspended. If PullCue learns of the suspension from a call that GitHub refused, it waits at least 15 minutes. The next round goes on from the last that finished |
 | The GitHub App was uninstalled there | Ends the round. See [What has gone](#what-has-gone) |
 | One PR fails, at its pass or at its workflow runs | Does the others. The round ends unfinished, and the next one tries that PR again, whether or not the search still gives it |
 | The same PR fails in a fifth round | Lets the round finish without it from then on, with an error in the log that names it. Each round goes on trying it. What it finds in the end is dated as in the round that failed first |
 | The same PR has failed in 300 rounds, which takes 25 hours | Gives it up until it changes again, with a second error in the log |
 | Another copy has taken the round over | Begins no other pass |
 
-A rate limit, the fifth that is left for webhooks and a stop of PullCue do not count as a failure of a PR. What GitHub allows an installation is in the memory of the copy that heard it. Another copy, or the same one after a start, learns it from GitHub's next answer. The rounds, their search and the fifth are proposals, and so are the numbers in the table.
+A rate limit, the fifth that is left for webhooks and a stop of PullCue do not count as a failure of a PR. What GitHub allows an installation is in the memory of the copy that heard it. Another copy, or the same one after a start, learns it from GitHub's next answer. The fifth is a proposal, and so are the numbers in the table.
 
 ### The record of rounds
 
@@ -1608,7 +1608,7 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 | `webhooks` | Error | Webhooks are failing, and sending one again has not put it right | The delivery log could not be read, or webhooks are failing and none of them has been sent again yet, or setup mode refused the newest, or none is failing and the first page of the log has no accepted one | 17 minutes 30 seconds |
 | `slack-install` | Warning | The bot token lacks a scope | Slack could not be asked, or refused the bot token | 7 minutes 30 seconds |
 | `slack-workspaces` | Error | An org-level install has been added to no workspace | The install or its workspaces could not be read | 7 minutes 30 seconds |
-| `catchup` | Warning | No round of an account has finished for 75 minutes, a PR has failed for 75 minutes, or this copy has not been able to list the installations for that long. The time counts as on the status page. The alert has a line for each account, up to 10 | The records of rounds could not be read. Or nothing of this is found, but this copy started less than 75 minutes ago and one of the times in the store is longer ago than that | Its own time |
+| `catchup` | Warning | No round of an account has finished for 75 minutes, a PR has failed for 75 minutes, or this copy has not been able to list the installations for that long. The time counts as on the status page. The alert has a line for each of these problems, up to 10, and then says how many more there are | The records of rounds could not be read. Or nothing of this is found, but this copy started less than 75 minutes ago, and either it has not listed the installations yet or one of the times in the store is more than 75 minutes ago | Its own time |
 | `socket` | Error | A copy's Slack socket has had no connection for 10 minutes (proposed), counted from its start if it never had one | Never | Its own time |
 
 - **Not known is not absent.** A problem that the facts do not settle is neither new nor over.
@@ -1617,7 +1617,7 @@ From the facts behind the status page, PullCue judges what is wrong with the dep
 - **Sending one again has not put it right** when one of the failing webhooks was sent again and failed again, which GitHub marks on each attempt. On a deployment so busy that the attempts sent again have left the first page, it is enough that nothing on that page was accepted and the log goes on after it.
 - **Webhooks missed while PullCue was stopped** are not told of before one has been sent again. Until then, it is not known whether there is a problem. If they fill the first page, the problem is there at once, but it ends as soon as the one that PullCue [asks for](#showing-that-github-reaches-pullcue) at startup is accepted, well within the time it must last. While the newest failure is one that setup mode refused, judged as on the status page, it is not known either.
 - **Only an accepted webhook ends the problem.** On a quiet deployment GitHub's log drops its last attempt after 3 days. The log then has no failure, but nothing was put right, so the alert stays open. An accepted `ping` does not end it. There is one exception: a webhook answered 400 is not counted as failing, so if the failures turn into 400s while one accepted earlier is still on the page, the alert ends too soon.
-- **A copy that has just started cannot judge `catchup`** while a time in the store is too long ago, until 75 minutes have gone by. The rounds may have been failing since before it started, so a restart does not end that alert. PullCue may also have been stopped, so a restart does not raise one at once.
+- **A copy that has just started cannot judge `catchup`** while it has not listed the installations or a time in the store is too long ago, until 75 minutes have gone by. The rounds may have been failing since before it started, so a restart does not end that alert. PullCue may also have been stopped, so a restart does not raise one at once.
 - **A suspended installation** does not count for `catchup`. It has an alert of its own.
 - **`socket` is each copy's own.** The others are the deployment's.
 - **What an alert says** is what the status page says, where the page has it, from the same functions, so that the two cannot disagree.
@@ -1679,7 +1679,7 @@ These are the only things that run without an event:
 
 | What | How often |
 |---|---|
-| [Asking GitHub what changed](#asking-github-what-changed) in each account, and once a day, what has gone | At startup, then every 5 minutes (proposed) |
+| [Asking GitHub what changed](#asking-github-what-changed) in each account, and once a day, what has gone | At startup, unless a round began less than 4 minutes before, then every 5 minutes |
 | Reading GitHub's delivery log, to [show that GitHub reaches PullCue](#showing-that-github-reaches-pullcue) | At startup, then every 15 minutes (proposed) |
 | Reading [the queue](#the-queue) | At startup, then every 15 seconds (proposed) |
 | Looking for [waits for labels](#the-wait-for-labels) that have ended | At startup, then every 10 seconds |
