@@ -1224,6 +1224,8 @@ func TestAFailureBesideARateLimit(t *testing.T) {
 			case op == "read" && n == 2:
 				return errBad
 			case op == "read" && n == 3:
+				// After the other has failed, or it might not be asked for.
+				synctest.Wait()
 				return refusedLimit(at(80))
 			}
 			return nil
