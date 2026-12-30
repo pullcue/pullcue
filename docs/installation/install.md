@@ -85,7 +85,7 @@ On a platform with no page, the container needs all of these:
 - **A private way to port 8081,** for the status page. See [The address](#the-address).
 - **`/healthz` as the health check,** allowing up to two minutes for a start, since PullCue checks GitHub and Slack before it listens.
 
-Take the version number from the [releases page](https://github.com/pullcue/pullcue/releases). The `0.1.0` in the commands is an example. If there is no release there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
+Install the latest release candidate, and tell the user that it is one. It is the newest version on the [releases page](https://github.com/pullcue/pullcue/releases) that ends in `-rc.` and a number, such as `0.1.0-rc.1`, and GitHub marks it as a pre-release. Use that version, without the `v` of its tag, in place of the `0.1.0` in the commands. Add `--version` and the version to every `helm install` and `helm upgrade` of PullCue's chart, because Helm does not find a release candidate without it. If there is no release candidate there, or you cannot see the page, tell the user and stop: there is nothing to install without one.
 
 ### The address
 
