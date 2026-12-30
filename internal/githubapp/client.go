@@ -126,9 +126,9 @@ type FinishedRuns struct {
 // commit's runs has changed since, the answer says so and has no runs, and GitHub does
 // not count the call against the installation's limit. An ETag was seen to hold for the
 // token that it came with and for no other, and a token is used for 55 minutes at most,
-// so everything is read again after that. An answer of more than one page
-// comes with no ETag. GitHub gives each page an ETag of its own, and that of the first
-// says nothing of a run on another that has finished.
+// so everything is read again after that. An answer of more than one page comes with no
+// ETag. GitHub gives each page an ETag of its own, and that of the first says nothing of
+// a run on another that has finished.
 //
 // ok is false if the installation can see no such repository. The error matches
 // ErrNoPermission if the installation may not read Actions. GitHub sends no webhook
