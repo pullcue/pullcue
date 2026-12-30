@@ -83,10 +83,10 @@ type Reading struct {
 	// that could not be judged. Any other is absent.
 	Present []Problem
 	Unknown []string
-	// Whole is whether another copy would learn no more: everything could be
-	// read, and nothing is unknown only because this copy has just started. A
-	// problem can be unknown in a whole reading, when what was read does not
-	// settle it for any copy.
+	// Whole is whether another copy could settle no more: nothing is unknown
+	// because a fact could not be read, or only because this copy has just
+	// started. A problem can be unknown in a whole reading, when what was read does
+	// not settle it for any copy.
 	Whole bool
 }
 

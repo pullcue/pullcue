@@ -65,10 +65,12 @@ func alertsUser(cfg config.Config, slack *slackapp.Client) chat.User {
 
 // reading judges the facts for a check. started is when this copy started.
 //
-// Every fact that could not be read leaves a key unknown, and then another
-// copy may learn more. So it may when catch-up is unknown only because this
-// copy is young. If webhooks are unknown although the log was read, no copy
-// can settle them, since all of them see the same log.
+// A key is unknown if a fact it needs could not be read, and then another copy may
+// learn more. So it may when catch-up is unknown only because this copy is young.
+// Catch-up rests on two facts. If one of them shows a problem, catch-up is present
+// although the other could not be read, and the check counts as whole: another copy
+// could at most give a second reason. If webhooks are unknown although the log was
+// read, no copy can settle them, since all of them see the same log.
 func reading(f status.Facts, started, now time.Time) alerts.Reading {
 	present, unknown := status.Alerts(f, started, now)
 	r := alerts.Reading{Unknown: unknown, Whole: !slices.ContainsFunc(unknown, func(key string) bool {

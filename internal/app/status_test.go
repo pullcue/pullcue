@@ -531,10 +531,11 @@ func TestLookFacts(t *testing.T) {
 	check("with none", status.Looks{})
 
 	for i, repo := range []records.RepositoryID{3, 1, 2} {
-		// The first of them is in installation 7, and the others are in 8.
-		inst := records.InstallationID(8)
+		// The first of them is in installation 8, and the others are in 7, whose
+		// records the store lists before it.
+		inst := records.InstallationID(7)
 		if i == 0 {
-			inst = 7
+			inst = 8
 		}
 		at := first.Add(time.Duration(i) * time.Minute)
 		if _, err := a.Records.AddMissed(t.Context(), inst, repo, []time.Time{at}, at); err != nil {
@@ -547,9 +548,9 @@ func TestLookFacts(t *testing.T) {
 	check("with three", status.Looks{Waiting: 3, Oldest: first})
 
 	until := time.Now().Add(time.Hour)
-	a.Looker.ObserveLimit(githubapp.Limit{Installation: 8, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
-	check("while GitHub limits another account", status.Looks{Waiting: 3, Oldest: first})
 	a.Looker.ObserveLimit(githubapp.Limit{Installation: 7, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
+	check("while GitHub limits another account", status.Looks{Waiting: 3, Oldest: first})
+	a.Looker.ObserveLimit(githubapp.Limit{Installation: 8, Resource: "graphql", Remaining: 1, Total: 5000, Reset: until})
 	check("while GitHub limits its account", status.Looks{Waiting: 3, Oldest: first, HeldUntil: until})
 	if body := getStatus(t, a); !strings.Contains(body, "PullCue missed webhooks from 3 repositories,") {
 		t.Errorf("the page does not say what waits:\n%s", body)
@@ -560,7 +561,7 @@ func TestLookFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range looks {
-		if l.Installation != 7 {
+		if l.Installation != 8 {
 			continue
 		}
 		l, _, err := a.Records.ClaimLook(t.Context(), l, "a", time.Now())
