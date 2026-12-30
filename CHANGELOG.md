@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed since 0.1.0
+
+- **PullCue asks GitHub every 5 minutes which pull requests changed,** and sends the notifications that no webhook led to. So when a webhook is lost, its notification comes a few minutes late. PullCue 0.1.0 looked every 15 minutes, and only for webhooks that GitHub had tried to send. Webhooks still bring most notifications within seconds, and their setup stays the same.
+- **After an outage,** PullCue catches up on changes from up to 30 days back. The limit was 3 days. A failed check is missed less often: mostly where someone runs a check again on a pull request that nobody has changed for more than 24 hours.
+- **A workflow that failed after a merge** is found even if its webhook never came.
+- **A message about something from more than 30 minutes before** says that PullCue is catching up, and does not speak of an outage.
+- **Repositories and accounts that have gone:** if PullCue missed the webhook that says that a repository was removed from the GitHub App, or that the app was uninstalled, it finds out within about a day and deletes the records of the pull requests there.
+- **The status page's row "Missed webhooks"** says when PullCue last finished asking GitHub. The alert about it is "PullCue cannot ask GitHub what changed", and comes after an hour and a quarter without success.
+- **Metrics:** `pullcue_catchup_notifications_total` is new, and counts the notifications that were sent because PullCue asked GitHub. `pullcue_catchup_last_success_timestamp_seconds` is the time of the account that was finished longest ago. If you have an alert on it, a value of more than an hour and a quarter ago is a problem. Among the values of the label `operation`, `search_pull_requests` takes the place of `list_pull_requests`.
+- **To upgrade,** install the new version and restart PullCue. It needs no new permission, no new setting and no step by hand, and it goes on from where 0.1.0 had caught up to.
+
+### In 0.1.0
+
 The first version of PullCue. You run it yourself, and it tells people in Slack when a pull request on GitHub needs their attention.
 
 - **Direct messages** tell the author of a pull request that it has every approval it needs, that a reviewer requested changes, that its checks failed, or that a workflow failed after it merged. Each person chooses which they want.
