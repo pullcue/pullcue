@@ -287,7 +287,7 @@ const looking = "looking at the repositories that missed webhooks"
 func TestALongLookBesideTheListing(t *testing.T) {
 	asked := make(chan struct{})
 	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/repositories/1499947447" {
+		if r.URL.Path == "/repositories/1499947447/installation" {
 			close(asked)
 			<-r.Context().Done()
 			return
@@ -336,8 +336,8 @@ func TestALongLookBesideTheListing(t *testing.T) {
 }
 
 // What GitHub says of its limits reaches the metrics, and the look, which leaves a
-// fifth of the calls. Here the first answer says that less is left, so no other call
-// is made.
+// fifth of the calls. Here the first answer to the installation says that less is left,
+// so no other call is made.
 func TestLimitsReachTheLook(t *testing.T) {
 	reset := time.Now().Add(20 * time.Minute)
 	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
@@ -346,6 +346,8 @@ func TestLimitsReachTheLook(t *testing.T) {
 			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
 		case "/app/installations/193863221/access_tokens":
 			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/repositories/1499947447/installation":
+			_, _ = io.WriteString(w, `{"id":193863221,"account":`+orgOwner+`}`)
 		case "/repositories/1499947447":
 			w.Header().Set("X-RateLimit-Resource", "core")
 			w.Header().Set("X-RateLimit-Limit", "5000")

@@ -34,12 +34,15 @@ import (
 // once.
 const tries = 10
 
-// GitHub is what a pass asks GitHub, as the installation an event came from.
+// GitHub is what the passes and the removals of repositories ask GitHub.
 type GitHub interface {
-	// PullRequest reads a pull request's current state, with the checks on its
-	// head commit if withChecks is true. ok is false if the pull request does not
-	// exist or the installation cannot see it.
+	// PullRequest reads a pull request's current state as the installation an event
+	// came from, with the checks on its head commit if withChecks is true. ok is false
+	// if the pull request does not exist or the installation cannot see it.
 	PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (pr githubapp.PullRequest, ok bool, err error)
+	// RepositoryInstallationByID returns the installation that covers a repository.
+	// ok is false if none does that PullCue serves.
+	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
 }
 
 // Delivery is what a pass asks a delivery.

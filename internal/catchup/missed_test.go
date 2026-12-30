@@ -410,7 +410,7 @@ func TestALookThatCannotBeRecorded(t *testing.T) {
 	f.log.fail("a", "pull_request", t0.Add(time.Minute))
 	f.log.fail("b", "pull_request", t0.Add(2*time.Minute))
 	f.log.attempts[1].RepositoryID = 101
-	gone := f.log.fail("gone", "organization", t0.Add(3*time.Minute))
+	gone := f.log.fail("gone", "installation_repositories.removed", t0.Add(3*time.Minute))
 	if err := f.run.Pass(ctx); err == nil || !strings.Contains(err.Error(), "the repository 100") {
 		t.Errorf("Pass = %v, want the failure at the repository 100", err)
 	}
@@ -418,12 +418,12 @@ func TestALookThatCannotBeRecorded(t *testing.T) {
 		t.Errorf("the catch-up record moved to %v", c.ReadTo)
 	}
 	f.wantLook(t, 7, 101, t0.Add(2*time.Minute), t0.Add(2*time.Minute))
-	f.wantAsked(t, gone)
+	f.wantAsked(t)
 	if f.woken != 1 {
 		t.Errorf("the looker was woken %d times, want once", f.woken)
 	}
 	for _, want := range []string{`level=WARN msg="could not record that a repository missed webhooks" installation=7 repository_id=100 err="the store is down"`,
-		`level=WARN msg="catch-up pass failed"`, "to_look_at=1 asked=1 given_up=0 failed=1"} {
+		`level=WARN msg="catch-up pass failed"`, "to_look_at=1 asked=0 given_up=0 failed=1"} {
 		if !strings.Contains(f.logged.String(), want) {
 			t.Errorf("the log lacks %s:\n%s", want, f.logged)
 		}
@@ -434,6 +434,7 @@ func TestALookThatCannotBeRecorded(t *testing.T) {
 	f.clock.t = f.clock.t.Add(Interval)
 	f.pass(t)
 	f.wantLook(t, 7, 100, t0.Add(time.Minute), t0.Add(time.Minute))
+	f.wantAsked(t, gone)
 	if l, waits := f.look(t, 7, 101); waits {
 		t.Errorf("the repository 101 is to be looked at a second time: %+v", l)
 	}

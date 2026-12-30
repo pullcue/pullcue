@@ -220,10 +220,15 @@ func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
 	}
 	// Every record is written before the first webhook is asked for. Until its
 	// webhook has been handled, or its repository looked at, a record says that
-	// something is still to come, and late notifications wait for it.
+	// something is still to come, and late notifications wait for it. The webhook of a
+	// repository's removal deletes what is stored about it, unless a record says that it
+	// missed webhooks and GitHub says that it was given back. So none is asked for until
+	// the next pass if a record could not be written.
 	toLookAt, errs := r.lookAt(ctx, missed)
-	asked, givenUp, askErrs := r.askFor(ctx, toAskFor(missed))
-	errs = append(errs, askErrs...)
+	var asked, givenUp int
+	if len(errs) == 0 {
+		asked, givenUp, errs = r.askFor(ctx, toAskFor(missed))
+	}
 	if asked == 0 && len(errs) == 0 {
 		var over int
 		asked, over, errs = r.askFor(ctx, toProve(attempts, missed, c))

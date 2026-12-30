@@ -192,6 +192,7 @@ func TestStartLooksAtRepositories(t *testing.T) {
 		"GET /app":                             json.RawMessage(strings.Replace(fullRegistration, `{"login":"pullcue"}`, orgOwner, 1)),
 		"POST /app/installations/193863221/access_tokens": map[string]any{"token": "t", "expires_at": "2099-01-01T00:00:00Z"},
 		"GET /repositories/1499947447":                    json.RawMessage(readTestdata(t, "api/repository.json")),
+		"GET /repositories/1499947447/installation":       json.RawMessage(`{"id":193863221,"account":` + orgOwner + `}`),
 		"UpdatedPullRequests": map[string]any{"data": map[string]any{"repository": map[string]any{"databaseId": wholeRepository, "pullRequests": map[string]any{
 			"nodes": []any{map[string]any{"number": 11, "updatedAt": merged, "state": "MERGED", "closedAt": merged}}}}}},
 		"PullRequest":                         pr,

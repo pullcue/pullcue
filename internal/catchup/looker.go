@@ -41,14 +41,15 @@ const (
 // permission that it lacks.
 const newPermissions = "https://pullcue.dev/docs/installation/maintenance/#new-permissions-after-an-upgrade"
 
-// LookGitHub is what a look asks GitHub, as the installation that covers the
-// repository.
+// LookGitHub is what a look asks GitHub, for the most part as the installation that
+// covers the repository.
 type LookGitHub interface {
+	// RepositoryInstallationByID returns the installation that covers a repository. ok is
+	// false if none does that PullCue serves.
+	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
 	// RepositoryByID reads a repository. ok is false if it does not exist or the
 	// installation cannot see it.
 	RepositoryByID(ctx context.Context, installation, id int64) (repo githubapp.Repository, ok bool, err error)
-	// Serves reports whether PullCue serves the account.
-	Serves(ctx context.Context, account int64) (bool, error)
 	// PullRequestsUpdatedSince lists a repository's pull requests that were last
 	// updated at since or later. ok is false if the repository does not exist or the
 	// installation cannot see it.
@@ -381,21 +382,22 @@ func (k *Looker) look(ctx context.Context, l records.Look) (records.Look, ending
 }
 
 // repository finds the repository by its ID, which stays the same when it is renamed.
-// why says why there is nothing to look at, if there is not.
+// why says why there is nothing to look at, if there is not. That the installation can
+// read the repository does not mean that it covers it, because it can read every public
+// one, so that is asked first.
 func (k *Looker) repository(ctx context.Context, t target) (repo githubapp.Repository, why string, err error) {
 	err = k.ask(t.installation, func() error {
-		var ok bool
-		var err error
-		if repo, ok, err = k.github.RepositoryByID(ctx, int64(t.installation), int64(t.repository)); err != nil {
+		const gone = "it has been deleted, or the GitHub App does not cover it any more, or PullCue does not serve the account that owns it"
+		inst, ok, err := k.github.RepositoryInstallationByID(ctx, int64(t.repository))
+		if err != nil {
 			return err
 		}
-		if !ok {
-			why = "it has been deleted, or the GitHub App does not cover it any more"
+		if !ok || inst.ID != int64(t.installation) {
+			why = gone
 			return nil
 		}
-		served, err := k.github.Serves(ctx, repo.Owner.ID)
-		if err == nil && !served {
-			why = "PullCue does not serve the account that owns it"
+		if repo, ok, err = k.github.RepositoryByID(ctx, int64(t.installation), int64(t.repository)); err == nil && !ok {
+			why = gone
 		}
 		return err
 	})

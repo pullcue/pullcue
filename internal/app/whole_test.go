@@ -114,6 +114,21 @@ type hub struct {
 	hooks    map[string]hook
 	// pause is how long a read takes.
 	pause func()
+	// takenOut is whether the repository has been taken out of the installation, and
+	// asked how often GitHub was asked. The repository is public, so the installation
+	// can read it all the same.
+	takenOut bool
+	asked    int
+}
+
+func (h *hub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.asked++
+	if id != wholeRepository || h.takenOut {
+		return githubapp.Installation{}, false, ctx.Err()
+	}
+	return githubapp.Installation{ID: wholeInstallation}, true, ctx.Err()
 }
 
 func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
@@ -170,8 +185,6 @@ func (h *hub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Rep
 	}
 	return githubapp.Repository{ID: id, FullName: "pullcue/sandbox"}, true, ctx.Err()
 }
-
-func (h *hub) Serves(ctx context.Context, _ int64) (bool, error) { return true, ctx.Err() }
 
 func (h *hub) PullRequestsUpdatedSince(ctx context.Context, _ int64, _, _ string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
 	h.mu.Lock()
@@ -875,7 +888,7 @@ func TestWholeWhileSlackFails(t *testing.T) {
 }
 
 // happening is what happens on GitHub while PullCue is down: a change of a pull
-// request, by its number, and its webhook.
+// request, by its number, and its webhook. The number is 0 if it is not about one.
 type happening struct {
 	number int
 	change func(*githubapp.PullRequest)
@@ -903,7 +916,9 @@ func goDown(t *testing.T, s *site, down time.Duration, during []happening) {
 	s.hub.to = nil
 	c.stop()
 	for _, x := range during {
-		s.hub.change(x.number, x.change)
+		if x.number != 0 {
+			s.hub.change(x.number, x.change)
+		}
 		if _, code := s.hub.send(x.hook); code == http.StatusOK {
 			t.Error("a webhook was taken during the outage")
 		}
@@ -1094,21 +1109,102 @@ func TestWholeOtherEndsOfAnOutage(t *testing.T) {
 	}
 }
 
+// wantEach checks that everyone was told once of what happened during duringOutage, if
+// PullCue was down for less than 30 minutes, and of nothing else.
+func (s *site) wantEach() {
+	s.t.Helper()
+	channel := func(id string) []string {
+		return []string{id + " edit as merged: PR 7  Add events", id + " post as review-requested: PR 8  Add events",
+			id + " post as review-requested: PR 9  Add events", id + " reply: Merged into main"}
+	}
+	s.wantAll("after the outage", slices.Concat(channel("C1"), channel("C2"), []string{"DM: Changes requested on PR 8"}))
+}
+
 // After a shorter outage, everything that is still true is told as ever.
 func TestWholeShortOutage(t *testing.T) {
 	onEachStore(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		c := runOutage(t, s, 15*time.Minute, duringOutage)
 		defer c.stop()
-		channel := func(id string) []string {
-			return []string{id + " edit as merged: PR 7  Add events", id + " post as review-requested: PR 8  Add events",
-				id + " post as review-requested: PR 9  Add events", id + " reply: Merged into main"}
-		}
-		got := s.newLines()
-		slices.Sort(got)
-		if want := slices.Concat(channel("C1"), channel("C2"), []string{"DM: Changes requested on PR 8"}); !slices.Equal(got, want) {
-			t.Errorf("after the outage:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
+		s.wantEach()
 		s.wantDone()
 	})
+}
+
+// The repository is taken out of the installation and given back while PullCue is down,
+// in either order. The webhook of the removal arrives in the middle of the look or after
+// it.
+func TestWholeRemovalDuringAnOutage(t *testing.T) {
+	const file = "installation_repositories.removed.unverified"
+	var (
+		removed = happening{hook: hook{file, nil}}
+		added   = happening{hook: hook{file, map[string]any{"action": "added", "repositories_added": []any{map[string]any{"id": wholeRepository}}, "repositories_removed": []any{}}}}
+	)
+	for _, tt := range []struct {
+		name   string
+		during []happening
+		// removals is how many webhooks say that the repository was taken out.
+		removals int
+		gone     bool
+	}{
+		{"given back before anything happens", slices.Concat([]happening{removed, added}, duringOutage), 1, false},
+		{"given back at the end", slices.Concat(duringOutage, []happening{removed, added}), 1, false},
+		{"gone", slices.Concat(duringOutage, []happening{removed}), 1, true},
+		{"given back, and then gone", slices.Concat([]happening{removed, added}, duringOutage, []happening{removed}), 2, true},
+	} {
+		for down, wantTold := range map[time.Duration]func(*site){time.Hour: (*site).wantLists, 15 * time.Minute: (*site).wantEach} {
+			for what, read := range map[string]time.Duration{"fast": 0, "slow": 10 * time.Second} {
+				t.Run(fmt.Sprintf("%s, down for %v, a %s look", tt.name, down, what), func(t *testing.T) {
+					onEachStore(t, func(t *testing.T, st store.Store) {
+						s := newSite(t, st)
+						goDown(t, s, down, tt.during)
+						s.hub.takenOut = tt.gone
+						s.hub.pause = func() { time.Sleep(read) }
+						c := s.start("b", parts{})
+						defer c.stop()
+						s.hub.to = c.handler
+						if err := c.catchUp.Pass(t.Context()); err != nil {
+							t.Fatal(err)
+						}
+						time.Sleep(3 * time.Second)
+						if _, waits := lookOf(t, s.db); waits != (read > 0 && !tt.gone) {
+							t.Errorf("once the removal has arrived the look goes on: %v", waits)
+						}
+						time.Sleep(15 * time.Minute)
+						s.wantLooked("after the outage")
+						again := 0
+						for _, a := range s.hub.log() {
+							if a.Redelivery && a.OK() && a.Action == "removed" {
+								again++
+							}
+						}
+						// The look asks, and so does the first removal. A second one that comes
+						// after it finds no record, and does not.
+						if again != tt.removals || s.hub.asked < 2 || s.hub.asked > 1+tt.removals {
+							t.Errorf("%d removals arrived, want %d, and GitHub was asked %d times who covers the repository", again, tt.removals, s.hub.asked)
+						}
+
+						if tt.gone {
+							s.wantLines("after the outage")
+							for _, prefix := range []string{"prs/", "shown/", "heads/", "looks/"} {
+								if left := keys(t, st, prefix); len(left) != 0 {
+									t.Errorf("left of the repository: %v", left)
+								}
+							}
+							s.wantDone()
+							return
+						}
+						wantTold(s)
+						for _, number := range []int{8, 9} {
+							s.hub.change(number, func(pr *githubapp.PullRequest) { pr.HeadSHA = fmt.Sprintf("%040d", 100+number) })
+							s.hub.send(about("pull_request.synchronize", number))
+						}
+						time.Sleep(15 * time.Minute)
+						s.wantLines("after the next push")
+						s.wantDone()
+					})
+				})
+			}
+		}
+	}
 }

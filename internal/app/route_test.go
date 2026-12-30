@@ -18,8 +18,11 @@ import (
 )
 
 // readsPR records the passes' reads and answers each with an open pull request in
-// repository 100.
-type readsPR struct{ reads []string }
+// repository 100. Nothing asks it anything else.
+type readsPR struct {
+	pass.GitHub
+	reads []string
+}
 
 func (g *readsPR) PullRequest(_ context.Context, inst int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
 	g.reads = append(g.reads, owner+"/"+name)

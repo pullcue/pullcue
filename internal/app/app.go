@@ -538,10 +538,6 @@ func (g installations) PullRequest(ctx context.Context, installation int64, owne
 	return g.app.Client(installation).PullRequest(ctx, owner, name, number, withChecks)
 }
 
-func (g installations) Serves(ctx context.Context, account int64) (bool, error) {
-	return g.app.Serves(ctx, account)
-}
-
 func (g installations) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
 	return g.app.Client(installation).PullRequestsUpdatedSince(ctx, owner, name, since)
 }

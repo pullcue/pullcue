@@ -147,6 +147,23 @@ func (f lookFixture) claim(holder string, now time.Time, want bool) Look {
 	return l
 }
 
+// claimOf claims the look at one of several repositories.
+func (f lookFixture) claimOf(repo RepositoryID, holder string, now time.Time) Look {
+	f.Helper()
+	for _, l := range f.waiting() {
+		if l.Repository != repo {
+			continue
+		}
+		l, claimed, err := f.db().ClaimLook(testCtx, l, holder, now)
+		if err != nil || !claimed {
+			f.Fatalf("ClaimLook of %d = %v, %v", repo, claimed, err)
+		}
+		return l
+	}
+	f.Fatalf("%d does not wait", repo)
+	return Look{}
+}
+
 func (f lookFixture) move(l Look, mark time.Time, want bool) Look {
 	f.Helper()
 	l, current, err := f.db().MoveLookMark(testCtx, l, mark.In(abroad))
@@ -462,9 +479,18 @@ func testLookDeleting(f lookFixture) {
 			f.Errorf("left %v, want %v", got, want)
 		}
 	}
+	has := func(inst InstallationID, repo RepositoryID, want bool) {
+		f.Helper()
+		if got, err := db.HasLook(testCtx, inst, repo); got != want || err != nil {
+			f.Errorf("HasLook(%d, %d) = %v, %v; want %v", inst, repo, got, err, want)
+		}
+	}
+	has(7, 100, false)
 	add(7, 100)
+	has(7, 100, true)
 	l := f.claim("a", at(10), true)
 	add(7, 1000)
+	has(70, 100, false)
 	add(70, 100)
 	if err := db.DeleteRepository(testCtx, 7, 100); err != nil {
 		f.Fatal(err)
@@ -477,7 +503,10 @@ func testLookDeleting(f lookFixture) {
 		}
 	}
 	are("looks/7/1000", "looks/70/100")
+	has(7, 100, false)
 	add(7, 100)
+	f.end(f.claimOf(100, "a", at(10)), true)
+	has(7, 100, true)
 	if err := db.DeleteInstallation(testCtx, 7); err != nil {
 		f.Fatal(err)
 	}
@@ -790,6 +819,9 @@ func TestLookDamaged(t *testing.T) {
 	looks, damaged, err := db.Looks(testCtx)
 	if err != nil || len(looks) != 1 || looks[0].Repository != 200 || len(damaged) != 1 || damaged[0].Key != "looks/7/100" {
 		t.Errorf("Looks = %+v, %v, %v; want the other, and the damaged one apart", looks, damaged, err)
+	}
+	if has, err := db.HasLook(testCtx, 7, 100); !has || err != nil {
+		t.Errorf("HasLook = %v, %v; want it there", has, err)
 	}
 	if err := db.RenewLook(testCtx, l, at(11)); !isDamaged(err, "looks/7/100") {
 		t.Errorf("RenewLook = %v, want a damaged record", err)

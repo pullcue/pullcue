@@ -79,7 +79,7 @@ func inOutage(t *testing.T, s store.Store, test func(*outage)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		o := &outage{T: t, begun: time.Now(), mem: s, db: records.New(s), logged: &lockedBuffer{}}
-		o.gh = &fakeGitHub{o: o, repos: map[int64]*fakeRepo{}}
+		o.gh = &fakeGitHub{o: o, repos: map[int64]*fakeRepo{}, covers: map[int64]int64{}}
 		test(o)
 	})
 }
@@ -96,11 +96,15 @@ func (o *outage) until(t time.Time) {
 	time.Sleep(d)
 }
 
-// missed records that a repository of an installation missed webhooks.
+// missed records that a repository of an installation missed webhooks. The installation
+// covers the repository, unless the test has said otherwise.
 func (o *outage) missed(installation, repo int64, times ...time.Time) {
 	o.Helper()
 	if _, err := o.db.AddMissed(ctx, records.InstallationID(installation), records.RepositoryID(repo), times, o.now()); err != nil {
 		o.Fatal(err)
+	}
+	if _, said := o.gh.covers[repo]; !said {
+		o.gh.covers[repo] = installation
 	}
 }
 
@@ -165,10 +169,10 @@ func (o *outage) entries() []string {
 // fakeRepo is a repository on GitHub. Its pull requests are kept with the times at
 // which they were last updated.
 type fakeRepo struct {
-	id, owner int64
-	name      string
-	prs       map[int]githubapp.PullRequest
-	updated   map[int]time.Time
+	id      int64
+	name    string
+	prs     map[int]githubapp.PullRequest
+	updated map[int]time.Time
 	// runs are the workflow runs that have finished, by their commit.
 	runs map[string][]githubapp.WorkflowRunEvent
 }
@@ -185,6 +189,9 @@ type fakeGitHub struct {
 	mu sync.Mutex
 	// repos are the repositories by ID.
 	repos map[int64]*fakeRepo
+	// covers is the installation that covers each repository, by their IDs, or 0 for
+	// none.
+	covers map[int64]int64
 	// before runs before each call, by the name of the operation, and can refuse it.
 	// n is the number of the pull request, for a read of one.
 	before func(op string, installation int64, n int) error
@@ -200,9 +207,9 @@ type fakeGitHub struct {
 	reading, most int
 }
 
-// repo makes a repository of the account that owns the GitHub App.
+// repo makes a repository, which every installation can read.
 func (f *fakeGitHub) repo(id int64) *fakeRepo {
-	r := &fakeRepo{id: id, owner: owner, name: fmt.Sprintf("acme/r%d", id), prs: map[int]githubapp.PullRequest{}, updated: map[int]time.Time{}, runs: map[string][]githubapp.WorkflowRunEvent{}}
+	r := &fakeRepo{id: id, name: fmt.Sprintf("acme/r%d", id), prs: map[int]githubapp.PullRequest{}, updated: map[int]time.Time{}, runs: map[string][]githubapp.WorkflowRunEvent{}}
 	f.repos[id] = r
 	return r
 }
@@ -232,11 +239,19 @@ func (f *fakeGitHub) RepositoryByID(ctx context.Context, installation, id int64)
 	if !ok {
 		return githubapp.Repository{}, false, nil
 	}
-	return githubapp.Repository{ID: r.id, FullName: r.name, Owner: githubapp.Account{ID: r.owner}}, true, nil
+	return githubapp.Repository{ID: r.id, FullName: r.name}, true, nil
 }
 
-func (f *fakeGitHub) Serves(_ context.Context, account int64) (bool, error) {
-	return account == owner, f.call("serves", 0, 0)
+func (f *fakeGitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
+	if err := errors.Join(f.call("installation", 0, 0), ctx.Err()); err != nil {
+		return githubapp.Installation{}, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.repos[id] == nil || f.covers[id] == 0 {
+		return githubapp.Installation{}, false, nil
+	}
+	return githubapp.Installation{ID: f.covers[id]}, true, nil
 }
 
 func (f *fakeGitHub) named(name string) *fakeRepo {
@@ -1054,12 +1069,13 @@ func TestALookGoesBackForACheck(t *testing.T) {
 // failures are the answers that say something about an installation, by the call that
 // gives them.
 func TestWhatEndsALook(t *testing.T) {
-	gone := fmt.Errorf("GitHub gives no token: %w", githubapp.ErrInstallationGone)
+	uninstalled := fmt.Errorf("GitHub gives no token: %w", githubapp.ErrInstallationGone)
 	frozen := fmt.Errorf("reading: %w", &githubapp.Error{Method: "POST", Path: "/x", Status: 403, Message: "This installation has been suspended"})
 	queried := &githubapp.GraphQLError{Errors: []githubapp.GraphQLMessage{{Type: "RATE_LIMITED", Message: "API rate limit exceeded"}}, LimitedUntil: at(50)}
 	const (
 		attrs   = " installation=7 repository_id=100"
 		notSeen = `msg="a repository that missed webhooks is not looked at" installation=7 `
+		gone    = notSeen + `repository_id=100 reason="it has been deleted, or the GitHub App does not cover it any more, or PullCue does not serve the account that owns it"`
 	)
 	for _, tt := range []struct {
 		name  string
@@ -1075,23 +1091,33 @@ func TestWhatEndsALook(t *testing.T) {
 		line   string
 	}{
 		{name: "the repository is gone", setup: func(o *outage, _ *fakeRepo) { delete(o.gh.repos, 100) }, looked: true,
-			line: notSeen + `repository_id=100 reason="it has been deleted, or the GitHub App does not cover it any more"`},
-		{name: "an account that PullCue does not serve", setup: func(_ *outage, r *fakeRepo) { r.owner = 2 }, looked: true,
-			line: notSeen + `repository=acme/r100 repository_id=100 reason="PullCue does not serve the account that owns it"`},
-		{name: "uninstalled", op: "repository", err: gone, looked: true,
+			line: gone},
+		{name: "the repository goes after GitHub has said who covers it", setup: func(o *outage, _ *fakeRepo) {
+			o.gh.before = func(op string, _ int64, _ int) error {
+				if op == "repository" {
+					delete(o.gh.repos, 100)
+				}
+				return nil
+			}
+		}, looked: true, line: gone},
+		// The installation can still read it, if it is public.
+		{name: "taken out of the installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 0 }, looked: true, line: gone},
+		{name: "in another installation", setup: func(o *outage, _ *fakeRepo) { o.gh.covers[100] = 8 }, looked: true, line: gone},
+		{name: "uninstalled", op: "repository", err: uninstalled, looked: true,
 			line: notSeen + `repository_id=100 reason="the GitHub App is not installed there any more"`},
-		{name: "uninstalled during the look", op: "read", err: gone, looked: true,
+		{name: "uninstalled during the look", op: "read", err: uninstalled, looked: true,
 			line: notSeen + `repository=acme/r100 repository_id=100 reason="the GitHub App is not installed there any more"`},
 
 		{name: "suspended", op: "repository", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
 		{name: "suspended during the look", op: "read", err: frozen, retry: at(45), line: "because the GitHub App is suspended there"},
+		{name: "a rate limit on the installation of the repository", op: "installation", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\"" + attrs},
 		{name: "a rate limit on the repository", op: "repository", err: refusedLimit(at(50)), line: "because GitHub's rate limit is reached\"" + attrs},
 		{name: "a rate limit on the list", op: "list", err: queried, line: "because GitHub's rate limit is reached"},
 		{name: "a rate limit on a pull request", op: "read", err: queried, line: "until=2026-12-17T10:50:00.000Z"},
 
 		{name: "a 403 that names no limit", op: "list", err: &githubapp.Error{Status: 403, Message: "Resource not accessible by integration"},
 			retry: at(31), fails: 1, line: "failed; trying again later"},
-		{name: "who owns the app is not known", op: "serves", err: errBad, retry: at(31), fails: 1, line: "failed; trying again later"},
+		{name: "which installation covers it is not known", op: "installation", err: errBad, retry: at(31), fails: 1, line: "failed; trying again later"},
 		// The next look finds the repository by its ID again.
 		{name: "renamed before the list", op: "list", setup: func(o *outage, r *fakeRepo) {
 			o.gh.before = func(op string, _ int64, _ int) error {
@@ -1149,7 +1175,7 @@ func TestWhatEndsALook(t *testing.T) {
 				o.wantLines("ERROR")
 
 				// All is well later on.
-				o.gh.before, r.owner = nil, owner
+				o.gh.before, o.gh.covers[100] = nil, 7
 				o.gh.made()
 				o.until(at(51))
 				o.run(k)
@@ -1182,7 +1208,7 @@ func TestARateLimitStopsTheInstallation(t *testing.T) {
 		}
 		k := o.copyOf()
 		o.run(k)
-		if got, want := o.gh.made(), []string{"repository", "serves", "list", "repository", "serves", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
+		if got, want := o.gh.made(), []string{"installation", "repository", "list", "installation", "repository", "list"}; !slices.Equal(got[:len(want)], want) || len(got) != len(want)+3 {
 			t.Errorf("calls %q, want one look to meet the limit and the other installation's to be made", got)
 		}
 		o.wantLooked(102)

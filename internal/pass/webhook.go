@@ -123,7 +123,8 @@ func (r *Runner) installationRemoved(ctx context.Context, inst records.Installat
 }
 
 // repositoriesRemoved deletes everything stored about the pull requests of
-// repositories taken out of an installation.
+// repositories taken out of an installation. One that was given back since is left
+// alone.
 func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.InstallationID, ids []int64) error {
 	if inst <= 0 {
 		return nil
@@ -132,10 +133,38 @@ func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.Installat
 		if id <= 0 {
 			continue
 		}
+		back, err := r.givenBack(ctx, inst, id)
+		if err != nil {
+			return err
+		}
+		if back {
+			r.Log.Info("repository removed and given back since, so its pull requests are kept", "installation", int64(inst), "repository_id", id)
+			continue
+		}
 		if err := r.Records.DeleteRepository(ctx, inst, records.RepositoryID(id)); err != nil {
 			return err
 		}
 		r.Log.Info("repository removed, so its pull requests are forgotten", "installation", int64(inst), "repository_id", id)
 	}
 	return nil
+}
+
+// givenBack reports whether an installation covers a repository at present, although a
+// webhook says that it was taken out. GitHub is asked only about a repository that missed
+// webhooks not long ago. Catch-up asks for the webhook of a removal again, and it
+// arrives after the look at the repository has begun or ended. What the look needs, or
+// has recorded as told, must not be deleted then.
+//
+// Reading the repository would not do, because an installation can read every public
+// repository.
+func (r *Runner) givenBack(ctx context.Context, inst records.InstallationID, id int64) (bool, error) {
+	missed, err := r.Records.HasLook(ctx, inst, records.RepositoryID(id))
+	if err != nil || !missed {
+		return false, err
+	}
+	covers, ok, err := r.GitHub.RepositoryInstallationByID(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("reading which installation covers the repository %d: %w", id, err)
+	}
+	return ok && covers.ID == int64(inst), nil
 }

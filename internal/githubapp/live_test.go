@@ -149,7 +149,11 @@ func TestLiveClient(t *testing.T) {
 	if again, ok, err := c.RepositoryByID(ctx, repo.ID); err != nil || !ok || again != repo {
 		t.Errorf("the sandbox by ID: %+v, ok %v, err %v", again, ok, err)
 	}
-	// Repository 1 is public and the app is not installed on it.
+	// Repository 1 is public and the app is not installed on it. The installation can
+	// read it all the same.
+	if other, ok, err := c.RepositoryByID(ctx, 1); err != nil || !ok || other.Private {
+		t.Errorf("a public repository the app is not installed on: %+v, ok %v, err %v", other, ok, err)
+	}
 	if _, ok, err := a.RepositoryInstallationByID(ctx, 1); err != nil || ok {
 		t.Errorf("a repository the app is not installed on: installed %v, %v", ok, err)
 	}

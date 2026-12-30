@@ -4,8 +4,10 @@
 package pass
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -322,6 +324,118 @@ func TestRemovals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The webhook of a removal that was missed arrives after the look at the repository has
+// begun. GitHub says whether the repository was given back since. It is asked only about
+// one that has a record of a look.
+func TestARemovalAfterALook(t *testing.T) {
+	const other = 200
+	errNoAnswer := errors.New("no answer")
+	for _, tc := range []struct {
+		name   string
+		covers map[int64]int64
+		err    error
+		looked bool
+		// keep is whether what is stored about the repository stays.
+		keep bool
+		line string
+	}{
+		{name: "given back", covers: map[int64]int64{100: 7}, keep: true, line: `msg="repository removed and given back since, so its pull requests are kept" installation=7 repository_id=100`},
+		{name: "given back, and looked at already", covers: map[int64]int64{100: 7}, looked: true, keep: true, line: "given back since"},
+		{name: "gone", line: `msg="repository removed, so its pull requests are forgotten" installation=7 repository_id=100`},
+		{name: "gone, and looked at already", looked: true, line: "are forgotten"},
+		{name: "another installation has it", covers: map[int64]int64{100: 8}, line: "are forgotten"},
+		{name: "GitHub does not say", err: errNoAnswer, keep: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			var logged bytes.Buffer
+			e.log = slog.New(slog.NewTextHandler(&logged, nil))
+			e.r = e.runner()
+			e.deliver(t, open())
+			seedOther(t, e, records.PRRef{Installation: 7, Repository: other, Number: 1})
+			if _, err := e.db.AddMissed(ctx, 7, 100, []time.Time{clock}, clock); err != nil {
+				t.Fatal(err)
+			}
+			if tc.looked {
+				looks, _, err := e.db.Looks(ctx)
+				if err != nil || len(looks) != 1 {
+					t.Fatalf("Looks = %v, %v", looks, err)
+				}
+				l, _, err := e.db.ClaimLook(ctx, looks[0], "a", clock.Add(time.Hour))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ended, err := e.db.EndLook(ctx, l); err != nil || !ended {
+					t.Fatalf("EndLook = %v, %v", ended, err)
+				}
+			}
+			of := func(repo string) (keys []string) {
+				for _, k := range append(e.stored(t), e.keys(t, "looks/")...) {
+					if strings.Contains(k, "/7/"+repo) {
+						keys = append(keys, k)
+					}
+				}
+				return keys
+			}
+			before := of("100")
+			if len(before) < 3 {
+				t.Fatalf("only %q is stored", before)
+			}
+			e.gh.covers, e.gh.coversErr = tc.covers, tc.err
+
+			logged.Reset()
+			err := e.handle(githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{other, 100}})
+			if !errors.Is(err, tc.err) {
+				t.Errorf("handling it = %v, want %v", err, tc.err)
+			}
+			if !slices.Equal(e.gh.asked, []int64{100}) {
+				t.Errorf("asked about %v, want 100 alone", e.gh.asked)
+			}
+			if left := of("200"); len(left) != 0 {
+				t.Errorf("left of the other repository: %q", left)
+			}
+			want := before
+			if !tc.keep {
+				want = nil
+			}
+			if got := of("100"); !slices.Equal(got, want) {
+				t.Errorf("left %q, want %q", got, want)
+			}
+			if !strings.Contains(logged.String(), tc.line) {
+				t.Errorf("the log lacks %s:\n%s", tc.line, &logged)
+			}
+		})
+	}
+}
+
+// Whether a repository has a record of a look cannot be read.
+func TestARemovalWithNoAnswerAboutALook(t *testing.T) {
+	s := &unreadable{}
+	e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
+	e.deliver(t, open())
+	before := e.stored(t)
+	s.prefix = "looks/"
+	if err := e.handle(githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}}); !errors.Is(err, errUnlistable) {
+		t.Errorf("handling it = %v, want %v", err, errUnlistable)
+	}
+	if got := e.stored(t); !slices.Equal(got, before) {
+		t.Errorf("left %q, want %q", got, before)
+	}
+}
+
+// unreadable is a store that does not read the keys that begin with prefix.
+type unreadable struct {
+	store.Store
+	prefix string
+}
+
+func (s *unreadable) Get(ctx context.Context, key string) (store.Record, error) {
+	if s.prefix != "" && strings.HasPrefix(key, s.prefix) {
+		return store.Record{}, errUnlistable
+	}
+	return s.Store.Get(ctx, key)
 }
 
 // unlistable is a store that does not list the keys that begin with prefix.
