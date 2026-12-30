@@ -194,9 +194,6 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 	}
 	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromLook: s.fromLook, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
 		Delivery: r.Channels, Happened: s.happened, GitHubDelivery: s.githubDelivery}
-	if s.check != nil && s.check.Failed {
-		in.FailedCheck = s.check.Name
-	}
 	if found {
 		in.Old = &record
 		if err := r.handOver(ctx, record); err != nil {

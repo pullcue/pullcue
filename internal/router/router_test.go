@@ -418,39 +418,42 @@ func TestChecksFailedForTheAuthor(t *testing.T) {
 	})
 }
 
-// A check that fails again is told to whoever has not been told of it. The record
-// having it as failed does not say that anyone was.
-func TestACheckThatFailsAgain(t *testing.T) {
+// A check that has failed is told at any later pass to whoever has not been told of
+// it. The record having it as failed does not say that anyone was.
+func TestAFailedCheckThatSomeoneWasNotToldOf(t *testing.T) {
 	const told, untold = "U1 checks_failed aaa", "U2 checks_failed aaa"
 	b := newBench(t)
 	b.in.Author.Destinations = append(b.in.Author.Destinations, Destination{slack, "U2"})
 	b.in.Author.Repo.Filters = records.RepoFilters{RequiredChecksOnly: true, IgnoreChecks: []string{"flaky*"}, RequireLabels: []string{"ready"}}
 	ready := labelled(waiting(), "ready")
-	// failed is a webhook of a check that failed at a time after now.
-	failed := func(name string, after time.Duration) func(*Input) {
-		return func(in *Input) { in.FailedCheck, in.Happened = name, in.Now.Add(after) }
+	// at is a pass for what happened at a time after now.
+	at := func(after time.Duration) func(*Input) {
+		return func(in *Input) { in.Happened = in.Now.Add(after) }
+	}
+	unignored := func(in *Input) {
+		at(0)(in)
+		in.Author.Repo.Filters.IgnoreChecks = nil
 	}
 	b.steps([]step{
 		{name: "opened", gh: waiting()},
-		{name: "one fails that the labels rule out", gh: checked(waiting(), "lint"), change: failed("lint", 0)},
-		{name: "and once more after a label", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{told, untold}},
-		{name: "the webhook of a failure that this entry is about", gh: checked(ready, "lint"), change: failed("lint", -2*time.Minute)},
-		{name: "it fails again before anyone is told", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{told, untold}},
+		{name: "one fails that the labels rule out", gh: checked(waiting(), "lint"), change: at(0)},
+		{name: "the label is added", gh: checked(ready, "lint"), change: at(0), want: []string{told, untold}},
+		{name: "what happened before that entry", gh: checked(ready, "lint"), change: at(-2 * time.Minute)},
+		{name: "another change before anyone is told", gh: checked(ready, "lint"), change: at(0), want: []string{told, untold}},
 	})
-	b.in.Shown = []records.Shown{{PR: ref, Delivery: slack, Destination: "U1", Life: "life1", Told: []string{records.CheckFailedKey("aaa", "lint")}}}
+	shown := func(to string) records.Shown {
+		return records.Shown{PR: ref, Delivery: slack, Destination: to, Life: "life1", Told: []string{records.CheckFailedKey("aaa", "lint")}}
+	}
+	b.in.Shown = []records.Shown{shown("U1")}
+	b.steps([]step{{name: "with one told", gh: checked(ready, "lint"), change: at(0), want: []string{untold}}})
+	b.in.Shown = append(b.in.Shown, shown("U2"))
 	b.steps([]step{
-		{name: "again, with one told", gh: checked(ready, "lint"), change: failed("lint", 0), want: []string{untold}},
-		{name: "an optional one, again", gh: checked(ready, "lint", "!docs"), change: failed("docs", 0)},
-		{name: "one that is ignored, again", gh: checked(ready, "lint", "flaky-e2e"), change: failed("flaky-e2e", 0)},
-		{name: "no longer ignored", gh: checked(ready, "lint", "flaky-e2e"), want: []string{told, untold}, change: func(in *Input) {
-			failed("flaky-e2e", 0)(in)
-			in.Author.Repo.Filters.IgnoreChecks = nil
-		}},
-		{name: "one that has passed since", gh: checked(ready, "lint=SUCCESS", "flaky-e2e"), change: failed("lint", 0)},
-		{name: "one that fails as the pull request closes", gh: closedPR(checked(ready, "flaky-e2e"), closedAt), change: func(in *Input) {
-			failed("flaky-e2e", 0)(in)
-			in.Author.Repo.Filters.IgnoreChecks = nil
-		}},
+		{name: "with both told", gh: checked(ready, "lint"), change: at(0)},
+		{name: "an optional one", gh: checked(ready, "lint", "!docs"), change: at(0)},
+		{name: "one that is ignored", gh: checked(ready, "lint", "flaky-e2e"), change: at(0)},
+		{name: "ignored no more", gh: checked(ready, "lint", "flaky-e2e"), change: unignored, want: []string{told, untold}},
+		{name: "one that has passed since", gh: checked(ready, "flaky-e2e=SUCCESS"), change: unignored},
+		{name: "one that fails as the pull request closes", gh: closedPR(checked(ready, "flaky-e2e"), closedAt), change: unignored},
 	})
 }
 
@@ -683,9 +686,9 @@ func TestTheTeamsOfReviewsInALook(t *testing.T) {
 	}
 }
 
-// In a look's pass a check that the record has as failed is told to whoever has not
-// been told of it.
-func TestAFailedCheckOnRecordInALook(t *testing.T) {
+// A check that the record has as failed is told to whoever has not been told of it, in
+// the pass of a webhook or of a look.
+func TestAFailedCheckOnRecord(t *testing.T) {
 	const first, second = "U1 checks_failed aaa", "U2 checks_failed aaa"
 	told := func(destination, life, head string, checks ...string) records.Shown {
 		s := records.Shown{PR: ref, Delivery: slack, Destination: destination, Life: life}
@@ -697,7 +700,7 @@ func TestAFailedCheckOnRecordInALook(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		shown []records.Shown
-		// gh is what the look reads, or if it is nil the pull request as it was.
+		// gh is what the pass reads, or if it is nil the pull request as it was.
 		gh     *githubapp.PullRequest
 		change func(*Input)
 		want   []string
@@ -714,8 +717,8 @@ func TestAFailedCheckOnRecordInALook(t *testing.T) {
 		{name: "merged since", gh: ptr(mergedPR(checked(waiting(), "lint")))},
 		{name: "on another head commit", shown: []records.Shown{told("U1", "life1", "aaa", "lint"), told("U2", "life1", "aaa", "lint")}, gh: ptr(pushed("bbb", checked(waiting(), "lint"))), want: []string{"U1 checks_failed bbb", "U2 checks_failed bbb"}},
 		{name: "on another head commit, where it has passed", gh: ptr(pushed("bbb", checked(waiting(), "lint=SUCCESS")))},
-		{name: "an entry was queued since the time of the look", change: func(in *Input) { in.Happened = start.Add(-time.Hour) }},
-		{name: "a webhook's pass", change: func(in *Input) { in.FromLook = false }},
+		{name: "an entry was queued since the time of the pass", change: func(in *Input) { in.Happened = start.Add(-time.Hour) }},
+		{name: "in a look's pass", change: func(in *Input) { in.FromLook = true }, want: []string{first, second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t)
@@ -727,7 +730,7 @@ func TestAFailedCheckOnRecordInALook(t *testing.T) {
 				gh = *tc.gh
 			}
 			got := b.pass(&gh, func(in *Input) {
-				in.FromLook, in.Happened = true, in.Now
+				in.Happened = in.Now
 				if tc.change != nil {
 					tc.change(in)
 				}

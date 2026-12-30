@@ -43,38 +43,25 @@ func (p *pass) personal() {
 
 // tellChecks queues the checks that failed on the head commit, if one that counts
 // for the author fails that did not before. The record says that a check has failed
-// whether or not anyone was told, so the check that a webhook reports is queued
-// again for a destination that has not been told of it. A look's pass has no such
-// webhook, so it queues them for a destination that has not been told of one of them.
+// whether or not anyone was told, so any later pass queues them for a destination that
+// has not been told of one of them. The author may have linked their account since, or
+// asked for more, or the chat platform refused the message.
+//
+// An entry is about every check that had failed when it was queued. So a pass for what
+// happened before that queues no other, and the webhooks of checks that fail together,
+// or a webhook that is delivered again, lead to one.
 func (p *pass) tellChecks() {
 	e := records.Entry{Event: records.EventChecksFailed, Head: p.next.HeadSHA}
 	before := len(p.entries)
 	switch {
 	case newFailure(p.prev.Checks, p.next.Checks, p.Author.Repo.Filters):
 		p.tell(settings.ChecksFailed, e)
-	case p.failedAgain():
-		key := records.CheckFailedKey(p.next.HeadSHA, p.FailedCheck)
-		p.tellThose(settings.ChecksFailed, e, func(d Destination) bool {
-			return !shownTo(p.Shown, d.Delivery, d.Name, p.prev.Life).HasTold(key)
-		})
-	case p.FromLook && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued):
-		// An entry queued since the time that the round or the look goes by is about
-		// every check that has failed, so one that goes on queues no other.
+	case p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued):
 		p.tellThose(settings.ChecksFailed, e, p.untoldCheck)
 	}
 	if len(p.entries) > before {
 		p.next.Checks.Queued = p.now
 	}
-}
-
-// failedAgain says whether the check that a webhook reports as failed counts for
-// the author and still fails, and failed after an entry about the commit's checks
-// was last queued. That entry is about every check that had failed by then, so the
-// webhooks of checks that fail together, and a webhook that is delivered again,
-// queue no more of them.
-func (p *pass) failedAgain() bool {
-	return p.FailedCheck != "" && p.next.State == records.PROpen && p.Happened.After(p.next.Checks.Queued) &&
-		slices.ContainsFunc(CountingChecks(p.next.Checks.Failed, p.Author.Repo.Filters), func(c records.FailedCheck) bool { return c.Name == p.FailedCheck })
 }
 
 // untoldCheck says whether a check that counts for the author fails on the head

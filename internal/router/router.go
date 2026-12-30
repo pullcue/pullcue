@@ -45,10 +45,8 @@ type Input struct {
 	// LabelsWaited is set at the end of a wait for labels, so that the rules are
 	// tested although nothing changed.
 	LabelsWaited bool
-	// AboutCheck is set when a check calls for the pass, and FailedCheck is its
-	// name if a webhook reports that it failed on the head commit.
-	AboutCheck  bool
-	FailedCheck string
+	// AboutCheck is set when a check calls for the pass.
+	AboutCheck bool
 	// Run is the failed workflow run that a webhook reports, or nil.
 	Run *records.FailedRun
 	// Kept is set when the pass handles a failure that was kept for a commit, as
