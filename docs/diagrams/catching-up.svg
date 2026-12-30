@@ -1,72 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Five steps in PullCue, between GitHub above and the data store below: find the place in GitHub&#39;s log, read the log, pick the failures, ask for them again, and handle each webhook as it arrives." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 574" role="img" aria-label="Six steps in PullCue, between GitHub above and the data store below: find the place in GitHub&#39;s log, read the log, note the repositories that missed a webhook, list the pull requests that changed in each, make a pass over each, and mark the repository as looked at." font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
 <rect width="1400" height="574" fill="#f8f3eb"/>
 <rect x="20" y="172" width="1360" height="200" rx="14" fill="#f1e9de" stroke="#b3a796" stroke-width="1.5" stroke-dasharray="6 5"/>
-<polyline points="148,490 148,363" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="148,354 143,363 153,363" fill="#6f6878"/>
-<polyline points="263,287 300,287" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="309,287 300,282 300,292" fill="#6f6878"/>
-<polyline points="423,84 423,211" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="423,220 418,211 428,211" fill="#6f6878"/>
-<polyline points="538,287 575,287" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="584,287 575,282 575,292" fill="#6f6878"/>
-<polyline points="698,354 698,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="698,490 693,481 703,481" fill="#6f6878"/>
-<polyline points="813,287 850,287" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="859,287 850,282 850,292" fill="#6f6878"/>
-<polyline points="973,220 973,93" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="973,84 968,93 978,93" fill="#6f6878"/>
-<polyline points="973,354 973,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="973,490 968,481 978,481" fill="#6f6878"/>
-<polyline points="1248,84 1248,211" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="1248,220 1243,211 1253,211" fill="#6f6878"/>
-<polyline points="1210,354 1210,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="1210,490 1205,481 1215,481" fill="#6f6878"/>
-<polyline points="1286,354 1286,481" fill="none" stroke="#6f6878" stroke-width="2"/>
-<polygon points="1286,490 1281,481 1291,481" fill="#6f6878"/>
+<polyline points="125,490 125,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="125,354 120,363 130,363" fill="#6f6878"/>
+<polyline points="217,287 254,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="263,287 254,282 254,292" fill="#6f6878"/>
+<polyline points="354,84 354,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="354,220 349,211 359,211" fill="#6f6878"/>
+<polyline points="446,287 483,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="492,287 483,282 483,292" fill="#6f6878"/>
+<polyline points="553,354 553,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="553,490 548,481 558,481" fill="#6f6878"/>
+<polyline points="614,354 614,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="614,490 609,481 619,481" fill="#6f6878"/>
+<polyline points="812,84 812,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,220 807,211 817,211" fill="#6f6878"/>
+<polyline points="812,490 812,363" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="812,354 807,363 817,363" fill="#6f6878"/>
+<polyline points="904,287 941,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="950,287 941,282 941,292" fill="#6f6878"/>
+<polyline points="1041,84 1041,211" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1041,220 1036,211 1046,211" fill="#6f6878"/>
+<polyline points="1041,354 1041,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1041,490 1036,481 1046,481" fill="#6f6878"/>
+<polyline points="1133,287 1170,287" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1179,287 1170,282 1170,292" fill="#6f6878"/>
+<polyline points="1270,354 1270,481" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="1270,490 1265,481 1275,481" fill="#6f6878"/>
 <rect x="20" y="20" width="1360" height="64" rx="10" fill="#ebe3d6" stroke="#a89d8c" stroke-width="1.5"/>
 <text x="700" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">GitHub</text>
 <text x="700" y="68" text-anchor="middle" font-size="15" fill="#625d68">keeps a log of every webhook for 3 days</text>
-<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue: at startup and every 15 minutes</text>
+<text x="34" y="196" text-anchor="start" font-size="15" font-weight="700" fill="#a9361f">PullCue</text>
 <rect x="20" y="490" width="1360" height="64" rx="10" fill="#ffffff" stroke="#211d2d" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="700" y="527" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Data store</text>
-<rect x="34" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="90" cy="276" r="10" fill="#211d2d"/>
-<text x="90" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
-<text x="162" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Find its place</text>
-<text x="148" y="303" text-anchor="middle" font-size="15" fill="#625d68">when the log was last read</text>
-<text x="158" y="436" text-anchor="start" font-size="15" fill="#211d2d">a time</text>
-<rect x="309" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="368" cy="266" r="10" fill="#211d2d"/>
-<text x="368" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
-<text x="437" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Read the log</text>
-<text x="423" y="293" text-anchor="middle" font-size="15" fill="#625d68">back to then, and 5 minutes</text>
-<text x="423" y="313" text-anchor="middle" font-size="15" fill="#625d68">more</text>
-<text x="433" y="123" text-anchor="start" font-size="15" fill="#211d2d">each delivery and</text>
-<text x="433" y="143" text-anchor="start" font-size="15" fill="#211d2d">whether it worked</text>
-<rect x="584" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="629" cy="276" r="10" fill="#211d2d"/>
-<text x="629" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
-<text x="712" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Pick the failures</text>
-<text x="698" y="303" text-anchor="middle" font-size="15" fill="#625d68">those that never got through</text>
-<text x="708" y="426" text-anchor="start" font-size="15" fill="#211d2d">a note for each one</text>
-<text x="708" y="446" text-anchor="start" font-size="15" fill="#211d2d">still to come</text>
-<rect x="859" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="929" cy="276" r="10" fill="#211d2d"/>
-<text x="929" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
-<text x="987" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Ask again</text>
-<text x="973" y="303" text-anchor="middle" font-size="15" fill="#625d68">oldest first</text>
-<text x="983" y="133" text-anchor="start" font-size="15" fill="#211d2d">“send this one again”</text>
-<text x="983" y="426" text-anchor="start" font-size="15" fill="#211d2d">log read</text>
-<text x="983" y="446" text-anchor="start" font-size="15" fill="#211d2d">up to now</text>
-<rect x="1134" y="220" width="229" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="1208" cy="276" r="10" fill="#211d2d"/>
-<text x="1208" y="280" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
-<text x="1262" y="282" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Handle it</text>
-<text x="1248" y="303" text-anchor="middle" font-size="15" fill="#625d68">as in diagram 2</text>
-<text x="1258" y="123" text-anchor="start" font-size="15" fill="#211d2d">the same</text>
-<text x="1258" y="143" text-anchor="start" font-size="15" fill="#211d2d">webhook</text>
-<text x="1200" y="426" text-anchor="end" font-size="15" fill="#211d2d">queue</text>
-<text x="1200" y="446" text-anchor="end" font-size="15" fill="#211d2d">entries</text>
-<text x="1296" y="426" text-anchor="start" font-size="15" fill="#211d2d">clears</text>
-<text x="1296" y="446" text-anchor="start" font-size="15" fill="#211d2d">its note</text>
+<rect x="34" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="91" cy="255" r="10" fill="#211d2d"/>
+<text x="91" y="259" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="139" y="261" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Find its</text>
+<text x="125" y="284" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">place</text>
+<text x="125" y="305" text-anchor="middle" font-size="15" fill="#625d68">when the log was last</text>
+<text x="125" y="325" text-anchor="middle" font-size="15" fill="#625d68">read</text>
+<text x="135" y="436" text-anchor="start" font-size="15" fill="#211d2d">a time</text>
+<rect x="263" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="299" cy="266" r="10" fill="#211d2d"/>
+<text x="299" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="368" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Read the log</text>
+<text x="354" y="293" text-anchor="middle" font-size="15" fill="#625d68">back to then, and 5</text>
+<text x="354" y="313" text-anchor="middle" font-size="15" fill="#625d68">minutes more</text>
+<text x="364" y="123" text-anchor="start" font-size="15" fill="#211d2d">each delivery and</text>
+<text x="364" y="143" text-anchor="start" font-size="15" fill="#211d2d">whether it worked</text>
+<rect x="492" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="533" cy="266" r="10" fill="#211d2d"/>
+<text x="533" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="597" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Note where</text>
+<text x="583" y="293" text-anchor="middle" font-size="15" fill="#625d68">which repositories</text>
+<text x="583" y="313" text-anchor="middle" font-size="15" fill="#625d68">missed a webhook</text>
+<text x="543" y="426" text-anchor="end" font-size="15" fill="#211d2d">where, and</text>
+<text x="543" y="446" text-anchor="end" font-size="15" fill="#211d2d">since when</text>
+<text x="624" y="426" text-anchor="start" font-size="15" fill="#211d2d">log read</text>
+<text x="624" y="446" text-anchor="start" font-size="15" fill="#211d2d">up to now</text>
+<rect x="721" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="759" cy="256" r="10" fill="#211d2d"/>
+<text x="759" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="826" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">List the PRs</text>
+<text x="812" y="283" text-anchor="middle" font-size="15" fill="#625d68">updated since an hour</text>
+<text x="812" y="303" text-anchor="middle" font-size="15" fill="#625d68">before the first one</text>
+<text x="812" y="323" text-anchor="middle" font-size="15" fill="#625d68">missed</text>
+<text x="822" y="123" text-anchor="start" font-size="15" fill="#211d2d">PRs that</text>
+<text x="822" y="143" text-anchor="start" font-size="15" fill="#211d2d">changed</text>
+<text x="822" y="426" text-anchor="start" font-size="15" fill="#211d2d">where, and</text>
+<text x="822" y="446" text-anchor="start" font-size="15" fill="#211d2d">since when</text>
+<rect x="950" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="985" cy="266" r="10" fill="#211d2d"/>
+<text x="985" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+<text x="1055" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Look at each</text>
+<text x="1041" y="293" text-anchor="middle" font-size="15" fill="#625d68">with a pass, as in</text>
+<text x="1041" y="313" text-anchor="middle" font-size="15" fill="#625d68">diagram 2</text>
+<text x="1051" y="123" text-anchor="start" font-size="15" fill="#211d2d">state, checks,</text>
+<text x="1051" y="143" text-anchor="start" font-size="15" fill="#211d2d">workflow runs</text>
+<text x="1051" y="426" text-anchor="start" font-size="15" fill="#211d2d">queue</text>
+<text x="1051" y="446" text-anchor="start" font-size="15" fill="#211d2d">entries</text>
+<rect x="1179" y="220" width="183" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
+<circle cx="1239" cy="266" r="10" fill="#211d2d"/>
+<text x="1239" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="1284" y="272" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Mark it</text>
+<text x="1270" y="293" text-anchor="middle" font-size="15" fill="#625d68">or try again later if</text>
+<text x="1270" y="313" text-anchor="middle" font-size="15" fill="#625d68">something failed</text>
+<text x="1280" y="436" text-anchor="start" font-size="15" fill="#211d2d">looked at</text>
 </svg>

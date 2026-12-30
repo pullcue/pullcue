@@ -17,6 +17,8 @@
 <polygon points="630,366 621,361 621,371" fill="#6f6878"/>
 <polyline points="630,411 509,411" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="500,411 509,406 509,416" fill="#6f6878"/>
+<polyline points="400,322 400,229" fill="none" stroke="#6f6878" stroke-width="2"/>
+<polygon points="400,220 395,229 405,229" fill="#6f6878"/>
 <polyline points="770,130 891,130" fill="none" stroke="#6f6878" stroke-width="2"/>
 <polygon points="900,130 891,125 891,135" fill="#6f6878"/>
 <polyline points="900,175 779,175" fill="none" stroke="#6f6878" stroke-width="2"/>
@@ -63,11 +65,12 @@
 <text x="400" y="159" text-anchor="middle" font-size="15" fill="#625d68">works out what changed</text>
 <text x="400" y="179" text-anchor="middle" font-size="15" fill="#625d68">and who is told</text>
 <rect x="300" y="322" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
-<circle cx="359" cy="368" r="10" fill="#211d2d"/>
-<text x="359" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
-<text x="414" y="374" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Catch-up</text>
-<text x="400" y="395" text-anchor="middle" font-size="15" fill="#625d68">finds the webhooks that</text>
-<text x="400" y="415" text-anchor="middle" font-size="15" fill="#625d68">were missed</text>
+<circle cx="359" cy="358" r="10" fill="#211d2d"/>
+<text x="359" y="362" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+<text x="414" y="364" text-anchor="middle" font-size="17" font-weight="700" fill="#211d2d">Catch-up</text>
+<text x="400" y="385" text-anchor="middle" font-size="15" fill="#625d68">looks at what changed</text>
+<text x="400" y="405" text-anchor="middle" font-size="15" fill="#625d68">where webhooks were</text>
+<text x="400" y="425" text-anchor="middle" font-size="15" fill="#625d68">missed</text>
 <rect x="900" y="86" width="200" height="134" rx="10" fill="#ffffff" stroke="#d84d2c" stroke-width="1.5"/>
 <circle cx="939" cy="142" r="10" fill="#211d2d"/>
 <text x="939" y="146" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
@@ -95,16 +98,20 @@
 <text x="1000" y="801" text-anchor="middle" font-size="15" fill="#625d68">Prometheus</text>
 <text x="235" y="119" text-anchor="middle" font-size="15" fill="#211d2d">webhooks</text>
 <text x="235" y="196" text-anchor="middle" font-size="15" fill="#211d2d">reads the PR</text>
-<text x="235" y="355" text-anchor="middle" font-size="15" fill="#211d2d">delivery log</text>
-<text x="235" y="432" text-anchor="middle" font-size="15" fill="#211d2d">“send it again”</text>
+<text x="235" y="335" text-anchor="middle" font-size="15" fill="#211d2d">delivery log,</text>
+<text x="235" y="355" text-anchor="middle" font-size="15" fill="#211d2d">changed PRs</text>
+<text x="235" y="432" text-anchor="middle" font-size="15" fill="#211d2d">asks to send</text>
+<text x="235" y="452" text-anchor="middle" font-size="15" fill="#211d2d">a few again</text>
 <text x="565" y="99" text-anchor="middle" font-size="15" fill="#211d2d">PR record,</text>
 <text x="565" y="119" text-anchor="middle" font-size="15" fill="#211d2d">queue entries</text>
 <text x="565" y="196" text-anchor="middle" font-size="15" fill="#211d2d">rules, settings,</text>
 <text x="565" y="216" text-anchor="middle" font-size="15" fill="#211d2d">links</text>
-<text x="565" y="335" text-anchor="middle" font-size="15" fill="#211d2d">what it</text>
-<text x="565" y="355" text-anchor="middle" font-size="15" fill="#211d2d">asked for</text>
+<text x="565" y="335" text-anchor="middle" font-size="15" fill="#211d2d">repositories</text>
+<text x="565" y="355" text-anchor="middle" font-size="15" fill="#211d2d">to look at</text>
 <text x="565" y="432" text-anchor="middle" font-size="15" fill="#211d2d">read up to</text>
 <text x="565" y="452" text-anchor="middle" font-size="15" fill="#211d2d">when</text>
+<text x="410" y="266" text-anchor="start" font-size="15" fill="#211d2d">each PR</text>
+<text x="410" y="286" text-anchor="start" font-size="15" fill="#211d2d">that changed</text>
 <text x="835" y="99" text-anchor="middle" font-size="15" fill="#211d2d">queue entries,</text>
 <text x="835" y="119" text-anchor="middle" font-size="15" fill="#211d2d">PR record</text>
 <text x="835" y="196" text-anchor="middle" font-size="15" fill="#211d2d">what was told</text>

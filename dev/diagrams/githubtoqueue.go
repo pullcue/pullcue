@@ -32,7 +32,7 @@ var githubToQueue = diagram{
 			{0, "Repeats do no harm", "A webhook that arrives twice finds nothing changed the second time, so it queues nothing."},
 			{0, "The record is saved first", "It lists the entries it owes. If PullCue stops before they are queued, the next pass for that PR queues them."},
 			{0, "Two webhooks at once", "A save fails if another pass saved the record first. The pass then starts again from step 2. It gives up after 10 starts."},
-			{0, "If a step fails", "PullCue answers with an error. GitHub logs the failure, and catch-up asks for the webhook again, as diagram 6 shows."},
+			{0, "If a step fails", "PullCue answers with an error. GitHub logs the failure, and catch-up looks at the repository later, as diagram 6 shows."},
 			{0, "Checks and workflows", "They name a commit, not a PR. PullCue looks up which PR has that commit. A failure that arrives before its PR is kept for 24 hours."},
 			{0, "Webhooks from other accounts", "PullCue serves only the account or enterprise that owns its GitHub App. It ignores webhooks from any other account, and uninstalls itself from there."},
 			{0, "Renamed reviewers", "The record identifies reviewers by the ID of their GitHub account, so a new login does not make someone a new reviewer."},
