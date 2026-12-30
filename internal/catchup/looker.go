@@ -27,8 +27,9 @@ const (
 	// idleListEvery is how often Run lists the records while none waits and nothing has
 	// woken this copy. A list reads every record there is, those looked at already
 	// included, which stay for 4 days, and Firestore charges for each. What a pass of
-	// this copy adds comes with a wake, so only a record that another copy added, and
-	// did not live to look at, waits this long.
+	// this copy adds comes with a wake. So only two records can wait this long: one that
+	// another copy added and did not live to look at, and one that this copy wrote
+	// although the store reported a failure.
 	idleListEvery = 15 * time.Minute
 	// renewEvery is how often a look says that it is still going on. Another copy
 	// may take it over 3 minutes after it last did.

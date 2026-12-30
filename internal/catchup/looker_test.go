@@ -1643,11 +1643,12 @@ func (s *stopping) Put(ctx context.Context, r store.Record) (store.Version, erro
 }
 
 // listed is a store that counts the lists of the looks' records, and fails them while
-// broken is set.
+// broken is set. after is called once a list has been read, if it is set.
 type listed struct {
 	store.Store
 	n      int
 	broken error
+	after  func()
 }
 
 func (s *listed) List(ctx context.Context, prefix string) ([]store.Record, error) {
@@ -1658,7 +1659,11 @@ func (s *listed) List(ctx context.Context, prefix string) ([]store.Record, error
 	if s.broken != nil {
 		return nil, s.broken
 	}
-	return s.Store.List(ctx, prefix)
+	recs, err := s.Store.List(ctx, prefix)
+	if s.after != nil {
+		s.after()
+	}
+	return recs, err
 }
 
 // lists gives how often a copy that runs each minute until a time lists the records.
@@ -1701,6 +1706,26 @@ func TestAnIdleLookerListsSeldom(t *testing.T) {
 		if got := s.lists(o, k, at(110)); got != 1 {
 			t.Errorf("%d lists in the 15 minutes after the look, want the one that finds nothing", got)
 		}
+	})
+}
+
+// A pass adds a record and wakes the copy just after a list was read, which does not
+// have the record. The next run lists again.
+func TestAWakeDuringAList(t *testing.T) {
+	s := &listed{Store: store.NewMemory()}
+	inOutage(t, s, func(o *outage) {
+		o.gh.repo(100).many(1, at(0), 0)
+		o.until(at(30))
+		k := o.copyOf()
+		s.after = func() {
+			s.after = nil
+			o.missed(7, 100, at(0))
+			k.Wake()
+		}
+		o.run(k)
+		o.waiting(100)
+		o.run(k)
+		o.wantLooked(100)
 	})
 }
 
