@@ -597,9 +597,9 @@ func (db *DB) MergedPR(ctx context.Context, inst InstallationID, repo Repository
 }
 
 // DeleteRepository deletes everything stored about the pull requests of a
-// repository, and that it is to be looked at.
+// repository, and what PullCue 0.1.0 noted of the webhooks that it missed.
 func (db *DB) DeleteRepository(ctx context.Context, inst InstallationID, repo RepositoryID) error {
-	if err := db.s.Delete(ctx, lookKey(inst, repo)); err != nil {
+	if err := db.s.Delete(ctx, looksPrefix+installationPart(inst)+repo.String()); err != nil {
 		return err
 	}
 	return db.deleteUnder(ctx, repoPart(inst, repo))
@@ -651,9 +651,9 @@ func (db *DB) InstallationRemoved(ctx context.Context, inst InstallationID, now 
 }
 
 // DeleteInstallation deletes everything stored about the pull requests of an
-// installation, which of its repositories are to be looked at, and the record of its
-// rounds. That record goes last, so that after a failure part way it still shows that
-// something of the installation is stored.
+// installation, what PullCue 0.1.0 noted of the webhooks that its repositories missed, and
+// the record of its rounds. That record goes last, so that after a failure part way it
+// still shows that something of the installation is stored.
 func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error {
 	if err := db.deletePRsOf(ctx, inst); err != nil {
 		return err

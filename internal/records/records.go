@@ -56,12 +56,12 @@ func New(s store.Store) *DB {
 }
 
 // expiringPrefixes returns the prefixes of every kind of record that can carry
-// an expiry, which are the ones the sweep reads: used linking states, retried
-// deliveries, removed installations, the setup progress, the queue's entries, the
-// records of its destinations, the failures that 0.1.0 kept, pull requests, and
-// repositories that were looked at. No other record is ever given an expiry.
+// an expiry, which are the ones the sweep reads: used linking states, removed
+// installations, the setup progress, the queue's entries, the records of its destinations,
+// pull requests, and three kinds that only PullCue 0.1.0 wrote. No other record is ever
+// given an expiry.
 func expiringPrefixes() []string {
-	return []string{linkStatesPrefix, retriesPrefix, uninstalledPrefix, setupPrefix, queuePrefix, destPrefix, unmatchedPrefix, prsPrefix, looksPrefix}
+	return []string{linkStatesPrefix, uninstalledPrefix, setupPrefix, queuePrefix, destPrefix, prsPrefix, retriesPrefix, looksPrefix, unmatchedPrefix}
 }
 
 // Sweep deletes the records whose expiry has passed. The rest of what is stored
@@ -69,11 +69,8 @@ func expiringPrefixes() []string {
 func (db *DB) Sweep(ctx context.Context, now time.Time) error {
 	heads := map[string][]store.Record{}
 	return store.Sweep(ctx, db.s, now, expiringPrefixes(), func(ctx context.Context, key string) error {
-		switch {
-		case strings.HasPrefix(key, prsPrefix):
+		if strings.HasPrefix(key, prsPrefix) {
 			return db.sweepPR(ctx, key, now, heads)
-		case strings.HasPrefix(key, looksPrefix):
-			return db.sweepLook(ctx, key, now)
 		}
 		return db.s.Delete(ctx, key)
 	})

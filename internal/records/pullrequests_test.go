@@ -619,7 +619,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range keys(t, s, "") {
-		if _, rest, _ := strings.Cut(k, "/"); strings.HasPrefix(rest, "7/100/") {
+		if _, rest, _ := strings.Cut(k, "/"); strings.HasPrefix(rest+"/", "7/100/") {
 			t.Errorf("%s left after the repository was deleted", k)
 		}
 	}
@@ -634,7 +634,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42",
+		"heads/8/300/head1/5", "heads/8/300/head2/5", "links/42", "links_by_chat/T1/U1/42", "looks/8/300",
 		"merges/8/300/merge-300-5", "people_repos/42/100", "prs/8/300/5",
 		// The queue's entries stay. A worker finds that their pull requests have gone.
 		"queue/slack/C1/2026-12-24T10:15:02.123Z/7/100/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/7/200/5/000", "queue/slack/C1/2026-12-24T10:15:02.123Z/8/300/5/000",

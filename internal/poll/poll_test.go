@@ -1057,6 +1057,59 @@ func TestAnUpgrade(t *testing.T) {
 	}
 }
 
+// missedBy010 writes the record that 0.1.0 kept of a repository of the installation from
+// which it had missed webhooks, the first of them at the time.
+func (f *fixture) missedBy010(inst, repo int64, first time.Time) {
+	f.Helper()
+	value := fmt.Sprintf(`{"installation_id":%d,"repository_id":%d,"first_missed":%q,"missed":[%[3]q],"waiting_since":%[3]q,"added_at":%[3]q}`,
+		inst, repo, first.Format(time.RFC3339))
+	if _, err := f.mem.Create(ctx, store.Record{Key: fmt.Sprintf("looks/%d/%d", inst, repo), Value: []byte(value)}); err != nil {
+		f.Fatal(err)
+	}
+}
+
+// 0.1.0 had read the log further than it had made good what it found there, for example
+// because GitHub limited its calls or an installation was suspended. The first round of
+// that installation goes back to the first webhook that was missed, and only of that one.
+func TestAnUpgradeWithRepositoriesStillToBeLookedAt(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: at(-10), FinishedAt: at(-9), FirstStart: at(-9 * day)}); err != nil {
+			t.Fatal(err)
+		}
+		f.gh.Accounts = append(f.gh.Accounts, account(8, "beta"))
+		f.missedBy010(7, 100, at(-2*day))
+		f.missedBy010(7, 101, at(-3*day))
+		r := f.repo(100)
+		r.Put(at(-4*day-60), open(1))
+		r.Put(at(-3*day+60), open(2))
+		full := &noCreate{Memory: f.mem, key: "polls/8"}
+		f.db = records.New(full)
+		p := f.copyOf()
+		if err := p.Run(ctx); err == nil {
+			t.Error("Run gave no error while the store failed")
+		}
+		if left, err := f.db.MissedBefore(ctx); err != nil || len(left) != 1 {
+			t.Errorf("0.1.0's records give %v, %v; want them there until every record of rounds is made", left, err)
+		}
+		full.key = ""
+		if got := f.record(7); !got.FinishedStart.Equal(at(-3 * day)) {
+			t.Errorf("the first round goes back to %v, want %v", got.FinishedStart, at(-3*day))
+		}
+		f.run(p)
+		f.wantPasses("the first round", "r100#2 14 10:00")
+		if left, err := f.db.MissedBefore(ctx); err != nil || len(left) != 0 {
+			t.Errorf("0.1.0's records give %v, %v; want them deleted", left, err)
+		}
+		if got := f.record(8); !got.FirstSeen.Equal(at(-9 * day)) {
+			t.Errorf("the other record is %+v", got)
+		}
+		lines := f.lines("INFO")
+		if !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "account=beta since=2026-12-17T09:50:00.000Z") }) {
+			t.Errorf("the rounds of the other account do not go on from where 0.1.0 had read to:\n%s", strings.Join(lines, "\n"))
+		}
+	})
+}
+
 // If the store fails before every record is there, the next run does the rest with the
 // same times.
 func TestAnUpgradeInTwoGoes(t *testing.T) {
@@ -1103,10 +1156,12 @@ func TestAnOldCopyDuringAnUpgrade(t *testing.T) {
 		}
 		p := f.copyOf()
 		f.run(p)
+		// It also notes what it missed, which the rounds have found or are about to.
 		old.ReadTo, old.FinishedAt = at(3), at(3)
 		if err := f.db.PutCatchUp(ctx, old); err != nil {
 			t.Fatal(err)
 		}
+		f.missedBy010(8, 200, at(-60))
 		f.gh.Accounts = append(f.gh.Accounts, account(8, "beta"))
 		f.until(at(5))
 		f.run(p)
@@ -1116,6 +1171,9 @@ func TestAnOldCopyDuringAnUpgrade(t *testing.T) {
 		old.RoundsBegun = true
 		if c, _, err := f.db.CatchUp(ctx); err != nil || c != old {
 			t.Errorf("the catch-up record is %+v, %v; want %+v", c, err, old)
+		}
+		if left, err := f.db.MissedBefore(ctx); err != nil || len(left) != 0 {
+			t.Errorf("0.1.0's records give %v, %v; want them deleted", left, err)
 		}
 	})
 }

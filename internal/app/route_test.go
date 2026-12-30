@@ -61,72 +61,16 @@ func TestEventsReachThePasses(t *testing.T) {
 	}
 }
 
-// A webhook that PullCue asked for again took place when GitHub first sent it,
-// and its record goes once it has been handled.
+// A webhook is handled with the time that it gives for its event. One that is ignored or
+// fails is so for GitHub too.
 func TestReceive(t *testing.T) {
-	first := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
-	received := first.Add(time.Hour)
-	for _, tt := range []struct {
-		name, guid string
-		err        error
-		happened   time.Time
-		// kept is whether the record is left.
-		kept bool
-	}{
-		{"asked for again", "asked", nil, first, false},
-		{"asked for again, and ignored", "asked", githubapp.ErrIgnored, first, false},
-		{"asked for again, and failed", "asked", errors.New("GitHub is down"), first, true},
-		{"never asked for", "new", nil, received, true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			db := records.New(store.NewMemory())
-			if _, err := db.FirstRetry(t.Context(), "asked", first, first.Add(time.Minute), time.Time{}); err != nil {
-				t.Fatal(err)
-			}
-			var got time.Time
-			h := receive(quietLog(), db, func(_ context.Context, _ githubapp.Delivery, happened time.Time) error {
-				got = happened
-				if _, found, err := db.Retry(t.Context(), "asked"); err != nil || !found {
-					t.Errorf("the record is found %v, %v while the webhook is handled", found, err)
-				}
-				return tt.err
-			}, func() time.Time { return received })
-			if err := h(t.Context(), githubapp.Delivery{GUID: tt.guid, Event: githubapp.PullRequestEvent{}}); !errors.Is(err, tt.err) {
-				t.Errorf("err = %v, want %v", err, tt.err)
-			}
-			if !got.Equal(tt.happened) {
-				t.Errorf("it took place at %v, want %v", got, tt.happened)
-			}
-			if _, found, err := db.Retry(t.Context(), "asked"); err != nil || found != tt.kept {
-				t.Errorf("the record is found %v, %v; want %v", found, err, tt.kept)
-			}
-		})
-	}
-}
-
-// noDeletes fails every Delete.
-type noDeletes struct{ store.Store }
-
-func (noDeletes) Delete(context.Context, string) error { return errors.New("the store is down") }
-
-// A webhook fails if its record cannot be read, and is not handled. If the record
-// cannot be deleted, the webhook has been handled all the same.
-func TestReceiveWhileTheStoreFails(t *testing.T) {
-	mem := store.NewMemory()
-	if _, err := mem.Create(t.Context(), store.Record{Key: "retries/bad", Value: []byte(`[]`)}); err != nil {
-		t.Fatal(err)
-	}
-	db := records.New(noDeletes{mem})
-	if _, err := db.FirstRetry(t.Context(), "asked", time.Now(), time.Now(), time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	handled := 0
-	h := receive(quietLog(), db, func(context.Context, githubapp.Delivery, time.Time) error { handled++; return nil }, time.Now)
-	if err := h(t.Context(), githubapp.Delivery{GUID: "bad", Event: githubapp.PullRequestEvent{}}); err == nil || handled != 0 {
-		t.Errorf("a record that cannot be read: %v, handled %d times", err, handled)
-	}
-	if err := h(t.Context(), githubapp.Delivery{GUID: "asked", Event: githubapp.PullRequestEvent{}}); err != nil || handled != 1 {
-		t.Errorf("a record that cannot be deleted: %v, handled %d times", err, handled)
+	happened := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	for _, want := range []error{nil, githubapp.ErrIgnored, errors.New("GitHub is down")} {
+		var got time.Time
+		h := receive(func(_ context.Context, _ githubapp.Delivery, at time.Time) error { got = at; return want }, func() time.Time { return happened.Add(time.Hour) })
+		if err := h(t.Context(), githubapp.Delivery{Event: githubapp.PullRequestEvent{UpdatedAt: happened}}); !errors.Is(err, want) || !got.Equal(happened) {
+			t.Errorf("%v at %v, want %v at %v", err, got, want, happened)
+		}
 	}
 }
 

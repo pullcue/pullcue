@@ -367,10 +367,10 @@ func TestLiveMembers(t *testing.T) {
 	}
 }
 
-// TestLiveUpdatedPullRequests lists the pull requests of pullcue/outage-test, a public
-// repository made for simulated outages, as its installation. It also asks for a
-// token for an installation that is not the app's. It changes nothing.
-func TestLiveUpdatedPullRequests(t *testing.T) {
+// TestLiveSearchPullRequests searches the pullcue organisation, as its installation, twice,
+// and compares what the two searches and the read of one pull request say. It also asks for
+// a token for an installation that is not the app's. It changes nothing.
+func TestLiveSearchPullRequests(t *testing.T) {
 	a, _ := liveApp(t)
 	limits := map[string]Limit{}
 	a.ObserveLimit = func(l Limit) { limits[l.Resource] = l }
@@ -381,88 +381,43 @@ func TestLiveUpdatedPullRequests(t *testing.T) {
 		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
 	}
 	c := a.Client(inst.ID)
-	repo, ok, err := c.Repository(ctx, "pullcue", "outage-test")
-	if err != nil || !ok {
-		t.Fatalf("the repository: ok %v, err %v", ok, err)
+	all, err := c.SearchPullRequests(ctx, inst.Account.Login, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(all.PullRequests) < 2 {
+		t.Fatalf("the first search: %d pull requests, err %v", len(all.PullRequests), err)
 	}
-	all, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", time.Time{})
-	if err != nil || !ok || all.RepositoryID != repo.ID || len(all.PullRequests) < 2 {
-		t.Fatalf("%d pull requests in repository %d, ok %v, err %v", len(all.PullRequests), all.RepositoryID, ok, err)
-	}
-	t.Logf("%d pull requests, the last updated %+v", len(all.PullRequests), all.PullRequests[0])
-	for i, p := range all.PullRequests {
-		if p.Number == 0 || p.UpdatedAt.IsZero() || (p.State == PROpen) != p.ClosedAt.IsZero() ||
-			i > 0 && p.UpdatedAt.After(all.PullRequests[i-1].UpdatedAt) {
-			t.Errorf("pull request %d in the list: %+v", i, p)
-		}
-	}
+	byUpdate := func(a, b FoundPullRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) }
+	slices.SortStableFunc(all.PullRequests, byUpdate)
+	// Half of them, so that the second search has to leave some out.
 	since := all.PullRequests[len(all.PullRequests)/2].UpdatedAt
-	some, _, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", since)
-	if n := len(some.PullRequests); err != nil || n == 0 || n >= len(all.PullRequests) || some.PullRequests[n-1].UpdatedAt.Before(since) {
-		t.Errorf("%d pull requests since %v, err %v", n, since, err)
-	}
-	if _, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "no-such-repository-here", since); err != nil || ok {
-		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
-	}
-	for _, resource := range []string{"core", "graphql"} {
-		if l := limits[resource]; l.Total < 5000 || l.Remaining > l.Total {
-			t.Errorf("the limit %s: %+v", resource, l)
-		}
-	}
-	if _, _, err := a.Client(1).Repository(ctx, "pullcue", "outage-test"); !errors.Is(err, ErrInstallationGone) {
-		t.Errorf("an installation that is not the app's: %v", err)
-	}
-}
-
-// TestLiveSearchPullRequests searches the pullcue organisation, as its installation, and
-// compares what it says of pullcue/outage-test with that repository's own list and with
-// the read of one pull request. It changes nothing.
-func TestLiveSearchPullRequests(t *testing.T) {
-	a, _ := liveApp(t)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	inst, ok, err := a.RepositoryInstallation(ctx, "pullcue", "outage-test")
-	if err != nil || !ok {
-		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
-	}
-	c := a.Client(inst.ID)
-	list, ok, err := c.PullRequestsUpdatedSince(ctx, "pullcue", "outage-test", time.Time{})
-	if err != nil || !ok || len(list.PullRequests) < 2 {
-		t.Fatalf("the repository's list: %d pull requests, ok %v, err %v", len(list.PullRequests), ok, err)
-	}
-	// Half of the list, so that the search has to leave some out.
-	since := list.PullRequests[len(list.PullRequests)/2].UpdatedAt
 	found, err := c.SearchPullRequests(ctx, inst.Account.Login, since)
 	if err != nil || found.LeftOut != 0 || found.Crowded != nil {
 		t.Fatalf("the search: %d left out for %v, crowded %v, err %v", found.LeftOut, found.LeftOutErr, found.Crowded, err)
 	}
-	var got, want []UpdatedPullRequest
+	place := func(p FoundPullRequest) string { return fmt.Sprintf("%d#%d", p.RepositoryID, p.Number) }
+	var got, want []string
 	failed := FoundPullRequest{}
 	for _, p := range found.PullRequests {
 		if p.RepositoryID == 0 || p.Owner != "pullcue" || p.Name == "" || p.Number == 0 || p.BaseBranch == "" || len(p.HeadSHA) != 40 ||
 			(p.State == PROpen) != p.ClosedAt.IsZero() || (p.State == PRMerged) == p.MergedAt.IsZero() {
 			t.Errorf("found %+v", p)
 		}
-		if p.RepositoryID == list.RepositoryID {
-			got = append(got, UpdatedPullRequest{Number: p.Number, UpdatedAt: p.UpdatedAt, State: p.State, ClosedAt: p.ClosedAt})
-			// The read of one that has closed has no checks.
-			if p.State == PROpen && p.FailedChecks > failed.FailedChecks {
-				failed = p
-			}
+		got = append(got, place(p))
+		// The read of one that has closed has no checks.
+		if p.Name == "outage-test" && p.State == PROpen && p.FailedChecks > failed.FailedChecks {
+			failed = p
 		}
 	}
-	for _, p := range list.PullRequests {
+	for _, p := range all.PullRequests {
 		if !p.UpdatedAt.Before(since) {
-			want = append(want, p)
+			want = append(want, place(p))
 		}
 	}
-	byNumber := func(a, b UpdatedPullRequest) int { return a.Number - b.Number }
-	slices.SortFunc(got, byNumber)
-	slices.SortFunc(want, byNumber)
+	slices.Sort(got)
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("in the search\n%+v\nin the repository's list\n%+v", got, want)
+		t.Errorf("since %v\n%v\nof all, those since then\n%v", since, got, want)
 	}
-	t.Logf("%d pull requests since %v, %d of them in pullcue/outage-test", len(found.PullRequests), since, len(got))
+	t.Logf("%d pull requests, %d of them since %v", len(all.PullRequests), len(got), since)
 	if failed.Number == 0 {
 		t.Fatal("no open pull request with a failed check")
 	}
@@ -472,6 +427,12 @@ func TestLiveSearchPullRequests(t *testing.T) {
 	}
 	if n := len(slices.DeleteFunc(pr.Checks, func(c Check) bool { return !c.Failed() })); n != failed.FailedChecks {
 		t.Errorf("pull request %d has %d failed checks, and %d in the search", failed.Number, n, failed.FailedChecks)
+	}
+	if l := limits["graphql"]; l.Total < 5000 || l.Remaining > l.Total {
+		t.Errorf("the limit for GraphQL: %+v", l)
+	}
+	if _, _, err := a.Client(1).Repository(ctx, "pullcue", "outage-test"); !errors.Is(err, ErrInstallationGone) {
+		t.Errorf("an installation that is not the app's: %v", err)
 	}
 }
 

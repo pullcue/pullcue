@@ -133,8 +133,8 @@ func decide(q question) (records.Alert, action) {
 		a.FirstSeen = q.now
 		return a, write
 	case q.wait > 0 && (q.first || q.now.Sub(a.FirstSeen) < q.wait):
-		// In the first check, what was read may be from before the start,
-		// and catch-up has not had its chance to put it right.
+		// In the first check, what was read may be from before the start, and
+		// GitHub has not yet been asked to send the newest webhook again.
 		return a, keep
 	}
 	return a, raise

@@ -4,6 +4,7 @@
 package records
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -72,6 +73,51 @@ var roundsTests = []struct {
 type roundsFixture struct {
 	*testing.T
 	s store.Store
+}
+
+// at is a time some minutes after linked.
+func at(minutes int) time.Time { return linked.Add(time.Duration(minutes) * time.Minute) }
+
+// lateStore calls a function before one write, which then loses the race.
+type lateStore struct {
+	*store.Memory
+	before func()
+}
+
+func (s *lateStore) race() {
+	if f := s.before; f != nil {
+		s.before = nil
+		f()
+	}
+}
+
+func (s *lateStore) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	s.race()
+	return s.Memory.Put(ctx, r)
+}
+
+func (s *lateStore) Create(ctx context.Context, r store.Record) (store.Version, error) {
+	s.race()
+	return s.Memory.Create(ctx, r)
+}
+
+// brokenStore fails its writes, or its reads too.
+type brokenStore struct {
+	*store.Memory
+	reads bool
+}
+
+var errBroken = errors.New("no answer")
+
+func (s brokenStore) Get(ctx context.Context, key string) (store.Record, error) {
+	if s.reads {
+		return store.Record{}, errBroken
+	}
+	return s.Memory.Get(ctx, key)
+}
+
+func (s brokenStore) Put(context.Context, store.Record) (store.Version, error) {
+	return "", errBroken
 }
 
 func (f roundsFixture) db() *DB { return New(f.s) }

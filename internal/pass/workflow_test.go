@@ -4,12 +4,9 @@
 package pass
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -343,135 +340,6 @@ func TestRemovals(t *testing.T) {
 	}
 }
 
-// The webhook of a removal that was missed arrives after the look at the repository has
-// begun. GitHub says whether the repository was given back since. It is asked only about
-// one that has a record of a look, and not if the removal is live.
-func TestARemovalAfterALook(t *testing.T) {
-	const other = 200
-	errNoAnswer := errors.New("no answer")
-	for _, tc := range []struct {
-		name   string
-		covers map[int64]int64
-		err    error
-		looked bool
-		// ago is how long ago the removal took place, half an hour if it is zero, and
-		// added how long ago the look's record was last added to, an hour if it is.
-		ago, added time.Duration
-		// unasked is whether GitHub is not asked.
-		unasked bool
-		// keep is whether what is stored about the repository stays.
-		keep bool
-		line string
-	}{
-		{name: "given back", covers: map[int64]int64{100: 7}, keep: true, line: `msg="repository removed and given back since, so its pull requests are kept" installation=7 repository_id=100`},
-		{name: "given back, and looked at already", covers: map[int64]int64{100: 7}, looked: true, keep: true, line: "given back since"},
-		{name: "gone", line: `msg="repository removed, so its pull requests are forgotten" installation=7 repository_id=100`},
-		{name: "gone, and looked at already", looked: true, line: "are forgotten"},
-		{name: "another installation has it", covers: map[int64]int64{100: 8}, line: "are forgotten"},
-		{name: "GitHub does not say", err: errNoAnswer, keep: true},
-		{name: "live, and GitHub still names the installation", covers: map[int64]int64{100: 7}, ago: time.Minute, unasked: true, line: "are forgotten"},
-		{name: "a second after that, and given back", covers: map[int64]int64{100: 7}, ago: time.Minute + time.Second, keep: true, line: "given back since"},
-		// Another copy asked for it too, and the first to arrive took the record of that.
-		{name: "seems live while PullCue catches up", covers: map[int64]int64{100: 7}, ago: time.Second, added: 10 * time.Minute, keep: true, line: "given back since"},
-		{name: "live a while after the look", covers: map[int64]int64{100: 7}, looked: true, ago: time.Second, added: 10*time.Minute + time.Second, unasked: true, line: "are forgotten"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newEnv(t)
-			var logged bytes.Buffer
-			e.log = slog.New(slog.NewTextHandler(&logged, nil))
-			e.r = e.runner()
-			e.deliver(t, open())
-			seedOther(t, e, records.PRRef{Installation: 7, Repository: other, Number: 1})
-			ago, added := cmp.Or(tc.ago, 30*time.Minute), cmp.Or(tc.added, time.Hour)
-			if _, err := e.db.AddMissed(ctx, 7, 100, []time.Time{clock.Add(-2 * time.Hour)}, clock.Add(-added)); err != nil {
-				t.Fatal(err)
-			}
-			if tc.looked {
-				looks, _, err := e.db.Looks(ctx)
-				if err != nil || len(looks) != 1 {
-					t.Fatalf("Looks = %v, %v", looks, err)
-				}
-				l, _, err := e.db.ClaimLook(ctx, looks[0], "a", clock.Add(time.Hour))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if ended, err := e.db.EndLook(ctx, l); err != nil || !ended {
-					t.Fatalf("EndLook = %v, %v", ended, err)
-				}
-			}
-			of := func(repo string) (keys []string) {
-				for _, k := range append(e.stored(t), e.keys(t, "looks/")...) {
-					if strings.Contains(k, "/7/"+repo) {
-						keys = append(keys, k)
-					}
-				}
-				return keys
-			}
-			before := of("100")
-			if len(before) < 3 {
-				t.Fatalf("only %q is stored", before)
-			}
-			e.gh.covers, e.gh.coversErr = tc.covers, tc.err
-
-			logged.Reset()
-			removed := githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{other, 100}}
-			err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: removed}, clock.Add(-ago))
-			if !errors.Is(err, tc.err) {
-				t.Errorf("handling it = %v, want %v", err, tc.err)
-			}
-			asked := []int64{100}
-			if tc.unasked {
-				asked = nil
-			}
-			if !slices.Equal(e.gh.asked, asked) {
-				t.Errorf("asked about %v, want %v", e.gh.asked, asked)
-			}
-			if left := of("200"); len(left) != 0 {
-				t.Errorf("left of the other repository: %q", left)
-			}
-			want := before
-			if !tc.keep {
-				want = nil
-			}
-			if got := of("100"); !slices.Equal(got, want) {
-				t.Errorf("left %q, want %q", got, want)
-			}
-			if !strings.Contains(logged.String(), tc.line) {
-				t.Errorf("the log lacks %s:\n%s", tc.line, &logged)
-			}
-		})
-	}
-}
-
-// Whether a repository has a record of a look cannot be read.
-func TestARemovalWithNoAnswerAboutALook(t *testing.T) {
-	s := &unreadable{}
-	e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
-	e.deliver(t, open())
-	before := e.stored(t)
-	s.prefix = "looks/"
-	removed := githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}}
-	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: removed}, clock.Add(-time.Hour)); !errors.Is(err, errUnlistable) {
-		t.Errorf("handling it = %v, want %v", err, errUnlistable)
-	}
-	if got := e.stored(t); !slices.Equal(got, before) {
-		t.Errorf("left %q, want %q", got, before)
-	}
-}
-
-// unreadable is a store that does not read the keys that begin with prefix.
-type unreadable struct {
-	store.Store
-	prefix string
-}
-
-func (s *unreadable) Get(ctx context.Context, key string) (store.Record, error) {
-	if s.prefix != "" && strings.HasPrefix(key, s.prefix) {
-		return store.Record{}, errUnlistable
-	}
-	return s.Store.Get(ctx, key)
-}
-
 // unlistable is a store that does not list the keys that begin with prefix.
 type unlistable struct {
 	store.Store
@@ -487,7 +355,7 @@ func (s *unlistable) List(ctx context.Context, prefix string) ([]store.Record, e
 	return s.Store.List(ctx, prefix)
 }
 
-// GitHub delivers the webhook of a removal again if the removal failed.
+// A webhook of a removal that failed fails too, so that GitHub's log shows it.
 func TestARemovalThatFails(t *testing.T) {
 	for _, ev := range []githubapp.Event{
 		githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}},

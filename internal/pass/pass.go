@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package pass handles what GitHub's webhooks say about pull requests, and the pull
-// requests that a round or a look at a repository finds. A round, package poll's, asks
-// GitHub every few minutes which pull requests changed. A pass over a pull request reads
-// it, has the router decide what happened and who is told, saves its record, and
-// puts what is to be told in the queue. It calls no service that people are told
-// through, so trouble with one never fails a webhook.
+// requests that a round finds. A round, package poll's, asks GitHub every few minutes
+// which pull requests changed. A pass over a pull request reads it, has the router decide
+// what happened and who is told, saves its record, and puts what is to be told in the
+// queue. It calls no service that people are told through, so trouble with one never fails
+// a webhook.
 //
 // The record is saved before its entries are queued, and names them until they
 // are in the queue. A pass that stops at any point is made good by the next one
@@ -35,15 +35,12 @@ import (
 // once.
 const tries = 10
 
-// GitHub is what the passes and the removals of repositories ask GitHub.
+// GitHub is what the passes ask GitHub.
 type GitHub interface {
 	// PullRequest reads a pull request's current state as the installation an event
 	// came from, with the checks on its head commit if it is open. ok is false if the
 	// pull request does not exist or the installation cannot see it.
 	PullRequest(ctx context.Context, installation int64, owner, name string, number int) (pr githubapp.PullRequest, ok bool, err error)
-	// RepositoryInstallationByID returns the installation that covers a repository.
-	// ok is false if none does that PullCue serves.
-	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
 }
 
 // Delivery is what a pass asks a delivery.
@@ -77,9 +74,8 @@ type Deps struct {
 	Log  *slog.Logger
 }
 
-// Runner makes the passes that webhooks, finished waits for labels and looks at
-// repositories call for. It keeps nothing between calls: everything it must remember
-// is in the store.
+// Runner makes the passes that webhooks, finished waits for labels and rounds call for. It
+// keeps nothing between calls: everything it must remember is in the store.
 type Runner struct{ Deps }
 
 // NewRunner returns a Runner.
@@ -110,14 +106,14 @@ type subject struct {
 	owner, name string
 	happened    time.Time
 	// githubDelivery is GitHub's ID of the webhook that calls for the pass, or that
-	// led to the wait for labels that has ended. It is empty if a look calls for the
+	// led to the wait for labels that has ended. It is empty if a round calls for the
 	// pass.
 	githubDelivery string
 
 	// team is the team that a webhook says was requested as a reviewer, or zero.
 	team records.TeamID
-	// fromLook is set when a look at the repository calls for the pass.
-	fromLook bool
+	// fromRound is set when a round calls for the pass.
+	fromRound bool
 	// labelsWaited is set at the end of a wait for labels.
 	labelsWaited bool
 	// check is a check that finished, and run a workflow run that failed. At most one
@@ -162,9 +158,9 @@ var errBusy = errors.New("the record kept changing while the pass worked")
 func (r *Runner) over(ctx context.Context, s subject) error {
 	for try := range tries {
 		// Only the first try waits for GitHub to name a review's teams, so that the
-		// webhook stays within GitHub's time. A look comes long enough after the
-		// reviews that it is there for.
-		err := r.try(ctx, s, try == 0 && !s.fromLook)
+		// webhook stays within GitHub's time. A round seldom comes so soon after a
+		// review that GitHub has yet to name them.
+		err := r.try(ctx, s, try == 0 && !s.fromRound)
 		if !errors.Is(err, records.ErrConflict) {
 			return err
 		}
@@ -179,7 +175,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 	if err != nil {
 		return err
 	}
-	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromLook: s.fromLook, LabelsWaited: s.labelsWaited, AboutCheck: s.check != nil, Run: s.run,
+	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromRound: s.fromRound, LabelsWaited: s.labelsWaited, AboutCheck: s.check != nil, Run: s.run,
 		Delivery: r.Channels, Happened: s.happened, GitHubDelivery: s.githubDelivery}
 	if found {
 		in.Old = &record
@@ -340,7 +336,7 @@ func (r *Runner) finish(ctx context.Context, pr records.PullRequest) error {
 }
 
 // deliveryAttr names the webhook that a log line is about. It is left out if there is
-// none, as in a look's pass.
+// none, as in a round's pass.
 func deliveryAttr(githubDelivery string) slog.Attr {
 	if githubDelivery == "" {
 		return slog.Attr{}

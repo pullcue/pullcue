@@ -340,7 +340,7 @@ func TestStartCounts(t *testing.T) {
 	if want := map[string]int{
 		"pullcue_webhooks_total":         9*4 - 1 + 2,
 		"pullcue_notifications_total":    10*4 + 2,
-		"pullcue_github_requests_total":  26 * 4,
+		"pullcue_github_requests_total":  25 * 4,
 		"pullcue_slack_requests_total":   15 * 4,
 		"pullcue_store_operations_total": 3*3 + 3*2,
 		"pullcue_catchup_changes_total":  1,

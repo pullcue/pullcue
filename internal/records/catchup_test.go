@@ -4,6 +4,7 @@
 package records
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -59,9 +60,6 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.SavePeopleCheck(testCtx, PeopleCheck{ChatFinishedAt: linked}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.AddMissed(testCtx, 7, 200, []time.Time{linked}, linked); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.AddRounds(testCtx, 7, 1, linked, linked); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +67,8 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.FirstRetry(testCtx, "guid-1", linked, linked, linked.Add(96*time.Hour)); err != nil {
+	// PullCue 0.1.0 wrote one for each webhook that it asked for again.
+	if _, err := m.Create(testCtx, store.Record{Key: "retries/guid-1", Value: []byte(`{"first_asked":"2026-12-17T10:00:00Z"}`), Expires: linked.Add(96 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.CreateUninstalled(testCtx, Uninstalled{Installation: 77, AccountID: 5, Login: "other", At: linked}); err != nil {
@@ -85,20 +84,6 @@ func TestExpiringPrefixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	keepAs010(t, m, "7/100", linked)
-	if _, err := db.AddMissed(testCtx, 7, 100, []time.Time{linked}, linked); err != nil {
-		t.Fatal(err)
-	}
-	looks, _, err := db.Looks(testCtx)
-	if err != nil || len(looks) != 2 {
-		t.Fatalf("Looks = %+v, %v", looks, err)
-	}
-	l, _, err := db.ClaimLook(testCtx, looks[0], "a", linked.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.EndLook(testCtx, l); err != nil {
-		t.Fatal(err)
-	}
 	// These go with their pull request.
 	seedPR(t, db, pr5)
 	merged := mustPR(t, db, pr5)
@@ -138,131 +123,37 @@ func TestExpiringPrefixes(t *testing.T) {
 	}
 }
 
-func TestRetrying(t *testing.T) {
-	db, _ := newDB(t)
-	is := func(since time.Time, want bool) {
+// What PullCue 0.1.0 noted of the repositories that had missed webhooks, as it wrote it.
+func TestMissedBefore(t *testing.T) {
+	db, m := newDB(t)
+	is := func(want map[InstallationID]time.Time) {
 		t.Helper()
-		if got, err := db.Retrying(testCtx, since); err != nil || got != want {
-			t.Errorf("Retrying since %v = %v, %v; want %v", since, got, err, want)
+		if got, err := db.MissedBefore(testCtx); err != nil || !maps.EqualFunc(got, want, time.Time.Equal) {
+			t.Errorf("MissedBefore = %v, %v; want %v", got, err, want)
 		}
 	}
-	is(linked, false)
-	for guid, asked := range map[string]time.Time{"a": linked.Add(-time.Hour), "b": linked} {
-		if _, err := db.FirstRetry(testCtx, guid, linked, asked, linked.Add(time.Hour)); err != nil {
+	is(nil)
+	waiting := func(ids, first string) string {
+		return "{" + ids + `,"first_missed":"` + first + `","newest_missed":"2026-12-17T11:05:00Z","mark":"2026-12-17T09:00:00Z","waiting_since":"2026-12-17T11:10:00Z","count":1,"added_at":"2026-12-17T11:10:00Z"}`
+	}
+	keepAs010(t, m, "7/100", linked)
+	for key, value := range map[string]string{
+		"looks/7/200": waiting(`"installation_id":7,"repository_id":200`, "2026-12-17T11:00:00Z"),
+		"looks/7/300": waiting(`"installation_id":7,"repository_id":300`, "2026-12-17T10:00:00Z"),
+		"looks/7/400": waiting(`"installation_id":7,"repository_id":400`, "2026-12-17T10:30:00Z"),
+		"looks/8/500": waiting(`"installation_id":8,"repository_id":500`, "2026-12-17T10:45:00Z"),
+		"looks/9/600": `[]`,
+	} {
+		if _, err := m.Create(testCtx, store.Record{Key: key, Value: []byte(value)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	is(linked.Add(-time.Second), true)
-	is(linked, false)
-
-	// So does a repository that is still to be looked at, by the last addition.
-	for _, now := range []time.Time{linked.Add(5 * time.Minute), linked.Add(20 * time.Minute)} {
-		if _, err := db.AddMissed(testCtx, 7, 100, []time.Time{now.Add(-time.Minute)}, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	is(linked.Add(19*time.Minute), true)
-	is(linked.Add(20*time.Minute), false)
-	looks, _, err := db.Looks(testCtx)
-	if err != nil || len(looks) != 1 {
-		t.Fatalf("Looks = %+v, %v", looks, err)
-	}
-	l, claimed, err := db.ClaimLook(testCtx, looks[0], "a", linked.Add(21*time.Minute))
-	if err != nil || !claimed {
-		t.Fatalf("ClaimLook = %v, %v", claimed, err)
-	}
-	is(linked.Add(19*time.Minute), true)
-	if _, err := db.EndLook(testCtx, l); err != nil {
+	is(map[InstallationID]time.Time{7: time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC), 8: time.Date(2026, 12, 17, 10, 45, 0, 0, time.UTC)})
+	if err := db.ForgetMissed(testCtx); err != nil {
 		t.Fatal(err)
 	}
-	is(linked.Add(19*time.Minute), false)
-}
-
-func TestFirstRetry(t *testing.T) {
-	db, m := newDB(t)
-	delivered := linked.Add(-time.Hour)
-	expires := linked.Add(96 * time.Hour)
-	first, err := db.FirstRetry(testCtx, "guid/1", delivered, linked, expires)
-	if err != nil || !first.Equal(linked) {
-		t.Fatalf("first FirstRetry = %v, %v", first, err)
-	}
-	again, err := db.FirstRetry(testCtx, "guid/1", delivered.Add(time.Minute), linked.Add(time.Hour), linked.Add(100*time.Hour))
-	if err != nil || !again.Equal(linked) {
-		t.Errorf("second FirstRetry = %v, %v; want the first time", again, err)
-	}
-	r, err := m.Get(testCtx, "retries/guid%2F1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.Expires.Equal(expires) {
-		t.Errorf("expires %v, want %v", r.Expires, expires)
-	}
-	if got, found, err := db.Retry(testCtx, "guid/1"); err != nil || !found || !got.Equal(delivered) {
-		t.Errorf("Retry = %v, %v, %v; want the first attempt %v", got, found, err, delivered)
-	}
-	if _, err := db.FirstRetry(testCtx, "", delivered, linked, expires); err == nil {
-		t.Error("FirstRetry took an empty GUID")
-	}
-}
-
-func TestFirstDelivered(t *testing.T) {
-	db, m := newDB(t)
-	if got, err := db.FirstDelivered(testCtx); err != nil || len(got) != 0 {
-		t.Errorf("on an empty store: %v, %v", got, err)
-	}
-	for guid, delivered := range map[string]time.Time{"guid/1": linked, "guid-2": linked.Add(time.Hour), "early": {}} {
-		if _, err := db.FirstRetry(testCtx, guid, delivered, linked.Add(2*time.Hour), linked.Add(96*time.Hour)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := m.Create(testCtx, store.Record{Key: "retries/bad", Value: []byte(`[]`)}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := db.FirstDelivered(testCtx)
-	if err != nil || len(got) != 2 || !got["guid/1"].Equal(linked) || !got["guid-2"].Equal(linked.Add(time.Hour)) {
-		t.Errorf("FirstDelivered = %v, %v; want the two that have a time", got, err)
-	}
-}
-
-func TestDeleteRetry(t *testing.T) {
-	db, m := newDB(t)
-	for _, guid := range []string{"guid/1", "guid/2"} {
-		if _, err := db.FirstRetry(testCtx, guid, linked, linked, linked.Add(time.Hour)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for range 2 {
-		if err := db.DeleteRetry(testCtx, "guid/1"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := keys(t, m, ""); !slices.Equal(got, []string{"retries/guid%2F2"}) {
-		t.Errorf("left %v, want the other delivery's", got)
-	}
-}
-
-func TestRetryNotFound(t *testing.T) {
-	db, m := newDB(t)
-	// An early build wrote only the time it first asked.
-	if _, err := m.Create(testCtx, store.Record{Key: "retries/early", Value: []byte(`{"first_asked":"2026-12-17T10:00:00Z"}`)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, found, err := db.Retry(testCtx, "early"); err != nil || !found || !got.IsZero() {
-		t.Errorf("Retry of an early record = %v, %v, %v; want it found, with no time", got, found, err)
-	}
-	for _, guid := range []string{"never-asked", ""} {
-		if got, found, err := db.Retry(testCtx, guid); err != nil || found || !got.IsZero() {
-			t.Errorf("Retry(%q) = %v, %v, %v; want nothing found", guid, got, found, err)
-		}
-	}
-	if first, err := db.FirstRetry(testCtx, "early", linked, linked, linked); err != nil || first.Hour() != 10 {
-		t.Errorf("FirstRetry over an early record = %v, %v; want its own time", first, err)
-	}
-	if _, err := m.Create(testCtx, store.Record{Key: "retries/bad", Value: []byte(`[]`)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.Retry(testCtx, "bad"); err == nil {
-		t.Error("Retry read a record it cannot decode")
+	if got := keys(t, m, ""); !slices.Equal(got, []string{"unmatched/7/100/aaa/checks"}) {
+		t.Errorf("left %v, want no repository", got)
 	}
 }
 

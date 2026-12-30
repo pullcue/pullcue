@@ -111,7 +111,7 @@ func about(file string, number int) hook {
 }
 
 // hub is GitHub: the pull requests that a pass reads, and the webhooks, with the
-// log of their deliveries that catch-up reads.
+// log of their deliveries.
 type hub struct {
 	t  *testing.T
 	mu sync.Mutex
@@ -126,11 +126,9 @@ type hub struct {
 	hooks    map[string]hook
 	// pause is how long a read takes.
 	pause func()
-	// takenOut is whether the repository has been taken out of the installation, and
-	// asked how often anything but a round asked GitHub. The repository is public, so the
-	// installation can read it all the same.
+	// takenOut is whether the repository has been taken out of the installation. It is
+	// public, so the installation can read it all the same.
 	takenOut bool
-	asked    int
 	// searches is how often GitHub was asked what changed, and behind whether its search
 	// index is so far behind that it finds nothing.
 	searches int
@@ -143,24 +141,9 @@ type hub struct {
 	runs []githubapp.WorkflowRunEvent
 }
 
-// roundsHub is GitHub for the rounds, whose questions about who covers the repository
-// asked does not count.
-type roundsHub struct{ *hub }
-
-func (h roundsHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.covers(ctx, id)
-}
-
 func (h *hub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.asked++
-	return h.covers(ctx, id)
-}
-
-func (h *hub) covers(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
 	if id != wholeRepository || h.takenOut {
 		return githubapp.Installation{}, false, ctx.Err()
 	}
@@ -262,25 +245,6 @@ func (h *hub) change(number int, f func(*githubapp.PullRequest)) {
 	if !ok || !checks || !reflect.DeepEqual(pr, before) {
 		h.updated[number] = time.Now()
 	}
-}
-
-func (h *hub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
-	if inst != wholeInstallation || id != wholeRepository {
-		return githubapp.Repository{}, false, ctx.Err()
-	}
-	return githubapp.Repository{ID: id, FullName: "pullcue/sandbox"}, true, ctx.Err()
-}
-
-func (h *hub) PullRequestsUpdatedSince(ctx context.Context, _ int64, _, _ string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	list := githubapp.UpdatedPullRequests{RepositoryID: wholeRepository}
-	for number, at := range h.updated {
-		if !at.Before(since) {
-			list.PullRequests = append(list.PullRequests, githubapp.UpdatedPullRequest{Number: number, UpdatedAt: at, State: h.prs[number].State, ClosedAt: h.prs[number].ClosedAt})
-		}
-	}
-	return list, true, ctx.Err()
 }
 
 // FinishedRuns gives the runs on a commit. An ETag holds for the 55 minutes of a token.
@@ -413,7 +377,6 @@ func newSite(t *testing.T, st store.Store) *site {
 type replica struct {
 	handler http.Handler
 	catchUp *catchup.Runner
-	looker  *catchup.Looker
 	// stop stops the worker and the timers, and waits until they have.
 	stop func()
 }
@@ -424,7 +387,7 @@ type parts struct {
 	passes, worker store.Store
 	sender         chat.Sender
 	// noWorker is a copy whose worker does not run, and noTimer one that does not end
-	// waits for labels, does not look at repositories and makes no rounds.
+	// waits for labels and makes no rounds.
 	noWorker, noTimer bool
 }
 
@@ -451,9 +414,7 @@ func (s *site) start(name string, p parts) *replica {
 		Behind: func(ctx context.Context, before time.Time) (bool, error) { return poller.Behind(ctx, before) }})
 	passes := pass.NewRunner(pass.Deps{Records: passDB, GitHub: s.hub, Deliveries: []pass.Delivery{delivery(passDB)}, Settings: deliveries(passDB),
 		Channels: SlackDelivery, Wake: worker.Wake, Now: time.Now, Log: log})
-	allowances := poll.NewAllowances()
-	looker := catchup.NewLooker(catchup.LookerDeps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: allowances, Now: time.Now, Log: log})
-	poller = poll.NewPoller(poll.Deps{Records: s.db, GitHub: roundsHub{s.hub}, Passes: passes, Allowances: allowances, App: 1, Now: time.Now, Log: log})
+	poller = poll.NewPoller(poll.Deps{Records: s.db, GitHub: s.hub, Passes: passes, Allowances: poll.NewAllowances(), App: 1, Now: time.Now, Log: log})
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	if !p.noWorker {
@@ -469,13 +430,11 @@ func (s *site) start(name string, p parts) *replica {
 				}
 			}
 		})
-		running.Go(startTimers(ctx, log, realTicker, []timer{{what: "look", interval: catchup.LookInterval, woken: looker.Woken(), first: looker.Run, next: looker.Run},
-			{what: "poll", interval: poll.Interval, first: poller.Run, next: poller.Run}}))
+		running.Go(startTimers(ctx, log, realTicker, []timer{{what: "poll", interval: poll.Interval, first: poller.Run, next: poller.Run}}))
 	}
 	return &replica{
-		handler: githubapp.NewWebhooks(testSecret, receive(log, passDB, handleEvent(log, nil, passes), time.Now), log),
-		catchUp: catchup.NewRunner(catchup.Deps{Records: passDB, GitHub: s.hub, Now: time.Now, Log: log, Wake: looker.Wake}),
-		looker:  looker,
+		handler: githubapp.NewWebhooks(testSecret, receive(handleEvent(log, nil, passes), time.Now), log),
+		catchUp: catchup.NewRunner(catchup.Deps{Records: passDB, GitHub: s.hub, Now: time.Now, Log: log}),
 		stop:    func() { cancel(); running.Wait() },
 	}
 }
@@ -1035,9 +994,8 @@ func goDown(t *testing.T, s *site, down time.Duration, during []happening) {
 	time.Sleep(down)
 }
 
-// runOutage has PullCue go down for a time, and starts it again. Catch-up has the
-// repository looked at, the one webhook that it asks for arrives, and a quarter of an
-// hour goes by. It returns the copy that runs.
+// runOutage has PullCue go down for a time, and starts it again. The one webhook that it
+// asks for arrives, and a quarter of an hour goes by. It returns the copy that runs.
 func runOutage(t *testing.T, s *site, down time.Duration, during []happening) (c *replica) {
 	t.Helper()
 	goDown(t, s, down, during)
@@ -1048,7 +1006,6 @@ func runOutage(t *testing.T, s *site, down time.Duration, during []happening) (c
 		t.Fatal(err)
 	}
 	time.Sleep(15 * time.Minute)
-	s.wantLooked("after the outage")
 	if again := s.hub.log()[before:]; len(again) != 1 || !again[0].Redelivery || !again[0].OK() {
 		t.Errorf("GitHub sent %+v again, want one webhook, which proves the endpoint", again)
 	}
@@ -1132,9 +1089,6 @@ func TestWholeLongOutage(t *testing.T) {
 		c := runOutage(t, s, time.Hour, duringOutage)
 		defer c.stop()
 		s.wantLists()
-		if left := keys(t, st, "retries/"); len(left) != 0 {
-			t.Errorf("the records of webhooks that have come are left: %v", left)
-		}
 		s.wantDone()
 
 		s.hub.change(9, setReviews(githubapp.ReviewApproved, wholeReview("alice", "R3", githubapp.ReviewApproved)))
@@ -1150,39 +1104,6 @@ func TestWholeLongOutage(t *testing.T) {
 			t.Errorf("in time:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 		s.wantDone()
-	})
-}
-
-// After an outage in which the repository was taken out of the installation and given back,
-// two copies that start at once both ask for the webhook of the removal. It arrives twice,
-// and the second time there is no record that it was asked for.
-func TestWholeRemovalThatArrivesTwice(t *testing.T) {
-	onEachStore(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
-		goDown(t, s, time.Hour, slices.Concat([]happening{takenOut, givenBack}, duringOutage))
-		missed := s.hub.log()
-		c := s.start("b", parts{})
-		defer c.stop()
-		s.hub.to = c.handler
-		if err := c.catchUp.Pass(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		// The other copy's request, a moment later.
-		time.Sleep(time.Second)
-		for _, a := range missed {
-			if a.Action == "removed" {
-				if err := s.hub.Redeliver(t.Context(), a.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		time.Sleep(15 * time.Minute)
-		s.wantLooked("after the outage")
-		if n := s.hub.removalsAgain(); n != 2 {
-			t.Errorf("the removal arrived %d times, want twice", n)
-		}
-		s.wantLists()
-		s.wantQuietPush()
 	})
 }
 
@@ -1212,27 +1133,6 @@ func TestWholeOtherEndsOfAnOutage(t *testing.T) {
 			}
 			return c.stop
 		},
-		// The build before asked for every webhook, and was stopped for the upgrade.
-		"an upgrade in the middle of a catch-up": func(t *testing.T, s *site) func() {
-			now := time.Now()
-			for _, a := range s.hub.log() {
-				if a.OK() {
-					continue
-				}
-				if _, err := s.db.FirstRetry(t.Context(), a.GUID, a.DeliveredAt, now, now.Add(catchup.RetryRecordLife)); err != nil {
-					t.Fatal(err)
-				}
-				if err := s.hub.Redeliver(t.Context(), a.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			c := s.start("b", parts{})
-			s.hub.to = c.handler
-			if err := c.catchUp.Pass(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			return c.stop
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			onEachStore(t, func(t *testing.T, st store.Store) {
@@ -1240,7 +1140,6 @@ func TestWholeOtherEndsOfAnOutage(t *testing.T) {
 				goDown(t, s, time.Hour, duringOutage)
 				defer end(t, s)()
 				time.Sleep(15 * time.Minute)
-				s.wantLooked("after the outage")
 				s.wantLists()
 				time.Sleep(time.Hour)
 				s.wantLines("an hour later")
@@ -1305,24 +1204,22 @@ func (s *site) wantQuietPush() {
 }
 
 // The repository is taken out of the installation and given back while PullCue is down,
-// in either order. The webhook of the removal arrives in the middle of the look or after
-// it.
+// in either order. The webhook of the removal is asked for again only if it is the newest,
+// and arrives in the middle of the round or after it.
 func TestWholeRemovalDuringAnOutage(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		during []happening
-		// removals is how many webhooks say that the repository was taken out.
-		removals int
-		gone     bool
+		gone   bool
 	}{
-		{"given back before anything happens", slices.Concat([]happening{takenOut, givenBack}, duringOutage), 1, false},
-		{"given back at the end", slices.Concat(duringOutage, []happening{takenOut, givenBack}), 1, false},
-		{"gone", slices.Concat(duringOutage, []happening{takenOut}), 1, true},
-		{"given back, and then gone", slices.Concat([]happening{takenOut, givenBack}, duringOutage, []happening{takenOut}), 2, true},
+		{"given back before anything happens", slices.Concat([]happening{takenOut, givenBack}, duringOutage), false},
+		{"given back at the end", slices.Concat(duringOutage, []happening{takenOut, givenBack}), false},
+		{"gone", slices.Concat(duringOutage, []happening{takenOut}), true},
+		{"given back, and then gone", slices.Concat([]happening{takenOut, givenBack}, duringOutage, []happening{takenOut}), true},
 	} {
 		for down, wantTold := range map[time.Duration]func(*site){time.Hour: (*site).wantLists, 15 * time.Minute: (*site).wantEach} {
 			for what, read := range map[string]time.Duration{"fast": 0, "slow": 10 * time.Second} {
-				t.Run(fmt.Sprintf("%s, down for %v, a %s look", tt.name, down, what), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s, down for %v, a %s round", tt.name, down, what), func(t *testing.T) {
 					onEachStore(t, func(t *testing.T, st store.Store) {
 						s := newSite(t, st)
 						goDown(t, s, down, tt.during)
@@ -1334,22 +1231,14 @@ func TestWholeRemovalDuringAnOutage(t *testing.T) {
 						if err := c.catchUp.Pass(t.Context()); err != nil {
 							t.Fatal(err)
 						}
-						time.Sleep(3 * time.Second)
-						if _, waits := lookOf(t, s.db); waits != (read > 0 && !tt.gone) {
-							t.Errorf("once the removal has arrived the look goes on: %v", waits)
-						}
 						time.Sleep(15 * time.Minute)
-						s.wantLooked("after the outage")
-						again := s.hub.removalsAgain()
-						// The look asks, and so does the first removal. A second one that comes
-						// after it finds no record, and does not.
-						if again != tt.removals || s.hub.asked < 2 || s.hub.asked > 1+tt.removals {
-							t.Errorf("%d removals arrived, want %d, and GitHub was asked %d times who covers the repository", again, tt.removals, s.hub.asked)
+						if again := s.hub.removalsAgain(); (again == 1) != tt.gone || again > 1 {
+							t.Errorf("%d removals arrived, and the repository is gone: %v", again, tt.gone)
 						}
 
 						if tt.gone {
 							s.wantLines("after the outage")
-							for _, prefix := range []string{"prs/", "shown/", "heads/", "looks/"} {
+							for _, prefix := range []string{"prs/", "shown/", "heads/"} {
 								if left := keys(t, st, prefix); len(left) != 0 {
 									t.Errorf("left of the repository: %v", left)
 								}

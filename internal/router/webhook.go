@@ -12,11 +12,10 @@ import (
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
-// Happened is when a webhook took place: the time GitHub first attempted it if
-// PullCue asked for it again, which first is and otherwise zero, or the time its
-// payload gives for its event, or if it gives none the time PullCue received it.
-// The times of a check run do not count, because the app that reports it sets them.
-func Happened(first time.Time, e githubapp.Event, received time.Time) time.Time {
+// Happened is when a webhook took place: the time its payload gives for its event, or if
+// it gives none the time PullCue received it. The times of a check run do not count,
+// because the app that reports it sets them.
+func Happened(e githubapp.Event, received time.Time) time.Time {
 	var given time.Time
 	switch e := e.(type) {
 	case githubapp.PullRequestEvent:
@@ -32,13 +31,10 @@ func Happened(first time.Time, e githubapp.Event, received time.Time) time.Time 
 	case githubapp.WorkflowRunEvent:
 		given = e.UpdatedAt
 	}
-	switch {
-	case !first.IsZero():
-		return first
-	case !given.IsZero():
-		return given
+	if given.IsZero() {
+		return received
 	}
-	return received
+	return given
 }
 
 // FinishedCheck is a check run or a commit status, as a webhook reports it.

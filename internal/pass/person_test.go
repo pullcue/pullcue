@@ -209,9 +209,9 @@ func TestNoOffer(t *testing.T) {
 	}
 }
 
-// Catch-up asks for a webhook again after a stop. The pull request has
-// closed since, so it is read as closed, and no offer is sent.
-func TestNoOfferWhenCaughtUpAfterTheClose(t *testing.T) {
+// The pull request has closed since its author linked their account, so it is read as
+// closed, and no offer is sent.
+func TestNoOfferAfterTheClose(t *testing.T) {
 	e := newEnv(t)
 	e.noRecord(t)
 	if err := e.db.DeleteLink(ctx, author, 42); err != nil {

@@ -76,20 +76,6 @@ query Checks($owner: String!, $name: String!, $number: Int!, $after: String!) {
   }
 }
 
-# A repository's pull requests after the cursor $after, the last updated first.
-#
-# It asks for no list within a pull request. GitHub was seen to leave entries out of
-# such lists, with no error, when one answer held them for many pull requests.
-query UpdatedPullRequests($owner: String!, $name: String!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    databaseId
-    pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes { number updatedAt state closedAt }
-    }
-  }
-}
-
 # The pull requests that a search finds, after the cursor $after, each with how many of
 # its checks are in each state. The counts are of all the checks, although the list that
 # they belong to has to be asked for one.

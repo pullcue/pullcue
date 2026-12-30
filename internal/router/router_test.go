@@ -282,13 +282,13 @@ func TestARepeatedWebhookChangesNothing(t *testing.T) {
 			t.Errorf("the same again changed the record:\n got %+v\nwant %+v", after, before)
 		}
 	}
-	// So is a look's pass, which reads the checks as well.
+	// So is a round's pass, which reads the checks as well.
 	gh := checked(waiting(), "lint")
-	look := func(in *Input) { in.FromLook = true }
+	round := func(in *Input) { in.FromRound = true }
 	b = newBench(t)
-	b.pass(&gh, look)
-	if got := b.pass(&gh, look); len(got) != 0 || !b.last.Save {
-		t.Errorf("the same look again: queued %q, save %v", got, b.last.Save)
+	b.pass(&gh, round)
+	if got := b.pass(&gh, round); len(got) != 0 || !b.last.Save {
+		t.Errorf("the same in the next round: queued %q, save %v", got, b.last.Save)
 	}
 	// The pass of a check saves only what changed.
 	about := func(in *Input) { in.AboutCheck = true }
@@ -659,7 +659,7 @@ func TestNothingToDecideFrom(t *testing.T) {
 	}
 }
 
-// A review names the teams it was made for. In a look's pass they count as teams
+// A review names the teams it was made for. In a round's pass they count as teams
 // that were requested, beside those on record and those requested now.
 func TestTheTeamsOfReviewsInALook(t *testing.T) {
 	const onRecord, approving, refusing, gone, named = 1, 2, 3, 4, 5
@@ -677,7 +677,7 @@ func TestTheTeamsOfReviewsInALook(t *testing.T) {
 	}{
 		{"a webhook", nil, []records.TeamID{onRecord}},
 		{"a webhook that names a team", func(in *Input) { in.RequestedTeam = named }, []records.TeamID{onRecord, named}},
-		{"a look", func(in *Input) { in.FromLook = true }, []records.TeamID{onRecord, approving, refusing, gone}},
+		{"a round", func(in *Input) { in.FromRound = true }, []records.TeamID{onRecord, approving, refusing, gone}},
 	} {
 		b := newBench(t)
 		b.pass(&first, nil)
@@ -689,7 +689,7 @@ func TestTheTeamsOfReviewsInALook(t *testing.T) {
 }
 
 // A check that the record has as failed is told to whoever has not been told of it, in
-// the pass of a webhook or of a look.
+// the pass of a webhook or of a round.
 func TestAFailedCheckOnRecord(t *testing.T) {
 	const first, second = "U1 checks_failed aaa", "U2 checks_failed aaa"
 	told := func(destination, life, head string, checks ...string) records.Shown {
@@ -720,7 +720,7 @@ func TestAFailedCheckOnRecord(t *testing.T) {
 		{name: "on another head commit", shown: []records.Shown{told("U1", "life1", "aaa", "lint"), told("U2", "life1", "aaa", "lint")}, gh: ptr(pushed("bbb", checked(waiting(), "lint"))), want: []string{"U1 checks_failed bbb", "U2 checks_failed bbb"}},
 		{name: "on another head commit, where it has passed", gh: ptr(pushed("bbb", checked(waiting(), "lint=SUCCESS")))},
 		{name: "an entry was queued since the time of the pass", change: func(in *Input) { in.Happened = start.Add(-time.Hour) }},
-		{name: "in a look's pass", change: func(in *Input) { in.FromLook = true }, want: []string{first, second}},
+		{name: "in a round's pass", change: func(in *Input) { in.FromRound = true }, want: []string{first, second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBench(t)

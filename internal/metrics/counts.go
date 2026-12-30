@@ -36,7 +36,7 @@ var (
 		"get_organization_membership", "get_public_app", "get_pull_request", "get_repository",
 		"get_repository_installation", "get_repository_permission",
 		"get_requested_reviewers", "get_team", "get_team_membership", "get_user", "list_checks",
-		"list_installations", "list_organization_members", "list_pull_requests", "list_repositories",
+		"list_installations", "list_organization_members", "list_repositories",
 		"list_webhook_deliveries", "list_workflow_runs", "redeliver_webhook", "search_pull_requests",
 	}
 	githubOutcomes = []string{"ok", "not_found", "rate_limited", "failed"}

@@ -21,8 +21,6 @@ const (
 	Author = 42
 	// MergeSHA is the commit as which every pull request of Merged has merged.
 	MergeSHA = "mmm"
-	// pageSize is how many pull requests GitHub gives in one answer.
-	pageSize = 100
 )
 
 // readyAt is when every pull request of Open was ready for review.
@@ -72,7 +70,7 @@ type GitHub struct {
 	Slow map[int]time.Duration
 
 	calls []string
-	// Lists is the time that each list and each search went back to.
+	// Lists is the time that each search went back to.
 	Lists []time.Time
 	// reading counts the reads in hand, and Most how many there were at once.
 	reading, Most int
@@ -179,19 +177,6 @@ func (f *GitHub) SearchPullRequests(ctx context.Context, installation int64, acc
 	return s, nil
 }
 
-func (f *GitHub) RepositoryByID(ctx context.Context, installation, id int64) (githubapp.Repository, bool, error) {
-	if err := errors.Join(f.call("repository", installation, 0), ctx.Err()); err != nil {
-		return githubapp.Repository{}, false, err
-	}
-	f.Mu.Lock()
-	defer f.Mu.Unlock()
-	r, ok := f.Repos[id]
-	if !ok {
-		return githubapp.Repository{}, false, nil
-	}
-	return githubapp.Repository{ID: r.ID, FullName: r.Name}, true, nil
-}
-
 func (f *GitHub) RepositoryInstallationByID(ctx context.Context, id int64) (githubapp.Installation, bool, error) {
 	if err := errors.Join(f.call("installation", 0, 0), ctx.Err()); err != nil {
 		return githubapp.Installation{}, false, err
@@ -211,54 +196,6 @@ func (f *GitHub) named(name string) *Repo {
 		}
 	}
 	return nil
-}
-
-func (f *GitHub) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
-	if err := errors.Join(f.call("list", installation, 0), ctx.Err()); err != nil {
-		return githubapp.UpdatedPullRequests{}, false, err
-	}
-	f.Mu.Lock()
-	f.Lists = append(f.Lists, since)
-	r := f.named(owner + "/" + name)
-	f.Mu.Unlock()
-	if r == nil {
-		return githubapp.UpdatedPullRequests{}, false, nil
-	}
-	list := githubapp.UpdatedPullRequests{RepositoryID: r.ID}
-	for {
-		page := f.page(r, list.PullRequests)
-		for _, pr := range page {
-			if pr.UpdatedAt.Before(since) {
-				return list, true, nil
-			}
-			list.PullRequests = append(list.PullRequests, pr)
-		}
-		if len(page) < pageSize {
-			return list, true, nil
-		}
-		if err := errors.Join(f.call("page", installation, 0), ctx.Err()); err != nil {
-			return githubapp.UpdatedPullRequests{}, false, err
-		}
-	}
-}
-
-// page gives the pull requests that come after those of the pages before it, as they
-// are at present, the one that was updated last at the front.
-func (f *GitHub) page(r *Repo, before []githubapp.UpdatedPullRequest) []githubapp.UpdatedPullRequest {
-	f.Mu.Lock()
-	defer f.Mu.Unlock()
-	order := func(a, b githubapp.UpdatedPullRequest) int {
-		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Number, b.Number))
-	}
-	var page []githubapp.UpdatedPullRequest
-	for n, at := range r.Updated {
-		pr := githubapp.UpdatedPullRequest{Number: n, UpdatedAt: at, State: r.PRs[n].State, ClosedAt: r.PRs[n].ClosedAt}
-		if len(before) == 0 || order(pr, before[len(before)-1]) > 0 {
-			page = append(page, pr)
-		}
-	}
-	slices.SortFunc(page, order)
-	return page[:min(len(page), pageSize)]
 }
 
 func (f *GitHub) PullRequest(ctx context.Context, installation int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {

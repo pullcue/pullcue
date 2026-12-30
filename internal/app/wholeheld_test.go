@@ -186,7 +186,7 @@ func TestWholeWithAPassHeldAtEachCall(t *testing.T) {
 			for held := true; held; holds++ {
 				synctest.Test(t, func(t *testing.T) { held = d.run(t, holds) })
 			}
-			if holds < 3 {
+			if holds < 2 {
 				t.Errorf("the pass was held at %d calls, want each that it makes", holds-1)
 			}
 		})

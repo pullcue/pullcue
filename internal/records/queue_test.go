@@ -149,13 +149,17 @@ func TestShownDoc(t *testing.T) {
 	}
 }
 
-// keepAs010 keeps a failure on a commit of a repository, whose IDs repo gives, as PullCue
-// 0.1.0 did.
+// keepAs010 keeps what only PullCue 0.1.0 kept about a repository, whose IDs repo gives: a
+// failure on a commit of it, and that it missed webhooks and was looked at.
 func keepAs010(t *testing.T, s store.Store, repo string, expires time.Time) {
 	t.Helper()
-	r := store.Record{Key: "unmatched/" + repo + "/aaa/checks", Value: []byte(`{"happened":"2026-12-17T12:00:00Z"}`), Expires: expires}
-	if _, err := s.Create(testCtx, r); err != nil {
-		t.Fatal(err)
+	for key, value := range map[string]string{
+		"unmatched/" + repo + "/aaa/checks": `{"happened":"2026-12-17T12:00:00Z"}`,
+		"looks/" + repo:                     `{"installation_id":7,"repository_id":100,"count":2,"covered_to":"2026-12-17T11:05:00Z","added_at":"2026-12-17T11:10:00Z"}`,
+	} {
+		if _, err := s.Create(testCtx, store.Record{Key: key, Value: []byte(value), Expires: expires}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

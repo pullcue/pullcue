@@ -15,7 +15,7 @@ import (
 )
 
 func TestHappened(t *testing.T) {
-	first, given, received := start, start.Add(time.Hour), start.Add(2*time.Hour)
+	given, received := start, start.Add(time.Hour)
 	for _, tc := range []struct {
 		name  string
 		event githubapp.Event
@@ -30,11 +30,8 @@ func TestHappened(t *testing.T) {
 		{"workflow_run", githubapp.WorkflowRunEvent{UpdatedAt: given}, given},
 		{"no time in the payload", githubapp.PullRequestEvent{}, received},
 	} {
-		if got := Happened(time.Time{}, tc.event, received); !got.Equal(tc.want) {
+		if got := Happened(tc.event, received); !got.Equal(tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
-		}
-		if got := Happened(first, tc.event, received); !got.Equal(first) {
-			t.Errorf("%s, sent again: %v, want the first attempt %v", tc.name, got, first)
 		}
 	}
 }

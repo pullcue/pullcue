@@ -16,7 +16,7 @@ import (
 	"github.com/pullcue/pullcue/internal/records"
 )
 
-// missed is when GitHub first attempted the late webhooks.
+// missed is when what the late webhooks are about took place.
 var missed = clock.Add(-time.Hour)
 
 // deliverLate is deliver for a late webhook.
@@ -289,8 +289,8 @@ func TestTheLateLineIsOutsideTheCard(t *testing.T) {
 	}
 }
 
-// A wait for labels that ended during the outage may be handled before the
-// webhooks PullCue missed, and finds what they are about. It is late too.
+// A wait for labels that ended during the outage may be handled before the first
+// round, and finds what PullCue missed. It is late too.
 func TestTheEndOfAWaitCanBeLate(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

@@ -38,24 +38,20 @@ type timer struct {
 	// component names the part of PullCue that does the work, for the log.
 	component string
 	interval  time.Duration
-	// woken, if set, receives when next is to run before its tick.
-	woken <-chan struct{}
-	// first runs at startup, next on each tick and each time that woken receives.
+	// first runs at startup, next on each tick.
 	first, next func(context.Context) error
 }
 
-// timers are the catch-up pass, the looks at the repositories that missed webhooks, the
-// rounds that ask GitHub what changed, the sweep, the removal of installations on other
-// accounts, the posts that waited for labels, the two halves of the check for people who
-// have left and, unless alerts are off, the check for alerts. The catch-up pass at
-// startup always runs; one on the timer is skipped if another replica has just run one.
-// The looks are a timer of their own, so that the catch-up pass keeps its interval while
-// a look goes on for an hour. The two halves are timers of their own too, because the one
-// for Slack can take more than half an hour, and neither waits for the other.
+// timers are the check that GitHub's webhooks reach PullCue, the rounds that ask GitHub
+// what changed, the sweep, the removal of installations on other accounts, the posts that
+// waited for labels, the two halves of the check for people who have left and, unless
+// alerts are off, the check for alerts. The check of the webhooks at startup always runs;
+// one on the timer is skipped if another replica has just made one. The two halves are
+// timers of their own, because the one for Slack can take more than half an hour, and
+// neither waits for the other.
 func (a *App) timers() []timer {
 	ts := []timer{
-		{what: "catch-up", component: "catchup", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
-		{what: "looking at the repositories that missed webhooks", component: "look", interval: catchup.LookInterval, woken: a.Looker.Woken(), first: a.Looker.Run, next: a.Looker.Run},
+		{what: "checking that GitHub's webhooks reach PullCue", component: "catchup", interval: catchup.Interval, first: a.CatchUp.Pass, next: a.CatchUp.TimedPass},
 		{what: "asking GitHub what changed", component: "poll", interval: poll.Interval, first: a.Poller.Run, next: a.Poller.Run},
 		{what: "sweep", component: "store", interval: sweepInterval, first: a.sweep, next: a.sweep},
 		{what: "uninstalling from other accounts", component: "uninstall", interval: uninstallInterval, first: a.uninstall.sweep, next: a.uninstall.sweep},
@@ -126,8 +122,6 @@ func startTimers(ctx context.Context, log *slog.Logger, newTicker tickerFunc, ts
 				case <-ctx.Done():
 					return
 				case <-ticks:
-					run(t.next)
-				case <-t.woken:
 					run(t.next)
 				}
 			}

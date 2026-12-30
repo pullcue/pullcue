@@ -192,13 +192,16 @@ func (p *Poller) Run(ctx context.Context) error {
 // asks for nothing from before now.
 //
 // The first time that PullCue runs with rounds on a store that it has used before, it
-// knows the installations already. Their first rounds go on from where the catch-up
-// passes had read to, which the catch-up record says. That holds until a round has
-// begun, which is once every such installation has its record. The catch-up record is
-// marked then, and a pass moves its time on again.
+// knows the installations already. Their first rounds go on from where 0.1.0 had read
+// GitHub's log to, which the catch-up record says, or from the first webhook that a
+// repository of the installation had missed and that 0.1.0 had not yet made good. That
+// holds until a round has begun, which is once every such installation has its record.
+// Then what 0.1.0 noted of those repositories is deleted, and the catch-up record is
+// marked.
 //
-// In an upgrade with several copies, one of 0.1.0 can write the catch-up record without
-// the mark afterwards. It is marked again at the next run.
+// A copy of 0.1.0 can write both afterwards, in an upgrade with several copies or if
+// someone goes back to it for a while. The next run deletes and marks again. The rounds
+// have begun by then, so they go on from their own records.
 func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([]records.Rounds, error) {
 	rounds, damaged, err := p.db.Rounds(ctx)
 	if err != nil {
@@ -212,10 +215,14 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 	}
 	unmarked := err == nil && found && !c.RoundsBegun
 	firstSeen, finished := now, now
+	var missed map[records.InstallationID]time.Time
 	if unmarked && !slices.ContainsFunc(rounds, records.Rounds.Begun) {
 		firstSeen, finished = c.FirstStart, c.ReadTo
 		if firstSeen.IsZero() {
 			firstSeen = c.ReadTo
+		}
+		if missed, err = p.db.MissedBefore(ctx); err != nil {
+			return nil, fmt.Errorf("reading what an earlier version of PullCue had missed: %w", err)
 		}
 	}
 	made := false
@@ -230,6 +237,10 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 		id := records.InstallationID(inst.ID)
 		if slices.ContainsFunc(rounds, func(r records.Rounds) bool { return r.Installation == id }) {
 			continue
+		}
+		finished := finished
+		if at, ok := missed[id]; ok && at.Before(finished) {
+			finished = at
 		}
 		added, err := p.db.AddRounds(ctx, id, p.app, firstSeen, finished)
 		if err != nil {
@@ -247,6 +258,9 @@ func (p *Poller) rounds(ctx context.Context, served []githubapp.Installation) ([
 		p.log.Info("PullCue begins to ask GitHub which pull requests of an account changed", attrs...)
 	}
 	if unmarked {
+		if err := p.db.ForgetMissed(ctx); err != nil {
+			return nil, fmt.Errorf("deleting what an earlier version of PullCue had missed: %w", err)
+		}
 		if err := p.db.ChangeCatchUp(ctx, func(c *records.CatchUp) { c.RoundsBegun = true }); err != nil {
 			return nil, fmt.Errorf("writing that the rounds have begun: %w", err)
 		}

@@ -19,8 +19,8 @@ import (
 	"github.com/pullcue/pullcue/internal/settings"
 )
 
-// lookAt makes a look's pass over the pull request as GitHub now has it, dated at
-// the first webhook that was missed, and leaves what is queued.
+// lookAt makes a round's pass over the pull request as GitHub now has it, dated long
+// ago, and leaves what is queued.
 func (e *env) lookAt(t *testing.T, pr githubapp.PullRequest) (mergeSHA string) {
 	t.Helper()
 	e.t = t
@@ -39,7 +39,7 @@ func (e *env) wantDMs(t *testing.T, when string, want ...string) {
 	}
 }
 
-func TestALookTellsOfAFailedCheckOnce(t *testing.T) {
+func TestARoundTellsOfAFailedCheckOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// setup runs after the pull request has been seen open.
@@ -74,14 +74,14 @@ func TestALookTellsOfAFailedCheckOnce(t *testing.T) {
 			}
 			e.lookAt(t, tc.pr)
 			e.settle()
-			e.wantDMs(t, "after the look", tc.want...)
+			e.wantDMs(t, "after the round", tc.want...)
 
-			// A look that goes on makes the pass again, and the webhook can still come.
+			// A later round can make the pass again, and the webhook can still come.
 			e.lookAt(t, tc.pr)
 			e.settle()
 			e.event(failedOn(tc.pr.HeadSHA))
 			e.event(aboutPR)
-			e.wantDMs(t, "after another look and the webhooks", tc.want...)
+			e.wantDMs(t, "after another round and the webhooks", tc.want...)
 			if got := e.edits(); len(got) != 0 {
 				t.Errorf("edits = %q, want none", got)
 			}
@@ -91,7 +91,7 @@ func TestALookTellsOfAFailedCheckOnce(t *testing.T) {
 
 // A late notification waits for others before it is sent. The webhook of the same
 // check can come meanwhile.
-func TestACheckFailsWhileTheLooksEntryWaits(t *testing.T) {
+func TestACheckFailsWhileTheRoundsEntryWaits(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	e.lookAt(t, withChecks(requiredFailed))
@@ -102,7 +102,7 @@ func TestACheckFailsWhileTheLooksEntryWaits(t *testing.T) {
 		}
 	}
 	if got := len(e.queued()); got < 2 {
-		t.Fatalf("%d entries wait, want the look's and the webhook's", got)
+		t.Fatalf("%d entries wait, want the round's and the webhook's", got)
 	}
 	e.settle()
 	e.wantDMs(t, "after both", requiredDM+lateLine)
@@ -111,9 +111,9 @@ func TestACheckFailsWhileTheLooksEntryWaits(t *testing.T) {
 	}
 }
 
-// What a look finds is dated at the time that its caller gives, so that it is not
+// What a round finds is dated at the time that its caller gives, so that it is not
 // late after a short outage.
-func TestALookAfterAShortOutage(t *testing.T) {
+func TestARoundAfterAShortOutage(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
 	e.gh.set(withChecks(requiredFailed))
@@ -125,20 +125,20 @@ func TestALookAfterAShortOutage(t *testing.T) {
 		t.Errorf("queued %+v, want one entry that happened at %s", got, happened)
 	}
 	e.settle()
-	e.wantDMs(t, "after the look", requiredDM)
+	e.wantDMs(t, "after the round", requiredDM)
 }
 
 // The pass that saves the record second starts again, and finds the failure there.
-func TestALookAndACheckAtTheSameTime(t *testing.T) {
-	look := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+func TestARoundAndACheckAtTheSameTime(t *testing.T) {
+	round := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
 	webhook := func(e *env) error { return e.handle(failedOn("aaa")) }
 	for _, tc := range []struct {
 		name          string
 		first, second func(*env) error
 		want          string
 	}{
-		{"the webhook saves first", webhook, look, requiredDM},
-		{"the look saves first", look, webhook, requiredDM + lateLine},
+		{"the webhook saves first", webhook, round, requiredDM},
+		{"the round saves first", round, webhook, requiredDM + lateLine},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -163,9 +163,9 @@ func TestALookAndACheckAtTheSameTime(t *testing.T) {
 	}
 }
 
-// The record has a check as failed whether or not the author was told. A look finds
+// The record has a check as failed whether or not the author was told. A round finds
 // that they were not, if nothing stands in the way by then.
-func TestALookTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
+func TestARoundTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		first func(t *testing.T, e *env)
@@ -199,16 +199,16 @@ func TestALookTellsOfACheckOnRecordThatNobodyWasToldOf(t *testing.T) {
 				e.settle()
 			}
 			if got := e.dms()[before:]; !slices.Equal(got, []string{requiredDM + lateLine}) {
-				t.Errorf("DMs of the look = %q, want one", got)
+				t.Errorf("DMs of the round = %q, want one", got)
 			}
 		})
 	}
 }
 
-// A look and another pass over the same pull request, of which the one named runs
+// A round's pass and another over the same pull request, of which the one named runs
 // whole while the other reads GitHub.
-func TestALookBesideAnotherPass(t *testing.T) {
-	look := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+func TestARoundBesideAnotherPass(t *testing.T) {
+	round := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
 	for _, tc := range []struct {
 		name string
 		rule records.Rule
@@ -231,21 +231,21 @@ func TestALookBesideAnotherPass(t *testing.T) {
 			name:   "the end of a wait for labels",
 			rule:   skipping(rule(chan1, true), "wip"),
 			before: created(teamed(open()), clock),
-			// The label has the look test the rules as well.
+			// The label has the round test the rules as well.
 			after: created(teamed(labels(open(), "backend")), clock),
 			other: func(e *env) error { return e.r.WaitsOver(ctx) },
 		},
 	} {
-		for _, lookFirst := range []bool{true, false} {
-			t.Run(tc.name+", the look first "+strconv.FormatBool(lookFirst), func(t *testing.T) {
+		for _, roundFirst := range []bool{true, false} {
+			t.Run(tc.name+", the round first "+strconv.FormatBool(roundFirst), func(t *testing.T) {
 				e := newEnv(t)
 				e.addRule(t, tc.rule)
 				e.deliver(t, tc.before)
 				e.now = e.now.Add(time.Minute)
 				e.gh.set(tc.after)
-				first, second := tc.other, look
-				if lookFirst {
-					first, second = look, tc.other
+				first, second := tc.other, round
+				if roundFirst {
+					first, second = round, tc.other
 				}
 				raced := false
 				e.gh.before = func() {
@@ -260,7 +260,7 @@ func TestALookBesideAnotherPass(t *testing.T) {
 				e.settle()
 				e.wantPosts(t, "after both", 1)
 				want := slices.Clone(tc.replies)
-				if lookFirst {
+				if roundFirst {
 					// The one that saves first dates what both find.
 					for i := range want {
 						want[i] += lateLine
@@ -278,7 +278,7 @@ func TestALookBesideAnotherPass(t *testing.T) {
 	}
 }
 
-func TestALookAtAPullRequestNeverSeen(t *testing.T) {
+func TestARoundAtAPullRequestNeverSeen(t *testing.T) {
 	failing := func(pr githubapp.PullRequest) githubapp.PullRequest {
 		pr.Checks = []githubapp.Check{requiredFailed}
 		return teamed(pr)
@@ -302,8 +302,8 @@ func TestALookAtAPullRequestNeverSeen(t *testing.T) {
 				t.Errorf("merge commit %q, want %q", got, tc.mergeSHA)
 			}
 			e.settle()
-			e.wantDMs(t, "after the look", tc.dms...)
-			e.wantPosts(t, "after the look", tc.posts)
+			e.wantDMs(t, "after the round", tc.dms...)
+			e.wantPosts(t, "after the round", tc.posts)
 			pr, found := e.record(t)
 			if !found || pr.State != tc.state {
 				t.Errorf("record %+v, found %v; want one that is %s", pr, found, tc.state)
@@ -315,9 +315,37 @@ func TestALookAtAPullRequestNeverSeen(t *testing.T) {
 	}
 }
 
+// ToldByRound counts the passes that tell people of something no webhook had told of.
+func TestToldByRound(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, true))
+	told := 0
+	e.r.ToldByRound = func() { told++ }
+	want := func(when string, n int) {
+		t.Helper()
+		e.settle()
+		if told != n {
+			t.Errorf("%s: %d counted, want %d", when, told, n)
+		}
+	}
+	e.deliver(t, teamed(open()))
+	want("a webhook that has a post sent", 0)
+	e.lookAt(t, teamed(open()))
+	want("a round that finds nothing", 0)
+	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	want("a round that finds a failed check", 1)
+	e.lookAt(t, teamed(withChecks(requiredFailed)))
+	want("the next round", 1)
+	e.lookAt(t, draft(teamed(open())))
+	want("a round that only draws the post again", 1)
+	if len(e.edits()) != 1 {
+		t.Errorf("edits = %q, want the post drawn again", e.edits())
+	}
+}
+
 // The caller asks for the workflow runs on the merge commit, also if the pull
-// request had merged before the look.
-func TestTheMergeCommitThatALookGives(t *testing.T) {
+// request had merged before the round.
+func TestTheMergeCommitThatARoundGives(t *testing.T) {
 	e := newEnv(t)
 	if got := e.lookAt(t, open()); got != "" {
 		t.Errorf("merge commit %q of an open pull request, want none", got)
@@ -333,8 +361,8 @@ func TestTheMergeCommitThatALookGives(t *testing.T) {
 }
 
 // A team that was asked during the outage, and whose member has reviewed since, is
-// known from the review in a look's pass alone.
-func TestALookTakesTeamsFromReviews(t *testing.T) {
+// known from the review in a round's pass alone.
+func TestARoundTakesTeamsFromReviews(t *testing.T) {
 	refused := requestChanges("alice")
 	refused.Teams = []int64{testers.ID}
 	dismissed := waiting()
@@ -361,7 +389,7 @@ func TestALookTakesTeamsFromReviews(t *testing.T) {
 
 			e.lookAt(t, tc.pr)
 			e.settle()
-			e.wantPosts(t, "a look's pass", 1)
+			e.wantPosts(t, "a round's pass", 1)
 			if pr, _ := e.record(t); !slices.Equal(pr.Teams, []records.TeamID{records.TeamID(testers.ID)}) {
 				t.Errorf("the record has the teams %v, want the testers", pr.Teams)
 			}
@@ -372,7 +400,7 @@ func TestALookTakesTeamsFromReviews(t *testing.T) {
 	}
 }
 
-func TestALookDoesNotWaitForAReviewsTeams(t *testing.T) {
+func TestARoundDoesNotWaitForAReviewsTeams(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, teamed(waiting()))
@@ -383,14 +411,14 @@ func TestALookDoesNotWaitForAReviewsTeams(t *testing.T) {
 	}
 }
 
-// A pull request opened in the last minute waits for its labels in a look's pass
+// A pull request opened in the last minute waits for its labels in a round's pass
 // too, and is then posted in time.
-func TestALookWaitsForLabels(t *testing.T) {
+func TestARoundWaitsForLabels(t *testing.T) {
 	e := newEnv(t)
 	log := e.logged()
 	e.addRule(t, skipping(rule(chan1, true), "wip"))
 	e.lookAt(t, created(teamed(open()), clock))
-	wantLines(t, "the look", log, `"a post waits for the labels that a workflow may add" installation=7 repository=acme/api repository_id=100 pr=5 until=2026-12-17T15:01:00.000Z`)
+	wantLines(t, "the round", log, `"a post waits for the labels that a workflow may add" installation=7 repository=acme/api repository_id=100 pr=5 until=2026-12-17T15:01:00.000Z`)
 	e.waitsOver(t, time.Minute)
 	e.wantPosts(t, "after the wait", 1)
 	if got := e.posts()[0].Message.PlainText(); got != postText {
@@ -399,7 +427,7 @@ func TestALookWaitsForLabels(t *testing.T) {
 	e.wantNoWaits(t)
 }
 
-func TestALookThatFindsNothing(t *testing.T) {
+func TestARoundThatFindsNothing(t *testing.T) {
 	e := newEnv(t)
 	log := e.logged()
 	for _, r := range []records.PRRef{{}, {Installation: 7, Repository: 100}, {Installation: 7, Repository: 100, Number: 6}} {
@@ -602,33 +630,5 @@ func TestAPassAboutTheNumberOfFailedChecksIsARounds(t *testing.T) {
 				t.Errorf("waits = %v and %d reads, want one read and no wait", e.waits, got)
 			}
 		})
-	}
-}
-
-// ToldByRound counts the passes that tell people of something no webhook had told of.
-func TestToldByRound(t *testing.T) {
-	e := newEnv(t)
-	e.addRule(t, rule(chan1, true))
-	told := 0
-	e.r.ToldByRound = func() { told++ }
-	want := func(when string, n int) {
-		t.Helper()
-		e.settle()
-		if told != n {
-			t.Errorf("%s: %d counted, want %d", when, told, n)
-		}
-	}
-	e.deliver(t, teamed(open()))
-	want("a webhook that has a post sent", 0)
-	e.lookAt(t, teamed(open()))
-	want("a round that finds nothing", 0)
-	e.lookAt(t, teamed(withChecks(requiredFailed)))
-	want("a round that finds a failed check", 1)
-	e.lookAt(t, teamed(withChecks(requiredFailed)))
-	want("the next round", 1)
-	e.lookAt(t, draft(teamed(open())))
-	want("a round that only draws the post again", 1)
-	if len(e.edits()) != 1 {
-		t.Errorf("edits = %q, want the post drawn again", e.edits())
 	}
 }

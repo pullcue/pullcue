@@ -190,7 +190,7 @@ func (c *Client) searchPage(ctx context.Context, search string, after any) (sear
 			Nodes []*gqlFound `json:"nodes"`
 		} `json:"search"`
 	}
-	errs, err := c.queryPart(ctx, "search_pull_requests", "SearchPullRequests", map[string]any{"search": search, "after": after}, &data)
+	errs, err := c.query(ctx, "search_pull_requests", "SearchPullRequests", map[string]any{"search": search, "after": after}, &data)
 	if err != nil {
 		return searchAnswer{}, err
 	}

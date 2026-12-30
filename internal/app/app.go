@@ -67,11 +67,8 @@ type App struct {
 	UI *slackui.UI
 	// Socket receives Slack's commands, interactions and events.
 	Socket *slackapp.Socket
-	// CatchUp finds the webhooks PullCue missed, records the repositories to look at
-	// and asks GitHub again for the others.
+	// CatchUp asks GitHub to send the newest webhook again if it was not accepted.
 	CatchUp *catchup.Runner
-	// Looker looks at what changed in the repositories that missed webhooks.
-	Looker *catchup.Looker
 	// Poller asks GitHub every few minutes which pull requests changed.
 	Poller *poll.Poller
 	// PeopleLeft removes what is stored about people who have left.
@@ -125,8 +122,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 // Run has already used for the startup checks. version is shown on the status
 // page and in alerts. What the objects do is counted in m; the caller has the two
 // clients do the same. GitHub's limits are the exception, because build has them
-// reported to the looks and the rounds as well. The App closes the store, unless build
-// fails.
+// reported to the rounds as well. The App closes the store, unless build fails.
 //
 // Each object gets a logger that names its part of PullCue as the component, which
 // docs/implementation.md lists.
@@ -200,14 +196,6 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 	allowances := poll.NewAllowances()
 	poller = poll.NewPoller(poll.Deps{Records: db, GitHub: installations{gh}, Passes: passes, Allowances: allowances, App: cfg.GitHub.AppID,
 		UpToDate: m.CaughtUp, Now: time.Now, Log: log.With("component", "poll")})
-	looker := catchup.NewLooker(catchup.LookerDeps{
-		Records:    db,
-		GitHub:     installations{gh},
-		Passes:     passes,
-		Allowances: allowances,
-		Now:        time.Now,
-		Log:        log.With("component", "look"),
-	})
 	gh.ObserveLimit = func(l githubapp.Limit) {
 		m.GitHubLimit(l.Installation, l.Resource, l.Remaining, l.Reset)
 		allowances.Observe(l)
@@ -237,15 +225,14 @@ func build(cfg config.Config, log *slog.Logger, version string, st store.Store, 
 		Store:    st,
 		Records:  db,
 		GitHub:   gh,
-		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(hooks, db, servedOnly(uninstall.log, gh, uninstall, handleEvent(hooks, linker, passes)), time.Now), hooks),
+		Webhooks: githubapp.NewWebhooks(cfg.GitHub.WebhookSecret.Reveal(), receive(servedOnly(uninstall.log, gh, uninstall, handleEvent(hooks, linker, passes)), time.Now), hooks),
 		Slack:    slack,
 		Linker:   linker,
 		Passes:   passes,
 		Worker:   worker,
 		Rules:    ruleService,
 		Settings: settingsService,
-		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup"), Wake: looker.Wake}),
-		Looker:   looker,
+		CatchUp:  catchup.NewRunner(catchup.Deps{Records: db, GitHub: gh, Now: time.Now, Log: log.With("component", "catchup")}),
 		Poller:   poller,
 		PeopleLeft: peopleleft.NewRunner(peopleleft.Deps{Records: db, GitHub: installations{gh}, Linker: linker, Chat: slackPeople{slack}, Rules: ruleService,
 			AlertsTo: alertsUser(cfg, slack), Platform: "Slack", Now: time.Now, Log: log.With("component", "peopleleft")}),
@@ -441,28 +428,10 @@ func (a *App) Close() error { return a.Store.Close() }
 type eventHandler func(ctx context.Context, d githubapp.Delivery, happened time.Time) error
 
 // receive receives every verified webhook of an event PullCue uses, and passes it
-// on with the time it took place. That is GitHub's first attempt if PullCue asked
-// for the webhook again, which the retried-delivery record holds. Once the webhook
-// has been handled or ignored, receive deletes the record, so that those that are
-// left are of the webhooks still to come.
-//
-// If the record cannot be read the webhook fails, and catch-up takes it up. One
-// that cannot be deleted holds late notifications for a few minutes at most, and
-// is logged.
-func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() time.Time) githubapp.HandlerFunc {
+// on with the time it took place.
+func receive(next eventHandler, now func() time.Time) githubapp.HandlerFunc {
 	return func(ctx context.Context, d githubapp.Delivery) error {
-		received := now()
-		first, asked, err := db.Retry(ctx, d.GUID)
-		if err != nil {
-			return fmt.Errorf("reading when the webhook was first sent: %w", err)
-		}
-		err = next(ctx, d, router.Happened(first, d.Event, received))
-		if asked && (err == nil || errors.Is(err, githubapp.ErrIgnored)) {
-			if derr := db.DeleteRetry(ctx, d.GUID); derr != nil {
-				log.Warn("could not delete the record of a webhook that was asked for again", "github_delivery", d.GUID, "err", derr)
-			}
-		}
-		return err
+		return next(ctx, d, router.Happened(d.Event, now()))
 	}
 }
 
@@ -471,12 +440,12 @@ func receive(log *slog.Logger, db *records.DB, next eventHandler, now func() tim
 // installation was removed, whoever's it was: PullCue may have served it before the
 // app was transferred, and what it stored for it has to go. Any other is ignored,
 // whatever it says. If GitHub cannot say who owns the app, the webhook fails, and
-// catch-up takes it up.
+// the next round finds what it was about.
 //
 // A webhook that says the app was installed on an account PullCue does not serve
 // makes PullCue uninstall it from there. If that fails, the webhook is ignored all
-// the same. The timer tries again, and a webhook that fails would hold back late
-// notifications and count as one that PullCue cannot receive.
+// the same. The timer tries again, and a webhook that fails would count as one that
+// PullCue cannot receive.
 func servedOnly(log *slog.Logger, gh *githubapp.App, uninstall *uninstaller, next eventHandler) eventHandler {
 	return func(ctx context.Context, d githubapp.Delivery, happened time.Time) error {
 		if _, ping := d.Event.(githubapp.PingEvent); ping {
@@ -547,18 +516,14 @@ func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
 	return ids, err
 }
 
-// installations makes the GitHub calls of the linker, the passes, the looks, the rounds,
-// the rule service, the check for people who have left and the sign-in, each as the
+// installations makes the GitHub calls of the linker, the passes, the rounds, the rule
+// service, the check for people who have left and the sign-in, each as the
 // installation it names, or as the app. An installation PullCue does not serve is
 // to them one that does not exist, but for InstallationExists.
 type installations struct{ app *githubapp.App }
 
 func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
 	return g.app.Client(installation).PullRequest(ctx, owner, name, number)
-}
-
-func (g installations) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {
-	return g.app.Client(installation).PullRequestsUpdatedSince(ctx, owner, name, since)
 }
 
 func (g installations) SearchPullRequests(ctx context.Context, installation int64, account string, since time.Time) (githubapp.PullRequestSearch, error) {
@@ -846,7 +811,7 @@ func start(ctx context.Context, log *slog.Logger, version string, cfg config.Con
 	// The local port, the metrics' port, the socket, the queue's worker and the
 	// timers run beside the HTTP server. If either port fails, Slack refuses the
 	// app-level token, or a later version of PullCue converts the store, everything
-	// stops. The first catch-up pass runs now that the listener is open, so the
+	// stops. The first pass over GitHub's log runs now that the listener is open, so the
 	// webhooks it asks for can be received.
 	//
 	// The worker stops as the requests in flight do, and within their time. What

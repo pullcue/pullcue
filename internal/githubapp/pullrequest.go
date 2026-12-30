@@ -198,14 +198,6 @@ func (e *GraphQLError) notFound() bool {
 	return len(e.Errors) > 0
 }
 
-// noRepository reports whether every error says that the repository itself does not
-// exist, and not something in it.
-func (e *GraphQLError) noRepository() bool {
-	return e.notFound() && !slices.ContainsFunc(e.Errors, func(m GraphQLMessage) bool {
-		return len(m.Path) != 1 || m.Path[0] != "repository"
-	})
-}
-
 // PullRequest reads a pull request's current state, with the checks on its
 // head commit if it is open. ok is false if the repository or the pull request does not
 // exist, or the installation cannot see it. If only the checks cannot be read, the pull
@@ -219,7 +211,7 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number}
-	errs, err := c.queryPart(ctx, "get_pull_request", "PullRequest", vars, &data)
+	errs, err := c.query(ctx, "get_pull_request", "PullRequest", vars, &data)
 	if err != nil {
 		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
 			return PullRequest{}, false, nil
@@ -351,7 +343,7 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 		} `json:"repository"`
 	}
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": cursor}
-	errs, err := c.queryPart(ctx, "list_checks", "Checks", vars, &data)
+	errs, err := c.query(ctx, "list_checks", "Checks", vars, &data)
 	if err != nil {
 		return gqlChecks{}, err
 	}
@@ -366,81 +358,12 @@ func (c *Client) moreChecks(ctx context.Context, owner, name string, number int,
 	return data.Repository.PullRequest.StatusCheckRollup.contexts(), checksErr
 }
 
-// UpdatedPullRequests is a repository's pull requests in the order of their last
-// update, the latest first.
-type UpdatedPullRequests struct {
-	// RepositoryID is the repository that GitHub's answer is about. It differs from
-	// the one the caller meant if another repository has taken the name since.
-	RepositoryID int64
-	PullRequests []UpdatedPullRequest
-}
-
-// UpdatedPullRequest is what UpdatedPullRequests says of one pull request.
-type UpdatedPullRequest struct {
-	Number int
-	// UpdatedAt is when GitHub says it was last changed. A finished check does not
-	// change it.
-	UpdatedAt time.Time
-	State     PRState
-	// ClosedAt is when it closed or merged, and zero while it is open.
-	ClosedAt time.Time
-}
-
-// PullRequestsUpdatedSince lists a repository's pull requests that were last updated
-// at since or later. It asks GitHub for no page after the one that reaches since. ok
-// is false if the repository does not exist or the installation cannot see it.
-func (c *Client) PullRequestsUpdatedSince(ctx context.Context, owner, name string, since time.Time) (list UpdatedPullRequests, ok bool, err error) {
-	vars := map[string]any{"owner": owner, "name": name, "after": nil}
-	for {
-		var data struct {
-			Repository *struct {
-				DatabaseID   int64      `json:"databaseId"`
-				PullRequests gqlUpdated `json:"pullRequests"`
-			} `json:"repository"`
-		}
-		err := c.query(ctx, "list_pull_requests", "UpdatedPullRequests", vars, &data)
-		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.noRepository() {
-			return UpdatedPullRequests{}, false, nil
-		}
-		if err != nil {
-			return UpdatedPullRequests{}, false, err
-		}
-		if data.Repository == nil {
-			return UpdatedPullRequests{}, false, fmt.Errorf("GitHub gave neither the pull requests of %s/%s nor a reason", owner, name)
-		}
-		if vars["after"] != nil && data.Repository.DatabaseID != list.RepositoryID {
-			return UpdatedPullRequests{}, false, fmt.Errorf("another repository has come to be %s/%s while its pull requests were listed", owner, name)
-		}
-		list.RepositoryID = data.Repository.DatabaseID
-		page := data.Repository.PullRequests
-		for _, n := range page.Nodes {
-			if n == nil {
-				return UpdatedPullRequests{}, false, fmt.Errorf("GitHub left a pull request out of the list for %s/%s", owner, name)
-			}
-			if n.UpdatedAt.Before(since) {
-				return list, true, nil
-			}
-			list.PullRequests = append(list.PullRequests, n.pullRequest())
-		}
-		if !page.PageInfo.HasNextPage {
-			return list, true, nil
-		}
-		vars["after"] = page.PageInfo.EndCursor
-	}
-}
-
-// query runs one operation from queries as the installation and decodes its
-// data into out. An answer with errors is a *GraphQLError, unless they only hide
-// a requested reviewer, or are each about one result of a search or about the checks of
-// a pull request. The call is reported to Observe as observed.
-func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) error {
-	_, err := c.queryPart(ctx, observed, operation, vars, out)
-	return err
-}
-
-// queryPart is query for a caller that has to know of the errors in an answer that is
-// used all the same.
-func (c *Client) queryPart(ctx context.Context, observed, operation string, vars map[string]any, out any) ([]GraphQLMessage, error) {
+// query runs one operation from queries as the installation and decodes its data into
+// out. An answer with errors is a *GraphQLError, unless they only hide a requested
+// reviewer, or are each about one result of a search or about the checks of a pull
+// request. Those are returned beside the data. The call is reported to Observe as
+// observed.
+func (c *Client) query(ctx context.Context, observed, operation string, vars map[string]any, out any) ([]GraphQLMessage, error) {
 	creds, err := c.credentials(ctx)
 	if err != nil {
 		return nil, err
@@ -451,7 +374,7 @@ func (c *Client) queryPart(ctx context.Context, observed, operation string, vars
 	return errs, err
 }
 
-// graph does the work of queryPart with the credentials.
+// graph does the work of query with the credentials.
 func (a *App) graph(ctx context.Context, creds credentials, operation string, vars map[string]any, out any) ([]GraphQLMessage, error) {
 	req := struct {
 		Query         string         `json:"query"`
@@ -594,29 +517,6 @@ func (p *gqlPullData) pullRequest() PullRequest {
 	pr.Reviews = p.LatestOpinionatedReviews.reviews()
 	pr.Dismissed = p.Reviews.reviews()
 	return pr
-}
-
-// gqlUpdated is one page of pull requests, as the UpdatedPullRequests query gives it.
-type gqlUpdated struct {
-	PageInfo gqlPageInfo `json:"pageInfo"`
-	// Nodes can hold a null, which would otherwise be read as a pull request last
-	// updated in the year 1, and so as the end of the list.
-	Nodes []*gqlUpdatedPull `json:"nodes"`
-}
-
-type gqlUpdatedPull struct {
-	Number    int        `json:"number"`
-	UpdatedAt time.Time  `json:"updatedAt"`
-	State     PRState    `json:"state"`
-	ClosedAt  *time.Time `json:"closedAt"`
-}
-
-func (p gqlUpdatedPull) pullRequest() UpdatedPullRequest {
-	u := UpdatedPullRequest{Number: p.Number, UpdatedAt: p.UpdatedAt.UTC(), State: p.State}
-	if p.ClosedAt != nil {
-		u.ClosedAt = p.ClosedAt.UTC()
-	}
-	return u
 }
 
 // gqlPageInfo says whether a list goes on after a page, and from where.

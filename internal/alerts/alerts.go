@@ -32,8 +32,8 @@ const (
 	// the one that first missed it is never a hair too early.
 	ResolveWait = Interval * 3 / 2
 	// Recent is how lately a timed check must have read the deployment's
-	// problems for another copy's not to. It is half the interval, as
-	// catch-up's is, and for the same reason.
+	// problems for another copy's not to. It is half the interval,
+	// so that a copy's own last check never counts.
 	Recent = Interval / 2
 	// ClaimPending is how long a message that is claimed and not yet sent is
 	// taken to be on its way. It is longer than sendLimit and recordLimit
@@ -170,8 +170,8 @@ func (r *Runner) Check(ctx context.Context) error { return r.check(ctx, true) }
 // TimedCheck is the check a timer runs. It is Check, with two differences.
 // It does not read the deployment's problems if another copy's timed check
 // has just read them all, and then leaves their alerts alone. And only it
-// tells of a problem that has to last, since at startup catch-up has not had
-// its chance.
+// tells of a problem that has to last, since at startup GitHub has not yet been
+// asked to send the newest webhook again.
 func (r *Runner) TimedCheck(ctx context.Context) error { return r.check(ctx, false) }
 
 func (r *Runner) check(ctx context.Context, first bool) error {

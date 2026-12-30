@@ -17,7 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/pullcue/pullcue/internal/catchup"
@@ -214,147 +213,115 @@ func TestTimersStopOnShutdown(t *testing.T) {
 	startTimers(cancelled, quietLog(), newFakeTickers(time.Minute).start, ts)()
 }
 
-// Any number of wakes during a run lead to one more run after it, and one that comes
-// before the timer has started is kept. The timer's ticks go on beside them.
-func TestTimerWoken(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		looker := catchup.NewLooker(catchup.LookerDeps{Allowances: poll.NewAllowances()})
-		tickers := newFakeTickers(time.Minute)
-		var ran []string
-		release := make(chan struct{})
-		work := func(what string) func(context.Context) error {
-			return func(context.Context) error {
-				ran = append(ran, what)
-				<-release
-				return nil
-			}
-		}
-		// want waits until nothing goes on by itself any more.
-		want := func(when string, runs ...string) {
-			t.Helper()
-			if synctest.Wait(); !slices.Equal(ran, runs) {
-				t.Errorf("%s: ran %q, want %q", when, ran, runs)
-			}
-		}
-		looker.Wake()
-		ctx, cancel := context.WithCancel(t.Context())
-		wait := startTimers(ctx, quietLog(), tickers.start, []timer{{interval: time.Minute, woken: looker.Woken(), first: work("first"), next: work("next")}})
-		want("at startup", "first")
-		release <- struct{}{}
-		want("woken before the start", "first", "next")
-		for range 3 {
-			looker.Wake()
-		}
-		want("woken during a run", "first", "next")
-		release <- struct{}{}
-		want("after that run", "first", "next", "next")
-		release <- struct{}{}
-		want("with nothing more to do", "first", "next", "next")
-		tickers.tick(time.Minute)
-		want("on a tick", "first", "next", "next", "next")
-		looker.Wake()
-		cancel()
-		release <- struct{}{}
-		wait()
-		want("woken before a stop", "first", "next", "next", "next")
-	})
-}
+const (
+	provingReach = "checking that GitHub's webhooks reach PullCue"
+	askingGitHub = "asking GitHub what changed"
+)
 
-// waitingLook records that a repository missed a webhook at a time.
-func waitingLook(t *testing.T, a *App, missed time.Time) {
+// roundsOf reads the record of the rounds of the one installation that has any.
+func roundsOf(t *testing.T, db *records.DB) records.Rounds {
 	t.Helper()
-	if added, err := a.Records.AddMissed(t.Context(), wholeInstallation, wholeRepository, []time.Time{missed}, time.Now()); err != nil || !added {
-		t.Fatalf("AddMissed: %v, %v", added, err)
+	rounds, damaged, err := db.Rounds(t.Context())
+	if err != nil || len(damaged) > 0 || len(rounds) != 1 {
+		t.Fatalf("the rounds are %+v, %v, %v; want those of one installation", rounds, damaged, err)
 	}
+	return rounds[0]
 }
 
-// lookOf reads the record of the repository that waitingLook names, if it still waits.
-func lookOf(t *testing.T, db *records.DB) (l records.Look, waits bool) {
+// usedBefore has a data store say that PullCue ran on it until an hour ago, so that the
+// first round goes back to then.
+func usedBefore(t *testing.T, db *records.DB) {
 	t.Helper()
-	looks, damaged, err := db.Looks(t.Context())
-	if err != nil || len(damaged) > 0 || len(looks) > 1 {
-		t.Fatalf("Looks: %+v, %v, %v", looks, damaged, err)
+	at := time.Now().Add(-time.Hour)
+	if err := db.PutCatchUp(t.Context(), records.CatchUp{ReadTo: at, FinishedAt: at, FirstStart: at}); err != nil {
+		t.Fatal(err)
 	}
-	if len(looks) == 0 {
-		return records.Look{}, false
-	}
-	return looks[0], true
 }
 
-const looking = "looking at the repositories that missed webhooks"
-
-// A look that takes long does not hold up the listing of the log. When PullCue stops,
-// the look is cut short, and its record waits with no claim.
-func TestALongLookBesideTheListing(t *testing.T) {
+// A round that takes long does not hold up the check that webhooks reach PullCue. When
+// PullCue stops, the round is cut short, and the next copy can claim one at once.
+func TestALongRoundBesideTheOtherTimers(t *testing.T) {
 	asked := make(chan struct{})
 	a := testAppOn(t, ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/repositories/1499947447" {
+		switch r.URL.Path {
+		case "/app":
+			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
+		case "/app/installations":
+			_, _ = io.WriteString(w, "["+installJSON(7, orgOwner)+"]")
+		case "/app/installations/7/access_tokens":
+			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
+		case "/graphql":
+			_, _ = io.Copy(io.Discard, r.Body)
 			close(asked)
 			<-r.Context().Done()
-			return
+		default:
+			w.WriteHeader(http.StatusNotFound)
 		}
-		_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
 	}))
+	usedBefore(t, a.Records)
 	deliveries := &fakeDeliveries{}
 	now := time.Now()
 	a.CatchUp = catchup.NewRunner(catchup.Deps{Records: a.Records, GitHub: deliveries, Now: func() time.Time { return now }, Log: quietLog(),
 		Sleep: func(context.Context, time.Duration) {}})
-	waitingLook(t, a, now.Add(-time.Hour))
 
 	runs := make(chan run, 1)
-	look, list := timerNamed(t, a, looking), timerNamed(t, a, "catch-up")
-	look.first = observed("look", look.first, runs)
-	list.first, list.next = observed("listing", list.first, runs), observed("listing", list.next, runs)
-	tickers := newFakeTickers(catchup.Interval, catchup.LookInterval)
+	round, reach := timerNamed(t, a, askingGitHub), timerNamed(t, a, provingReach)
+	round.first = observed("round", round.first, runs)
+	reach.first, reach.next = observed("reach", reach.first, runs), observed("reach", reach.next, runs)
+	tickers := newFakeTickers(catchup.Interval, poll.Interval)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	wait := startTimers(ctx, quietLog(), tickers.start, []timer{look, list})
+	wait := startTimers(ctx, quietLog(), tickers.start, []timer{round, reach})
 	<-asked
-	if err := next(t, runs, "listing"); err != nil {
+	if err := next(t, runs, "reach"); err != nil {
 		t.Error(err)
 	}
 	for range 3 {
 		now = now.Add(catchup.Interval)
 		tickers.tick(catchup.Interval)
-		if err := next(t, runs, "listing"); err != nil {
+		if err := next(t, runs, "reach"); err != nil {
 			t.Error(err)
 		}
 	}
 	if deliveries.pages != 4 {
-		t.Errorf("the log was read %d times beside the look, want 4", deliveries.pages)
+		t.Errorf("the log was read %d times beside the round, want 4", deliveries.pages)
 	}
-	if l, waits := lookOf(t, a.Records); !waits || l.Holder == "" {
-		t.Errorf("the look is %+v, waits %v; want it claimed", l, waits)
+	if r := roundsOf(t, a.Records); r.Holder == "" {
+		t.Errorf("the rounds are %+v, want one that is claimed", r)
 	}
 	cancel()
 	wait()
-	if err := next(t, runs, "look"); err != nil {
-		t.Error(err)
-	}
-	if l, waits := lookOf(t, a.Records); !waits || l.Holder != "" || l.Fails != 0 {
-		t.Errorf("after the stop the look is %+v, waits %v; want it to wait, with no claim and no failure", l, waits)
+	<-runs
+	if r := roundsOf(t, a.Records); r.Holder != "" || r.Finished() {
+		t.Errorf("after the stop the rounds are %+v, want no claim, and none that has finished", r)
 	}
 }
 
-// What GitHub says of its limits reaches the metrics, and the look, which leaves a
-// fifth of the calls. Here the first answer to the installation says that less is left,
-// so no other call is made.
-func TestLimitsReachTheLook(t *testing.T) {
+// What GitHub says of its limits reaches the metrics, and the rounds, which leave a
+// fifth of the calls. Here the answer to the search says that less is left, so the pull
+// request that it found is not asked for.
+func TestLimitsReachTheRounds(t *testing.T) {
 	reset := time.Now().Add(20 * time.Minute)
 	gh := ownedAppOn(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app":
 			_, _ = io.WriteString(w, `{"slug":"pullcue","owner":`+orgOwner+`}`)
-		case "/app/installations/193863221/access_tokens":
+		case "/app/installations":
+			_, _ = io.WriteString(w, "["+installJSON(7, orgOwner)+"]")
+		case "/app/installations/7/access_tokens":
 			_, _ = io.WriteString(w, `{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`)
-		case "/repositories/1499947447/installation":
-			_, _ = io.WriteString(w, `{"id":193863221,"account":`+orgOwner+`}`)
-		case "/repositories/1499947447":
-			w.Header().Set("X-RateLimit-Resource", "core")
+		case "/installation/repositories":
+			_, _ = io.WriteString(w, `{"total_count":0,"repositories":[]}`)
+		case "/graphql":
+			if body, _ := io.ReadAll(r.Body); !strings.Contains(string(body), "SearchPullRequests") {
+				t.Errorf("GitHub was asked %s", body)
+			}
+			w.Header().Set("X-RateLimit-Resource", "graphql")
 			w.Header().Set("X-RateLimit-Limit", "5000")
 			w.Header().Set("X-RateLimit-Remaining", "999")
 			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
-			_, _ = io.WriteString(w, `{"id":1499947447,"name":"sandbox","full_name":"pullcue/sandbox","owner":`+orgOwner+`}`)
+			_, _ = io.WriteString(w, `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":7,"state":"OPEN","updatedAt":"`+
+				time.Now().UTC().Format(time.RFC3339)+`","baseRefName":"main","headRefOid":"aaa","repository":{"databaseId":1499947447,"nameWithOwner":"pullcue/sandbox"}}]}}}`)
 		default:
 			t.Errorf("GitHub: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -372,19 +339,19 @@ func TestLimitsReachTheLook(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	waitingLook(t, a, time.Now().Add(-time.Hour))
-	if err := timerNamed(t, a, looking).first(t.Context()); err != nil {
+	usedBefore(t, a.Records)
+	if err := timerNamed(t, a, askingGitHub).first(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if l, waits := lookOf(t, a.Records); !waits || l.Holder != "" || l.Fails != 0 {
-		t.Errorf("the look is %+v, waits %v; want it to wait, with no claim and no failure", l, waits)
+	if r := roundsOf(t, a.Records); r.Holder != "" || r.Finished() {
+		t.Errorf("the rounds are %+v, want no claim, and none that has finished", r)
 	}
-	if want := `level=INFO msg="the looks at an account's repositories wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" component=look installation=193863221 repository=pullcue/sandbox`; !strings.Contains(logs.String(), want) {
+	if want := `level=INFO msg="the rounds of an account wait, because less than a fifth of its hourly calls to GitHub is left, which is kept for webhooks" component=poll installation=7 account=pullcue`; !strings.Contains(logs.String(), want) {
 		t.Errorf("the log lacks %q:\n%s", want, logs.String())
 	}
 	w := httptest.NewRecorder()
 	m.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, metrics.Path, nil))
-	if want := `pullcue_github_rate_limit_remaining{installation="193863221",resource="core"} 999`; !strings.Contains(w.Body.String(), want) {
+	if want := `pullcue_github_rate_limit_remaining{installation="7",resource="graphql"} 999`; !strings.Contains(w.Body.String(), want) {
 		t.Errorf("the metrics lack %s", want)
 	}
 }
@@ -399,9 +366,9 @@ func (f *fakeDeliveries) Deliveries(context.Context, string) ([]githubapp.Attemp
 
 func (f *fakeDeliveries) Redeliver(context.Context, int64) error { return nil }
 
-// The app's timers: the catch-up pass at startup starts catch-up, a pass on
-// the timer one interval later runs, and one shortly after another replica's
-// pass is skipped. The sweep at startup removes expired records and keeps the
+// The app's timers: the check at startup that webhooks reach PullCue makes the catch-up
+// record, one on the timer an interval later runs, and one shortly after another
+// replica's is skipped. The sweep at startup removes expired records and keeps the
 // rest.
 func TestAppTimers(t *testing.T) {
 	a := testAppOn(t, ownedApp(t, orgOwner, map[string]string{"/app/installations": "[]"}))
@@ -429,7 +396,7 @@ func TestAppTimers(t *testing.T) {
 	for _, tm := range ts {
 		intervals = append(intervals, tm.interval)
 	}
-	if want := []time.Duration{catchup.Interval, catchup.LookInterval, poll.Interval, 24 * time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval, peopleleft.Interval}; !slices.Equal(intervals, want) {
+	if want := []time.Duration{catchup.Interval, poll.Interval, 24 * time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval, peopleleft.Interval}; !slices.Equal(intervals, want) {
 		t.Fatalf("the timers' intervals are %v, want %v", intervals, want)
 	}
 	for i := range ts {
@@ -439,7 +406,7 @@ func TestAppTimers(t *testing.T) {
 		ts[i].first = observed(ts[i].what+" first", ts[i].first, runs)
 		ts[i].next = observed(ts[i].what+" next", ts[i].next, runs)
 	}
-	tickers := newFakeTickers(catchup.Interval, catchup.LookInterval, 24*time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval)
+	tickers := newFakeTickers(catchup.Interval, 24*time.Hour, uninstallInterval, pass.WaitInterval, peopleleft.Interval)
 	ctx, cancel := context.WithCancel(ctx)
 	wait := startTimers(ctx, quietLog(), tickers.start, ts)
 	defer func() { cancel(); wait() }()
@@ -460,16 +427,10 @@ func TestAppTimers(t *testing.T) {
 		t.Errorf("after the sweep %v", ks)
 	}
 
-	// A wake of the look runs it without a tick.
-	a.Looker.Wake()
-	if err := next(t, runs, looking+" next"); err != nil {
-		t.Fatal(err)
-	}
-
 	// One interval later this replica's own pass is not recent: it runs.
 	setClock(t0.Add(catchup.Interval))
 	tickers.tick(catchup.Interval)
-	if err := next(t, runs, "catch-up next"); err != nil {
+	if err := next(t, runs, provingReach+" next"); err != nil {
 		t.Fatal(err)
 	}
 	if log.pages != 2 {
@@ -483,7 +444,7 @@ func TestAppTimers(t *testing.T) {
 	}
 	setClock(other.FinishedAt.Add(time.Minute))
 	tickers.tick(catchup.Interval)
-	if err := next(t, runs, "catch-up next"); err != nil {
+	if err := next(t, runs, provingReach+" next"); err != nil {
 		t.Fatal(err)
 	}
 	if log.pages != 2 {

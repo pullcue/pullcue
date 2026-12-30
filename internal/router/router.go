@@ -38,11 +38,10 @@ type Input struct {
 	GitHub *githubapp.PullRequest
 	// RequestedTeam is the team a review_requested webhook names, or zero.
 	RequestedTeam records.TeamID
-	// FromLook is set when a round or a look at the repository calls for the pass, and
-	// no webhook. The webhook that named a requested team may have been missed, and
-	// GitHub withdraws the request when a member reviews. So a team that a review
-	// names is taken to have been requested.
-	FromLook bool
+	// FromRound is set when a round calls for the pass, and no webhook. The webhook that
+	// named a requested team may have been missed, and GitHub withdraws the request when
+	// a member reviews. So a team that a review names is taken to have been requested.
+	FromRound bool
 	// LabelsWaited is set at the end of a wait for labels, so that the rules are
 	// tested although nothing changed.
 	LabelsWaited bool
@@ -60,11 +59,11 @@ type Input struct {
 	Shown []records.Shown
 
 	// Happened is when the webhook took place, as Happened gives it. At the end
-	// of a wait for labels it is when the wait was due to end. In a look's pass it
-	// is the time that the look dates what it finds at.
+	// of a wait for labels it is when the wait was due to end. In a round's pass it
+	// is the time that the round dates what it finds at.
 	Happened time.Time
 	// GitHubDelivery is GitHub's ID of that webhook, for the log. It is empty in a
-	// look's pass.
+	// round's pass.
 	GitHubDelivery string
 	Now            time.Time
 	// Life is a random value, for the record if it has none.
@@ -103,8 +102,8 @@ type Decision struct {
 	// Any other pass saves whatever it found. A change of the pull request can be
 	// undone again, and the pass of the second webhook then finds the record as it
 	// was. Its save makes the pass of the first lose its own, if that one read
-	// GitHub before the second change and has not saved yet. A look's pass stands in
-	// for webhooks that were missed, so it saves as theirs would. A check's pass needs
+	// GitHub before the second change and has not saved yet. A round's pass stands
+	// in for webhooks that were missed, so it saves as theirs would. A check's pass needs
 	// no such save, because every change of the pull request has a webhook of its
 	// own. Many checks can fail at once, and their passes would hold each other up.
 	// One that finds nothing but another update time on GitHub does save it, so that
@@ -211,7 +210,7 @@ func (p *pass) read() {
 	}
 	current := *p.GitHub
 	requested := []records.TeamID{p.RequestedTeam}
-	if p.FromLook {
+	if p.FromRound {
 		requested = append(requested, reviewedFor(current)...)
 	}
 	p.next, p.changes = Diff(p.Ref, p.Old, current, requested...)

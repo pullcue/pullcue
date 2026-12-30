@@ -52,19 +52,6 @@ type fakeGitHub struct {
 	others map[int]githubapp.PullRequest
 	// reads counts the reads.
 	reads int
-	// covers is the installation that covers each repository, by their IDs, asked the
-	// repositories that it was asked for, and coversErr its answer to every question.
-	covers    map[int64]int64
-	asked     []int64
-	coversErr error
-}
-
-func (f *fakeGitHub) RepositoryInstallationByID(_ context.Context, id int64) (githubapp.Installation, bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.asked = append(f.asked, id)
-	inst, ok := f.covers[id]
-	return githubapp.Installation{ID: inst}, ok && f.coversErr == nil, f.coversErr
 }
 
 func (f *fakeGitHub) set(pr githubapp.PullRequest) {

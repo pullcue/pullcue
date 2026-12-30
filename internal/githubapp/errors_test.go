@@ -96,6 +96,29 @@ func TestRateLimitedUntil(t *testing.T) {
 	}
 }
 
+// GitHub's documentation does not say where the message of a refusal is. One beside data
+// or errors decides nothing.
+func TestGraphQLMessageBesideMore(t *testing.T) {
+	client := func(answer string) *Client {
+		f := newFake(t)
+		f.handleGraphQL(func(gqlRequest) string {
+			return answer + `,"message":"You have exceeded a secondary rate limit."}`
+		})
+		return f.app().Client(7)
+	}
+	if _, err := client(`{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[]}}`).SearchPullRequests(context.Background(), "acme", time.Now()); err != nil {
+		t.Errorf("beside data: %v, want none", err)
+	}
+	_, _, err := client(`{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong"}]`).PullRequest(context.Background(), "acme", "api", 1)
+	qe, isQE := errors.AsType[*GraphQLError](err)
+	if !isQE || len(qe.Errors) != 1 || qe.Errors[0].Type != "INTERNAL" || IsRateLimited(err) {
+		t.Errorf("beside errors: %v; want the errors that are there", err)
+	}
+	if _, ok, err := client(`{"data":null,"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"x"}]`).PullRequest(context.Background(), "acme", "api", 1); ok || err != nil {
+		t.Errorf("beside an error that says there is no repository: ok %v, err %v; want neither", ok, err)
+	}
+}
+
 // Each refusal of a token has a name of its own. The answer for a deleted
 // installation is GitHub's for an ID that the app has no installation with. That for
 // a suspended one is as other projects report it, and has not been seen from GitHub
