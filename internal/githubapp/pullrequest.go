@@ -66,6 +66,9 @@ type PullRequest struct {
 	// ReadyAt is when the pull request was opened, or when it was last marked
 	// ready for review if it was a draft.
 	ReadyAt time.Time
+	// UpdatedAt is when GitHub says it was last changed. A finished check does not
+	// change it.
+	UpdatedAt time.Time
 	// MergeSHA and MergedAt are set once the pull request has merged, and
 	// ClosedAt once it has closed or merged.
 	MergeSHA string
@@ -425,6 +428,7 @@ type gqlPullData struct {
 	State     PRState    `json:"state"`
 	IsDraft   bool       `json:"isDraft"`
 	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 	MergedAt  *time.Time `json:"mergedAt"`
 	ClosedAt  *time.Time `json:"closedAt"`
 	Author    *struct {
@@ -488,6 +492,7 @@ func (p *gqlPullData) pullRequest() PullRequest {
 		BaseBranch:     p.BaseRefName,
 		HeadSHA:        p.HeadRefOid,
 		ReadyAt:        p.CreatedAt.UTC(),
+		UpdatedAt:      p.UpdatedAt.UTC(),
 		ReviewRequests: p.ReviewRequests.TotalCount,
 		Labels:         []string{},
 		RequestedTeams: []Team{},

@@ -11,6 +11,7 @@
         "state": "OPEN",
         "isDraft": false,
         "createdAt": "2026-12-17T03:12:09Z",
+        "updatedAt": "2026-12-17T03:21:07Z",
         "mergedAt": null,
         "closedAt": null,
         "author": {

@@ -19,6 +19,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       state
       isDraft
       createdAt
+      updatedAt
       mergedAt
       closedAt
       author {

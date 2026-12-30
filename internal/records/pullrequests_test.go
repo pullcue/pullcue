@@ -143,7 +143,7 @@ func routedPR() PullRequest {
 	pr.Runs = []FailedRun{{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "mmm", URL: "https://ci/77"}}
 	pr.Description, pr.DescriptionCut = "Limits each client.", true
 	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
-	pr.ReadyAt = closed
+	pr.ReadyAt, pr.UpdatedAt = closed, closed.Add(time.Minute)
 	pr.Life, pr.Saved = "9f3k2c", queuedAt
 	pr.Look = []string{"abc123", "mmm"}
 	pr.Owed = []Entry{{QueuePlace: QueuePlace{Delivery: "slack", Destination: "C1", Saved: queuedAt, PR: pr5, N: 1},
@@ -178,6 +178,7 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		"runs":            `[{"run":77,"workflow":"Deploy","branch":"main","commit":"mmm","url":"https://ci/77"}]`,
 		"description":     `"Limits each client."`,
 		"ready_at":        `"2026-12-17T12:00:00Z"`,
+		"updated_at":      `"2026-12-17T12:01:00Z"`,
 		"description_cut": `true`,
 		"author_url":      `"https://github.com/octocat"`,
 		"author_avatar":   `"https://avatars/42"`,
@@ -206,6 +207,28 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 	}
 }
 
+// A record from before PullCue kept GitHub's update time has none, which is earlier
+// than any that GitHub gives, and one is saved over it.
+func TestPRWithoutAnUpdateTime(t *testing.T) {
+	db, s := newDB(t)
+	stored := mustJSON(t, samplePR(pr5).doc())
+	if strings.Contains(stored, "updated_at") {
+		t.Fatalf("the old record has an update time: %s", stored)
+	}
+	if _, err := s.Put(testCtx, store.Record{Key: "prs/7/100/5", Value: []byte(stored)}); err != nil {
+		t.Fatal(err)
+	}
+	pr := mustPR(t, db, pr5)
+	if !pr.UpdatedAt.IsZero() || pr.Title != "Add rate limiting" {
+		t.Errorf("read %+v, want no update time", pr)
+	}
+	pr.UpdatedAt = closed.In(time.FixedZone("", 3600))
+	mustSavePR(t, db, pr)
+	if got := mustPR(t, db, pr5).UpdatedAt; got != closed {
+		t.Errorf("update time %v, want %v", got, closed)
+	}
+}
+
 func TestSame(t *testing.T) {
 	db, _ := newDB(t)
 	mustSavePR(t, db, routedPR())
@@ -215,6 +238,7 @@ func TestSame(t *testing.T) {
 	}
 	for name, change := range map[string]func(*PullRequest){
 		"title":  func(pr *PullRequest) { pr.Title = "Another" },
+		"update": func(pr *PullRequest) { pr.UpdatedAt = pr.UpdatedAt.Add(time.Second) },
 		"checks": func(pr *PullRequest) { pr.Checks.Failed = nil },
 		"saved":  func(pr *PullRequest) { pr.Saved = pr.Saved.Add(time.Millisecond) },
 		"expiry": func(pr *PullRequest) { *pr = pr.ExpiringAt(closed) },

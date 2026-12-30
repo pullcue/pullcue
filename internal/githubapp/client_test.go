@@ -80,6 +80,7 @@ func TestPullRequestWithFailingChecks(t *testing.T) {
 		BaseBranch:     "main",
 		HeadSHA:        "a4b93c1083b55e47fc2b9401e31fda871c464ad7",
 		ReadyAt:        time.Date(2026, 12, 17, 3, 20, 0, 0, time.UTC),
+		UpdatedAt:      time.Date(2026, 12, 17, 3, 21, 7, 0, time.UTC),
 		ReviewDecision: ReviewRequired,
 		Labels:         []string{},
 		RequestedTeams: []Team{{ID: 21222860, Slug: "testers", Org: "pullcue"}},
@@ -391,7 +392,11 @@ func TestQueriesAskForNoCommit(t *testing.T) {
 			t.Errorf("queries.graphql asks for %q", field)
 		}
 	}
-	// The fixtures have the text whether or not it is asked for.
+	// The fixtures have the text and the update time whether or not they are asked for.
+	_, pull, _ := strings.Cut(body.String(), "query PullRequest(")
+	if pull, _, _ = strings.Cut(pull, "\n}"); !strings.Contains(pull, "\n      updatedAt\n") {
+		t.Error("queries.graphql does not ask for a pull request's update time")
+	}
 	_, reviews, _ := strings.Cut(body.String(), "latestOpinionatedReviews(")
 	if reviews, _, _ = strings.Cut(reviews, "author"); !strings.Contains(reviews, " bodyText ") {
 		t.Error("queries.graphql does not ask for the text of the latest reviews")

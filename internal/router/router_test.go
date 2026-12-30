@@ -228,7 +228,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	b.in.Now = start.Add(1500 * time.Microsecond)
 	gh := requested(waiting(), testers)
 	gh.Description, gh.AuthorURL, gh.AuthorAvatar = "Limits each client.", "https://github.com/octocat", "https://avatars/42"
-	gh.ReadyAt = start.Add(-time.Minute)
+	gh.ReadyAt, gh.UpdatedAt = start.Add(-time.Minute), start.Add(-time.Second)
 	b.pass(&gh, nil)
 
 	saved := start.Add(time.Millisecond)
@@ -243,7 +243,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	want.ReviewRequests, want.Teams, want.ApprovingReviews = 1, []records.TeamID{9}, []string{}
 	want.Life, want.Saved, want.Look = "life1", saved, []string{"aaa"}
 	want.Description, want.AuthorURL, want.AuthorAvatar = gh.Description, gh.AuthorURL, gh.AuthorAvatar
-	want.ReadyAt = gh.ReadyAt
+	want.ReadyAt, want.UpdatedAt = gh.ReadyAt, gh.UpdatedAt
 	want.Channels = []records.PRChannel{
 		{Delivery: slack, Channel: "C1", Rule: 1, Matched: true, Queued: saved},
 		{Delivery: slack, Channel: "C2", Rule: 2, Matched: true, Queued: saved},
@@ -298,6 +298,16 @@ func TestARepeatedWebhookChangesNothing(t *testing.T) {
 	}
 	if b.pass(&gh, about); b.last.Save {
 		t.Error("the check was saved again")
+	}
+	// GitHub's update time alone is saved too, once for all the checks that finish then.
+	for _, updated := range []time.Time{start, start.Add(time.Minute)} {
+		gh.UpdatedAt = updated
+		if got := b.pass(&gh, about); len(got) != 0 || !b.last.Save || !b.record().UpdatedAt.Equal(updated) {
+			t.Errorf("updated at %v: queued %q, save %v, the record has %v", updated, got, b.last.Save, b.record().UpdatedAt)
+		}
+		if b.pass(&gh, about); b.last.Save {
+			t.Errorf("updated at %v: saved for the next check as well", updated)
+		}
 	}
 
 	// So does that of a workflow run.

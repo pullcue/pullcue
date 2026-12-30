@@ -4,10 +4,12 @@
 package pass
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -387,6 +389,44 @@ func TestAChecksDMThatWaited(t *testing.T) {
 	}
 	if got := wait(t, passed(requiredFailed), passed(optionalFailed)).dms(); len(got) != 0 {
 		t.Errorf("DMs = %q, want none once both have passed", got)
+	}
+}
+
+// savesCounter counts the saves of pull requests' records.
+type savesCounter struct {
+	store.Store
+	saves atomic.Int64
+}
+
+func (s *savesCounter) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	v, err := s.Store.Put(ctx, r)
+	if err == nil && strings.HasPrefix(r.Key, "prs/") {
+		s.saves.Add(1)
+	}
+	return v, err
+}
+
+// GitHub's update time has moved, as after a comment, when several checks finish. The
+// record gets it once, and the passes of the other checks write nothing.
+func TestChecksSaveAnUpdateTimeOnce(t *testing.T) {
+	s := &savesCounter{}
+	e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
+	e.deliver(t, open())
+	pr := withChecks(requiredFailed)
+	pr.UpdatedAt = clock
+	e.check(t, pr, failedOn("aaa"))
+	pr.UpdatedAt = clock.Add(time.Minute)
+	e.gh.set(pr)
+	s.saves.Store(0)
+	e.atOnce(8, failedOn("aaa"))
+	if got, _ := e.record(t); !got.UpdatedAt.Equal(pr.UpdatedAt) {
+		t.Errorf("the record's update time is %v, want %v", got.UpdatedAt, pr.UpdatedAt)
+	}
+	if n := s.saves.Load(); n != 1 {
+		t.Errorf("saved %d times, want once", n)
+	}
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+		t.Errorf("DMs = %q, want the one of the first check", got)
 	}
 }
 

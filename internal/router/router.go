@@ -111,6 +111,9 @@ type Decision struct {
 	// for webhooks that were missed, so it saves as theirs would. A check's pass needs
 	// no such save, because every change of the pull request has a webhook of its
 	// own. Many checks can fail at once, and their passes would hold each other up.
+	// One that finds nothing but another update time on GitHub does save it, so that
+	// the record says how far it is up to date. The passes of the other checks then
+	// find that time on the record.
 	Save bool
 
 	// Head is the commit to write a head pointer for, and Merge the one to write
@@ -227,7 +230,7 @@ func (p *pass) read() {
 	p.next.Requests = requests(current.Reviews)
 	p.next.Description, p.next.DescriptionCut = cutText(current.Description, maxDescription)
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
-	p.next.ReadyAt = current.ReadyAt
+	p.next.ReadyAt, p.next.UpdatedAt = current.ReadyAt, current.UpdatedAt
 	switch {
 	case current.Checks != nil && p.next.State == records.PROpen:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
