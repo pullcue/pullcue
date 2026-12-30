@@ -40,7 +40,7 @@ func (r *Runner) Handle(ctx context.Context, d githubapp.Delivery, happened time
 		}
 	case githubapp.InstallationRepositoriesEvent:
 		if e.Action == "removed" {
-			return r.repositoriesRemoved(ctx, records.InstallationID(e.InstallationID), e.RemovedRepositoryIDs)
+			return r.repositoriesRemoved(ctx, records.InstallationID(e.InstallationID), e.RemovedRepositoryIDs, happened)
 		}
 	}
 	return nil
@@ -122,10 +122,22 @@ func (r *Runner) installationRemoved(ctx context.Context, inst records.Installat
 	return nil
 }
 
+const (
+	// liveRemoval is how long after a removal its webhook counts as one that was not
+	// missed. What is stored is then deleted without asking GitHub, which could name the
+	// installation for a moment longer, and no other webhook would delete it later.
+	liveRemoval = time.Minute
+	// catchingUp is how long after a pass over GitHub's log recorded a repository to look
+	// at a removal does not count as live. Two copies of PullCue that start at once both
+	// ask for its webhook. When the second one arrives, the record that says when it was
+	// first sent has gone with the first, and it seems to have taken place on arrival.
+	catchingUp = 10 * time.Minute
+)
+
 // repositoriesRemoved deletes everything stored about the pull requests of
-// repositories taken out of an installation. One that was given back since is left
-// alone.
-func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.InstallationID, ids []int64) error {
+// repositories taken out of an installation at the time happened. One that was given back
+// since is left alone.
+func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.InstallationID, ids []int64, happened time.Time) error {
 	if inst <= 0 {
 		return nil
 	}
@@ -133,7 +145,7 @@ func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.Installat
 		if id <= 0 {
 			continue
 		}
-		back, err := r.givenBack(ctx, inst, id)
+		back, err := r.givenBack(ctx, inst, id, happened)
 		if err != nil {
 			return err
 		}
@@ -150,17 +162,20 @@ func (r *Runner) repositoriesRemoved(ctx context.Context, inst records.Installat
 }
 
 // givenBack reports whether an installation covers a repository at present, although a
-// webhook says that it was taken out. GitHub is asked only about a repository that missed
-// webhooks not long ago. Catch-up asks for the webhook of a removal again, and it
-// arrives after the look at the repository has begun or ended. What the look needs, or
-// has recorded as told, must not be deleted then.
+// webhook says that it was taken out at the time happened. GitHub is asked only if
+// catch-up can have asked for the webhook again, and the repository missed webhooks not
+// long ago. The webhook then arrives after the look at the repository has begun or ended,
+// and what the look needs, or has recorded as told, must not be deleted.
 //
 // Reading the repository would not do, because an installation can read every public
 // repository.
-func (r *Runner) givenBack(ctx context.Context, inst records.InstallationID, id int64) (bool, error) {
-	missed, err := r.Records.HasLook(ctx, inst, records.RepositoryID(id))
+func (r *Runner) givenBack(ctx context.Context, inst records.InstallationID, id int64, happened time.Time) (bool, error) {
+	added, missed, err := r.Records.LookAddedAt(ctx, inst, records.RepositoryID(id))
 	if err != nil || !missed {
 		return false, err
+	}
+	if now := r.Now(); now.Sub(happened) <= liveRemoval && now.Sub(added) > catchingUp {
+		return false, nil
 	}
 	covers, ok, err := r.GitHub.RepositoryInstallationByID(ctx, id)
 	if err != nil {

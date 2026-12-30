@@ -1045,6 +1045,39 @@ func TestWholeLongOutage(t *testing.T) {
 	})
 }
 
+// After an outage in which the repository was taken out of the installation and given back,
+// two copies that start at once both ask for the webhook of the removal. It arrives twice,
+// and the second time there is no record that it was asked for.
+func TestWholeRemovalThatArrivesTwice(t *testing.T) {
+	onEachStore(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		goDown(t, s, time.Hour, slices.Concat([]happening{takenOut, givenBack}, duringOutage))
+		missed := s.hub.log()
+		c := s.start("b", parts{})
+		defer c.stop()
+		s.hub.to = c.handler
+		if err := c.catchUp.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// The other copy's request, a moment later.
+		time.Sleep(time.Second)
+		for _, a := range missed {
+			if a.Action == "removed" {
+				if err := s.hub.Redeliver(t.Context(), a.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		time.Sleep(15 * time.Minute)
+		s.wantLooked("after the outage")
+		if n := s.hub.removalsAgain(); n != 2 {
+			t.Errorf("the removal arrived %d times, want twice", n)
+		}
+		s.wantLists()
+		s.wantQuietPush()
+	})
+}
+
 // The outage ends in other ways than with one start of PullCue that GitHub reaches. The
 // same is told, once.
 func TestWholeOtherEndsOfAnOutage(t *testing.T) {
@@ -1131,15 +1164,42 @@ func TestWholeShortOutage(t *testing.T) {
 	})
 }
 
+// takenOut and givenBack are a removal of the repository from the installation, and its
+// return.
+var (
+	takenOut  = happening{hook: hook{removal, nil}}
+	givenBack = happening{hook: hook{removal, map[string]any{"action": "added", "repositories_added": []any{map[string]any{"id": wholeRepository}}, "repositories_removed": []any{}}}}
+)
+
+const removal = "installation_repositories.removed.unverified"
+
+// removalsAgain counts the webhooks of removals that GitHub sent again and PullCue took.
+func (h *hub) removalsAgain() (n int) {
+	for _, a := range h.log() {
+		if a.Redelivery && a.OK() && a.Action == "removed" {
+			n++
+		}
+	}
+	return n
+}
+
+// wantQuietPush checks that a push to the pull requests that opened during duringOutage
+// leads to nothing.
+func (s *site) wantQuietPush() {
+	s.t.Helper()
+	for _, number := range []int{8, 9} {
+		s.hub.change(number, func(pr *githubapp.PullRequest) { pr.HeadSHA = fmt.Sprintf("%040d", 100+number) })
+		s.hub.send(about("pull_request.synchronize", number))
+	}
+	time.Sleep(15 * time.Minute)
+	s.wantLines("after the next push")
+	s.wantDone()
+}
+
 // The repository is taken out of the installation and given back while PullCue is down,
 // in either order. The webhook of the removal arrives in the middle of the look or after
 // it.
 func TestWholeRemovalDuringAnOutage(t *testing.T) {
-	const file = "installation_repositories.removed.unverified"
-	var (
-		removed = happening{hook: hook{file, nil}}
-		added   = happening{hook: hook{file, map[string]any{"action": "added", "repositories_added": []any{map[string]any{"id": wholeRepository}}, "repositories_removed": []any{}}}}
-	)
 	for _, tt := range []struct {
 		name   string
 		during []happening
@@ -1147,10 +1207,10 @@ func TestWholeRemovalDuringAnOutage(t *testing.T) {
 		removals int
 		gone     bool
 	}{
-		{"given back before anything happens", slices.Concat([]happening{removed, added}, duringOutage), 1, false},
-		{"given back at the end", slices.Concat(duringOutage, []happening{removed, added}), 1, false},
-		{"gone", slices.Concat(duringOutage, []happening{removed}), 1, true},
-		{"given back, and then gone", slices.Concat([]happening{removed, added}, duringOutage, []happening{removed}), 2, true},
+		{"given back before anything happens", slices.Concat([]happening{takenOut, givenBack}, duringOutage), 1, false},
+		{"given back at the end", slices.Concat(duringOutage, []happening{takenOut, givenBack}), 1, false},
+		{"gone", slices.Concat(duringOutage, []happening{takenOut}), 1, true},
+		{"given back, and then gone", slices.Concat([]happening{takenOut, givenBack}, duringOutage, []happening{takenOut}), 2, true},
 	} {
 		for down, wantTold := range map[time.Duration]func(*site){time.Hour: (*site).wantLists, 15 * time.Minute: (*site).wantEach} {
 			for what, read := range map[string]time.Duration{"fast": 0, "slow": 10 * time.Second} {
@@ -1172,12 +1232,7 @@ func TestWholeRemovalDuringAnOutage(t *testing.T) {
 						}
 						time.Sleep(15 * time.Minute)
 						s.wantLooked("after the outage")
-						again := 0
-						for _, a := range s.hub.log() {
-							if a.Redelivery && a.OK() && a.Action == "removed" {
-								again++
-							}
-						}
+						again := s.hub.removalsAgain()
 						// The look asks, and so does the first removal. A second one that comes
 						// after it finds no record, and does not.
 						if again != tt.removals || s.hub.asked < 2 || s.hub.asked > 1+tt.removals {
@@ -1195,13 +1250,7 @@ func TestWholeRemovalDuringAnOutage(t *testing.T) {
 							return
 						}
 						wantTold(s)
-						for _, number := range []int{8, 9} {
-							s.hub.change(number, func(pr *githubapp.PullRequest) { pr.HeadSHA = fmt.Sprintf("%040d", 100+number) })
-							s.hub.send(about("pull_request.synchronize", number))
-						}
-						time.Sleep(15 * time.Minute)
-						s.wantLines("after the next push")
-						s.wantDone()
+						s.wantQuietPush()
 					})
 				})
 			}

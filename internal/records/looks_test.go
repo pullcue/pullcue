@@ -481,8 +481,12 @@ func testLookDeleting(f lookFixture) {
 	}
 	has := func(inst InstallationID, repo RepositoryID, want bool) {
 		f.Helper()
-		if got, err := db.HasLook(testCtx, inst, repo); got != want || err != nil {
-			f.Errorf("HasLook(%d, %d) = %v, %v; want %v", inst, repo, got, err, want)
+		var added time.Time
+		if want {
+			added = at(10)
+		}
+		if got, found, err := db.LookAddedAt(testCtx, inst, repo); found != want || !got.Equal(added) || err != nil {
+			f.Errorf("LookAddedAt(%d, %d) = %v, %v, %v; want %v, %v", inst, repo, got, found, err, added, want)
 		}
 	}
 	has(7, 100, false)
@@ -820,8 +824,8 @@ func TestLookDamaged(t *testing.T) {
 	if err != nil || len(looks) != 1 || looks[0].Repository != 200 || len(damaged) != 1 || damaged[0].Key != "looks/7/100" {
 		t.Errorf("Looks = %+v, %v, %v; want the other, and the damaged one apart", looks, damaged, err)
 	}
-	if has, err := db.HasLook(testCtx, 7, 100); !has || err != nil {
-		t.Errorf("HasLook = %v, %v; want it there", has, err)
+	if added, found, err := db.LookAddedAt(testCtx, 7, 100); !added.IsZero() || !found || err != nil {
+		t.Errorf("LookAddedAt = %v, %v, %v; want it found, with no time", added, found, err)
 	}
 	if err := db.RenewLook(testCtx, l, at(11)); !isDamaged(err, "looks/7/100") {
 		t.Errorf("RenewLook = %v, want a damaged record", err)

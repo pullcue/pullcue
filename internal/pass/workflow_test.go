@@ -5,6 +5,7 @@ package pass
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -328,7 +329,7 @@ func TestRemovals(t *testing.T) {
 
 // The webhook of a removal that was missed arrives after the look at the repository has
 // begun. GitHub says whether the repository was given back since. It is asked only about
-// one that has a record of a look.
+// one that has a record of a look, and not if the removal is live.
 func TestARemovalAfterALook(t *testing.T) {
 	const other = 200
 	errNoAnswer := errors.New("no answer")
@@ -337,6 +338,11 @@ func TestARemovalAfterALook(t *testing.T) {
 		covers map[int64]int64
 		err    error
 		looked bool
+		// ago is how long ago the removal took place, half an hour if it is zero, and
+		// added how long ago the look's record was last added to, an hour if it is.
+		ago, added time.Duration
+		// unasked is whether GitHub is not asked.
+		unasked bool
 		// keep is whether what is stored about the repository stays.
 		keep bool
 		line string
@@ -347,6 +353,11 @@ func TestARemovalAfterALook(t *testing.T) {
 		{name: "gone, and looked at already", looked: true, line: "are forgotten"},
 		{name: "another installation has it", covers: map[int64]int64{100: 8}, line: "are forgotten"},
 		{name: "GitHub does not say", err: errNoAnswer, keep: true},
+		{name: "live, and GitHub still names the installation", covers: map[int64]int64{100: 7}, ago: time.Minute, unasked: true, line: "are forgotten"},
+		{name: "a second after that, and given back", covers: map[int64]int64{100: 7}, ago: time.Minute + time.Second, keep: true, line: "given back since"},
+		// Another copy asked for it too, and the first to arrive took the record of that.
+		{name: "seems live while PullCue catches up", covers: map[int64]int64{100: 7}, ago: time.Second, added: 10 * time.Minute, keep: true, line: "given back since"},
+		{name: "live a while after the look", covers: map[int64]int64{100: 7}, looked: true, ago: time.Second, added: 10*time.Minute + time.Second, unasked: true, line: "are forgotten"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -355,7 +366,8 @@ func TestARemovalAfterALook(t *testing.T) {
 			e.r = e.runner()
 			e.deliver(t, open())
 			seedOther(t, e, records.PRRef{Installation: 7, Repository: other, Number: 1})
-			if _, err := e.db.AddMissed(ctx, 7, 100, []time.Time{clock}, clock); err != nil {
+			ago, added := cmp.Or(tc.ago, 30*time.Minute), cmp.Or(tc.added, time.Hour)
+			if _, err := e.db.AddMissed(ctx, 7, 100, []time.Time{clock.Add(-2 * time.Hour)}, clock.Add(-added)); err != nil {
 				t.Fatal(err)
 			}
 			if tc.looked {
@@ -386,12 +398,17 @@ func TestARemovalAfterALook(t *testing.T) {
 			e.gh.covers, e.gh.coversErr = tc.covers, tc.err
 
 			logged.Reset()
-			err := e.handle(githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{other, 100}})
+			removed := githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{other, 100}}
+			err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: removed}, clock.Add(-ago))
 			if !errors.Is(err, tc.err) {
 				t.Errorf("handling it = %v, want %v", err, tc.err)
 			}
-			if !slices.Equal(e.gh.asked, []int64{100}) {
-				t.Errorf("asked about %v, want 100 alone", e.gh.asked)
+			asked := []int64{100}
+			if tc.unasked {
+				asked = nil
+			}
+			if !slices.Equal(e.gh.asked, asked) {
+				t.Errorf("asked about %v, want %v", e.gh.asked, asked)
 			}
 			if left := of("200"); len(left) != 0 {
 				t.Errorf("left of the other repository: %q", left)
@@ -417,7 +434,8 @@ func TestARemovalWithNoAnswerAboutALook(t *testing.T) {
 	e.deliver(t, open())
 	before := e.stored(t)
 	s.prefix = "looks/"
-	if err := e.handle(githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}}); !errors.Is(err, errUnlistable) {
+	removed := githubapp.InstallationRepositoriesEvent{Action: "removed", InstallationID: 7, RemovedRepositoryIDs: []int64{100}}
+	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: removed}, clock.Add(-time.Hour)); !errors.Is(err, errUnlistable) {
 		t.Errorf("handling it = %v, want %v", err, errUnlistable)
 	}
 	if got := e.stored(t); !slices.Equal(got, before) {

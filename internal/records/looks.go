@@ -185,14 +185,15 @@ func (db *DB) AddMissed(ctx context.Context, inst InstallationID, repo Repositor
 	}
 }
 
-// HasLook reports whether a repository has a record, whether it waits or was looked
-// at. A damaged one counts.
-func (db *DB) HasLook(ctx context.Context, inst InstallationID, repo RepositoryID) (bool, error) {
+// LookAddedAt returns when something was last added to the record of a repository,
+// whether it waits or was looked at. found is false if it has none. A damaged record is
+// found, with no time.
+func (db *DB) LookAddedAt(ctx context.Context, inst InstallationID, repo RepositoryID) (at time.Time, found bool, err error) {
 	l, err := db.look(ctx, inst, repo)
 	if _, damaged := errors.AsType[*DamagedError](err); err != nil && !damaged {
-		return false, err
+		return time.Time{}, false, err
 	}
-	return l.version != "", nil
+	return l.AddedAt, l.version != "", nil
 }
 
 // Looks returns the records of the repositories that are still to be looked at,
