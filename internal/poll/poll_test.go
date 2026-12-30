@@ -315,6 +315,31 @@ func TestRounds(t *testing.T) {
 	})
 }
 
+// What changes while a round goes on is found by the next one, and dated at the start of
+// that round and not at its end.
+func TestASlowRound(t *testing.T) {
+	inBubble(t, func(f *fixture) {
+		r := f.repo(100)
+		p := f.begin()
+		r.Many(12, at(1), time.Second)
+		f.gh.Takes = time.Minute
+		time.AfterFunc(time.Minute, func() {
+			f.gh.Mu.Lock()
+			defer f.gh.Mu.Unlock()
+			r.Put(at(6), open(50))
+		})
+		f.run(p)
+		if got := f.now(); !got.Equal(at(8)) {
+			t.Fatalf("the round ended at %v, want it to take 3 minutes", got)
+		}
+		f.wantFinished("the slow round", at(5))
+		f.made = nil
+		f.until(at(10))
+		f.run(p)
+		f.wantPasses("the next round", "r100#50 17 10:05")
+	})
+}
+
 // readsOf is a store that counts the reads of pull requests' records.
 type readsOf struct {
 	*store.Memory
@@ -1109,6 +1134,93 @@ func TestALostClaimDuringTheSearch(t *testing.T) {
 		f.wantPasses("the round")
 		f.wantLines("the round", endedLine)
 	})
+}
+
+// Once the claim is lost the reads in hand are cut short, whether a renewal finds it or
+// the next pull request's turn.
+func TestALostClaimCutsTheReads(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// slow is how long the read of the first pull request takes. Those of the others
+		// take 100 seconds.
+		slow, ends time.Duration
+	}{
+		{"at a renewal", 100 * time.Second, time.Minute},
+		{"at the next turn", 40 * time.Second, 40 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(f *fixture) {
+				p := f.begin()
+				f.repo(100).Many(8, at(1), time.Second)
+				f.gh.Takes, f.gh.Slow = 100*time.Second, map[int]time.Duration{1: tt.slow}
+				time.AfterFunc(30*time.Second, func() {
+					if err := f.db.DeleteInstallation(ctx, 7); err != nil {
+						t.Error(err)
+					}
+				})
+				f.wantLines("the start", beginsLine)
+				f.run(p)
+				if took := f.now().Sub(at(5)); took != tt.ends {
+					t.Errorf("the round took %v, want %v", took, tt.ends)
+				}
+				if got := f.gh.Reads(); !slices.Equal(got, []int{1, 2, 3, 4}) {
+					t.Errorf("read %v, want the first four", got)
+				}
+				f.wantLines("the round", endedLine)
+			})
+		})
+	}
+}
+
+// strict is a store that tells a caller whose context is done that a write failed,
+// although it was made. before runs before each write.
+type strict struct {
+	*store.Memory
+	before func()
+}
+
+func (s *strict) Put(ctx context.Context, r store.Record) (store.Version, error) {
+	if s.before != nil {
+		s.before()
+	}
+	v, err := s.Memory.Put(ctx, r)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return v, err
+}
+
+// A stop at the moment of the claim, or during the work, does not leave a claim that
+// would keep every copy away.
+func TestAStopGivesTheClaimUp(t *testing.T) {
+	for _, when := range []string{"claim", "read"} {
+		t.Run(when, func(t *testing.T) {
+			inBubble(t, func(f *fixture) {
+				st := &strict{Memory: f.mem}
+				f.db = records.New(st)
+				p := f.begin()
+				f.repo(100).Put(at(1), open(1))
+				running, stop := context.WithCancel(ctx)
+				defer stop()
+				if when == "claim" {
+					st.before = stop
+				} else {
+					f.gh.Before = func(op string, _ int64, _ int) error {
+						if op == "read" {
+							stop()
+						}
+						return nil
+					}
+				}
+				f.wantLines("the start", beginsLine)
+				if err := p.Run(running); err != nil {
+					t.Errorf("Run: %v", err)
+				}
+				f.wantFinished("the stop", at(0))
+				f.wantLines("the stop", cutLine)
+			})
+		})
+	}
 }
 
 // A stop cuts the round short. The claim is given up, no failure is counted, and the
