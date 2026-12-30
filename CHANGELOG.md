@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Repositories and accounts that have gone:** if PullCue missed the webhook that says that a repository was removed from the GitHub App, or that the app was uninstalled, it finds out within about a day and deletes the records of the pull requests there.
 - **The status page's row "Missed webhooks"** says when PullCue last finished asking GitHub. The alert about it is "PullCue cannot ask GitHub what changed", and comes after an hour and a quarter without success.
 - **Metrics:** `pullcue_catchup_notifications_total` is new, and counts the notifications that were sent because PullCue asked GitHub. `pullcue_catchup_last_success_timestamp_seconds` is the time of the account that was finished longest ago. If you have an alert on it, a value of more than an hour and a quarter ago is a problem. Among the values of the label `operation`, `search_pull_requests` takes the place of `list_pull_requests`.
-- **On Firestore,** PullCue reads and writes a little more: about 1,200 reads and 600 writes a day for one account that the GitHub App is installed on, and somewhat more for each pull request. The free tier is enough for about 180 pull requests a day, where it was about 250.
+- **On Firestore,** PullCue reads and writes a little more: about 1,200 reads and 600 writes a day for one account that the GitHub App is installed on, and about 45 more reads for each pull request. The free tier is enough for about 180 pull requests a day, where it was about 250.
 - **To upgrade,** install the new version and restart PullCue. It needs no new permission, no new setting and no step by hand, and it goes on from where 0.1.0 had caught up to.
 
 ### In 0.1.0

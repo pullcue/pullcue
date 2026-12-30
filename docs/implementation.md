@@ -1038,7 +1038,7 @@ A timer goes through the installations at startup and every 5 minutes. It makes 
 - **A PR that changes while the round goes on** has a webhook of its own, or is found by the next round. Both passes read the same PR, and the second to save finds no difference.
 - **A round that does not finish** leaves the start of the last finished round as it was, so the next one asks from the same time. The passes that were made are not made again, because their PRs' records are up to date.
 - **Stopping PullCue** cuts the passes in hand short and begins no other. The round ends unfinished.
-- **The log** has one line for each round. It is INFO if the round made a pass or found a failed workflow run, and DEBUG if nothing had changed. A round that did not finish is a WARNING, and one that a shutdown cut short is INFO. What makes the rounds of an account wait, such as a rate limit, is logged once for each wait.
+- **The log** has one line for each round. It is INFO if the round made a pass or found a failed workflow run, and DEBUG if nothing had changed. A round that did not finish is a WARNING, and one that a shutdown, an uninstall or another copy ended is INFO. What makes the rounds of an account wait, such as a rate limit, is logged once for each wait.
 
 ### The question to GitHub
 
