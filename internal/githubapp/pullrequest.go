@@ -88,8 +88,7 @@ type PullRequest struct {
 	Reviews []Review
 	// Dismissed are the reviews that have been dismissed, the last 40 of them.
 	Dismissed []Review
-	// Checks are the checks on the head commit. They are nil unless they
-	// were asked for.
+	// Checks are the checks on the head commit.
 	Checks []Check
 }
 
@@ -198,9 +197,9 @@ func (e *GraphQLError) noRepository() bool {
 }
 
 // PullRequest reads a pull request's current state, with the checks on its
-// head commit if withChecks is true. ok is false if the repository or the
-// pull request does not exist, or the installation cannot see it.
-func (c *Client) PullRequest(ctx context.Context, owner, name string, number int, withChecks bool) (pr PullRequest, ok bool, err error) {
+// head commit. ok is false if the repository or the pull request does not exist,
+// or the installation cannot see it.
+func (c *Client) PullRequest(ctx context.Context, owner, name string, number int) (pr PullRequest, ok bool, err error) {
 	var data struct {
 		Repository *struct {
 			DatabaseID    int64        `json:"databaseId"`
@@ -208,7 +207,7 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 			PullRequest   *gqlPullData `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	vars := map[string]any{"owner": owner, "name": name, "number": number, "withChecks": withChecks}
+	vars := map[string]any{"owner": owner, "name": name, "number": number}
 	if err := c.query(ctx, "get_pull_request", "PullRequest", vars, &data); err != nil {
 		if qe, isQE := errors.AsType[*GraphQLError](err); isQE && qe.notFound() {
 			return PullRequest{}, false, nil
@@ -231,9 +230,6 @@ func (c *Client) PullRequest(ctx context.Context, owner, name string, number int
 		if pr.MergeSHA, err = c.mergeSHA(ctx, owner, name, number); err != nil {
 			return PullRequest{}, false, err
 		}
-	}
-	if !withChecks {
-		return pr, true, nil
 	}
 
 	pr.Checks = []Check{}

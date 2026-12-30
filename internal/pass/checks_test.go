@@ -5,7 +5,6 @@ package pass
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -159,9 +158,10 @@ func TestUnsubscribedAuthorCostsNoGitHubCall(t *testing.T) {
 	e := newEnv(t)
 	e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChecksFailed, false) })
 	e.deliver(t, open())
+	reads := e.gh.counts()
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
-	if _, checkReads := e.gh.counts(); checkReads != 0 {
-		t.Errorf("%d reads of the checks, want none", checkReads)
+	if after := e.gh.counts(); after != reads {
+		t.Errorf("%d reads of GitHub, want none", after-reads)
 	}
 }
 
@@ -235,7 +235,7 @@ func TestNoChecksDM(t *testing.T) {
 		// pr is what GitHub answers when the check finishes.
 		pr    githubapp.PullRequest
 		check githubapp.Event
-		// read is whether the checks should have been read.
+		// read is whether GitHub should have been asked.
 		read bool
 	}{
 		{"a check that passed", nil, withChecks(requiredFailed), githubapp.CheckRunEvent{
@@ -279,13 +279,14 @@ func TestNoChecksDM(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(t, e)
 			}
+			reads := e.gh.counts()
 			e.check(t, tc.pr, tc.check)
 			if got := e.dms(); len(got) != 0 {
 				t.Errorf("DMs = %q, want none", got)
 			}
 			e.wantTold(t)
-			if _, checkReads := e.gh.counts(); (checkReads > 0) != tc.read {
-				t.Errorf("%d reads of the checks, want read %v", checkReads, tc.read)
+			if got := e.gh.counts() - reads; (got > 0) != tc.read {
+				t.Errorf("%d reads of GitHub, want read %v", got, tc.read)
 			}
 		})
 	}
@@ -446,17 +447,16 @@ func TestAPushStartsAgain(t *testing.T) {
 }
 
 // A failure on a commit that is no longer the head is told to nobody, and costs no
-// read of GitHub. It is kept, so that it is found if the commit comes back.
+// read of GitHub. If the commit comes back, the pass of that push finds it.
 func TestAFailureOnAnEarlierCommit(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
-	pushed := withChecks(requiredFailed)
-	pushed.HeadSHA = "bbb"
+	pushed := pushedTo("bbb")
 	e.deliver(t, pushed)
 	before, _ := e.record(t)
-	reads, _ := e.gh.counts()
+	reads := e.gh.counts()
 	e.check(t, pushed, failedOn("aaa"))
-	if after, _ := e.gh.counts(); after != reads {
+	if after := e.gh.counts(); after != reads {
 		t.Errorf("%d reads of GitHub, want none", after-reads)
 	}
 	if after, _ := e.record(t); !after.Same(before) {
@@ -465,9 +465,6 @@ func TestAFailureOnAnEarlierCommit(t *testing.T) {
 	if got := len(e.chat.Calls()); got != 0 {
 		t.Errorf("%d calls of the platform, want none", got)
 	}
-	if got, want := e.keys(t, "unmatched/"), []string{"unmatched/7/100/aaa/checks"}; !slices.Equal(got, want) {
-		t.Errorf("kept %q, want %q", got, want)
-	}
 
 	e.deliver(t, withChecks(requiredFailed))
 	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
@@ -475,19 +472,15 @@ func TestAFailureOnAnEarlierCommit(t *testing.T) {
 	}
 }
 
-// foundLater are the changes of a pull request that make it concern a failure from
-// before them.
+// foundLater are the changes of a pull request that make it concern a check that failed
+// on aaa before them. before is what was seen of it by then.
 var foundLater = []struct {
-	name    string
-	before  []githubapp.PullRequest
-	failure githubapp.Event
-	after   githubapp.PullRequest
-	want    string
+	name   string
+	before []githubapp.PullRequest
 }{
-	{"opened", nil, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
-	{"pushed back", []githubapp.PullRequest{open(), pushedTo("bbb")}, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
-	{"reopened", []githubapp.PullRequest{open(), closedPR(open(), closedAt)}, failedOn("aaa"), withChecks(requiredFailed), requiredDM},
-	{"merged", []githubapp.PullRequest{open()}, failedRun(-time.Minute), mergedPR(), workflowDM},
+	{"opened", nil},
+	{"pushed back", []githubapp.PullRequest{open(), pushedTo("bbb")}},
+	{"reopened", []githubapp.PullRequest{open(), closedPR(open(), closedAt)}},
 }
 
 func pushedTo(sha string) githubapp.PullRequest {
@@ -500,22 +493,22 @@ func pushedTo(sha string) githubapp.PullRequest {
 // notification is not late if the failure is older than that.
 func TestAnOldFailureIsNotLate(t *testing.T) {
 	for _, tc := range foundLater {
-		for _, age := range []time.Duration{40 * time.Minute, 23 * time.Hour} {
+		for _, age := range []time.Duration{40 * time.Minute, 5 * 24 * time.Hour} {
 			t.Run(tc.name+" after "+age.String(), func(t *testing.T) {
 				e := newEnv(t)
 				for _, pr := range tc.before {
 					e.deliver(t, pr)
 				}
-				e.event(tc.failure)
+				e.event(failedOn("aaa"))
 				if got := e.dms(); len(got) != 0 {
 					t.Fatalf("DMs = %q before the change", got)
 				}
 				e.now = e.now.Add(age)
 				for range 2 {
-					e.deliver(t, tc.after)
+					e.deliver(t, withChecks(requiredFailed))
 				}
-				if got := e.dms(); !slices.Equal(got, []string{tc.want}) {
-					t.Errorf("DMs = %q, want %q", got, tc.want)
+				if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
+					t.Errorf("DMs = %q, want %q", got, requiredDM)
 				}
 			})
 		}
@@ -533,9 +526,9 @@ func TestAnOldFailureAfterAnOutage(t *testing.T) {
 					for _, pr := range tc.before {
 						e.deliver(t, pr)
 					}
-					e.gh.set(tc.after)
+					e.gh.set(withChecks(requiredFailed))
 					fail := func() error {
-						return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: tc.failure}, missed.Add(-older))
+						return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: failedOn("aaa")}, missed.Add(-older))
 					}
 					change := func() error { return e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: aboutPR}, missed) }
 					both := []func() error{fail, change}
@@ -548,7 +541,7 @@ func TestAnOldFailureAfterAnOutage(t *testing.T) {
 						}
 					}
 					e.settle()
-					if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], tc.want) || !strings.Contains(got[0], lateLine) {
+					if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], requiredDM) || !strings.Contains(got[0], lateLine) {
 						t.Errorf("DMs = %q, want one that is late", got)
 					}
 				})
@@ -557,81 +550,16 @@ func TestAnOldFailureAfterAnOutage(t *testing.T) {
 	}
 }
 
-// A check that fails after an outage, on a pull request that was opened during it, is
-// told in time, also if the webhook of the opening comes later.
+// A check fails after an outage, on a pull request that was opened during it, before the
+// webhook of the opening comes. The pass of that one finds the failure and dates it as
+// the opening.
 func TestANewFailureBeforeALateOpening(t *testing.T) {
 	e := newEnv(t)
 	e.event(failedOn("aaa"))
 	e.gh.set(withChecks(requiredFailed))
 	e.eventAt(aboutPR, missed)
-	if got := e.dms(); !slices.Equal(got, []string{requiredDM}) {
-		t.Errorf("DMs = %q, want one that is not late", got)
-	}
-}
-
-// A pass that stopped after its save leaves the lookup to the next webhook, whose
-// time then counts, as it does for every change that it is the first to handle.
-func TestAnOldFailureThatALaterPassFinds(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		ev       githubapp.Event
-		happened time.Time
-		late     bool
-	}{
-		{"the same webhook, delivered again", aboutPR, missed, true},
-		{"another webhook", aboutPR, clock, false},
-		{"a webhook that calls for nothing itself",
-			githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Name: "x", Conclusion: "success"}, clock, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := &unlistable{}
-			e := newEnvOver(t, store.NewMemory(), func(mem store.Store) store.Store { s.Store = mem; return s })
-			if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: failedOn("aaa")}, missed.Add(-40*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			s.prefix = "unmatched/"
-			e.gh.set(withChecks(requiredFailed))
-			if err := e.r.Handle(ctx, githubapp.Delivery{GUID: guid, Event: aboutPR}, missed); !errors.Is(err, errUnlistable) {
-				t.Fatalf("Handle: %v, want %v", err, errUnlistable)
-			}
-			s.prefix = ""
-			if pr, _ := e.record(t); !slices.Equal(pr.Look, []string{"aaa"}) {
-				t.Fatalf("the record looks for %q, want the head commit", pr.Look)
-			}
-			e.eventAt(tc.ev, tc.happened)
-			if got := e.dms(); len(got) != 1 || !strings.HasPrefix(got[0], requiredDM) || strings.Contains(got[0], lateLine) != tc.late {
-				t.Errorf("DMs = %q, want one, late %v", got, tc.late)
-			}
-		})
-	}
-}
-
-// A failure is kept for 24 hours, and as long after the last one.
-func TestHowLongAFailureIsKept(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// fails are how long before the pull request is opened its check failed.
-		fails []time.Duration
-		want  int
-	}{
-		{"24 hours ago", []time.Duration{24 * time.Hour}, 1},
-		{"longer ago", []time.Duration{24*time.Hour + time.Minute}, 0},
-		{"longer ago, and again since", []time.Duration{25 * time.Hour, 2 * time.Hour}, 1},
-		{"longer ago both times", []time.Duration{50 * time.Hour, 25 * time.Hour}, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newEnv(t)
-			opened := e.now.Add(100 * time.Hour)
-			for _, d := range tc.fails {
-				e.now = opened.Add(-d)
-				e.event(failedOn("aaa"))
-			}
-			e.now = opened
-			e.deliver(t, withChecks(requiredFailed))
-			if got := e.dms(); len(got) != tc.want {
-				t.Errorf("DMs = %q, want %d", got, tc.want)
-			}
-		})
+	if got := e.dms(); !slices.Equal(got, []string{requiredDM + lateLine}) {
+		t.Errorf("DMs = %q, want one that is late", got)
 	}
 }
 
@@ -643,17 +571,16 @@ func TestAWebhookThatCallsForNothingFinishesTheRecord(t *testing.T) {
 		ev   githubapp.Event
 		// gone is a pull request that GitHub no longer has. No check on it counts.
 		gone bool
-		look []string
 	}{
 		{name: "a failure on an earlier commit", ev: failedOn("aaa")},
 		{name: "a check that passed", ev: githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: repoRef, HeadSHA: "aaa", Name: "x", Conclusion: "success"}},
-		{name: "a pull request that is gone", ev: aboutPR, gone: true, look: []string{"bbb"}},
+		{name: "a pull request that is gone", ev: aboutPR, gone: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.deliver(t, open())
 			pr, _ := e.record(t)
-			pr.HeadSHA, pr.Look = "bbb", []string{"bbb"}
+			pr.HeadSHA = "bbb"
 			pr.Owed = []records.Entry{{Event: records.EventReviewsComplete, Key: "complete/1", Life: pr.Life, Account: 42, Queued: clock, Happened: clock,
 				QueuePlace: records.QueuePlace{Delivery: desk, Destination: authorDMs, Saved: pr.Saved, PR: ref}}}
 			if _, err := e.db.SavePR(ctx, pr); err != nil {
@@ -666,9 +593,7 @@ func TestAWebhookThatCallsForNothingFinishesTheRecord(t *testing.T) {
 			if got := len(e.queued()); got != 1 {
 				t.Errorf("%d entries in the queue, want the one that the record owed", got)
 			}
-			if pr, _ := e.record(t); len(pr.Owed) > 0 || !slices.Equal(pr.Look, tc.look) {
-				t.Errorf("the record owes %+v and looks for %q, want nothing owed and %q", pr.Owed, pr.Look, tc.look)
-			}
+			e.wantNothingOwed(t)
 		})
 	}
 }
@@ -757,9 +682,9 @@ func TestFailuresWhileThePlatformFails(t *testing.T) {
 func TestAPassedCheckIsNotReadForOnAHeadWithNoFailure(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
-	reads, _ := e.gh.counts()
+	reads := e.gh.counts()
 	e.check(t, withChecks(requiredFailed), githubapp.StatusEvent{InstallationID: 7, Repository: repoRef, SHA: "aaa", State: "success"})
-	if after, _ := e.gh.counts(); after != reads {
+	if after := e.gh.counts(); after != reads {
 		t.Errorf("%d GitHub reads for a check that passed, want none", after-reads)
 	}
 }

@@ -26,10 +26,9 @@ func (r *Runner) read(ctx context.Context, s subject, old records.PullRequest, w
 	return r.teamsNamed(ctx, s, old, current)
 }
 
-// readOnce reads a pull request from GitHub, with its checks if a check calls for
-// the pass, or a look, which stands in for the webhooks of checks as well.
+// readOnce reads a pull request from GitHub.
 func (r *Runner) readOnce(ctx context.Context, s subject) (githubapp.PullRequest, bool, error) {
-	pr, ok, err := r.GitHub.PullRequest(ctx, int64(s.ref.Installation), s.owner, s.name, s.ref.Number, s.fromLook || s.aboutChecks())
+	pr, ok, err := r.GitHub.PullRequest(ctx, int64(s.ref.Installation), s.owner, s.name, s.ref.Number)
 	if err != nil {
 		return githubapp.PullRequest{}, false, err
 	}

@@ -76,7 +76,7 @@ func TestObserve(t *testing.T) {
 		`{"errors":[{"type":"RATE_LIMITED","message":"x"}]}`,
 		`{"errors":[{"type":"FORBIDDEN","message":"x"}]}`,
 	} {
-		_, _, _ = c.PullRequest(ctx, "o", "r", 1, false)
+		_, _, _ = c.PullRequest(ctx, "o", "r", 1)
 	}
 	wantCalls := []string{"create_installation_token ok", "get_repository ok", "get_repository not_found", "get_repository rate_limited",
 		"get_repository failed", "get_installation ok", "get_pull_request ok", "get_pull_request not_found",

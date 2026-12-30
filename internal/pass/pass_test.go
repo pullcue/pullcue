@@ -163,38 +163,8 @@ func TestAConflictAtEveryTryFailsTheWebhook(t *testing.T) {
 	if got := len(e.queued()); got != 0 {
 		t.Errorf("%d entries queued by a pass that saved nothing, want none", got)
 	}
-	if reads, _ := e.gh.counts(); reads != 1+tries {
+	if reads := e.gh.counts(); reads != 1+tries {
 		t.Errorf("%d reads of GitHub, want one for each of %d tries", reads-1, tries)
-	}
-}
-
-// The pass that a kept failure leads to can lose every try as well. The pass that
-// found the failure does not start again for that.
-func TestAConflictAtEveryTryForAKeptFailure(t *testing.T) {
-	e := newEnv(t)
-	e.gh.set(withChecks(requiredFailed))
-	if err := e.handle(failedOn("aaa")); err != nil {
-		t.Fatal(err)
-	}
-	var bump func()
-	bump = func() {
-		if pr, found := e.record(t); found {
-			pr.Title += "!"
-			if _, err := e.db.SavePR(ctx, pr); err != nil {
-				t.Error(err)
-			}
-		}
-		e.gh.before = bump
-	}
-	e.gh.before = bump
-	if err := e.handle(aboutPR); !errors.Is(err, errBusy) {
-		t.Errorf("Handle = %v, want %v", err, errBusy)
-	}
-	if reads, _ := e.gh.counts(); reads != 1+tries {
-		t.Errorf("%d reads of GitHub, want one for the webhook and one for each of %d tries for the failure", reads, tries)
-	}
-	if pr, _ := e.record(t); !slices.Equal(pr.Look, []string{"aaa"}) {
-		t.Errorf("the record looks for %q, want the commit whose failure was not handled", pr.Look)
 	}
 }
 

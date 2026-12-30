@@ -275,12 +275,12 @@ func TestTheWaitForGitHubToNameTheTeam(t *testing.T) {
 					e.gh.set(named)
 				}
 			}
-			reads, _ := e.gh.counts()
+			reads := e.gh.counts()
 			e.deliver(t, early)
 			if !slices.Equal(e.waits, tc.waits) {
 				t.Errorf("waits = %v, want %v", e.waits, tc.waits)
 			}
-			if got, _ := e.gh.counts(); got-reads != 1+len(tc.waits) {
+			if got := e.gh.counts(); got-reads != 1+len(tc.waits) {
 				t.Errorf("%d reads, want %d", got-reads, 1+len(tc.waits))
 			}
 			if got := len(e.replies()); got != tc.replies {

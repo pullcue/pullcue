@@ -111,162 +111,51 @@ func TestCheckCounts(t *testing.T) {
 	}
 }
 
-// A check fails before the push it ran on is seen, and is told when it is.
-func TestACheckThatFailsBeforeItsPullRequest(t *testing.T) {
+// A pull request can be opened on a commit whose checks have failed already, or be
+// pushed to one or opened again on it. The pass tells of them then, as of the time of
+// that change.
+func TestACheckThatFailedBeforeThePullRequestHadItsCommit(t *testing.T) {
+	const told = "U1 checks_failed aaa"
+	failing := checked(waiting(), "lint")
 	b := newBench(t)
-	happened := start.Add(-time.Hour)
-	c := CheckRun(githubapp.CheckRunEvent{Action: "completed", InstallationID: 7, Repository: githubapp.RepoRef{ID: 100},
-		HeadSHA: "aaa", Name: "lint", Conclusion: "failure"})
-	kept := KeepCheck(c, happened)
-	if want := (records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: happened}); kept != want {
-		t.Fatalf("kept %+v, want %+v", kept, want)
-	}
-
-	b.steps([]step{{name: "opened", gh: waiting()}})
-	if b.last.Head != kept.Commit {
-		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Head, kept.Commit)
-	}
-	if !KeptCounts(kept, *b.record(), b.in.Author) {
-		t.Fatal("the kept check calls for no pass")
-	}
-	b.steps([]step{{name: "the kept check", gh: checked(waiting(), "lint"), want: []string{"U1 checks_failed aaa"},
-		change: func(in *Input) { in.Happened, in.Kept = kept.Happened, true }}})
-	if got := b.last.Record.Owed[0].Happened; !got.Equal(happened) {
-		t.Errorf("the entry happened at %v, want %v", got, happened)
-	}
-}
-
-// A record names the commits whose kept failures are still to be looked up, so
-// that a pass which stops after its save leaves the lookup to the next.
-func TestTheCommitsToLookUp(t *testing.T) {
-	b := newBench(t)
-	pending := func(name string, want ...string) {
-		t.Helper()
-		if got := b.last.Look; !slices.Equal(got, want) {
-			t.Errorf("%s: the pass looks up %q, want %q", name, got, want)
-		}
-		if got := b.record().Look; !slices.Equal(got, want) {
-			t.Errorf("%s: %q still to be looked up, want %q", name, got, want)
-		}
-	}
-	gh := waiting()
-	b.pass(&gh, nil)
-	pending("opened", "aaa")
-	b.pass(&gh, nil)
-	pending("the same again", "aaa")
-	gh = labelled(checked(waiting(), "lint"), "x")
-	b.pass(&gh, nil)
-	pending("another change", "aaa")
-	gh = pushed("bbb", waiting())
-	b.pass(&gh, nil)
-	pending("a push", "bbb")
-	gh = mergedPR(gh)
-	b.pass(&gh, nil)
-	pending("merged", "bbb", "mmm")
-	b.pass(nil, func(in *Input) {
-		in.Run = &records.FailedRun{ID: 77, Branch: "main", Commit: "mmm", StartedAt: closedAt}
+	b.steps([]step{
+		{name: "opened", gh: failing, want: []string{told}},
+		{name: "pushed", gh: pushed("bbb", waiting())},
+		{name: "pushed back", gh: failing, want: []string{told}},
 	})
-	pending("a workflow run", "bbb", "mmm")
-
-	gh.MergeSHA = ""
-	b.pass(&gh, nil)
-	pending("read with no merge commit", "bbb", "mmm")
-
+	if e := b.last.Record.Owed[0]; !e.Happened.Equal(b.in.Happened) {
+		t.Errorf("the entry happened at %v, want %v", e.Happened, b.in.Happened)
+	}
 	b = newBench(t)
-	gh = mergedPR(pushed("mmm", waiting()))
-	b.pass(&gh, nil)
-	pending("a merge commit that is the head as well", "mmm")
+	b.steps([]step{
+		{name: "opened", gh: waiting()},
+		{name: "closed", gh: closedPR(waiting(), closedAt)},
+		{name: "fails while it is closed", gh: closedPR(failing, closedAt)},
+		{name: "reopened", gh: failing, want: []string{told}},
+	})
 }
 
-// A pass that handles a kept failure leaves the lookup to the pass that found it,
-// and adds to it if it finds a new head itself.
-func TestAKeptFailureLeavesTheLookupAlone(t *testing.T) {
-	b := newBench(t)
-	kept := func(in *Input) { in.Kept = true }
-	for _, s := range []struct {
-		name string
-		gh   githubapp.PullRequest
-		kept bool
-		want []string
-	}{
-		{"opened", waiting(), false, []string{"aaa"}},
-		{"the kept check", checked(waiting(), "lint"), true, []string{"aaa"}},
-		{"the kept check, after a push", pushed("bbb", checked(waiting(), "lint")), true, []string{"bbb"}},
-	} {
-		change := func(*Input) {}
-		if s.kept {
-			change = kept
-		}
-		b.pass(&s.gh, change)
-		if got := b.record().Look; !slices.Equal(got, s.want) {
-			t.Errorf("%s: %q still to be looked up, want %q", s.name, got, s.want)
-		}
-		if looks := len(b.last.Look) > 0; looks == s.kept {
-			t.Errorf("%s: the pass looks up %q", s.name, b.last.Look)
-		}
-	}
-	// The pass that looked up the first head finishes, and the push is left.
-	done, save := Queued(*b.record(), []string{"aaa"})
-	if save || !slices.Equal(done.Look, []string{"bbb"}) {
-		t.Errorf("save %v with %q still to be looked up, want no save and the push", save, done.Look)
-	}
-}
-
-func TestFinishingAPass(t *testing.T) {
-	owed := []records.Entry{{Event: records.EventMerged}}
+func TestRunCounts(t *testing.T) {
+	run := records.FailedRun{ID: 77, Commit: "mmm"}
 	for _, tc := range []struct {
-		name        string
-		owed        []records.Entry
-		look, given []string
-		left        []string
-		save        bool
+		name  string
+		state records.PRState
+		merge string
+		want  bool
 	}{
-		{name: "nothing to do"},
-		{name: "owed alone", owed: owed, save: true},
-		{name: "a commit looked up", look: []string{"aaa"}, given: []string{"aaa"}, save: true},
-		{name: "a commit still to be handled", owed: owed, look: []string{"aaa"}, left: []string{"aaa"}, save: true},
-		{name: "one of two", look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, save: true},
-		{name: "one of two, with entries owed", owed: owed, look: []string{"aaa", "mmm"}, given: []string{"aaa"}, left: []string{"mmm"}, save: true},
-		{name: "a commit that another pass has cleared", look: []string{"mmm"}, given: []string{"aaa"}, left: []string{"mmm"}},
+		{"on the merge", records.PRMerged, "mmm", true},
+		{"on another commit", records.PRMerged, "nnn", false},
+		{"on the merge, whose record does not say so yet", records.PROpen, "", false},
+		{"on the merge commit of one that is open", records.PROpen, "mmm", false},
 	} {
-		got, save := Queued(records.PullRequest{Ref: ref, Owed: tc.owed, Look: tc.look}, tc.given)
-		if save != tc.save || len(got.Owed) != 0 || !slices.Equal(got.Look, tc.left) {
-			t.Errorf("%s: Queued gives %+v, save %v", tc.name, got, save)
-		}
-	}
-}
-
-func TestKeptCounts(t *testing.T) {
-	author := newBench(t).in.Author
-	check := records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}
-	run := records.Unmatched{Installation: 7, Repository: 100, Commit: "mmm", Run: &records.FailedRun{ID: 77, Commit: "mmm"}}
-	own := records.Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Run: &records.FailedRun{ID: 77, Commit: "aaa"}}
-	pr := *recorded(nil)
-	merged := *recorded(func(pr *records.PullRequest) { pr.State, pr.MergeSHA = records.PRMerged, "mmm" })
-	for _, tc := range []struct {
-		name   string
-		kept   records.Unmatched
-		pr     records.PullRequest
-		author Author
-		want   bool
-	}{
-		{"a check", check, pr, author, true},
-		{"a check nobody asked for", check, pr, Author{}, false},
-		{"a check, pushed since", check, *recorded(func(pr *records.PullRequest) { pr.HeadSHA = "bbb" }), author, false},
-		{"a check, merged since", check, merged, author, false},
-		{"a run on the merge", run, merged, author, true},
-		{"a run on the merge, whose record does not say so yet", run, pr, author, false},
-		{"a run on the merge commit of one that is open", run, *recorded(func(pr *records.PullRequest) { pr.MergeSHA = "mmm" }), author, false},
-		{"a run on the head", own, pr, author, false},
-		{"a run on the head, merged since", own, merged, author, false},
-	} {
-		if got := KeptCounts(tc.kept, tc.pr, tc.author); got != tc.want {
+		pr := *recorded(func(pr *records.PullRequest) { pr.State, pr.MergeSHA = tc.state, tc.merge })
+		if got := RunCounts(run, pr); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
 
-func TestARunThatFailsBeforeItsMerge(t *testing.T) {
+func TestARunThatFailsAfterItsMerge(t *testing.T) {
 	b := newBench(t)
 	happened := closedAt.Add(time.Minute)
 	e := githubapp.WorkflowRunEvent{Action: "completed", InstallationID: 7, Repository: githubapp.RepoRef{ID: 100}, RunID: 77, Name: "Deploy",
@@ -276,17 +165,16 @@ func TestARunThatFailsBeforeItsMerge(t *testing.T) {
 	}
 	b.steps([]step{{name: "opened", gh: waiting()}})
 	run := RunOf(e)
-	kept := KeepRun(7, 100, run, happened)
 
 	gh := mergedPR(waiting())
 	b.pass(&gh, nil)
-	if b.last.Merge != kept.Commit {
-		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Merge, kept.Commit)
+	if b.last.Merge != run.Commit {
+		t.Fatalf("the pass writes a pointer for %q, want %q", b.last.Merge, run.Commit)
 	}
-	if !KeptCounts(kept, *b.record(), b.in.Author) {
-		t.Fatal("the kept run calls for no pass")
+	if !RunCounts(run, *b.record()) {
+		t.Fatal("the run calls for no pass")
 	}
-	got := b.pass(nil, func(in *Input) { in.Run, in.Happened, in.Kept = kept.Run, kept.Happened, true })
+	got := b.pass(nil, func(in *Input) { in.Run, in.Happened = &run, happened })
 	if want := []string{"U1 workflow_failed run/77"}; !slices.Equal(got, want) {
 		t.Errorf("queued %q, want %q", got, want)
 	}

@@ -142,7 +142,7 @@ func TestALookAndACheckAtTheSameTime(t *testing.T) {
 			e := newEnv(t)
 			e.deliver(t, open())
 			e.gh.set(withChecks(requiredFailed))
-			reads, _ := e.gh.counts()
+			reads := e.gh.counts()
 			// The first runs whole while the second reads GitHub.
 			e.gh.before = func() {
 				if err := tc.first(e); err != nil {
@@ -152,7 +152,7 @@ func TestALookAndACheckAtTheSameTime(t *testing.T) {
 			if err := tc.second(e); err != nil {
 				t.Fatal(err)
 			}
-			if after, _ := e.gh.counts(); after-reads < 2 {
+			if after := e.gh.counts(); after-reads < 2 {
 				t.Errorf("%d reads, want one by each", after-reads)
 			}
 			e.settle()
@@ -303,38 +303,12 @@ func TestALookAtAPullRequestNeverSeen(t *testing.T) {
 			e.wantDMs(t, "after the look", tc.dms...)
 			e.wantPosts(t, "after the look", tc.posts)
 			pr, found := e.record(t)
-			if !found || pr.State != tc.state || len(pr.Look) != 0 {
-				t.Errorf("record %+v, found %v; want one that is %s and looks for nothing", pr, found, tc.state)
+			if !found || pr.State != tc.state {
+				t.Errorf("record %+v, found %v; want one that is %s", pr, found, tc.state)
 			}
 			if got, want := pr.Expires(), closedAt.Add(router.Retention); tc.state != records.PROpen && !got.Equal(want) {
 				t.Errorf("the record expires at %s, want %s", got, want)
 			}
-		})
-	}
-}
-
-// Failures that came after the outage and before the look are kept, and the look
-// finds them once.
-func TestALookFindsKeptFailures(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		failure githubapp.Event
-		pr      githubapp.PullRequest
-		want    string
-	}{
-		// The pass has the check from GitHub, and tells of it with all else it finds.
-		{"a check", failedOn("aaa"), withChecks(requiredFailed), requiredDM + lateLine},
-		{"a run", failedRun(time.Minute), mergedPR(), workflowDM},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newEnv(t)
-			e.event(tc.failure)
-			for range 2 {
-				e.lookAt(t, tc.pr)
-				e.settle()
-			}
-			e.event(tc.failure)
-			e.wantDMs(t, "after the look", tc.want)
 		})
 	}
 }
@@ -382,9 +356,6 @@ func TestALookTakesTeamsFromReviews(t *testing.T) {
 			}
 			e.deliver(t, tc.pr)
 			e.wantPosts(t, "a webhook's pass", 0)
-			if _, checkReads := e.gh.counts(); checkReads != 0 {
-				t.Errorf("%d reads of the checks for a webhook, want none", checkReads)
-			}
 
 			e.lookAt(t, tc.pr)
 			e.settle()
@@ -403,9 +374,9 @@ func TestALookDoesNotWaitForAReviewsTeams(t *testing.T) {
 	e := newEnv(t)
 	e.addRule(t, rule(chan1, true))
 	e.deliver(t, teamed(waiting()))
-	reads, _ := e.gh.counts()
+	reads := e.gh.counts()
 	e.lookAt(t, teamed(waiting(approval("alice", "R1"))))
-	if after, _ := e.gh.counts(); len(e.waits) != 0 || after-reads != 1 {
+	if after := e.gh.counts(); len(e.waits) != 0 || after-reads != 1 {
 		t.Errorf("waits = %v and %d reads, want one read and no wait", e.waits, after-reads)
 	}
 }

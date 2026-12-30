@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -150,7 +151,7 @@ func (h *hub) covers(ctx context.Context, id int64) (githubapp.Installation, boo
 	return githubapp.Installation{ID: wholeInstallation}, true, ctx.Err()
 }
 
-func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
+func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
 	if h.pause != nil {
 		h.pause()
 	}
@@ -166,9 +167,6 @@ func (h *hub) PullRequest(ctx context.Context, inst int64, owner, name string, n
 	pr, ok := h.prs[number]
 	if !ok || inst != wholeInstallation || owner != "pullcue" || name != "sandbox" {
 		return githubapp.PullRequest{}, false, nil
-	}
-	if !withChecks {
-		pr.Checks = nil
 	}
 	pr.UpdatedAt = h.updatedAt(number)
 	return pr, true, nil
@@ -198,14 +196,21 @@ func (h *hub) SearchPullRequests(ctx context.Context, _ int64, _ string, since t
 	h.searches++
 	for number, pr := range h.prs {
 		if at := h.updatedAt(number); !h.behind && !at.Before(since) {
+			failed := 0
+			for _, c := range pr.Checks {
+				if c.Failed() {
+					failed++
+				}
+			}
 			s.PullRequests = append(s.PullRequests, githubapp.FoundPullRequest{RepositoryID: wholeRepository, Owner: "pullcue", Name: "sandbox", Number: number,
-				State: pr.State, UpdatedAt: at, MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA})
+				State: pr.State, UpdatedAt: at, MergedAt: pr.MergedAt, ClosedAt: pr.ClosedAt, BaseBranch: pr.BaseBranch, HeadSHA: pr.HeadSHA, FailedChecks: failed})
 		}
 	}
 	return s, ctx.Err()
 }
 
-// change changes a pull request, which it makes if it is not there.
+// change changes a pull request, which it makes if it is not there. A change of its
+// checks alone leaves its update time as it was, as on GitHub.
 func (h *hub) change(number int, f func(*githubapp.PullRequest)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -221,13 +226,19 @@ func (h *hub) change(number int, f func(*githubapp.PullRequest)) {
 			pr.HeadSHA = fmt.Sprintf("%040d", number)
 		}
 	}
+	before := pr
 	if f != nil {
 		f(&pr)
 	}
 	if h.prs == nil {
 		h.prs, h.updated = map[int]githubapp.PullRequest{}, map[int]time.Time{}
 	}
-	h.prs[number], h.updated[number] = pr, time.Now()
+	h.prs[number] = pr
+	checks := !reflect.DeepEqual(pr.Checks, before.Checks)
+	before.Checks = pr.Checks
+	if !ok || !checks || !reflect.DeepEqual(pr, before) {
+		h.updated[number] = time.Now()
+	}
 }
 
 func (h *hub) RepositoryByID(ctx context.Context, inst, id int64) (githubapp.Repository, bool, error) {
@@ -472,7 +483,7 @@ func (s *site) wantLines(when string, want ...string) {
 }
 
 // wantDone checks that nothing is left to do: the queue is empty and no record owes
-// an entry or has a commit to look up.
+// an entry.
 func (s *site) wantDone() {
 	s.t.Helper()
 	entries, damaged, err := s.db.Entries(s.t.Context())
@@ -482,8 +493,8 @@ func (s *site) wantDone() {
 	for number := range s.hub.prs {
 		ref := wholeRef
 		ref.Number = number
-		if pr, _, err := s.db.PR(s.t.Context(), ref); err != nil || len(pr.Owed)+len(pr.Look) > 0 {
-			s.t.Errorf("the record of #%d owes %+v and looks for %q, %v", number, pr.Owed, pr.Look, err)
+		if pr, _, err := s.db.PR(s.t.Context(), ref); err != nil || len(pr.Owed) > 0 {
+			s.t.Errorf("the record of #%d owes %+v, %v", number, pr.Owed, err)
 		}
 	}
 }
@@ -659,11 +670,9 @@ var stories = []story{
 		{mergeNow, merging, []string{"C1 edit as merged: PR 7  Add events", "C1 reply: Merged into main"}},
 	}},
 	// A round would find the pull request before its webhook comes.
-	{name: "failures that arrive before the pull request", setUp: func(_ *testing.T, s *site) { s.hub.behind = true }, steps: []step{
+	{name: "a check that fails before the pull request", setUp: func(_ *testing.T, s *site) { s.hub.behind = true }, steps: []step{
 		{failCheck("required", true), checkFails, nil},
 		{nil, opened, []string{"DM: Required checks failed on PR 7"}},
-		{mergeNow, runFails, nil},
-		{nil, merging, []string{"DM: A workflow failed after PR 7 merged"}},
 	}},
 }
 
@@ -903,7 +912,7 @@ func TestWholeWhileSlackFails(t *testing.T) {
 		// A pull request that has merged by then is not posted.
 		{"a channel told in replies", 6, nil},
 		{"channels told by messages and reactions", 1, []string{"C1 post as review-requested: PR 7  Add events", "C2 post as review-requested: PR 7  Add events"}},
-		{"failures that arrive before the pull request", 4, []string{"DM: A workflow failed after PR 7 merged"}},
+		{"a check that fails before the pull request", 2, []string{"DM: Required checks failed on PR 7"}},
 	} {
 		y := stories[slices.IndexFunc(stories, func(y story) bool { return y.name == tt.story })]
 		t.Run(fmt.Sprintf("%s, %d steps", y.name, tt.during), func(t *testing.T) {

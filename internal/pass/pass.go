@@ -37,9 +37,9 @@ const tries = 10
 // GitHub is what the passes and the removals of repositories ask GitHub.
 type GitHub interface {
 	// PullRequest reads a pull request's current state as the installation an event
-	// came from, with the checks on its head commit if withChecks is true. ok is false
-	// if the pull request does not exist or the installation cannot see it.
-	PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (pr githubapp.PullRequest, ok bool, err error)
+	// came from, with the checks on its head commit. ok is false if the pull request
+	// does not exist or the installation cannot see it.
+	PullRequest(ctx context.Context, installation int64, owner, name string, number int) (pr githubapp.PullRequest, ok bool, err error)
 	// RepositoryInstallationByID returns the installation that covers a repository.
 	// ok is false if none does that PullCue serves.
 	RepositoryInstallationByID(ctx context.Context, id int64) (inst githubapp.Installation, ok bool, err error)
@@ -116,11 +116,10 @@ type subject struct {
 	fromLook bool
 	// labelsWaited is set at the end of a wait for labels.
 	labelsWaited bool
-	// check is a check that finished, run a workflow run that failed, and kept a
-	// failure that was kept for one of the record's commits. At most one is set.
+	// check is a check that finished, and run a workflow run that failed. At most one
+	// is set.
 	check *router.FinishedCheck
 	run   *records.FailedRun
-	kept  *records.Unmatched
 }
 
 // repository is the repository's name as owner/name, or empty if a part of it is
@@ -132,42 +131,24 @@ func (s subject) repository() string {
 	return s.owner + "/" + s.name
 }
 
-// failedRun is the workflow run that calls for the pass, if one does.
-func (s subject) failedRun() *records.FailedRun {
-	if s.kept != nil {
-		return s.kept.Run
-	}
-	return s.run
-}
-
-// aboutChecks says whether a check calls for the pass.
-func (s subject) aboutChecks() bool { return s.check != nil || s.kept != nil && s.kept.Run == nil }
-
 // checkFailed says whether a check that failed calls for the pass.
-func (s subject) checkFailed() bool {
-	return s.check != nil && s.check.Failed || s.kept != nil && s.kept.Run == nil
-}
+func (s subject) checkFailed() bool { return s.check != nil && s.check.Failed }
 
 // counts says whether what calls for the pass still does, once the pull request's
-// record is read and before anything is read from GitHub. A failure that arrives
-// before the record is kept for the pass that makes it.
+// record is read and before anything is read from GitHub.
 func (s subject) counts(old *records.PullRequest, author router.Author) bool {
 	switch {
-	case s.kept == nil && s.check == nil && s.run == nil:
+	case s.check == nil && s.run == nil:
 		return true
 	case old == nil:
 		return false
-	case s.kept != nil:
-		return router.KeptCounts(*s.kept, *old, author)
 	case s.check != nil:
 		return router.CheckCounts(*s.check, *old, author)
 	}
 	return router.RunCounts(*s.run, *old)
 }
 
-// errBusy means that others saved a pull request's record first at every try. It is
-// no records.ErrConflict, on which a pass that handles a kept failure within
-// another would have that one start again as well.
+// errBusy means that others saved a pull request's record first at every try.
 var errBusy = errors.New("the record kept changing while the pass worked")
 
 // over makes a pass over a pull request, and starts again when another saved the
@@ -192,7 +173,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 	if err != nil {
 		return err
 	}
-	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromLook: s.fromLook, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
+	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromLook: s.fromLook, LabelsWaited: s.labelsWaited, AboutCheck: s.check != nil, Run: s.run,
 		Delivery: r.Channels, Happened: s.happened, GitHubDelivery: s.githubDelivery}
 	if found {
 		in.Old = &record
@@ -215,16 +196,16 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 		if s.checkFailed() {
 			r.logSkipped(record, router.NoChecks(in.Author, record), s.githubDelivery)
 		}
-		return r.finish(ctx, record, s.lookFor(record.Look), s.happened, s.githubDelivery)
+		return r.finish(ctx, record)
 	}
 
-	if s.failedRun() == nil {
+	if s.run == nil {
 		current, ok, err := r.read(ctx, s, record, wait)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			return r.finish(ctx, record, nil, s.happened, s.githubDelivery)
+			return r.finish(ctx, record)
 		}
 		in.GitHub = &current
 	}
@@ -238,15 +219,6 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 // lifeLength is how long the random text is that tells the records of one pull
 // request apart. A character has 5 random bits.
 const lifeLength = 10
-
-// lookFor gives the commits of a record that the pass looks up kept failures for: none
-// if it handles such a failure itself.
-func (s subject) lookFor(commits []string) []string {
-	if s.kept != nil {
-		return nil
-	}
-	return commits
-}
 
 // gather reads what the router needs from the data store. The author of a pass
 // about a failed check has been read already.
@@ -314,7 +286,7 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
 	}
-	return r.finish(ctx, saved, d.Look, in.Happened, in.GitHubDelivery)
+	return r.finish(ctx, saved)
 }
 
 // handOver puts the entries that a saved record owes in the queue, and tells the
@@ -333,84 +305,20 @@ func (r *Runner) handOver(ctx context.Context, pr records.PullRequest) error {
 	return nil
 }
 
-// finish handles the failures that were kept for the commits in look, and clears
-// those commits and what the record owed, which is in the queue already.
+// finish saves a record without the entries it owed, which are in the queue.
 //
-// happened is when the webhook of this pass took place. A failure that is older
-// counts from then: the pull request did not have the commit before, so there was
-// nobody to tell, and the notification is not late. githubDelivery is
-// the ID of the same webhook, which is the one that the log names for such a
-// failure.
-func (r *Runner) finish(ctx context.Context, pr records.PullRequest, look []string, happened time.Time, githubDelivery string) error {
-	var found []records.Unmatched
-	var none, some []string
-	for _, commit := range look {
-		kept, err := r.Records.Kept(ctx, pr.Ref.Installation, pr.Ref.Repository, commit, r.Now())
-		if err != nil {
-			return err
-		}
-		if len(kept) == 0 {
-			none = append(none, commit)
-			continue
-		}
-		some, found = append(some, commit), append(found, kept...)
-	}
-	if err := r.clear(ctx, pr, none); err != nil {
-		return err
-	}
-	if len(found) == 0 {
+// If another pass has saved the record first, there is nothing left to do. That pass
+// read the record with these entries, and put them in the queue before it decided
+// anything.
+func (r *Runner) finish(ctx context.Context, pr records.PullRequest) error {
+	if len(pr.Owed) == 0 {
 		return nil
 	}
-
-	owner, name, _ := strings.Cut(pr.Repository, "/")
-	var errs []error
-	for _, u := range found {
-		at := u.Happened
-		if at.Before(happened) {
-			at = happened
-		}
-		errs = append(errs, r.over(ctx, subject{ref: pr.Ref, owner: owner, name: name, happened: at, githubDelivery: githubDelivery, kept: &u}))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("handling a failure that came before its pull request: %w", err)
-	}
-	now, ok, err := r.queued(ctx, pr.Ref)
-	if err != nil || !ok {
+	pr.Owed = nil
+	if _, err := r.Records.SavePR(ctx, pr); err != nil && !errors.Is(err, records.ErrConflict) {
 		return err
 	}
-	return r.clear(ctx, now, some)
-}
-
-// clear saves a record without the commits, which the pass has dealt with, and
-// without the entries it owes, which are in the queue.
-//
-// If another pass has saved the record meanwhile, clear reads it and tries again. The
-// other cannot do it instead, since it does not know what this pass has dealt with.
-// If others are first at every try, the pull request's next pass clears the rest.
-func (r *Runner) clear(ctx context.Context, pr records.PullRequest, commits []string) error {
-	for range tries {
-		cleared, save := router.Queued(pr, commits)
-		if !save {
-			return nil
-		}
-		_, err := r.Records.SavePR(ctx, cleared)
-		if !errors.Is(err, records.ErrConflict) {
-			return err
-		}
-		var found bool
-		if pr, found, err = r.queued(ctx, pr.Ref); err != nil || !found {
-			return err
-		}
-	}
 	return nil
-}
-
-// queued reads a record, and puts what another pass has left it owing in the queue.
-func (r *Runner) queued(ctx context.Context, ref records.PRRef) (pr records.PullRequest, found bool, err error) {
-	if pr, found, err = r.Records.PR(ctx, ref); err != nil || !found {
-		return pr, false, err
-	}
-	return pr, true, r.handOver(ctx, pr)
 }
 
 // deliveryAttr names the webhook that a log line is about. It is left out if there is

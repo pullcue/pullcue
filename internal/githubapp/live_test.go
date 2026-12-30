@@ -197,12 +197,12 @@ func TestLiveClient(t *testing.T) {
 	if user, ok, err := c.User(ctx, "octocat"); err != nil || !ok || user.ID == 0 || user.Type != "User" {
 		t.Errorf("octocat: %+v, ok %v, err %v", user, ok, err)
 	}
-	if _, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", 999999, true); err != nil || ok {
+	if _, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", 999999); err != nil || ok {
 		t.Errorf("an unknown pull request: ok %v, err %v", ok, err)
 	}
 	// pullcue/pullcue is private, where GitHub refuses a Commit object to an
 	// app without Contents. Its PR 1 merged with one check, licenses.
-	private, ok, err := c.PullRequest(ctx, "pullcue", "pullcue", 1, true)
+	private, ok, err := c.PullRequest(ctx, "pullcue", "pullcue", 1)
 	if err != nil || !ok || private.State != PRMerged || len(private.MergeSHA) != 40 || private.HeadSHA == "" || len(private.Checks) == 0 {
 		t.Errorf("a merged pull request in a private repository: %+v, ok %v, err %v", private, ok, err)
 	}
@@ -211,7 +211,7 @@ func TestLiveClient(t *testing.T) {
 	if number == 0 {
 		t.Skip("PULLCUE_LIVE_PR is not set, so the pull request checks are skipped")
 	}
-	pr, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", number, true)
+	pr, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", number)
 	if err != nil || !ok {
 		t.Fatalf("pull request %d: ok %v, err %v", number, ok, err)
 	}
@@ -239,11 +239,6 @@ func TestLiveClient(t *testing.T) {
 	}
 	if user, ok, err := c.User(ctx, pr.Author.Login); err != nil || !ok || user.ID != pr.Author.ID {
 		t.Errorf("the author %s: %+v, ok %v, err %v", pr.Author.Login, user, ok, err)
-	}
-
-	without, ok, err := c.PullRequest(ctx, "pullcue", "sandbox", number, false)
-	if err != nil || !ok || without.Checks != nil || without.HeadSHA != pr.HeadSHA {
-		t.Errorf("without checks: ok %v, err %v, checks %v", ok, err, without.Checks)
 	}
 }
 
@@ -470,7 +465,7 @@ func TestLiveSearchPullRequests(t *testing.T) {
 	if failed.Number == 0 {
 		t.Fatal("no pull request with a failed check")
 	}
-	pr, ok, err := c.PullRequest(ctx, failed.Owner, failed.Name, failed.Number, true)
+	pr, ok, err := c.PullRequest(ctx, failed.Owner, failed.Name, failed.Number)
 	if err != nil || !ok || !pr.UpdatedAt.Equal(failed.UpdatedAt) || pr.HeadSHA != failed.HeadSHA || pr.BaseBranch != failed.BaseBranch || !pr.MergedAt.Equal(failed.MergedAt) {
 		t.Errorf("read %+v, ok %v, err %v, found %+v", pr, ok, err, failed)
 	}
@@ -490,7 +485,7 @@ func TestLiveFinishedRuns(t *testing.T) {
 		t.Fatalf("the repository's installation: %v, installed %v", err, ok)
 	}
 	c := a.Client(inst.ID)
-	pr, ok, err := c.PullRequest(ctx, "pullcue", "outage-test", 4, false)
+	pr, ok, err := c.PullRequest(ctx, "pullcue", "outage-test", 4)
 	if err != nil || !ok || pr.State != PRMerged || pr.MergeSHA != mergeCommitRun.HeadSHA || pr.BaseBranch != mergeCommitRun.HeadBranch {
 		t.Fatalf("pull request 4: %+v, ok %v, err %v", pr, ok, err)
 	}

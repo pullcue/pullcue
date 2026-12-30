@@ -542,8 +542,8 @@ func (s slackPeople) Workspaces(ctx context.Context) ([]string, error) {
 // to them one that does not exist.
 type installations struct{ app *githubapp.App }
 
-func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
-	return g.app.Client(installation).PullRequest(ctx, owner, name, number, withChecks)
+func (g installations) PullRequest(ctx context.Context, installation int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
+	return g.app.Client(installation).PullRequest(ctx, owner, name, number)
 }
 
 func (g installations) PullRequestsUpdatedSince(ctx context.Context, installation int64, owner, name string, since time.Time) (githubapp.UpdatedPullRequests, bool, error) {

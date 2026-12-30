@@ -241,7 +241,7 @@ func TestTheFirstSightOfAPullRequest(t *testing.T) {
 	}
 	want := *recorded(nil)
 	want.ReviewRequests, want.Teams, want.ApprovingReviews = 1, []records.TeamID{9}, []string{}
-	want.Life, want.Saved, want.Look = "life1", saved, []string{"aaa"}
+	want.Life, want.Saved, want.Checks = "life1", saved, records.HeadChecks{Head: "aaa", Failed: []records.FailedCheck{}}
 	want.Description, want.AuthorURL, want.AuthorAvatar = gh.Description, gh.AuthorURL, gh.AuthorAvatar
 	want.ReadyAt, want.UpdatedAt = gh.ReadyAt, gh.UpdatedAt
 	want.Channels = []records.PRChannel{
@@ -394,7 +394,7 @@ func TestChecksFailedForTheAuthor(t *testing.T) {
 	b.steps([]step{
 		{name: "opened", gh: waiting()},
 		{name: "one fails", gh: checked(waiting(), "lint", "test=IN_PROGRESS"), want: []string{"U1 checks_failed aaa"}},
-		{name: "a webhook about something else", gh: labelled(waiting(), "x")},
+		{name: "a webhook about something else", gh: labelled(checked(waiting(), "lint"), "x")},
 		{name: "an optional one and an ignored one fail", gh: checked(waiting(), "lint", "!docs", "flaky-e2e")},
 		{name: "another fails", gh: checked(waiting(), "lint", "test=TIMED_OUT"), want: []string{"U1 checks_failed aaa"}},
 		{name: "one passes on a re-run", gh: checked(waiting(), "lint=SUCCESS", "test=TIMED_OUT")},
@@ -409,8 +409,8 @@ func TestChecksFailedForTheAuthor(t *testing.T) {
 		{name: "and fails again", gh: checked(waiting(), "lint", "test=TIMED_OUT"), want: []string{"U1 checks_failed aaa"}},
 		{name: "a push", gh: pushed("bbb", waiting())},
 	})
-	if got := b.record().Checks; got.Head != "" || len(got.Failed) != 0 {
-		t.Errorf("checks %+v after a push, want none", got)
+	if got := b.record().Checks; got.Head != "bbb" || len(got.Failed) != 0 || !got.Queued.IsZero() {
+		t.Errorf("checks %+v after a push, want none failed on the new head", got)
 	}
 	b.steps([]step{
 		{name: "the same check on the new head", gh: pushed("bbb", checked(draft(waiting()), "lint")), want: []string{"U1 checks_failed bbb"}},

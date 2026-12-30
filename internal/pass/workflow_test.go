@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -65,7 +66,7 @@ func (e *env) run(t *testing.T, run githubapp.WorkflowRunEvent) {
 
 func TestFailedRunAfterMergeSendsOneDM(t *testing.T) {
 	e := merged(t)
-	reads, _ := e.gh.counts()
+	reads := e.gh.counts()
 	e.run(t, failedRun(2*time.Minute))
 
 	calls := e.chat.CallsOf(chattest.OpDM)
@@ -75,7 +76,7 @@ func TestFailedRunAfterMergeSendsOneDM(t *testing.T) {
 	if got := calls[0].Message.PlainText(); got != workflowDM {
 		t.Errorf("DM =\n%s\nwant\n%s", got, workflowDM)
 	}
-	if after, _ := e.gh.counts(); after != reads {
+	if after := e.gh.counts(); after != reads {
 		t.Errorf("%d reads of GitHub for the run, want none", after-reads)
 	}
 	e.wantTold(t, records.WorkflowFailedKey(900))
@@ -209,8 +210,8 @@ func TestFailedRunWithNoDM(t *testing.T) {
 	}
 }
 
-// A run that fails while the merge's webhook is being handled is told once the
-// merge is saved, and its webhook does not fail.
+// A run that fails before the merge is saved calls for nothing, and its webhook does
+// not fail. One that comes after is told once.
 func TestARunBeforeTheMergeIsSaved(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(t, open())
@@ -224,8 +225,9 @@ func TestARunBeforeTheMergeIsSaved(t *testing.T) {
 	}
 
 	e.deliver(t, mergedPR())
-	e.deliver(t, mergedPR())
-	e.run(t, failedRun(time.Minute))
+	for range 2 {
+		e.run(t, failedRun(time.Minute))
+	}
 	if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
 		t.Errorf("DMs = %q, want one", got)
 	}
@@ -254,7 +256,7 @@ func TestARunsDMThatFails(t *testing.T) {
 }
 
 // seedOther stores a pull request with a head pointer, a merge pointer, what the
-// author has been told and a failure on an unknown commit under another ref.
+// author has been told and a failure that 0.1.0 kept under another ref.
 func seedOther(t *testing.T, e *env, other records.PRRef) {
 	t.Helper()
 	pr := records.PullRequest{Ref: other, State: records.PRMerged, HeadSHA: "hhh", MergeSHA: "mmm"}
@@ -273,11 +275,12 @@ func seedOther(t *testing.T, e *env, other records.PRRef) {
 	keep(t, e, other)
 }
 
-// keep keeps a failure on a commit that no pull request is known for.
+// keep keeps a failure on a commit that no pull request is known for, as PullCue 0.1.0
+// did.
 func keep(t *testing.T, e *env, ref records.PRRef) {
 	t.Helper()
-	u := records.Unmatched{Installation: ref.Installation, Repository: ref.Repository, Commit: "ccc", Happened: clock}
-	if err := e.db.Keep(ctx, u, clock.Add(time.Hour)); err != nil {
+	key := fmt.Sprintf("unmatched/%d/%d/ccc/checks", ref.Installation, ref.Repository)
+	if _, err := e.mem.Create(ctx, store.Record{Key: key, Value: []byte(`{"happened":"2026-12-17T12:00:00Z"}`), Expires: clock.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -544,139 +547,69 @@ func TestFailedRunOfAWorkflowNotIgnored(t *testing.T) {
 	}
 }
 
-// afterPut is a store that calls a function after each write to a pull request's
-// record.
-type afterPut struct {
-	store.Store
-	f func()
-}
-
-func (s *afterPut) Put(ctx context.Context, r store.Record) (store.Version, error) {
-	v, err := s.Store.Put(ctx, r)
-	if err == nil && strings.HasPrefix(r.Key, "prs/") {
-		s.f()
-	}
-	return v, err
-}
-
-// Two webhooks about a merge arrive together, after a run that failed on the merge
-// commit. The pass of the first has handled the run that was kept, and is about to
-// clear the commit from the record. At that moment the pass of the second, which
-// handles the run too, saves the record with the entry owed. The two saves that
-// clear something then get in each other's way, and nothing may be left.
-func TestTwoPassesHandleAKeptFailure(t *testing.T) {
-	st := &afterPut{f: func() {}}
-	e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { st.Store = s; return st })
-	e.deliver(t, open())
-	e.run(t, failedRun(2*time.Minute))
-	e.gh.set(mergedPR())
-
-	owing, finished, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	second := *e.r
-	second.Wake = func([]records.Entry) {
-		second.Wake = func([]records.Entry) {}
-		close(owing)
-		<-finished
-	}
-	e.r.Wake = func([]records.Entry) {
-		e.r.Wake = func([]records.Entry) {}
-		// The kept run is in the queue. The next save clears it from what is owed.
-		st.f = func() {
-			st.f = func() {}
-			go func() { done <- second.Handle(ctx, githubapp.Delivery{GUID: "guid-2", Event: aboutPR}, e.now) }()
-			select {
-			case <-owing:
-			case err := <-done:
-				t.Fatalf("the second pass queued nothing: %v", err)
-			}
-			if pr, _ := e.record(t); len(pr.Owed) != 1 || len(pr.Look) != 1 {
-				t.Errorf("the record owes %+v and looks for %q, want one of each", pr.Owed, pr.Look)
-			}
-		}
-	}
-	if err := e.handle(aboutPR); err != nil {
-		t.Fatal(err)
-	}
-	close(finished)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	e.wantNothingLeft(t)
-	e.settle()
-	if got := e.dms(); !slices.Equal(got, []string{workflowDM}) {
-		t.Errorf("DMs = %q, want one", got)
-	}
-}
-
-// The pass of a webhook has handled a check that failed on the head commit before
-// the pull request was opened. Then the pass of another webhook, about what has
-// happened since, saves the record, which names another commit to look up. The first
-// finishes before the second goes on. Each knows only its own commit, and nothing may
-// be left of either.
-func TestTwoPassesLookUpDifferentCommits(t *testing.T) {
-	pushed, approved := open(), approvedPR()
-	pushed.HeadSHA, approved.HeadSHA = "bbb", "bbb"
+// Another pass saves the record after the first has put what it owed in the queue, and
+// before the first clears it. Nothing is owed after both, and each thing is told once.
+func TestAPassThatSavesBeforeAnotherHasFinished(t *testing.T) {
+	both := approvedPR()
+	both.Checks = []githubapp.Check{requiredFailed}
 	for _, tc := range []struct {
 		name string
-		pr   githubapp.PullRequest
-		// owed is how many entries the second pass's record owes, and look what it
-		// has to look up.
-		owed int
-		look []string
-	}{
-		{"a push", pushed, 0, []string{"bbb"}},
-		{"a push, and approved", approved, 1, []string{"bbb"}},
-		{"merged", mergedPR(), 0, []string{"aaa", mergeSHA}},
-	} {
+		// paused is whether the second pass clears the record only after the first has
+		// ended.
+		paused bool
+	}{{"the second ends first", false}, {"the first ends first", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			st := &afterPut{f: func() {}}
-			e := newEnvOver(t, store.NewMemory(), func(s store.Store) store.Store { st.Store = s; return st })
-			e.t = t
-			if err := e.handle(failedOn("aaa")); err != nil {
-				t.Fatal(err)
-			}
-			e.gh.set(withChecks(requiredFailed))
+			e := newEnv(t)
+			e.deliver(t, open())
+			e.gh.set(approvedPR())
 
 			saved, finished, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			second := *e.r
+			second.Wake = func(owed []records.Entry) {
+				if owed[0].Event == records.EventChecksFailed {
+					close(saved)
+					<-finished
+				}
+			}
 			e.r.Wake = func([]records.Entry) {
-				e.r.Wake = func([]records.Entry) {}
-				// The kept check is in the queue, and the next save clears it from what
-				// is owed. The one after that is the second pass's.
-				st.f = func() {
-					st.f = func() {
-						st.f = func() {}
-						close(saved)
-						<-finished
-					}
-					e.gh.set(tc.pr)
-					go func() { done <- e.handle(aboutPR) }()
-					select {
-					case <-saved:
-					case err := <-done:
-						t.Fatalf("the second pass saved nothing: %v", err)
-					}
-					if pr, _ := e.record(t); len(pr.Owed) != tc.owed || !slices.Equal(pr.Look, tc.look) {
-						t.Errorf("the record owes %+v and looks for %q, want %d entries and %q", pr.Owed, pr.Look, tc.owed, tc.look)
+				e.gh.set(both)
+				go func() {
+					done <- second.Handle(ctx, githubapp.Delivery{GUID: "guid-2", Event: aboutPR}, e.now.Add(time.Second))
+				}()
+				select {
+				case <-saved:
+				case err := <-done:
+					t.Fatalf("the second pass queued nothing about the check: %v", err)
+				}
+				if !tc.paused {
+					close(finished)
+					if err := <-done; err != nil {
+						t.Error(err)
 					}
 				}
 			}
 			if err := e.handle(aboutPR); err != nil {
 				t.Fatal(err)
 			}
-			close(finished)
-			if err := <-done; err != nil {
-				t.Fatal(err)
+			if tc.paused {
+				close(finished)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
 			}
-			e.wantNothingLeft(t)
+			e.wantNothingOwed(t)
+			e.settle()
+			if got := e.dms(); !slices.Equal(got, []string{approvedDM, requiredDM}) {
+				t.Errorf("DMs = %q, want one about the approval and one about the check", got)
+			}
 		})
 	}
 }
 
-// wantNothingLeft checks that the pull request's record owes nothing and names no
-// commit to look up.
-func (e *env) wantNothingLeft(t *testing.T) {
+// wantNothingOwed checks that the pull request's record owes nothing.
+func (e *env) wantNothingOwed(t *testing.T) {
 	t.Helper()
-	if pr, _ := e.record(t); len(pr.Owed)+len(pr.Look) > 0 {
-		t.Errorf("the record owes %+v and looks for %q, want nothing left", pr.Owed, pr.Look)
+	if pr, _ := e.record(t); len(pr.Owed) > 0 {
+		t.Errorf("the record owes %+v, want nothing", pr.Owed)
 	}
 }

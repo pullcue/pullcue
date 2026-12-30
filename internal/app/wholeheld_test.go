@@ -127,6 +127,9 @@ var (
 	// checkFailsOn8 is checkFails when the commit is the head of #8. A real webhook
 	// does not say so.
 	checkFailsOn8 = hook{file: checkFails.file, set: map[string]any{"number": 8}}
+	// runAgain is the webhook of the failed run once more. The first calls for nothing
+	// if it comes before the merge is recorded.
+	runAgain = []step{{hook: runFails}}
 )
 
 var duels = []duel{
@@ -135,11 +138,11 @@ var duels = []duel{
 	{name: "a check that failed, and opened", first: step{change: failCheck("required", true), hook: checkFails}, second: step{hook: opened},
 		once: []string{postLine, requiredLine}, post: records.PostOpen},
 	{name: "merged, and a run that failed", before: []step{{hook: opened}}, first: step{change: mergeNow, hook: merging}, second: step{hook: runFails},
-		once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
+		after: runAgain, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
 	{name: "a run that failed, and merged", before: []step{{hook: opened}}, first: step{change: mergeNow, hook: runFails}, second: step{hook: merging},
-		once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
-	{name: "first seen merged, and a run that failed", first: step{change: mergeNow, hook: merging}, second: step{hook: runFails}, once: []string{workflowLine}},
-	{name: "a run that failed, and first seen merged", first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, once: []string{workflowLine}},
+		after: runAgain, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
+	{name: "first seen merged, and a run that failed", first: step{change: mergeNow, hook: merging}, second: step{hook: runFails}, after: runAgain, once: []string{workflowLine}},
+	{name: "a run that failed, and first seen merged", first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, after: runAgain, once: []string{workflowLine}},
 	{name: "approved, and merged", before: []step{{hook: opened}}, first: step{change: approveNow, hook: reviewed}, second: step{change: mergeNow, hook: merging},
 		once: []string{"C1 reply: Merged into main"}, post: records.PostMerged},
 	{name: "approved, and dismissed", before: []step{{hook: opened}}, first: step{change: approveNow, hook: reviewed},
@@ -167,9 +170,9 @@ var duels = []duel{
 		first: step{change: pushFailing(wholeHead), hook: checkFailsOn8}, second: step{hook: about("pull_request.opened", 8)},
 		once: []string{"DM: Required checks failed on PR 8"}, post: records.PostClosed},
 	{name: "a run on a merge commit that was a head, and merged", before: []step{{change: push(wholeMerge), hook: opened}, {change: push(wholeHead), hook: pushed}},
-		first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
+		first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, after: runAgain, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
 	{name: "a run on a merge commit that is the head, and merged", before: []step{{change: push(wholeMerge), hook: opened}},
-		first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
+		first: step{change: mergeNow, hook: runFails}, second: step{hook: merging}, after: runAgain, once: []string{"C1 reply: Merged into main", workflowLine}, post: records.PostMerged},
 }
 
 // The pass of one webhook is held just before a call to the store, for each call it
@@ -182,7 +185,7 @@ func TestWholeWithAPassHeldAtEachCall(t *testing.T) {
 			for held := true; held; holds++ {
 				synctest.Test(t, func(t *testing.T) { held = d.run(t, holds) })
 			}
-			if holds < 4 {
+			if holds < 3 {
 				t.Errorf("the pass was held at %d calls, want each that it makes", holds-1)
 			}
 		})

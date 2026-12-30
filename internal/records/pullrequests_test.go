@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
@@ -145,7 +146,6 @@ func routedPR() PullRequest {
 	pr.AuthorURL, pr.AuthorAvatar = "https://github.com/octocat", "https://avatars/42"
 	pr.ReadyAt, pr.UpdatedAt = closed, closed.Add(time.Minute)
 	pr.Life, pr.Saved = "9f3k2c", queuedAt
-	pr.Look = []string{"abc123", "mmm"}
 	pr.Owed = []Entry{{QueuePlace: QueuePlace{Delivery: "slack", Destination: "C1", Saved: queuedAt, PR: pr5, N: 1},
 		Event: EventMerged, Key: MergedKey, Life: "9f3k2c", Rule: 3, Queued: queuedAt, Happened: closed}}
 	return pr
@@ -183,7 +183,6 @@ func TestPRFieldsForTheRouter(t *testing.T) {
 		"author_url":      `"https://github.com/octocat"`,
 		"author_avatar":   `"https://avatars/42"`,
 		"life":            `"9f3k2c"`,
-		"look":            `["abc123","mmm"]`,
 		"saved":           `"2026-12-24T10:15:02.123Z"`,
 		"owed": `[{"delivery":"slack","destination":"C1","saved":"2026-12-24T10:15:02.123Z","n":1,` +
 			`"event":"merged","key":"merged","life":"9f3k2c","rule":3,"queued":"2026-12-24T10:15:02.123Z","happened":"2026-12-17T12:00:00Z"}]`,
@@ -226,6 +225,25 @@ func TestPRWithoutAnUpdateTime(t *testing.T) {
 	mustSavePR(t, db, pr)
 	if got := mustPR(t, db, pr5).UpdatedAt; got != closed {
 		t.Errorf("update time %v, want %v", got, closed)
+	}
+}
+
+// A record of 0.1.0 can name commits whose kept failures were still to be looked up. It
+// reads as any other, and the next save leaves them out.
+func TestPRThatNamesCommitsToLookUp(t *testing.T) {
+	db, s := newDB(t)
+	stored := mustJSON(t, routedPR().doc())
+	old := strings.TrimSuffix(stored, "}") + `,"look":["abc123","mmm"]}`
+	if _, err := s.Put(testCtx, store.Record{Key: "prs/7/100/5", Value: []byte(old)}); err != nil {
+		t.Fatal(err)
+	}
+	pr := mustPR(t, db, pr5)
+	if !pr.Same(routedPR()) {
+		t.Errorf("read\n%+v\nwant\n%+v", pr, routedPR())
+	}
+	mustSavePR(t, db, pr)
+	if r, err := s.Get(testCtx, "prs/7/100/5"); err != nil || string(r.Value) != stored {
+		t.Errorf("saved as %s, %v; want %s", r.Value, err, stored)
 	}
 }
 
@@ -590,9 +608,7 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	}
 	mustCreatePersonRepo(t, db, samplePersonRepo(42, 100))
 	for _, ref := range []PRRef{pr5, otherPR, otherIn} {
-		if err := db.Keep(testCtx, Unmatched{Installation: ref.Installation, Repository: ref.Repository, Commit: "aaa"}, closed); err != nil {
-			t.Fatal(err)
-		}
+		keepAs010(t, s, fmt.Sprintf("%d/%d", ref.Installation, ref.Repository), closed)
 		if err := db.Queue(testCtx, sampleEntry(ref, "C1", queuedAt)); err != nil {
 			t.Fatal(err)
 		}

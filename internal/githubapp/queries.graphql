@@ -1,13 +1,13 @@
 # The GraphQL queries PullCue makes as an installation. Each request sends
 # this whole document and names the operation to run.
 
-# A pull request's current state. The checks on its head commit are read only
-# when $withChecks is true, the first 100 of them here and the rest by Checks.
+# A pull request's current state. The first 100 checks on its head commit are read
+# here, and the rest by Checks.
 #
 # No query here asks for a Commit object, such as mergeCommit or commits, nor
 # for the rollup's commit: on a private repository GitHub refuses those to an
 # app without the Contents permission. The merge commit is read by REST.
-query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: Boolean!) {
+query PullRequest($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     databaseId
     nameWithOwner
@@ -53,7 +53,7 @@ query PullRequest($owner: String!, $name: String!, $number: Int!, $withChecks: B
       reviews(last: 40, states: [DISMISSED]) {
         nodes { id url state author { ...Reviewer } onBehalfOf(first: 10) { nodes { databaseId } } }
       }
-      statusCheckRollup @include(if: $withChecks) { contexts(first: 100) { ...Checks } }
+      statusCheckRollup { contexts(first: 100) { ...Checks } }
     }
   }
 }

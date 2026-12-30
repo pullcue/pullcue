@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -150,32 +149,13 @@ func TestShownDoc(t *testing.T) {
 	}
 }
 
-func TestUnmatchedDoc(t *testing.T) {
-	check := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed}
-	run := check
-	run.Run = &FailedRun{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "aaa", URL: "https://ci/77", StartedAt: closed.Add(-time.Minute)}
-	for _, tc := range []struct {
-		u         Unmatched
-		key, want string
-	}{
-		{check, "unmatched/7/100/aaa/checks", `{"happened":"2026-12-17T12:00:00Z"}`},
-		{run, "unmatched/7/100/aaa/run/77",
-			`{"run":77,"workflow":"Deploy","branch":"main","url":"https://ci/77","started_at":"2026-12-17T11:59:00Z","happened":"2026-12-17T12:00:00Z"}`},
-	} {
-		if got := tc.u.key(); got != tc.key {
-			t.Errorf("key %q, want %q", got, tc.key)
-		}
-		got := mustJSON(t, tc.u.doc())
-		if got != tc.want {
-			t.Errorf("stored as\n%s\nwant\n%s", got, tc.want)
-		}
-		var d unmatchedDoc
-		if err := json.Unmarshal([]byte(got), &d); err != nil {
-			t.Fatal(err)
-		}
-		if back := d.unmatched(7, 100, "aaa"); !reflect.DeepEqual(back, tc.u) {
-			t.Errorf("read back %+v, want %+v", back, tc.u)
-		}
+// keepAs010 keeps a failure on a commit of a repository, whose IDs repo gives, as PullCue
+// 0.1.0 did.
+func keepAs010(t *testing.T, s store.Store, repo string, expires time.Time) {
+	t.Helper()
+	r := store.Record{Key: "unmatched/" + repo + "/aaa/checks", Value: []byte(`{"happened":"2026-12-17T12:00:00Z"}`), Expires: expires}
+	if _, err := s.Create(testCtx, r); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -393,124 +373,6 @@ func TestShown(t *testing.T) {
 	}
 	if _, err := db.SaveShown(testCtx, next); !errors.Is(err, ErrConflict) {
 		t.Errorf("a write of one that has gone: %v, want a conflict", err)
-	}
-}
-
-func TestKept(t *testing.T) {
-	db, _ := newDB(t)
-	check := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed}
-	run := check
-	run.Run = &FailedRun{ID: 77, Workflow: "Deploy", Branch: "main", Commit: "aaa", StartedAt: closed}
-	other := check
-	other.Commit = "aaab"
-	for _, u := range []Unmatched{check, run, other} {
-		if err := db.Keep(testCtx, u, closed); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100}, closed); err == nil {
-		t.Error("Keep took a failure with no commit")
-	}
-	want := func(when string, now time.Time, want ...Unmatched) {
-		t.Helper()
-		if got, err := db.Kept(testCtx, 7, 100, "aaa", now); err != nil || !slices.EqualFunc(got, want, func(a, b Unmatched) bool { return reflect.DeepEqual(a, b) }) {
-			t.Errorf("%s: Kept = %+v, %v; want %+v", when, got, err, want)
-		}
-	}
-	want("at the expiry", closed, check, run)
-	want("after the expiry", closed.Add(time.Second))
-
-	// Later ones are kept until expiries after the first's.
-	later := func(d time.Duration) Unmatched { u := check; u.Happened = closed.Add(d); return u }
-	for _, d := range []time.Duration{30 * time.Second, time.Hour, time.Hour + 30*time.Second, 2 * time.Minute} {
-		if err := db.Keep(testCtx, later(d), closed.Add(d)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want("after later ones", closed, later(time.Hour), run)
-	want("at the expiry of the later", closed.Add(time.Hour), later(time.Hour))
-	want("after the expiry of the later", closed.Add(time.Hour+time.Second))
-}
-
-// Of failures that are written at once, the one that is kept the longest stays.
-func TestFailuresKeptAtOnce(t *testing.T) {
-	for range 100 {
-		db, m := newDB(t)
-		var wg sync.WaitGroup
-		for h := range 8 {
-			wg.Go(func() {
-				u := Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed.Add(time.Duration(h) * time.Hour)}
-				if err := db.Keep(testCtx, u, u.Happened); err != nil {
-					t.Error(err)
-				}
-			})
-		}
-		wg.Wait()
-		recs, err := m.List(testCtx, unmatchedPrefix)
-		if err != nil || len(recs) != 1 || !recs[0].Expires.Equal(closed.Add(7*time.Hour)) {
-			t.Fatalf("kept %+v, %v; want the last", recs, err)
-		}
-	}
-}
-
-// interrupted is a store in which something happens just before a call: the next
-// Get, or the next Put.
-type interrupted struct {
-	*store.Memory
-	before string
-	do     func(*store.Memory)
-}
-
-func (s *interrupted) interrupt(call string) {
-	if s.before == call {
-		s.before = ""
-		s.do(s.Memory)
-	}
-}
-
-func (s *interrupted) Get(ctx context.Context, key string) (store.Record, error) {
-	s.interrupt("get")
-	return s.Memory.Get(ctx, key)
-}
-
-func (s *interrupted) Put(ctx context.Context, r store.Record) (store.Version, error) {
-	s.interrupt("put")
-	return s.Memory.Put(ctx, r)
-}
-
-// The sweep can delete the earlier failure while a new one is kept, and another can
-// be kept in its place.
-func TestAFailureKeptWhileTheRecordChanges(t *testing.T) {
-	at := func(d time.Duration) Unmatched {
-		return Unmatched{Installation: 7, Repository: 100, Commit: "aaa", Happened: closed.Add(d)}
-	}
-	keep := func(s store.Store, u Unmatched) {
-		t.Helper()
-		if err := New(s).Keep(testCtx, u, u.Happened); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tc := range []struct {
-		name string
-		do   func(*store.Memory)
-		want Unmatched
-	}{
-		{"the sweep deletes it", func(m *store.Memory) {
-			if err := m.Delete(testCtx, at(0).key()); err != nil {
-				t.Fatal(err)
-			}
-		}, at(time.Hour)},
-		{"a later one is kept", func(m *store.Memory) { keep(m, at(2*time.Hour)) }, at(2 * time.Hour)},
-	} {
-		for _, call := range []string{"get", "put"} {
-			s := &interrupted{Memory: store.NewMemory(), do: tc.do}
-			keep(s, at(0))
-			s.before = call
-			keep(s, at(time.Hour))
-			if got, err := New(s).Kept(testCtx, 7, 100, "aaa", closed); err != nil || !reflect.DeepEqual(got, []Unmatched{tc.want}) {
-				t.Errorf("%s before the %s: Kept = %+v, %v; want %+v", tc.name, call, got, err, tc.want)
-			}
-		}
 	}
 }
 

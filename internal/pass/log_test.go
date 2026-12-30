@@ -85,17 +85,17 @@ func TestAnOwedEntryInTheLog(t *testing.T) {
 
 // A failure that came before its pull request had the commit names the webhook that
 // brought the commit.
-func TestAKeptFailureInTheLog(t *testing.T) {
+func TestAnEarlierFailureInTheLog(t *testing.T) {
 	const about = " installation=7 repository=acme/api repository_id=100 pr=5 "
 	e := newEnv(t)
 	log := e.logged()
-	e.event(failedRun(time.Minute))
-	wantLines(t, "a run before its pull request", log)
-	e.gh.set(mergedPR())
+	e.event(failedOn("aaa"))
+	wantLines(t, "a check before its pull request", log)
+	e.gh.set(withChecks(requiredFailed))
 	if err := e.r.Handle(ctx, githubapp.Delivery{GUID: "guid-2", Event: aboutPR}, e.now); err != nil {
 		t.Fatal(err)
 	}
-	wantLines(t, "the pull request", log, `"notification queued"`+" key=run/900"+about+"delivery=desk to=T1/U42 github_delivery=guid-2 outcome=queued")
+	wantLines(t, "the pull request", log, `"notification queued"`+" key=checks_failed"+about+"delivery=desk to=T1/U42 github_delivery=guid-2 outcome=queued")
 }
 
 // What waited for labels names the webhook that began the wait.

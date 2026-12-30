@@ -56,13 +56,13 @@ func (f *fakeGitHub) handleGraphQL(answer func(req gqlRequest) string) {
 func TestPullRequestWithFailingChecks(t *testing.T) {
 	f := newFake(t)
 	f.handleGraphQL(func(req gqlRequest) string {
-		want := map[string]any{"owner": "pullcue", "name": "sandbox", "number": float64(10), "withChecks": true}
+		want := map[string]any{"owner": "pullcue", "name": "sandbox", "number": float64(10)}
 		if req.OperationName != "PullRequest" || !reflect.DeepEqual(req.Variables, want) {
 			t.Errorf("request %s %v", req.OperationName, req.Variables)
 		}
 		return apiFixture(t, "pull_request.checks_failed.json")
 	})
-	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, true)
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
 	if err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
@@ -105,13 +105,8 @@ func TestPullRequestWithFailingChecks(t *testing.T) {
 
 func TestPullRequestApproved(t *testing.T) {
 	f := newFake(t)
-	f.handleGraphQL(func(req gqlRequest) string {
-		if req.Variables["withChecks"] != false {
-			t.Errorf("withChecks = %v", req.Variables["withChecks"])
-		}
-		return apiFixture(t, "pull_request.approved.json")
-	})
-	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.approved.json") })
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
 	if err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
@@ -129,15 +124,12 @@ func TestPullRequestApproved(t *testing.T) {
 	if want := time.Date(2026, 12, 17, 3, 12, 9, 0, time.UTC); !pr.ReadyAt.Equal(want) {
 		t.Errorf("never a draft: ready at %v, want %v", pr.ReadyAt, want)
 	}
-	if pr.Checks != nil {
-		t.Errorf("checks read although not asked for: %v", pr.Checks)
-	}
 }
 
 func TestPullRequestWithNoReviewDecision(t *testing.T) {
 	f := newFake(t)
 	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "pull_request.no_decision.json") })
-	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11)
 	if err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
@@ -155,7 +147,7 @@ func TestPullRequestMerged(t *testing.T) {
 	f.handle("GET /repos/pullcue/sandbox/pulls/11", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, apiFixture(t, "pull.merged.json"))
 	})
-	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11)
 	if err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
@@ -176,7 +168,7 @@ func TestPullRequestMergedRESTError(t *testing.T) {
 	f.handle("GET /repos/pullcue/sandbox/pulls/11", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	})
-	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, false)
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11)
 	e, isErr := errors.AsType[*Error](err)
 	if ok || !isErr || e.Status != http.StatusBadGateway || e.Path != "/repos/pullcue/sandbox/pulls/11" {
 		t.Errorf("ok %v, err %v", ok, err)
@@ -187,7 +179,7 @@ func TestPullRequestNotFound(t *testing.T) {
 	for _, fixture := range []string{"pull_request.not_found.json", "pull_request.no_repository.json"} {
 		f := newFake(t)
 		f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, fixture) })
-		pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 99999, true)
+		pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 99999)
 		if err != nil || ok || !reflect.DeepEqual(pr, PullRequest{}) {
 			t.Errorf("%s: ok %v, err %v, %+v", fixture, ok, err, pr)
 		}
@@ -197,7 +189,7 @@ func TestPullRequestNotFound(t *testing.T) {
 func TestPullRequestGraphQLErrors(t *testing.T) {
 	f := newFake(t)
 	f.handleGraphQL(func(gqlRequest) string { return apiFixture(t, "graphql.error.json") })
-	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
 	qe, isQE := errors.AsType[*GraphQLError](err)
 	if ok || !isQE || len(qe.Errors) != 1 {
 		t.Fatalf("ok %v, err %T %v", ok, err, err)
@@ -210,7 +202,7 @@ func TestPullRequestGraphQLErrors(t *testing.T) {
 	f.handleGraphQL(func(gqlRequest) string {
 		return `{"data":null,"errors":[{"type":"NOT_FOUND","message":"a"},{"type":"FORBIDDEN","message":"b"}]}`
 	})
-	if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false); ok || err == nil {
+	if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10); ok || err == nil {
 		t.Errorf("mixed errors: ok %v, err %v", ok, err)
 	}
 }
@@ -256,7 +248,7 @@ func TestPullRequestWithAnEnterpriseTeam(t *testing.T) {
 				}
 				_, _ = io.WriteString(w, list)
 			})
-			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false)
+			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3)
 			if err != nil || !ok {
 				t.Fatalf("ok %v, err %v", ok, err)
 			}
@@ -273,7 +265,7 @@ func TestPullRequestWithAnEnterpriseTeam(t *testing.T) {
 		f := newFake(t)
 		f.handleGraphQL(func(gqlRequest) string { return answer })
 		f.handle(requested, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
-		if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false); ok || err == nil {
+		if _, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3); ok || err == nil {
 			t.Errorf("ok %v, err %v", ok, err)
 		}
 	})
@@ -298,7 +290,7 @@ func TestPullRequestRefusals(t *testing.T) {
 		}
 		f := newFake(t)
 		f.handleGraphQL(func(gqlRequest) string { return changed })
-		_, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3, false)
+		_, ok, err := f.app().Client(7).PullRequest(context.Background(), "acme", "api", 3)
 		if _, isQE := errors.AsType[*GraphQLError](err); ok || !isQE {
 			t.Errorf("%s: ok %v, err %v", name, ok, err)
 		}
@@ -310,7 +302,7 @@ func TestPullRequestHTTPError(t *testing.T) {
 	f.handle("POST /graphql", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	})
-	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, false)
+	_, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
 	e, isErr := errors.AsType[*Error](err)
 	if ok || !isErr || e.Status != http.StatusBadGateway || e.Path != "/graphql" {
 		t.Errorf("ok %v, err %v", ok, err)
@@ -343,7 +335,7 @@ func TestPullRequestSecondPageOfChecks(t *testing.T) {
 				t.Errorf("operation %q", req.OperationName)
 				return "{}"
 			})
-			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10, true)
+			pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 10)
 			if tt.checks == nil {
 				if ok || err == nil {
 					t.Errorf("ok %v, err %v", ok, err)
@@ -371,7 +363,7 @@ func TestPullRequestWithNoChecks(t *testing.T) {
 		return strings.Replace(apiFixture(t, "pull_request.no_decision.json"), `"latestOpinionatedReviews"`,
 			`"statusCheckRollup":null,"latestOpinionatedReviews"`, 1)
 	})
-	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11, true)
+	pr, ok, err := f.app().Client(7).PullRequest(context.Background(), "pullcue", "sandbox", 11)
 	if err != nil || !ok || pr.Checks == nil || len(pr.Checks) != 0 {
 		t.Errorf("ok %v, err %v, checks %#v", ok, err, pr.Checks)
 	}

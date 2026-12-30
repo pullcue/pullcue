@@ -154,8 +154,8 @@ type PullRequest struct {
 	// Channels holds each channel that a rule has matched the pull request
 	// for, in the order they were first matched.
 	Channels []PRChannel
-	// Checks are the checks that had failed when the pull request was last read
-	// with its checks.
+	// Checks are the checks that had failed when the pull request was last read while
+	// it was open. A record that 0.1.0 saved may have none although some had failed.
 	Checks HeadChecks
 	// Runs are the workflow runs that failed on the merge commit.
 	Runs []FailedRun
@@ -176,9 +176,6 @@ type PullRequest struct {
 	Saved time.Time
 	// Owed are the entries that the pass decided, until they are in the queue.
 	Owed []Entry
-	// Look are the commits whose kept failures are still to be looked up: a new
-	// head commit, and the merge commit of a pull request that has merged.
-	Look []string
 
 	version store.Version
 	expires time.Time
@@ -299,7 +296,6 @@ type prDoc struct {
 	Life           string          `json:"life,omitempty"`
 	Saved          time.Time       `json:"saved,omitzero"`
 	Owed           []owedDoc       `json:"owed,omitempty"`
-	Look           []string        `json:"look,omitempty"`
 }
 
 // Expires is when the record may be removed, as it was read or saved. Zero
@@ -406,7 +402,6 @@ func (p PullRequest) doc() prDoc {
 		AuthorAvatar:   p.AuthorAvatar,
 		Life:           p.Life,
 		Saved:          p.Saved.UTC(),
-		Look:           p.Look,
 	}
 	if p.Checks.Head != "" {
 		d.Checks = &HeadChecks{Head: p.Checks.Head, Failed: nonNil(p.Checks.Failed), Queued: p.Checks.Queued}
@@ -456,7 +451,6 @@ func (d prDoc) pullRequest() PullRequest {
 		AuthorAvatar:   d.AuthorAvatar,
 		Life:           d.Life,
 		Saved:          d.Saved,
-		Look:           d.Look,
 	}
 	if d.Checks != nil {
 		p.Checks = *d.Checks

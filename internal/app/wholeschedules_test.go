@@ -310,6 +310,14 @@ func wholeSchedule(t *testing.T, seed uint64, x trouble) (sent, repeats int) {
 
 	var webhooks sync.WaitGroup
 	for _, step := range life {
+		// The run takes longer than the webhook of the merge. One that fails before the
+		// merge is recorded calls for nothing.
+		for step.hook.file == runFails.file {
+			if pr, _, err := s.db.PR(t.Context(), wholeRef); err != nil || pr.State == records.PRMerged {
+				break
+			}
+			time.Sleep(time.Second)
+		}
 		s.hub.change(wholeNumber, step.change)
 		webhooks.Go(func() {
 			time.Sleep(d.below(2 * time.Second))

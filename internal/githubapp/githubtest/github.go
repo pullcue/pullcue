@@ -247,7 +247,7 @@ func (f *GitHub) page(r *Repo, before []githubapp.UpdatedPullRequest) []githubap
 	return page[:min(len(page), pageSize)]
 }
 
-func (f *GitHub) PullRequest(ctx context.Context, installation int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
+func (f *GitHub) PullRequest(ctx context.Context, installation int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
 	f.Mu.Lock()
 	f.reading++
 	f.Most = max(f.Most, f.reading)

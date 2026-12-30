@@ -159,33 +159,6 @@ func RunCounts(run records.FailedRun, pr records.PullRequest) bool {
 	return pr.State == records.PRMerged && pr.MergeSHA == run.Commit
 }
 
-// UnmatchedLife is how long a failure is kept for a pull request whose record comes
-// to have its commit.
-const UnmatchedLife = 24 * time.Hour
-
-// KeepCheck is what is kept of a check that failed. Which check it was is not
-// kept: a pass reads the checks from GitHub.
-func KeepCheck(c FinishedCheck, happened time.Time) records.Unmatched {
-	return records.Unmatched{Installation: c.Installation, Repository: c.Repository, Commit: c.SHA, Happened: happened}
-}
-
-// KeepRun is what is kept of a workflow run that failed.
-func KeepRun(inst records.InstallationID, repo records.RepositoryID, run records.FailedRun, happened time.Time) records.Unmatched {
-	return records.Unmatched{Installation: inst, Repository: repo, Commit: run.Commit, Run: &run, Happened: happened}
-}
-
-// KeptCounts is CheckCounts or RunCounts for a failure that was kept for a commit in
-// the Look of a pull request's record. The pass that it starts has Input.Kept, the
-// failure's Run or, for a check, the pull request read from GitHub with its checks,
-// and as Happened the later of the failure's and that of the webhook whose pass
-// finds it.
-func KeptCounts(u records.Unmatched, pr records.PullRequest, a Author) bool {
-	if u.Run != nil {
-		return RunCounts(*u.Run, pr)
-	}
-	return CheckCounts(FinishedCheck{SHA: u.Commit, Finished: true, Failed: true}, pr, a)
-}
-
 // addRun adds the workflow run to the record, if the merge led to it, in the
 // place of an earlier attempt.
 func (p *pass) addRun() {

@@ -32,8 +32,8 @@ type Input struct {
 	Ref records.PRRef
 	// Old is the pull request's record. It is nil if there is none.
 	Old *records.PullRequest
-	// GitHub is the pull request as just read from GitHub, with its checks if
-	// they were asked for. It is nil for a workflow run, which needs no read.
+	// GitHub is the pull request as just read from GitHub, with its checks. It is
+	// nil for a workflow run, which needs no read.
 	GitHub *githubapp.PullRequest
 	// RequestedTeam is the team a review_requested webhook names, or zero.
 	RequestedTeam records.TeamID
@@ -49,9 +49,6 @@ type Input struct {
 	AboutCheck bool
 	// Run is the failed workflow run that a webhook reports, or nil.
 	Run *records.FailedRun
-	// Kept is set when the pass handles a failure that was kept for a commit, as
-	// KeptCounts says, and not a webhook.
-	Kept bool
 
 	// Rules are all the rules, in number order, and Delivery is the delivery
 	// their channels are on.
@@ -120,11 +117,6 @@ type Decision struct {
 	Merge string
 	// Wait is the wait for labels to write, if a rule has to wait.
 	Wait *records.Wait
-	// Look are the commits whose kept failures the pass has to look up once the
-	// record is saved and its entries are in the queue: those that the record
-	// names. It is empty in a pass that handles one of them, which leaves the
-	// lookup to the pass that found it.
-	Look []string
 
 	// Skipped are the notifications that the author is not sent, for the log.
 	Skipped []Skipped
@@ -173,9 +165,6 @@ func Decide(in Input) Decision {
 		p.next.Saved, p.next.Owed = p.saved, p.entries
 	}
 	p.Record = p.next
-	if !in.Kept {
-		p.Look = p.next.Look
-	}
 	return p.Decision
 }
 
@@ -230,7 +219,7 @@ func (p *pass) read() {
 	p.next.AuthorURL, p.next.AuthorAvatar = current.AuthorURL, current.AuthorAvatar
 	p.next.ReadyAt, p.next.UpdatedAt = current.ReadyAt, current.UpdatedAt
 	switch {
-	case current.Checks != nil && p.next.State == records.PROpen:
+	case p.next.State == records.PROpen:
 		p.next.Checks = failedOn(p.next.HeadSHA, current.Checks)
 		if p.prev.Checks.Head == p.next.HeadSHA {
 			p.next.Checks.Queued = p.prev.Checks.Queued
@@ -242,37 +231,9 @@ func (p *pass) read() {
 	if p.changes.Has(NewHead) {
 		p.Head = p.next.HeadSHA
 	}
-	if p.changes.Has(NewHead) || p.changes.Has(Reopened) {
-		// A check that fails while the record says closed calls for nothing until the
-		// pull request is open again.
-		p.next.Look = append(without(p.next.Look, p.prev.HeadSHA), p.next.HeadSHA)
-	}
 	if p.next.State == records.PRMerged && p.next.MergeSHA != "" && p.next.MergeSHA != p.prev.MergeSHA {
 		p.Merge = p.next.MergeSHA
-		p.next.Look = append(without(p.next.Look, p.Merge), p.Merge)
 	}
-}
-
-// without gives the commits but for those in done, and nil if none are left.
-func without(commits []string, done ...string) []string {
-	var out []string
-	for _, c := range commits {
-		if !slices.Contains(done, c) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// Queued is a record as it is saved once the entries it owes are in the queue and
-// the failures kept for some of the commits in its Look have been handled, or none
-// were kept. Another commit that has come to be named meanwhile is left to the pass
-// that named it or the next. save is false if that leaves the record as it is.
-func Queued(pr records.PullRequest, commits []string) (queued records.PullRequest, save bool) {
-	look := without(pr.Look, commits...)
-	save = len(pr.Owed) > 0 || len(look) != len(pr.Look)
-	pr.Owed, pr.Look = nil, look
-	return pr, save
 }
 
 // expire gives the record its expiry: none while the pull request is open, and

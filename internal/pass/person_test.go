@@ -276,6 +276,7 @@ func TestCheckWithNoRecordSendsNoOffer(t *testing.T) {
 	if _, _, err := e.db.PutLink(ctx, records.Link{GitHubUserID: 42, GitHubLogin: "octocat", Chat: author, Source: records.SourceSelf, LinkedAt: clock}); err != nil {
 		t.Fatal(err)
 	}
+	reads := e.gh.counts()
 	e.check(t, withChecks(requiredFailed), failedOn("aaa"))
 	if got := e.dms(); len(got) != 0 {
 		t.Errorf("DMs = %q, want none", got)
@@ -283,8 +284,8 @@ func TestCheckWithNoRecordSendsNoOffer(t *testing.T) {
 	if _, found := e.chosen(t); found {
 		t.Error("a check made a record")
 	}
-	if _, checkReads := e.gh.counts(); checkReads != 0 {
-		t.Errorf("%d reads of the checks, want none", checkReads)
+	if after := e.gh.counts(); after != reads {
+		t.Errorf("%d reads of GitHub, want none", after-reads)
 	}
 }
 

@@ -84,9 +84,7 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.SaveDest(testCtx, Dest{Delivery: "slack", Name: "C1"}, linked); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Keep(testCtx, Unmatched{Installation: 7, Repository: 100, Commit: "aaa"}, linked); err != nil {
-		t.Fatal(err)
-	}
+	keepAs010(t, m, "7/100", linked)
 	if _, err := db.AddMissed(testCtx, 7, 100, []time.Time{linked}, linked); err != nil {
 		t.Fatal(err)
 	}

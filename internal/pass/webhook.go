@@ -62,21 +62,13 @@ func (r *Runner) changed(ctx context.Context, s subject) error {
 }
 
 // checkFinished makes a pass for each pull request whose head is or was the commit
-// of a check that finished.
-//
-// A failure is kept first, whichever pull requests there are. The webhook of the
-// push or the pull request that makes the commit a head can be still to come, or be
-// in the hands of another pass. That pass looks for failures once it has saved its
-// record, so it finds this one, unless it saved before the failure was kept. Then
-// the record is there for the pass that this webhook makes.
+// of a check that finished. The webhook of the push or the pull request that makes the
+// commit a head can be still to come, or be in the hands of another pass. Then there is
+// nothing to do here. That pass reads the checks, and if it did so too early the next
+// round finds the failure.
 func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo githubapp.RepoRef, happened time.Time, githubDelivery string) error {
 	if !c.Finished || c.Installation <= 0 || c.Repository <= 0 || c.SHA == "" {
 		return nil
-	}
-	if c.Failed {
-		if err := r.Records.Keep(ctx, router.KeepCheck(c, happened), r.Now().Add(router.UnmatchedLife)); err != nil {
-			return err
-		}
 	}
 	refs, err := r.Records.PRsWithHead(ctx, c.Installation, c.Repository, c.SHA)
 	if err != nil {
@@ -93,14 +85,11 @@ func (r *Runner) checkFinished(ctx context.Context, c router.FinishedCheck, repo
 }
 
 // runFinished makes a pass for the pull request whose merge commit a failed
-// workflow run ran on. The failure is kept first, as checkFinished does.
+// workflow run ran on. There is none until the pass of the merge has saved its record.
 func (r *Runner) runFinished(ctx context.Context, e githubapp.WorkflowRunEvent, happened time.Time, githubDelivery string) error {
 	inst, repo, run := records.InstallationID(e.InstallationID), records.RepositoryID(e.Repository.ID), router.RunOf(e)
 	if !router.RunFailed(e) || inst <= 0 || repo <= 0 || run.ID <= 0 || run.Commit == "" {
 		return nil
-	}
-	if err := r.Records.Keep(ctx, router.KeepRun(inst, repo, run, happened), r.Now().Add(router.UnmatchedLife)); err != nil {
-		return err
 	}
 	ref, found, err := r.Records.MergedPR(ctx, inst, repo, run.Commit)
 	if err != nil || !found {

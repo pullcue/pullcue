@@ -11,9 +11,9 @@ import (
 )
 
 // LookAt makes the pass that a round or a look at a repository makes for a pull
-// request. It is the pass of a webhook that names the pull request, but for three
-// things: it reads the checks, it takes a team that a review names to have been
-// requested, and it does not wait for GitHub to name a review's teams.
+// request. It is the pass of a webhook that names the pull request, but for two things:
+// it takes a team that a review names to have been requested, and it does not wait for
+// GitHub to name a review's teams.
 //
 // owner and name are the repository's present name. happened is the time that what
 // the pass finds is dated at, which decides whether a notification is late.

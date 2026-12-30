@@ -795,7 +795,8 @@ func (w *world) pass(ctx context.Context, a *actor, db *records.DB, ref records.
 			return pr, err
 		}
 		queued = append(queued, saved.Owed...)
-		if done, save := router.Queued(saved, nil); save {
+		if done := saved; len(done.Owed) > 0 {
+			done.Owed = nil
 			// If another pass has the record, it queues what it finds owed.
 			if _, err := db.SavePR(ctx, done); err != nil && !errors.Is(err, records.ErrConflict) {
 				return pr, err

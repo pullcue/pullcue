@@ -24,7 +24,7 @@ type readsPR struct {
 	reads []string
 }
 
-func (g *readsPR) PullRequest(_ context.Context, inst int64, owner, name string, number int, _ bool) (githubapp.PullRequest, bool, error) {
+func (g *readsPR) PullRequest(_ context.Context, inst int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
 	g.reads = append(g.reads, owner+"/"+name)
 	return githubapp.PullRequest{RepositoryID: 100, Repository: owner + "/" + name, Number: number, State: githubapp.PROpen, HeadSHA: "aaa",
 		Author: githubapp.Account{ID: 42, Login: "octocat", Type: "User"}}, inst == 7, nil

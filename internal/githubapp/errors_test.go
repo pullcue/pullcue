@@ -81,7 +81,7 @@ func TestRateLimitedUntil(t *testing.T) {
 			c := f.app().Client(7)
 			var err error
 			if tt.graphQL {
-				_, _, err = c.PullRequest(context.Background(), "acme", "api", 1, false)
+				_, _, err = c.PullRequest(context.Background(), "acme", "api", 1)
 			} else {
 				_, _, err = c.Repository(context.Background(), "acme", "api")
 			}

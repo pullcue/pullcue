@@ -50,8 +50,8 @@ type fakeGitHub struct {
 	before func()
 	// others are pull requests other than ref's, by number.
 	others map[int]githubapp.PullRequest
-	// reads counts the reads, and checkReads those that asked for checks.
-	reads, checkReads int
+	// reads counts the reads.
+	reads int
 	// covers is the installation that covers each repository, by their IDs, asked the
 	// repositories that it was asked for, and coversErr its answer to every question.
 	covers    map[int64]int64
@@ -73,15 +73,12 @@ func (f *fakeGitHub) set(pr githubapp.PullRequest) {
 	f.pr, f.found = pr, true
 }
 
-func (f *fakeGitHub) PullRequest(_ context.Context, inst int64, owner, name string, number int, withChecks bool) (githubapp.PullRequest, bool, error) {
+func (f *fakeGitHub) PullRequest(_ context.Context, inst int64, owner, name string, number int) (githubapp.PullRequest, bool, error) {
 	f.mu.Lock()
 	pr, found, err, before := f.pr, f.found, f.err, f.before
 	other, isOther := f.others[number]
 	f.before = nil
 	f.reads++
-	if withChecks {
-		f.checkReads++
-	}
 	f.mu.Unlock()
 	if before != nil {
 		before()
@@ -95,17 +92,14 @@ func (f *fakeGitHub) PullRequest(_ context.Context, inst int64, owner, name stri
 	if number != ref.Number {
 		return githubapp.PullRequest{}, false, nil
 	}
-	if !withChecks {
-		pr.Checks = nil
-	}
 	return pr, found, err
 }
 
-// counts returns the reads so far, and those that asked for checks.
-func (f *fakeGitHub) counts() (reads, checkReads int) {
+// counts returns the reads so far.
+func (f *fakeGitHub) counts() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.reads, f.checkReads
+	return f.reads
 }
 
 // env is the passes, the queue and the chat platform's delivery over one store.
