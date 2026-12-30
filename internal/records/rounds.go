@@ -230,6 +230,14 @@ func (db *DB) RenewRound(ctx context.Context, r Rounds, now time.Time) error {
 	return db.changeRounds(ctx, r, func(stored *Rounds) { stored.ClaimedAt = now.UTC() })
 }
 
+// CheckRound returns ErrConflict where RenewRound would, and writes nothing. The copy
+// that makes a round calls it before the work of each pull request, so that none begins
+// once the round is not its own.
+func (db *DB) CheckRound(ctx context.Context, r Rounds) error {
+	_, err := db.claimed(ctx, r)
+	return err
+}
+
 // EndRound ends a round and gives the claim up. It writes Failing and ComparedAt as
 // they are in r. finished says whether the round did all it had to, but for pull
 // requests that do not hold it up. If it did not, the record of the last finished round
@@ -244,25 +252,34 @@ func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Ti
 	})
 }
 
-// changeRounds changes the record of a round that r claimed. The claim is known by its
-// holder and by when the round began, so that a copy cannot end a later round of its
-// own with an earlier one. A write that loses against another is made again on the
-// record as it is then, because the claim is renewed while the round goes on. Only a
-// record that exists and has the claim is written.
+// changeRounds changes the record of a round that r claimed. A write that loses against
+// another is made again on the record as it is then, because the claim is renewed while
+// the round goes on. Only a record that exists and has the claim is written.
 func (db *DB) changeRounds(ctx context.Context, r Rounds, change func(*Rounds)) error {
 	for {
-		stored, found, err := db.roundsOf(ctx, r.Installation)
+		stored, err := db.claimed(ctx, r)
 		if err != nil {
 			return err
-		}
-		if !found || stored.Holder == "" || stored.Holder != r.Holder || !stored.BeganAt.Equal(r.BeganAt) {
-			return ErrConflict
 		}
 		change(&stored)
 		if _, err := db.saveRounds(ctx, stored); !errors.Is(err, ErrConflict) {
 			return err
 		}
 	}
+}
+
+// claimed reads the record of a round that r claimed, or returns ErrConflict if the
+// claim does not hold any more. The claim is known by its holder and by when the round
+// began, so that a copy cannot end a later round of its own with an earlier one.
+func (db *DB) claimed(ctx context.Context, r Rounds) (Rounds, error) {
+	stored, found, err := db.roundsOf(ctx, r.Installation)
+	if err != nil {
+		return Rounds{}, err
+	}
+	if !found || stored.Holder == "" || stored.Holder != r.Holder || !stored.BeganAt.Equal(r.BeganAt) {
+		return Rounds{}, ErrConflict
+	}
+	return stored, nil
 }
 
 // roundsOf reads the record of an installation. found is false if there is none. One

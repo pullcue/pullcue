@@ -139,15 +139,18 @@ func roundWrites(f roundsFixture, r Rounds) map[string]func() error {
 	}
 }
 
-// refused checks that the claim in r is lost, and that nothing is written with it.
+// refused checks that the claim in r is lost, that CheckRound says so, and that nothing
+// is written with it.
 func (f roundsFixture) refused(r Rounds) {
 	f.Helper()
 	before, err := f.s.List(testCtx, "")
 	if err != nil {
 		f.Fatal(err)
 	}
-	for name, write := range roundWrites(f, r) {
-		if err := write(); !errors.Is(err, ErrConflict) {
+	calls := roundWrites(f, r)
+	calls["CheckRound"] = func() error { return f.db().CheckRound(testCtx, r) }
+	for name, call := range calls {
+		if err := call(); !errors.Is(err, ErrConflict) {
 			f.Errorf("%s with no claim = %v, want a conflict", name, err)
 		}
 	}
@@ -456,6 +459,9 @@ func TestRoundWritesThatLose(t *testing.T) {
 		if err := other.db().RenewRound(testCtx, r, at(14)); err != nil {
 			t.Error(err)
 		}
+	}
+	if err := f.db().CheckRound(testCtx, r); err != nil {
+		t.Errorf("CheckRound of a round that is being made = %v", err)
 	}
 	f.end(r, true, at(15))
 	want := newRounds()

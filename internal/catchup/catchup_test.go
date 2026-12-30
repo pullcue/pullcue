@@ -144,7 +144,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := bare(t)
-	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, RoundsBegun: true}); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -260,7 +260,7 @@ func TestFirstStart(t *testing.T) {
 		t.Errorf("waited %v, want %v once", f.slept, SetupWait)
 	}
 	read := started.Add(SetupWait)
-	if c, want := f.record(t), (records.CatchUp{ReadTo: read, FinishedAt: read, FirstStart: started}); c != want {
+	if c, want := f.record(t), (records.CatchUp{ReadTo: read, FinishedAt: read, FirstStart: started, RoundsBegun: true}); c != want {
 		t.Errorf("record %+v, want %+v", c, want)
 	}
 
@@ -343,7 +343,7 @@ func TestFirstStartTriedAgain(t *testing.T) {
 	if err := f.run.Pass(ctx); err == nil {
 		t.Fatal("the pass succeeded without the log")
 	}
-	if c, want := f.record(t), (records.CatchUp{ReadTo: started, FinishedAt: started, FirstStart: started, SetupPending: true}); c != want {
+	if c, want := f.record(t), (records.CatchUp{ReadTo: started, FinishedAt: started, FirstStart: started, SetupPending: true, RoundsBegun: true}); c != want {
 		t.Errorf("record %+v, want %+v", c, want)
 	}
 	f.log.failPage = 0
@@ -390,7 +390,7 @@ func TestFirstPassByAnotherCopy(t *testing.T) {
 	f.log.fail("installed", "installation.created", started.Add(-time.Hour))
 	f.run.sleep = func(_ context.Context, d time.Duration) {
 		f.clock.t = f.clock.t.Add(d)
-		if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: f.clock.t, FinishedAt: f.clock.t, FirstStart: started}); err != nil {
+		if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: f.clock.t, FinishedAt: f.clock.t, FirstStart: started, RoundsBegun: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -653,7 +653,7 @@ func TestADeliveryWithoutItsRecordIsNotAskedFor(t *testing.T) {
 	s := &unwritten{Memory: store.NewMemory(), key: "retries/a"}
 	f.db = records.New(s)
 	f.run.db = f.db
-	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, RoundsBegun: true}); err != nil {
 		t.Fatal(err)
 	}
 	a := f.log.fail("a", "organization", t0.Add(time.Minute))
@@ -775,7 +775,7 @@ func TestTimedPass(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := bare(t)
-			before := records.CatchUp{ReadTo: t0, FinishedAt: f.clock.t.Add(-tt.finished)}
+			before := records.CatchUp{ReadTo: t0, FinishedAt: f.clock.t.Add(-tt.finished), RoundsBegun: true}
 			if err := f.db.PutCatchUp(ctx, before); err != nil {
 				t.Fatal(err)
 			}
@@ -847,4 +847,28 @@ func TestFinished(t *testing.T) {
 		t.Fatal("the pass succeeded")
 	}
 	want("a pass that fails", second)
+}
+
+// After an upgrade the passes leave the time to which the log had been read until the
+// first rounds have used it. That a pass finished is recorded all the same.
+func TestAPassBeforeTheRoundsBegin(t *testing.T) {
+	f := bare(t)
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, FirstStart: t0}); err != nil {
+		t.Fatal(err)
+	}
+	f.pass(t)
+	want := records.CatchUp{ReadTo: t0, FinishedAt: f.clock.t, FirstStart: t0}
+	if got := f.record(t); got != want {
+		t.Errorf("the record is %+v, want %+v", got, want)
+	}
+
+	if err := f.db.ChangeCatchUp(ctx, func(c *records.CatchUp) { c.RoundsBegun = true }); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.t = f.clock.t.Add(Interval)
+	f.pass(t)
+	want = records.CatchUp{ReadTo: f.clock.t, FinishedAt: f.clock.t, FirstStart: t0, RoundsBegun: true}
+	if got := f.record(t); got != want {
+		t.Errorf("after the rounds began, the record is %+v, want %+v", got, want)
+	}
 }

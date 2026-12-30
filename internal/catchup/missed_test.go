@@ -301,7 +301,7 @@ func TestProvingTheEndpoint(t *testing.T) {
 			f.log.attempts[0].Redelivery = true
 		}, ""},
 		{"from before the first start", func(t *testing.T, f *fixture) {
-			if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, FirstStart: at(-1)}); err != nil {
+			if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, FirstStart: at(-1), RoundsBegun: true}); err != nil {
 				t.Fatal(err)
 			}
 			f.log.fail("a", "pull_request", at(-2))
@@ -310,7 +310,7 @@ func TestProvingTheEndpoint(t *testing.T) {
 			f.log.fail("b", "pull_request", at(3))
 		}, ""},
 		{"from after the first start", func(t *testing.T, f *fixture) {
-			if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, FirstStart: at(-1)}); err != nil {
+			if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, FirstStart: at(-1), RoundsBegun: true}); err != nil {
 				t.Fatal(err)
 			}
 			f.log.fail("a", "pull_request", at(-1))
@@ -414,7 +414,7 @@ func (f *fixture) on(t *testing.T, st store.Store) {
 	t.Helper()
 	f.db = records.New(st)
 	f.run.db = f.db
-	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0}); err != nil {
+	if err := f.db.PutCatchUp(ctx, records.CatchUp{ReadTo: t0, FinishedAt: t0, RoundsBegun: true}); err != nil {
 		t.Fatal(err)
 	}
 }

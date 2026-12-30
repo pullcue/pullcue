@@ -28,6 +28,10 @@ type CatchUp struct {
 	// SetupPending is whether the webhooks that installing the GitHub App sent
 	// before the first start have still to be asked for.
 	SetupPending bool `json:"setup_pending,omitempty"`
+	// RoundsBegun is whether every installation that PullCue served when it first ran
+	// with rounds has its record of them. Until then ReadTo says from when on those
+	// records are to be made, so a pass leaves it as it is.
+	RoundsBegun bool `json:"rounds_begun,omitempty"`
 }
 
 const (
@@ -50,6 +54,30 @@ func (db *DB) PutCatchUp(ctx context.Context, c CatchUp) error {
 		return errors.New("the catch-up record needs the time it has read to")
 	}
 	return db.put(ctx, catchUpKey, c)
+}
+
+// ChangeCatchUp changes the catch-up record, which must exist. If something else writes
+// it at the same time, change is called again with what that wrote.
+func (db *DB) ChangeCatchUp(ctx context.Context, change func(*CatchUp)) error {
+	for {
+		rec, err := db.s.Get(ctx, catchUpKey)
+		if err != nil {
+			return err
+		}
+		var c CatchUp
+		if err := decode(catchUpKey, rec, &c); err != nil {
+			return err
+		}
+		change(&c)
+		changed, err := record(catchUpKey, c)
+		if err != nil {
+			return err
+		}
+		changed.Version = rec.Version
+		if _, err := db.s.Put(ctx, changed); !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
 }
 
 // retry is the document of a retried-delivery record.

@@ -171,7 +171,7 @@ func (r *Runner) Pass(ctx context.Context) error {
 	}
 	if !found {
 		now := r.now()
-		c = records.CatchUp{ReadTo: now, FinishedAt: now, FirstStart: now, SetupPending: true}
+		c = records.CatchUp{ReadTo: now, FinishedAt: now, FirstStart: now, SetupPending: true, RoundsBegun: true}
 		if err := r.db.PutCatchUp(ctx, c); err != nil {
 			return fmt.Errorf("writing the first catch-up record: %w", err)
 		}
@@ -198,7 +198,9 @@ func (r *Runner) Pass(ctx context.Context) error {
 // GitHub to redeliver the others, oldest first, and records that it asks for each
 // before it asks for the first. The catch-up record moves forward only if every
 // call succeeded; otherwise pass returns the errors and the next one reads the same
-// stretch again. A webhook that a look has covered adds nothing then.
+// stretch again. A webhook that a look has covered adds nothing then. After an upgrade
+// the first rounds have to know up to when the log had been read, so the record moves
+// only once they have begun.
 //
 // The first pass also asks for the older deliveries that AsksAfterSetup names,
 // if they are on the pages it reads. A new GitHub App's whole log is
@@ -245,7 +247,12 @@ func (r *Runner) pass(ctx context.Context, c records.CatchUp) error {
 		return errors.Join(errs...)
 	}
 	end := r.now()
-	if err := r.db.PutCatchUp(ctx, records.CatchUp{ReadTo: start, FinishedAt: end, FirstStart: c.FirstStart}); err != nil {
+	if err := r.db.ChangeCatchUp(ctx, func(c *records.CatchUp) {
+		if c.RoundsBegun {
+			c.ReadTo = start
+		}
+		c.FinishedAt, c.SetupPending = end, false
+	}); err != nil {
 		return fmt.Errorf("writing the catch-up record: %w", err)
 	}
 	r.finished(end)
