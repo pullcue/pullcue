@@ -434,10 +434,11 @@ func TestLiveFinishedRuns(t *testing.T) {
 	if err != nil || !ok || pr.State != PRMerged || pr.MergeSHA != mergeCommitRun.HeadSHA || pr.BaseBranch != mergeCommitRun.HeadBranch {
 		t.Fatalf("pull request 4: %+v, ok %v, err %v", pr, ok, err)
 	}
-	runs, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", pr.MergeSHA)
-	if err != nil || !ok {
-		t.Fatalf("its runs: ok %v, err %v", ok, err)
+	answer, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", pr.MergeSHA, "")
+	if err != nil || !ok || answer.NotModified || answer.ETag == "" {
+		t.Fatalf("its runs: ok %v, err %v, not modified %v, ETag %q", ok, err, answer.NotModified, answer.ETag)
 	}
+	runs := answer.Runs
 	for _, r := range runs {
 		t.Logf("run %+v", r)
 	}
@@ -446,10 +447,21 @@ func TestLiveFinishedRuns(t *testing.T) {
 	if !slices.Contains(runs, want) {
 		t.Errorf("runs %+v, want %+v among them", runs, want)
 	}
-	if runs, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", "0000000000000000000000000000000000000000"); err != nil || !ok || len(runs) != 0 {
-		t.Errorf("an unknown commit: %d runs, ok %v, err %v", len(runs), ok, err)
+	// Asked again, GitHub says that nothing has changed. With another token, which a new
+	// App has, it was seen to send the runs again.
+	again, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", pr.MergeSHA, answer.ETag)
+	if err != nil || !ok || !again.NotModified || len(again.Runs) != 0 || again.ETag != answer.ETag {
+		t.Errorf("asked again: %+v, ok %v, err %v", again, ok, err)
 	}
-	if _, ok, err := c.FinishedRuns(ctx, "pullcue", "no-such-repository-here", pr.MergeSHA); err != nil || ok {
+	other, ok, err := NewApp(a.id, a.key, a.api, a.graphQL, a.now).Client(inst.ID).FinishedRuns(ctx, "pullcue", "outage-test", pr.MergeSHA, answer.ETag)
+	if err != nil || !ok || !other.NotModified && !slices.Equal(other.Runs, runs) {
+		t.Errorf("asked again with another token: %+v, ok %v, err %v", other, ok, err)
+	}
+	t.Logf("not modified for another token: %v", other.NotModified)
+	if runs, ok, err := c.FinishedRuns(ctx, "pullcue", "outage-test", "0000000000000000000000000000000000000000", ""); err != nil || !ok || len(runs.Runs) != 0 {
+		t.Errorf("an unknown commit: %d runs, ok %v, err %v", len(runs.Runs), ok, err)
+	}
+	if _, ok, err := c.FinishedRuns(ctx, "pullcue", "no-such-repository-here", pr.MergeSHA, ""); err != nil || ok {
 		t.Errorf("an unknown repository: ok %v, err %v", ok, err)
 	}
 }

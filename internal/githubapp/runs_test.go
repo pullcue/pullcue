@@ -10,9 +10,11 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runPages serves pages of the runs on a commit of pullcue/outage-test, and counts the
@@ -40,7 +42,8 @@ func runPages(f *fakeGitHub, sha string, pages ...string) *int {
 }
 
 func finishedRuns(f *fakeGitHub, sha string) ([]WorkflowRunEvent, bool, error) {
-	return f.app().Client(sandboxInstallation).FinishedRuns(context.Background(), "pullcue", "outage-test", sha)
+	runs, ok, err := f.app().Client(sandboxInstallation).FinishedRuns(context.Background(), "pullcue", "outage-test", sha, "")
+	return runs.Runs, ok, err
 }
 
 // The list gives a run as its webhook did. Both were recorded for the same run.
@@ -87,6 +90,86 @@ func TestFinishedRunsPages(t *testing.T) {
 	runPages(f, sha, page(1, 100), `{"workflow_runs":`)
 	if runs, ok, err := finishedRuns(f, sha); err == nil || ok || runs != nil {
 		t.Errorf("a second page that fails: %d runs, ok %v, err %v", len(runs), ok, err)
+	}
+}
+
+// GitHub says that a list is the same as the one that an ETag came with, and does not
+// send it again.
+func TestFinishedRunsNotModified(t *testing.T) {
+	const run = `{"workflow_runs":[{"id":%d,"status":%q,"conclusion":"failure"}]}`
+	f := newFake(t)
+	body, tag := fmt.Sprintf(run, 1, "completed"), `W/"one"`
+	var sent []string
+	f.handle("GET /repos/pullcue/outage-test/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("If-None-Match"))
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	})
+	a := f.app()
+	var calls []string
+	a.Observe = func(operation, outcome string, _ time.Duration) { calls = append(calls, operation+" "+outcome) }
+	ask := func(etag string) FinishedRuns {
+		t.Helper()
+		runs, ok, err := a.Client(sandboxInstallation).FinishedRuns(context.Background(), "pullcue", "outage-test", "abc", etag)
+		if err != nil || !ok {
+			t.Fatalf("ok %v, err %v", ok, err)
+		}
+		return runs
+	}
+	if got := ask(""); got.NotModified || got.ETag != `W/"one"` || len(got.Runs) != 1 {
+		t.Errorf("the first call: %+v", got)
+	}
+	if got := ask(`W/"one"`); !got.NotModified || got.ETag != `W/"one"` || len(got.Runs) != 0 {
+		t.Errorf("nothing has changed: %+v", got)
+	}
+	body, tag = fmt.Sprintf(run, 2, "completed"), `W/"two"`
+	if got := ask(`W/"one"`); got.NotModified || got.ETag != `W/"two"` || len(got.Runs) != 1 || got.Runs[0].RunID != 2 {
+		t.Errorf("another run: %+v", got)
+	}
+	// One that is still going leads to an ETag too, and its end to another answer.
+	body, tag = fmt.Sprintf(run, 3, "in_progress"), `W/"three"`
+	if got := ask(`W/"two"`); got.NotModified || got.ETag != `W/"three"` || len(got.Runs) != 0 {
+		t.Errorf("a run that is going: %+v", got)
+	}
+	if want := []string{"", `W/"one"`, `W/"one"`, `W/"two"`}; !slices.Equal(sent, want) {
+		t.Errorf("If-None-Match %q, want %q", sent, want)
+	}
+	// A call that needs no answer has succeeded.
+	if want := []string{"create_installation_token ok", "list_workflow_runs ok", "list_workflow_runs ok", "list_workflow_runs ok", "list_workflow_runs ok"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+
+	// GitHub has no reason to say so when it was given no ETag.
+	f.handle("GET /repos/pullcue/outage-test/actions/runs", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) })
+	if runs, ok, err := finishedRuns(f, "abc"); err == nil || ok || runs != nil {
+		t.Errorf("not modified, without an ETag: %+v, ok %v, err %v", runs, ok, err)
+	}
+}
+
+// The ETag of the first page says nothing of the others, so there is none for a list of
+// several, and only the first is asked for with one.
+func TestFinishedRunsNoETagForSeveralPages(t *testing.T) {
+	f := newFake(t)
+	calls := runPages(f, "abc", `{"workflow_runs":[{"id":1,"status":"completed"}]}`, `{"workflow_runs":[{"id":2,"status":"completed"}]}`)
+	serve := f.routes["GET /repos/pullcue/outage-test/actions/runs"]
+	var sent []string
+	tagged := func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("If-None-Match"))
+		w.Header().Set("ETag", fmt.Sprintf(`"page %d"`, len(sent)))
+		serve(w, r)
+	}
+	f.handle("GET /repos/pullcue/outage-test/actions/runs", tagged)
+	f.handle("GET /repositories/1516768902/actions/runs", tagged)
+	runs, ok, err := f.app().Client(sandboxInstallation).FinishedRuns(context.Background(), "pullcue", "outage-test", "abc", `"from when there was one page"`)
+	if err != nil || !ok || runs.NotModified || len(runs.Runs) != 2 || *calls != 2 || runs.ETag != "" {
+		t.Errorf("%+v in %d calls, ok %v, err %v; want both runs and no ETag", runs, *calls, ok, err)
+	}
+	if want := []string{`"from when there was one page"`, ""}; !slices.Equal(sent, want) {
+		t.Errorf("If-None-Match %q, want %q", sent, want)
 	}
 }
 

@@ -171,7 +171,7 @@ func TestCountsListTheCode(t *testing.T) {
 		t.Errorf("PullCue calls %s in %v, so counts.go must list it and this test must not leave it out", toolOnly, at)
 	}
 	same(t, "GitHub operations, and "+toolOnly, append([]string{toolOnly}, githubOperations...),
-		find(github, called(t, 0, 3, []string{"operation", "observed"}, "asApp", "do", "call", "query")))
+		find(github, called(t, 0, 3, []string{"operation", "observed"}, "asApp", "do", "call", "getIfChanged", "query")))
 	same(t, "GitHub outcomes", githubOutcomes, find(github, outcomeConstant))
 
 	// Slack's library makes the calls. The error of each names the method that was

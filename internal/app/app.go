@@ -543,7 +543,8 @@ func (g installations) PullRequestsUpdatedSince(ctx context.Context, installatio
 }
 
 func (g installations) FinishedRuns(ctx context.Context, installation int64, owner, name, sha string) ([]githubapp.WorkflowRunEvent, bool, error) {
-	return g.app.Client(installation).FinishedRuns(ctx, owner, name, sha)
+	runs, ok, err := g.app.Client(installation).FinishedRuns(ctx, owner, name, sha, "")
+	return runs.Runs, ok, err
 }
 
 func (g installations) Installations(ctx context.Context) ([]githubapp.Installation, error) {

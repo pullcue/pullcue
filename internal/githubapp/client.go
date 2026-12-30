@@ -105,18 +105,37 @@ func (c *Client) repositoryPages(ctx context.Context, each func(page []Repositor
 	return nil
 }
 
+// FinishedRuns is what Client.FinishedRuns gives.
+type FinishedRuns struct {
+	// NotModified is whether the answer that the caller's ETag is from still holds.
+	// Runs is then empty.
+	NotModified bool
+	Runs        []WorkflowRunEvent
+	// ETag is what the next call for the same commit can be made with. It is empty if
+	// that call has to read everything again.
+	ETag string
+}
+
 // FinishedRuns lists the workflow runs on a commit that have finished, each as the
 // event that GitHub's webhook at its end decodes to. GitHub lists a run that was run
 // again once, with its last attempt, so it is left out while that is still going. GitHub
 // documents that it gives up to 1,000 runs, and not which. It was seen to give the
 // newest first.
 //
+// etag is the ETag of an earlier call for the commit, or empty. If nothing about the
+// commit's runs has changed since, the answer says so and has no runs, and GitHub does
+// not count the call against the installation's limit. An ETag was seen to hold for the
+// token that it came with and for no other, and a token is used for 55 minutes at most,
+// so everything is read again after that. An answer of more than one page
+// comes with no ETag. GitHub gives each page an ETag of its own, and that of the first
+// says nothing of a run on another that has finished.
+//
 // ok is false if the installation can see no such repository. The error matches
 // ErrNoPermission if the installation may not read Actions. GitHub sends no webhook
 // about a run without that permission either.
-func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha string) (runs []WorkflowRunEvent, ok bool, err error) {
+func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha, etag string) (runs FinishedRuns, ok bool, err error) {
 	path := repoPath(owner, name) + "/actions/runs?head_sha=" + url.QueryEscape(sha) + "&per_page=" + strconv.Itoa(perPage)
-	for path != "" {
+	for first := true; path != ""; first = false {
 		var page struct {
 			WorkflowRuns []struct {
 				wireWorkflowRun
@@ -124,21 +143,28 @@ func (c *Client) FinishedRuns(ctx context.Context, owner, name, sha string) (run
 				Repository wireRepo `json:"repository"`
 			} `json:"workflow_runs"`
 		}
-		h, err := c.call(ctx, "list_workflow_runs", http.MethodGet, path, nil, &page)
+		h, changed, err := c.getIfChanged(ctx, "list_workflow_runs", path, etag, &page)
 		if IsNotFound(err) {
-			return nil, false, nil
+			return FinishedRuns{}, false, nil
 		}
 		if err != nil {
-			return nil, false, err
+			return FinishedRuns{}, false, err
+		}
+		if !changed {
+			return FinishedRuns{NotModified: true, ETag: etag}, true, nil
 		}
 		for _, r := range page.WorkflowRuns {
 			if r.Status == "completed" {
-				runs = append(runs, r.event("completed", c.installation, r.Repository))
+				runs.Runs = append(runs.Runs, r.event("completed", c.installation, r.Repository))
 			}
 		}
 		if path, err = c.app.nextPage(h); err != nil {
-			return nil, false, err
+			return FinishedRuns{}, false, err
 		}
+		if first && path == "" {
+			runs.ETag = h.Get("ETag")
+		}
+		etag = ""
 	}
 	return runs, true, nil
 }

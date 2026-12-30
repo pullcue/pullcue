@@ -340,6 +340,20 @@ func (c *Client) call(ctx context.Context, operation, method, path string, in, o
 	return c.app.do(ctx, operation, method, c.app.api+path, creds, in, out)
 }
 
+// getIfChanged makes a REST GET as the installation, with the ETag of an earlier answer
+// or none. changed is false if GitHub answers that this one would be the same, and out
+// is then left alone. GitHub does not count such a call against the installation's limit.
+func (c *Client) getIfChanged(ctx context.Context, operation, path, etag string, out any) (h http.Header, changed bool, err error) {
+	creds, err := c.credentials(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	start := time.Now()
+	h, changed, err = c.app.sendIfChanged(ctx, http.MethodGet, c.app.api+path, creds, etag, nil, out)
+	c.app.Observe.call(operation, start, err)
+	return h, changed, err
+}
+
 // credentials are the installation's, with a token that is good for a while.
 func (c *Client) credentials(ctx context.Context) (credentials, error) {
 	token, err := c.app.installationToken(ctx, c.installation)
@@ -425,27 +439,38 @@ func (a *App) do(ctx context.Context, operation, method, target string, creds cr
 // if not nil, is sent as JSON, and a successful answer is decoded into out if
 // out is not nil. It returns the answer's headers.
 func (a *App) send(ctx context.Context, method, target string, creds credentials, in, out any) (http.Header, error) {
+	h, _, err := a.sendIfChanged(ctx, method, target, creds, "", in, out)
+	return h, err
+}
+
+// sendIfChanged is send with the ETag of an earlier answer to the same call, if etag is
+// not empty. changed is false if GitHub answers that nothing has changed since, or if
+// the call fails. out is then left alone.
+func (a *App) sendIfChanged(ctx context.Context, method, target string, creds credentials, etag string, in, out any) (h http.Header, changed bool, err error) {
 	// Errors name a REST call by its path, without the query.
 	path := trimQuery(strings.TrimPrefix(target, a.api))
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	setHeaders(req, creds.header)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("GitHub %s %s: %w", method, path, err)
+		return nil, false, fmt.Errorf("GitHub %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if creds.installation != 0 {
@@ -454,17 +479,20 @@ func (a *App) send(ctx context.Context, method, target string, creds credentials
 	// Go follows some redirects of a POST or a DELETE with a GET, whose answer
 	// says nothing of the call.
 	if resp.Request.Method != method {
-		return nil, fmt.Errorf("GitHub %s %s: it was redirected and not made", method, path)
+		return nil, false, fmt.Errorf("GitHub %s %s: it was redirected and not made", method, path)
+	}
+	if etag != "" && resp.StatusCode == http.StatusNotModified {
+		return resp.Header, false, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, newError(method, path, resp, a.now())
+		return nil, false, newError(method, path, resp, a.now())
 	}
 	if out != nil {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			return nil, fmt.Errorf("GitHub %s %s: decoding the answer: %w", method, path, err)
+			return nil, false, fmt.Errorf("GitHub %s %s: decoding the answer: %w", method, path, err)
 		}
 	}
-	return resp.Header, nil
+	return resp.Header, true, nil
 }
 
 // setHeaders sets the headers every REST call carries. An empty auth sends
