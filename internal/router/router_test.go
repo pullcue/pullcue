@@ -282,8 +282,15 @@ func TestARepeatedWebhookChangesNothing(t *testing.T) {
 			t.Errorf("the same again changed the record:\n got %+v\nwant %+v", after, before)
 		}
 	}
-	// The pass of a check saves only what changed.
+	// So is a look's pass, which reads the checks as well.
 	gh := checked(waiting(), "lint")
+	look := func(in *Input) { in.FromLook = true }
+	b = newBench(t)
+	b.pass(&gh, look)
+	if got := b.pass(&gh, look); len(got) != 0 || !b.last.Save {
+		t.Errorf("the same look again: queued %q, save %v", got, b.last.Save)
+	}
+	// The pass of a check saves only what changed.
 	about := func(in *Input) { in.AboutCheck = true }
 	b = newBench(t)
 	if b.pass(&gh, about); !b.last.Save {
@@ -634,6 +641,35 @@ func TestAWorkflowRunAfterTheMerge(t *testing.T) {
 func TestNothingToDecideFrom(t *testing.T) {
 	if got := Decide(Input{Ref: ref, Run: &records.FailedRun{ID: 77}, Now: start}); !reflect.DeepEqual(got, Decision{}) {
 		t.Errorf("decision %+v, want none", got)
+	}
+}
+
+// A review names the teams it was made for. In a look's pass they count as teams
+// that were requested, beside those on record and those requested now.
+func TestTheTeamsOfReviewsInALook(t *testing.T) {
+	const onRecord, approving, refusing, gone, named = 1, 2, 3, 4, 5
+	gh := requested(waiting(approval("alice", "R1"), approval("bob", "R2")), githubapp.Team{ID: onRecord})
+	gh.Reviews[0].Teams = []int64{approving, onRecord}
+	gh.Reviews[1].State, gh.Reviews[1].Teams = githubapp.ReviewChangesRequested, []int64{refusing}
+	gh.Dismissed = []githubapp.Review{{ID: "R3", State: githubapp.ReviewDismissed, Teams: []int64{gone}}}
+	first := waiting()
+	first.RequestedTeams = []githubapp.Team{{ID: onRecord}}
+
+	for _, tc := range []struct {
+		name string
+		in   func(*Input)
+		want []records.TeamID
+	}{
+		{"a webhook", nil, []records.TeamID{onRecord}},
+		{"a webhook that names a team", func(in *Input) { in.RequestedTeam = named }, []records.TeamID{onRecord, named}},
+		{"a look", func(in *Input) { in.FromLook = true }, []records.TeamID{onRecord, approving, refusing, gone}},
+	} {
+		b := newBench(t)
+		b.pass(&first, nil)
+		b.pass(&gh, tc.in)
+		if got := b.record().Teams; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: teams %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

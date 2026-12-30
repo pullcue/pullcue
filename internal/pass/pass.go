@@ -1,15 +1,16 @@
 // Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package pass handles what GitHub's webhooks say about pull requests. A pass
-// over a pull request reads it, has the router decide what happened and who is
-// told, saves its record, and puts what is to be told in the queue. It calls no
-// service that people are told through, so trouble with one never fails a webhook.
+// Package pass handles what GitHub's webhooks say about pull requests, and the
+// pull requests that a look at a repository finds. A pass over a pull request reads
+// it, has the router decide what happened and who is told, saves its record, and
+// puts what is to be told in the queue. It calls no service that people are told
+// through, so trouble with one never fails a webhook.
 //
 // The record is saved before its entries are queued, and names them until they
 // are in the queue. A pass that stops at any point is made good by the next one
 // for the pull request, which is at the latest that of the webhook that GitHub
-// delivers again.
+// delivers again, or of the look that goes on.
 package pass
 
 import (
@@ -69,8 +70,9 @@ type Deps struct {
 	Log  *slog.Logger
 }
 
-// Runner makes the passes that webhooks and finished waits for labels call for.
-// It keeps nothing between calls: everything it must remember is in the store.
+// Runner makes the passes that webhooks, finished waits for labels and looks at
+// repositories call for. It keeps nothing between calls: everything it must remember
+// is in the store.
 type Runner struct{ Deps }
 
 // NewRunner returns a Runner.
@@ -101,11 +103,14 @@ type subject struct {
 	owner, name string
 	happened    time.Time
 	// githubDelivery is GitHub's ID of the webhook that calls for the pass, or that
-	// led to the wait for labels that has ended.
+	// led to the wait for labels that has ended. It is empty if a look calls for the
+	// pass.
 	githubDelivery string
 
 	// team is the team that a webhook says was requested as a reviewer, or zero.
 	team records.TeamID
+	// fromLook is set when a look at the repository calls for the pass.
+	fromLook bool
 	// labelsWaited is set at the end of a wait for labels.
 	labelsWaited bool
 	// check is a check that finished, run a workflow run that failed, and kept a
@@ -167,8 +172,9 @@ var errBusy = errors.New("the record kept changing while the pass worked")
 func (r *Runner) over(ctx context.Context, s subject) error {
 	for try := range tries {
 		// Only the first try waits for GitHub to name a review's teams, so that the
-		// webhook stays within GitHub's time.
-		err := r.try(ctx, s, try == 0)
+		// webhook stays within GitHub's time. A look comes long enough after the
+		// reviews that it is there for.
+		err := r.try(ctx, s, try == 0 && !s.fromLook)
 		if !errors.Is(err, records.ErrConflict) {
 			return err
 		}
@@ -183,7 +189,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 	if err != nil {
 		return err
 	}
-	in := router.Input{Ref: s.ref, RequestedTeam: s.team, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
+	in := router.Input{Ref: s.ref, RequestedTeam: s.team, FromLook: s.fromLook, LabelsWaited: s.labelsWaited, AboutCheck: s.aboutChecks(), Run: s.failedRun(), Kept: s.kept != nil,
 		Delivery: r.Channels, Happened: s.happened, GitHubDelivery: s.githubDelivery}
 	if s.check != nil && s.check.Failed {
 		in.FailedCheck = s.check.Name
@@ -209,7 +215,7 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 		if s.checkFailed() {
 			r.logSkipped(record, router.NoChecks(in.Author, record), s.githubDelivery)
 		}
-		return r.finish(ctx, record, s.look(record.Look), s.happened, s.githubDelivery)
+		return r.finish(ctx, record, s.lookFor(record.Look), s.happened, s.githubDelivery)
 	}
 
 	if s.failedRun() == nil {
@@ -233,9 +239,9 @@ func (r *Runner) try(ctx context.Context, s subject, wait bool) error {
 // request apart. A character has 5 random bits.
 const lifeLength = 10
 
-// look gives the commits of a record that the pass looks up kept failures for: none
+// lookFor gives the commits of a record that the pass looks up kept failures for: none
 // if it handles such a failure itself.
-func (s subject) look(commits []string) []string {
+func (s subject) lookFor(commits []string) []string {
 	if s.kept != nil {
 		return nil
 	}
@@ -303,7 +309,7 @@ func (r *Runner) carryOut(ctx context.Context, in router.Input, d router.Decisio
 	}
 	r.logSkipped(d.Record, d.Skipped, in.GitHubDelivery)
 	if d.Wait != nil {
-		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until, "github_delivery", in.GitHubDelivery)
+		r.Log.Info("a post waits for the labels that a workflow may add", queue.PRAttr(in.Ref, d.Record.Repository), "until", d.Wait.Until, deliveryAttr(in.GitHubDelivery))
 	}
 	if err := r.handOver(ctx, saved); err != nil {
 		return err
@@ -405,6 +411,15 @@ func (r *Runner) queued(ctx context.Context, ref records.PRRef) (pr records.Pull
 		return pr, false, err
 	}
 	return pr, true, r.handOver(ctx, pr)
+}
+
+// deliveryAttr names the webhook that a log line is about. It is left out if there is
+// none, as in a look's pass.
+func deliveryAttr(githubDelivery string) slog.Attr {
+	if githubDelivery == "" {
+		return slog.Attr{}
+	}
+	return slog.String("github_delivery", githubDelivery)
 }
 
 // logSkipped logs what an author is not told. The worker says what comes of each

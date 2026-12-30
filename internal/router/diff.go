@@ -95,14 +95,14 @@ func hasEveryReview(pr githubapp.PullRequest) bool {
 // old is nil when there is no record. The pull request is then compared with
 // an empty record, so a first sight also reports its head, its labels, its
 // review requests, and approval, changes requested, merge or close as they
-// are now. requested is a team that a webhook says was requested as a reviewer,
-// or zero: that cannot go stale, although GitHub may have removed the request
-// since.
+// are now. requested are teams that are known to have been requested as reviewers,
+// such as the one that a webhook names: that cannot go stale, although GitHub may
+// have removed the request since. A zero among them is no team.
 //
 // The new record keeps old's version and expiry, so that saving it is a
 // versioned write. Approval and changes requested are reported only for an
 // open pull request: one that has merged or closed reports that instead.
-func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullRequest, requested records.TeamID) (records.PullRequest, Changes) {
+func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullRequest, requested ...records.TeamID) (records.PullRequest, Changes) {
 	var prev records.PullRequest
 	if old != nil {
 		prev = *old
@@ -123,7 +123,7 @@ func Diff(ref records.PRRef, old *records.PullRequest, current githubapp.PullReq
 	next.ClosedAt = current.ClosedAt
 	next.Labels = SortedLabels(current.Labels)
 	next.ReviewRequests = current.ReviewRequests
-	next.Teams = teamsEver(prev.Teams, current.RequestedTeams, requested)
+	next.Teams = teamsEver(prev.Teams, current.RequestedTeams, requested...)
 	next.Approved = ReviewsComplete(current)
 	next.ApprovalSeq = prev.ApprovalSeq
 	if next.Approved && !prev.Approved {
@@ -179,18 +179,32 @@ func SortedLabels(labels []string) []string {
 	return slices.Compact(out)
 }
 
-// teamsEver adds the teams requested now, and the team a webhook named, to
-// the teams ever requested.
-func teamsEver(before []records.TeamID, now []githubapp.Team, requested records.TeamID) []records.TeamID {
+// teamsEver adds the teams requested now, and those that are known to have been
+// requested, to the teams ever requested.
+func teamsEver(before []records.TeamID, now []githubapp.Team, requested ...records.TeamID) []records.TeamID {
 	out := slices.Clone(nonNil(before))
 	for _, t := range now {
 		out = append(out, records.TeamID(t.ID))
 	}
-	if requested != 0 {
-		out = append(out, requested)
+	for _, t := range requested {
+		if t != 0 {
+			out = append(out, t)
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// reviewedFor gives the teams that GitHub names on a pull request's reviews,
+// dismissed ones included.
+func reviewedFor(pr githubapp.PullRequest) []records.TeamID {
+	var out []records.TeamID
+	for _, r := range slices.Concat(pr.Reviews, pr.Dismissed) {
+		for _, t := range r.Teams {
+			out = append(out, records.TeamID(t))
+		}
+	}
+	return out
 }
 
 // approvers gives the logins whose latest review approves, in GitHub's

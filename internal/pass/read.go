@@ -26,13 +26,15 @@ func (r *Runner) read(ctx context.Context, s subject, old records.PullRequest, w
 	return r.teamsNamed(ctx, s, old, current)
 }
 
+// readOnce reads a pull request from GitHub, with its checks if a check calls for
+// the pass, or a look, which stands in for the webhooks of checks as well.
 func (r *Runner) readOnce(ctx context.Context, s subject) (githubapp.PullRequest, bool, error) {
-	pr, ok, err := r.GitHub.PullRequest(ctx, int64(s.ref.Installation), s.owner, s.name, s.ref.Number, s.aboutChecks())
+	pr, ok, err := r.GitHub.PullRequest(ctx, int64(s.ref.Installation), s.owner, s.name, s.ref.Number, s.fromLook || s.aboutChecks())
 	if err != nil {
 		return githubapp.PullRequest{}, false, err
 	}
 	if !ok || pr.RepositoryID != int64(s.ref.Repository) {
-		r.Log.Info("pull request not found, so nothing to do", queue.PRAttr(s.ref, s.repository()), "github_delivery", s.githubDelivery)
+		r.Log.Info("pull request not found, so nothing to do", queue.PRAttr(s.ref, s.repository()), deliveryAttr(s.githubDelivery))
 		return githubapp.PullRequest{}, false, nil
 	}
 	return pr, true, nil

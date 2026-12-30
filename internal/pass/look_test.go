@@ -1,0 +1,327 @@
+// Part of PullCue Core. Copyright, and additional terms under section 7 of the licence: see COPYRIGHT.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package pass
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/pullcue/pullcue/internal/githubapp"
+	"github.com/pullcue/pullcue/internal/records"
+	"github.com/pullcue/pullcue/internal/router"
+	"github.com/pullcue/pullcue/internal/settings"
+)
+
+// lookAt makes a look's pass over the pull request as GitHub now has it, dated at
+// the first webhook that was missed, and leaves what is queued.
+func (e *env) lookAt(t *testing.T, pr githubapp.PullRequest) (mergeSHA string) {
+	t.Helper()
+	e.t = t
+	e.gh.set(pr)
+	mergeSHA, err := e.r.LookAt(ctx, ref, "acme", "api", missed)
+	if err != nil {
+		t.Fatalf("LookAt: %v", err)
+	}
+	return mergeSHA
+}
+
+func (e *env) wantDMs(t *testing.T, when string, want ...string) {
+	t.Helper()
+	if got := e.dms(); !slices.Equal(got, want) {
+		t.Errorf("%s: DMs = %q, want %q", when, got, want)
+	}
+}
+
+func TestALookTellsOfAFailedCheckOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// setup runs after the pull request has been seen open.
+		setup func(*testing.T, *env)
+		pr    githubapp.PullRequest
+		want  []string
+	}{
+		{"new to the record", nil, withChecks(requiredFailed), []string{requiredDM + lateLine}},
+		{"on a commit pushed since", nil, pushed("bbb", withChecks(requiredFailed)), []string{requiredDM + lateLine}},
+		{"passed since", nil, withChecks(buildPassed), nil},
+		{"told before the outage", func(t *testing.T, e *env) {
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+		}, withChecks(requiredFailed), []string{requiredDM}},
+		{"told on the commit before", func(t *testing.T, e *env) {
+			e.check(t, withChecks(requiredFailed), failedOn("aaa"))
+		}, pushed("bbb", withChecks(requiredFailed)), []string{requiredDM, requiredDM + lateLine}},
+		{"not a required one", nil, withChecks(optionalFailed), nil},
+		{"checks failed off", func(t *testing.T, e *env) {
+			e.choose(t, func(r *records.PersonRepo) { setBox(r, settings.ChecksFailed, false) })
+		}, withChecks(requiredFailed), nil},
+		{"merged since", nil, func() githubapp.PullRequest {
+			pr := mergedPR()
+			pr.Checks = []githubapp.Check{requiredFailed}
+			return pr
+		}(), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			if tc.setup != nil {
+				tc.setup(t, e)
+			}
+			e.lookAt(t, tc.pr)
+			e.settle()
+			e.wantDMs(t, "after the look", tc.want...)
+
+			// A look that goes on makes the pass again, and the webhook can still come.
+			e.lookAt(t, tc.pr)
+			e.settle()
+			e.event(failedOn(tc.pr.HeadSHA))
+			e.event(aboutPR)
+			e.wantDMs(t, "after another look and the webhooks", tc.want...)
+			if got := e.edits(); len(got) != 0 {
+				t.Errorf("edits = %q, want none", got)
+			}
+		})
+	}
+}
+
+// A late notification waits for others before it is sent. The webhook of the same
+// check can come meanwhile.
+func TestACheckFailsWhileTheLooksEntryWaits(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	e.lookAt(t, withChecks(requiredFailed))
+	for range 2 {
+		e.now = e.now.Add(time.Second)
+		if err := e.handle(failedOn("aaa")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(e.queued()); got < 2 {
+		t.Fatalf("%d entries wait, want the look's and the webhook's", got)
+	}
+	e.settle()
+	e.wantDMs(t, "after both", requiredDM+lateLine)
+	if got := e.queued(); len(got) != 0 {
+		t.Errorf("left in the queue: %+v", got)
+	}
+}
+
+// What a look finds is dated at the time that its caller gives, so that it is not
+// late after a short outage.
+func TestALookAfterAShortOutage(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(t, open())
+	e.gh.set(withChecks(requiredFailed))
+	happened := e.now.Add(-2 * time.Minute)
+	if _, err := e.r.LookAt(ctx, ref, "acme", "api", happened); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.queued(); len(got) != 1 || !got[0].Happened.Equal(happened) {
+		t.Errorf("queued %+v, want one entry that happened at %s", got, happened)
+	}
+	e.settle()
+	e.wantDMs(t, "after the look", requiredDM)
+}
+
+// The pass that saves the record second starts again, and finds the failure there.
+func TestALookAndACheckAtTheSameTime(t *testing.T) {
+	look := func(e *env) error { _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); return err }
+	webhook := func(e *env) error { return e.handle(failedOn("aaa")) }
+	for _, tc := range []struct {
+		name          string
+		first, second func(*env) error
+		want          string
+	}{
+		{"the webhook saves first", webhook, look, requiredDM},
+		{"the look saves first", look, webhook, requiredDM + lateLine},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.deliver(t, open())
+			e.gh.set(withChecks(requiredFailed))
+			reads, _ := e.gh.counts()
+			// The first runs whole while the second reads GitHub.
+			e.gh.before = func() {
+				if err := tc.first(e); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := tc.second(e); err != nil {
+				t.Fatal(err)
+			}
+			if after, _ := e.gh.counts(); after-reads < 2 {
+				t.Errorf("%d reads, want one by each", after-reads)
+			}
+			e.settle()
+			e.wantDMs(t, "after both", tc.want)
+		})
+	}
+}
+
+func TestALookAtAPullRequestNeverSeen(t *testing.T) {
+	failing := func(pr githubapp.PullRequest) githubapp.PullRequest {
+		pr.Checks = []githubapp.Check{requiredFailed}
+		return teamed(pr)
+	}
+	for _, tc := range []struct {
+		name     string
+		pr       githubapp.PullRequest
+		state    records.PRState
+		mergeSHA string
+		dms      []string
+		posts    int
+	}{
+		{"open", failing(open()), records.PROpen, "", []string{requiredDM + lateLine}, 1},
+		{"closed", failing(closedPR(open(), closedAt)), records.PRClosed, "", nil, 0},
+		{"merged", failing(mergedPR()), records.PRMerged, mergeSHA, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.addRule(t, everyMode(rule(chan1, true), records.ModeThread))
+			if got := e.lookAt(t, tc.pr); got != tc.mergeSHA {
+				t.Errorf("merge commit %q, want %q", got, tc.mergeSHA)
+			}
+			e.settle()
+			e.wantDMs(t, "after the look", tc.dms...)
+			e.wantPosts(t, "after the look", tc.posts)
+			pr, found := e.record(t)
+			if !found || pr.State != tc.state || len(pr.Look) != 0 {
+				t.Errorf("record %+v, found %v; want one that is %s and looks for nothing", pr, found, tc.state)
+			}
+			if got, want := pr.Expires(), closedAt.Add(router.Retention); tc.state != records.PROpen && !got.Equal(want) {
+				t.Errorf("the record expires at %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// Failures that came after the outage and before the look are kept, and the look
+// finds them once.
+func TestALookFindsKeptFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure githubapp.Event
+		pr      githubapp.PullRequest
+		want    string
+	}{
+		// The pass has the check from GitHub, and tells of it with all else it finds.
+		{"a check", failedOn("aaa"), withChecks(requiredFailed), requiredDM + lateLine},
+		{"a run", failedRun(time.Minute), mergedPR(), workflowDM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.event(tc.failure)
+			for range 2 {
+				e.lookAt(t, tc.pr)
+				e.settle()
+			}
+			e.event(tc.failure)
+			e.wantDMs(t, "after the look", tc.want)
+		})
+	}
+}
+
+// The caller asks for the workflow runs on the merge commit, also if the pull
+// request had merged before the look.
+func TestTheMergeCommitThatALookGives(t *testing.T) {
+	e := newEnv(t)
+	if got := e.lookAt(t, open()); got != "" {
+		t.Errorf("merge commit %q of an open pull request, want none", got)
+	}
+	for range 2 {
+		if got := e.lookAt(t, mergedPR()); got != mergeSHA {
+			t.Errorf("merge commit %q, want %q", got, mergeSHA)
+		}
+	}
+	// A failed run handled then finds the pull request by the commit.
+	e.eventAt(failedRun(time.Minute), missed)
+	e.wantDMs(t, "after the run", workflowDM+lateLine)
+}
+
+// A team that was asked during the outage, and whose member has reviewed since, is
+// known from the review in a look's pass alone.
+func TestALookTakesTeamsFromReviews(t *testing.T) {
+	refused := requestChanges("alice")
+	refused.Teams = []int64{testers.ID}
+	dismissed := waiting()
+	dismissed.Dismissed = []githubapp.Review{approveFor("alice", testers)}
+	dismissed.Dismissed[0].State = githubapp.ReviewDismissed
+	for _, tc := range []struct {
+		name string
+		seen bool
+		pr   githubapp.PullRequest
+	}{
+		{"approved, first seen", false, waiting(approveFor("alice", testers))},
+		{"approved, seen before", true, waiting(approveFor("alice", testers))},
+		{"changes requested", false, waiting(refused)},
+		{"dismissed", false, dismissed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.addRule(t, rule(chan1, true))
+			if tc.seen {
+				e.deliver(t, waiting())
+			}
+			e.deliver(t, tc.pr)
+			e.wantPosts(t, "a webhook's pass", 0)
+			if _, checkReads := e.gh.counts(); checkReads != 0 {
+				t.Errorf("%d reads of the checks for a webhook, want none", checkReads)
+			}
+
+			e.lookAt(t, tc.pr)
+			e.settle()
+			e.wantPosts(t, "a look's pass", 1)
+			if pr, _ := e.record(t); !slices.Equal(pr.Teams, []records.TeamID{records.TeamID(testers.ID)}) {
+				t.Errorf("the record has the teams %v, want the testers", pr.Teams)
+			}
+			// The team stays on record when the webhook's pass comes.
+			e.deliver(t, tc.pr)
+			e.wantPosts(t, "a webhook after it", 1)
+		})
+	}
+}
+
+func TestALookDoesNotWaitForAReviewsTeams(t *testing.T) {
+	e := newEnv(t)
+	e.addRule(t, rule(chan1, true))
+	e.deliver(t, teamed(waiting()))
+	reads, _ := e.gh.counts()
+	e.lookAt(t, teamed(waiting(approval("alice", "R1"))))
+	if after, _ := e.gh.counts(); len(e.waits) != 0 || after-reads != 1 {
+		t.Errorf("waits = %v and %d reads, want one read and no wait", e.waits, after-reads)
+	}
+}
+
+// A pull request opened in the last minute waits for its labels in a look's pass
+// too, and is then posted in time.
+func TestALookWaitsForLabels(t *testing.T) {
+	e := newEnv(t)
+	log := e.logged()
+	e.addRule(t, skipping(rule(chan1, true), "wip"))
+	e.lookAt(t, created(teamed(open()), clock))
+	wantLines(t, "the look", log, `"a post waits for the labels that a workflow may add" installation=7 repository=acme/api repository_id=100 pr=5 until=2026-12-17T15:01:00.000Z`)
+	e.waitsOver(t, time.Minute)
+	e.wantPosts(t, "after the wait", 1)
+	if got := e.posts()[0].Message.PlainText(); got != postText {
+		t.Errorf("post = %q, want %q", got, postText)
+	}
+	e.wantNoWaits(t)
+}
+
+func TestALookThatFindsNothing(t *testing.T) {
+	e := newEnv(t)
+	log := e.logged()
+	for _, r := range []records.PRRef{{}, {Installation: 7, Repository: 100}, {Installation: 7, Repository: 100, Number: 6}} {
+		if got, err := e.r.LookAt(ctx, r, "acme", "api", missed); got != "" || err != nil {
+			t.Errorf("LookAt(%+v) = %q, %v; want nothing", r, got, err)
+		}
+	}
+	wantLines(t, "no such pull request", log, `"pull request not found, so nothing to do" installation=7 repository=acme/api repository_id=100 pr=6`)
+
+	down := errors.New("GitHub is down")
+	e.gh.err = down
+	if _, err := e.r.LookAt(ctx, ref, "acme", "api", missed); !errors.Is(err, down) {
+		t.Errorf("LookAt: %v, want %v", err, down)
+	}
+}
