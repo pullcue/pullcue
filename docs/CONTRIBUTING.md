@@ -2,12 +2,14 @@
 
 ## Before you start
 
+Report a bug as an [issue](https://github.com/pullcue/pullcue/issues).
+
 For anything larger than a small fix, describe it in a
 [discussion](https://github.com/pullcue/pullcue/discussions) first, so that you
 don't spend time on a change that won't be accepted.
 
-Report security problems as the [security policy](SECURITY.md) says, not in a
-discussion or a pull request.
+Report security problems as the [security policy](SECURITY.md) says, not in an
+issue, a discussion or a pull request.
 
 ## Accept the contributor agreement
 

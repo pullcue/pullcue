@@ -1,7 +1,10 @@
 # Support
 
-For help with PullCue, start a discussion in the
-[PullCue repository](https://github.com/pullcue/pullcue/discussions).
+To report a bug, open an [issue](https://github.com/pullcue/pullcue/issues) in
+the PullCue repository.
+
+For a question or help with PullCue, start a
+[discussion](https://github.com/pullcue/pullcue/discussions) there.
 
 To report a security problem, follow the [security policy](SECURITY.md) instead.
 

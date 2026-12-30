@@ -114,7 +114,11 @@ PullCue removes their link and their notification settings within a day. It does
 
 ### Where do I get help?
 
-Start a discussion in the [PullCue repository](https://github.com/pullcue/pullcue/discussions).
+Start a [discussion](https://github.com/pullcue/pullcue/discussions) in the PullCue repository.
+
+### How do I report a bug?
+
+Open an [issue](https://github.com/pullcue/pullcue/issues) in the PullCue repository.
 
 ### How do I report a security problem?
 
