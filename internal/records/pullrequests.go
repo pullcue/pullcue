@@ -605,28 +605,73 @@ func (db *DB) DeleteRepository(ctx context.Context, inst InstallationID, repo Re
 	return db.deleteUnder(ctx, repoPart(inst, repo))
 }
 
+// RepositoriesOf gives the repositories that an installation has records of pull requests
+// in, each with its name as owner/name as one of those records has it. The name is empty
+// if that record is damaged. It reads every record of a pull request of the installation.
+func (db *DB) RepositoriesOf(ctx context.Context, inst InstallationID) (map[RepositoryID]string, error) {
+	prefix := prsPrefix + installationPart(inst)
+	recs, err := db.s.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	repos := map[RepositoryID]string{}
+	for _, r := range recs {
+		part, _, _ := strings.Cut(strings.TrimPrefix(r.Key, prefix), "/")
+		n, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the record %q names no repository", r.Key)
+		}
+		if _, found := repos[RepositoryID(n)]; found {
+			continue
+		}
+		var d struct {
+			Repository string `json:"repository"`
+		}
+		_ = decode(r.Key, r, &d)
+		repos[RepositoryID(n)] = d.Repository
+	}
+	return repos, nil
+}
+
+// InstallationRemoved deletes everything stored about the pull requests of an installation
+// that a webhook says was removed, and ends the round of it that a copy may be making. A
+// pass in hand can still write a pull request's record afterwards. So the record of rounds
+// stays, and leads to what is left: it is to be compared with GitHub's list from now on,
+// and DeleteInstallation then deletes both. If the deletion fails part way, that is made
+// good in the same way.
+func (db *DB) InstallationRemoved(ctx context.Context, inst InstallationID, now time.Time) error {
+	if err := db.dropRound(ctx, inst, now); err != nil {
+		return err
+	}
+	return db.deletePRsOf(ctx, inst)
+}
+
 // DeleteInstallation deletes everything stored about the pull requests of an
 // installation, which of its repositories are to be looked at, and the record of its
 // rounds. That record goes last, so that after a failure part way it still shows that
 // something of the installation is stored.
 func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error {
-	if err := db.deleteAll(ctx, looksPrefix+installationPart(inst)); err != nil {
-		return err
-	}
-	if err := db.deleteUnder(ctx, installationPart(inst)); err != nil {
+	if err := db.deletePRsOf(ctx, inst); err != nil {
 		return err
 	}
 	return db.s.Delete(ctx, RoundsKey(inst))
 }
 
-// deleteUnder deletes every record about pull requests whose key goes on
-// with part, each kind in turn and pointers last. What destinations have been
-// shown is deleted before the pull requests' records, so that a failure part way
-// leaves none that nothing leads to, and once more after them, for one written
-// in between. From then on a worker that writes one finds that the pull
-// request's record has gone, and deletes it.
+func (db *DB) deletePRsOf(ctx context.Context, inst InstallationID) error {
+	if err := db.deleteAll(ctx, looksPrefix+installationPart(inst)); err != nil {
+		return err
+	}
+	return db.deleteUnder(ctx, installationPart(inst))
+}
+
+// deleteUnder deletes every record about pull requests whose key goes on with part, each
+// kind in turn. The pull requests' records come after all that belongs to them. The daily
+// comparison with GitHub's lists goes by those records, so after a failure part way it
+// finds that there is something left. What destinations have been shown is deleted once
+// more after them, for one written in between. From then on a worker that writes one finds
+// that the pull request's record has gone, and deletes it.
 func (db *DB) deleteUnder(ctx context.Context, part string) error {
-	for _, kind := range []string{waitsPrefix, shownPrefix, prsPrefix, shownPrefix, unmatchedPrefix, headsPrefix, mergePrefix} {
+	for _, kind := range []string{waitsPrefix, shownPrefix, unmatchedPrefix, headsPrefix, mergePrefix, prsPrefix, shownPrefix} {
 		if err := db.deleteAll(ctx, kind+part); err != nil {
 			return err
 		}

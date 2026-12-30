@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -641,6 +642,75 @@ func TestDeleteRepositoryAndInstallation(t *testing.T) {
 	}
 	if got := keys(t, s, ""); !slices.Equal(got, want) {
 		t.Errorf("keys after deleting installation 7 =\n%v\nwant\n%v", got, want)
+	}
+}
+
+// A deletion that fails part way leaves the records of pull requests, by which the daily
+// comparison finds the repository, until nothing else is left.
+func TestDeleteRepositoryPartWay(t *testing.T) {
+	for left := 0; ; left++ {
+		s := &stoppingStore{Memory: store.NewMemory(), left: 100, err: errBroken}
+		db := New(s)
+		seedPR(t, db, pr5)
+		s.left = left
+		err := db.DeleteRepository(testCtx, 7, 100)
+		if err == nil {
+			if left < 5 {
+				t.Fatalf("the repository was deleted with %d deletions", left)
+			}
+			return
+		}
+		repos, lerr := db.RepositoriesOf(testCtx, 7)
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		if rest := keys(t, s, ""); len(rest) > 0 && len(repos) != 1 {
+			t.Errorf("after %d deletions nothing leads to %v", left, rest)
+		}
+	}
+}
+
+func TestDeletionThatIsStopped(t *testing.T) {
+	stopped, stop := context.WithCancel(testCtx)
+	m := &onDelete{Memory: store.NewMemory()}
+	db := New(m)
+	mustSavePR(t, db, samplePR(pr5))
+	mustSavePR(t, db, samplePR(pr15))
+	m.before = func(key string) {
+		if strings.HasPrefix(key, prsPrefix) {
+			stop()
+		}
+	}
+	if err := db.DeleteRepository(stopped, 7, 100); !errors.Is(err, context.Canceled) {
+		t.Errorf("DeleteRepository = %v, want it stopped", err)
+	}
+	if got := keys(t, m, ""); len(got) != 1 {
+		t.Errorf("left %v, want the second pull request", got)
+	}
+}
+
+func TestRepositoriesOf(t *testing.T) {
+	db, s := newDB(t)
+	for _, ref := range []PRRef{pr5, pr15, otherPR, otherIn, {Installation: 70, Repository: 9, Number: 1}} {
+		pr := samplePR(ref)
+		pr.Repository = fmt.Sprintf("acme/r%d", ref.Repository)
+		mustSavePR(t, db, pr)
+	}
+	if _, err := s.Create(testCtx, store.Record{Key: "prs/7/400/1", Value: []byte(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.RepositoriesOf(testCtx, 7)
+	if want := map[RepositoryID]string{100: "acme/r100", 200: "acme/r200", 400: ""}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("RepositoriesOf(7) = %v, %v; want %v", got, err, want)
+	}
+	if got, err := db.RepositoriesOf(testCtx, 9); err != nil || len(got) != 0 {
+		t.Errorf("RepositoriesOf(9) = %v, %v; want none", got, err)
+	}
+	if _, err := s.Create(testCtx, store.Record{Key: "prs/7/x/1", Value: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.RepositoriesOf(testCtx, 7); err == nil {
+		t.Errorf("RepositoriesOf(7) with a key that names no repository = %v, and no error", got)
 	}
 }
 

@@ -22,6 +22,10 @@ const (
 	// there and begin to count again.
 	FailsToForget = 300
 
+	// CompareEvery is how long after what is stored about an installation was compared
+	// with GitHub's lists it is compared again.
+	CompareEvery = 24 * time.Hour
+
 	// roundGap is how long after a round of an installation began the next one can
 	// begin. It is less than the 5 minutes between two rounds of one copy, so that a
 	// copy does not leave out its own next round.
@@ -42,10 +46,10 @@ func RoundsKey(inst InstallationID) string { return pollsPrefix + inst.String() 
 
 // Rounds is the record of the rounds of an installation. In a round, PullCue asks
 // GitHub which pull requests of the installation's account were updated, and brings
-// itself up to date with them. The record never expires. It goes when the
-// installation does.
+// itself up to date with them. The record never expires. It goes once GitHub says that
+// it has no such installation.
 //
-// The copy that has claimed a round changes Failing and ComparedAt in the Rounds that
+// The copy that has claimed a round changes Failing and CompareAt in the Rounds that
 // ClaimRound gave it, and EndRound writes them. The methods of DB set every other
 // field.
 type Rounds struct {
@@ -71,9 +75,9 @@ type Rounds struct {
 	// Failing are the pull requests whose work fails, up to maxFailing of them.
 	Failing []FailingPR `json:"failing,omitempty"`
 
-	// ComparedAt is when the installation's repositories were last compared with what
-	// is stored. It is zero if they never were.
-	ComparedAt time.Time `json:"compared_at,omitzero"`
+	// CompareAt is from when on what is stored about the installation is to be compared
+	// with GitHub's lists, to find what has gone. Zero means at once.
+	CompareAt time.Time `json:"compare_at,omitzero"`
 
 	version store.Version
 }
@@ -153,9 +157,9 @@ func (r Rounds) claimable(holder string, now time.Time) bool {
 // AddRounds makes the record of an installation that has none. It says that PullCue,
 // running as the GitHub App with the ID app, first saw the installation at firstSeen,
 // and that a round began and finished at finished. Both are the present time for an
-// installation that PullCue did not know. added is false if there is a record already,
-// which is then left as it is. A damaged one is written over, because no round could be
-// made otherwise.
+// installation that PullCue did not know. What is stored about it is first compared
+// CompareEvery after finished. added is false if there is a record already, which is then
+// left as it is. A damaged one is written over, because no round could be made otherwise.
 func (db *DB) AddRounds(ctx context.Context, inst InstallationID, app int64, firstSeen, finished time.Time) (added bool, err error) {
 	if inst <= 0 || app <= 0 || firstSeen.IsZero() || finished.IsZero() {
 		return false, errors.New("a record of rounds needs an installation, a GitHub App and two times")
@@ -170,7 +174,7 @@ func (db *DB) AddRounds(ctx context.Context, inst InstallationID, app int64, fir
 			return false, nil
 		}
 		_, err = db.saveRounds(ctx, Rounds{Installation: inst, App: app, FirstSeen: firstSeen,
-			FinishedStart: finished, FinishedAt: finished, BeganAt: finished, version: old.version})
+			FinishedStart: finished, FinishedAt: finished, BeganAt: finished, CompareAt: finished.Add(CompareEvery), version: old.version})
 		if !errors.Is(err, ErrConflict) {
 			return err == nil, err
 		}
@@ -242,18 +246,38 @@ func (db *DB) CheckRound(ctx context.Context, r Rounds) error {
 	return err
 }
 
-// EndRound ends a round and gives the claim up. It writes Failing and ComparedAt as
+// EndRound ends a round and gives the claim up. It writes Failing and CompareAt as
 // they are in r. finished says whether the round did all it had to, but for pull
 // requests that do not hold it up. If it did not, the record of the last finished round
 // does not change.
 func (db *DB) EndRound(ctx context.Context, r Rounds, finished bool, now time.Time) error {
 	return db.changeRounds(ctx, r, func(stored *Rounds) {
-		stored.Failing, stored.ComparedAt = r.Failing, r.ComparedAt.UTC()
+		stored.Failing, stored.CompareAt = r.Failing, r.CompareAt.UTC()
 		if finished {
 			stored.FinishedStart, stored.FinishedAt = stored.BeganAt, now.UTC()
 		}
 		stored.Holder, stored.ClaimedAt = "", time.Time{}
 	})
+}
+
+// dropRound takes the claim on a round away from the copy that has it, so that it begins
+// no other pass, and has what is stored about the installation compared as soon as another
+// round could begin. It does nothing if there is no record, or a damaged one, on which
+// there can be no claim.
+func (db *DB) dropRound(ctx context.Context, inst InstallationID, now time.Time) error {
+	for {
+		r, found, err := db.roundsOf(ctx, inst)
+		if _, damaged := errors.AsType[*DamagedError](err); err != nil && !damaged {
+			return err
+		}
+		if !found || err != nil {
+			return nil
+		}
+		r.Holder, r.ClaimedAt, r.BeganAt, r.CompareAt = "", time.Time{}, now.UTC(), time.Time{}
+		if _, err := db.saveRounds(ctx, r); !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
 }
 
 // changeRounds changes the record of a round that r claimed. A write that loses against

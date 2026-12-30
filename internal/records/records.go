@@ -92,13 +92,17 @@ func (db *DB) stillExpired(ctx context.Context, key string, now time.Time) (r st
 	return r, !r.Expires.IsZero() && r.Expires.Before(now), nil
 }
 
-// deleteAll deletes every record whose key starts with prefix.
+// deleteAll deletes every record whose key starts with prefix, or as many as it can until
+// ctx is done. A file and a map take no notice of ctx.
 func (db *DB) deleteAll(ctx context.Context, prefix string) error {
 	recs, err := db.s.List(ctx, prefix)
 	if err != nil {
 		return err
 	}
 	for _, r := range recs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := db.s.Delete(ctx, r.Key); err != nil {
 			return err
 		}
