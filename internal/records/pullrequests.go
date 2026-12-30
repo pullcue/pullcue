@@ -612,12 +612,17 @@ func (db *DB) DeleteRepository(ctx context.Context, inst InstallationID, repo Re
 }
 
 // DeleteInstallation deletes everything stored about the pull requests of an
-// installation, and which of its repositories are to be looked at.
+// installation, which of its repositories are to be looked at, and the record of its
+// rounds. That record goes last, so that after a failure part way it still shows that
+// something of the installation is stored.
 func (db *DB) DeleteInstallation(ctx context.Context, inst InstallationID) error {
 	if err := db.deleteAll(ctx, looksPrefix+installationPart(inst)); err != nil {
 		return err
 	}
-	return db.deleteUnder(ctx, installationPart(inst))
+	if err := db.deleteUnder(ctx, installationPart(inst)); err != nil {
+		return err
+	}
+	return db.s.Delete(ctx, pollKey(inst))
 }
 
 // deleteUnder deletes every record about pull requests whose key goes on

@@ -62,6 +62,9 @@ func TestExpiringPrefixes(t *testing.T) {
 	if _, err := db.AddMissed(testCtx, 7, 200, []time.Time{linked}, linked); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.AddRounds(testCtx, 7, 1, linked, linked); err != nil {
+		t.Fatal(err)
+	}
 	// Records that expire.
 	if _, err := db.ClaimLinkState(testCtx, "state-1", linked.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
